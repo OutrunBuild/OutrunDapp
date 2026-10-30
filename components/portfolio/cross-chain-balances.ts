@@ -2,22 +2,22 @@
 
 // Cross-chain balance prefilter for the portfolio assets section: the section is cross-chain by
 // contract ("Balances by chain — bridging moves them between chains"), but the wallet provider
-// serves exactly one chain. The other deployed testnet chains read through their viem default
-// public endpoint — credential-free and read-only by construction (no keys in viem chain defs,
-// and no execution ever targets these clients: writes stay wallet-provider-bound on their
-// execution chain). One Promise.all round per chain (viem aggregates same-tick readContracts
+// serves exactly one chain. The other deployed testnet chains read through lib/web3/
+// browser-rpc.ts's per-chain endpoint table (multi-endpoint failover transport, credential-free
+// by construction; no execution ever targets these clients — writes stay wallet-provider-bound
+// on their execution chain). One Promise.all round per chain (viem aggregates same-tick readContracts
 // into one Multicall3 batch); a failing chain contributes no legs (per-chain error isolation,
 // brief §8) and is not cached — the next run retries. Raw balances cache per chain+account with
 // a short TTL; rows rebuild against the current price table at read time. CDP/savings/vault/
 // participations stay current-chain (their actions are execution-chain-bound).
 
 import { useEffect, useRef, useState } from 'react'
-import { createPublicClient, http, type PublicClient } from 'viem'
-import { formatUnits, type Chain, type Hex } from 'viem'
+import { formatUnits, type Hex } from 'viem'
 
 import type { WalletAsset } from '@/lib/data/fixture-repository'
 import { ONCHAIN_BUILD } from '@/lib/data/source-flag'
 import { erc20ReadAbi } from '@/lib/web3/abis'
+import { getBrowserReadClient } from '@/lib/web3/browser-rpc'
 import { getClientChainConfig } from '@/lib/web3/chains'
 
 import { useAccountCenter } from '../global/use-account-center'
@@ -41,8 +41,8 @@ export type CrossChainReader = {
   ): Promise<Array<{ balance: bigint | null; decimals: number | null }>>
 }
 
-function defaultReader(chainId: number, viemChain: Chain): CrossChainReader | null {
-  const client = publicClientFor(chainId, viemChain)
+function defaultReader(chainId: number): CrossChainReader | null {
+  const client = getBrowserReadClient(chainId)
   if (client == null) return null
   return {
     async readErc20Balances(tokens) {
@@ -74,23 +74,6 @@ type LegEntry = { legs: RawLeg[]; fetchedAt: number }
 
 const legsCache = new Map<string, LegEntry>()
 const inflightLegs = new Map<string, Promise<RawLeg[] | null>>()
-const clients = new Map<number, PublicClient>()
-
-function publicClientFor(chainId: number, viemChain: Chain): PublicClient | null {
-  const existing = clients.get(chainId)
-  if (existing) return existing
-  // viem chain defs carry credential-free public endpoints; a chain without one cannot serve
-  // the prefilter (returns null → no legs, same face as an unreachable chain)
-  const rpc = viemChain.rpcUrls.default.http[0]
-  if (rpc == null) return null
-  const client = createPublicClient({
-    chain: viemChain,
-    transport: http(rpc),
-    batch: { multicall: true },
-  })
-  clients.set(chainId, client)
-  return client
-}
 
 function legsCacheKey(chainId: number, account: string): string {
   return `${chainId}|${account.toLowerCase()}`
@@ -107,7 +90,7 @@ export async function fetchCrossChainLegs(
   const resolved = getClientChainConfig(chainId)
   if (resolved.status !== 'ok' || resolved.config.contracts.status !== 'deployed') return []
   const addresses = resolved.config.contracts.addresses as Record<string, string>
-  const transport = reader ?? defaultReader(chainId, resolved.config.viemChain)
+  const transport = reader ?? defaultReader(chainId)
   if (transport == null) return null
   try {
     const tokens: Array<{ symbol: string; kind: 'uasset' | 'credit'; address: Hex }> = []
@@ -130,6 +113,41 @@ export async function fetchCrossChainLegs(
   } catch {
     return null
   }
+}
+
+/** One chain's raw legs through the shared TTL+inflight cache (nonce-keyed, expired rows evict
+ *  on insert): the assets-section prefilter and the Bridge dialog's balance hook share one
+ *  cache domain. Null on transport failure (uncached — the next run retries). */
+export async function legsFor(
+  chainId: number,
+  account: string,
+  writeNonce: number,
+): Promise<RawLeg[] | null> {
+  const key = `${legsCacheKey(chainId, account)}:${writeNonce}`
+  const hit = legsCache.get(key)
+  if (hit != null && Date.now() - hit.fetchedAt < LEGS_TTL_MS) return hit.legs
+  const running = inflightLegs.get(key)
+  if (running != null) return running
+  const run = fetchCrossChainLegs(chainId, account).then((fetched) => {
+    if (fetched != null) {
+      // Bounds the cache: nonce-keyed entries accumulate per confirmed write, so expired rows
+      // evict on insert instead of growing with the session
+      for (const [k, entry] of legsCache) {
+        if (Date.now() - entry.fetchedAt >= LEGS_TTL_MS) legsCache.delete(k)
+      }
+      legsCache.set(key, { legs: fetched, fetchedAt: Date.now() })
+    }
+    inflightLegs.delete(key)
+    return fetched
+  })
+  inflightLegs.set(key, run)
+  return run
+}
+
+/** Test seam: the module-level legs cache would leak across test cases otherwise */
+export function resetLegsCacheForTests(): void {
+  legsCache.clear()
+  inflightLegs.clear()
 }
 
 /** Family-level row merge: cross-chain legs join the same (kind, symbol) row (chains legs
@@ -210,32 +228,14 @@ export function useCrossChainAssetLegs(
     let cancelled = false
     void (async () => {
       const targets = (JSON.parse(chainsKey) as number[]).filter((chainId) => chainId !== currentChainId)
+      // Parallel fetch — inflight dedup keeps same-key runs shared, and Promise.all settles in
+      // targets order, so the merge loop below pushes rows in the same order the sequential
+      // loop this replaced did
+      const legsByChain = await Promise.all(
+        targets.map(async (chainId) => ({ chainId, legs: await legsFor(chainId, account, writeNonce) })),
+      )
       const merged: WalletAsset[] = []
-      for (const chainId of targets) {
-        const key = `${legsCacheKey(chainId, account)}:${writeNonce}`
-        const hit = legsCache.get(key)
-        let legs = hit != null && Date.now() - hit.fetchedAt < LEGS_TTL_MS ? hit.legs : null
-        if (legs == null) {
-          const running = inflightLegs.get(key)
-          if (running != null) {
-            legs = await running
-          } else {
-            const run = fetchCrossChainLegs(chainId, account).then((fetched) => {
-              if (fetched != null) {
-                // Bounds the cache: nonce-keyed entries accumulate per confirmed write, so
-                // expired rows evict on insert instead of growing with the session
-                for (const [k, entry] of legsCache) {
-                  if (Date.now() - entry.fetchedAt >= LEGS_TTL_MS) legsCache.delete(k)
-                }
-                legsCache.set(key, { legs: fetched, fetchedAt: Date.now() })
-              }
-              inflightLegs.delete(key)
-              return fetched
-            })
-            inflightLegs.set(key, run)
-            legs = await run
-          }
-        }
+      for (const { chainId, legs } of legsByChain) {
         if (cancelled) return
         if (legs == null || legs.length === 0) continue
         const resolved = getClientChainConfig(chainId)
@@ -263,4 +263,62 @@ export function useCrossChainAssetLegs(
   }, [active, account, currentChainId, chainsKey, writeNonce])
 
   return rows
+}
+
+/** Bridge dialog's per-chain balance face: one asset family's amount per selectable chain, the
+ *  wallet chain skipped (its leg rides the ledger probe through BridgeDialog's balancesByChain
+ *  prop). null = unreadable (the dialog renders its existing '--' slot); 0 is a real onchain
+ *  read and renders. Shares the legs cache with the assets-section prefilter. */
+export function useCrossChainBalancesFor(input: {
+  symbol: string
+  kind: 'uasset' | 'credit'
+  chainIds: ReadonlyArray<number>
+  enabled: boolean
+}): Record<number, number | null> {
+  const center = useAccountCenter()
+  const writeNonce = useVerseWriteNonce()
+  const { symbol, kind, chainIds, enabled } = input
+  const [balances, setBalances] = useState<Record<number, number | null>>({})
+  const account = center.address
+  const currentChainId = center.chainId
+  const chainIdsKey = JSON.stringify(chainIds)
+
+  // Sanctioned reset on scope move (same discipline as useCrossChainAssetLegs)
+  useEffect(() => {
+    setBalances({})
+  }, [account, currentChainId])
+
+  const active =
+    ONCHAIN_BUILD && center.source === 'real' && center.connected && account != null && enabled
+
+  useEffect(() => {
+    if (!active || account == null) {
+      setBalances({})
+      return
+    }
+    let cancelled = false
+    void (async () => {
+      const targets = (JSON.parse(chainIdsKey) as number[]).filter(
+        (chainId) => chainId !== currentChainId,
+      )
+      const entries = await Promise.all(
+        targets.map(async (chainId) => {
+          const legs = await legsFor(chainId, account, writeNonce)
+          const leg = legs?.find(
+            (candidate) => candidate.kind === kind && candidate.symbol === symbol,
+          )
+          return [
+            chainId,
+            leg != null ? Number(formatUnits(leg.rawAmount, leg.decimals)) : null,
+          ] as const
+        }),
+      )
+      if (!cancelled) setBalances(Object.fromEntries(entries))
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [active, account, currentChainId, chainIdsKey, symbol, kind, writeNonce])
+
+  return balances
 }
