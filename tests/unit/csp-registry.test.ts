@@ -51,4 +51,23 @@ describe('CSP origin registry scope', () => {
       ].sort(),
     );
   });
+
+  // Browser read-channel origins (decision-log 2026-10-31): the cross-chain balance prefilter
+  // and the Bridge dialog fetch these from the page origin — an unregistered origin silently
+  // fails under the production header.
+  it('carries the browser read-channel RPC origins', () => {
+    const res = proxy(new NextRequest(new URL('http://localhost/')));
+    const csp = res.headers.get('content-security-policy') ?? '';
+    expect(csp).not.toBe('');
+    for (const origin of [
+      'https://arbitrum-sepolia-rpc.publicnode.com',
+      'https://sepolia-rollup.arbitrum.io',
+      'https://base-sepolia-rpc.publicnode.com',
+      'https://sepolia.base.org',
+      'https://bsc-testnet-rpc.publicnode.com',
+      'https://data-seed-prebsc-1-s1.bnbchain.org:8545',
+    ]) {
+      expect(csp).toContain(origin);
+    }
+  });
 });
