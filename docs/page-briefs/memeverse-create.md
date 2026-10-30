@@ -16,7 +16,7 @@
 | 组件 | 职责 |
 |---|---|
 | 基本信息表单 | 名称/symbol（格式校验：SPEC-M8 规则读链校验，冲突实时提示）/描述/图片（必填——上传为必选项，提交校验+`required` 语义）/**社交链接选填**（Website/X/Telegram——详情与列表展示位；链上元数据是否容纳标 `pending-manifest`，暂存前端/索引层） |
-| 链选择 | 多链启动选择器（六链限 §5）+ 治理链单选（必选其一） |
+| 链选择 | 多链启动选择器（六链限 §5）+ 治理链单选（必选其一）。治理链 = 注册参数 `omnichainIds[0]`（YieldVault/Governor 落点，`MemeverseLauncherUpgradeable.sol:292`／`MemeverseLaunchImpl.sol:352`），不约束提交交易所在链；提交链 = 钱包所在且部署表带 venue 的链（`registration()` 与 `registerAtCenter()` 均无发起链检查） |
 | 参数表单 | 创世时长（1–3 天=注册中心 min/maxDurationDays 读值样本）、Fast Genesis 开关（机制=快速创世：默认关闭；开启=任一门槛达标即可提前结束创世，无需等到截止——state-machines:33-35/lifecycle.md:52-54；UI 命名 Fast Genesis，glossary B；fixture 字段 `genesis.fastGenesis`，verse-020/022 样本）。**初始定价/最低成功额度不渲染**：非注册参数（SPEC-M8 §3），OB lifecycle.md:22 张力登记 source-map §6 对账区 |
 | 费用报价卡 | 注册费用+多链部署费（SPEC-M8 费用口径；**报价结构以 spec 为准，字段依赖冻结 ABI 后确认的标 `pending-manifest`**） |
 | 提交与状态 | 提交→跨链注册状态（逐链部署进度；源链与目标链事件分开） |
@@ -33,19 +33,19 @@ symbol/名称占用校验=RPC（实时防抖）；费用报价=RPC（参数联�
 
 ## 5. 文案键
 
-`create.govChainNote`（治理链=质押、收益分配、DAO 投票所在链——glossary 全口径）/ `create.fastLabel`+`fastNote`（Fast Genesis：任一门槛达标即可提前结束创世，无需等到截止时间）/ `create.durationNote`（创世时长 min/max 读值口径）/ `create.rowLockup`（锁定期 365 天硬约束，lifecycle.md:62）/ `create.symbolError`|`symbolTaken`（symbol 格式与占用校验）。剩余资金去向**不展示**（决议 C2）。
+`create.govChainNote`（治理链=质押、收益分配、DAO 投票所在链——glossary 全口径）/ `create.fastLabel`+`fastNote`（Fast Genesis：任一门槛达标即可提前结束创世，无需等到截止时间）/ `create.durationNote`（创世时长 min/max 读值口径）/ `create.rowLockup`（锁定期 365 天硬约束，lifecycle.md:62；展示面已随确认卡删除，字典键保留）/ `create.symbolError`|`symbolTaken`（symbol 格式与占用校验）。剩余资金去向**不展示**（决议 C2）。
 
 ## 6. 全状态标注
 
-A1 rendered-here（可填不可提）；A3 rendered-here（错链禁提）；A4–A7 delegated（启用/授权/签名）；A8–A12 delegated（交易中心；跨链注册为多阶段状态——源链确认≠部署完成）；A13 rendered-here（校验/报价骨架）；A14 N/A（表单无空态语义）；A15 rendered-here（校验失败+重试）；B1 N/A；B2 rendered-here（未部署链不可选）；B3 rendered-here（注册状态查询降级）；B4 rendered-here（回表单草稿保留）。
+A1 rendered-here（可填不可提）；A3 rendered-here（钱包链无 venue 时禁提并引导切链；钱包链带 venue 则就地提交，不受治理链约束）；A4–A7 delegated（启用/授权/签名）；A8–A12 rendered-here（部署状态弹窗：源链确认≠部署完成；逐链状态由 `readRegistrationSpread` 读各链 launcher `getStageByVerseId` 判定，revert=`InvalidVerseId` 即未落地，不依赖 tx-center 的 `destination-confirmed`）；A13 rendered-here（校验/报价骨架）；A14 N/A（表单无空态语义）；A15 rendered-here（校验失败+重试）；B1 N/A；B2 rendered-here（未部署链不可选）；B3 rendered-here（注册状态查询降级）；B4 rendered-here（回表单草稿保留）。
 
 ## 7. 可点击主流程（写操作——已接 useTxCenter 真实写路径，Kernel type-4 直签 + EIP-1559）
 
-填基本信息→symbol 实时校验→选链+治理链→参数→确认卡（报价总额+rowLockup）→钱包签名→提交→逐链部署进度→全部链部署完成（跳 Verse 页；部分链失败=逐链重试态）。
+填基本信息（logo/名称/Symbol/时长/资金类型/社区链接）→ symbol 实时校验 → 选链+治理链 → 参数 → 表单尾报价区（费用总额随参数实时刷新）→ Launch 直发钱包签名（无站内确认卡）→ 提交后跨链注册进行中（提交链由钱包所在链决定：带 `MemeverseRegistrationCenter` 则直发 `registration`；只带 `MemeverseRegistrarOmnichain` 则经 `registerAtCenter` 跨至 hub、native-drop 资助 hub 扇出；治理链只决定 `omnichainIds[0]`）→ 部署状态弹窗（`RegistrationSpreadDialog`：逐链列出「注册中 / 已上线」，hub 生成 verseId 后治理链先上线即出现「查看详情」；全链上线按钮变「完成」，点击关闭并复位表单）。注册成功后 verse 详情页经索引可见；失败（占用/费用不可得）走表单内错误行，不弹窗
 
 ## 8. 错误恢复
 
-symbol 冲突：行内提示+建议；校验失败：字段级错误（不弹窗）；提交失败：错误解码+重试（草稿保留）；部分链部署失败：逐链状态+重试入口（SPEC-M8 注册流程边界——细节 `pending-manifest`）。
+symbol 冲突：行内提示+建议；校验失败：字段级错误（不弹窗）；提交失败：错误解码+重试（草稿保留）；部分链长时间未落地：弹窗 >3min 显示等待说明行，并出现「重试投递」按钮（testnet-only：owner-as-DVN relay，`registration-retry.ts`，主网删除；真机口径见 AGENTS.md §9.2），面板随全链落地自行消失。
 
 ## 9. 视觉证据
 

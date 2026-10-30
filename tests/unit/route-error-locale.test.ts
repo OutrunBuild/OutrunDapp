@@ -1,4 +1,4 @@
-// Route-level error boundary locale derivation (previously zero-covered): the client
+// Route-level error boundary locale derivation: the client
 // fallback surfaces cannot read the x-locale request header, so the language comes from
 // the visible URL prefix via localeFromPathname — the SSR arm has no window and falls
 // back to '/'. Copy strings are asserted via getCopy itself so copy edits don't break

@@ -8,19 +8,23 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 
 import { CopyAddress } from '../global/copy-address'
 import { getCopy } from '../global/copy'
-import { formatMarketCap, formatPercent, SourceRef } from '../global/signal-ui'
-import { fmtTokenAmount, fmtUsd } from '../global/amount-format'
+import { formatMarketCap, SourceRef } from '../global/signal-ui'
+import { fmtUsd } from '../global/amount-format'
 import { VaultActions } from './vault-actions'
+import { VaultAprStat } from './vault-apr-stat'
+import { VaultRateStat } from './vault-rate-stat'
 
 /**
- * Yield Vault tab: Memecoin staking yield vault; APY=7D actual annualized.
+ * Yield Vault tab: Memecoin staking yield vault; APR=7D realized, simple-annualized (the vault
+ * does not reinvest yield, so share-price growth is additive and must not be compounded).
  * Redemption is two-step async with per-entry status lists living inside the action card's
  * tabs (Redeem=waiting entries only with seconds countdown / Withdraw=matured entries only),
  * see VaultActions; staking is chain-aware (operations target the verse's governance chain).
  * Title row: title left, contract address centered (no VAULT prefix copy),
  * Live on {governance chain} right-aligned — always on one line. Header spacing rhythm:
  * head+stats tucked into .vault-overview (gap-3) + panel row gap space-4,
- * consistent with the DAO panel's head row.
+ * consistent with the DAO panel's head row. Exchange-rate stat is VaultRateStat — a client
+ * shell that overrides the SSR snapshot with the probe's live vault rate when connected.
  */
 export async function VaultPanel({
   locale,
@@ -75,7 +79,7 @@ export async function VaultPanel({
                 {totalStakedUsd != null ? (
                   <Tooltip>
                     <TooltipTrigger className="vault-panel__stat-trigger">
-                      {formatMarketCap(staking.totalStaked)} {verse.symbol}
+                      {formatMarketCap(staking.totalStaked)} <span className="ax-ticker">{verse.symbol}</span>
                     </TooltipTrigger>
                     <TooltipContent>
                       {copy.totalStakedUsd} ·{' '}
@@ -84,25 +88,20 @@ export async function VaultPanel({
                   </Tooltip>
                 ) : (
                   <>
-                    {formatMarketCap(staking.totalStaked)} {verse.symbol}
+                    {formatMarketCap(staking.totalStaked)} <span className="ax-ticker">{verse.symbol}</span>
                   </>
                 )}
               </dd>
             </div>
-            <div>
-              <dt>{copy.exchangeRate}</dt>
-              <dd>
-                1 {shareSymbol} ≈ {fmtTokenAmount(staking.assetsPerShare, locale)} {verse.symbol}
-              </dd>
-            </div>
-            <div>
-              <dt>{copy.apyLabel}</dt>
-              <dd>
-                {staking.apy7d != null
-                  ? `${formatPercent(staking.apy7d * 100, locale)}%`
-                  : '--'}
-              </dd>
-            </div>
+            <VaultRateStat
+              locale={locale}
+              ssrRate={staking.assetsPerShare}
+              symbol={verse.symbol}
+              shareSymbol={shareSymbol}
+              verseId={verse.id}
+              governanceChain={verse.governanceChain}
+            />
+            <VaultAprStat locale={locale} apr={staking.apr} />
           </dl>
         ) : null}
       </section>

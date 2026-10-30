@@ -31,13 +31,43 @@ export function hasTokenIcon(symbol: string): boolean {
   return Object.keys(TOKEN_ICON).some((prefix) => symbol.startsWith(prefix))
 }
 
+// Yield-source protocol marks (the positions Source column): the source names the protocol
+// paying the yield, so mapped sources render the protocol's icon+wordmark logo INSTEAD of any
+// symbol text — sUSDS = Sky Savings Rate → Sky's official logo lockup (sky.money
+// Logo-Monochrome, white pinwheel + wordmark built for dark surfaces). The colored pinwheel
+// alone was rejected (icon-only reads too small to name), as was icon+ticker text (user
+// ruling: no token symbol in the Source slot). Unmapped sources keep the symbol text
+const SOURCE_ICON: Record<string, string> = {
+  sUSDS: '/tokens/sky-logo.svg',
+}
+
+/** Whether a protocol brand mark exists for the source (Source column renders the logo
+ * lockup for mapped sources, symbol text otherwise) */
+export function hasSourceIcon(symbol: string): boolean {
+  return SOURCE_ICON[symbol] != null
+}
+
+export function SourceIconMark({
+  symbol,
+  size = 20,
+  alt,
+  ...props
+}: SVGProps<HTMLElement> & { symbol: string; size?: number; alt?: string }) {
+  const src = SOURCE_ICON[symbol]
+  if (!src) return <TokenIconMark symbol={symbol} size={size} alt={alt} {...props} />
+  // Block size only: logo lockups are wider than tall, the img keeps its own aspect ratio
+  const style = { blockSize: size, ...props.style }
+  return <img src={src} alt={alt ?? ''} style={style} className={props.className} />
+}
+
 export function TokenIconMark({
   symbol,
   size = 20,
+  alt,
   ...props
-}: SVGProps<HTMLElement> & { symbol: string; size?: number }) {
+}: SVGProps<HTMLElement> & { symbol: string; size?: number; alt?: string }) {
   const hit = Object.entries(TOKEN_ICON).find(([prefix]) => symbol.startsWith(prefix))
   if (!hit) return null
   const style = { inlineSize: size, blockSize: size, ...props.style }
-  return <img src={hit[1]} alt="" style={style} className={props.className} />
+  return <img src={hit[1]} alt={alt ?? ''} style={style} className={props.className} />
 }

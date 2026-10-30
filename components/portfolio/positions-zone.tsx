@@ -11,7 +11,7 @@
  * domain actions live on the verse page).
  */
 import Link from 'next/link'
-import { useState } from 'react'
+import { Fragment, useState } from 'react'
 
 import type {
   CdpPosition,
@@ -22,6 +22,7 @@ import type {
 
 import { getCopy } from '../global/copy'
 import { ChainLogoMark } from '../global/chain-icons'
+import { hasSourceIcon, SourceIconMark, TokenIconMark } from '../global/token-icons'
 import { verseHref } from '../global/routes'
 import { formatAmount, formatMarketCap, formatPercent, SectionHeading } from '../global/signal-ui'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
@@ -104,21 +105,26 @@ export function StakedPositionsZone({
           <span className="pf-positions__owed">
             {copy.owed}
             {owedRows.map(([symbol, total], index) => (
-              <span key={symbol} data-numeric>
-                {index > 0 ? ' · ' : ' '}
-                {formatAmount(total, locale)} {symbol}
-              </span>
+              <Fragment key={symbol}>
+                {/* Separator sits between chips as its own element: the chips are inline-flex,
+                    so a whitespace-only text node would be swallowed, not rendered */}
+                {index > 0 ? <span aria-hidden="true">·</span> : null}
+                <span data-numeric className="pf-positions__token">
+                  {formatAmount(total, locale)}
+                  <TokenIconMark symbol={symbol} size={20} aria-hidden="true" />
+                  <span className="ax-ticker">{symbol}</span>
+                </span>
+              </Fragment>
             ))}
           </span>
         </header>
         <div className="pf-table-wrap">
           <table className="pf-table">
             <colgroup>
-              {/* Column order/width: identity columns go left (chain + source); amount + action go
-                  right (same grouping semantics as the asset-zone rows) — fixed proportional
-                  allocation; Source absorbs the remaining slack as an inter-group breathing band */}
+              {/* Column widths = header ink width + shared gap (solved in globals.css): equal
+                  visual whitespace between adjacent headers, content left-aligned */}
               <col className="pf-positions__col-chain" />
-              <col />
+              <col className="pf-positions__col-src" />
               <col className="pf-positions__col-coll" />
               <col className="pf-positions__col-borr" />
               <col className="pf-positions__col-act" />
@@ -152,17 +158,33 @@ export function StakedPositionsZone({
                           aria-label={position.chainName}
                           className="pf-positions__chain"
                         >
-                          <ChainLogoMark chainId={position.chainId} size={16} />
+                          <ChainLogoMark chainId={position.chainId} size={20} />
                         </TooltipTrigger>
                         <TooltipContent>{position.chainName}</TooltipContent>
                       </Tooltip>
                     </th>
-                    <td>{position.yieldSource}</td>
-                    <td data-numeric>
-                      {formatAmount(position.collateralAmount, locale)} {position.collateralSymbol}
+                    <td>
+                      {/* Source = protocol identity: mapped sources render the icon+wordmark
+                          logo alone (alt names it); unmapped ones keep the symbol text */}
+                      {hasSourceIcon(position.yieldSource) ? (
+                        <SourceIconMark symbol={position.yieldSource} size={20} alt={position.yieldSource} />
+                      ) : (
+                        <span className="ax-ticker">{position.yieldSource}</span>
+                      )}
                     </td>
                     <td data-numeric>
-                      {formatAmount(position.debt, locale)} {position.uAssetSymbol}
+                      <span className="pf-positions__token">
+                        {formatAmount(position.collateralAmount, locale)}
+                        <TokenIconMark symbol={position.collateralSymbol} size={20} aria-hidden="true" />
+                        <span className="ax-ticker">{position.collateralSymbol}</span>
+                      </span>
+                    </td>
+                    <td data-numeric>
+                      <span className="pf-positions__token">
+                        {formatAmount(position.debt, locale)}
+                        <TokenIconMark symbol={position.uAssetSymbol} size={20} aria-hidden="true" />
+                        <span className="ax-ticker">{position.uAssetSymbol}</span>
+                      </span>
                     </td>
                     <td>
                       <div className="pf-positions__act">
@@ -174,6 +196,8 @@ export function StakedPositionsZone({
                           collateralAmount={position.collateralAmount}
                           debt={position.debt}
                           uAssetBalance={balance}
+                          positionId={position.positionId}
+                          spAddress={position.spAddress}
                         />
                       </div>
                     </td>
@@ -192,7 +216,11 @@ export function StakedPositionsZone({
               <div className="pf-mrow__head">
                 <span className="pf-mrow__id">
                   <ChainLogoMark chainId={position.chainId} size={20} />
-                  <strong>{position.yieldSource}</strong>
+                  {hasSourceIcon(position.yieldSource) ? (
+                    <SourceIconMark symbol={position.yieldSource} size={20} alt={position.yieldSource} />
+                  ) : (
+                    <strong className="ax-ticker">{position.yieldSource}</strong>
+                  )}
                 </span>
                 <CdpRedeemDialog
                   locale={locale}
@@ -202,19 +230,25 @@ export function StakedPositionsZone({
                   collateralAmount={position.collateralAmount}
                   debt={position.debt}
                   uAssetBalance={uAssetBalances[position.uAssetSymbol] ?? null}
+                  positionId={position.positionId}
+                  spAddress={position.spAddress}
                 />
               </div>
               <dl className="pf-mrow__facts">
                 <div>
                   <dt>{copy.cdpCollateral}</dt>
-                  <dd data-numeric>
-                    {formatAmount(position.collateralAmount, locale)} {position.collateralSymbol}
+                  <dd data-numeric className="pf-positions__token">
+                    {formatAmount(position.collateralAmount, locale)}
+                    <TokenIconMark symbol={position.collateralSymbol} size={20} aria-hidden="true" />
+                    <span className="ax-ticker">{position.collateralSymbol}</span>
                   </dd>
                 </div>
                 <div>
                   <dt>{copy.cdpBorrowed}</dt>
-                  <dd data-numeric>
-                    {formatAmount(position.debt, locale)} {position.uAssetSymbol}
+                  <dd data-numeric className="pf-positions__token">
+                    {formatAmount(position.debt, locale)}
+                    <TokenIconMark symbol={position.uAssetSymbol} size={20} aria-hidden="true" />
+                    <span className="ax-ticker">{position.uAssetSymbol}</span>
                   </dd>
                 </div>
               </dl>
@@ -254,13 +288,14 @@ export function SavingsZone({
             <div className="pf-card__bar">
               <span>{copy.badge}</span>
               <span className="pf-card__chain">
-                <ChainLogoMark chainId={vault.chainId} size={12} aria-hidden="true" />
+                <ChainLogoMark chainId={vault.chainId} size={20} aria-hidden="true" />
                 {vault.chainName}
               </span>
             </div>
             <div className="pf-card__holding">
               <span className="pf-card__hero" data-numeric>
-                {formatAmount(vault.myAssets, locale)} {vault.uAssetSymbol}
+                {formatAmount(vault.myAssets, locale)}{' '}
+                <span className="ax-ticker">{vault.uAssetSymbol}</span>
               </span>
               {vault.usdPrice != null ? (
                 <span className="pf-card__sub" data-numeric>
@@ -280,7 +315,8 @@ export function SavingsZone({
               <div>
                 <dt>{copy.sharesLabel}</dt>
                 <dd data-numeric>
-                  {formatAmount(vault.myShares, locale)} {vault.shareSymbol}
+                  {formatAmount(vault.myShares, locale)}{' '}
+                  <span className="ax-ticker">{vault.shareSymbol}</span>
                 </dd>
               </div>
             </dl>
@@ -321,17 +357,26 @@ export function VaultZone({ locale, vaultRows }: { locale: Locale; vaultRows: Va
         </header>
         <div className="pf-table-wrap">
           <table className="pf-table">
+            <colgroup>
+              {/* Column widths = header ink width + shared gap (solved in globals.css): equal
+                  visual whitespace between adjacent headers, content left-aligned */}
+              <col className="pf-vault__col-verse" />
+              <col className="pf-vault__col-shares" />
+              <col className="pf-vault__col-apr" />
+              <col className="pf-vault__col-redeems" />
+              <col className="pf-vault__col-act" />
+            </colgroup>
             <thead>
               <tr>
                 <th scope="col">{copy.colVerse}</th>
-                <th scope="col" data-numeric className="pf-vault__col-shares">
-                  <span className="pf-vault__num">{copy.shares}</span>
+                <th scope="col" data-numeric>
+                  {copy.shares}
                 </th>
-                <th scope="col" data-numeric className="pf-vault__col-apy">
-                  <span className="pf-vault__num">{copy.apy}</span>
+                <th scope="col" data-numeric>
+                  {copy.apr}
                 </th>
-                <th scope="col" data-numeric className="pf-vault__col-redeems">
-                  <span className="pf-vault__num">{copy.redeems}</span>
+                <th scope="col" data-numeric>
+                  {copy.redeems}
                 </th>
                 <th scope="col" aria-label={copy.withdrawCta} />
               </tr>
@@ -343,36 +388,35 @@ export function VaultZone({ locale, vaultRows }: { locale: Locale; vaultRows: Va
                     {/* Stage badges stay out of the holdings table: the row
                         identity = the verse symbol suffices */}
                     <Link href={verseHref(locale, row.verse.id)}>
-                      <strong>{row.verse.symbol}</strong>
+                      <strong className="ax-ticker">{row.verse.symbol}</strong>
                     </Link>
                   </th>
-                  <td data-numeric className="pf-vault__col-shares">
-                    <span className="pf-vault__num">
-                      {formatAmount(row.myShares, locale, true)} {row.shareSymbol}
-                    </span>
+                  <td data-numeric>
+                    {formatAmount(row.myShares, locale, true)}{' '}
+                    <span className="ax-ticker">{row.shareSymbol}</span>
                   </td>
-                  <td data-numeric className="pf-vault__col-apy">
-                    <span className="pf-vault__num">{formatPercent(row.apy7d, locale)}%</span>
+                  <td data-numeric>
+                    {row.apr7d == null ? '--' : `${formatPercent(row.apr7d, locale)}%`}
                   </td>
-                  <td data-numeric className="pf-vault__col-redeems">
+                  <td data-numeric>
                     {row.readyTotal > 0 ? (
-                      <span className="pf-claimable pf-vault__num">
+                      <span className="pf-claimable">
                         <span data-numeric>
-                          {formatAmount(row.readyTotal, locale, true)} {row.verse.symbol}
+                          {formatAmount(row.readyTotal, locale, true)}{' '}
+                          <span className="ax-ticker">{row.verse.symbol}</span>
                         </span>
                         <small>{copy.ready}</small>
                       </span>
                     ) : row.waitingTotal > 0 ? (
-                      <span className="pf-claimable pf-vault__num" data-kind="waiting">
+                      <span className="pf-claimable" data-kind="waiting">
                         <span data-numeric>
-                          {formatAmount(row.waitingTotal, locale, true)} {row.verse.symbol}
+                          {formatAmount(row.waitingTotal, locale, true)}{' '}
+                          <span className="ax-ticker">{row.verse.symbol}</span>
                         </span>
                         <small>{copy.waiting}</small>
                       </span>
                     ) : (
-                      <span aria-hidden="true" className="pf-vault__num">
-                        --
-                      </span>
+                      <span aria-hidden="true">--</span>
                     )}
                   </td>
                   <td>
@@ -399,14 +443,14 @@ export function VaultZone({ locale, vaultRows }: { locale: Locale; vaultRows: Va
           </table>
         </div>
         {/* Mobile stacked ledger rows: verse identity + Stake/Withdraw deep links +
-            fact columns (shares / 7-day APY / redeem status, green = withdrawable); display:none
+            fact columns (shares / 7-day APR / redeem status, green = withdrawable); display:none
             on desktop */}
         <ul className="pf-mrows">
           {vaultRows.map((row) => (
             <li key={row.verse.id} className="pf-mrow">
               <div className="pf-mrow__head">
                 <Link href={verseHref(locale, row.verse.id)} className="pf-mrow__verse">
-                  <strong>{row.verse.symbol}</strong>
+                  <strong className="ax-ticker">{row.verse.symbol}</strong>
                 </Link>
                 <span className="pf-mrow__act">
                   {row.readyTotal > 0 ? (
@@ -426,12 +470,15 @@ export function VaultZone({ locale, vaultRows }: { locale: Locale; vaultRows: Va
                 <div>
                   <dt>{copy.shares}</dt>
                   <dd data-numeric>
-                    {formatAmount(row.myShares, locale, true)} {row.shareSymbol}
+                    {formatAmount(row.myShares, locale, true)}{' '}
+                    <span className="ax-ticker">{row.shareSymbol}</span>
                   </dd>
                 </div>
                 <div>
-                  <dt>{copy.apy}</dt>
-                  <dd data-numeric>{formatPercent(row.apy7d, locale)}%</dd>
+                  <dt>{copy.apr}</dt>
+                  <dd data-numeric>
+                    {row.apr7d == null ? '--' : `${formatPercent(row.apr7d, locale)}%`}
+                  </dd>
                 </div>
                 <div>
                   <dt>{copy.redeems}</dt>
@@ -439,14 +486,16 @@ export function VaultZone({ locale, vaultRows }: { locale: Locale; vaultRows: Va
                     {row.readyTotal > 0 ? (
                       <span className="pf-claimable">
                         <span data-numeric>
-                          {formatAmount(row.readyTotal, locale, true)} {row.verse.symbol}
+                          {formatAmount(row.readyTotal, locale, true)}{' '}
+                          <span className="ax-ticker">{row.verse.symbol}</span>
                         </span>
                         <small>{copy.ready}</small>
                       </span>
                     ) : row.waitingTotal > 0 ? (
                       <span className="pf-claimable" data-kind="waiting">
                         <span data-numeric>
-                          {formatAmount(row.waitingTotal, locale, true)} {row.verse.symbol}
+                          {formatAmount(row.waitingTotal, locale, true)}{' '}
+                          <span className="ax-ticker">{row.verse.symbol}</span>
                         </span>
                         <small>{copy.waiting}</small>
                       </span>

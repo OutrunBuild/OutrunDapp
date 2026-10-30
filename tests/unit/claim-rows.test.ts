@@ -16,17 +16,17 @@ describe('deriveClaimRows', () => {
   it('renders all four cards in display order with hero + extra legs', () => {
     const rows = deriveClaimRows({
       ...base,
-      preorder: { claimable: 1240.5, claimed: 2000 },
+      preorder: { claimable: 1240.5, claimed: 2000, total: 4154.49 },
       yt: { claimable: 512 },
       fees: { uAsset: 18.2, pt: 3.4 },
       lp: { meme: 320.6, uAsset: 4.1 },
     });
-    expect(rows.map((row) => row.kind)).toEqual(['preorder', 'yt', 'fees', 'lp']);
+    expect(rows.map((row) => row.kind)).toEqual(['preorder', 'fees', 'yt', 'lp']);
     expect(rows[0].main).toEqual({ amount: 1240.5, symbol: 'CACTUS' });
-    expect(rows[0].claimed).toBe(2000);
-    expect(rows[1].main).toEqual({ amount: 512, symbol: 'YT-CACTUS' });
-    expect(rows[2].main).toEqual({ amount: 18.2, symbol: 'UUSD' });
-    expect(rows[2].extra).toEqual([{ amount: 3.4, symbol: 'PT-CACTUS' }]);
+    expect(rows[0].total).toBe(4154.49);
+    expect(rows[1].main).toEqual({ amount: 18.2, symbol: 'UUSD' });
+    expect(rows[1].extra).toEqual([{ amount: 3.4, symbol: 'PT-CACTUS' }]);
+    expect(rows[2].main).toEqual({ amount: 512, symbol: 'YT-CACTUS' });
     expect(rows[3].main).toEqual({ amount: 320.6, symbol: 'CACTUS' });
     expect(rows[3].extra).toEqual([{ amount: 4.1, symbol: 'UUSD' }]);
   });
@@ -47,6 +47,9 @@ describe('deriveClaimRows', () => {
       deriveClaimRows({ ...base, preorder: { claimable: 1, claimed: 0, progress: 0.78 } })[0]
         .progress,
     ).toBe(0.78);
+    expect(
+      deriveClaimRows({ ...base, preorder: { claimable: 1, claimed: 0 } })[0].total,
+    ).toBeNull();
   });
 
   it('promotes the sole non-zero leg to hero when the first currency is zero', () => {

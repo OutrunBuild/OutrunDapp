@@ -2,10 +2,12 @@
 // Symbol occupancy wiring: the debounced probe effect and the submit-time fail-closed gate. The
 // pure-function seams are pinned in create-symbol-occupancy.test.ts; this file pins the branches
 // those seams feed — including the one the high-risk tier rests on: buildAndStart must neither
-// price nor send a registration whose symbol the hub reports as taken.
+// price nor send a registration whose symbol the hub reports as taken. Submit runs the whole
+// chain in one click (there is no review station), so every gate below is observed end-to-end.
 import { createElement } from 'react';
+import { toHex } from 'viem';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 import { CreateForm } from '../../components/create/create-form';
 import type { Asset, ChainInfo, CreateConfig, Locale } from '../../lib/data/fixture-repository';
@@ -20,10 +22,34 @@ const probeState = vi.hoisted(() => ({
   // bigint | null: the submit-time re-quote leg feeds totalFee == null fail-closed, so tests
   // must be able to stage a null quote without fighting the mock's type.
   quoteRegistrationFanOut: vi.fn(async (): Promise<bigint | null> => 1n),
-  executeSession: vi.fn(),
+  quoteSpokeRegisterFee: vi.fn(
+    async (..._args: readonly unknown[]): Promise<bigint | null> => 9000000000000000n,
+  ),
+  executeSession: vi.fn(async (_spec: unknown): Promise<unknown> => undefined),
 }));
 
-// Mutable wallet shape so the confirm-gate variants below can arm/disarm the review card;
+// Server-side hub reads for the spoke-origin path: the fan-out value quote and the occupancy
+// verdict, both string/boolean|null shaped exactly like the real actions' returns.
+const hubState = vi.hoisted(() => ({
+  fanOutFee: '8000000000000000' as string | null,
+  availability: vi.fn(async (_symbol: string) => null as boolean | null),
+}));
+
+// Launch status dialog's stuck-packet retry: jsdom never reaches the server action.
+vi.mock('@/lib/data/registration-retry', () => ({
+  retryStuckRegistrationDelivery: vi.fn(
+    async (): Promise<{ ok: boolean; relayed: number; errors: string[] } | null> => null,
+  ),
+}));
+
+// The form navigates to the new Verse from the status dialog; jsdom has no App Router.
+vi.mock('next/navigation', () => ({
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn() }),
+  usePathname: () => '/memeverse/launch',
+  useSearchParams: () => new URLSearchParams(),
+}));
+
+// Mutable wallet shape so the launch-gate variants below can arm/disarm the submit slot;
 // defaults match the armed happy path the older tests were written against.
 const centerState = vi.hoisted(() => ({
   source: 'real' as 'real' | 'harness',
@@ -48,8 +74,24 @@ vi.mock('../../components/global/execution-reads', async (importOriginal) => {
       symbol: string,
     ): Promise<boolean | null> => probeState.readSymbolAvailable(symbol),
     quoteRegistrationFanOut: (): Promise<bigint | null> => probeState.quoteRegistrationFanOut(),
+    quoteSpokeRegisterFee: (...args: readonly unknown[]): Promise<bigint | null> =>
+      probeState.quoteSpokeRegisterFee(...args),
   };
 });
+
+vi.mock('@/lib/data/hub-registration-reads', () => ({
+  quoteHubRegistrationFanOutFee: () => Promise.resolve(hubState.fanOutFee),
+  readHubSymbolAvailability: (symbol: string): Promise<boolean | null> =>
+    hubState.availability(symbol),
+}));
+
+// Launch status dialog poller: no hub record in this harness, so the dialog stays in its
+// "waiting for the registration center" state instead of reaching for a real RPC.
+vi.mock('@/lib/data/registration-spread', () => ({
+  readHubSymbolRegistration: () => Promise.resolve(null),
+  readRegistrationSpread: (verseId: string, chainIds: number[]) =>
+    Promise.resolve(chainIds.map((chainId) => ({ chainId, registered: false }))),
+}));
 
 vi.mock('../../components/global/use-account-center', () => ({
   useAccountCenter: () => ({
@@ -113,13 +155,55 @@ function renderForm() {
   );
 }
 
+const SPOKE_CHAINS: ChainInfo[] = [
+  {
+    chainId: 84532,
+    name: 'Base Sepolia',
+    env: 'testnet',
+    nativeSymbol: 'ETH',
+    sourceRef: 'test',
+  },
+];
+// deployments/84532.json MemeverseRegistrarOmnichain — the real spoke table the venue branch reads.
+// Live-tested 2026-10-30: delivery WITH the headroomed drop lands (Registration event on the hub),
+// delivery WITHOUT value reverts InsufficientLzFee — the drop must ride as the lzReceive msg.value.
+const SPOKE_REGISTRAR = '0xE93aaaDE7fA070e87126C2db319C0A20762C9601' as const;
+
+function renderSpokeForm() {
+  return render(
+    createElement(CreateForm, {
+      locale: 'en' as Locale,
+      assets: ASSETS,
+      chains: SPOKE_CHAINS,
+      walletChains: SPOKE_CHAINS,
+      config: CONFIG,
+      occupiedSymbols: [],
+    }),
+  );
+}
+
 /** A complete, valid registration shape — everything the submit gate reads except the symbol. */
-function fillForm(container: HTMLElement, symbol: string) {
+async function fillForm(container: HTMLElement, symbol: string) {
   fireEvent.change(container.querySelector('#create-logo') as HTMLInputElement, {
     target: {
       files: [new File([new Uint8Array([1, 2, 3])], 'logo.png', { type: 'image/png' })],
     },
   });
+  // The pick opens the crop station: complete the square crop so the preview (and hasLogo) lands.
+  // The confirm click must wait for the enabled flush — the onCropComplete callback runs outside
+  // act, and React filters synthetic clicks on still-disabled buttons.
+  await waitFor(() => expect(cropperState.latest).not.toBeNull());
+  cropperState.latest!.onCropComplete({}, { x: 0, y: 0, width: 512, height: 512 });
+  await waitFor(() =>
+    expect((screen.getByRole('button', { name: 'Confirm' }) as HTMLButtonElement).disabled).toBe(
+      false,
+    ),
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+  await waitFor(() => expect(container.querySelector('.create-logo__box img')).toBeTruthy());
+  // The preview commit landed outside act: drain its passive effects here so late effect work
+  // cannot interleave with the submit assertions below (settleEffects waits out the rest).
+  await act(async () => {});
   fireEvent.change(screen.getByPlaceholderText('Enter token name…'), {
     target: { value: 'Moon Verse' },
   });
@@ -134,13 +218,54 @@ function fillForm(container: HTMLElement, symbol: string) {
   });
 }
 
+// The interactive crop UI needs layout/pointer events jsdom lacks; the stub hands the dialog's
+// onCropComplete to the test so the confirm path can be driven deterministically.
+const cropperState = vi.hoisted(() => ({
+  latest: null as { onCropComplete: (area: unknown, pixels: unknown) => void } | null,
+}));
+
+vi.mock('react-easy-crop', () => ({
+  default: (props: { onCropComplete: (area: unknown, pixels: unknown) => void }) => {
+    cropperState.latest = props;
+    return null;
+  },
+}));
+
+// Dimension decode runs on real pixels in a browser; jsdom has no codec — the stub pins a
+// passing 512×512 unless a test stages a different intrinsic size (null = undecodable bytes).
+let decodedLogoSize: { width: number; height: number } | null = { width: 512, height: 512 };
+// Flipped per-test to stage an encode failure (both toBlob attempts return null).
+let logoEncodeOk = true;
+// Module-level so the rect-mapping assertion can inspect what the crop pipeline drew.
+const drawImageMock = vi.fn();
+
 beforeAll(() => {
   // jsdom ships neither; the logo picker creates an object URL on every accepted file.
   URL.createObjectURL = vi.fn(() => 'blob:test-logo');
   URL.revokeObjectURL = vi.fn();
+  vi.stubGlobal(
+    'createImageBitmap',
+    vi.fn(async () => {
+      if (!decodedLogoSize) throw new DOMException('undecodable');
+      return { ...decodedLogoSize, close: () => undefined };
+    }),
+  );
+  // The crop output render is canvas-based: jsdom's canvas has no 2d context, so the test pins a
+  // recording stub and a toBlob gated by logoEncodeOk.
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
+    drawImage: drawImageMock,
+  } as unknown as CanvasRenderingContext2D);
+  vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation(
+    (callback: (blob: Blob | null) => void) =>
+      callback(logoEncodeOk ? new Blob(['logo'], { type: 'image/webp' }) : null),
+  );
 });
 
 beforeEach(() => {
+  decodedLogoSize = { width: 512, height: 512 };
+  logoEncodeOk = true;
+  drawImageMock.mockClear();
+  cropperState.latest = null;
   centerState.source = 'real';
   centerState.connected = true;
   centerState.chainId = GOV_CHAIN_ID;
@@ -149,7 +274,11 @@ beforeEach(() => {
   probeState.readSymbolAvailable.mockReset();
   probeState.readSymbolAvailable.mockResolvedValue(null);
   probeState.quoteRegistrationFanOut.mockClear();
+  probeState.quoteSpokeRegisterFee.mockClear();
   probeState.executeSession.mockClear();
+  hubState.fanOutFee = '8000000000000000';
+  hubState.availability.mockReset();
+  hubState.availability.mockResolvedValue(null);
 });
 
 afterEach(cleanup);
@@ -254,25 +383,33 @@ describe('symbol occupancy probe (debounced inline hint)', () => {
   });
 });
 
+/** Waits out both debounced effects (probe + fee quote) so a late timer cannot consume a
+ *  queued mock answer or break a "not called" assertion after the submit-time clear. The final
+ *  400ms window lets the quote effect's debounce chain converge: a straggler re-arm fires inside
+ *  the wait and commits the same fee (no further re-render, no further re-arm), so the clear
+ *  below cannot observe a stray quote. */
+async function settleEffects(symbol: string) {
+  await waitFor(() => expect(probeState.readSymbolAvailable).toHaveBeenCalledWith(symbol));
+  await waitFor(() => expect(probeState.quoteRegistrationFanOut).toHaveBeenCalled());
+  await new Promise((resolve) => setTimeout(resolve, 500));
+}
+
 describe('submit-time re-probe (fail-closed gate)', () => {
   it('prices and sends nothing when the re-probe answers false', async () => {
     probeState.readSymbolAvailable.mockResolvedValueOnce(null); // debounced hint: unresolved
     probeState.readSymbolAvailable.mockResolvedValue(false); // submit-time re-probe: taken
     const { container } = renderForm();
 
-    fillForm(container, 'MOON');
-    // Let the debounced probe land first, so the submit read is unambiguously the second call.
-    await waitFor(() => expect(probeState.readSymbolAvailable).toHaveBeenCalledWith('MOON'));
+    await fillForm(container, 'MOON');
+    // Let the debounced probe and quote land first, so the submit read is unambiguously the
+    // second call and no timer outlives the mock clear below.
+    await settleEffects('MOON');
 
-    fireEvent.click(screen.getByRole('button', { name: 'Launch' }));
-    await screen.findByText('Confirm Your Registration');
-    // The debounced fee-card quote already ran while typing; clear it so the assertion below can
-    // only be satisfied by the submit-time re-quote inside buildAndStart.
     probeState.quoteRegistrationFanOut.mockClear();
-    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Launch' }));
 
-    // The review card names the deterministic cause: an occupied block shows the symbolTaken
-    // copy, not the generic transient-failure degrade copy.
+    // The form names the deterministic cause: an occupied block shows the symbolTaken copy at
+    // the symbol field, not the generic transient-failure degrade copy.
     await waitFor(() =>
       expect(screen.getByText('Symbol is temporarily taken. Please try again later.')).toBeTruthy(),
     );
@@ -286,13 +423,11 @@ describe('submit-time re-probe (fail-closed gate)', () => {
     probeState.readSymbolAvailable.mockResolvedValue(true);
     const { container } = renderForm();
 
-    fillForm(container, 'MOON');
-    await waitFor(() => expect(probeState.readSymbolAvailable).toHaveBeenCalledWith('MOON'));
+    await fillForm(container, 'MOON');
+    await settleEffects('MOON');
 
-    fireEvent.click(screen.getByRole('button', { name: 'Launch' }));
-    await screen.findByText('Confirm Your Registration');
     probeState.quoteRegistrationFanOut.mockClear();
-    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Launch' }));
 
     await waitFor(() => expect(probeState.quoteRegistrationFanOut).toHaveBeenCalled());
     expect(screen.queryByText(/the request failed/i)).toBeNull();
@@ -303,13 +438,11 @@ describe('submit-time re-probe (fail-closed gate)', () => {
     probeState.readSymbolAvailable.mockResolvedValueOnce(null); // submit-time re-probe: unreadable
     const { container } = renderForm();
 
-    fillForm(container, 'MOON');
-    await waitFor(() => expect(probeState.readSymbolAvailable).toHaveBeenCalledWith('MOON'));
+    await fillForm(container, 'MOON');
+    await settleEffects('MOON');
 
-    fireEvent.click(screen.getByRole('button', { name: 'Launch' }));
-    await screen.findByText('Confirm Your Registration');
     probeState.quoteRegistrationFanOut.mockClear();
-    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Launch' }));
 
     // The gate only blocks a definite `false`: null is an unresolved verdict, and tightening the
     // check to `!== true` would strand creation on every RPC hiccup. Wait out the full submit
@@ -324,44 +457,38 @@ describe('submit-time re-probe (fail-closed gate)', () => {
     probeState.readSymbolAvailable.mockResolvedValue(true); // submit-time re-probe: free
     const { container } = renderForm();
 
-    fillForm(container, 'MOON');
-    await waitFor(() => expect(probeState.readSymbolAvailable).toHaveBeenCalledWith('MOON'));
+    await fillForm(container, 'MOON');
+    await settleEffects('MOON');
 
-    fireEvent.click(screen.getByRole('button', { name: 'Launch' }));
-    await screen.findByText('Confirm Your Registration');
-    // The debounced fee-card quote already ran while typing; clear it so the null below can only
-    // reach buildAndStart's submit-time re-quote.
+    // Clear the debounced fee-card quote so the null below can only reach buildAndStart's
+    // submit-time re-quote.
     probeState.quoteRegistrationFanOut.mockClear();
     probeState.quoteRegistrationFanOut.mockResolvedValueOnce(null);
-    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Launch' }));
 
     await waitFor(() => expect(screen.getByText(/the request failed/i)).toBeTruthy());
     expect(probeState.executeSession).not.toHaveBeenCalled();
   });
 });
 
-describe('review re-entry (stale resolve verdict hygiene)', () => {
-  // The review card renders resolveFailed unconditionally, so re-entering review must show only
-  // the current round's verdict: a stale 'occupied' from an earlier Confirm would name a symbol
-  // the hub no longer reports as taken. handleSubmit is the only entry into reviewing, so the
-  // clear must happen there (create-form.tsx, setResolveFailed(null) before setReviewing(true)).
-  it('clears the occupied slot when the form re-enters review after a failed submit', async () => {
+describe('re-launch after a failed round (stale resolve verdict hygiene)', () => {
+  // The launch foot renders the unavailable slot unconditionally, so a new launch must show only
+  // the current round's verdict: handleSubmit's clear (create-form.tsx, setResolveFailed(null)
+  // before buildAndStart) plus the epoch bump retiring any in-flight round must let the second
+  // launch run to completion instead of inheriting round one's failure.
+  it('runs a fresh round end-to-end after an occupied block', async () => {
     probeState.readSymbolAvailable.mockResolvedValueOnce(null); // debounced hint: unresolved
     probeState.readSymbolAvailable.mockResolvedValue(false); // submit-time re-probe: taken
     const { container } = renderForm();
 
-    fillForm(container, 'MOON');
-    // Let the debounced probe land unresolved first, or its verdict would block the launch gate.
-    await waitFor(() => expect(probeState.readSymbolAvailable).toHaveBeenCalledWith('MOON'));
+    await fillForm(container, 'MOON');
+    await settleEffects('MOON');
 
     fireEvent.click(screen.getByRole('button', { name: 'Launch' }));
-    await screen.findByText('Confirm Your Registration');
-    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
     await waitFor(() =>
       expect(screen.getByText('Symbol is temporarily taken. Please try again later.')).toBeTruthy(),
     );
 
-    fireEvent.click(screen.getByRole('button', { name: 'Revise' }));
     // The occupied fail path also writes the probe verdict for the unchanged symbol, so
     // relaunching as-is would be blocked by the submit gate — retype a fresh candidate and let
     // its free verdict land before relaunching.
@@ -369,57 +496,338 @@ describe('review re-entry (stale resolve verdict hygiene)', () => {
     fireEvent.change(screen.getByPlaceholderText('Enter token symbol'), {
       target: { value: 'NOON' },
     });
-    await waitFor(() => expect(probeState.readSymbolAvailable).toHaveBeenCalledWith('NOON'));
+    await settleEffects('NOON');
     await waitFor(() =>
       expect(screen.queryByText('Symbol is temporarily taken. Please try again later.')).toBeNull(),
     );
 
     fireEvent.click(screen.getByRole('button', { name: 'Launch' }));
-    await screen.findByText('Confirm Your Registration');
-    // Before the next Confirm runs, nothing on the review card may name the previous round's
-    // occupied verdict.
-    expect(screen.queryByText('Symbol is temporarily taken. Please try again later.')).toBeNull();
+    // The second launch drives the full chain: the stale occupied verdict neither gates nor
+    // displays, and exactly one write (this round) is staged.
+    await waitFor(() => expect(probeState.executeSession).toHaveBeenCalledTimes(1));
+    expect(screen.queryByText(/the request failed/i)).toBeNull();
   });
 });
 
-describe('review confirm gate (disabled state mirrors the handler guard)', () => {
-  it('keeps both buttons with Confirm disabled for a harness wallet (prototype baseline)', async () => {
+describe('spoke-origin launch (governance chain without the hub)', () => {
+  // deployments/84532.json carries only MemeverseRegistrarOmnichain, so the gov exec chain
+  // resolves to the spoke venue: the native-drop value comes from the server-side hub quote and
+  // the send targets registerAtCenter. The hub-side value rides with 1.1× headroom (underquoting
+  // sticks the packet; overage settles as center dust).
+  it('composes the quote from the server value and sends registerAtCenter', async () => {
+    centerState.chainId = 84532;
+    probeState.readSymbolAvailable.mockResolvedValue(true);
+    const { container } = renderSpokeForm();
+
+    await fillForm(container, 'MOON');
+    // Debounced hint rides the server action on this venue; settle both debounced legs so the
+    // call captured below is a complete one
+    await waitFor(() => expect(hubState.availability).toHaveBeenCalledWith('MOON'));
+    await waitFor(() => expect(probeState.quoteSpokeRegisterFee).toHaveBeenCalled());
+
+    // nativeDrop = 1.1 × the server-quoted hub fan-out fee (args: reader, registrar, param, drop)
+    const [, registrar, , nativeDrop] = probeState.quoteSpokeRegisterFee.mock.calls[0];
+    expect(registrar).toBe(SPOKE_REGISTRAR);
+    expect(nativeDrop).toBe(8800000000000000n);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Launch' }));
+    await waitFor(() => expect(probeState.executeSession).toHaveBeenCalled());
+
+    const spec = probeState.executeSession.mock.calls[0][0] as {
+      review: { functionName: string; targetContract: string };
+      value: bigint;
+      calls: readonly { callData: string }[];
+    };
+    expect(spec.review.functionName).toBe('registerAtCenter');
+    expect(spec.review.targetContract).toBe(SPOKE_REGISTRAR);
+    // tx msg.value = the registrar quote (delivery fee + the native drop, one payment)
+    expect(spec.value).toBe(9000000000000000n);
+    // the uri placeholder rides the payload (InvalidLength guards an empty one on-chain)
+    expect(
+      spec.calls.some((call) => call.callData.includes(toHex('urn:outrun:verse:MOON').slice(2))),
+    ).toBe(true);
+    expect(screen.queryByText(/the request failed/i)).toBeNull();
+  });
+
+  it('fails closed on an occupied symbol without pricing the send', async () => {
+    centerState.chainId = 84532;
+    hubState.availability.mockResolvedValue(false);
+    const { container } = renderSpokeForm();
+
+    await fillForm(container, 'MOON');
+    await waitFor(() => expect(hubState.availability).toHaveBeenCalledWith('MOON'));
+    // Settle the debounced fee quote first so the clear below only excludes submit-time calls
+    await waitFor(() => expect(probeState.quoteSpokeRegisterFee).toHaveBeenCalled());
+
+    probeState.quoteSpokeRegisterFee.mockClear();
+    fireEvent.click(screen.getByRole('button', { name: 'Launch' }));
+
+    await waitFor(() =>
+      expect(screen.getByText('Symbol is temporarily taken. Please try again later.')).toBeTruthy(),
+    );
+    expect(probeState.quoteSpokeRegisterFee).not.toHaveBeenCalled();
+    expect(probeState.executeSession).not.toHaveBeenCalled();
+  });
+
+  it('keeps the generic failure copy when the server-side value quote fails', async () => {
+    centerState.chainId = 84532;
+    hubState.fanOutFee = null;
+    const { container } = renderSpokeForm();
+
+    await fillForm(container, 'MOON');
+    await waitFor(() => expect(hubState.availability).toHaveBeenCalledWith('MOON'));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Launch' }));
+
+    await waitFor(() => expect(screen.getByText(/the request failed/i)).toBeTruthy());
+    expect(probeState.executeSession).not.toHaveBeenCalled();
+  });
+});
+
+describe('launch gate (disabled state mirrors the handler guard)', () => {
+  it('keeps Launch disabled for a harness wallet (prototype baseline)', async () => {
     centerState.source = 'harness';
     const { container } = renderForm();
 
-    fillForm(container, 'MOON');
-    fireEvent.click(screen.getByRole('button', { name: 'Launch' }));
-    await screen.findByText('Confirm Your Registration');
+    await fillForm(container, 'MOON');
 
-    expect((screen.getByRole('button', { name: 'Confirm' }) as HTMLButtonElement).disabled).toBe(
+    expect((screen.getByRole('button', { name: 'Launch' }) as HTMLButtonElement).disabled).toBe(
       true,
     );
+    expect(probeState.executeSession).not.toHaveBeenCalled();
   });
 
-  it('swaps Confirm for the in-place switch CTA when a real wallet is parked off the gov exec chain', async () => {
+  it('swaps Launch for the in-place switch CTA when a real wallet is parked off the gov exec chain', async () => {
     centerState.chainId = 1;
     const { container } = renderForm();
 
-    fillForm(container, 'MOON');
-    fireEvent.click(screen.getByRole('button', { name: 'Launch' }));
-    await screen.findByText('Confirm Your Registration');
+    await fillForm(container, 'MOON');
 
-    expect(screen.queryByRole('button', { name: 'Confirm' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Launch' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Switch to BNB Smart Chain Testnet' }));
     await waitFor(() =>
       expect(providerState.switchProviderChain).toHaveBeenCalledWith(GOV_CHAIN_ID),
     );
   });
 
-  it('arms Confirm once the real wallet sits on the gov exec chain', async () => {
+  it('arms Launch once the real wallet sits on the gov exec chain', async () => {
     const { container } = renderForm();
 
-    fillForm(container, 'MOON');
-    fireEvent.click(screen.getByRole('button', { name: 'Launch' }));
-    await screen.findByText('Confirm Your Registration');
+    await fillForm(container, 'MOON');
 
-    expect((screen.getByRole('button', { name: 'Confirm' }) as HTMLButtonElement).disabled).toBe(
+    expect((screen.getByRole('button', { name: 'Launch' }) as HTMLButtonElement).disabled).toBe(
       false,
     );
+  });
+});
+
+// The governance chain is only `omnichainIds[0]` (the YieldVault/Governor venue); neither
+// `registration()` nor `registerAtCenter()` constrains the origin chain, so a wallet on any
+// chain carrying a venue must be able to submit without switching networks.
+describe('cross-chain launch (submit chain independent of governance chain)', () => {
+  const CENTER = '0xA8101c6D52479f9B73A7b806fCeCAD0D07975046' as const;
+  const BSC_TESTNET: ChainInfo = {
+    chainId: GOV_CHAIN_ID,
+    name: 'BNB Smart Chain Testnet',
+    env: 'testnet',
+    nativeSymbol: 'BNB',
+    sourceRef: 'test',
+  };
+
+  function renderTwoChainForm(chainOrder: ChainInfo[]) {
+    return render(
+      createElement(CreateForm, {
+        locale: 'en' as Locale,
+        assets: ASSETS,
+        chains: chainOrder,
+        walletChains: chainOrder,
+        config: CONFIG,
+        occupiedSymbols: [],
+      }),
+    );
+  }
+
+  it('submits through the spoke registrar while the governance chain stays on the hub', async () => {
+    // Governance chain = the first option (BSC Testnet, hub); the wallet sits on Base Sepolia.
+    centerState.chainId = 84532;
+    probeState.readSymbolAvailable.mockResolvedValue(true);
+    const { container } = renderTwoChainForm([BSC_TESTNET, SPOKE_CHAINS[0]!]);
+
+    await fillForm(container, 'MOON');
+    await waitFor(() => expect(hubState.availability).toHaveBeenCalledWith('MOON'));
+    await waitFor(() => expect(probeState.quoteSpokeRegisterFee).toHaveBeenCalled());
+
+    const launch = screen.getByRole('button', { name: 'Launch' }) as HTMLButtonElement;
+    expect(launch.disabled).toBe(false);
+    fireEvent.click(launch);
+    await waitFor(() => expect(probeState.executeSession).toHaveBeenCalled());
+
+    const spec = probeState.executeSession.mock.calls[0]![0] as {
+      review: { functionName: string; targetContract: string; chainId: number };
+      expectedChainId: number;
+    };
+    expect(spec.review.functionName).toBe('registerAtCenter');
+    expect(spec.review.targetContract).toBe(SPOKE_REGISTRAR);
+    expect(spec.review.chainId).toBe(84532);
+    expect(spec.expectedChainId).toBe(84532);
+  });
+
+  it('submits hub-direct from the hub wallet while the governance chain is a spoke', async () => {
+    // Governance chain = the first option (Base Sepolia); the wallet sits on the hub.
+    centerState.chainId = GOV_CHAIN_ID;
+    probeState.readSymbolAvailable.mockResolvedValue(true);
+    const { container } = renderTwoChainForm([SPOKE_CHAINS[0]!, BSC_TESTNET]);
+
+    await fillForm(container, 'MOON');
+    await waitFor(() => expect(probeState.readSymbolAvailable).toHaveBeenCalled());
+
+    const launch = screen.getByRole('button', { name: 'Launch' }) as HTMLButtonElement;
+    expect(launch.disabled).toBe(false);
+    fireEvent.click(launch);
+    await waitFor(() => expect(probeState.executeSession).toHaveBeenCalled());
+
+    const spec = probeState.executeSession.mock.calls[0]![0] as {
+      review: { functionName: string; targetContract: string; chainId: number };
+      expectedChainId: number;
+      value: bigint;
+    };
+    expect(spec.review.functionName).toBe('registration');
+    expect(spec.review.targetContract).toBe(CENTER);
+    expect(spec.review.chainId).toBe(GOV_CHAIN_ID);
+    expect(spec.expectedChainId).toBe(GOV_CHAIN_ID);
+    // msg.value = the wallet-chain quoteSend total (mock: 1n) — the hub fan-out cost as quoted
+    // on the submit chain, never the spoke-side server quote
+    expect(spec.value).toBe(1n);
+  });
+});
+
+describe('logo crop pipeline (input floors, dialog handoff)', () => {
+  const pickLogo = (container: HTMLElement) =>
+    fireEvent.change(container.querySelector('#create-logo') as HTMLInputElement, {
+      target: {
+        files: [new File([new Uint8Array([1, 2, 3])], 'logo.png', { type: 'image/png' })],
+      },
+    });
+
+  it('rejects a pick below the 96px floor with the field error and no crop station', async () => {
+    decodedLogoSize = { width: 1, height: 512 };
+    const { container } = renderForm();
+
+    pickLogo(container);
+
+    await waitFor(() =>
+      expect(screen.getByText('That image is under 96×96px. Choose a larger one.')).toBeTruthy(),
+    );
+    expect(container.querySelector('.create-logo__box img')).toBeNull();
+    expect(screen.queryByText('Crop token logo')).toBeNull();
+  });
+
+  it('maps undecodable bytes to the bad-type error', async () => {
+    decodedLogoSize = null;
+    const { container } = renderForm();
+
+    pickLogo(container);
+
+    await waitFor(() => expect(screen.getByText('Use a PNG, JPG, or WebP image.')).toBeTruthy());
+    expect(screen.queryByText('Crop token logo')).toBeNull();
+  });
+
+  it('rejects a non-whitelisted MIME type without decoding or opening the crop station', async () => {
+    const { container } = renderForm();
+
+    fireEvent.change(container.querySelector('#create-logo') as HTMLInputElement, {
+      target: {
+        files: [new File([new Uint8Array([1, 2, 3])], 'logo.gif', { type: 'image/gif' })],
+      },
+    });
+
+    await waitFor(() => expect(screen.getByText('Use a PNG, JPG, or WebP image.')).toBeTruthy());
+    expect(screen.queryByText('Crop token logo')).toBeNull();
+    expect(container.querySelector('.create-logo__box img')).toBeNull();
+  });
+
+  it('rejects a pick over the 10 MB input ceiling before any decode', async () => {
+    const { container } = renderForm();
+
+    fireEvent.change(container.querySelector('#create-logo') as HTMLInputElement, {
+      target: {
+        files: [new File([new Uint8Array(10 * 1024 * 1024 + 1)], 'big.png', { type: 'image/png' })],
+      },
+    });
+
+    await waitFor(() =>
+      expect(screen.getByText('That image is over 10 MB. Choose a smaller one.')).toBeTruthy(),
+    );
+    expect(screen.queryByText('Crop token logo')).toBeNull();
+    expect(container.querySelector('.create-logo__box img')).toBeNull();
+  });
+
+  it('maps a double encode failure to its own field error, not the bad-type copy', async () => {
+    logoEncodeOk = false;
+    const { container } = renderForm();
+
+    fireEvent.change(container.querySelector('#create-logo') as HTMLInputElement, {
+      target: {
+        files: [new File([new Uint8Array([1, 2, 3])], 'logo.png', { type: 'image/png' })],
+      },
+    });
+    await waitFor(() => expect(screen.getByText('Crop token logo')).toBeTruthy());
+    cropperState.latest!.onCropComplete({}, { x: 0, y: 0, width: 512, height: 512 });
+    await waitFor(() =>
+      expect((screen.getByRole('button', { name: 'Confirm' }) as HTMLButtonElement).disabled).toBe(
+        false,
+      ),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+
+    await waitFor(() =>
+      expect(screen.getByText('That image could not be processed. Try again.')).toBeTruthy(),
+    );
+    expect(screen.queryByText('Crop token logo')).toBeNull();
+    expect(container.querySelector('.create-logo__box img')).toBeNull();
+  });
+
+  it('opens the crop station for a passing pick and accepts the confirmed crop', async () => {
+    const { container } = renderForm();
+
+    pickLogo(container);
+
+    await waitFor(() => expect(screen.getByText('Crop token logo')).toBeTruthy());
+    cropperState.latest!.onCropComplete({}, { x: 10, y: 20, width: 480, height: 480 });
+    // Same enabled-flush wait as fillForm: the callback lands outside act
+    await waitFor(() =>
+      expect((screen.getByRole('button', { name: 'Confirm' }) as HTMLButtonElement).disabled).toBe(
+        false,
+      ),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+
+    await waitFor(() => expect(container.querySelector('.create-logo__box img')).toBeTruthy());
+    expect(screen.queryByText('Crop token logo')).toBeNull();
+    // The one coordinate seam between the cropper and the output canvas: the confirmed rect
+    // passes through in source-pixel space, the destination window is the fixed 512² square
+    expect(drawImageMock).toHaveBeenCalledWith(
+      expect.objectContaining({ width: 512, height: 512 }),
+      10,
+      20,
+      480,
+      480,
+      0,
+      0,
+      512,
+      512,
+    );
+  });
+
+  it('returns without a preview when the crop is cancelled', async () => {
+    const { container } = renderForm();
+
+    pickLogo(container);
+    await waitFor(() => expect(screen.getByText('Crop token logo')).toBeTruthy());
+
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+
+    await waitFor(() => expect(screen.queryByText('Crop token logo')).toBeNull());
+    expect(container.querySelector('.create-logo__box img')).toBeNull();
   });
 });

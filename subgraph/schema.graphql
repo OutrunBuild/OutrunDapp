@@ -257,6 +257,15 @@ type CdpPositionEvent @entity(immutable: true) {
   tx: Bytes!
 }
 
+type CdpPosition @entity(immutable: false) {
+  id: ID! # {chainId}-cdp-{sp}-{positionId} — position ids are per-SP-contract sequences
+  chainId: Int!
+  sp: Bytes!
+  positionId: BigInt!
+  owner: Bytes!
+  openedAt: BigInt!
+}
+
 type PsmSwap @entity(immutable: true) {
   id: ID! # {chainId}-{psm}-{blockNumber}-{logIndex}
   chainId: Int!
@@ -405,4 +414,44 @@ type VaultActivity @entity(immutable: true) {
   toDelegate: Bytes
   blockTimestamp: BigInt!
   tx: Bytes!
+}
+
+# --- Yield vault APR precompute (mapping-maintained window samples) --------------------------
+# The MemecoinYieldVault template maintains one hot row + per-hour/day closing share prices so
+# realized-return windows never scan the unbounded VaultActivity log: every read is an id
+# lookup. Share price is piecewise constant between accruals (deposits/redeems mint and burn
+# at the current rate), so a bucket's last accrual rate IS the exact share price at that
+# hour's/day's close, and the carried rate fills any hour/day without accruals.
+
+type Vault @entity(immutable: false) {
+  id: ID! # {chainId}-{vault}
+  chainId: Int!
+  vault: Bytes!
+  deployedAt: BigInt! # DeployYieldVault event time = settlement = the inception age anchor
+  firstAccrualAt: BigInt # first AccumulateYields (null = none yet → every window is at par)
+  lastRate: BigInt! # latest AccumulateYields exchangeRate (assets per 1e18 shares)
+  lastRateAt: BigInt! # that accrual's block timestamp
+  totalAccrued: BigInt! # sum of yield amounts credited to holders (burn-when-empty excluded: it emits no event)
+  # Share price at (lastRateAt - W) for the product windows, resolved by the mapping at the
+  # last accrual (par = 1e18 when the vault had no accrual yet at that moment). The front end
+  # owns the annualization formula; the indexer only stores raw window samples.
+  startRate7d: BigInt!
+  startRate14d: BigInt!
+  startRate30d: BigInt!
+}
+
+type VaultRateHour @entity(immutable: false) {
+  id: ID! # {chainId}-{vault}-{hour}
+  chainId: Int!
+  vault: Bytes!
+  hour: BigInt! # floor(blockTimestamp / 3600)
+  rate: BigInt! # last accrual rate within the hour (= the hour's closing share price)
+}
+
+type VaultRateDay @entity(immutable: false) {
+  id: ID! # {chainId}-{vault}-{day}
+  chainId: Int!
+  vault: Bytes!
+  day: BigInt! # floor(blockTimestamp / 86400)
+  rate: BigInt! # last accrual rate within the day (= the day's closing share price)
 }

@@ -57,6 +57,18 @@ export type VerseRaisedSums = {
   present: Set<string>;
 };
 
+/** One mapping-maintained `Vault` row: raw window samples for the realized staking APR. Rates
+ *  are raw 1e18-base BigInt strings — the annualization formula lives in the front end. */
+export type VaultAprStateView = {
+  vault: string;
+  deployedAtSec: number;
+  lastRate: string;
+  lastRateAtSec: number;
+  startRate7d: string;
+  startRate14d: string;
+  startRate30d: string;
+};
+
 export type HomeMetricsView = {
   verseCount: number;
   deployedVerseCount: number;
@@ -327,6 +339,27 @@ export interface GraphOnchainRepository {
    *  Null = not locked yet, chain not configured, or graph failure — the caller degrades,
    *  never fabricates. */
   getVerseLockedAt(chainId: number, verseId: bigint): Promise<number | null>;
+  /** Share price at a realized-return window's cutoff: the exchange rate of the last
+   *  `AccumulateYields` at or before `cutoffSec` (null rate = no accrual before it → par). */
+  getVaultAccrualBefore(
+    chainId: number,
+    vault: string,
+    cutoffSec: number,
+  ): Promise<DataResult<{ timestamp: number; rate: string } | null>>;
+  /** Mapping-maintained `Vault` rows for a batch of vault addresses (one id_in lookup): the
+   *  realized-return window samples resolved at each vault's latest accrual. Absent rows mean
+   *  the vault (or this feature) is not indexed yet — the caller degrades, never fabricates. */
+  getVaultAprStates(
+    chainId: number,
+    vaults: readonly string[],
+  ): Promise<DataResult<Map<string, VaultAprStateView>>>;
+  /** Share price at a realized-return window's cutoff: the exchange rate of the last
+   *  `AccumulateYields` at or before `cutoffSec` (null rate = no accrual before it → par). */
+  getVaultAccrualBefore(
+    chainId: number,
+    vault: string,
+    cutoffSec: number,
+  ): Promise<DataResult<{ timestamp: number; rate: string } | null>>;
   /** Live index head of one chain's subgraph (uncached `_meta` read) — the freshness gate
    * for post-write refreshes: the caller waits until this reaches the write's block. */
   getIndexedBlock(chainId: number): Promise<number | null>;
@@ -866,6 +899,91 @@ class GraphRepository implements GraphOnchainRepository {
       );
       return null;
     }
+  }
+
+  /**
+   * Share price at a realized-return window's cutoff: the `exchangeRate` of the last
+   * `AccumulateYields` at or before `cutoffSec`. The rate is emitted by the vault itself, so the
+   * baseline needs no interpolation — share price is piecewise constant between accruals, and
+   * deposits/redeems mint and burn at the current rate (no price move). A `null` rate means no
+   * accrual before the cutoff, i.e. the vault was still at par.
+   */
+  async getVaultAccrualBefore(
+    chainId: number,
+    vault: string,
+    cutoffSec: number,
+  ): Promise<DataResult<{ timestamp: number; rate: string } | null>> {
+    const r = await this.querySilently<{
+      vaultActivities: Array<{ blockTimestamp: string; exchangeRate: string | null }>;
+    }>(
+      chainId,
+      `query VaultAccrualBefore($vault: Bytes!, $cutoff: BigInt!) {
+        vaultActivities(first: 1, orderBy: blockTimestamp, orderDirection: desc,
+          where: { vault: $vault, kind: "yields-accumulated", blockTimestamp_lte: $cutoff }) {
+          blockTimestamp exchangeRate
+        }
+        ${META_FRAGMENT}
+      }`,
+      { vault: vault.toLowerCase(), cutoff: String(Math.floor(cutoffSec)) },
+    );
+    if (r.status !== 'ok') return r;
+    const row = r.data.vaultActivities[0];
+    const timestamp = Number(row?.blockTimestamp);
+    const rate = row?.exchangeRate;
+    if (!rate || !Number.isFinite(timestamp) || timestamp <= 0) return ok(null);
+    return ok({ timestamp, rate });
+  }
+
+  /**
+   * Batched read of the mapping-maintained `Vault` rows, keyed by vault address (lowercase).
+   * Every row carries the window start prices resolved at that vault's latest accrual, so the
+   * list path never touches the unbounded activity log.
+   */
+  async getVaultAprStates(
+    chainId: number,
+    vaults: readonly string[],
+  ): Promise<DataResult<Map<string, VaultAprStateView>>> {
+    if (vaults.length === 0) return ok(new Map());
+    const ids = vaults.map((vault) => `${chainId}-${vault.toLowerCase()}`);
+    const r = await this.querySilently<{
+      vaults: Array<{
+        id: string;
+        verseId: string;
+        deployedAt: string;
+        lastRate: string;
+        lastRateAt: string;
+        startRate7d: string;
+        startRate14d: string;
+        startRate30d: string;
+      }>;
+    }>(
+      chainId,
+      `query VaultAprStates($ids: [ID!]) {
+        vaults(where: { id_in: $ids }) {
+          id deployedAt lastRate lastRateAt startRate7d startRate14d startRate30d
+        }
+        ${META_FRAGMENT}
+      }`,
+      { ids },
+    );
+    if (r.status !== 'ok') return r;
+    const out = new Map<string, VaultAprStateView>();
+    for (const row of r.data.vaults) {
+      const deployedAtSec = Number(row.deployedAt);
+      const lastRateAtSec = Number(row.lastRateAt);
+      if (!Number.isFinite(deployedAtSec) || deployedAtSec <= 0) continue;
+      if (!Number.isFinite(lastRateAtSec) || lastRateAtSec < deployedAtSec) continue;
+      out.set(row.id, {
+        vault: row.id,
+        deployedAtSec,
+        lastRate: row.lastRate,
+        lastRateAtSec,
+        startRate7d: row.startRate7d,
+        startRate14d: row.startRate14d,
+        startRate30d: row.startRate30d,
+      });
+    }
+    return ok(out);
   }
 
   async getIndexedBlock(chainId: number): Promise<number | null> {

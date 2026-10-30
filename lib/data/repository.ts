@@ -11,7 +11,7 @@
 import type { Abi } from 'viem';
 import {
   getChainConfig,
-  TESTNET_CHAIN_IDS,
+  REGISTRATION_HUB_CHAIN_ID,
   type OutrunChainConfig,
   type ResolvedChain,
 } from '../web3/chains';
@@ -639,17 +639,10 @@ class RpcOnchainRepository implements OnchainRepository {
   }
 
   async getRegistrationPreview(symbol: string): Promise<DataResult<RegistrationPreviewView>> {
-    // Symbol gate + duration bounds live on the registration hub (MemeverseRegistrationCenter);
-    // remote chains only carry the omnichain registrar facade
-    const hubChainId = TESTNET_CHAIN_IDS.find((id) => {
-      const resolved = this.configFor(id);
-      return (
-        resolved.status === 'ok' &&
-        contractAddress(resolved.config, 'MemeverseRegistrationCenter') !== undefined
-      );
-    });
-    if (hubChainId === undefined)
-      return unavailable('undeployed', 'no deployed MemeverseRegistrationCenter on any testnet');
+    // Symbol gate + duration bounds live at the single registration hub
+    // (MemeverseRegistrationCenter); spokes only carry the omnichain registrar facade. The hub is
+    // a fixed deployment fact (REGISTRATION_HUB_CHAIN_ID), not a per-call search.
+    const hubChainId = REGISTRATION_HUB_CHAIN_ID;
     const c = this.chain(hubChainId);
     if (c.status !== 'ok') return c;
     const center = this.requireContract(c.data.config, 'MemeverseRegistrationCenter');

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 // Cross-page infinite scroll: advancing ?page= must accumulate prior windows instead
-// of replacing them (B5-R2-P1-004). Pinned at the component layer — the href-level key
+// of replacing them. Pinned at the component layer — the href-level key
 // pin lives in discovery-browser-key.test.ts.
 // next/link + next/navigation are stubbed (unit scope: accumulation state, not routing).
 import { createElement } from 'react';

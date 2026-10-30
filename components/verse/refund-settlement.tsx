@@ -25,8 +25,8 @@ function kindLabel(kind: Participation['kind'], locale: Locale) {
   return copy.verse.preorderKind
 }
 
-/** Refund settlement body (per-kind legs + total + the sample-anchored claim CTA). Same
- *  retired-server-path family as the 「你的参与」 stat: the SSR legs come from the
+/** Refund settlement body (per-kind legs + total + the sample-anchored claim CTA). Personal
+ *  values never ride the server path (same as the 「你的参与」 stat): the SSR legs come from the
  *  participations fixture (empty on onchain builds), so a real wallet reads its own ledger
  *  client-side — normal/preorder legs drop out once their one-shot isRefunded flag flips
  *  (the claim keeps the amounts on chain, MemeverseSettlementImpl.sol:61). The interest leg's

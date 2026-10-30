@@ -18,3 +18,19 @@ export type VerseStage = 'genesis' | 'locked' | 'unlocked' | 'refund';
 // client components import it here; fixture-repository and the onchain adapter re-export from
 // this single source.
 export const PROTECTION_WINDOW_MS = 24 * 60 * 60 * 1000;
+
+/** Whether one chain's launcher already holds the registered Verse. */
+export type ChainRegistrationState = {
+  chainId: number;
+  registered: boolean;
+};
+
+/** Hub `symbolRegistry` record: the uniqueId the hub derived for a symbol. */
+export type HubRegistrationRecord = {
+  /** uint256, serialized (server-action boundary) */
+  uniqueId: string;
+  /** uint64 genesis deadline, serialized */
+  endTime: string;
+  /** uint192 replication counter, serialized */
+  nonce: string;
+};

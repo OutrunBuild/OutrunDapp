@@ -514,8 +514,8 @@ export function SwapPanel({
 
   const gasQuote = useGasQuote({
     locale,
-    chainId: pendingSpec?.review.chainId ?? null,
-    eoa: (pendingSpec?.review.account as Hex | undefined) ?? null,
+    chainId: pendingSpec?.expectedChainId ?? null,
+    eoa: ((pendingSpec?.account ?? pendingSpec?.review?.account) as Hex | undefined) ?? null,
     kernel: (pendingSpec?.kernel as Hex | undefined) ?? null,
     data: pendingSpec?.batchCallData ?? null,
     active: pendingSpec != null && tx.display === 'idle',

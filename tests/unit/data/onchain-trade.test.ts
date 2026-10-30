@@ -59,6 +59,9 @@ function view(verseId: bigint, uAsset: string = UUSD) {
 const graphMock = vi.hoisted(() => ({
   getVerseDetail: vi.fn(),
   getGovernanceStatus: vi.fn(),
+  getVerseLockedAt: vi.fn(),
+  getVaultAccrualBefore: vi.fn(),
+  getVaultAprStates: vi.fn(),
 }));
 vi.mock('@/lib/data/graph/graph-repository', () => ({
   getGraphRepository: () => graphMock,
@@ -408,17 +411,46 @@ describe('getPolPosition onchain', () => {
 });
 
 // Staking: protocol half real off the vault (totalAssets + per-share conversion), account half
-// slotted (APY has no static source either — history-derived display value).
+// slotted (APR has no static source either — history-derived display value).
 const testAddr = (last: string) => getAddress(`0x0a0aa${'0'.repeat(32)}${last}`);
 describe('getStaking onchain', () => {
   const VAULT = testAddr('004');
 
-  function wireVault(verseId: bigint, opts?: { fails?: boolean }) {
+  const nowSec = () => Math.floor(Date.now() / 1000);
+
+  /** Entity-path state row: vault 10 days old, latest accrual 2 hours ago, prices at
+   *  1.2145 (now) / 1.1 (7d start) / 1.05 (14d) / 1.02 (30d). */
+  function entityRow(overrides?: Partial<Record<string, unknown>>) {
+    return {
+      id: '97-' + VAULT.toLowerCase(),
+      verseId: '9201',
+      deployedAtSec: nowSec() - 10 * 86_400,
+      lastRate: '1214500000000000000',
+      lastRateAtSec: nowSec() - 2 * 3_600,
+      startRate7d: '1100000000000000000',
+      startRate14d: '1050000000000000000',
+      startRate30d: '1020000000000000000',
+      ...overrides,
+    };
+  }
+
+  function wireVault(verseId: bigint, opts?: { fails?: boolean; ageDays?: number }) {
     graphMock.getVerseDetail.mockImplementation((chainId: number, id: bigint) =>
       Promise.resolve(
         chainId === 97 && id === verseId ? ok({ ...view(verseId), yieldVault: VAULT }) : ok(null),
       ),
     );
+    const ageDays = opts?.ageDays ?? 10;
+    graphMock.getVerseLockedAt.mockReset();
+    graphMock.getVerseLockedAt.mockResolvedValue(nowSec() - ageDays * 86_400);
+    // Start-of-window price: 1.1 assets per share, emitted by the accrual at the cutoff
+    graphMock.getVaultAccrualBefore.mockReset();
+    graphMock.getVaultAccrualBefore.mockImplementation(() =>
+      Promise.resolve(ok({ timestamp: nowSec() - 7 * 86_400, rate: '1100000000000000000' })),
+    );
+    // The entity path is the primary read; an unavailable answer drops to the activity fallback
+    graphMock.getVaultAprStates.mockReset();
+    graphMock.getVaultAprStates.mockResolvedValue(unavailable);
     rpcMock.getVerseFinancials.mockResolvedValue(unavailable);
     rpcMock.getVerseRuntime.mockResolvedValue(unavailable);
     if (opts?.fails) rpcMock.getVaultState.mockResolvedValue(unavailable);
@@ -428,19 +460,89 @@ describe('getStaking onchain', () => {
       );
   }
 
-  it('serves totalStaked and the share rate off the vault, slotting APY and the account half', async () => {
-    wireVault(9201n);
+  function wireVaultEntity(verseId: bigint, row: Record<string, unknown>) {
+    wireVault(verseId);
+    graphMock.getVaultAprStates.mockResolvedValue(
+      ok(new Map([['97-' + VAULT.toLowerCase(), row]])),
+    );
+  }
+
+  it('serves totalStaked, the share rate and the realized APR windows off the vault', async () => {
+    wireVaultEntity(9201n, entityRow());
     const adapter = await import('../../../lib/data/onchain-source');
     const staking = await adapter.getStaking('9201');
     expect(staking).not.toBeNull();
     expect(staking!.vaultAddress).toBe(VAULT);
     expect(staking!.totalStaked).toBeCloseTo(5_200_000, 6);
     expect(staking!.assetsPerShare).toBeCloseTo(1.2145, 12);
-    expect(staking!.apy7d).toBeNull();
+    // 10-day-old vault: 7D is available, 14D/30D are not, inception annualizes the 10 days
+    expect(staking!.apr.degraded).toBe(false);
+    expect(staking!.apr.windows.map((entry) => entry.key)).toEqual(['7d', 'inception']);
+    const d7 = staking!.apr.windows.find((entry) => entry.key === '7d')!.value;
+    expect(d7).toBeCloseTo((1.2145 / 1.1 - 1) * (365 / 7), 6);
+    const inception = staking!.apr.windows.find((entry) => entry.key === 'inception')!.value;
+    expect(inception).toBeCloseTo((1.2145 - 1) * (365 / 10), 2);
     expect(staking!.myShares).toBeNull();
     expect(staking!.pendingRedeems).toBeNull();
     expect(staking!.claimableTotal).toBeNull();
     expect(staking!.delegatee).toBeNull();
+  });
+
+  it('a 40-day-old vault exposes 7D/14D/30D plus inception', async () => {
+    wireVault(9203n, { ageDays: 40 });
+    const adapter = await import('../../../lib/data/onchain-source');
+    const staking = await adapter.getStaking('9203');
+    expect(staking!.apr.windows.map((entry) => entry.key)).toEqual([
+      '7d',
+      '14d',
+      '30d',
+      'inception',
+    ]);
+  });
+
+  it('a 3-day-old vault still serves the inception window', async () => {
+    wireVault(9205n, { ageDays: 3 });
+    const adapter = await import('../../../lib/data/onchain-source');
+    const staking = await adapter.getStaking('9205');
+    expect(staking!.apr.degraded).toBe(false);
+    expect(staking!.apr.windows.map((entry) => entry.key)).toEqual(['inception']);
+    expect(graphMock.getVaultAccrualBefore).not.toHaveBeenCalled();
+  });
+
+  it('a window whose latest accrual predates its start reads a real 0', async () => {
+    // Latest accrual 10 days ago: the 7D window contains no accrual at all (price frozen) —
+    // that is a realized 0, while 14D/30D still span it.
+    wireVaultEntity(
+      9206n,
+      entityRow({
+        deployedAtSec: nowSec() - 40 * 86_400,
+        lastRateAtSec: nowSec() - 10 * 86_400,
+      }),
+    );
+    const adapter = await import('../../../lib/data/onchain-source');
+    const staking = await adapter.getStaking('9206');
+    expect(staking!.apr.degraded).toBe(false);
+    const byKey = new Map(staking!.apr.windows.map((entry) => [entry.key, entry.value]));
+    expect(byKey.get('7d')).toBe(0);
+    expect(byKey.get('14d')).toBeCloseTo((1.2145 / 1.05 - 1) * (365 / 14), 6);
+    expect(byKey.get('30d')).toBeCloseTo((1.2145 / 1.02 - 1) * (365 / 30), 6);
+  });
+
+  it('a malformed Vault row degrades instead of dividing by it', async () => {
+    wireVaultEntity(9207n, entityRow({ deployedAtSec: 0 }));
+    const adapter = await import('../../../lib/data/onchain-source');
+    const staking = await adapter.getStaking('9207');
+    expect(staking!.apr.degraded).toBe(true);
+    expect(staking!.apr.windows).toEqual([]);
+  });
+
+  it('an unreadable settlement time degrades the APR cell instead of guessing an age', async () => {
+    wireVault(9204n);
+    graphMock.getVerseLockedAt.mockResolvedValue(null);
+    const adapter = await import('../../../lib/data/onchain-source');
+    const staking = await adapter.getStaking('9204');
+    expect(staking!.apr.degraded).toBe(true);
+    expect(staking!.apr.windows).toEqual([]);
   });
 
   it('a failed vault read collapses to null; genesis has no vault at all', async () => {

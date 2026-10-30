@@ -6,12 +6,12 @@
  * DialogCta) live in components/global/action-dialogs.tsx, shared with the verse tx dialog
  * family (CSS language unchanged); CTAs follow the same semantics as VaultActions: disconnected =
  * a clickable Connect Wallet toggles connection, connected = the action arms the real
- * pipeline (prepare → review → Type-4 / wallet_sendCalls), disabled until execution
+ * pipeline (prepare → Type-4 / wallet_sendCalls), disabled until execution
  * conditions hold (connection, chain, balance/allowance predicates).
  */
 import { useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
-import { X } from 'lucide-react'
+import { Info, X } from 'lucide-react'
 import type { Locale } from '@/lib/data/fixture-repository'
 
 import { getCopy } from '../global/copy'
@@ -32,19 +32,21 @@ import { getActiveEip1193Provider } from '@/lib/web3/active-provider'
 import {
   approvalCall,
   buildSessionWrite,
+  oftExecutorReceiveOptions,
   oftSendCall,
   stakingRedeemCall,
   usrDepositCall,
   usrRedeemCall,
 } from '@/lib/web3/session-actions'
 import { createPublicClient, custom, formatUnits, padHex, type Hex } from 'viem'
-import { estimateBaseUnitsCeil, toBaseUnits } from '@/lib/web3/base-units'
+import { estimateBaseUnitsCeil, formatBaseUnits, toBaseUnits } from '@/lib/web3/base-units'
 import { ChainLogoMark } from '../global/chain-icons'
 import { formatAmount, formatPercent } from '../global/signal-ui'
 import { ActionDialogShell, AmountField, DetailRows, DialogCta } from '../global/action-dialogs'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogTrigger } from '@/components/ui/dialog'
 import { Sheet, SheetClose, SheetContent, SheetTrigger, SheetTitle } from '@/components/ui/sheet'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 
 /** Amount field gate shared by the bridge and PSM-convert dialogs: a typed amount is
  *  actionable only when finite/positive, and an over-balance entry must never reach the wallet
@@ -84,8 +86,9 @@ export function shareAmount(parsed: number, index: number, mode: 'deposit' | 'wi
 // ---------------------------------------------------------------------------
 
 /** Bridge CTA readiness: the OFT send executes on the wallet chain, so the selected
- *  from-chain carries the governance id (mainnet family) and must map onto the wallet's
- *  execution twin while mainnets are undeployed (executionChainId). */
+ *  from-chain must resolve onto the wallet's execution chain. Callers pass the execution
+ *  family (deployed testnets) where the mapping is the identity; mainnet-family ids still
+ *  route through executionChainId, so the comparison holds across both id domains. */
 export function bridgeExecutionReady(
   center: {
     source: string
@@ -116,12 +119,12 @@ export function BridgeDialog({
   locale: Locale
   triggerLabel: string
   assetSymbol: string
-  /** Selectable chains (mainnet family) */
+  /** Selectable chains (execution family: the deployed testnets) */
   chains: Array<{ chainId: number; name: string }>;
   /** This asset's per-chain balances (source for the From-side Max; chains without balance are
-   *  selectable but Max is unavailable). Rows must stay in the governance-id domain (mainnet
-   *  family) so the initial From pick and Max lookup line up with the chips; stage-6 wallet
-   *  reads must normalize twin ids back before feeding rows here. */
+   *  selectable but Max is unavailable). Rows carry the same execution ids as the chips — the
+   *  fixture repository re-homes samples onto the twins and the wallet probe reads the wallet
+   *  chain directly — so the From pick and Max lookup line up with the chips. */
   balancesByChain: Array<{ chainId: number; name: string; amount: number }>;
 }) {
   const copy = getCopy(locale).portfolio.assets
@@ -157,10 +160,12 @@ export function BridgeDialog({
   // the from chain, the same gate that arms execution. The click path re-quotes and funds
   // msg.value with that fresh quote only.
   const [bridgeOpen, setBridgeOpen] = useState(false)
-  const [bridgeFeeText, setBridgeFeeText] = useState<string | null>(null)
+  // Structured fee (value + payment coin) so the render formats it locale-aware, the same
+  // shape the create form's quote card carries
+  const [bridgeFee, setBridgeFee] = useState<{ nativeFee: bigint; symbol: string } | null>(null)
   useEffect(() => {
     if (!bridgeOpen || !executionReady || !valid) {
-      setBridgeFeeText(null)
+      setBridgeFee(null)
       return
     }
     let cancelled = false
@@ -172,7 +177,7 @@ export function BridgeDialog({
           if (provider == null || src?.status !== 'ok' || src.config.contracts.status !== 'deployed') {
             // Same discipline as the dst guard below: an unquotable source shape drops
             // any row standing for the previous send shape.
-            if (!cancelled) setBridgeFeeText(null)
+            if (!cancelled) setBridgeFee(null)
             return
           }
           const uAsset = src.config.contracts.addresses[`UAsset.${assetSymbol}`] as Hex | undefined
@@ -181,7 +186,7 @@ export function BridgeDialog({
             // A guard hit leaves the current send shape unquotable: drop any fee row quoted
             // for the previous shape instead of letting it dangle (the row renders only
             // while a real quote stands for the current shape).
-            if (!cancelled) setBridgeFeeText(null)
+            if (!cancelled) setBridgeFee(null)
             return
           }
           const client = createPublicClient({
@@ -194,7 +199,7 @@ export function BridgeDialog({
           const { decimals } = await readErc20Meta(reader, uAsset)
           const amountLD = toBaseUnits(amount, decimals)
           if (amountLD === 0n) {
-            if (!cancelled) setBridgeFeeText(null)
+            if (!cancelled) setBridgeFee(null)
             return
           }
           const sendParam = {
@@ -202,7 +207,7 @@ export function BridgeDialog({
             to: padHex(center.address as Hex, { size: 32 }),
             amountLD,
             minAmountLD: amountLD,
-            extraOptions: '0x' as Hex,
+            extraOptions: oftExecutorReceiveOptions(),
             composeMsg: '0x' as Hex,
             oftCmd: '0x' as Hex,
           }
@@ -216,14 +221,17 @@ export function BridgeDialog({
             args: [sendParam, false],
           })) as unknown as { nativeFee: bigint }
           if (!cancelled) {
-            setBridgeFeeText(
+            setBridgeFee(
               nativeFee > 0n
-                ? `${formatUnits(nativeFee, 18)} ${src.config.viemChain.nativeCurrency.symbol}`
+                ? {
+                    nativeFee,
+                    symbol: src.config.viemChain.nativeCurrency.symbol,
+                  }
                 : null,
             )
           }
         } catch {
-          if (!cancelled) setBridgeFeeText(null)
+          if (!cancelled) setBridgeFee(null)
         }
       })()
     }, 400)
@@ -281,7 +289,7 @@ export function BridgeDialog({
         to: toBytes32,
         amountLD,
         minAmountLD: amountLD,
-        extraOptions: '0x' as Hex,
+        extraOptions: oftExecutorReceiveOptions(),
         composeMsg: '0x' as Hex,
         oftCmd: '0x' as Hex,
       }
@@ -319,6 +327,7 @@ export function BridgeDialog({
         deadline: Math.floor(Date.now() / 1000) + 3600,
         manifestVersion: resolved.config.contracts.abiVersion,
         crossChain: true,
+        writeScope: { kind: 'portfolio', chainId },
       }
       void tx.executeSession(spec)
     } catch {
@@ -330,7 +339,23 @@ export function BridgeDialog({
 
   return (
     <>
-      <Dialog open={bridgeOpen} onOpenChange={setBridgeOpen}>
+      <Dialog
+        open={bridgeOpen}
+        onOpenChange={(open) => {
+          setBridgeOpen(open)
+          // Opening re-anchors From to the wallet chain (the chain the send executes on) so
+          // the balance row, Max and the fee quote arm without a manual re-pick after the
+          // live probe swaps the SSR rows; To re-picks on collision
+          if (!open) return
+          const wallet = center.chainId
+          if (wallet == null || !chains.some((chain) => chain.chainId === wallet)) return
+          setFromChain(wallet)
+          if (toChain === wallet) {
+            const next = chains.find((chain) => chain.chainId !== wallet)
+            if (next) setToChain(next.chainId)
+          }
+        }}
+      >
       <DialogTrigger data-slot="button" render={<Button variant="outline" size="xs" />}>
         {triggerLabel}
       </DialogTrigger>
@@ -349,7 +374,7 @@ export function BridgeDialog({
                 }
               }}
             >
-              {`${copy.bridgeFrom} · ${chain.name}`}
+              {copy.bridgeFrom} <ChainLogoMark chainId={chain.chainId} size={14} aria-hidden="true" /> {chain.name}
             </button>
           ))}
         </div>
@@ -363,7 +388,7 @@ export function BridgeDialog({
                 data-selected={toChain === chain.chainId || undefined}
                 onClick={() => setToChain(chain.chainId)}
               >
-                {`${copy.bridgeTo} · ${chain.name}`}
+                {copy.bridgeTo} <ChainLogoMark chainId={chain.chainId} size={14} aria-hidden="true" /> {chain.name}
               </button>
             ))}
         </div>
@@ -390,11 +415,51 @@ export function BridgeDialog({
                 '--'
               ),
             ],
-            ...(bridgeFeeText != null
-              ? [[copy.bridgeFee, <span data-numeric>{bridgeFeeText}</span>] as [string, ReactNode]]
-              : []),
           ]}
         />
+        {/* Cross-chain fee block mirrors the create form's quote card: LayerZero mark + label +
+            provenance ⓘ on the left, the native-coin value on the right; it renders only while
+            a real quote stands for the current send shape (no placeholder, no backfill) */}
+        {bridgeFee != null ? (
+          <div className="create-fee">
+            <div className="create-fee__row">
+              <span className="create-fee__title">
+                <span className="create-fee__label">
+                  {/* Official LayerZero mark as a CSS mask over the cyan token — same asset
+                      discipline as the create form (never redrawn) */}
+                  <span className="create-fee__mark" aria-hidden="true" />
+                  {copy.bridgeFee}
+                </span>
+                <Tooltip>
+                  <TooltipTrigger
+                    className="create-info create-fee__info"
+                    aria-label={copy.bridgeFeeInfoTitle}
+                  >
+                    <Info aria-hidden="true" />
+                  </TooltipTrigger>
+                  <TooltipContent data-fee-tooltip="">
+                    <div className="create-fee__tooltip">
+                      <strong>{copy.bridgeFeeInfoTitle}</strong>
+                      <p>{copy.bridgeFeeInfoBody}</p>
+                      <span className="create-fee__powered">
+                        {copy.bridgeFeePoweredBy}
+                        <img
+                          src="/brand/layerzero-wordmark.png"
+                          alt={getCopy(locale).common.brandLayerZero}
+                          width={46}
+                          height={12}
+                        />
+                      </span>
+                    </div>
+                  </TooltipContent>
+                </Tooltip>
+              </span>
+              <span className="create-fee__value" data-numeric>
+                {formatBaseUnits(bridgeFee.nativeFee, 18, locale)} {bridgeFee.symbol}
+              </span>
+            </div>
+          </div>
+        ) : null}
         <DialogCta
           locale={locale}
           connected={connected}
@@ -526,6 +591,17 @@ export function ConvertDialog({
                 <span key="fee" data-numeric>
                   {formatPercent(fee * 100, locale)}%
                 </span>
+              ),
+            ],
+            [
+              copy.convertYouReceive,
+              valid && fee != null ? (
+                <span key="receive" data-numeric>
+                  {formatAmount(parsed * (1 - fee), locale)}{' '}
+                  {mode === 'mint' ? uAssetSymbol : reserveSymbol}
+                </span>
+              ) : (
+                '--'
               ),
             ],
             // Mint cap headroom constrains only the Mint direction (PSM mint cap); not shown on the
@@ -759,6 +835,7 @@ export function CdpRedeemDialog({
         deadline: Math.floor(Date.now() / 1000) + 3600,
         manifestVersion: resolved.config.contracts.abiVersion,
         crossChain: false,
+        writeScope: { kind: 'portfolio', chainId },
       }
       void tx.executeSession(spec)
     } catch {
@@ -785,6 +862,9 @@ export function CdpRedeemDialog({
           onValue={setAmount}
           tokenSymbol={uAssetSymbol}
           ariaLabel={`${copy.amount} (${uAssetSymbol})`}
+          // Redeem is a repay: the fill can't exceed the outstanding debt (the CTA gate
+          // already rejects above-debt inputs — Max must prefill inside the same bound)
+          maxValue={debt}
         />
         <DetailRows
           rows={[
@@ -982,6 +1062,7 @@ export function UsrSavingsDialog({
         deadline: Math.floor(Date.now() / 1000) + 3600,
         manifestVersion: resolved.config.contracts.abiVersion,
         crossChain: false,
+        writeScope: { kind: 'portfolio', chainId },
       }
       void tx.executeSession(spec)
     } catch {
@@ -1077,7 +1158,7 @@ export function UsrSavingsDialog({
 // hit layer, chain distribution detail + CTA row (children = the Convert/Bridge dialog triggers).
 // Tapping a CTA does NOT collapse the panel — the nested dialog opens via its own base-ui Portal
 // stacked above the panel. Only the ≤54rem hit layer is visible;
-// desktop inline buttons work as before (the trigger cannot serve double duty, two independent
+// desktop inline buttons stay the action path (the trigger cannot serve double duty, two independent
 // instances open/close independently).
 // ---------------------------------------------------------------------------
 
@@ -1121,7 +1202,7 @@ export function AssetActionsSheet({
             {chains.map((chain) => (
               <li key={chain.chainId}>
                 <span className="pf-asset-sheet__chain">
-                  <ChainLogoMark chainId={chain.chainId} size={16} aria-hidden="true" />
+                  <ChainLogoMark chainId={chain.chainId} size={20} aria-hidden="true" />
                   <span>{chain.name}</span>
                 </span>
                 <span data-numeric>{formatAmount(chain.amount, locale, true)}</span>

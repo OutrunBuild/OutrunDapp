@@ -38,6 +38,8 @@ const ALLOWLIST = {
     'typescript-eslint': '8.68.0',
     // web3 indexing CLIs
     '@graphprotocol/graph-cli': '0.98.1',
+    // subgraph mapping unit tests (matchstick runner + its AS assert library, versions paired)
+    'matchstick-as': '0.6.0',
   },
   dependencies: {
     zod: '4.6.7',
@@ -53,6 +55,8 @@ const ALLOWLIST = {
     'tailwind-merge': '3.3.1',
     'tw-animate-css': '1.4.0',
     'lightweight-charts': '5.2.1',
+    // logo crop station (Launch form): headless interactive crop, no styling opinions of its own
+    'react-easy-crop': '5.5.7',
     // web3 runtime (viem exact 2.55.10 = exact peer of @privy-io/wagmi 4.0.16)
     wagmi: '3.7.7',
     viem: '2.55.10',

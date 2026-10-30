@@ -22,7 +22,7 @@ export function useTxSuccessGate(tx: WriteFlow): {
   const [receipt, setReceipt] = useState<TxReceipt | null>(null)
   useEffect(() => {
     if (tx.display === 'confirmed') {
-      setReceipt({ hash: tx.context.txHash, chainId: tx.context.review?.chainId ?? null })
+      setReceipt({ hash: tx.context.txHash, chainId: tx.context.chainId })
       setSuccessOpen(true)
       tx.reset()
     }

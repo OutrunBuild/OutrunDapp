@@ -26,6 +26,7 @@
 | 类型 | 函数 | 输出示例（en / zh） |
 |---|---|---|
 | 金额 | `formatAmount(v, locale, compact?)`（通用读数：余额/数量常规量级，无大数分层） | `12,400.5` / `12,400.5`；compact `1.20M` / `120.00万` |
+| Claim Center 卡面金额 | `formatCompactAmount(v, locale)`（`components/global/signal-ui.tsx`：≥1,000 进固定 K/M/B 三层 + 3 位小数，zh 不出万/亿，同 `formatMarketCap` 口径；<1,000 回落 `formatAmount`——K/M/B 层无法表示 17.33 量级） | `267.673M` / `1.240K`、`17.33` |
 | 百分比 | `formatPercent(v, locale)` + `%` | `64.2%` |
 | 日期时间 | `formatDate(iso, locale)` | `Sep 18, 2026, 14:00` / `2026年9月18日 14:00` |
 | 时长 | `formatCountdown(remainingMs, locale)`（`components/global/signal-ui.tsx`，三档共享：天+时/时+分/仅分；单元模板 = `copy.common.countdownDh/Hm/M`，组件内联由 `check:cjk-copy` 拦截；待办区徽章=天+小时档 `staticDuration`，faucet 冷却行=小时+分钟档，见 `component-contract.md` §领取行） | `2d 4h` / `2 天 4 小时` |

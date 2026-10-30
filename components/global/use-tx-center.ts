@@ -42,12 +42,12 @@ export type WriteFlow = {
   context: TxContext;
   display: TxDisplay;
   reviewing: boolean;
-  /** A write is staged, running or holding a terminal state (replaces `display !== 'idle'`). */
+  /** A write is staged, running or holding a terminal state. */
   active: boolean;
   /** Direct EOA write, no review panel (§29: faucet claims). */
   executeDirect: (spec: WriteSpec) => Promise<WriteOutcome>;
   /**
-   * Review-less execution (§29/037): the wallet-appropriate path for the same spec.
+   * Review-less execution (§29): the wallet-appropriate path for the same spec.
    * Embedded wallets walk the Kernel type-4 pipeline; external wallets run the 5792
    * legs in their own prompt (no authorization signing, no review UI).
    */
@@ -144,7 +144,7 @@ function useRealTxCenter(): WriteFlow {
     (spec: WriteSpec) => {
       runSeqRef.current += 1;
       setActive(true);
-      dispatch({ type: 'begin', review: spec.review });
+      dispatch({ type: 'begin', review: spec.review ?? null, chainId: spec.expectedChainId });
     },
     [dispatch],
   );
@@ -229,37 +229,38 @@ function useRealTxCenter(): WriteFlow {
         runningRef.current = false;
         setRunning(false);
       }
-      // Central post-write refresh: any flow whose spec declares `writeScope` gets the server
-      // caches for that scope converged (subgraph-freshness-gated invalidation + prime) and
-      // the page re-rendered. Wiring it HERE — not per dialog — is what stops the
-      // stale-numbers class of bug from reappearing on future write surfaces. The write's own
-      // hash rides along so the freshness gate targets the receipt block (no overshoot past
-      // the write into a perpetually head-trailing index).
+      // Central post-write refresh: any flow whose spec declares `writeScope` gets its
+      // dependent data converged. Wiring it HERE — not per dialog — is what stops the
+      // stale-numbers class of bug from reappearing on future write surfaces. The write's
+      // own hash rides along so the freshness gate targets the receipt block (no overshoot
+      // past the write into a perpetually head-trailing index).
       // A reset generation abandons the live flow: its settled outcome still goes back to
       // the caller, but the central refresh must not fire on it — lastHashRef (written by
       // tx-signed, which runCalls never dispatches) can still point at an earlier write.
-      if (outcome === 'confirmed' && !deps.isStale() && spec.writeScope?.kind === 'verse') {
+      if (outcome === 'confirmed' && !deps.isStale() && spec.writeScope) {
         const scope = spec.writeScope;
-        // Client-side twin of the central refresh: mounted personal-value probes re-read their
-        // batch now (server data converges through refreshVerseAfterWrite below)
+        // Client-side twin of the central refresh: mounted personal-value probes re-read
+        // their batch now. Portfolio values are wallet-provider reads entirely, so for the
+        // portfolio scope this probe re-run IS the convergence — no server refresh exists.
         notifyVerseWrite();
-        const txHash = lastHashRef.current;
-        void refreshVerseAfterWrite({
-          chainId: scope.chainId,
-          verseId: scope.verseId,
-          ...(txHash ? { txHash } : {}),
-        })
-          .catch(() => undefined)
-          .finally(() => router.refresh());
+        if (scope.kind === 'verse') {
+          const txHash = lastHashRef.current;
+          void refreshVerseAfterWrite({
+            chainId: scope.chainId,
+            verseId: scope.verseId,
+            ...(txHash ? { txHash } : {}),
+          })
+            .catch(() => undefined)
+            .finally(() => router.refresh());
+        }
       }
       return outcome;
     },
     [center, dispatch, router, signAuthorization],
   );
 
-  // The review station (startReview → TxReviewPanel → confirm) was deleted wholesale
-  // (the dialog IS the review — executeSession/executeDirect go
-  // straight to the wallet).
+  // The wallet's own confirm screen is the only review — executeSession/executeDirect go
+  // straight to the wallet (no site-side confirm step).
 
   const reset = useCallback(() => {
     runSeqRef.current += 1;

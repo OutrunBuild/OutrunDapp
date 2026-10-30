@@ -1,5 +1,5 @@
 // End-genesis CTA pending label: before the deadline the button shows the countdown,
-// not the action text (the stats card no longer carries a deadline row). Rendered on the
+// not the action text (the stats card carries no deadline row). Rendered on the
 // server so the suites below need no provider: the page's RSC supplies the clock.
 // The clock is pinned to a fixed instant, so these cases fail if the component goes back to
 // reading its own wall clock instead of the server-supplied initialNow.

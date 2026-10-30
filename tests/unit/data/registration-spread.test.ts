@@ -1,0 +1,97 @@
+// The per-chain presence read is the only evidence the Launch status dialog and the verse
+// deployment panel accept: a requested target that never received its message must never read as
+// registered, and an unreadable chain must degrade to "not yet" rather than a fabricated true.
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+const chainState = vi.hoisted(() => ({
+  read: vi.fn(async (_args: unknown): Promise<unknown> => 0n),
+}));
+
+const DEPLOYED = new Set([97, 84532]);
+
+vi.mock('@/lib/web3/public-client', () => ({
+  getPublicClient: (chainId: number) =>
+    DEPLOYED.has(chainId) ? { readContract: chainState.read } : null,
+}));
+
+vi.mock('@/lib/web3/chains', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/web3/chains')>();
+  return {
+    ...actual,
+    getChainConfig: (chainId: number) =>
+      DEPLOYED.has(chainId)
+        ? {
+            status: 'ok',
+            config: {
+              contracts: {
+                status: 'deployed',
+                addresses: {
+                  MemeverseLauncher: '0x00000000000000000000000000000000000000a1',
+                  MemeverseRegistrationCenter: '0x00000000000000000000000000000000000000c1',
+                },
+                abiVersion: 'v1-rc2',
+              },
+            },
+          }
+        : { status: 'not-configured', reason: 'undeployed' },
+  };
+});
+
+import { readHubSymbolRegistration, readRegistrationSpread } from '@/lib/data/registration-spread';
+
+beforeEach(() => {
+  chainState.read.mockReset();
+  chainState.read.mockResolvedValue(0n);
+});
+
+describe('readRegistrationSpread', () => {
+  it('maps the launcher answer to per-chain presence (revert = not landed)', async () => {
+    chainState.read.mockImplementation(async () => {
+      // getStageByVerseId reverts InvalidVerseId when the verse never landed on that chain
+      throw new Error('InvalidVerseId');
+    });
+
+    const spread = await readRegistrationSpread('42', [97, 84532]);
+    expect(spread).toEqual([
+      { chainId: 97, registered: false },
+      { chainId: 84532, registered: false },
+    ]);
+
+    chainState.read.mockResolvedValue(0);
+    const landed = await readRegistrationSpread('42', [97, 84532]);
+    expect(landed).toEqual([
+      { chainId: 97, registered: true },
+      { chainId: 84532, registered: true },
+    ]);
+  });
+
+  it('reads an unconfigured chain as not registered instead of throwing', async () => {
+    const spread = await readRegistrationSpread('7', [97, 1]);
+    expect(spread).toEqual([
+      { chainId: 97, registered: true },
+      { chainId: 1, registered: false },
+    ]);
+  });
+
+  it('treats a malformed verse id as not registered everywhere', async () => {
+    const spread = await readRegistrationSpread('not-a-number', [97]);
+    expect(spread).toEqual([{ chainId: 97, registered: false }]);
+    expect(chainState.read).not.toHaveBeenCalled();
+  });
+});
+
+describe('readHubSymbolRegistration', () => {
+  it('serializes the hub record (uniqueId / endTime / nonce)', async () => {
+    chainState.read.mockResolvedValue([9n, 1234n, 2n]);
+    await expect(readHubSymbolRegistration('MOON')).resolves.toEqual({
+      uniqueId: '9',
+      endTime: '1234',
+      nonce: '2',
+    });
+  });
+
+  it('degrades to null when the hub read fails', async () => {
+    chainState.read.mockRejectedValue(new Error('rpc down'));
+    await expect(readHubSymbolRegistration('MOON')).resolves.toBeNull();
+  });
+});

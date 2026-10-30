@@ -154,7 +154,10 @@ describe('FaucetSwapDialog feedback wiring', () => {
     expect(screen.getByText('Confirming on-chain')).toBeTruthy();
     psmState.tx.display = 'confirmed';
     view.rerender(createElement(FaucetSwapDialog, { locale: 'en' as Locale, swap: SWAP }));
-    await waitFor(() => expect(screen.getByText('Swap complete')).toBeTruthy());
+    // Two-tone title: the lead span and the accent span are separate nodes, so assert the
+    // accent word (the same split the participation receipt asserts above).
+    await waitFor(() => expect(screen.getByText('Success')).toBeTruthy());
+    expect(screen.getByText('Swap')).toBeTruthy();
     // The success receipt replaced the strip (the mocked reset is a no-op, so the
     // `!successOpen` guard is what closed the progress dialog).
     expect(screen.queryByText('Confirmed')).toBeNull();

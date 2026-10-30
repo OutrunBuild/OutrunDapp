@@ -178,7 +178,7 @@ export function ParticipationPanel({
   // Live wallet chain mismatch (provider truth at click time): the cached wagmi/Privy chainId
   // can go stale after an in-wallet network switch — nobody subscribes chainChanged app-side.
   const [liveWrongChain, setLiveWrongChain] = useState(false)
-  // Real pipeline (replaces the retired timer simulation): review dialog → wallet popup.
+  // Real pipeline: review dialog → wallet popup.
   // Every wired funding combination executes (see the wiredKind matrix below); a route whose
   // pay assets resolve no on-chain target (e.g. a stake source without an SP binding) stays
   // unwired and shows the review note instead of a submit action.
@@ -218,8 +218,8 @@ export function ParticipationPanel({
   const gasEditPrev = useRef(false)
   const gasQuote = useGasQuote({
     locale,
-    chainId: pendingSpec?.review.chainId ?? null,
-    eoa: (pendingSpec?.review.account as Hex | undefined) ?? null,
+    chainId: pendingSpec?.expectedChainId ?? null,
+    eoa: ((pendingSpec?.account ?? pendingSpec?.review?.account) as Hex | undefined) ?? null,
     kernel: (pendingSpec?.kernel as Hex | undefined) ?? null,
     data: pendingSpec?.batchCallData ?? null,
     active: pendingSpec != null && tx.display === 'idle',
@@ -1521,9 +1521,7 @@ export function ParticipationPanel({
    * The click path is exactly two wallet round trips: the live chain check (which must pass
    * before a dialog may open — a wrong chain must never reach it) and then the allowance read,
    * which runs behind the already-open dialog. Everything else (verse registry, decimals) is
-   * prefetched, and the gas row is quoted inside the dialog. Previously the dialog waited for
-   * six serial reads (two eth_chainId, the verse tuple, decimals, balance+allowance,
-   * estimateGas+balance) — that wait is what read as "the window takes seconds to appear".
+   * prefetched, and the gas row is quoted inside the dialog.
    * Confirm stays disabled until the spec lands (`pendingSpec == null`).
    */
   function startPreparation(): void {

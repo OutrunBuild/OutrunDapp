@@ -22,7 +22,6 @@ import {
   type ReactNode,
 } from 'react'
 import { formatUnits, toHex, type Hex } from 'viem'
-import { Info } from 'lucide-react'
 
 import type { Locale } from '@/lib/data/fixture-repository'
 import { erc20ReadAbi, launcherAbi, swapRouterAbi } from '@/lib/web3/abis'
@@ -44,11 +43,10 @@ import { ActionDialogShell } from '../global/action-dialogs'
 import { Button } from '@/components/ui/button'
 import { Dialog } from '@/components/ui/dialog'
 import { FieldError } from '@/components/ui/field'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { readPoolKey, readVerseAddresses, type ContractReader } from '../global/execution-reads'
 import { readVerseLockedAt } from '@/lib/data/verse-reads'
 import { getCopy } from '../global/copy'
-import { formatAmount } from '../global/signal-ui'
+import { formatCompactAmount } from '../global/signal-ui'
 import { SwitchChainCta } from '../global/switch-chain-cta'
 import { useAccountCenter } from '../global/use-account-center'
 import { useWalletProviderReader } from '../global/wallet-provider-reader'
@@ -271,11 +269,18 @@ export function ClaimCenterProvider({
           const funds = big(preorderTuple[0])
           const claimed = big(preorderTuple[1])
           if (funds > 0n || claimed > 0n || preorderNow > 0n) {
-            e.preorder = {
-              claimable: asAmount(preorderNow, memeDec),
-              claimed: asAmount(claimed, memeDec),
-              progress: vestProgress,
+            const claimable = asAmount(preorderNow, memeDec)
+            const claimedAmount = asAmount(claimed, memeDec)
+            // Total preorder allocation (purchasedMemecoin = settledMemecoin×funds÷totalFunds)
+            // has no on-chain view (PreorderState is internal storage): recover it from the
+            // vesting clock — (claimable + claimed) ÷ progress, exact at display precision
+            // except floor dust. No progress slot or nothing vested yet → the slot drops.
+            let total: number | undefined
+            if (vestProgress != null && vestProgress > 0) {
+              const derived = (claimable + claimedAmount) / vestProgress
+              if (Number.isFinite(derived) && derived > 0) total = derived
             }
+            e.preorder = { claimable, claimed: claimedAmount, total, progress: vestProgress }
           }
         }
         // Pro-rata base (slots 3+4) — the formula base the YT and fee cards both derive from.
@@ -407,6 +412,19 @@ function rowNoteKey(kind: ClaimRowKind) {
   }
 }
 
+/** Split a formatted amount into figure / fraction / magnitude tier so the ledger can
+ *  treat the parts typographically without breaking the number up: digits and decimals
+ *  keep one size (it must read as a single figure), the dot gets its own span to close the
+ *  monospace cell around it, and the K/M/B only gains unit tracking. Formatting itself
+ *  stays with formatCompactAmount; this only slices its output (both locales' separators
+ *  are "." / ","). */
+function amountParts(value: number, locale: Locale): { int: string; frac: string | null; tier: string | null } {
+  const text = formatCompactAmount(value, locale)
+  const match = /^([\d,]+)(?:\.(\d+))?([KMB])?$/.exec(text)
+  if (!match) return { int: text, frac: null, tier: null }
+  return { int: match[1] ?? text, frac: match[2] ?? null, tier: match[3] ?? null }
+}
+
 export function ClaimCenterPanel({
   locale,
   verseIdParam,
@@ -464,7 +482,7 @@ export function ClaimCenterPanel({
     setClaimRows(
       [row.main, ...row.extra].map((leg) => ({
         label: common.txReceived,
-        value: formatAmount(leg.amount, locale),
+        value: formatCompactAmount(leg.amount, locale),
         symbol: leg.symbol,
       })),
     )
@@ -582,35 +600,63 @@ export function ClaimCenterPanel({
       ) : (
         <ul className="claim-cards">
           {rows.map((row) => (
-            <li key={row.kind} className="claim-card" data-kind={row.kind}>
+            <li
+              key={row.kind}
+              className="claim-card"
+              data-kind={row.kind}
+              data-ready={row.claimable ? 'true' : 'false'}
+            >
               <header className="claim-card__head">
                 <strong className="claim-card__title">{copy[rowTitleKey(row.kind)]}</strong>
-                <Tooltip>
-                  <TooltipTrigger className="create-info" aria-label={copy[rowNoteKey(row.kind)]}>
-                    <Info aria-hidden="true" />
-                  </TooltipTrigger>
-                  <TooltipContent>{copy[rowNoteKey(row.kind)]}</TooltipContent>
-                </Tooltip>
+                {row.progress != null ? (
+                  <span className="claim-card__status">
+                    <span className="ax-signal-dot" aria-hidden="true" />
+                    {copy.claimStatusUnlocking}
+                  </span>
+                ) : null}
               </header>
-              {/* Readout = the POL twin-well ledger anatomy: micro label once, hero number,
-                  equal-basis extra legs stacked below (never one crammed line) */}
+              {/* Readout = the POL twin-well ledger anatomy: micro label, hero number,
+                  equal-basis extra legs stacked below (never one crammed line); the preorder
+                  card's total rides as the right-anchored co-primary readout (the twin-well
+                  head's market-column grammar) */}
               <div className="claim-card__readout">
-                <span className="pol-label">{copy.claimableLabel}</span>
-                <p className="claim-card__amount" data-numeric>
-                  {formatAmount(row.main.amount, locale)} <span className="claim-card__unit">{row.main.symbol}</span>
-                </p>
-                {row.extra.map((leg) => (
-                  <p key={leg.symbol} className="claim-card__leg" data-numeric>
-                    + {formatAmount(leg.amount, locale)} {leg.symbol}
+                <div className="claim-card__primary">
+                  <span className="pol-label">{copy.claimableLabel}</span>
+                  <p className="claim-card__amount" data-numeric>
+                    {formatCompactAmount(row.main.amount, locale)}{' '}
+                    <span className="claim-card__unit ax-ticker">{row.main.symbol}</span>
                   </p>
-                ))}
+                  {row.extra.map((leg) => (
+                    <p key={leg.symbol} className="claim-card__leg" data-numeric>
+                      + {formatCompactAmount(leg.amount, locale)}{' '}
+                      <span className="claim-card__unit ax-ticker">{leg.symbol}</span>
+                    </p>
+                  ))}
+                </div>
+                {row.kind === 'preorder' && row.total != null ? (
+                  <div className="claim-card__total">
+                    <span className="pol-label">{copy.claimPreorderTotalLabel}</span>
+                    <p className="claim-card__amount" data-numeric>
+                      {formatCompactAmount(row.total, locale)}{' '}
+                      <span className="claim-card__unit ax-ticker">
+                        {entitlements?.memecoinSymbol ?? ''}
+                      </span>
+                    </p>
+                  </div>
+                ) : null}
               </div>
               {row.kind === 'preorder' ? (
                 <div className="claim-card__vest">
                   {row.progress != null ? (
-                    <div className="claim-card__meter-row">
+                    <div className="claim-card__meter">
+                      <div className="claim-card__meter-row">
+                        <span className="pol-label">{copy.claimUnlockedLabel}</span>
+                        <span className="claim-card__meter-pct" data-numeric>
+                          {Math.round(row.progress * 100)}%
+                        </span>
+                      </div>
                       <span
-                        className="claim-card__meter"
+                        className="claim-card__meter-track"
                         role="progressbar"
                         aria-label={copy.claimPreorderNote}
                         aria-valuenow={Math.round(row.progress * 100)}
@@ -622,25 +668,14 @@ export function ClaimCenterPanel({
                           style={{ inlineSize: `${Math.min(100, Math.round(row.progress * 100))}%` }}
                         />
                       </span>
-                      <span className="claim-card__meter-pct" data-numeric>
-                        {Math.round(row.progress * 100)}%
-                      </span>
                     </div>
-                  ) : null}
-                  {row.claimed != null ? (
-                    <p className="claim-card__sub">
-                      {copy.claimedLabel}{' '}
-                      <span data-numeric>
-                        {formatAmount(row.claimed, locale)} {entitlements?.memecoinSymbol ?? ''}
-                      </span>
-                    </p>
                   ) : null}
                 </div>
               ) : null}
               <div className="claim-card__actions">
+                <p className="claim-card__note">{copy[rowNoteKey(row.kind)]}</p>
                 <Button
                   variant="outline"
-                  size="sm"
                   className="claim-card__cta"
                   disabled={harnessMode || !row.claimable || tx.running}
                   onClick={() => setPendingRow(row)}
@@ -656,18 +691,42 @@ export function ClaimCenterPanel({
       <Dialog open={pendingRow != null || tx.active} onOpenChange={(open) => !open && closeDialog()}>
         {pendingRow != null ? (
           <ActionDialogShell title={copy.claimDialogTitle} closeLabel={common.close}>
+            {/* Receipt ledger: one claim pays one entitlement in one or more tokens, so the
+                entitlement is named once (nameplate + value-column header) and every row is
+                keyed by its TOKEN — a per-row "Claimable" label made two currencies read as
+                two separate entitlements. */}
             <div className="claim-confirm">
-              <p className="claim-confirm__title">{copy[rowTitleKey(pendingRow.kind)]}</p>
-              <dl className="claim-confirm__legs" data-numeric>
-                {[pendingRow.main, ...pendingRow.extra].map((leg) => (
-                  <div key={leg.symbol}>
-                    <dt>{copy.claimableLabel}</dt>
-                    <dd>
-                      {formatAmount(leg.amount, locale)} {leg.symbol}
-                    </dd>
-                  </div>
-                ))}
-              </dl>
+              <div className="claim-confirm__ledger">
+                <div className="claim-confirm__nameplate">
+                  <p className="claim-confirm__kind">{copy[rowTitleKey(pendingRow.kind)]}</p>
+                  <p className="claim-confirm__group-label">{copy.claimableLabel}</p>
+                </div>
+                <dl className="claim-confirm__legs">
+                  {[pendingRow.main, ...pendingRow.extra].map((leg) => {
+                    const parts = amountParts(leg.amount, locale)
+                    return (
+                      <div key={leg.symbol} className="claim-confirm__leg">
+                        <dt className="claim-confirm__symbol ax-ticker">{leg.symbol}</dt>
+                        <dd className="claim-confirm__amount" data-numeric>
+                          <span>{parts.int}</span>
+                          {/* the dot gets its own span so CSS can pull the mono cell in on
+                              both sides (see .claim-confirm__amount-dot) */}
+                          {parts.frac ? (
+                            <>
+                              <span className="claim-confirm__amount-dot">.</span>
+                              <span>{parts.frac}</span>
+                            </>
+                          ) : null}
+                          {parts.tier ? (
+                            <span className="claim-confirm__amount-tier">{parts.tier}</span>
+                          ) : null}
+                        </dd>
+                      </div>
+                    )
+                  })}
+                </dl>
+              </div>
+              <p className="claim-confirm__note">{copy[rowNoteKey(pendingRow.kind)]}</p>
               <Button
                 className="ax-ghost-cta"
                 size="lg"

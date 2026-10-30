@@ -137,7 +137,8 @@ export const verseSchema = recordSchema.extend({
   // endTime+FIXED_LOCKUP_DURATION (contract constant); missing=unlock-time row not rendered)
   livePhase: z.object({
     volume24h: amountSchema, // 24h four-pool volume snapshot (in uAsset)
-    stakingApy: rateSchema, // Staking APY snapshot (ratio: 5.688=568.8%)
+    // Staking APR is not duplicated here: the card renders the vault sample's 7D window
+    // (staking.json apr.d7), so the list and the detail page can never disagree
     treasuryFundUsd: amountSchema, // DAO treasury balance snapshot (in USD; same USD display convention as the card-header market cap)
   }).optional(),
 });
@@ -290,7 +291,14 @@ export const stakingSchema = recordSchema.extend({
   vaultAddress: fixtureAddressSchema, // YieldVault contract address (fixture sample, deployed on the governance chain)
   totalStaked: amountSchema, // Total staked Memecoin (snapshot)
   assetsPerShare: rateSchema, // 1 share ≈ N Memecoin (convertToAssets includes the virtualAssets buffer)
-  apy7d: rateSchema, // Trailing 7-day realized APY (share-price appreciation annualized, off-chain derived display value)
+  // Realized APR windows (ratio): trailing 7/14/30-day share-price growth plus since-inception,
+  // each simple-annualized — the vault parks its yield, it never reinvests it
+  apr: z.object({
+    d7: rateSchema,
+    d14: rateSchema,
+    d30: rateSchema,
+    inception: rateSchema,
+  }),
   myShares: amountSchema, // Sample account shares
   delegatee: fixtureAddressSchema, // Current delegatee (chosen at staking time, defaults to self)
   pendingRedeems: z.array(z.object({
@@ -328,6 +336,7 @@ export const polPositionSchema = recordSchema.extend({
   // fields with no public on-chain view simply render no slot in live mode) ──
   claimablePreorder: amountSchema.optional(), // Preorder memecoin claimable now (claimablePreorderMemecoin, msg.sender-scoped)
   claimedPreorder: amountSchema.optional(), // Cumulative preorder memecoin already claimed (userPreorderData.claimedMemecoin)
+  preorderTotal: amountSchema.optional(), // User's total preorder memecoin (purchasedMemecoin = settledMemecoin×funds÷totalFunds; live mode derives it from the vesting clock — PreorderState has no public view)
   preorderProgress: rateSchema.optional(), // Linear-unlock progress sample; preorderStates/vesting duration have no public view → live mode renders no progress
   claimableUAssetFee: amountSchema.optional(), // Auxiliary-pool fee share claimable, uAsset leg (claimNormalFees = acc×fund÷totalFunds − claimed)
   claimablePtFee: amountSchema.optional(), // Auxiliary-pool fee share claimable, PT leg (same formula)

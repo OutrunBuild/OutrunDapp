@@ -411,16 +411,19 @@ describe('runSession × wallet replacement', () => {
       { ...sessionSpec(), crossChain: true },
       depsFor(replacementProvider('repriced'), events),
     );
-    expect(outcome).toBe('pending');
-    expect(events.at(-1)).toEqual({ type: 'source-confirmed', hash: REPLACEMENT_HASH });
+    expect(outcome).toBe('confirmed');
+    expect(events.at(-2)).toEqual({ type: 'source-confirmed', hash: REPLACEMENT_HASH });
+    expect(events.at(-1)).toEqual({ type: 'receipt-success', hash: REPLACEMENT_HASH });
     const context = events.reduce(
       reduceTx,
       reduceTx(INITIAL_TX_CONTEXT, {
         type: 'begin',
         review: review(),
+        chainId: review().chainId,
       }),
     );
     expect(context.txHash).toBe(REPLACEMENT_HASH);
+    expect(context.state).toBe('Confirmed');
   });
 
   it('a cancel on a cross-chain write never reports the source leg as confirmed', async () => {
@@ -490,14 +493,16 @@ describe('runSession × wallet replacement', () => {
     expect(eventTypes(events).at(-1)).toBe('receipt-pending');
   });
 
-  it('a stale cross-chain source leg keeps pending and skips source-confirmed', async () => {
+  it('a stale cross-chain source leg suppresses machine events but still settles confirmed', async () => {
     const events: TxEvent[] = [];
     const reset = resetDuringWait(replacementProvider('repriced'));
     const outcome = await runSession(
       { ...sessionSpec(), crossChain: true },
       depsFor(reset.provider, events, reset.isStale),
     );
-    expect(outcome).toBe('pending');
+    // Stale suppresses the dispatches (the machine was reset mid-flight) — the settlement
+    // itself still decides the outcome, same as the single-chain path.
+    expect(outcome).toBe('confirmed');
     expect(events.some((event) => event.type === 'source-confirmed')).toBe(false);
   });
 });

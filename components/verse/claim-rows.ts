@@ -16,8 +16,9 @@ export type ClaimRow = {
   main: ClaimRowLeg
   /** Additional same-basis legs, display order (uAsset first, PT second; memecoin first, uAsset second) */
   extra: ClaimRowLeg[]
-  /** Preorder: cumulative claimed-to-date in memecoin (stat-sub line); null elsewhere */
-  claimed: number | null
+  /** Preorder: the user's total preorder allocation (purchasedMemecoin — no on-chain
+   *  view, derived from the vesting clock; null = unknown → slot drops); null elsewhere */
+  total: number | null
   /** Linear-unlock progress 0–1 (time-based: elapsed ÷ duration); the schedule lives in
    *  namespaced storage with no public view, so live mode reads it via raw storage slots
    *  and a failed read just leaves the slot absent (fixture samples carry it) */
@@ -30,8 +31,8 @@ export type ClaimEntitlements = {
   memecoinSymbol: string
   /** null = raise asset unresolved from the deployment tables; its legs drop (null 不渲染) */
   uAssetSymbol: string | null
-  /** Preorder position (claimable + claimed-to-date); absent = no position */
-  preorder?: { claimable: number; claimed: number; progress?: number }
+  /** Preorder position (claimable + claimed-to-date + total allocation); absent = no position */
+  preorder?: { claimable: number; claimed: number; total?: number; progress?: number }
   /** One-shot initial YT (absent = not eligible or already claimed) */
   yt?: { claimable: number }
   /** Auxiliary-pool fee share (absent = nothing pending) */
@@ -46,7 +47,9 @@ function extras(entries: Array<[number, string | null]>): ClaimRowLeg[] {
     .map(([amount, symbol]) => ({ amount, symbol: symbol as string }))
 }
 
-/** Cards in display order: preorder unlock → initial YT → fee share → LP fees. */
+/** Cards in display order: preorder unlock → auxiliary-pool fee share → initial YT →
+ *  LP fees (the fee share card rides beside the vesting preorder card so the one-shot
+ *  YT card stops stretching against the tallest card). */
 export function deriveClaimRows(e: ClaimEntitlements): ClaimRow[] {
   const rows: ClaimRow[] = []
   if (e.preorder && (e.preorder.claimable > 0 || e.preorder.claimed > 0)) {
@@ -54,19 +57,9 @@ export function deriveClaimRows(e: ClaimEntitlements): ClaimRow[] {
       kind: 'preorder',
       main: { amount: e.preorder.claimable, symbol: e.memecoinSymbol },
       extra: [],
-      claimed: e.preorder.claimed,
+      total: e.preorder.total ?? null,
       progress: e.preorder.progress ?? null,
       claimable: e.preorder.claimable > 0,
-    })
-  }
-  if (e.yt && e.yt.claimable > 0) {
-    rows.push({
-      kind: 'yt',
-      main: { amount: e.yt.claimable, symbol: `YT-${e.memecoinSymbol}` },
-      extra: [],
-      claimed: null,
-      progress: null,
-      claimable: true,
     })
   }
   if (e.fees) {
@@ -79,11 +72,21 @@ export function deriveClaimRows(e: ClaimEntitlements): ClaimRow[] {
         kind: 'fees',
         main: feeLegs[0],
         extra: feeLegs.slice(1),
-        claimed: null,
+        total: null,
         progress: null,
         claimable: true,
       })
     }
+  }
+  if (e.yt && e.yt.claimable > 0) {
+    rows.push({
+      kind: 'yt',
+      main: { amount: e.yt.claimable, symbol: `YT-${e.memecoinSymbol}` },
+      extra: [],
+      total: null,
+      progress: null,
+      claimable: true,
+    })
   }
   if (e.lp) {
     const lpExtra = extras([
@@ -95,7 +98,7 @@ export function deriveClaimRows(e: ClaimEntitlements): ClaimRow[] {
         kind: 'lp',
         main: lpExtra[0],
         extra: lpExtra.length > 1 ? lpExtra.slice(1) : [],
-        claimed: null,
+        total: null,
         progress: null,
         claimable: true,
       })
@@ -123,11 +126,13 @@ export function claimEntitlements(
   if (
     pol.claimablePreorder != null ||
     pol.claimedPreorder != null ||
+    pol.preorderTotal != null ||
     pol.preorderProgress != null
   ) {
     e.preorder = {
       claimable: pol.claimablePreorder ?? 0,
       claimed: pol.claimedPreorder ?? 0,
+      total: pol.preorderTotal ?? undefined,
       progress: pol.preorderProgress ?? undefined,
     }
   }

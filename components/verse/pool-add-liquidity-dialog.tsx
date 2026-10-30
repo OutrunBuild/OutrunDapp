@@ -58,7 +58,7 @@ import { Input } from '@/components/ui/input'
  * ptAnchorRatio note below).
  * Same discipline as Mint: the quote is a linear-derivation sample; the CTA arms the real
  * pipeline (disconnected=Connect Wallet clickable to toggle connection,
- * connected=Add Liquidity runs prepare → review → Type-4 / wallet_sendCalls).
+ * connected=Add Liquidity runs prepare → Type-4 / wallet_sendCalls).
  */
 export function PoolAddLiquidityDialog({
   locale,

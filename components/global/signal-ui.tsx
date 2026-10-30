@@ -13,6 +13,21 @@ export function formatAmount(value: number, locale: Locale, compact = false) {
   }).format(value)
 }
 
+/** Claim-card compact amounts: fixed K/M/B tiers with 3 decimals once the value reaches
+ *  1,000 — the same fixed-tier convention as formatMarketCap (Intl compact would render
+ *  zh as 万/亿, which the site's number convention forbids); below 1,000 the value keeps
+ *  the standard formatAmount path (a K/M/B tier cannot represent 17.33 without going 0.017M) */
+export function formatCompactAmount(value: number, locale: Locale) {
+  const tiers: Array<[suffix: string, scale: number]> = [
+    ['B', 1_000_000_000],
+    ['M', 1_000_000],
+    ['K', 1_000],
+  ]
+  const tier = tiers.find(([, scale]) => value >= scale)
+  if (!tier) return formatAmount(value, locale)
+  return `${(value / tier[1]).toFixed(3)}${tier[0]}`
+}
+
 export function formatPercent(value: number, locale: Locale, fractionDigits?: number) {
   return new Intl.NumberFormat(locale === 'zh' ? 'zh-CN' : 'en-US', {
     maximumFractionDigits: fractionDigits ?? 1,

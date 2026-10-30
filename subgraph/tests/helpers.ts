@@ -1,0 +1,166 @@
+// Shared fixtures for the matchstick suites. The chainId side of every entity id comes from
+// dataSource.network() — matchstick serves the manifest's network ("chapel"), so ids read
+// "97-…" exactly like a BSC-testnet index run.
+import {
+  AccumulateYields,
+  DelegateChanged,
+  Deposit,
+  RedeemRequest,
+  Withdraw,
+} from '../generated/templates/MemecoinYieldVault/MemecoinYieldVault';
+import { DeployYieldVault } from '../generated/ProxyDeployer/ProxyDeployer';
+import { Verse } from '../generated/schema';
+import { handleDeployYieldVault } from '../src/governance-deploy';
+import {
+  handleVaultAccumulateYields,
+  handleVaultDelegateChanged,
+  handleVaultDeposit,
+  handleVaultRedeemRequest,
+  handleVaultWithdraw,
+} from '../src/tokens';
+import { Address, BigInt, Bytes, ethereum } from '@graphprotocol/graph-ts';
+import { clearStore, dataSourceMock, newTypedMockEventWithParams } from 'matchstick-as/assembly/index';
+
+export const VEE_ID = BigInt.fromI32(9201);
+export const VEE2_ID = BigInt.fromI32(9202);
+export const VAULT = Address.fromBytes(Bytes.fromHexString('0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266'));
+export const VAULT2 = Address.fromBytes(Bytes.fromHexString('0x59b670e9fa9d0a427751af201d676719a970851b'));
+export const YIELD_SOURCE = Address.fromBytes(Bytes.fromHexString('0x3c44cdddb6a900fa2b585dd299e03d12fa4293bc'));
+/** 2024-01-01T00:00:00Z — aligned to both the hour and the day boundary */
+export const DAY0 = BigInt.fromString('1704067200');
+export const HOUR = BigInt.fromI32(3600);
+export const DAY = BigInt.fromI32(86400);
+/** Share price at par (1e18): an empty vault converts everything at (0+V)/(0+V). */
+export const PAR = '1000000000000000000';
+export const R1 = '1100000000000000000'; // pps 1.10
+export const R2 = '1200000000000000000'; // pps 1.20
+export const R3 = '1300000000000000000'; // pps 1.30
+export const YIELD_AMOUNT = '1000000000000000000';
+
+export function vaultIdOf(vault: Address): string {
+  return '97-' + vault.toHexString();
+}
+
+
+/** Store reset + network pin: matchstick defaults dataSource.network() to "mainnet", which would
+ *  push every entity id onto the unknown-network fallthrough branch instead of the "97-" ids. */
+export function beginVaultTest(): void {
+  clearStore();
+  dataSourceMock.setNetwork('chapel');
+}
+
+export function seedVerse(verseId: BigInt): void {
+  const verse = new Verse('97-' + verseId.toString());
+  verse.chainId = 97;
+  verse.verseId = verseId;
+  verse.name = 'Test';
+  verse.symbol = 'TST';
+  verse.uAsset = Address.fromBytes(Bytes.fromHexString('0x0000000000000000000000000000000000000001'));
+  verse.stage = 'locked';
+  verse.flashGenesis = false;
+  verse.endTime = BigInt.fromI32(0);
+  verse.unlockTime = BigInt.fromI32(0);
+  // graph entities reject empty arrays — seed one element each
+  verse.omnichainIds = [BigInt.fromI32(1)];
+  verse.communities = ['test'];
+  verse.registeredAtBlock = BigInt.fromI32(0);
+  verse.registeredAtTimestamp = BigInt.fromI32(0);
+  verse.registeredTx = Bytes.fromHexString('0x00');
+  verse.totalGenesisFunds = BigInt.fromI32(0);
+  verse.totalLeveragedInterest = BigInt.fromI32(0);
+  verse.totalPreorderFunds = BigInt.fromI32(0);
+  verse.participantCount = 0;
+  verse.save();
+}
+
+/** Fires DeployYieldVault for `verseId`; the handler creates the Vault hot row and instantiates
+ *  the MemecoinYieldVault template (the accrual handler's datasource). */
+export function deployVault(verseId: BigInt, vault: Address, at: BigInt): void {
+  const event = newTypedMockEventWithParams<DeployYieldVault>([
+    new ethereum.EventParam('uniqueId', ethereum.Value.fromUnsignedBigInt(verseId)),
+    new ethereum.EventParam('yieldVault', ethereum.Value.fromAddress(vault)),
+  ]);
+  event.address = Address.fromBytes(Bytes.fromHexString('0x00000000000000000000000000000000000000d3'));
+  event.block.timestamp = at;
+  event.block.number = at.div(BigInt.fromI32(2));
+  handleDeployYieldVault(event);
+}
+
+/** Fires AccumulateYields on `vault` (post-accrual `rate`, credited `amount`) at timestamp `at`. */
+export function accrue(vault: Address, rate: BigInt, amount: BigInt, at: BigInt): void {
+  const event = newTypedMockEventWithParams<AccumulateYields>([
+    new ethereum.EventParam('yieldSource', ethereum.Value.fromAddress(YIELD_SOURCE)),
+    new ethereum.EventParam('yield', ethereum.Value.fromUnsignedBigInt(amount)),
+    new ethereum.EventParam('exchangeRate', ethereum.Value.fromUnsignedBigInt(rate)),
+  ]);
+  event.address = vault;
+  event.block.timestamp = at;
+  event.block.number = at.div(BigInt.fromI32(2));
+  handleVaultAccumulateYields(event);
+}
+
+/** Bucket id for an accrual at timestamp `at` on `vault` (hour scope). */
+export function hourBucketId(vault: Address, at: BigInt): string {
+  return vaultIdOf(vault) + '-' + at.div(HOUR).toString();
+}
+
+/** Bucket id for an accrual at timestamp `at` on `vault` (day scope). */
+export function dayBucketId(vault: Address, at: BigInt): string {
+  return vaultIdOf(vault) + '-' + at.div(DAY).toString();
+}
+
+// --- Non-accrual vault events: the APR state must be invariant under all of them (share price
+// is piecewise constant — deposits and redeem requests mint/burn at the current rate) ---
+
+export function depositEvent(vault: Address, assets: BigInt, shares: BigInt, at: BigInt): void {
+  const event = newTypedMockEventWithParams<Deposit>([
+    new ethereum.EventParam('sender', ethereum.Value.fromAddress(YIELD_SOURCE)),
+    new ethereum.EventParam('owner', ethereum.Value.fromAddress(YIELD_SOURCE)),
+    new ethereum.EventParam('assets', ethereum.Value.fromUnsignedBigInt(assets)),
+    new ethereum.EventParam('shares', ethereum.Value.fromUnsignedBigInt(shares)),
+  ]);
+  event.address = vault;
+  event.block.timestamp = at;
+  event.block.number = at.div(BigInt.fromI32(2));
+  handleVaultDeposit(event);
+}
+
+export function withdrawEvent(vault: Address, assets: BigInt, shares: BigInt, at: BigInt): void {
+  const event = newTypedMockEventWithParams<Withdraw>([
+    new ethereum.EventParam('sender', ethereum.Value.fromAddress(YIELD_SOURCE)),
+    new ethereum.EventParam('receiver', ethereum.Value.fromAddress(YIELD_SOURCE)),
+    new ethereum.EventParam('owner', ethereum.Value.fromAddress(YIELD_SOURCE)),
+    new ethereum.EventParam('assets', ethereum.Value.fromUnsignedBigInt(assets)),
+    new ethereum.EventParam('shares', ethereum.Value.fromUnsignedBigInt(shares)),
+  ]);
+  event.address = vault;
+  event.block.timestamp = at;
+  event.block.number = at.div(BigInt.fromI32(2));
+  handleVaultWithdraw(event);
+}
+
+export function redeemRequestEvent(vault: Address, lockedAssets: BigInt, at: BigInt): void {
+  const event = newTypedMockEventWithParams<RedeemRequest>([
+    new ethereum.EventParam('controller', ethereum.Value.fromAddress(YIELD_SOURCE)),
+    new ethereum.EventParam('owner', ethereum.Value.fromAddress(YIELD_SOURCE)),
+    new ethereum.EventParam('sender', ethereum.Value.fromAddress(YIELD_SOURCE)),
+    new ethereum.EventParam('shares', ethereum.Value.fromUnsignedBigInt(lockedAssets)),
+    new ethereum.EventParam('lockedAssets', ethereum.Value.fromUnsignedBigInt(lockedAssets)),
+  ]);
+  event.address = vault;
+  event.block.timestamp = at;
+  event.block.number = at.div(BigInt.fromI32(2));
+  handleVaultRedeemRequest(event);
+}
+
+export function delegateEvent(vault: Address, at: BigInt): void {
+  const event = newTypedMockEventWithParams<DelegateChanged>([
+    new ethereum.EventParam('delegator', ethereum.Value.fromAddress(YIELD_SOURCE)),
+    new ethereum.EventParam('fromDelegate', ethereum.Value.fromAddress(VAULT2)),
+    new ethereum.EventParam('toDelegate', ethereum.Value.fromAddress(VAULT)),
+  ]);
+  event.address = vault;
+  event.block.timestamp = at;
+  event.block.number = at.div(BigInt.fromI32(2));
+  handleVaultDelegateChanged(event);
+}

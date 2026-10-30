@@ -6,6 +6,7 @@ import {
   StakeForGenesis as StakeForGenesisSlisbnb,
 } from '../generated/StakingPositionSlisbnb/StakingPositionSlisbnb';
 import { CdpPositionEvent } from '../generated/schema';
+import { openCdpPosition } from './cdp-position';
 import { chainIdInt, scopedId } from './utils';
 
 export function handleCdpStakeSlisbnb(event: StakeSlisbnb): void {
@@ -19,6 +20,7 @@ export function handleCdpStakeSlisbnb(event: StakeSlisbnb): void {
   e.blockTimestamp = event.block.timestamp;
   e.tx = event.transaction.hash;
   e.save();
+  openCdpPosition(event.address, event.params.positionId, event.params.owner, event.block.timestamp);
 }
 
 export function handleCdpStakeForGenesisSlisbnb(event: StakeForGenesisSlisbnb): void {
@@ -32,6 +34,7 @@ export function handleCdpStakeForGenesisSlisbnb(event: StakeForGenesisSlisbnb): 
   e.blockTimestamp = event.block.timestamp;
   e.tx = event.transaction.hash;
   e.save();
+  openCdpPosition(event.address, event.params.positionId, event.params.positionOwner, event.block.timestamp);
 }
 
 export function handleCdpRedeemSlisbnb(event: RedeemSlisbnb): void {

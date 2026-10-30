@@ -3,17 +3,22 @@ import type { Verse, VerseStage } from '@/lib/data/fixture-repository'
 /** Sort options differ per stage: locked includes Unlock Time, unlocked does not */
 export const SORT_OPTIONS_BY_STAGE: Record<VerseStage, string[]> = {
   genesis: ['createtime', 'endtime', 'size', 'participants', 'progress'],
-  locked: ['createtime', 'unlocktime', 'volume', 'marketcap', 'stakingapy', 'treasury'],
-  unlocked: ['createtime', 'volume', 'marketcap', 'stakingapy', 'treasury'],
+  locked: ['createtime', 'unlocktime', 'volume', 'marketcap', 'stakingapr', 'treasury'],
+  unlocked: ['createtime', 'volume', 'marketcap', 'stakingapr', 'treasury'],
   refund: [],
 }
+
+/** Legacy sort keys still accepted from links shared before the APY→APR rename.
+ *  Remove once inbound `?sort=stakingapy` traffic is gone (rename landed 2026-10-30). */
+const LEGACY_SORT_KEYS: Record<string, string> = { stakingapy: 'stakingapr' }
 
 /** Sort normalization: keeps the sort if legal for the target stage, otherwise falls back to
  *  createtime (the only option shared by the three browsing stages, and the universal fallback;
  *  the refund stage's option list is empty). Shared by discovery-page (URL parse side)
  *  and discovery-browser (tab-switch emit side) to prevent drift between the two */
 export function legalSortForStage(stage: VerseStage, sort: string) {
-  return SORT_OPTIONS_BY_STAGE[stage].includes(sort) ? sort : 'createtime'
+  const key = LEGACY_SORT_KEYS[sort] ?? sort
+  return SORT_OPTIONS_BY_STAGE[stage].includes(key) ? key : 'createtime'
 }
 
 /** progress sort key takes the larger of the two thresholds (reaching either one counts) */
@@ -47,7 +52,7 @@ export function sortVerses(verses: Verse[], sort: string, order: 'asc' | 'desc')
     if (sort === 'volume') return nullableNumberOrder(direction, a.volume24h, b.volume24h)
     if (sort === 'marketcap')
       return nullableNumberOrder(direction, a.marketCapUsd, b.marketCapUsd)
-    if (sort === 'stakingapy') return nullableNumberOrder(direction, a.stakingApy, b.stakingApy)
+    if (sort === 'stakingapr') return nullableNumberOrder(direction, a.stakingApr, b.stakingApr)
     if (sort === 'treasury')
       return nullableNumberOrder(direction, a.treasuryFundUsd, b.treasuryFundUsd)
     if (sort === 'participants')

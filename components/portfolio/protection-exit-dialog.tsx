@@ -64,7 +64,7 @@ export type ProtectionExitContext = {
  * pool price ratio pro-rata); the ≈$ echo shares PolRedeemPtYtDialog's conversion source; missing
  * sample → the row is not rendered. CTA discipline follows the ActionDialogShell family:
  * disconnected = a clickable Connect, connected = Exit now arms the real pipeline
- * (prepare → review → Type-4 / wallet_sendCalls), disabled until execution conditions
+ * (prepare → Type-4 / wallet_sendCalls), disabled until execution conditions
  * hold; the amount defaults to empty; the insufficient-balance short
  * sentence is handled by AmountField.
  */

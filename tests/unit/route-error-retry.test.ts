@@ -1,4 +1,4 @@
-// Error boundary retry behavior (previously zero-covered): the fallback CTA must invoke
+// Error boundary retry behavior: the fallback CTA must invoke
 // the Next 16 `retry` prop — the only recovery path when a route segment or the root
 // document crashes. jsdom environment: the click needs a real DOM (the locale arms run
 // in route-error-locale.test.ts under node).

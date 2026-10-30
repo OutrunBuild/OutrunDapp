@@ -21,7 +21,7 @@ const BASE_HEADROOM = [110n, 125n, 160n] as const
 export type GasTier = { key: 'slow' | 'market' | 'fast'; maxFee: bigint; tip: bigint; fee: bigint }
 
 /**
- * Three fee tiers from chain facts (ruling 049/050):
+ * Three fee tiers from chain facts:
  *
  * - `floor` — node eth_gasPrice; already includes the chain's validator minimum
  *   (BSC = 0.1 gwei). Nothing may quote below it.
@@ -127,7 +127,7 @@ export type GasQuote = {
 }
 
 /**
- * Gas quote + selection for embedded wallets (ruling 046). Privy's type-4 path signs raw
+ * Gas quote + selection for embedded wallets. Privy's type-4 path signs raw
  * (no wallet UI), so the review dialog owns the fee: an average-by-default summary row
  * and an in-place editor (the dialog body swaps, no stacked overlay).
  *

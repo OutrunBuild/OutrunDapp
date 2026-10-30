@@ -48,7 +48,7 @@ import { FieldError } from '@/components/ui/field'
  * lpSymbol convention — on-chain the ERC20 of every pool statically shares symbol "MLP"/name
  * "Memeverse LP", so pools can only be told apart by the pair scope);
  * opens with empty input; the CTA arms the real pipeline (disconnected=Connect Wallet
- * clickable; connected=Redeem runs prepare → review → Type-4 / wallet_sendCalls).
+ * clickable; connected=Redeem runs prepare → Type-4 / wallet_sendCalls).
  */
 export function PolRedeemLpDialog({
   locale,

@@ -46,7 +46,7 @@ describe('EconomyCard date null slots degrade to the unavailable copy', () => {
 });
 
 describe('EconomyCard signal/facts null slots degrade to the unavailable copy', () => {
-  it('locked card: null stakingApy degrades the apy slot', () => {
+  it('locked card: null stakingApr degrades the apr slot', () => {
     const locked = verses.find((verse) => verse.stage === 'locked');
     expect(locked).toBeDefined();
     // The bare <b> anchors THIS slot: volume24h is pinned non-null by an explicit sentinel
@@ -54,11 +54,11 @@ describe('EconomyCard signal/facts null slots degrade to the unavailable copy', 
     // data-numeric unconditionally.
     const html = renderCard({
       ...locked!,
-      stakingApy: null,
+      stakingApr: null,
       volume24h: 1_000_000,
       deployedChainIds: null,
     });
-    expect(html).toContain(copy.discovery.stakingApy);
+    expect(html).toContain(copy.discovery.stakingApr);
     expect(html).toContain(`<b>${copy.discovery.unavailable}</b>`);
   });
 
@@ -67,7 +67,7 @@ describe('EconomyCard signal/facts null slots degrade to the unavailable copy', 
     expect(locked).toBeDefined();
     const html = renderCard({
       ...locked!,
-      stakingApy: 5,
+      stakingApr: 5,
       volume24h: null,
       deployedChainIds: null,
     });

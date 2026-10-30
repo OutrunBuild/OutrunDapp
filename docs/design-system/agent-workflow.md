@@ -18,7 +18,7 @@
 - 登记条目=现行状态单一版本：更新=改写原条目，不追加重复行、不续写裁定流水；日期/轮数/被否候选编年只进 `decision-log.md`，条目内至多保留一句禁令或 rationale（`pnpm check:design-docs` 拦重复与超长）。
 - 文案两语言同时加；数字全部 `data-numeric`。
 - 不在页面里重复壳层内容（网格、扫描线、状态簇、语言切换、钱包）。
-- CSS 命名 `block__element`，状态 `data-*`；不用 `!important`（`.mobile-filter-toggle` 的 display 是历史特例）。
+- CSS 命名 `block__element`，状态 `data-*`；不用 `!important`。
 - shadcn 用 `pnpm dlx shadcn@latest add <name>`；添加后读一遍文件，确认没有硬编码颜色、`asChild`（本项目是 base 原语，用 `render`）。
 
 ## 3. 交付前验证

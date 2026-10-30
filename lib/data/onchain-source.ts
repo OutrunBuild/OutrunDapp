@@ -32,10 +32,20 @@ import type {
 } from '@/lib/data/fixture-repository';
 import type { DataResult } from '@/lib/data/repository';
 import { getOnchainRepository } from '@/lib/data/repository';
+import {
+  buildStakingApr,
+  buildStakingAprFromVaultState,
+  type StakingApr,
+} from '@/lib/data/staking-apr';
 import { getGraphRepository } from '@/lib/data/graph/graph-repository';
 import type { VerseSummaryView } from '@/lib/data/graph/graph-repository';
 import { readSeed, writeSeed, deleteSeed, deleteSeedsMatching } from '@/lib/data/persisted-swr';
-import { CHAIN_IDS, MAINNET_CHAIN_IDS, resolveOutrunChain } from '@/lib/web3/chains';
+import {
+  CHAIN_IDS,
+  MAINNET_CHAIN_IDS,
+  REGISTRATION_HUB_CHAIN_ID,
+  resolveOutrunChain,
+} from '@/lib/web3/chains';
 import { getPublicClient } from '@/lib/web3/public-client';
 import { readNativeUsdPrice } from '@/lib/web3/native-price';
 import { hookPoolKey, lpPerQuoteUnit, poolIdOf, priceQuotePerBase } from '@/lib/web3/pool-quote';
@@ -51,7 +61,7 @@ const graph = () => getGraphRepository();
 const TESTNETS = (CHAIN_IDS as readonly number[]).filter(
   (id) => !(MAINNET_CHAIN_IDS as readonly number[]).includes(id),
 );
-const REGISTRATION_HUB = 97;
+const REGISTRATION_HUB = REGISTRATION_HUB_CHAIN_ID;
 const E18 = 1e18;
 /** Date's representable range is ±8.64e15 ms. A graph row outside it is dirty data and
  *  toISOString() would throw out of the row projection (one bad row killing the whole
@@ -113,10 +123,10 @@ export function invalidateVerseConfig(verseId: string): void {
   dropConfigKeys((key) => key === `verse-meme-supply-${id}`);
 }
 
-// Seed namespace carries a schema version: v1 files hold the old encoding where a failed
-// supply/reserve read was persisted as 0n legs; v2 reads 0n as an honestly empty pool, so v1
-// seeds are deliberately orphaned (one background cold fetch per key) instead of being re-read
-// under the new semantics. Read/write/invalidate must switch together.
+// Seed namespace carries a schema version: a 0n leg means an honestly empty pool, never a
+// failed read — seed files written under an incompatible schema are deliberately orphaned
+// (one background cold fetch per key) instead of being re-read. Read/write/invalidate must
+// switch together.
 export const CONFIG_SEED_NS = 'adapter-config-v2';
 
 function dropConfigKeys(matches: (key: string) => boolean): void {
@@ -287,7 +297,7 @@ function toVerse(view: VerseSummaryView): Verse {
     fastGenesis: view.flashGenesis,
     unlockTimeAt: iso(view.unlockTime),
     volume24h: null,
-    stakingApy: null,
+    stakingApr: null,
     treasuryFundUsd: null,
     unlockedAt: null,
     currentPrice: null,
@@ -589,6 +599,43 @@ export async function getChainVersePage(
       );
     }),
   );
+  // Realized staking APR for the page's live vaults: one batched id_in read of the
+  // mapping-maintained Vault rows, and the discovery card takes the 7D window value. Anything
+  // the indexer can't answer (feature not deployed / vault unindexed / window not full yet)
+  // stays null — an unavailable slot, never a partial or fabricated number.
+  const aprVaults = list.verses.filter(
+    (view) => view.yieldVault !== null && (view.stage === 'locked' || view.stage === 'unlocked'),
+  );
+  if (aprVaults.length > 0) {
+    const states = unwrap(
+      await graph().getVaultAprStates(
+        chainId,
+        aprVaults.map((view) => view.yieldVault!.toLowerCase()),
+      ),
+    );
+    if (states) {
+      const nowSec = Math.floor(Date.now() / 1000);
+      for (const view of aprVaults) {
+        const state = states.get(`${chainId}-${view.yieldVault!.toLowerCase()}`);
+        if (!state) continue;
+        const apr = buildStakingAprFromVaultState({
+          nowSec,
+          deployedAtSec: state.deployedAtSec,
+          lastRateAtSec: state.lastRateAtSec,
+          lastRate: Number(state.lastRate) / 1e18,
+          startRates: {
+            '7d': Number(state.startRate7d) / 1e18,
+            '14d': Number(state.startRate14d) / 1e18,
+            '30d': Number(state.startRate30d) / 1e18,
+          },
+        });
+        const window = apr.windows.find((entry) => entry.key === '7d');
+        if (window == null) continue;
+        const row = rows.find((entry) => entry.id === String(view.verseId));
+        if (row) row.stakingApr = window.value * 100;
+      }
+    }
+  }
   // TESTNETS membership is static config: the option set is the deployed testnets, not a second
   // subgraph pull. A verse-less chain still offers its filter (empty page, not a missing option).
   return {
@@ -655,7 +702,7 @@ async function loadVerse(verseId: string): Promise<Verse | null> {
   // getters but no subgraph field — detail-only RPC overlay so the fixture-mode constraint UI
   // (preorder capacity meter, real-time preorder cap, leverage preview, success threshold)
   // survives the onchain build; config-like reads ride the SWR cache (§9); a failed read
-  // leaves the null slots exactly as before (never fixture samples).
+  // leaves the null slots null (never fixture samples).
   // Started before the verse literal: the USD market-cap sample inside that literal is an
   // independent round, so awaiting the literal first would serialize two RPC rounds.
   const finPromise = cachedConfig(`verse-fin-${view.chainId}-${view.verseId}`, async () => {
@@ -953,11 +1000,11 @@ export async function getFaucet(): Promise<Faucet | null> {
   });
 }
 
-// --- referral (R-06: real rate + pending via RPC; histories via graph once there is volume) -
+// --- referral (real rate + pending via RPC; histories via graph once there is volume) ---
 
 // The SSR path is accountless — referrerRebateBps is a global hook config
 // (identical for the zero address), so the cached config read serves the rate; per-referrer
-// pending/history stay client/graph-driven (empty until wired, same as before).
+// pending/history stay client/graph-driven (empty until wired).
 export async function getReferral(): Promise<Referral | null> {
   const snapshot = await cachedConfig('referral-97', async () =>
     unwrap(
@@ -1239,6 +1286,77 @@ export async function getVerseTrade(verseId: string): Promise<VerseTrade | null>
   return buildVerseTrade(verse, comp, uAssetUsd, omniSupply);
 }
 
+/** Cutoffs are bucketed to keep the graph cache key stable while the window slides: shifting a
+ *  7-day window's start by up to 5 minutes moves the annualized value by <0.005%. */
+const APR_CUTOFF_BUCKET_SEC = 300;
+
+/** Realized APR windows for one vault. Primary: the mapping-maintained `Vault` row (one id
+ *  lookup, window samples resolved at the latest accrual — as-of-last-accrual semantics).
+ *  Fallback: pre-entity subgraph deployments, via settlement age + event point queries. Both
+ *  paths fail closed — any partial read degrades the whole cell. */
+async function readStakingApr(
+  chainId: number,
+  verseId: bigint,
+  vault: string,
+  currentRate: number,
+): Promise<StakingApr> {
+  const states = await getGraphRepository().getVaultAprStates(chainId, [vault]);
+  if (states.status === 'ok') {
+    const row = states.data.get(`${chainId}-${vault.toLowerCase()}`);
+    if (row) {
+      return buildStakingAprFromVaultState({
+        nowSec: Math.floor(Date.now() / 1000),
+        deployedAtSec: row.deployedAtSec,
+        lastRateAtSec: row.lastRateAtSec,
+        lastRate: Number(row.lastRate) / 1e18,
+        startRates: {
+          '7d': Number(row.startRate7d) / 1e18,
+          '14d': Number(row.startRate14d) / 1e18,
+          '30d': Number(row.startRate30d) / 1e18,
+        },
+      });
+    }
+  }
+  return readStakingAprFromActivity(chainId, verseId, vault, currentRate);
+}
+
+/** Pre-entity fallback: settlement age + the share price at each window cutoff, read off the
+ *  `VaultActivity` log. Same fail-closed discipline as the primary path. */
+async function readStakingAprFromActivity(
+  chainId: number,
+  verseId: bigint,
+  vault: string,
+  currentRate: number,
+): Promise<StakingApr> {
+  const nowSec = Math.floor(Date.now() / 1000);
+  const inceptionSec = await getGraphRepository().getVerseLockedAt(chainId, verseId);
+  if (inceptionSec == null) return { windows: [], degraded: true };
+  const ageSec = nowSec - inceptionSec;
+  // A vault younger than 7 days still owes the inception window, so an empty `needed` skips the
+  // reads but must not skip the build
+  const needed = ([7, 14, 30] as const).filter((days) => ageSec >= days * 86_400);
+  const reads =
+    needed.length === 0
+      ? []
+      : await Promise.all(
+          needed.map((days) =>
+            getGraphRepository().getVaultAccrualBefore(
+              chainId,
+              vault,
+              Math.floor((nowSec - days * 86_400) / APR_CUTOFF_BUCKET_SEC) * APR_CUTOFF_BUCKET_SEC,
+            ),
+          ),
+        );
+  if (reads.some((result) => result.status !== 'ok')) return { windows: [], degraded: true };
+  const startRates: Partial<Record<'7d' | '14d' | '30d', number | null>> = {};
+  needed.forEach((days, index) => {
+    const result = reads[index];
+    const rate = result.status === 'ok' && result.data ? Number(result.data.rate) / 1e18 : null;
+    startRates[`${days}d` as '7d' | '14d' | '30d'] = rate;
+  });
+  return buildStakingApr({ nowSec, inceptionSec, currentRate, startRates });
+}
+
 export async function getStaking(verseId: string): Promise<Staking | null> {
   const verse = await getVerse(verseId);
   if (!verse) return null;
@@ -1249,16 +1367,27 @@ export async function getStaking(verseId: string): Promise<Staking | null> {
   // Zero vault after the launcher fallback = settlement deployed no staking
   const { vault } = governanceContractsOf(view);
   if (!vault) return null;
-  const state = await cachedConfig(`verse-vault-${view.chainId}-${verse.id}`, async () =>
-    unwrap(await rpc().getVaultState(view.chainId, vault)),
-  );
-  if (!state) return null;
+  const read = await cachedConfig(`verse-vault-${view.chainId}-${verse.id}`, async () => {
+    const stateResult = await rpc().getVaultState(view.chainId, vault);
+    if (stateResult.status !== 'ok') return null;
+    const { totalAssets, assetsPerShareBase } = stateResult.data;
+    return {
+      totalAssets,
+      assetsPerShareBase,
+      apr: await readStakingApr(
+        view.chainId,
+        view.verseId,
+        vault,
+        Number(assetsPerShareBase) / 1e18,
+      ),
+    };
+  });
+  if (!read) return null;
   return {
     vaultAddress: vault,
-    totalStaked: Number(state.totalAssets) / 1e18,
-    assetsPerShare: Number(state.assetsPerShareBase) / 1e18,
-    // Realized APY needs yield history (checkpoint series) — no static view; the row slots
-    apy7d: null,
+    totalStaked: Number(read.totalAssets) / 1e18,
+    assetsPerShare: Number(read.assetsPerShareBase) / 1e18,
+    apr: read.apr,
     // Account half (shares/queue/delegate) reads through the wallet provider client-side
     myShares: null,
     myShareValue: null,
@@ -1329,6 +1458,7 @@ export async function getPolPosition(verseId: string): Promise<PolPosition | nul
     // wallet provider); the accountless SSR path never carries them
     claimablePreorder: null,
     claimedPreorder: null,
+    preorderTotal: null,
     preorderProgress: null,
     claimableUAssetFee: null,
     claimablePtFee: null,
@@ -1507,10 +1637,9 @@ export async function getReserveBalances(): Promise<Record<string, number>> {
   return totals;
 }
 
-// The account-scoped SSR read is retired — personal values never ride the server path; its last
-// consumer, the verse participation panel, now reads pay-asset balances client-side through the
-// wallet provider. Accountless on onchain; fixture-mode samples live in the fixture repository
-// (untouched, baselines keep them).
+// Personal values never ride the server path: the verse participation panel reads pay-asset
+// balances client-side through the wallet provider. Accountless on onchain; fixture-mode
+// samples live in the fixture repository (baselines keep them).
 export async function getWalletBalances(): Promise<Record<string, number>> {
   return {};
 }

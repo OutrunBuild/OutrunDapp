@@ -1,4 +1,4 @@
-// FontPreloadLinks regression guard (previously zero-covered): manifest candidate
+// FontPreloadLinks regression guard: manifest candidate
 // fallthrough (server/ artifact tree first, dev/server/ alternate second — picking wrong
 // preloads stale hashes that 404), the mtime-keyed cache (no manifest re-read per
 // request), the zh-only CJK preload (en pages consume no CJK glyphs), and the silent

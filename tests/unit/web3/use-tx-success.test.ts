@@ -33,6 +33,7 @@ function makeFlow(context: Partial<TxContext> = {}) {
     setContext({
       state: 'Preparing…',
       review: null,
+      chainId: null,
       gasGate: 'ok',
       txHash: null,
       crossChain: null,
@@ -45,6 +46,7 @@ function makeFlow(context: Partial<TxContext> = {}) {
     const [flowContext, setFlowContext] = useState<TxContext>({
       state: 'Confirmed',
       review: null,
+      chainId: null,
       gasGate: 'ok',
       txHash: null,
       crossChain: null,
@@ -93,7 +95,7 @@ describe('useTxSuccessGate: confirmed captures the receipt before reset', () => 
   it('opens the dialog once with the landed hash and chain, then resets the flow', async () => {
     const flow = makeFlow({
       txHash: '0xabc',
-      review: { chainId: 97 } as TxContext['review'],
+      chainId: 97,
     });
     const view = renderGate(flow);
     // The gate fires on the confirmed frame: capture first, then reset so the progress
@@ -140,7 +142,7 @@ describe('useTxSuccessGate: confirmed captures the receipt before reset', () => 
     }
     const flow = makeFlow({
       txHash: '0xabc',
-      review: { chainId: 97 } as TxContext['review'],
+      chainId: 97,
     });
     const view = render(
       createElement(flow.FlowHarness, {
@@ -181,7 +183,7 @@ describe('useTxSuccessGate: confirmed captures the receipt before reset', () => 
     }
     const flow = makeFlow({
       txHash: '0xabc',
-      review: { chainId: 97 } as TxContext['review'],
+      chainId: 97,
     });
     const view = render(
       createElement(flow.FlowHarness, {

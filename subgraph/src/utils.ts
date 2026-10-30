@@ -1,6 +1,6 @@
 // Shared mapping helpers. Every entity primary key embeds the chainId ("{chainId}-…"); the chain
 // comes from dataSource.network() (graph-node exposes no numeric chainId for studio networks).
-import { dataSource, ethereum } from '@graphprotocol/graph-ts';
+import { BigInt, dataSource, ethereum } from '@graphprotocol/graph-ts';
 
 export function chainId(): string {
   const network = dataSource.network();
@@ -37,4 +37,9 @@ export function stageName(stage: i32): string {
   if (stage == 1) return 'refund';
   if (stage == 2) return 'locked';
   return 'unlocked';
+}
+
+/** Vault share price at par: an empty vault converts everything at (0+V)/(0+V) = 1. */
+export function ratePar(): BigInt {
+  return BigInt.fromString('1000000000000000000');
 }

@@ -1,6 +1,7 @@
 'use client'
 
 import { Button } from '@/components/ui/button'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import type { Locale } from '@/lib/data/fixture-repository'
 
 import { ChainLogoMark } from './chain-icons'
@@ -20,7 +21,8 @@ export function useVerseExecChain(governanceChain: number) {
   return { execChain, wrongChain, switchChain: center.switchChainAction }
 }
 
-/** Switch-network CTA: the target chain's icon rides before its name.
+/** Switch-network CTA: label + the target chain's icon, whose hover bubble carries the chain
+ *  name (the sr-only tail keeps the button's accessible name complete).
  *  The switch goes provider-direct first (resolves on the wallet's answer, no event
  *  wait); anything short of `switched` that is not a refusal still falls through to
  *  the wagmi connector path, which confirms via chainChanged + eth_chainId re-read. */
@@ -44,9 +46,6 @@ export function SwitchChainCta({
   size?: 'default' | 'sm' | 'lg' | 'icon'
 }) {
   const copy = getCopy(locale)
-  // The chain icon rides immediately before the chain NAME inside the label, not at the
-  // button start.
-  const [labelHead, labelTail = ''] = copy.verseDesk.switchChainCta.split('{chain}')
   return (
     <Button
       type="button"
@@ -63,13 +62,19 @@ export function SwitchChainCta({
         })
       }}
     >
-      {labelHead}
-      <span className="inline-flex items-center" aria-hidden="true">
-        <ChainLogoMark chainId={execChain} size={16} />
-      </span>
+      {copy.verseDesk.switchChainCta}
+      {/* Explicit space: the sr-only tail joins the accessible name ("Switch to" + name);
+          flexbox drops whitespace-only items, so it paints nothing. */}
       {' '}
-      {chainName}
-      {labelTail}
+      <Tooltip>
+        {/* Span, not the default trigger button: this rides INSIDE the CTA button, and a
+            nested <button> is invalid HTML. Icon is decorative — the sr-only tail speaks. */}
+        <TooltipTrigger render={<span className="inline-flex items-center" aria-hidden="true" />}>
+          <ChainLogoMark chainId={execChain} size={16} />
+        </TooltipTrigger>
+        <TooltipContent>{chainName}</TooltipContent>
+      </Tooltip>
+      <span className="sr-only">{chainName}</span>
     </Button>
   )
 }

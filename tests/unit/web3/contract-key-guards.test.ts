@@ -1,4 +1,4 @@
-// Pool-token resolver deployment-key guard (sibling class of B3-R1-P3-015): a manifest
+// Pool-token resolver deployment-key guard (sibling class of the resolveVerseSession guard): a manifest
 // missing the POLSplitter key must fail loud at the resolve boundary with the key named,
 // not surface later as an invalid-address read/encode.
 import { describe, expect, it, vi } from 'vitest';

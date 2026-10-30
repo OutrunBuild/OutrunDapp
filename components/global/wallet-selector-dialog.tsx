@@ -198,9 +198,9 @@ function LoginView({ locale, onDone }: { locale: Locale; onDone: () => void }) {
   }, [address, onDone]);
 
   // OAuth redirects away and back: when the session lands with an embedded wallet
-  // but wagmi is still disconnected, link it via setActiveWallet (same link
-  // semantics as the retired email flow — the sync runtime only auto-reconnects
-  // useLogin/useConnectWallet paths, not headless initOAuth).
+  // but wagmi is still disconnected, link it via setActiveWallet (the sync
+  // runtime only auto-reconnects useLogin/useConnectWallet paths, not headless
+  // initOAuth).
   // Same two guards as the returning-session effect below: a stale session must
   // never auto-link mid-logout or after logout (open dialog, link in flight).
   useEffect(() => {

@@ -15,6 +15,7 @@ import {
   outrunRouterAbi,
   polendAbi,
   psmAbi,
+  registrarOmnichainAbi,
   registrationCenterAbi,
   splitterAbi,
   stakingPositionAbi,
@@ -626,6 +627,51 @@ export function registerAtCenterCall(
   };
 }
 
+/** Spoke-origin registration leg (MemeverseRegistrarOmnichain.registerAtCenter, payable): one
+ *  user tx on the spoke chain delivers the request to the hub. `nativeDrop` travels INSIDE the
+ *  calldata (uint128 receive-option value that funds the hub-side fan-out); `msgValue` is the
+ *  LayerZero fee attached to the tx — quoteRegister prices the two together, so `msgValue` must
+ *  be that quote (registerAtCenter reverts InsufficientLzFee below it). */
+export function registerViaSpokeCall(
+  registrar: Hex,
+  param: {
+    name: string;
+    symbol: string;
+    uri: string;
+    desc: string;
+    communities: string[];
+    durationDays: bigint;
+    omnichainIds: number[];
+    uAsset: Hex;
+    flashGenesis: boolean;
+  },
+  nativeDrop: bigint,
+  msgValue: bigint,
+): BatchExecution {
+  return {
+    target: registrar,
+    value: msgValue,
+    callData: encodeFunctionData({
+      abi: registrarOmnichainAbi,
+      functionName: 'registerAtCenter',
+      args: [
+        {
+          name: param.name,
+          symbol: param.symbol,
+          uri: param.uri,
+          desc: param.desc,
+          communities: param.communities,
+          durationDays: param.durationDays,
+          omnichainIds: param.omnichainIds,
+          uAsset: param.uAsset,
+          flashGenesis: param.flashGenesis,
+        },
+        nativeDrop,
+      ],
+    }),
+  };
+}
+
 export function leveragedGenesisCall(
   polend: Hex,
   input: { verseId: bigint; interestAmount: bigint; user: Hex },
@@ -970,6 +1016,22 @@ export type OftSendParam = {
   composeMsg: Hex;
   oftCmd: Hex;
 };
+
+/** lzReceive gas budget for OFT receives: the stack's own value for token transfers (deployed
+ *  MemeverseOmnichainInteroperation.oftReceiveGasLimit). */
+export const OFT_LZRECEIVE_GAS = 115_000n;
+
+/** Executor options every OFT send/quote must carry. The deployed OFTs have no enforced
+ *  options and this messaging stack rejects empty options in ULN decoding
+ *  (LZ_ULN_InvalidWorkerOptions), so the caller always supplies them. Layout per this
+ *  generation's OptionsBuilder/ExecutorOptions: TYPE_3(uint16) + executor workerId(uint8=1)
+ *  + option length(uint16, includes the type byte) + optionType(uint8=1 lzReceive) +
+ *  gasLimit(uint128). */
+export function oftExecutorReceiveOptions(gasLimit: bigint = OFT_LZRECEIVE_GAS): Hex {
+  const payload = `01${gasLimit.toString(16).padStart(32, '0')}`;
+  const size = (payload.length / 2).toString(16).padStart(4, '0');
+  return `0x000301${size}${payload}` as Hex;
+}
 
 export function oftSendCall(
   uAsset: Hex,

@@ -6,10 +6,20 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  buildCommunities,
   byteLength,
+  communitiesInputsOk,
   durationInRange,
   fill,
+  handleOk,
+  logoMinEdgeOk,
   registrationInputsOk,
+  websiteOk,
+  withCommunityPrefix,
+  DISCORD_INVITE_PATTERN,
+  TELEGRAM_HANDLE_PATTERN,
+  WEBSITE_MAX_BYTES,
+  X_HANDLE_PATTERN,
 } from '../../components/create/create-form';
 
 const CONFIG = { minDurationDays: 1, maxDurationDays: 3 };
@@ -53,6 +63,114 @@ describe('durationInRange (config window clamp)', () => {
 
   it('leaves the field unjudged while the config is missing', () => {
     expect(durationInRange(2, null)).toBe(false);
+  });
+});
+
+describe('buildCommunities (wire-format join, fixed slot indices)', () => {
+  it('joins each tile prefix onto the trimmed tail at its on-chain slot', () => {
+    expect(buildCommunities(' https://example.com ', ' outrun ', ' abc123 ', ' outrun ')).toEqual([
+      'https://example.com',
+      '@outrun',
+      'https://discord.gg/abc123',
+      '@outrun',
+    ]);
+  });
+
+  it('keeps the website slot prefix-free and collapses empty slots to empty strings', () => {
+    expect(buildCommunities('https://example.com', '', '', '')).toEqual([
+      'https://example.com',
+      '',
+      '',
+      '',
+    ]);
+    expect(buildCommunities('', 'x', ' ', 'y')).toEqual(['', '@x', '', '@y']);
+  });
+
+  it('does not double the prefix when the tail already starts with it', () => {
+    expect(buildCommunities('https://e.com', '@outrun', 'https://discord.gg/abc', '')).toEqual([
+      'https://e.com',
+      '@outrun',
+      'https://discord.gg/abc',
+      '',
+    ]);
+  });
+});
+
+describe('withCommunityPrefix (prefix-in-value input snap)', () => {
+  it('attaches the prefix to plain tails and keeps already-prefixed values as-is', () => {
+    expect(withCommunityPrefix('@', 'outrun')).toBe('@outrun');
+    expect(withCommunityPrefix('@', '@outrun')).toBe('@outrun');
+    expect(withCommunityPrefix('https://discord.gg/', 'abc')).toBe('https://discord.gg/abc');
+    expect(withCommunityPrefix('https://discord.gg/', 'https://discord.gg/abc')).toBe(
+      'https://discord.gg/abc',
+    );
+  });
+
+  it('re-arms the full prefix when a delete lands inside it (caret parks after it)', () => {
+    expect(withCommunityPrefix('@', '@')).toBe('@');
+    expect(withCommunityPrefix('https://discord.gg/', 'https://discord.gg/')).toBe(
+      'https://discord.gg/',
+    );
+    expect(withCommunityPrefix('https://discord.gg/', 'https://discord.g')).toBe(
+      'https://discord.gg/',
+    );
+  });
+
+  it('lets an explicit select-all delete reach empty', () => {
+    expect(withCommunityPrefix('@', '')).toBe('');
+    expect(withCommunityPrefix('https://discord.gg/', '')).toBe('');
+  });
+});
+
+describe('websiteOk / handleOk / communitiesInputsOk (submit-time link gates)', () => {
+  it('accepts https-only parseable websites inside the byte budget', () => {
+    expect(websiteOk('')).toBe(true); // optional field
+    expect(websiteOk('https://outrun.xyz')).toBe(true);
+    expect(websiteOk('  https://outrun.xyz/path?q=1  ')).toBe(true);
+    expect(websiteOk('http://outrun.xyz')).toBe(false); // http: rejected by decision
+    expect(websiteOk('javascript:alert(1)')).toBe(false);
+    expect(websiteOk('outrun.xyz')).toBe(false); // unparseable: no scheme
+    expect(websiteOk(`https://o/${'x'.repeat(WEBSITE_MAX_BYTES)}`)).toBe(false);
+  });
+
+  it('validates the tail after the wire prefix and leaves empty slots valid', () => {
+    expect(handleOk('@', '', X_HANDLE_PATTERN)).toBe(true);
+    expect(handleOk('@', '@', X_HANDLE_PATTERN)).toBe(true); // armed, nothing typed
+    expect(handleOk('@', '@outrun', X_HANDLE_PATTERN)).toBe(true);
+    expect(handleOk('@', '@out run', X_HANDLE_PATTERN)).toBe(false);
+    expect(handleOk('@', '@o', X_HANDLE_PATTERN)).toBe(false); // platform minimum 4
+    expect(
+      handleOk('https://discord.gg/', 'https://discord.gg/abc_ID-9', DISCORD_INVITE_PATTERN),
+    ).toBe(true);
+    expect(handleOk('https://discord.gg/', 'https://discord.gg/ab.c', DISCORD_INVITE_PATTERN)).toBe(
+      false,
+    );
+    expect(handleOk('@', '@' + 'a'.repeat(32), TELEGRAM_HANDLE_PATTERN)).toBe(true);
+    expect(handleOk('@', '@' + 'a'.repeat(33), TELEGRAM_HANDLE_PATTERN)).toBe(false);
+  });
+
+  it('gates submission only when a filled slot breaks its format', () => {
+    expect(communitiesInputsOk('', '', '', '')).toBe(true);
+    expect(
+      communitiesInputsOk('https://e.com', '@outrun', 'https://discord.gg/abc', '@outreach'),
+    ).toBe(true);
+    expect(communitiesInputsOk('http://e.com', '', '', '')).toBe(false);
+    expect(communitiesInputsOk('', '@bad name', '', '')).toBe(false);
+  });
+});
+
+describe('logoMinEdgeOk (input floor; the crop station handles the upper end by construction)', () => {
+  it('accepts the floor itself and anything larger, any aspect ratio', () => {
+    expect(logoMinEdgeOk(96, 96)).toBe(true);
+    expect(logoMinEdgeOk(200, 200)).toBe(true);
+    expect(logoMinEdgeOk(96, 512)).toBe(true);
+    expect(logoMinEdgeOk(4096, 4096)).toBe(true);
+  });
+
+  it('rejects either edge under 96 — including the 1×512 degenerate case', () => {
+    expect(logoMinEdgeOk(95, 400)).toBe(false);
+    expect(logoMinEdgeOk(400, 95)).toBe(false);
+    expect(logoMinEdgeOk(1, 512)).toBe(false);
   });
 });
 

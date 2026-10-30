@@ -32,7 +32,7 @@
 | T7 | Reverted | 错误解码+恢复动作；明确「Swap 失败≠账户未启用」（§6.3） |
 | T8 | Replaced / Cancelled | 终态说明+去向 |
 | T9 | User rejected（拒签） | 非错误语气：「Request cancelled in your wallet」+重试入口 |
-| T10 | 跨链 Message pending | 源链已确认+目标链未完成的双段状态；不重复发起（§7） |
+| T10 | 跨链发送完成（源腿） | 源链回执即收尾进 Confirmed（成功弹窗+源 hash，和单链写一致）；到账是独立事件不占弹窗状态——测试网=手动 relay，主网=DVN 自动（§7） |
 | T11 | gas 不足 | 签名前阻断（§6.4）+原生币补充入口 |
 
 ## 3. 数据与页面状态（§1 + §10 + §15）

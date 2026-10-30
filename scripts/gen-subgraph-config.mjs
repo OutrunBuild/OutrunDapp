@@ -197,7 +197,7 @@ const STATIC_SOURCES = [
       ['DeployYieldVault', 'handleDeployYieldVault'],
       ['DeployGovernorAndIncentivizer', 'handleDeployGovernorAndIncentivizer'],
     ],
-    ['Verse'],
+    ['Verse', 'Vault'],
   ],
 ];
 
@@ -232,7 +232,7 @@ const FAMILY_SOURCES = [
       ['StakeForGenesis', 'handleCdpStakeForGenesis'],
       ['Redeem', 'handleCdpRedeem'],
     ],
-    ['CdpPositionEvent'],
+    ['CdpPositionEvent', 'CdpPosition'],
   ],
   [
     'GenesisCredit.',
@@ -278,7 +278,8 @@ const TEMPLATE_SOURCES = [
       ['DelegateChanged', 'handleVaultDelegateChanged'],
       ['AccumulateYields', 'handleVaultAccumulateYields'],
     ],
-    ['VaultActivity'],
+    // Vault + rate buckets are the APR precompute state folded by the accrual handler
+    ['VaultActivity', 'Vault', 'VaultRateHour', 'VaultRateDay'],
   ],
   [
     'MemecoinDaoGovernor',
@@ -441,4 +442,12 @@ dataSources:
   console.log(
     `subgraph/subgraph.${net.file}.yaml written (${out.split('\n').length} lines, network=${net.key})`,
   );
+  if (net.file === 'bnb-testnet') {
+    // Matchstick runs against a bare `subgraph.yaml` in its cwd (graph test convention); pin it
+    // to the primary testnet manifest so `cd subgraph && pnpm exec graph test` needs no env
+    writeFileSync(join(repo, 'subgraph', 'subgraph.yaml'), out);
+    console.log(
+      'subgraph/subgraph.yaml written (copy of subgraph.bnb-testnet.yaml, matchstick cwd)',
+    );
+  }
 }

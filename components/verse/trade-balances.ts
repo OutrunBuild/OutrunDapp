@@ -23,9 +23,9 @@
 // map to their absent slots instead of blanking the whole probe — a verse without those
 // deployments must not cost the swap panel its core Balance rows (allowFailure keeps a
 // reverted call per-call). A failed core leg (memecoin/uAsset/pol) keeps the '--' slot rather
-// than fabricating a zero balance, and a failed run retries a bounded number of times: nothing
-// else re-triggers the probe until the account/chain moves or a write settles, so one
-// transient error would otherwise pin every personal slot at '--' for the rest of the visit.
+// than fabricating a zero balance, and a failed run retries a bounded number of times, then
+// re-arms on a slow clock — a transient transport failure (public-RPC rate limit) recovers on
+// its own within minutes, so the pin must turn into a delay instead of lasting the visit.
 import { useEffect, useRef, useState } from 'react'
 import { formatUnits, type Abi, type Hex } from 'viem'
 
@@ -37,8 +37,20 @@ import { useAccountCenter } from '../global/use-account-center'
 import { useVerseExecChain } from '../global/switch-chain-cta'
 import { useVerseWriteNonce } from '../global/verse-write-signal'
 
+// Probe retry policy (researched baseline): viem's transport-level 150ms·2^n is too fast for an
+// attempt that is a whole ~4-request batch set; TanStack Query's 1s→2s→4s→…→30s cap is the
+// closest analog, paced one notch gentler here — fast phase 2s→4s→8s, then a 60s floor forever.
+// The floor bounds steady-state cost at one batch set per minute per consumer instance (jitter
+// deliberately staggers same-key consumers, so they no longer collapse into one shared run)
+// while keeping a sustained provider outage self-healing; ±25% jitter desynchronizes coincident
+// retries across tabs and
+// users on shared-no-quota public RPCs. All errors retry: misreading a deterministic revert as
+// transient costs one batch set per minute, the reverse misread pins real balances — the
+// asymmetry favors blind retry.
 const PROBE_RETRIES = 3
-const PROBE_RETRY_MS = 4_000
+const PROBE_RETRY_BASE_MS = 2_000
+const PROBE_REARM_MS = 60_000
+const PROBE_JITTER = 0.25
 
 const ZERO_ADDRESS = '0x0000000000000000000000000000000000000000'
 
@@ -71,6 +83,10 @@ export type VerseBalancesExact = {
   /** Yield vault account state; null=the verse has no vault or the read failed */
   vault: {
     shares: ExactTokenBalance
+    /** Vault-wide share rate raw (convertToAssets(1e18): assets per 1e18 raw shares, the
+     *  same 18-dec formula as the server snapshot); null=read failed — bigint previews fall
+     *  back to the float path */
+    assetsPerShare: bigint | null
     /** Matured withdrawable assets (claimableRedeemRequest converted through the share rate) */
     claimableTotal: ExactTokenBalance
     pending: Array<{
@@ -102,6 +118,9 @@ export type VerseBalances = {
   vault: {
     shares: number
     delegatee: string | null
+    /** Vault-wide share rate (convertToAssets(1e18), same formula as the server snapshot);
+     *  null=read failed — the rate rows keep the SSR value */
+    assetsPerShare: number | null
     /** Matured withdrawable assets (claimableRedeemRequest converted through the share rate) */
     claimableTotal: number
     pending: Array<{
@@ -247,7 +266,7 @@ async function probeVerseBalances(deps: ProbeDeps): Promise<VerseBalances> {
   }
 
   // Batch 3 — balances + decimals for every leg, the vault's account cluster and its
-  // queue sweep, all in one eth_call (≤4 lp + 2×10 leg + 4+1 vault + 16 queue ≤ 45 < 50).
+  // queue sweep, all in one eth_call (≤4 lp + 2×10 leg + 5+1 vault + 16 queue ≤ 46 < 50).
   // The queue is a fixed 16-deep sweep: no length getter exists, idle accounts decode 0
   // on the first entry and the mapping below stops there.
   const calls: ProbeCall[] = []
@@ -260,7 +279,7 @@ async function probeVerseBalances(deps: ProbeDeps): Promise<VerseBalances> {
   }
   const vaultAddr = session.verse.yieldVault
   const hasVault = vaultAddr != null && vaultAddr !== ZERO_ADDRESS
-  const vaultIdx = { shares: -1, delegates: -1, claimable: -1, delay: -1, decimals: -1 }
+  const vaultIdx = { shares: -1, delegates: -1, claimable: -1, delay: -1, decimals: -1, rate: -1 }
   const queueIdx: number[] = []
   if (hasVault && vaultAddr != null) {
     vaultIdx.shares = push({ address: vaultAddr, abi: yieldVaultAbi, functionName: 'balanceOf', args: [account] })
@@ -268,6 +287,9 @@ async function probeVerseBalances(deps: ProbeDeps): Promise<VerseBalances> {
     vaultIdx.claimable = push({ address: vaultAddr, abi: yieldVaultAbi, functionName: 'claimableRedeemRequest', args: [account] })
     vaultIdx.delay = push({ address: vaultAddr, abi: yieldVaultAbi, functionName: 'REDEEM_DELAY' })
     vaultIdx.decimals = push({ address: vaultAddr, abi: erc20ReadAbi, functionName: 'decimals' })
+    // Vault-wide rate, independent of the account cluster: any connected visitor reads the
+    // same number, so it rides the batch even when shares/claimable would all read zero
+    vaultIdx.rate = push({ address: vaultAddr, abi: yieldVaultAbi, functionName: 'convertToAssets', args: [10n ** 18n] })
     for (let i = 0; i < 16; i += 1) {
       queueIdx.push(
         push({ address: vaultAddr, abi: yieldVaultAbi, functionName: 'redeemRequestQueues', args: [account, BigInt(i)] }),
@@ -313,6 +335,7 @@ async function probeVerseBalances(deps: ProbeDeps): Promise<VerseBalances> {
     const claimable = slot(vaultIdx.claimable)
     const delay = slot(vaultIdx.delay)
     const vDec = slot(vaultIdx.decimals)
+    const rateSlot = slot(vaultIdx.rate)
     if (shares.hit && delegates.hit && claimable.hit && delay.hit && vDec.hit) {
       const shareDecimals = Number(vDec.value)
       const claimableShares = BigInt(String(claimable.value))
@@ -367,11 +390,13 @@ async function probeVerseBalances(deps: ProbeDeps): Promise<VerseBalances> {
         vault = {
           shares: Number(formatUnits(BigInt(String(shares.value)), shareDecimals)),
           delegatee: String(delegates.value),
+          assetsPerShare: rateSlot.hit ? Number(formatUnits(BigInt(String(rateSlot.value)), 18)) : null,
           claimableTotal: Number(formatUnits(claimableAssetsRaw, decimalsByKind.memecoin ?? 18)),
           pending,
         }
         vaultExact = {
           shares: { base: BigInt(String(shares.value)), decimals: shareDecimals },
+          assetsPerShare: rateSlot.hit ? BigInt(String(rateSlot.value)) : null,
           // claimableAssetsRaw is asset-denominated (convertToAssets output): it carries
           // the vault ASSET's decimals, not the share decimals — only .base is consumed
           // today, but a future formatBaseUnits/gate here must divide by the asset radix
@@ -497,10 +522,15 @@ export function useVerseBalances(input: {
     const fail = () => {
       if (run !== seq.current) return
       setBalances(null)
-      if (retries.current < PROBE_RETRIES) {
-        retries.current += 1
-        retryTimer = setTimeout(() => setRetryTick((tick) => tick + 1), PROBE_RETRY_MS)
-      }
+      retries.current += 1
+      // Fast phase doubles from the 2s base; past the budget the slow clock holds the 60s
+      // floor — one attempt per tick (no fresh fast bursts), success resets at the read below
+      const base =
+        retries.current <= PROBE_RETRIES
+          ? PROBE_RETRY_BASE_MS * 2 ** (retries.current - 1)
+          : PROBE_REARM_MS
+      const delay = Math.round(base * (1 - PROBE_JITTER + Math.random() * PROBE_JITTER * 2))
+      retryTimer = setTimeout(() => setRetryTick((tick) => tick + 1), delay)
     }
     void (async () => {
       try {
@@ -514,8 +544,15 @@ export function useVerseBalances(input: {
         if (run !== seq.current) return
         retries.current = 0
         setBalances(next)
-      } catch {
+      } catch (error) {
         if (run !== seq.current) return
+        // The pin renders as a plain '--', indistinguishable from a disconnected wallet; without
+        // the logged error a dead probe is undebuggable after the fact
+        const label =
+          retries.current <= PROBE_RETRIES
+            ? `attempt ${retries.current + 1}/${PROBE_RETRIES + 1}`
+            : `re-arm ${retries.current - PROBE_RETRIES}`
+        console.error(`[verse-balances] probe run failed (${label})`, error)
         fail()
       }
     })()

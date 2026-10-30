@@ -16,6 +16,7 @@ import {
   PsmSwap,
   UsrVaultActivity,
 } from '../generated/schema';
+import { openCdpPosition } from './cdp-position';
 import { chainIdInt, scopedId } from './utils';
 
 function writeStake(positionId: BigInt, owner: Bytes, amountInSY: BigInt, mintedUAsset: BigInt, event: ethereum.Event): void {
@@ -29,6 +30,7 @@ function writeStake(positionId: BigInt, owner: Bytes, amountInSY: BigInt, minted
   e.blockTimestamp = event.block.timestamp;
   e.tx = event.transaction.hash;
   e.save();
+  openCdpPosition(event.address, positionId, owner, event.block.timestamp);
 }
 
 function writeStakeForGenesis(positionId: BigInt, owner: Bytes, verseId: BigInt, mintedUAsset: BigInt, event: ethereum.Event): void {
@@ -42,6 +44,7 @@ function writeStakeForGenesis(positionId: BigInt, owner: Bytes, verseId: BigInt,
   e.blockTimestamp = event.block.timestamp;
   e.tx = event.transaction.hash;
   e.save();
+  openCdpPosition(event.address, positionId, owner, event.block.timestamp);
 }
 
 function writeRedeem(positionId: BigInt, owner: Bytes, syRedeemed: BigInt, principalBurned: BigInt, interestPaid: BigInt, receiver: Bytes, tokenOut: Bytes, amountTokenOut: BigInt, event: ethereum.Event): void {

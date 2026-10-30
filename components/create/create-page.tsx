@@ -13,9 +13,9 @@ import {
 
 export async function CreatePage({ locale }: { locale: Locale }) {
   const [displayAccount, assets] = await Promise.all([getDisplayAccount(), getAssets()])
-  // The create page originates only on mainnet chains (3 mainnets of the six-chain whitelist —
-  // same scope as the discovery page's chain filter)
-  const chains = (await getChains()).filter((chain) => chain.env === 'mainnet')
+  // Launch offers the deployed testnets — the same three chains the header chain selector
+  // lists; the undeployed mainnets are structurally unlaunchable (lib/web3/chains.ts)
+  const chains = (await getChains()).filter((chain) => chain.env === 'testnet')
   const config = await getCreateConfig()
   const occupiedSymbols = await getOccupiedSymbols()
   const copy = getCopy(locale)

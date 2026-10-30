@@ -29,6 +29,8 @@
 
 余额/授权/回执=**RPC 实时（永不降级为陈旧索引——§9/§16）**；聚合/凭证历史=Graph（B3 静默降级——数据稍旧无可见状态；可行动区不受影响——待办判定走 RPC）；倒计时=锚定快照剩余时间的展示型走秒（纯显示 tick，不触发重读）。
 
+个人区活读（onchain 构建已接线，2026-10-30）：资产/储蓄/CDP 仓位/净值 hero 的钱包腿走**客户端钱包 provider 探针**（`components/portfolio/live-balances.ts`，单一共享运行按 账户+当前链 去重；Multicall3 分批 ≤50；写确认 nonce+结算窗重读），SSR getter 保持无账号空桩——个人数值不上 server 路径。当链口径（2026-10-31 修订）：行动分区（CDP/储蓄/金库/待办/凭证）只带当前链腿（执行腿绑定执行链）；资产区跨链——其余部署链经 viem 链自带公共 RPC（无凭证只读）一发 Multicall3 预筛 uAsset/Credit 余额（`cross-chain-balances.ts`，TTL 30s+写 nonce bust，每链失败隔离），`mergeAssetRows` 把跨链腿并进同族资产行、净值 hero 钱包腿同和，跨链腿计入全空门第三通道；Credit 行价=同族 uAsset 价；零余额行不渲染。CDP 枚举（2026-10-31 提示驱动化）：subgraph `CdpPosition` 实体按 owner 给 (sp, positionId) 候选——终身仓位列表 desc 序（合约对部分赎回也 emit Redeem、仅全额赎回删仓，mapping 不按 redeem 关行；死仓位由验证腿 owner 过滤；新 SP 上线须先重部署 subgraph，部分索引覆盖会漏未覆盖 SP 的仓位）（`cdp-position-hints.ts` 客户端直查公共 Studio 端点，端点 SSR 下发；TTL 30s+写 nonce bust），探针 multicall `positions(id)` 重读+owner 过滤后接 CdpRedeemDialog 执行腿——渲染永不信任 graph；全表 sweep（SP idCounter() 扫 1..counter，全赎回 delete 仓位、表有洞，零 owner=已赎回≠表尾——按 owner 过滤不早停；16/轮 × ≤10 轮）降为 B3 回退（无端点/查询失败/提示全未命中已知 SP 时跑）；multicall 每 eth_call ≤50、超长顺序分块。结算 verse 轮（2026-10-30 二轮接线）：探针对每 verse 读 struct（阶段真源）+创世/预售腿；已结算 verse 读 vault 簇（份额/可领/5 深赎回队列/激励可领）+依赖轮 convertToAssets——VaultZone live 行（OSMK 实证：sOSMK 份额+待赎回队列）、待办区 vault-ready/激励/退款卡、KPI signal 行全部 live 派生；参与凭证区 candidates 扩到全阶段（locked 行=参与额+unlockAt）。保护期 Exit 卡仍未接（最早解锁窗口在一年后）。fixture 构建探针惰性，SSR 样本照常渲染。探针行集同时驱动页级全空门（2026-10-31）：落地后经 `ledgerZonesPresent` 发布 `components/global/live-presence.ts`，与参与扫描双源聚合（任一源有行即隐藏 explore 空态卡）——此前门只订参与面，钱包有余额仍误显「Nothing here yet」。
+
 渲染边界：三分区主体 RSC（Graph）；每卡片操作=Client 岛；EF-3/EF-4 就地展开复用动线组件。
 
 ## 4. URL 状态

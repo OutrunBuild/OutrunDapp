@@ -13,7 +13,7 @@
  * PSM-pair balances through its provider when the dialog opens. Signed-out
  * gate: on onchain builds the yellow trigger keeps its look
  * but opens the login selector instead of the dialog; the harness (e2e/fixture)
- * path opens the dialog as before so baselines stay meaningful.
+ * path keeps opening the dialog so baselines stay meaningful.
  */
 import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
@@ -101,7 +101,7 @@ export function FaucetSwapDialog({ locale, swap }: { locale: Locale; swap: Fauce
     null,
   )
   // Exact wallet balances (raw base units + decimals): the gate/Max/balance display reads
-  // these — the float `balances` above stays only for legacy display fallbacks.
+  // these — the float `balances` above is the fallback while the exact probe is unlanded.
   const [exactBalances, setExactBalances] = useState<{
     uAsset: { base: bigint; decimals: number }
     reserve: { base: bigint; decimals: number }
@@ -116,7 +116,7 @@ export function FaucetSwapDialog({ locale, swap }: { locale: Locale; swap: Fauce
   const payDecimals = tokenDecimals == null ? null : mode === 'get' ? tokenDecimals.reserve : tokenDecimals.uAsset
   const outDecimals = tokenDecimals == null ? null : mode === 'get' ? tokenDecimals.uAsset : tokenDecimals.reserve
   // Sub-unit typed amounts (they parse to 0n base units of the paying token) fail valid and
-  // can no longer arm the CTA — the verse trade dialogs' shared predicate; with the exact
+  // never arm the CTA — the verse trade dialogs' shared predicate; with the exact
   // probe unlanded the float half decides and execution re-checks against fresh decimals.
   const valid = typedAmountPositive(amount, payDecimals ? { decimals: payDecimals } : null)
   // Net uAsset output of the Get (mint) quote in 18-dec base units: the chain's stockCap

@@ -1,4 +1,5 @@
 import {
+  getAssetUsdPrice,
   getCdpPositions,
   getChainVerses,
   getChains,
@@ -15,18 +16,24 @@ import {
   getWalletAssets,
   type Locale,
 } from '@/lib/data/fixture-repository'
-import { executionChainId } from '@/lib/web3/chains'
+import { executionChainId, getChainConfig } from '@/lib/web3/chains'
 
 import { OutrunShell } from '../global/app-shell'
 import { getCopy } from '../global/copy'
 import { ConnectWalletCta, ExploreCta } from '../global/connect-wallet-cta'
-import { formatAmount } from '../global/signal-ui'
 import { UserDataGate } from '../global/user-data-gate'
-import { ActionZone } from './action-zone'
 import type { ProtectionExitContext } from './protection-exit-dialog'
-import { AssetsZone, type AssetRowView } from './assets-zone'
+import type { AssetRowView } from './assets-zone'
+import {
+  LiveActionZone,
+  LiveAssetsZone,
+  LiveNetWorthHero,
+  LiveSavingsZone,
+  LiveSignalStrip,
+  LiveStakedPositionsZone,
+  LiveVaultZone,
+} from './live-zones'
 import { PortfolioZoneTabs } from './portfolio-zone-tabs'
-import { SavingsZone, StakedPositionsZone, VaultZone } from './positions-zone'
 import { ParticipationsZone } from './participations-zone'
 
 /**
@@ -50,8 +57,17 @@ export async function PortfolioPage({ locale }: { locale: Locale }) {
   const signals = await getPortfolioSignals()
   const actions = await getPortfolioActions()
   const chains = (await getChains())
-    .filter((chain) => chain.env === 'mainnet')
+    .filter((chain) => chain.env === 'testnet')
     .map((chain) => ({ chainId: chain.chainId, name: chain.name }))
+  // SSR-resolved subgraph endpoints per chain (getChainConfig is the server path — client
+  // builds carry no endpoint env by design). Null = chain has no provisioned endpoint; the CDP
+  // discovery leg degrades to the full-table sweep there. The URL is a public Studio query
+  // endpoint — handing it to the browser leaks no credential (a keyed gateway would need a proxy).
+  const graphEndpoints: Record<number, string | null> = {}
+  for (const chain of chains) {
+    const resolved = getChainConfig(chain.chainId)
+    graphEndpoints[chain.chainId] = resolved.status === 'ok' ? resolved.config.subgraphEndpoint : null
+  }
   const usrSavings = await getUsrSavings()
   const walletAssets = await getWalletAssets()
   const assets: AssetRowView[] = []
@@ -66,6 +82,13 @@ export async function PortfolioPage({ locale }: { locale: Locale }) {
     if (asset.kind === 'uasset') uAssetBalances[asset.symbol] = asset.total
   }
   const reserveBalances = await getReserveBalances()
+  // uAsset price table for the live zones (wallet-provider probes price their rows through it;
+  // onchain = PSM par / Chainlink feeds, fixture = assets.json samples — null hides the USD row)
+  const usdPrices = {
+    UETH: await getAssetUsdPrice('UETH'),
+    UUSD: await getAssetUsdPrice('UUSD'),
+    UBNB: await getAssetUsdPrice('UBNB'),
+  }
 
   // Protection-window Exit context: protection rows with a POL position sample =
   // in-page dialog; rows missing from the map → the card's Exit falls back to jumping to the
@@ -87,14 +110,6 @@ export async function PortfolioPage({ locale }: { locale: Locale }) {
     }
   }
 
-  const signalItems = [
-    { href: '#pf-actions', tone: 'warning', label: copy.signals.todo, value: signals.actionCount },
-    { href: '#pf-participations', tone: 'success', label: copy.signals.claimable, value: signals.claimableVerses },
-  ]
-  // Zero-data sections render nothing — the signal strip and net-worth
-  // hero collapse when all their values are zero (no zero-value placeholders)
-  const hasSignals = signals.actionCount > 0 || signals.claimableVerses > 0
-
   // Net-worth hero: wallet + savings + vault ready, converted at fixture sample prices
   // (snapshot semantics)
   const walletUsd = assets.reduce(
@@ -109,13 +124,14 @@ export async function PortfolioPage({ locale }: { locale: Locale }) {
   const vaultReadyUsd = vaultRows.reduce((sum, row) => sum + (row.readyUsd ?? 0), 0)
   const cdpPositions = await getCdpPositions()
   const participationRows = await getParticipationRows()
-  // Genesis-stage verse heads for the participation zone's client-side scan (onchain builds:
-  // the connected wallet's legs read through the wallet provider; getChainVerses is one row
-  // per verse per chain — dedupe by id, the scan fields are chain-invariant)
-  const participationCandidates = Array.from(
+  // Verse heads for every stage: the participation zone's client scan groups rows by the head's
+  // stage (genesis/locked/unlocked), and the ledger probe walks the same heads for the vault
+  // clusters and refund legs of settled verses (stage on the head is a subgraph hint — the
+  // probe re-reads the struct before trusting it). getChainVerses is one row per verse per
+  // chain — dedupe by id, the scan fields are chain-invariant.
+  const verseHeads = Array.from(
     new Map(
       (await getChainVerses())
-        .filter((verse) => verse.stage === 'genesis')
         .map((verse) => [verse.id, verse] as const),
     ).values(),
   ).map((verse) => ({
@@ -129,6 +145,7 @@ export async function PortfolioPage({ locale }: { locale: Locale }) {
     unlockedAt: verse.unlockedAt,
     execChain: executionChainId(verse.governanceChain),
   }))
+  const participationCandidates = verseHeads
   const hasZoneData =
     actions.length > 0 ||
     assets.length > 0 ||
@@ -136,30 +153,6 @@ export async function PortfolioPage({ locale }: { locale: Locale }) {
     cdpPositions.length > 0 ||
     vaultRows.length > 0 ||
     participationRows.length > 0
-  const totalUsd = walletUsd + savingsUsd + vaultReadyUsd
-  const pct = (part: number) => (totalUsd > 0 ? Math.round((part / totalUsd) * 100) : 0)
-  // Allocation segments: zero-value segments are not drawn, legend items rounding to 0% are not
-  // rendered
-  const heroParts = [
-    {
-      seg: 'pf-hero__seg--wallet',
-      dot: 'pf-hero__dot--wallet',
-      usd: walletUsd,
-      label: copy.legendWallet,
-    },
-    {
-      seg: 'pf-hero__seg--savings',
-      dot: 'pf-hero__dot--savings',
-      usd: savingsUsd,
-      label: copy.legendSavings,
-    },
-    {
-      seg: 'pf-hero__seg--ready',
-      dot: 'pf-hero__dot--ready',
-      usd: vaultReadyUsd,
-      label: copy.legendReady,
-    },
-  ]
 
   return (
     <OutrunShell locale={locale} accountAddress={displayAccount.address}>
@@ -180,53 +173,30 @@ export async function PortfolioPage({ locale }: { locale: Locale }) {
           </h1>
           <p>{copy.sub}</p>
           <UserDataGate>
-            {hasSignals ? (
-            <nav className="pf-kpi" aria-label={copy.signals.groupLabel}>
-              {signalItems.map((item) => (
-                <a
-                  key={`${item.href}-${item.tone}`}
-                  href={item.href}
-                  data-tone={item.tone}
-                  data-zero={item.value === 0 || undefined}
-                >
-                  <span className="pf-kpi__label">
-                    <i aria-hidden="true" />
-                    {item.label}
-                  </span>
-                  <strong data-numeric>{item.value}</strong>
-                </a>
-              ))}
-            </nav>
-            ) : null}
+            {/* Live strip: the counts swap to the probe's derived to-do rows once landed;
+                fixture builds keep the SSR counts (the probe is inert there) */}
+            <LiveSignalStrip
+              locale={locale}
+              ssrSignals={signals}
+              usdPrices={usdPrices}
+              verseHeads={verseHeads}
+              graphEndpoints={graphEndpoints}
+            />
           </UserDataGate>
         </div>
         <UserDataGate>
-          {totalUsd > 0 ? (
-          <div className="pf-hero">
-          <span className="pf-hero__label">{copy.totalLabel}</span>
-          <strong className="pf-hero__value" data-numeric>
-            ≈ ${formatAmount(totalUsd, locale)}
-          </strong>
-          <div className="pf-hero__bar" aria-hidden="true">
-            {heroParts
-              .filter((part) => part.usd > 0)
-              .map((part) => (
-                <span key={part.seg} className={part.seg} style={{ flexGrow: part.usd }} />
-              ))}
-          </div>
-          {/* Legend = the allocation's accessible text (color dots map to segment colors) */}
-          <p className="pf-hero__legend">
-            {heroParts
-              .filter((part) => pct(part.usd) > 0)
-              .map((part) => (
-                <span key={part.dot} className="pf-hero__legend-item">
-                  <i className={`pf-hero__dot ${part.dot}`} aria-hidden="true" />
-                  {part.label} <span data-numeric>{pct(part.usd)}%</span>
-                </span>
-              ))}
-          </p>
-          </div>
-          ) : null}
+          {/* Live hero: wallet/savings legs swap to the ledger probe's rows once they land;
+              fixture builds keep the SSR samples (the probe is inert there) */}
+          <LiveNetWorthHero
+            locale={locale}
+            ssrWalletUsd={walletUsd}
+            ssrSavingsUsd={savingsUsd}
+            vaultReadyUsd={vaultReadyUsd}
+            usdPrices={usdPrices}
+            verseHeads={verseHeads}
+            graphEndpoints={graphEndpoints}
+            chains={chains}
+          />
         </UserDataGate>
       </header>
 
@@ -252,22 +222,53 @@ export async function PortfolioPage({ locale }: { locale: Locale }) {
       >
         {{
           action: (
-            <ActionZone locale={locale} actions={actions} protectionExits={protectionExits} />
+            <LiveActionZone
+              locale={locale}
+              ssrActions={actions}
+              protectionExits={protectionExits}
+              usdPrices={usdPrices}
+              verseHeads={verseHeads}
+              graphEndpoints={graphEndpoints}
+            />
           ),
           money: (
             <>
-              <AssetsZone locale={locale} assets={assets} chains={chains} reserveBalances={reserveBalances} />
-              <SavingsZone locale={locale} usrSavings={usrSavings} uAssetBalances={uAssetBalances} />
+              <LiveAssetsZone
+                locale={locale}
+                ssrAssets={assets}
+                chains={chains}
+                ssrReserveBalances={reserveBalances}
+                usdPrices={usdPrices}
+                verseHeads={verseHeads}
+              graphEndpoints={graphEndpoints}
+              />
+              <LiveSavingsZone
+                locale={locale}
+                ssrRows={usrSavings}
+                ssrUAssetBalances={uAssetBalances}
+                usdPrices={usdPrices}
+                verseHeads={verseHeads}
+              graphEndpoints={graphEndpoints}
+              />
             </>
           ),
           positions: (
             <>
-              <StakedPositionsZone
+              <LiveStakedPositionsZone
                 locale={locale}
-                cdpPositions={cdpPositions}
-                uAssetBalances={uAssetBalances}
+                ssrRows={cdpPositions}
+                ssrUAssetBalances={uAssetBalances}
+                usdPrices={usdPrices}
+                verseHeads={verseHeads}
+              graphEndpoints={graphEndpoints}
               />
-              <VaultZone locale={locale} vaultRows={vaultRows} />
+              <LiveVaultZone
+                locale={locale}
+                ssrRows={vaultRows}
+                usdPrices={usdPrices}
+                verseHeads={verseHeads}
+              graphEndpoints={graphEndpoints}
+              />
             </>
           ),
           participations: (

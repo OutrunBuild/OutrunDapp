@@ -1,0 +1,157 @@
+'use client'
+
+// Verse identity row: Spoke chain icons double as the entry point for the deployment status.
+// A chain that has not landed yet carries a small spinner on its icon's top-right corner; once
+// the chain is live the spinner disappears. While anything is still registering, clicking the
+// label or any icon opens the per-chain status dialog — otherwise the row stays a plain label.
+//
+// The input is the same server read the Launch dialog uses (`readRegistrationSpread`), so the
+// row never claims a chain is live off the registration request alone.
+
+import { useEffect, useState } from 'react'
+import { Check, LoaderCircle } from 'lucide-react'
+
+import { Dialog } from '@/components/ui/dialog'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import type { ChainInfo, Locale } from '@/lib/data/fixture-repository'
+import type { ChainRegistrationState } from '@/lib/data/types'
+import { readRegistrationSpread } from '@/lib/data/registration-spread'
+
+import { ActionDialogShell } from '../global/action-dialogs'
+import { ChainLogoMark } from '../global/chain-icons'
+import { getCopy } from '../global/copy'
+
+const POLL_MS = 5000
+
+export function VerseSpokeChains({
+  locale,
+  verseId,
+  governanceChainId,
+  chains,
+  spokeChains,
+  initialSpread,
+}: {
+  locale: Locale
+  verseId: string
+  governanceChainId: number
+  chains: ChainInfo[]
+  spokeChains: { chainId: number; name: string }[]
+  /** null = single-chain / fixture snapshot: plain icons, no badge and no dialog. */
+  initialSpread: ChainRegistrationState[] | null
+}) {
+  const copy = getCopy(locale)
+  const [spread, setSpread] = useState<ChainRegistrationState[] | null>(initialSpread)
+  const [open, setOpen] = useState(false)
+
+  const pending = spread?.some((entry) => !entry.registered) ?? false
+
+  useEffect(() => {
+    if (!pending || initialSpread == null) return
+    let cancelled = false
+    let timer: ReturnType<typeof setTimeout> | null = null
+    const chainIds = initialSpread.map((entry) => entry.chainId)
+    const tick = async () => {
+      const next = await readRegistrationSpread(verseId, chainIds)
+      if (cancelled) return
+      setSpread(next)
+      if (next.some((entry) => !entry.registered)) {
+        timer = setTimeout(() => void tick(), POLL_MS)
+      }
+    }
+    timer = setTimeout(() => void tick(), POLL_MS)
+    return () => {
+      cancelled = true
+      if (timer != null) clearTimeout(timer)
+    }
+  }, [pending, verseId, initialSpread])
+
+  const openStatus = () => {
+    if (pending) setOpen(true)
+  }
+
+  return (
+    <>
+      <span className="verse-identity__spoke-group">
+        {pending ? (
+          <button
+            type="button"
+            className="verse-identity__spoke-label"
+            aria-haspopup="dialog"
+            onClick={openStatus}
+          >
+            {copy.verse.spokeChains}
+          </button>
+        ) : (
+          <span className="verse-identity__spoke-label">{copy.verse.spokeChains}</span>
+        )}
+        {spokeChains.map((chain) => {
+          const registered = spread?.find((entry) => entry.chainId === chain.chainId)?.registered
+          return (
+            <Tooltip key={chain.chainId}>
+              <TooltipTrigger
+                className="verse-identity__chain"
+                aria-label={chain.name}
+                aria-haspopup={pending ? 'dialog' : undefined}
+                onClick={pending ? openStatus : undefined}
+              >
+                <ChainLogoMark chainId={chain.chainId} size={16} />
+                {registered === false ? (
+                  <span className="verse-identity__chain-pulse" aria-hidden="true" />
+                ) : null}
+              </TooltipTrigger>
+              <TooltipContent>{chain.name}</TooltipContent>
+            </Tooltip>
+          )
+        })}
+      </span>
+
+      <Dialog open={open} onOpenChange={setOpen}>
+        <ActionDialogShell
+          title={copy.verse.registrationSpreadTitle}
+          closeLabel={copy.common.close}
+        >
+          <div className="registration-spread">
+            <p className="registration-spread__hint">{copy.verse.registrationSpreadBody}</p>
+            <ul className="registration-spread__list" aria-live="polite">
+              {(spread ?? []).map((entry) => (
+                <li
+                  key={entry.chainId}
+                  className="registration-spread__row"
+                  data-state={entry.registered ? 'registered' : 'pending'}
+                >
+                  <span className="registration-spread__chain">
+                    <ChainLogoMark chainId={entry.chainId} size={16} />
+                    {chains.find((chain) => chain.chainId === entry.chainId)?.name ??
+                      String(entry.chainId)}
+                  </span>
+                  {entry.chainId === governanceChainId ? (
+                    <span className="registration-spread__tag">
+                      {copy.verse.registrationSpreadGovernance}
+                    </span>
+                  ) : null}
+                  <span className="registration-spread__state">
+                    {entry.registered ? (
+                      <>
+                        <Check aria-hidden="true" size={14} />
+                        {copy.verse.registrationSpreadRegistered}
+                      </>
+                    ) : (
+                      <>
+                        <LoaderCircle
+                          className="registration-spread__spinner"
+                          aria-hidden="true"
+                          size={14}
+                        />
+                        {copy.verse.registrationSpreadPending}
+                      </>
+                    )}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </ActionDialogShell>
+      </Dialog>
+    </>
+  )
+}

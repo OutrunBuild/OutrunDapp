@@ -39,7 +39,12 @@ import {
 import { buildType4Ports, resolveType4GasLimit } from './viem-type4-adapter';
 
 export type WriteSpec = {
-  review: TxReview;
+  /** Legacy review-panel metadata (the site-side review station was removed — the wallet's
+   *  own confirm screen is the only review). New flows omit it; the fields consumers still
+   *  read (chainId/account) live on the spec itself (expectedChainId / account). */
+  review?: TxReview;
+  /** Payer EOA for gas-quote metadata (useGasQuote consumers); supersedes review.account. */
+  account?: Hex;
   /** Kernel implementation for session batches; omit for direct writes (no zero address). */
   kernel?: Hex;
   /** In-app gas control (embedded wallets): caller-resolved limit and fees. */
@@ -69,12 +74,13 @@ export type WriteSpec = {
   calls?: BatchExecution[];
   /**
    * Server data scope this write changes. On a confirmed outcome the tx center runs the
-   * post-write server refresh for this scope (subgraph-freshness-gated cache invalidation +
-   * prime, then router.refresh) — every server-rendered number of that verse updates without
-   * per-page wiring. Omit for flows whose values are already client-read (e.g. faucet
-   * personal balances); omitting means no server refresh fires.
+   * post-write refresh for this scope (see use-tx-center) — verse: subgraph-freshness-gated
+   * cache invalidation + prime, then router.refresh; portfolio: the client probe re-run only
+   * (personal values are wallet-provider reads; the server face holds no personal state).
+   * Omitting means no post-write refresh fires.
    */
-  writeScope?: { kind: 'verse'; chainId: number; verseId: string };
+  writeScope?:
+    { kind: 'verse'; chainId: number; verseId: string } | { kind: 'portfolio'; chainId: number };
 };
 
 /** Terminal outcome of one wallet-executed write. */
@@ -629,10 +635,11 @@ export async function runSession(spec: WriteSpec, deps: ExecDeps): Promise<Write
     if (!stale) dispatch({ type: 'tx-reverted', kind: 'unknown' });
     return 'failed';
   }
-  if (spec.crossChain) {
-    // Source leg only: destination confirmation is a separate step.
-    if (!stale) dispatch({ type: 'source-confirmed', hash: settlement.hash });
-    return 'pending';
+  if (spec.crossChain && !stale) {
+    // Source leg: recorded so the receipt link points at the only hash that exists on
+    // chain; the destination arrival is a separate later event nothing on the frontend
+    // waits for (testnet arrival rides the manual relay).
+    dispatch({ type: 'source-confirmed', hash: settlement.hash });
   }
   if (!stale) dispatch({ type: 'receipt-success', hash: settlement.hash });
   return 'confirmed';
@@ -704,6 +711,11 @@ export async function runCalls(spec: WriteSpec, deps: ExecDeps): Promise<WriteOu
     // A bundle id is not a transaction hash — carry null so the receipt UI hides
     // the explorer row instead of pointing at `${explorer}/tx/<bundleId>`.
     const hash = status.receipts?.[0]?.transactionHash ?? null;
+    // Cross-chain: same split as the Kernel session path — the source batch concludes
+    // the dialog lifecycle; the arrival leg stays recorded in the crossChain context.
+    if (spec.crossChain && !stale && hash != null) {
+      dispatch({ type: 'source-confirmed', hash });
+    }
     if (!stale) dispatch({ type: 'receipt-success', hash });
     return 'confirmed';
   }

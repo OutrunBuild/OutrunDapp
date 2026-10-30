@@ -1,9 +1,7 @@
 // Href regression pins: href semantics pinned at the pure-function layer —
 // tab-switch legality preserves order, Clear only resets filters and keeps
 // position. Chain is mandatory (no 'all'): always written, never cleared.
-// Previously only the sort-options pure function had tests, so
-// reverting the two discovery-browser href sites would not go red; these pins
-// close that gap.
+// Reverting either discovery-browser href site must go red here.
 import { describe, expect, it } from 'vitest';
 
 import {

@@ -1,8 +1,8 @@
 // Portfolio dialog amount state machines: four dialogs gate the same predicates — an
 // over-balance entry must never reach the wallet, switching convert direction clears the carried
 // amount, a depleted mint headroom hard-stops the CTA, and the USR share-index conversion must
-// divide on deposit and multiply on withdraw. Previously only bridgeExecutionReady (one pure
-// function of four) had a test; these cover the rest of the family.
+// divide on deposit and multiply on withdraw. These cover the family beyond
+// bridgeExecutionReady.
 import { describe, expect, it } from 'vitest';
 
 import {
