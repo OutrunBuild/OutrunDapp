@@ -61,7 +61,14 @@ function AssetRow({
       />
     ) : null
   const bridge = (
-    <BridgeDialog locale={locale} triggerLabel={copy.bridgeCta} assetSymbol={asset.symbol} chains={chains} balancesByChain={balancesByChain} />
+    <BridgeDialog
+      locale={locale}
+      triggerLabel={copy.bridgeCta}
+      assetSymbol={asset.symbol}
+      kind={asset.kind}
+      chains={chains}
+      balancesByChain={balancesByChain}
+    />
   )
 
   return (

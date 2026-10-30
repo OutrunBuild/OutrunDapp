@@ -43,6 +43,7 @@ import { estimateBaseUnitsCeil, formatBaseUnits, toBaseUnits } from '@/lib/web3/
 import { ChainLogoMark } from '../global/chain-icons'
 import { formatAmount, formatPercent } from '../global/signal-ui'
 import { ActionDialogShell, AmountField, DetailRows, DialogCta } from '../global/action-dialogs'
+import { useCrossChainBalancesFor } from './cross-chain-balances'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogTrigger } from '@/components/ui/dialog'
 import { Sheet, SheetClose, SheetContent, SheetTrigger, SheetTitle } from '@/components/ui/sheet'
@@ -68,6 +69,23 @@ export function modeSwitch(
   next: 'mint' | 'redeem',
 ): { mode: 'mint' | 'redeem'; clearAmount: boolean } {
   return next === current ? { mode: current, clearAmount: false } : { mode: next, clearAmount: true }
+}
+
+/** From-side balance table for the Bridge dialog: fixture/probe legs (balancesByChain) always
+ *  win; chains the base table lacks get a leg only when the browser-RPC read landed — a null
+ *  read adds no leg (the '--' slot stays), 0 is a real onchain read and renders. */
+export function mergeBridgeBalances(
+  base: Array<{ chainId: number; name: string; amount: number }>,
+  chains: Array<{ chainId: number; name: string }>,
+  live: Record<number, number | null>,
+): Array<{ chainId: number; name: string; amount: number }> {
+  const merged = [...base]
+  for (const chain of chains) {
+    if (merged.some((row) => row.chainId === chain.chainId)) continue
+    const amount = live[chain.chainId]
+    if (amount != null) merged.push({ chainId: chain.chainId, name: chain.name, amount })
+  }
+  return merged
 }
 
 /** Mint headroom is a hard stop: a depleted credit line disables the CTA; redeem is unaffected. */
@@ -113,12 +131,16 @@ export function BridgeDialog({
   locale,
   triggerLabel,
   assetSymbol,
+  kind,
   chains,
   balancesByChain,
 }: {
   locale: Locale
   triggerLabel: string
   assetSymbol: string
+  /** Balance family the cross-chain legs read: credit rows read the GenesisCredit contracts,
+   *  hardwiring uasset would mislabel their other-chain amounts. */
+  kind: 'uasset' | 'credit';
   /** Selectable chains (execution family: the deployed testnets) */
   chains: Array<{ chainId: number; name: string }>;
   /** This asset's per-chain balances (source for the From-side Max; chains without balance are
@@ -138,10 +160,6 @@ export function BridgeDialog({
       1,
   )
   const [amount, setAmount] = useState('')
-  const fromBalance = balancesByChain.find((row) => row.chainId === fromChain)?.amount ?? null
-  // Sibling guard from ConvertDialog: the CTA is reachable on testnet twins now, so an
-  // over-balance typed amount must not reach the wallet (it would only revert on-chain).
-  const { parsed, valid, overBalance } = amountGate(amount, fromBalance)
   const center = useAccountCenter()
   const { connected, connectAction: toggle } = center
   const tx = useTxCenter()
@@ -160,6 +178,17 @@ export function BridgeDialog({
   // the from chain, the same gate that arms execution. The click path re-quotes and funds
   // msg.value with that fresh quote only.
   const [bridgeOpen, setBridgeOpen] = useState(false)
+  // Sibling guard from ConvertDialog moves down with fromBalance (TDZ): the CTA is reachable on
+  // testnet twins now, so an over-balance typed amount must not reach the wallet.
+  const crossBalances = useCrossChainBalancesFor({
+    symbol: assetSymbol,
+    kind,
+    chainIds: chains.map((chain) => chain.chainId),
+    enabled: bridgeOpen,
+  })
+  const mergedBalances = mergeBridgeBalances(balancesByChain, chains, crossBalances)
+  const fromBalance = mergedBalances.find((row) => row.chainId === fromChain)?.amount ?? null
+  const { parsed, valid, overBalance } = amountGate(amount, fromBalance)
   // Structured fee (value + payment coin) so the render formats it locale-aware, the same
   // shape the create form's quote card carries
   const [bridgeFee, setBridgeFee] = useState<{ nativeFee: bigint; symbol: string } | null>(null)
