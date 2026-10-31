@@ -17,7 +17,7 @@
     - 参考实现 = `components/verse/genesis-live.tsx`（`VerseLiveProvider` + `writeNonce` 信号）与 faucet `probeRef`。
     - 确认窗口兜底：`notifyVerseWrite` 除立即 bump 外在 +3s/+8s 各补一次（`verse-write-signal.ts`）——负载均衡公共 RPC 的 read-after-write 不一致会让立即重读撞上未同步节点，而成功的 run 不重试，旧值会钉死到下一个无关触发器；新写清理旧窗口，固定爆发、非轮询。同参数探针共享在途 run（`trade-balances.ts` in-flight map），每次 bump 的成本是每读取形状一份批量读而非每挂载实例一份（同页通常两形状：带/不带 uAssetSymbol）。
     - 失败语义 = 只在钱包实链 ∈ 落地集时落值；读失败保持基线值（null 不覆盖）；账号/链/verse 变化清空（全量重置白名单点）。
-  - **中央层（服务端收敛，新写面零接线）**：触发 = `use-tx-center` 见 `outcome === 'confirmed'`，统一调 server action `refreshVerseAfterWrite`（`lib/data/write-refresh.ts`，自动携带本笔 tx hash）；作用域 = `WriteSpec.writeScope` 声明 `{ kind: 'verse', chainId, verseId }`。
+  - **中央层（服务端收敛，新写面零接线）**：触发 = `use-tx-center` 见 `outcome === 'confirmed'`，统一调 server action `refreshVerseAfterWrite`（`lib/data/write-refresh.ts`，自动携带本笔 tx hash）；作用域 = `WriteSpec.writeScope` 声明：`{ kind: 'verse', chainId, verseId }` 走 server action 收敛；`{ kind: 'portfolio', chainId }` 只触发客户端探针重跑（个人数值全为钱包 provider 读，服务端面无个人状态，无 server refresh 可言）。
     - 顺序 = 先等 subgraph 索引追平写入区块（receipt 区块定位，读不到回退安全头），再失效两层缓存（`GraphRepository.invalidateVerse` + `onchain-source invalidateVerseConfig`，含磁盘 seed），预热 `getVerse` 后 `router.refresh()`。
     - 轮询必须有界：失效早了冷读会把交易前数值重新入缓存并重置 TTL。
     - 收益 = 页面全部服务端数字（进度条/参与地址/门槛/未来新增字段）一次收敛。

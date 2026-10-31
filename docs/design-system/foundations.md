@@ -112,9 +112,9 @@ clip-path: polygon(0 0, calc(100% - var(--chamfer)) 0, 100% var(--chamfer), 100%
 
 | 断点 | 像素 | 发生什么 |
 |---|---|---|
-| `68rem` | ≤1088px | 产品壳收窄；`.discovery-layout` 退单列；筛选栏 `.filter-rail` 转横向；`.lifecycle-tabs`/`.discovery-tools` 压缩 |
+| `68rem` | ≤1088px | 产品壳收窄；`.discovery-layout` 退单列；`.lifecycle-tabs`/`.discovery-tools` 压缩 |
 | `1023px` | ≤1023px | 营销 header 文字导航隐藏，header 收成品牌 + 右对齐 actions 两列；`.pol-panel__grid`/`.vault-actions` 退单列 |
-| `54rem` | ≤864px | 侧栏隐藏 → `.mobile-navigation` 底部 tab；`.mobile-filter-toggle` 出现，`.discovery-filters[data-open]` 抽屉；`.economy-grid` 减列 |
+| `54rem` | ≤864px | 侧栏隐藏 → `.mobile-navigation` 底部 tab；`.discovery-filters` 转单列常开；`.economy-grid` 减列 |
 | `30rem` | ≤480px | 品牌切 symbol；表格横滚冻结首列；`.economy-card__facts` 堆叠；中文 h1 缩放 |
 
 另有页面级档位已登记在 components.md 组件索引：`≤640px`（Verse 详情移动端重构）、`≤49rem`（Referral 移动台账）、`≤18.75rem`（极窄档）。

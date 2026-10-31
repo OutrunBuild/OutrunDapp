@@ -53,7 +53,7 @@ describe('transaction state set', () => {
 describe('reduceTx', () => {
   it('walks the single-chain happy path on events only', () => {
     const end = run([
-      { type: 'begin', review: REVIEW },
+      { type: 'begin', review: REVIEW, chainId: REVIEW.chainId },
       { type: 'preflight-ok' },
       { type: 'authorization-requested' },
       { type: 'authorization-signed' },
@@ -68,7 +68,7 @@ describe('reduceTx', () => {
 
   it('blocks authorization and signature while gas is insufficient (§6.4)', () => {
     const gated = run([
-      { type: 'begin', review: REVIEW },
+      { type: 'begin', review: REVIEW, chainId: REVIEW.chainId },
       { type: 'preflight-block-gas' },
       { type: 'authorization-requested' },
     ]);
@@ -84,7 +84,7 @@ describe('reduceTx', () => {
 
   it('cancels on refusal with no error tone (B4)', () => {
     const end = run([
-      { type: 'begin', review: REVIEW },
+      { type: 'begin', review: REVIEW, chainId: REVIEW.chainId },
       { type: 'preflight-ok' },
       { type: 'authorization-requested' },
       { type: 'user-rejected' },
@@ -97,7 +97,7 @@ describe('reduceTx', () => {
 
   it('keeps the broadcast hash when a wallet cancel lands after send', () => {
     const end = run([
-      { type: 'begin', review: REVIEW },
+      { type: 'begin', review: REVIEW, chainId: REVIEW.chainId },
       { type: 'preflight-ok' },
       { type: 'authorization-requested' },
       { type: 'authorization-signed' },
@@ -113,9 +113,9 @@ describe('reduceTx', () => {
     expect(txDisplayOf(end.state, end.txHash)).toBe('cancelled-after-send');
   });
 
-  it('keeps cross-chain messages pending past the source receipt', () => {
-    const mid = run([
-      { type: 'begin', review: REVIEW },
+  it('concludes the bridge dialog at the source receipt (arrival is a separate later event)', () => {
+    const done = run([
+      { type: 'begin', review: REVIEW, chainId: REVIEW.chainId },
       { type: 'preflight-ok' },
       { type: 'authorization-requested' },
       { type: 'authorization-signed' },
@@ -125,14 +125,16 @@ describe('reduceTx', () => {
       { type: 'source-confirmed', hash: '0xsrc' },
       { type: 'receipt-success', hash: '0xsrc' },
     ]);
-    expect(mid.state).toBe('Confirming…');
-    const done = reduceTx(mid, { type: 'destination-confirmed' });
     expect(done.state).toBe('Confirmed');
+    expect(done.txHash).toBe('0xsrc');
+    // The arrival leg stays recorded for a future destination event without re-opening
+    // the dialog lifecycle
+    expect(done.crossChain).toEqual({ sourceHash: '0xsrc', destinationConfirmed: false });
   });
 
   it('lands simulation failure in the error state and discards drifted scope', () => {
     const failed = run([
-      { type: 'begin', review: REVIEW },
+      { type: 'begin', review: REVIEW, chainId: REVIEW.chainId },
       { type: 'preflight-ok' },
       { type: 'authorization-requested' },
       { type: 'authorization-signed' },
@@ -142,7 +144,7 @@ describe('reduceTx', () => {
     expect(failed.errorKind).toBe('batch-reverted');
     const stale = reduceTx(
       run([
-        { type: 'begin', review: REVIEW },
+        { type: 'begin', review: REVIEW, chainId: REVIEW.chainId },
         { type: 'preflight-ok' },
         { type: 'authorization-requested' },
       ]),
@@ -155,7 +157,7 @@ describe('reduceTx', () => {
   it('ignores meaningless events and freezes terminal states', () => {
     expect(run([{ type: 'tx-signed', hash: '0xabc' }]).state).toBe('Preparing…');
     const done = run([
-      { type: 'begin', review: REVIEW },
+      { type: 'begin', review: REVIEW, chainId: REVIEW.chainId },
       { type: 'preflight-ok' },
       { type: 'authorization-requested' },
       { type: 'authorization-signed' },
@@ -170,7 +172,7 @@ describe('reduceTx', () => {
 
   it('lands replacement with the replaced error kind and the substitute hash', () => {
     const replaced = run([
-      { type: 'begin', review: REVIEW },
+      { type: 'begin', review: REVIEW, chainId: REVIEW.chainId },
       { type: 'preflight-ok' },
       { type: 'authorization-requested' },
       { type: 'authorization-signed' },
@@ -186,7 +188,7 @@ describe('reduceTx', () => {
 
   it('clears a bundle id when the batch confirms without receipts (no explorer dead link)', () => {
     const end = run([
-      { type: 'begin', review: REVIEW },
+      { type: 'begin', review: REVIEW, chainId: REVIEW.chainId },
       { type: 'preflight-ok' },
       { type: 'calls-submitted', batchId: '0xbatch-1' },
       { type: 'receipt-success', hash: null },
@@ -198,7 +200,7 @@ describe('reduceTx', () => {
 
 describe('wallet capability failure', () => {
   it('keeps the form open and surfaces the capability error instead of cancelling', () => {
-    const started = run([{ type: 'begin', review: REVIEW }]);
+    const started = run([{ type: 'begin', review: REVIEW, chainId: REVIEW.chainId }]);
     const unsupported = reduceTx(started, { type: 'wallet-unsupported' });
     expect(unsupported.state).toBe(started.state);
     expect(unsupported.errorKind).toBe('wallet-unsupported');
@@ -206,7 +208,7 @@ describe('wallet capability failure', () => {
 
   it('is ignored once the flow is terminal', () => {
     const done = run([
-      { type: 'begin', review: REVIEW },
+      { type: 'begin', review: REVIEW, chainId: REVIEW.chainId },
       { type: 'preflight-ok' },
       { type: 'authorization-requested' },
       { type: 'authorization-signed' },

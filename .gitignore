@@ -90,3 +90,9 @@ playwright-report/
 # subgraph codegen/build artifacts (graph build output, not source)
 subgraph/generated/
 subgraph/build/
+
+# matchstick runtime artifacts (subgraph tests)
+subgraph/tests/.bin/
+subgraph/tests/.latest.json
+subgraph/tests/build/
+subgraph/tests/out/

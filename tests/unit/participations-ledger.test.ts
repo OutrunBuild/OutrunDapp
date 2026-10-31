@@ -4,7 +4,12 @@
 // as an empty position.
 import { describe, expect, it } from 'vitest';
 
-import { multicallLeg, participationTotals } from '../../components/portfolio/participations-zone';
+import {
+  multicallLeg,
+  participationHoldings,
+  participationTotals,
+  stageFromChain,
+} from '../../components/portfolio/participations-zone';
 
 describe('multicallLeg (allowFailure unwrap)', () => {
   it('unwraps a successful entry', () => {
@@ -41,5 +46,81 @@ describe('participationTotals (ledger row math)', () => {
 
   it('returns null for a row summing to zero (nothing held, nothing owed)', () => {
     expect(participationTotals(0n, 0n, 0n, 6)).toBeNull();
+  });
+});
+
+describe('participationHoldings (settled-verse voucher row math)', () => {
+  const full = {
+    polBalance: 1_000_000_000_000_000_000n,
+    ptBalance: 500_000_000_000_000_000n,
+    ytBalance: 250_000_000_000_000_000n,
+    userFund: 4_000_000_000_000_000_000n,
+    totalNormalFunds: 8_000_000_000_000_000_000n,
+    totalNormalClaimableYT: 100_000_000_000_000_000_000n,
+    ytClaimed: false as const,
+  };
+
+  it('converts the trio at 18 decimals and derives the unclaimed pro-rata YT', () => {
+    // 1 POL + 0.5 PT + 0.25 YT; claimable = 100 × 4 ÷ 8 = 50 YT
+    expect(participationHoldings(full)).toEqual({
+      pol: 1,
+      pt: 0.5,
+      yt: 0.25,
+      claimableYt: 50,
+    });
+  });
+
+  it('zeroes the claim once the one-shot flag reads claimed', () => {
+    expect(participationHoldings({ ...full, ytClaimed: true })?.claimableYt).toBe(0);
+  });
+
+  it('leaves the claim slot null when the flag or the pro-rata base is unreadable', () => {
+    expect(participationHoldings({ ...full, ytClaimed: null })?.claimableYt).toBeNull();
+    expect(participationHoldings({ ...full, totalNormalFunds: 0n })?.claimableYt).toBeNull();
+    // a null userFund nulls the whole row — the pro-rata base is a required leg
+    expect(participationHoldings({ ...full, userFund: null })).toBeNull();
+  });
+
+  it('nulls the whole row on any failed balance leg (never a partial row)', () => {
+    expect(participationHoldings({ ...full, ptBalance: null })).toBeNull();
+    expect(participationHoldings({ ...full, polBalance: null })).toBeNull();
+    expect(participationHoldings({ ...full, ytBalance: null })).toBeNull();
+    expect(participationHoldings({ ...full, totalNormalClaimableYT: null })).toBeNull();
+  });
+
+  it('skips an all-zero row but keeps a zero-balance row that still owes the claim', () => {
+    const empty = {
+      polBalance: 0n,
+      ptBalance: 0n,
+      ytBalance: 0n,
+      userFund: 4_000_000_000_000_000_000n,
+      totalNormalFunds: 8_000_000_000_000_000_000n,
+      totalNormalClaimableYT: 100_000_000_000_000_000_000n,
+      ytClaimed: false as const,
+    };
+    expect(participationHoldings({ ...empty, ytClaimed: true })).toBeNull();
+    expect(participationHoldings(empty)).toEqual({
+      pol: 0,
+      pt: 0,
+      yt: 0,
+      claimableYt: 50,
+    });
+  });
+});
+
+describe('stageFromChain (on-chain Stage enum → VerseStage)', () => {
+  it('maps the launcher Stage enum positions 0-3', () => {
+    expect(stageFromChain(0)).toBe('genesis');
+    expect(stageFromChain(1)).toBe('refund');
+    expect(stageFromChain(2)).toBe('locked');
+    expect(stageFromChain(3)).toBe('unlocked');
+    expect(stageFromChain(2n)).toBe('locked');
+  });
+
+  it('nulls failed or out-of-enum reads so the caller falls back to the head stage', () => {
+    expect(stageFromChain(4)).toBeNull();
+    expect(stageFromChain(-1)).toBeNull();
+    expect(stageFromChain(undefined)).toBeNull();
+    expect(stageFromChain('locked')).toBeNull();
   });
 });

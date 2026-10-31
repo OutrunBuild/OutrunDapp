@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
-// Bridge CTA readiness: the from-chain selector carries the governance id (mainnet family)
-// while the wallet executes on the testnet twin — the comparison must go through
-// executionChainId, or the bridge CTA stays dead on every deployed chain (the raw
-// `center.chainId === fromChain` form can never hold across the two id domains).
+// Bridge CTA readiness: callers pass the execution family (deployed testnets) where the
+// wallet chain equals the selected from-chain, while the comparison still routes through
+// executionChainId — mainnet-family ids map onto their testnet twins, so the raw
+// `center.chainId === fromChain` form would break the moment a caller feeds governance ids.
 import { createElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
@@ -10,6 +10,7 @@ import { decodeFunctionData, encodeFunctionResult, type Abi, type Hex } from 'vi
 
 import type { Locale } from '../../lib/data/fixture-repository';
 import { erc20ReadAbi, uAssetOftAbi } from '../../lib/web3/abis';
+import { oftExecutorReceiveOptions } from '../../lib/web3/session-actions';
 import { getCopy } from '../../components/global/copy';
 import { BridgeDialog, bridgeExecutionReady } from '../../components/portfolio/portfolio-dialogs';
 
@@ -38,6 +39,9 @@ const bridgeState = vi.hoisted(() => ({
   },
   undeployedIds: new Set<number>(),
   providerRequest: vi.fn(),
+  // The sendParam of the last quoteSend that reached the wallet provider (decoded), so the
+  // component suites can lock the executor-options wiring
+  quoteArgs: null as unknown as [Record<string, unknown>, boolean] | null,
   provider: null as unknown as {
     request: (args: { method: string; params?: unknown[] }) => Promise<unknown>;
   } | null,
@@ -84,7 +88,13 @@ const READY = {
 } as const;
 
 describe('bridgeExecutionReady', () => {
-  it('unlocks when the wallet sits on the selected chain testnet twin', () => {
+  it('unlocks when the wallet sits on the selected testnet chain (execution family)', () => {
+    expect(bridgeExecutionReady({ ...READY, chainId: 421614 }, 421614)).toBe(true);
+    expect(bridgeExecutionReady({ ...READY, chainId: 84532 }, 84532)).toBe(true);
+    expect(bridgeExecutionReady({ ...READY, chainId: 97 }, 97)).toBe(true);
+  });
+
+  it('unlocks when the wallet sits on the selected chain testnet twin (governance ids)', () => {
     expect(bridgeExecutionReady({ ...READY, chainId: 421614 }, 1)).toBe(true);
     expect(bridgeExecutionReady({ ...READY, chainId: 84532 }, 8453)).toBe(true);
     expect(bridgeExecutionReady({ ...READY, chainId: 97 }, 56)).toBe(true);
@@ -94,6 +104,7 @@ describe('bridgeExecutionReady', () => {
     expect(bridgeExecutionReady({ ...READY, chainId: 1 }, 1)).toBe(false);
     expect(bridgeExecutionReady({ ...READY, chainId: 8453 }, 1)).toBe(false);
     expect(bridgeExecutionReady({ ...READY, chainId: 421614 }, 8453)).toBe(false);
+    expect(bridgeExecutionReady({ ...READY, chainId: 421614 }, 84532)).toBe(false);
     expect(bridgeExecutionReady({ ...READY, chainId: 97 }, 1)).toBe(false);
   });
 
@@ -119,11 +130,11 @@ describe('bridgeExecutionReady', () => {
 const COPY = getCopy('en').portfolio.assets;
 
 const CHAINS = [
-  { chainId: 1, name: 'Ethereum' },
-  { chainId: 8453, name: 'Base' },
-  { chainId: 56, name: 'BNB Chain' },
+  { chainId: 421614, name: 'Arbitrum Sepolia' },
+  { chainId: 84532, name: 'Base Sepolia' },
+  { chainId: 97, name: 'BNB Chain Testnet' },
 ];
-const FROM_BALANCES = [{ chainId: 1, name: 'Ethereum', amount: 5 }];
+const FROM_BALANCES = [{ chainId: 421614, name: 'Arbitrum Sepolia', amount: 5 }];
 
 const DECIMALS_FRAGMENT = erc20ReadAbi.filter(
   (item) => 'name' in item && item.name === 'decimals',
@@ -160,7 +171,10 @@ beforeEach(() => {
         });
       } catch {
         try {
-          decodeFunctionData({ abi: QUOTE_FRAGMENT, data });
+          const decoded = decodeFunctionData({ abi: QUOTE_FRAGMENT, data }) as unknown as {
+            args: [Record<string, unknown>, boolean];
+          };
+          bridgeState.quoteArgs = decoded.args;
           return encodeFunctionResult({
             abi: QUOTE_FRAGMENT,
             functionName: 'quoteSend',
@@ -173,6 +187,7 @@ beforeEach(() => {
     },
   );
   bridgeState.tx.executeSession.mockClear();
+  bridgeState.quoteArgs = null;
   bridgeState.provider = { request: bridgeState.providerRequest };
 });
 
@@ -200,16 +215,21 @@ function openDialog(): Promise<void> {
 describe('BridgeDialog dst-leg guards (component level)', () => {
   it('fee-quote effect: a landed quote hides when the target loses deployment, with zero extra wallet RPC', async () => {
     await openDialog();
-    // twin(8453)=84532 stays deployed: the debounced quote flow answers through the
+    // The default target (84532) stays deployed: the debounced quote flow answers through the
     // stubbed provider (decimals + quoteSend) and the fee row renders.
     await waitFor(() => expect(screen.getByText(COPY.bridgeFee)).toBeTruthy(), { timeout: 4000 });
+    // The quote must ride the executor receive options — the deployed OFTs carry no enforced
+    // options and the ULN reverts on empty options, so a '0x' extraOptions regression reverts
+    // on-chain exactly like the missing-fee bug this suite exists for.
+    expect(bridgeState.quoteArgs).toBeTruthy();
+    expect(bridgeState.quoteArgs![0].extraOptions).toBe(oftExecutorReceiveOptions());
     const callsAfterQuote = bridgeState.providerRequest.mock.calls.length;
     expect(callsAfterQuote).toBeGreaterThan(0);
-    // twin(56)=97 loses its contracts shape: the dst guard must hide the row and spend
+    // 97 loses its contracts shape: the dst guard must hide the row and spend
     // no further RPC. A weakened guard (contracts predicate dropped — compiles, since
     // layerZeroEid is a top-level field) would re-quote here and go red on both asserts.
     bridgeState.undeployedIds.add(97);
-    fireEvent.click(screen.getByRole('button', { name: `${COPY.bridgeTo} · BNB Chain` }));
+    fireEvent.click(screen.getByRole('button', { name: `${COPY.bridgeTo} BNB Chain Testnet` }));
     await waitFor(() => expect(screen.queryByText(COPY.bridgeFee)).toBeNull(), { timeout: 4000 });
     expect(bridgeState.providerRequest.mock.calls.length).toBe(callsAfterQuote);
   });
@@ -232,7 +252,7 @@ describe('BridgeDialog src-leg guards (component level)', () => {
     await openDialog();
     await waitFor(() => expect(screen.getByText(COPY.bridgeFee)).toBeTruthy(), { timeout: 4000 });
     const callsAfterQuote = bridgeState.providerRequest.mock.calls.length;
-    // The wallet twin (421614) loses its contracts shape: the src guard must drop the
+    // The wallet chain (421614) loses its contracts shape: the src guard must drop the
     // standing row on the next re-quote pass and spend no further RPC.
     bridgeState.undeployedIds.add(421614);
     fireEvent.change(screen.getByLabelText(`${COPY.amount} (UETH)`), { target: { value: '2' } });

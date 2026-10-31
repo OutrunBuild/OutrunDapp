@@ -19,6 +19,7 @@ import {
   type Verse,
 } from '@/lib/data/fixture-repository'
 import { executionChainId } from '@/lib/web3/chains'
+import { readRegistrationSpread } from '@/lib/data/registration-spread'
 
 import { OutrunShell } from '../global/app-shell'
 import { ChainLogoMark } from '../global/chain-icons'
@@ -40,10 +41,24 @@ import {
   SectionHeading,
   SourceRef,
 } from '../global/signal-ui'
+import { VerseSpokeChains } from './verse-spoke-chains'
 import { VerseTabs } from './verse-tabs'
 import { VerseShare } from './verse-share'
 import { VerseTradeDesk } from './verse-trade-desk'
 import { VaultPanel } from './verse-vault-panel'
+
+/** Social links are third-party, user-supplied strings stored on-chain (registration metadata),
+ *  so only http(s) URLs ever become anchors: React 19 already hard-blocks `javascript:` in JSX
+ *  href, this gate is the second layer (data:/blob:/custom schemes and unparseable input render
+ *  no link at all). */
+function socialHref(url: string): string | null {
+  try {
+    const parsed = new URL(url)
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:' ? url : null
+  } catch {
+    return null
+  }
+}
 
 function CurrentAction({
   verse,
@@ -149,6 +164,7 @@ export async function VersePage({
     staking,
     polPosition,
     governance,
+    registrationSpread,
   ] = await Promise.all([
     // The genesis-only participation panel is the sole consumer — other stages (locked/
     // unlocked/refund) must not pay this read's cold-cache RPC legs.
@@ -161,6 +177,11 @@ export async function VersePage({
     getStaking(verse.id),
     getPolPosition(verse.id),
     getGovernanceState(verse.id),
+    // Multi-chain Verses only: a single-chain registration has nothing to spread. Reading here
+    // (not in the client) keeps the notice from flashing on an already-complete Verse.
+    verse.omnichainIds != null && verse.omnichainIds.length > 1
+      ? readRegistrationSpread(verse.id, verse.omnichainIds)
+      : null,
   ])
   // locked/unlocked trade desk and four-tab data (missing → panel slot state)
   if (!trade) notFound()
@@ -247,17 +268,14 @@ export async function VersePage({
                 </Tooltip>
               </span>
               {spokeChains.length > 0 ? (
-                <span>
-                  {copy.verse.spokeChains}
-                  {spokeChains.map((chain) => (
-                    <Tooltip key={chain.chainId}>
-                      <TooltipTrigger className="verse-identity__chain" aria-label={chain.name}>
-                        <ChainLogoMark chainId={chain.chainId} size={16} />
-                      </TooltipTrigger>
-                      <TooltipContent>{chain.name}</TooltipContent>
-                    </Tooltip>
-                  ))}
-                </span>
+                <VerseSpokeChains
+                  locale={locale}
+                  verseId={verse.id}
+                  governanceChainId={verse.governanceChain}
+                  chains={chains}
+                  spokeChains={spokeChains}
+                  initialSpread={registrationSpread}
+                />
               ) : null}
             </div>
             {verse.socials.length > 0 ? (
@@ -271,8 +289,10 @@ export async function VersePage({
                         : social.kind === 'discord'
                           ? DiscordIcon
                           : TelegramIcon;
+                  const href = socialHref(social.url)
+                  if (href === null) return null
                   return (
-                    <a key={social.kind} href={social.url} target="_blank" rel="noreferrer" aria-label={social.kind}>
+                    <a key={social.kind} href={href} target="_blank" rel="noopener noreferrer" aria-label={social.kind}>
                       <Icon aria-hidden="true" />
                     </a>
                   );

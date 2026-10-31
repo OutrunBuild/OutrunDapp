@@ -49,10 +49,10 @@ describe('portfolio removed from navigation', () => {
 describe('AccountPlaceholder structure-faithful skeleton', () => {
   it('renders icon + label-slot breathing bar, not a lone centered icon', () => {
     const html = renderToString(createElement(AccountPlaceholder, { label: 'Connect Wallet' }));
-    // D1 "skeleton keeps structure": the interim button mirrors the real
+    // Skeleton keeps structure: the interim button mirrors the real
     // icon + label cluster — the placeholder bar exists next to the icon.
     expect(html).toContain('wallet-control__placeholder-bar');
-    // D1 degrade: the accent chrome is pinned gray while restoring.
+    // Degrade: the accent chrome is pinned gray while restoring.
     expect(html).toContain('data-restoring');
     // The bar is decorative; the accessible name stays on the button.
     expect(html).toContain('aria-label="Connect Wallet"');

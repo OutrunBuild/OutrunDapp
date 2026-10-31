@@ -50,8 +50,8 @@
       "sha256": "c1f3d20d2b563ae349d486309a6f4f3d6485ba0f18de1425647be085ec68663c"
     },
     "fixtures/data/pol-positions.json": {
-      "bytes": 38475,
-      "sha256": "4198562b1ae55a87484e84a0d4565cef3b650f30445c605e804f4243e6560ffb"
+      "bytes": 38640,
+      "sha256": "ab0965f5e328a111badfbd701e4b73ba7961bb7e697abf51505b7481ce7520a7"
     },
     "fixtures/data/positions.json": {
       "bytes": 3822,
@@ -70,8 +70,8 @@
       "sha256": "0b85058a3adb591ae3bc90c0f66cafce94dc1cc90c9fca389799bbf6e931ff0d"
     },
     "fixtures/data/staking.json": {
-      "bytes": 18612,
-      "sha256": "41e3b3c53867902be3d0d018a381db45fd05fa8d31db00062d990d38a8972bfb"
+      "bytes": 25577,
+      "sha256": "6fecc6390d41d5f573826452b82c7d1205e7c94678decd8e7ba81a02de847ecc"
     },
     "fixtures/data/transactions.json": {
       "bytes": 1934,
@@ -82,8 +82,8 @@
       "sha256": "4f695366c6070107b44266c8eb9395d82f3fe42035b98cbdd92b2ef4958120ed"
     },
     "fixtures/data/verses.json": {
-      "bytes": 62925,
-      "sha256": "8771688b0864d7e79cacb1a26bdebd86878bcc59ab84a257a1d5630a1b20f90e"
+      "bytes": 60727,
+      "sha256": "53226195f93ab0e45e16a5295a50059b9194e9377dbac7ba725edf3e4c23bce7"
     },
     "fixtures/data/yield-sources.json": {
       "bytes": 849,
@@ -118,8 +118,8 @@
       "sha256": "58685ea536525913a525b2700875e38c8365c6d799e9fd9a1d658dbebcde2dc4"
     },
     "fixtures/schema.ts": {
-      "bytes": 29415,
-      "sha256": "ba7b18adb80903d653b35e6b6aeb2fc7ec5150fcda3224b2800f1846bdbebb76"
+      "bytes": 29894,
+      "sha256": "f1e7be1eb0c15af51b0ce74ed5816cffc2f2bb23fdedfd66f1116bb18fe0c285"
     },
     "fixtures/manifest.json": {
       "bytes": 0,

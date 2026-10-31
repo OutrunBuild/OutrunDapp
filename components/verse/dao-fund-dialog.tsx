@@ -5,6 +5,7 @@ import { Dialog, DialogTrigger } from '@/components/ui/dialog'
 
 import { getCopy } from '../global/copy'
 import { ActionDialogShell } from '../global/action-dialogs'
+import { TokenIconMark, hasTokenIcon } from '../global/token-icons'
 import { formatAmount, formatPercent } from '../global/signal-ui'
 
 /** >>> animated glyph (cyan functional-signal badge; three-chevron flowing animation — marks
@@ -102,9 +103,13 @@ export function DaoFundDialog({
               return (
                 <li key={asset.symbol}>
                   <div className="dao-fund-pop__row">
-                    <span className="dao-fund-pop__glyph" aria-hidden="true">
-                      {asset.symbol.slice(0, 1)}
-                    </span>
+                    {hasTokenIcon(asset.symbol) ? (
+                      <TokenIconMark symbol={asset.symbol} size={28} aria-hidden="true" />
+                    ) : (
+                      <span className="dao-fund-pop__glyph" aria-hidden="true">
+                        {asset.symbol.slice(0, 1)}
+                      </span>
+                    )}
                     <span className="dao-fund-pop__token">
                       <strong>{asset.symbol}</strong>
                       <em>{asset.name}</em>

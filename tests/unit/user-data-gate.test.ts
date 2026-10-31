@@ -26,6 +26,15 @@ vi.mock('@/components/global/use-account-center', () => ({
   useAccountCenter: () => ({ connected: mockConnected }),
 }));
 
+// Controllable zone-presence for the ExploreCta gate suite: the store's publish functions stay
+// real (imported by the zone components), only the React hook is faked. Same flag discipline
+// as mockConnected above.
+let mockZonesPresent = false;
+vi.mock('@/components/global/live-presence', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/components/global/live-presence')>()),
+  useLiveZonePresence: () => mockZonesPresent,
+}));
+
 // Regression guard for the no-user-participation state:
 // SSR is always disconnected (harness server snapshot false), so
 // UserDataGate must keep data cards entirely out of the SSR HTML — e2e visual
@@ -126,5 +135,18 @@ describe('ExploreCta (2026-10-15 user ruling)', () => {
     const html = renderToString(createElement(ExploreCta, { locale: 'en' }));
     expect(html).not.toContain('empty-state');
     expect(html).not.toContain('connect-cta');
+  });
+
+  // 2026-10-31 fix: the gate subscribes to the two-source live presence aggregate — a wallet
+  // with landed ledger rows (assets/savings/CDP/vault/actions) must not see the empty-state
+  // card, even when the participations scan found nothing on its chain
+  it('renders nothing when the ledger probe landed rows (presence aggregate)', () => {
+    mockConnected = true;
+    mockZonesPresent = true;
+    const html = renderToString(createElement(ExploreCta, { locale: 'en' }));
+    expect(html).not.toContain('empty-state');
+    expect(html).not.toContain('Nothing here yet');
+    mockZonesPresent = false;
+    mockConnected = false;
   });
 });

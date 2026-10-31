@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, useTransition } from 'react'
 import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
-import { ArrowDownWideNarrow, ArrowUp, ArrowUpNarrowWide, Search, SlidersHorizontal } from 'lucide-react'
+import { ArrowDownWideNarrow, ArrowUp, ArrowUpNarrowWide, Search } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
 import { degradeToneFor, type ScenarioView } from '../global/scenario-view'
@@ -74,7 +74,6 @@ export function DiscoveryBrowser({
   const pathname = usePathname()
   const [queryInput, setQueryInput] = useState(initialQuery)
   const [pending, startTransition] = useTransition()
-  const [filtersOpen, setFiltersOpen] = useState(false)
   // Accumulated rows across ?page=+1 navigations: the remount key stays stable while
   // only the page advances, so prior windows survive instead of being replaced.
   const [prevPage, setPrevPage] = useState(initialPage)
@@ -137,7 +136,6 @@ export function DiscoveryBrowser({
 
 
   function replaceQuery(changes: Partial<typeof currentParams>) {
-    setFiltersOpen(false)
     startTransition(() => {
       router.replace(makeHref(changes), { scroll: false })
     })
@@ -205,7 +203,7 @@ export function DiscoveryBrowser({
     unlocktime: copy.discovery.unlockTime,
     volume: copy.discovery.sortVolume,
     marketcap: copy.discovery.marketCap,
-    stakingapy: copy.discovery.stakingApy,
+    stakingapr: copy.discovery.stakingApr,
     treasury: copy.discovery.treasuryFund,
   }
   const sortItems = SORT_OPTIONS_BY_STAGE[initialStage].map((value) => ({
@@ -349,27 +347,19 @@ export function DiscoveryBrowser({
                 placeholder={copy.discovery.searchPlaceholder}
                 autoComplete="off"
               />
-              <Button type="submit" variant="outline">
-                <Search data-icon="inline-start" aria-hidden="true" />
-                {copy.discovery.applySearch}
+              <Button
+                type="submit"
+                variant="outline"
+                aria-label={copy.discovery.applySearch}
+                title={copy.discovery.applySearch}
+              >
+                <Search aria-hidden="true" />
               </Button>
             </div>
           </Field>
         </form>
 
-        <Button
-          className="mobile-filter-toggle"
-          type="button"
-          variant="outline"
-          aria-expanded={filtersOpen}
-          aria-controls="discovery-filters"
-          onClick={() => setFiltersOpen((value) => !value)}
-        >
-          <SlidersHorizontal data-icon="inline-start" aria-hidden="true" />
-          {copy.discovery.filterTitle}
-        </Button>
-
-        <div className="discovery-filters" id="discovery-filters" data-open={filtersOpen}>
+        <div className="discovery-filters">
           {initialStage === 'genesis' ? (
             <Field>
               <FieldLabel className="sr-only" htmlFor="genesis-mode">
@@ -435,44 +425,46 @@ export function DiscoveryBrowser({
               </SelectContent>
             </Select>
           </Field>
-          <Field>
-            <FieldLabel className="sr-only" htmlFor="discovery-sort">
-              {copy.discovery.sort}
-            </FieldLabel>
-            <Select
-              name="sort"
-              items={sortItems}
-              value={initialSort}
-              onValueChange={(value) => replaceQuery({ sort: value ?? 'createtime' })}
+          <div className="discovery-filters__sort-group">
+            <Field>
+              <FieldLabel className="sr-only" htmlFor="discovery-sort">
+                {copy.discovery.sort}
+              </FieldLabel>
+              <Select
+                name="sort"
+                items={sortItems}
+                value={initialSort}
+                onValueChange={(value) => replaceQuery({ sort: value ?? 'createtime' })}
+              >
+                <SelectTrigger id="discovery-sort">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent alignItemWithTrigger={false} align="start">
+                  <SelectGroup>
+                    {sortItems.map((item) => (
+                      <SelectItem key={item.value} value={item.value}>
+                        {item.label}
+                      </SelectItem>
+                    ))}
+                  </SelectGroup>
+                </SelectContent>
+              </Select>
+            </Field>
+            <Button
+              className="discovery-order-toggle"
+              type="button"
+              variant="outline"
+              aria-label={initialOrder === 'desc' ? copy.discovery.orderDesc : copy.discovery.orderAsc}
+              title={initialOrder === 'desc' ? copy.discovery.orderDesc : copy.discovery.orderAsc}
+              onClick={() => replaceQuery({ order: initialOrder === 'desc' ? 'asc' : 'desc' })}
             >
-              <SelectTrigger id="discovery-sort">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent alignItemWithTrigger={false} align="start">
-                <SelectGroup>
-                  {sortItems.map((item) => (
-                    <SelectItem key={item.value} value={item.value}>
-                      {item.label}
-                    </SelectItem>
-                  ))}
-                </SelectGroup>
-              </SelectContent>
-            </Select>
-          </Field>
-          <Button
-            className="discovery-order-toggle"
-            type="button"
-            variant="outline"
-            aria-label={initialOrder === 'desc' ? copy.discovery.orderDesc : copy.discovery.orderAsc}
-            title={initialOrder === 'desc' ? copy.discovery.orderDesc : copy.discovery.orderAsc}
-            onClick={() => replaceQuery({ order: initialOrder === 'desc' ? 'asc' : 'desc' })}
-          >
-            {initialOrder === 'desc' ? (
-              <ArrowDownWideNarrow aria-hidden="true" />
-            ) : (
-              <ArrowUpNarrowWide aria-hidden="true" />
-            )}
-          </Button>
+              {initialOrder === 'desc' ? (
+                <ArrowDownWideNarrow aria-hidden="true" />
+              ) : (
+                <ArrowUpNarrowWide aria-hidden="true" />
+              )}
+            </Button>
+          </div>
           {hasActiveFilters ? (
             <Link
               className="discovery-filters__clear"

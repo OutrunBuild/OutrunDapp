@@ -22,10 +22,27 @@
         "unit": "ratio",
         "scale": 18
       },
-      "apy7d": {
-        "raw": "0.127",
-        "unit": "ratio",
-        "scale": 18
+      "apr": {
+        "d7": {
+          "raw": "5.6880",
+          "unit": "ratio",
+          "scale": 18
+        },
+        "d14": {
+          "raw": "4.8348",
+          "unit": "ratio",
+          "scale": 18
+        },
+        "d30": {
+          "raw": "4.0954",
+          "unit": "ratio",
+          "scale": 18
+        },
+        "inception": {
+          "raw": "6.7118",
+          "unit": "ratio",
+          "scale": 18
+        }
       },
       "myShares": {
         "raw": "120000",
@@ -82,10 +99,27 @@
         "unit": "ratio",
         "scale": 18
       },
-      "apy7d": {
-        "raw": "0.081",
-        "unit": "ratio",
-        "scale": 18
+      "apr": {
+        "d7": {
+          "raw": "7.2140",
+          "unit": "ratio",
+          "scale": 18
+        },
+        "d14": {
+          "raw": "6.1319",
+          "unit": "ratio",
+          "scale": 18
+        },
+        "d30": {
+          "raw": "5.1941",
+          "unit": "ratio",
+          "scale": 18
+        },
+        "inception": {
+          "raw": "8.5125",
+          "unit": "ratio",
+          "scale": 18
+        }
       },
       "myShares": {
         "raw": "45000",
@@ -134,10 +168,27 @@
         "unit": "ratio",
         "scale": 18
       },
-      "apy7d": {
-        "raw": "0.1516",
-        "unit": "ratio",
-        "scale": 18
+      "apr": {
+        "d7": {
+          "raw": "3.4200",
+          "unit": "ratio",
+          "scale": 18
+        },
+        "d14": {
+          "raw": "2.9070",
+          "unit": "ratio",
+          "scale": 18
+        },
+        "d30": {
+          "raw": "2.4624",
+          "unit": "ratio",
+          "scale": 18
+        },
+        "inception": {
+          "raw": "4.0356",
+          "unit": "ratio",
+          "scale": 18
+        }
       },
       "myShares": {
         "raw": "103517",
@@ -178,10 +229,27 @@
         "unit": "ratio",
         "scale": 18
       },
-      "apy7d": {
-        "raw": "0.2504",
-        "unit": "ratio",
-        "scale": 18
+      "apr": {
+        "d7": {
+          "raw": "1.2560",
+          "unit": "ratio",
+          "scale": 18
+        },
+        "d14": {
+          "raw": "1.0676",
+          "unit": "ratio",
+          "scale": 18
+        },
+        "d30": {
+          "raw": "0.9043",
+          "unit": "ratio",
+          "scale": 18
+        },
+        "inception": {
+          "raw": "1.4821",
+          "unit": "ratio",
+          "scale": 18
+        }
       },
       "myShares": {
         "raw": "104500",
@@ -213,10 +281,27 @@
         "unit": "ratio",
         "scale": 18
       },
-      "apy7d": {
-        "raw": "0.2677",
-        "unit": "ratio",
-        "scale": 18
+      "apr": {
+        "d7": {
+          "raw": "0.4200",
+          "unit": "ratio",
+          "scale": 18
+        },
+        "d14": {
+          "raw": "0.3570",
+          "unit": "ratio",
+          "scale": 18
+        },
+        "d30": {
+          "raw": "0.3024",
+          "unit": "ratio",
+          "scale": 18
+        },
+        "inception": {
+          "raw": "0.4956",
+          "unit": "ratio",
+          "scale": 18
+        }
       },
       "myShares": {
         "raw": "122827",
@@ -257,10 +342,27 @@
         "unit": "ratio",
         "scale": 18
       },
-      "apy7d": {
-        "raw": "0.2698",
-        "unit": "ratio",
-        "scale": 18
+      "apr": {
+        "d7": {
+          "raw": "4.6680",
+          "unit": "ratio",
+          "scale": 18
+        },
+        "d14": {
+          "raw": "3.9678",
+          "unit": "ratio",
+          "scale": 18
+        },
+        "d30": {
+          "raw": "3.3610",
+          "unit": "ratio",
+          "scale": 18
+        },
+        "inception": {
+          "raw": "5.5082",
+          "unit": "ratio",
+          "scale": 18
+        }
       },
       "myShares": {
         "raw": "101796",
@@ -292,10 +394,27 @@
         "unit": "ratio",
         "scale": 18
       },
-      "apy7d": {
-        "raw": "0.1986",
-        "unit": "ratio",
-        "scale": 18
+      "apr": {
+        "d7": {
+          "raw": "3.1520",
+          "unit": "ratio",
+          "scale": 18
+        },
+        "d14": {
+          "raw": "2.6792",
+          "unit": "ratio",
+          "scale": 18
+        },
+        "d30": {
+          "raw": "2.2694",
+          "unit": "ratio",
+          "scale": 18
+        },
+        "inception": {
+          "raw": "3.7194",
+          "unit": "ratio",
+          "scale": 18
+        }
       },
       "myShares": {
         "raw": "311192",
@@ -344,10 +463,27 @@
         "unit": "ratio",
         "scale": 18
       },
-      "apy7d": {
-        "raw": "0.1809",
-        "unit": "ratio",
-        "scale": 18
+      "apr": {
+        "d7": {
+          "raw": "0.8740",
+          "unit": "ratio",
+          "scale": 18
+        },
+        "d14": {
+          "raw": "0.7429",
+          "unit": "ratio",
+          "scale": 18
+        },
+        "d30": {
+          "raw": "0.6293",
+          "unit": "ratio",
+          "scale": 18
+        },
+        "inception": {
+          "raw": "1.0313",
+          "unit": "ratio",
+          "scale": 18
+        }
       },
       "myShares": {
         "raw": "111566",
@@ -396,10 +532,27 @@
         "unit": "ratio",
         "scale": 18
       },
-      "apy7d": {
-        "raw": "0.2043",
-        "unit": "ratio",
-        "scale": 18
+      "apr": {
+        "d7": {
+          "raw": "8.9120",
+          "unit": "ratio",
+          "scale": 18
+        },
+        "d14": {
+          "raw": "7.5752",
+          "unit": "ratio",
+          "scale": 18
+        },
+        "d30": {
+          "raw": "6.4166",
+          "unit": "ratio",
+          "scale": 18
+        },
+        "inception": {
+          "raw": "10.5162",
+          "unit": "ratio",
+          "scale": 18
+        }
       },
       "myShares": {
         "raw": "194968",
@@ -440,10 +593,27 @@
         "unit": "ratio",
         "scale": 18
       },
-      "apy7d": {
-        "raw": "0.0889",
-        "unit": "ratio",
-        "scale": 18
+      "apr": {
+        "d7": {
+          "raw": "1.5320",
+          "unit": "ratio",
+          "scale": 18
+        },
+        "d14": {
+          "raw": "1.3022",
+          "unit": "ratio",
+          "scale": 18
+        },
+        "d30": {
+          "raw": "1.1030",
+          "unit": "ratio",
+          "scale": 18
+        },
+        "inception": {
+          "raw": "1.8078",
+          "unit": "ratio",
+          "scale": 18
+        }
       },
       "myShares": {
         "raw": "285913",
@@ -475,10 +645,27 @@
         "unit": "ratio",
         "scale": 18
       },
-      "apy7d": {
-        "raw": "0.0704",
-        "unit": "ratio",
-        "scale": 18
+      "apr": {
+        "d7": {
+          "raw": "2.1040",
+          "unit": "ratio",
+          "scale": 18
+        },
+        "d14": {
+          "raw": "1.7884",
+          "unit": "ratio",
+          "scale": 18
+        },
+        "d30": {
+          "raw": "1.5149",
+          "unit": "ratio",
+          "scale": 18
+        },
+        "inception": {
+          "raw": "2.4827",
+          "unit": "ratio",
+          "scale": 18
+        }
       },
       "myShares": {
         "raw": "0",
@@ -510,10 +697,27 @@
         "unit": "ratio",
         "scale": 18
       },
-      "apy7d": {
-        "raw": "0.2904",
-        "unit": "ratio",
-        "scale": 18
+      "apr": {
+        "d7": {
+          "raw": "1.8760",
+          "unit": "ratio",
+          "scale": 18
+        },
+        "d14": {
+          "raw": "1.5946",
+          "unit": "ratio",
+          "scale": 18
+        },
+        "d30": {
+          "raw": "1.3507",
+          "unit": "ratio",
+          "scale": 18
+        },
+        "inception": {
+          "raw": "2.2137",
+          "unit": "ratio",
+          "scale": 18
+        }
       },
       "myShares": {
         "raw": "0",
@@ -545,10 +749,27 @@
         "unit": "ratio",
         "scale": 18
       },
-      "apy7d": {
-        "raw": "0.1137",
-        "unit": "ratio",
-        "scale": 18
+      "apr": {
+        "d7": {
+          "raw": "11.2400",
+          "unit": "ratio",
+          "scale": 18
+        },
+        "d14": {
+          "raw": "9.5540",
+          "unit": "ratio",
+          "scale": 18
+        },
+        "d30": {
+          "raw": "8.0928",
+          "unit": "ratio",
+          "scale": 18
+        },
+        "inception": {
+          "raw": "13.2632",
+          "unit": "ratio",
+          "scale": 18
+        }
       },
       "myShares": {
         "raw": "0",
@@ -580,10 +801,27 @@
         "unit": "ratio",
         "scale": 18
       },
-      "apy7d": {
-        "raw": "0.1352",
-        "unit": "ratio",
-        "scale": 18
+      "apr": {
+        "d7": {
+          "raw": "0.6150",
+          "unit": "ratio",
+          "scale": 18
+        },
+        "d14": {
+          "raw": "0.5227",
+          "unit": "ratio",
+          "scale": 18
+        },
+        "d30": {
+          "raw": "0.4428",
+          "unit": "ratio",
+          "scale": 18
+        },
+        "inception": {
+          "raw": "0.7257",
+          "unit": "ratio",
+          "scale": 18
+        }
       },
       "myShares": {
         "raw": "0",
@@ -615,10 +853,27 @@
         "unit": "ratio",
         "scale": 18
       },
-      "apy7d": {
-        "raw": "0.1481",
-        "unit": "ratio",
-        "scale": 18
+      "apr": {
+        "d7": {
+          "raw": "4.1050",
+          "unit": "ratio",
+          "scale": 18
+        },
+        "d14": {
+          "raw": "3.4893",
+          "unit": "ratio",
+          "scale": 18
+        },
+        "d30": {
+          "raw": "2.9556",
+          "unit": "ratio",
+          "scale": 18
+        },
+        "inception": {
+          "raw": "4.8439",
+          "unit": "ratio",
+          "scale": 18
+        }
       },
       "myShares": {
         "raw": "0",
@@ -650,10 +905,27 @@
         "unit": "ratio",
         "scale": 18
       },
-      "apy7d": {
-        "raw": "0.1305",
-        "unit": "ratio",
-        "scale": 18
+      "apr": {
+        "d7": {
+          "raw": "5.4310",
+          "unit": "ratio",
+          "scale": 18
+        },
+        "d14": {
+          "raw": "4.6163",
+          "unit": "ratio",
+          "scale": 18
+        },
+        "d30": {
+          "raw": "3.9103",
+          "unit": "ratio",
+          "scale": 18
+        },
+        "inception": {
+          "raw": "6.4086",
+          "unit": "ratio",
+          "scale": 18
+        }
       },
       "myShares": {
         "raw": "0",
@@ -685,10 +957,27 @@
         "unit": "ratio",
         "scale": 18
       },
-      "apy7d": {
-        "raw": "0.1312",
-        "unit": "ratio",
-        "scale": 18
+      "apr": {
+        "d7": {
+          "raw": "1.6930",
+          "unit": "ratio",
+          "scale": 18
+        },
+        "d14": {
+          "raw": "1.4390",
+          "unit": "ratio",
+          "scale": 18
+        },
+        "d30": {
+          "raw": "1.2190",
+          "unit": "ratio",
+          "scale": 18
+        },
+        "inception": {
+          "raw": "1.9977",
+          "unit": "ratio",
+          "scale": 18
+        }
       },
       "myShares": {
         "raw": "0",
@@ -720,10 +1009,27 @@
         "unit": "ratio",
         "scale": 18
       },
-      "apy7d": {
-        "raw": "0.1715",
-        "unit": "ratio",
-        "scale": 18
+      "apr": {
+        "d7": {
+          "raw": "2.4170",
+          "unit": "ratio",
+          "scale": 18
+        },
+        "d14": {
+          "raw": "2.0544",
+          "unit": "ratio",
+          "scale": 18
+        },
+        "d30": {
+          "raw": "1.7402",
+          "unit": "ratio",
+          "scale": 18
+        },
+        "inception": {
+          "raw": "2.8521",
+          "unit": "ratio",
+          "scale": 18
+        }
       },
       "myShares": {
         "raw": "0",
@@ -755,10 +1061,27 @@
         "unit": "ratio",
         "scale": 18
       },
-      "apy7d": {
-        "raw": "0.0766",
-        "unit": "ratio",
-        "scale": 18
+      "apr": {
+        "d7": {
+          "raw": "8.0560",
+          "unit": "ratio",
+          "scale": 18
+        },
+        "d14": {
+          "raw": "6.8476",
+          "unit": "ratio",
+          "scale": 18
+        },
+        "d30": {
+          "raw": "5.8003",
+          "unit": "ratio",
+          "scale": 18
+        },
+        "inception": {
+          "raw": "9.5061",
+          "unit": "ratio",
+          "scale": 18
+        }
       },
       "myShares": {
         "raw": "0",
@@ -790,10 +1113,27 @@
         "unit": "ratio",
         "scale": 18
       },
-      "apy7d": {
-        "raw": "0.0576",
-        "unit": "ratio",
-        "scale": 18
+      "apr": {
+        "d7": {
+          "raw": "1.1280",
+          "unit": "ratio",
+          "scale": 18
+        },
+        "d14": {
+          "raw": "0.9588",
+          "unit": "ratio",
+          "scale": 18
+        },
+        "d30": {
+          "raw": "0.8122",
+          "unit": "ratio",
+          "scale": 18
+        },
+        "inception": {
+          "raw": "1.3310",
+          "unit": "ratio",
+          "scale": 18
+        }
       },
       "myShares": {
         "raw": "0",

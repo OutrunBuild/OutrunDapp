@@ -4,9 +4,13 @@
 // trees, except this file and the ui/design-system generic layer) must not import it directly or
 // indirectly: enforced by scripts/check-fixture-boundary.mjs --source / --graph onchain.
 import { OUTRUN_FIXTURE_ONLY_v1, fixtureData } from '../../fixtures/index';
+import { executionChainId } from '@/lib/web3/chains';
 
+import type { StakingApr } from './staking-apr';
 import type { VerseStage } from './types';
 import { PROTECTION_WINDOW_MS } from './types';
+
+export type { StakingApr, StakingAprValue, StakingAprWindow } from './staking-apr';
 
 export const DATA_SOURCE_MARKER = OUTRUN_FIXTURE_ONLY_v1;
 
@@ -173,8 +177,8 @@ export type Verse = SourceRecord & {
   unlockTimeAt: string | null;
   /** 24h four-pool volume snapshot (in uAsset); fixture missing=null -> UI shows an unavailable slot */
   volume24h: number | null;
-  /** Staking APY snapshot (percentage value, 5.688 ratio -> 568.8); fixture missing=null -> UI shows an unavailable slot */
-  stakingApy: number | null;
+  /** Staking APR snapshot (percentage value, 5.688 ratio -> 568.8); fixture missing=null -> UI shows an unavailable slot */
+  stakingApr: number | null;
   /** DAO treasury balance snapshot (in USD); fixture missing=null -> UI shows an unavailable slot */
   treasuryFundUsd: number | null;
   unlockedAt: string | null;
@@ -244,6 +248,11 @@ function progress(value: number, threshold: number) {
 function buildSnapshot(): Snapshot {
   const chainMeta = new Map(fixtureData.chains.items.map((chain) => [chain.chainId, chain]));
   const marketsByVerse = new Map<string, Market[]>();
+  // Discovery card APR = the vault sample's 7D window. The detail page reads that same window,
+  // so keeping a second copy on the verse row would only let the two surfaces drift apart.
+  const stakingAprByVerse = new Map(
+    fixtureData.staking.items.map((item) => [item.verseId, Number(item.apr.d7.raw) * 100]),
+  );
 
   for (const market of fixtureData.markets.items) {
     const normalizedMarket: Market = {
@@ -378,7 +387,7 @@ function buildSnapshot(): Snapshot {
       fastGenesis: verse.genesis.fastGenesis ?? false,
       unlockTimeAt: new Date(Date.parse(verse.genesis.endsAt) + FIXED_LOCKUP_MS).toISOString(),
       volume24h: verse.livePhase ? amount(verse.livePhase.volume24h.raw) : null,
-      stakingApy: verse.livePhase ? Number(verse.livePhase.stakingApy.raw) * 100 : null,
+      stakingApr: stakingAprByVerse.get(verse.id) ?? null,
       treasuryFundUsd: verse.livePhase ? amount(verse.livePhase.treasuryFundUsd.raw) : null,
       unlockedAt: verse.unlock?.unlockedAtTx ?? null,
       currentPrice,
@@ -873,8 +882,9 @@ export type Staking = {
   totalStaked: number;
   /** 1 share ≈ N Memecoin (including the virtualAssets buffer) */
   assetsPerShare: number;
-  /** Trailing 7-day realized APY (off-chain derived display value); null=no source → the APY row slots */
-  apy7d: number | null;
+  /** Realized APR windows (7D/14D/30D/inception, simple-annualized share-price growth); an
+   *  unavailable window (vault younger than the span) is absent, a failed history read degrades */
+  apr: StakingApr;
   /** Connected-account shares; null=accountless → Balance '--' (never a fake zero) */
   myShares: number | null;
   /** Share value = myShares × assetsPerShare (derived); null=accountless */
@@ -920,7 +930,17 @@ export function getStaking(verseId: string): Staking | null {
     vaultAddress: record.vaultAddress.value,
     totalStaked: amount(record.totalStaked.raw),
     assetsPerShare,
-    apy7d: Number(record.apy7d.raw),
+    apr: {
+      // Fixture samples carry every window up front; the age gate that hides windows on a young
+      // vault lives in the onchain adapter (buildStakingApr)
+      degraded: false,
+      windows: [
+        { key: '7d', value: Number(record.apr.d7.raw) },
+        { key: '14d', value: Number(record.apr.d14.raw) },
+        { key: '30d', value: Number(record.apr.d30.raw) },
+        { key: 'inception', value: Number(record.apr.inception.raw) },
+      ],
+    },
     myShares,
     myShareValue: myShares * assetsPerShare,
     delegatee: record.delegatee.value,
@@ -972,6 +992,8 @@ export type PolPosition = {
    *  onchain builds read the wallet's own entitlements client-side instead) */
   claimablePreorder: number | null;
   claimedPreorder: number | null;
+  /** User's total preorder memecoin (purchasedMemecoin; no public on-chain view — live mode derives it from the vesting clock) */
+  preorderTotal: number | null;
   /** Linear-unlock progress sample (no public on-chain view — live mode renders no progress slot) */
   preorderProgress: number | null;
   claimableUAssetFee: number | null;
@@ -1014,6 +1036,7 @@ export function getPolPosition(verseId: string): PolPosition | null {
       : null,
     claimablePreorder: record.claimablePreorder ? amount(record.claimablePreorder.raw) : null,
     claimedPreorder: record.claimedPreorder ? amount(record.claimedPreorder.raw) : null,
+    preorderTotal: record.preorderTotal ? amount(record.preorderTotal.raw) : null,
     preorderProgress: record.preorderProgress ? Number(record.preorderProgress.raw) : null,
     claimableUAssetFee: record.claimableUAssetFee ? amount(record.claimableUAssetFee.raw) : null,
     claimablePtFee: record.claimablePtFee ? amount(record.claimablePtFee.raw) : null,
@@ -1202,11 +1225,17 @@ export function getWalletAssets(): WalletAsset[] {
           ? (assetMeta.get(asset.pairedUAssetId)?.usdPrice ?? null)
           : null),
       total: chains.reduce((sum, row) => sum + row.amount, 0),
-      chains: chains.map((row) => ({
-        chainId: row.chainId,
-        chainName: chainMeta.get(row.chainId)?.name ?? String(row.chainId),
-        amount: row.amount,
-      })),
+      chains: chains.map((row) => {
+        // Balance rows ride the execution domain (the deployed testnet twins — where the
+        // protocol actually lives today), matching the bridge dialog chips and the live
+        // wallet reads; samples re-home to mainnets with their deployment certification
+        const chainId = executionChainId(row.chainId);
+        return {
+          chainId,
+          chainName: chainMeta.get(chainId)?.name ?? String(chainId),
+          amount: row.amount,
+        };
+      }),
       bridgeable: asset.kind === 'uasset' || asset.kind === 'credit',
     });
   }
@@ -1289,6 +1318,10 @@ export type CdpPosition = {
   debt: number;
   uAssetSymbol: string;
   yieldSource: string;
+  /** Onchain redemption plumbing (live rows only): numeric position id + staking-position
+   *  contract. Undefined on fixture rows — the dialog's execution legs stay unplugged there. */
+  positionId?: number;
+  spAddress?: `0x${string}`;
 };
 
 export function getCdpPositions(): CdpPosition[] {
@@ -1370,7 +1403,8 @@ export type VaultRow = {
   verse: { id: string; symbol: string; name: string };
   shareSymbol: string;
   myShares: number;
-  apy7d: number;
+  /** 7-day realized APR (percentage); null = the window is not available yet (vault younger than 7d) */
+  apr7d: number | null;
   /** Total tokens locked in pending redeems (requestRedeem -> REDEEM_DELAY) */
   waitingTotal: number;
   /** Total matured and withdrawable (claimableRedeemRequest convention) */
@@ -1394,7 +1428,10 @@ export function getVaultRows(): VaultRow[] {
       },
       shareSymbol: `s${verse.symbol}`,
       myShares: staking?.myShares ?? 0,
-      apy7d: staking?.apy7d != null ? staking.apy7d * 100 : 0,
+      apr7d: (() => {
+        const window = staking?.apr.windows.find((entry) => entry.key === '7d');
+        return window == null ? null : window.value * 100;
+      })(),
       waitingTotal:
         staking?.pendingRedeems != null
           ? staking.pendingRedeems
@@ -1584,6 +1621,9 @@ export type ParticipationRow = {
     /** Genesis deadline + 365d fixed lockup (contract constant) = expected unlock date for locked rows */
     unlockAt: string | null;
     unlockedAt: string | null;
+    /** Wallet-execution chain (governance chain id) on live rows; null on fixture sample rows
+     *  (sample verses carry no chain truth) */
+    execChain: number | null;
   };
   /** Genesis-stage participation total (split by kind) + staking participation route flag */
   genesis: {
@@ -1622,6 +1662,7 @@ export function getParticipationRows(): ParticipationRow[] {
       endsAt: verse.endsAt,
       unlockAt: verse.unlockTimeAt,
       unlockedAt: verse.unlockedAt,
+      execChain: null,
     };
     if (verse.stage === 'genesis' && mine.length > 0) {
       // Leverage leg on the participation basis: the snapshot rate converts interest to its

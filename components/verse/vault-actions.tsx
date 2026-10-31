@@ -30,7 +30,7 @@ import { useParams } from 'next/navigation'
 import { parseVerseIdParam } from '../global/routes'
 import { SwitchChainCta } from '../global/switch-chain-cta'
 import { formatUnits, type Hex } from 'viem'
-import { estimateBaseUnitsFloor, toBaseUnits } from '@/lib/web3/base-units'
+import { estimateBaseUnitsFloor, floorDiv, toBaseUnits, WAD } from '@/lib/web3/base-units'
 import { formatAmount, formatDay, formatMarketCap } from '../global/signal-ui'
 import { AMOUNT_MAX_CHARS, amountToInputString, sanitizeAmount, trimFractionZeros } from '../global/amount-input'
 import { fmtTokenAmount, fmtTokenAmountExact } from '../global/amount-format'
@@ -69,7 +69,8 @@ const EVM_ADDRESS_RE = /^0x[0-9a-fA-F]{40}$/
  * Redeemed on {date} + seconds countdown, capped at a compact scroll window) sits between
  * Redeem and Withdraw; the Withdraw tab's head=Ready to Withdraw (matured entries only:
  * amount + Ready since {maturity date} + ✓ Ready), empty state '--'.
- * Write-action CTAs arm the real pipeline (prepare → review → Type-4 / wallet_sendCalls);
+ * Write-action CTAs arm the real pipeline (prepare → Type-4 / wallet_sendCalls — the wallet's
+ * own confirm screen is the review);
  * they stay disabled until execution conditions hold (connection, chain, per-action validity).
  */
 export function VaultActions({
@@ -171,6 +172,10 @@ export function VaultActions({
   const stakeExact = live?.exact.memecoin ?? null
   const redeemExact = live?.exact.vault?.shares ?? null
   const withdrawExact = live?.exact.vault?.claimableTotal ?? null
+  // The probe's live vault-wide rate wins over the SSR snapshot (30s config cache) whenever
+  // it landed — the rate rows and receive previews must not quote a yield jump that already
+  // settled on-chain.
+  const vaultRate = live?.vault?.assetsPerShare ?? assetsPerShare
 
   // Fixture governance ids are mainnet but the header chain selector only exposes
   // testnets: the wrong-chain check and the execution gate both compare the wallet
@@ -244,7 +249,6 @@ export function VaultActions({
         getTokenDecimals(reader, chainId, vault),
       ])
       let action
-      let functionName: string
       let inputs: string
       let approval
       if (kind === 'stake') {
@@ -260,12 +264,10 @@ export function VaultActions({
             ? approvalCall(session.verse.memecoin, vault, assets)
             : undefined
         action = vaultDepositCall(vault, assets, eoa)
-        functionName = 'deposit'
         inputs = `${formatUnits(assets, memeDecimals)} ${symbol}`
       } else if (kind === 'redeem') {
         const shares = toBaseUnits(redeemAmount, shareDecimals)
         action = vaultRequestRedeemCall(vault, { shares, controller: eoa, owner: eoa })
-        functionName = 'requestRedeem'
         inputs = `${formatUnits(shares, shareDecimals)} ${shareSymbol}`
         approval = undefined
       } else {
@@ -277,28 +279,11 @@ export function VaultActions({
             ? withdrawExact.base
             : estimateBaseUnitsFloor(claimableLive ?? 0, memeDecimals)
         action = vaultWithdrawCall(vault, { assets, receiver: eoa, owner: eoa })
-        functionName = 'withdraw'
         inputs = `${formatUnits(assets, memeDecimals)} ${symbol}`
         approval = undefined
       }
       const { calls, calldata: batch } = buildSessionWrite({ hook: session.hook, action, approval })
       const spec: WriteSpec = {
-        review: {
-          chainId,
-          account: eoa,
-          targetContract: vault,
-          functionName,
-          inputs,
-          minOutput: kind === 'stake' && stakeOut != null ? `${stakeOut} ${shareSymbol}` : '—',
-          fee: '—',
-          gasPayer: eoa,
-          authorizationChange:
-            approval != null
-              ? `${inputs}`
-              : '—',
-          estimatedGas: '—',
-          nativeBalance: '—',
-        },
         kernel: session.kernel,
         expectedChainId: chainId,
         batchCallData: batch,
@@ -320,10 +305,37 @@ export function VaultActions({
   }
   const stakeParsed = Number(stakeAmount)
   const stakeValid = Number.isFinite(stakeParsed) && stakeParsed > 0
-  const stakeOut = stakeValid ? stakeParsed / assetsPerShare : null
   const redeemParsed = Number(redeemAmount)
   const redeemValid = Number.isFinite(redeemParsed) && redeemParsed > 0
-  const redeemOut = redeemValid ? redeemParsed * assetsPerShare : null
+  // Money-path conversion is bigint-only (base-units doctrine: no floats on money) —
+  // floorDiv×WAD mirrors the vault's mulDiv-floor convertToShares/convertToAssets. The
+  // float branch is the probe-less fallback (fixture samples, or the rate read failed).
+  const rateRaw = live?.exact.vault?.assetsPerShare ?? null
+  const liveShareDecimals = live?.exact.vault?.shares.decimals ?? 18
+  const stakeBase =
+    stakeValid && stakeExact != null && rateRaw != null && rateRaw > 0n
+      ? toBaseUnits(stakeAmount, stakeExact.decimals)
+      : null
+  const redeemBase =
+    redeemValid && redeemExact != null && rateRaw != null && rateRaw > 0n
+      ? toBaseUnits(redeemAmount, liveShareDecimals)
+      : null
+  const stakeOutRaw = stakeBase != null && rateRaw != null ? floorDiv(stakeBase * WAD, rateRaw) : null
+  const redeemOutRaw = redeemBase != null && rateRaw != null ? floorDiv(redeemBase * rateRaw, WAD) : null
+  const stakeOut = stakeOutRaw == null && stakeValid ? stakeParsed / vaultRate : null
+  const redeemOut = redeemOutRaw == null && redeemValid ? redeemParsed * vaultRate : null
+  const stakeOutAmount =
+    stakeOutRaw != null
+      ? fmtTokenAmountExact(stakeOutRaw, liveShareDecimals, locale)
+      : stakeOut != null
+        ? fmtTokenAmount(stakeOut, locale)
+        : '0.00'
+  const redeemOutAmount =
+    redeemOutRaw != null
+      ? fmtTokenAmountExact(redeemOutRaw, stakeExact?.decimals ?? 18, locale)
+      : redeemOut != null
+        ? fmtTokenAmount(redeemOut, locale)
+        : '0.00'
   const stakeOver =
     stakeExact != null
       ? stakeValid && toBaseUnits(stakeAmount, stakeExact.decimals) > stakeExact.base
@@ -453,13 +465,14 @@ export function VaultActions({
           <div>
             <dt>{copy.exchangeRate}</dt>
             <dd data-numeric>
-              1 {symbol} ≈ {fmtTokenAmount(1 / assetsPerShare, locale)} {shareSymbol}
+              1 {symbol} ≈ {fmtTokenAmount(1 / vaultRate, locale)}{' '}
+              <span className="ax-ticker">{shareSymbol}</span>
             </dd>
           </div>
           <div>
             <dt>{copy.youReceive}</dt>
             <dd data-numeric>
-              {stakeOut != null ? `${fmtTokenAmount(stakeOut, locale)} ${shareSymbol}` : `0.00 ${shareSymbol}`}
+              {stakeOutAmount} <span className="ax-ticker">{shareSymbol}</span>
             </dd>
           </div>
           {wrongChain ? (
@@ -626,13 +639,14 @@ export function VaultActions({
               <div>
                 <dt>{copy.exchangeRate}</dt>
                 <dd data-numeric>
-                  1 {shareSymbol} ≈ {fmtTokenAmount(assetsPerShare, locale)} {symbol}
+                  1 {shareSymbol} ≈ {fmtTokenAmount(vaultRate, locale)}{' '}
+                  <span className="ax-ticker">{symbol}</span>
                 </dd>
               </div>
               <div>
                 <dt>{copy.youReceiveAfter24h}</dt>
                 <dd data-numeric>
-                  {redeemOut != null ? `${fmtTokenAmount(redeemOut, locale)} ${symbol}` : `0.00 ${symbol}`}
+                  {redeemOutAmount} <span className="ax-ticker">{symbol}</span>
                 </dd>
               </div>
             </dl>
@@ -663,7 +677,8 @@ export function VaultActions({
                   <li key={`${entry.requestedAt}:${index}`}>
                     <div className="vault-card__list-main">
                       <strong data-numeric>
-                        {formatPendingAmount(entry.lockedAssets)} {symbol}
+                        {formatPendingAmount(entry.lockedAssets)}{' '}
+                        <span className="ax-ticker">{symbol}</span>
                       </strong>
                       <span>{formatDay(entry.requestedAt, locale)}</span>
                     </div>
@@ -707,7 +722,14 @@ export function VaultActions({
               <div>
                 <dt>{copy.totalAvailable}</dt>
                 <dd data-numeric>
-                  {claimableLive != null ? `${formatAmount(claimableLive, locale)} ${symbol}` : '--'}
+                  {claimableLive != null ? (
+                    <>
+                      {`${formatAmount(claimableLive, locale)} `}
+                      <span className="ax-ticker">{symbol}</span>
+                    </>
+                  ) : (
+                    '--'
+                  )}
                 </dd>
               </div>
             </dl>

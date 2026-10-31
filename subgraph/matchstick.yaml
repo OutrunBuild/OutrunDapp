@@ -1,0 +1,3 @@
+# Matchstick config (graph test): the tests live in ./tests and run against the bare
+# subgraph.yaml that gen-subgraph-config.mjs emits as a copy of the primary testnet manifest.
+testsFolder: ./tests

@@ -116,6 +116,10 @@
         "raw": "0.2875",
         "unit": "ratio",
         "scale": 18
+      },
+      "preorderTotal": {
+        "raw": "4154.49",
+        "decimals": 18
       }
     },
     {
@@ -237,6 +241,10 @@
         "raw": "0.4771",
         "unit": "ratio",
         "scale": 18
+      },
+      "preorderTotal": {
+        "raw": "2400.4",
+        "decimals": 18
       }
     },
     {

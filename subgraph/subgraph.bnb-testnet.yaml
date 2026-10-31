@@ -268,6 +268,7 @@ dataSources:
       language: wasm/assemblyscript
       entities:
       - Verse
+      - Vault
       abis:
         - name: ProxyDeployer
           file: ./abis/MemeverseProxyDeployer.json
@@ -422,6 +423,7 @@ dataSources:
       language: wasm/assemblyscript
       entities:
       - CdpPositionEvent
+      - CdpPosition
       abis:
         - name: StakingPositionSusds
           file: ../contracts/abi/v1-rc2/OutrunStakingPositionUpgradeable.json
@@ -446,6 +448,7 @@ dataSources:
       language: wasm/assemblyscript
       entities:
       - CdpPositionEvent
+      - CdpPosition
       abis:
         - name: StakingPositionAusdc
           file: ../contracts/abi/v1-rc2/OutrunStakingPositionUpgradeable.json
@@ -470,6 +473,7 @@ dataSources:
       language: wasm/assemblyscript
       entities:
       - CdpPositionEvent
+      - CdpPosition
       abis:
         - name: StakingPositionSlisbnb
           file: ../contracts/abi/v1-rc2/OutrunStakingPositionUpgradeable.json
@@ -640,6 +644,9 @@ templates:
       language: wasm/assemblyscript
       entities:
       - VaultActivity
+      - Vault
+      - VaultRateHour
+      - VaultRateDay
       abis:
         - name: MemecoinYieldVault
           file: ../contracts/abi/v1-rc2/MemecoinYieldVault.json

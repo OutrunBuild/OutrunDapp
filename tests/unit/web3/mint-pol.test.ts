@@ -7,7 +7,8 @@ import {
 } from '@/lib/web3/mint-pol';
 
 // Live BSC-testnet quote for the smoke verse's main pool (1 POL of reference liquidity):
-// the settlement anchor (uAssetPerPol) no longer matches this composition after the price rise.
+// the pool price has drifted past the settlement anchor (uAssetPerPol), so the anchor does
+// not match this composition.
 const QUOTED_UASSET = 4_377_355_077_109_926n;
 const QUOTED_MEMECOIN = 228_448_454_005_753_878_173n;
 const REFERENCE = 10n ** 18n;

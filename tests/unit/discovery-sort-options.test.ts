@@ -30,6 +30,11 @@ describe('legalSortForStage', () => {
     expect(legalSortForStage('genesis', '')).toBe('createtime');
   });
 
+  it('pre-rename stakingapy links resolve to the stakingapr key', () => {
+    expect(legalSortForStage('locked', 'stakingapy')).toBe('stakingapr');
+    expect(legalSortForStage('unlocked', 'stakingapy')).toBe('stakingapr');
+  });
+
   it('createtime is the only sort option shared by all three browsing stages', () => {
     const stages = ['genesis', 'locked', 'unlocked'] as const;
     const shared = stages

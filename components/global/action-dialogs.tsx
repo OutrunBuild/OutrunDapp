@@ -16,6 +16,7 @@ import { useId } from 'react'
 import type { ReactNode } from 'react'
 import { X } from 'lucide-react'
 import { formatUnits } from 'viem'
+import { toBaseUnits } from '@/lib/web3/base-units'
 import type { Locale } from '@/lib/data/fixture-repository'
 
 import { getCopy } from './copy'
@@ -97,6 +98,7 @@ export function AmountField({
   label,
   balance,
   exactBalance,
+  maxValue,
   balanceLabel,
   maxLabel,
   value,
@@ -111,6 +113,10 @@ export function AmountField({
    * Max fill and the balance display when present — float64 balances can round a real
    * balance upward and would let the gate reject the very Max fill it prefilled */
   exactBalance?: { base: bigint; decimals: number } | null
+  /** Ceiling for the Max fill (a repay can't exceed the outstanding debt); the balance row
+   * keeps showing the true wallet balance. Clamps both fill paths, floored so a prefill can
+   * never sit above the ceiling */
+  maxValue?: number
   balanceLabel: string
   maxLabel: string
   value: string
@@ -143,13 +149,21 @@ export function AmountField({
             <button
               type="button"
               className="swap-panel__max"
-              onClick={() =>
+              onClick={() => {
+                if (exactBalance != null) {
+                  // Cap at base units: toBaseUnits floors, so the clamp can't round the
+                  // prefill back above the ceiling
+                  const capBase =
+                    maxValue != null ? toBaseUnits(String(maxValue), exactBalance.decimals) : null
+                  const fillBase =
+                    capBase != null && capBase < exactBalance.base ? capBase : exactBalance.base
+                  onValue(trimFractionZeros(formatUnits(fillBase, exactBalance.decimals)))
+                  return
+                }
                 onValue(
-                  exactBalance != null
-                    ? trimFractionZeros(formatUnits(exactBalance.base, exactBalance.decimals))
-                    : amountToInputString(balance ?? 0),
+                  amountToInputString(Math.min(balance ?? 0, maxValue ?? Number.POSITIVE_INFINITY)),
                 )
-              }
+              }}
             >
               {maxLabel}
             </button>

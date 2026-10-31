@@ -59,6 +59,9 @@ function view(verseId: bigint) {
 const graphMock = vi.hoisted(() => ({
   getVerseDetail: vi.fn(),
   getGovernanceStatus: vi.fn(),
+  getVerseLockedAt: vi.fn(),
+  getVaultAccrualBefore: vi.fn(),
+  getVaultAprStates: vi.fn(),
 }));
 vi.mock('@/lib/data/graph/graph-repository', () => ({
   getGraphRepository: () => graphMock,
@@ -94,6 +97,10 @@ async function wireAllReadsOk(verseId: bigint) {
     Promise.resolve(chainId === 97 && id === verseId ? ok(view(verseId)) : ok(null)),
   );
   graphMock.getGovernanceStatus.mockResolvedValue(ok(null));
+  // APR windows read settlement age + the price at each cutoff through the same group
+  graphMock.getVaultAprStates.mockResolvedValue(ok(new Map()));
+  graphMock.getVerseLockedAt.mockResolvedValue(1_700_000_000);
+  graphMock.getVaultAccrualBefore.mockResolvedValue(ok({ timestamp: 1_700_000_000, rate: `${E}` }));
   rpcMock.getVerseFinancials.mockResolvedValue(
     ok({
       minTotalFund: 100n * E,

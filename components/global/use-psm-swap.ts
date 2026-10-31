@@ -274,6 +274,7 @@ export function usePsmSwap(locale: Locale, uAssetSymbol: string) {
           deadline: Math.floor(Date.now() / 1000) + 3600,
           manifestVersion: resolved.config.contracts.abiVersion,
           crossChain: false,
+          writeScope: { kind: 'portfolio', chainId },
           // 5792 legs for external wallets (embedded wallets use batchCallData instead).
           calls,
         });

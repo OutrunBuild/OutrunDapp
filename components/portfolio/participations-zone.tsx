@@ -3,7 +3,8 @@
  * rows follow the same ledger
  * rhythm as asset rows: tile visual anchor / identity + breakdown line (unit inline "15.25K POL",
  * zeros omitted) / right-edge main number + date subline / end-of-row action; the claimable
- * green number = the holdings row's main number, the locked row's subline = projected unlock
+ * magenta number = the holdings row's main number (locked stage's voice), the locked row's
+ * subline = projected unlock
  * date (genesis deadline + 365d fixed lockup, a contract
  * constant). The claimable filter = in-component client-state buttons
  * (URL navigation would cause a full page refresh, same precedent as the
@@ -16,10 +17,11 @@ import { useEffect, useState } from 'react'
 import { formatUnits, type Hex } from 'viem'
 
 import type { ParticipationRow, Locale, VerseStage } from '@/lib/data/fixture-repository'
-import { erc20ReadAbi, launcherAbi, polendAbi } from '@/lib/web3/abis'
+import { erc20ReadAbi, launcherAbi, polendAbi, splitterAbi } from '@/lib/web3/abis'
+import { resolveOutrunChain } from '@/lib/web3/chains'
 
 import { getCopy } from '../global/copy'
-import { publishLiveParticipations } from '../global/live-participations'
+import { publishLiveParticipations } from '../global/live-presence'
 import { parseVerseIdParam, verseHref } from '../global/routes'
 import { formatAmount, formatDay, SectionHeading, StageBadge } from '../global/signal-ui'
 import { useAccountCenter } from '../global/use-account-center'
@@ -27,10 +29,33 @@ import { useWalletProviderReader } from '../global/wallet-provider-reader'
 
 const GROUP_ORDER: VerseStage[] = ['genesis', 'locked', 'unlocked']
 
-/** viem multicall with allowFailure wraps every entry as {status, result}: a reverted leg
- *  unwraps to null so one bad verse skips its row instead of poisoning the whole scan */
-export function multicallLeg(entry: { status: string; result?: unknown } | undefined): unknown {
-  return entry?.status === 'success' && entry.result !== undefined ? entry.result : null
+const ZERO_ADDRESS = '0x0000000000000000000000000000000000000000'
+
+/** viem decodes named struct outputs as objects keyed by field name (insertion-ordered) or
+ *  plain arrays — normalize both to the positional tuple; anything else reads as empty */
+function tupleArray(value: unknown): readonly unknown[] {
+  if (Array.isArray(value)) return value
+  if (value !== null && typeof value === 'object') return Object.values(value)
+  return []
+}
+
+const CHAIN_STAGES: readonly VerseStage[] = ['genesis', 'refund', 'locked', 'unlocked']
+
+/** On-chain Stage enum (IMemeverseLauncher.sol:11, getMemeverseByVerseId tuple index 5) →
+ *  VerseStage; a failed or unknown read returns null and the caller falls back to the head's
+ *  subgraph stage */
+export function stageFromChain(raw: unknown): VerseStage | null {
+  const value = typeof raw === 'bigint' ? Number(raw) : raw
+  return typeof value === 'number' && Number.isInteger(value) && value >= 0 && value < CHAIN_STAGES.length
+    ? CHAIN_STAGES[value]
+    : null
+}
+
+/** Chain display name by wallet-execution chain id (same vocabulary as the positions-zone
+ *  chain filter); unknown id degrades to no chip */
+function chainLabelOf(chainId: number): string | null {
+  const resolved = resolveOutrunChain(chainId)
+  return resolved.status === 'ok' ? resolved.config.viemChain.name : null
 }
 
 /** Ledger row math: three currency legs at one token's decimals; a row summing to zero holds
@@ -48,6 +73,54 @@ export function participationTotals(
   return total > 0 ? { normal, leverage, preorder, total } : null
 }
 
+/** Holdings row math for settled verses: the three voucher balances at 18 decimals (PT/YT/POL
+ *  share OutrunERC20Init's fixed default), plus the one-shot initial-YT claim — pro rata
+ *  totalNormalClaimableYT × userFund ÷ totalNormalFunds while the unclaimed flag reads false
+ *  (claim-center 同式). A failed balance leg leaves the row unknown (null, never a partial
+ *  row); an all-zero holding with nothing claimable holds nothing and is skipped. */
+export function participationHoldings(input: {
+  polBalance: bigint | null
+  ptBalance: bigint | null
+  ytBalance: bigint | null
+  userFund: bigint | null
+  totalNormalFunds: bigint | null
+  totalNormalClaimableYT: bigint | null
+  ytClaimed: boolean | null
+}): { pol: number; pt: number; yt: number; claimableYt: number | null } | null {
+  const { polBalance, ptBalance, ytBalance, userFund, totalNormalFunds, totalNormalClaimableYT } =
+    input
+  if (
+    polBalance == null ||
+    ptBalance == null ||
+    ytBalance == null ||
+    userFund == null ||
+    totalNormalFunds == null ||
+    totalNormalClaimableYT == null
+  ) {
+    return null
+  }
+  const claimableYt =
+    input.ytClaimed === false &&
+    userFund > 0n &&
+    totalNormalFunds > 0n &&
+    totalNormalClaimableYT > 0n
+      ? Number(formatUnits((totalNormalClaimableYT * userFund) / totalNormalFunds, 18))
+      : input.ytClaimed === true
+        ? 0
+        : null
+  const pol = Number(formatUnits(polBalance, 18))
+  const pt = Number(formatUnits(ptBalance, 18))
+  const yt = Number(formatUnits(ytBalance, 18))
+  if (pol <= 0 && pt <= 0 && yt <= 0 && (claimableYt ?? 0) <= 0) return null
+  return { pol, pt, yt, claimableYt }
+}
+
+/** viem multicall with allowFailure wraps every entry as {status, result}: a reverted leg
+ *  unwraps to null so one bad verse skips its row instead of poisoning the whole scan */
+export function multicallLeg(entry: { status: string; result?: unknown } | undefined): unknown {
+  return entry?.status === 'success' && entry.result !== undefined ? entry.result : null
+}
+
 /** uAsset decimals by token address: token metadata is deployment-stable, so one on-chain read
  *  per token serves every later scan — steady-state scan pays a single ledger round */
 const uAssetDecimalsCache = new Map<string, number>()
@@ -61,35 +134,42 @@ function MakeupLine({
   locale: Locale
   holdings: NonNullable<ParticipationRow['holdings']>
 }) {
-  const parts: string[] = []
-  if (holdings.pol != null && holdings.pol > 0)
-    parts.push(`${formatAmount(holdings.pol, locale, true)} POL`)
-  if (holdings.pt != null && holdings.pt > 0)
-    parts.push(`${formatAmount(holdings.pt, locale, true)} PT`)
-  if (holdings.yt != null && holdings.yt > 0)
-    parts.push(`${formatAmount(holdings.yt, locale, true)} YT`)
-  if (parts.length === 0) return null
-  return <span className="pf-participation-row__makeup">{parts.join(' · ')}</span>
+  const legs: Array<{ unit: string; amount: number }> = []
+  if (holdings.pol != null && holdings.pol > 0) legs.push({ unit: 'POL', amount: holdings.pol })
+  if (holdings.pt != null && holdings.pt > 0) legs.push({ unit: 'PT', amount: holdings.pt })
+  if (holdings.yt != null && holdings.yt > 0) legs.push({ unit: 'YT', amount: holdings.yt })
+  if (legs.length === 0) return null
+  return (
+    <span className="pf-participation-row__makeup">
+      {legs.map((leg, index) => (
+        <span key={leg.unit}>
+          {index > 0 ? ' · ' : ''}
+          {formatAmount(leg.amount, locale, true)} <span className="ax-ticker">{leg.unit}</span>
+        </span>
+      ))}
+    </span>
+  )
 }
 
 function ParticipationRow({ locale, row }: { locale: Locale; row: ParticipationRow }) {
   const copy = getCopy(locale).portfolio.participations
   const href = verseHref(locale, row.verse.id)
   const claimable = row.holdings?.claimableYt ?? 0
+  const chainLabel = row.verse.execChain != null ? chainLabelOf(row.verse.execChain) : null
 
-  // Right-edge main number: genesis = participation amount; holdings = claimable YT (success
-  // green); nothing claimable = -- (same language as a zero holdings value)
+  // Right-edge main number: genesis = participation amount; holdings = claimable YT (magenta —
+  // the locked stage's voice); nothing claimable = -- (same language as a zero holdings value)
   const state =
     row.genesis != null ? (
       <span className="pf-participation-row__amount">
         {formatAmount(row.genesis.total, locale, true)}
-        <span className="pf-participation-row__unit">{row.verse.raiseAsset}</span>
+        <span className="pf-participation-row__unit ax-ticker">{row.verse.raiseAsset}</span>
       </span>
     ) : claimable > 0 ? (
       <span className="pf-claimable">
         <span className="pf-participation-row__amount">
           +{formatAmount(claimable, locale, true)}
-          <span className="pf-participation-row__unit">YT</span>
+          <span className="pf-participation-row__unit ax-ticker">YT</span>
         </span>
       </span>
     ) : (
@@ -126,16 +206,21 @@ function ParticipationRow({ locale, row }: { locale: Locale; row: ParticipationR
       </span>
       <div className="pf-participation-row__id">
         <Link href={href} className="pf-participation-row__verse">
-          <strong>{row.verse.symbol}</strong>
-          {row.genesis != null ? (
+          <strong className="ax-ticker">{row.verse.symbol}</strong>
+          {chainLabel != null || row.genesis != null ? (
             <span className="pf-participations__flags">
-              {row.genesis.stakeRoute ? (
+              {chainLabel != null ? (
+                <span className="pf-participations__flag" title={chainLabel}>
+                  {chainLabel}
+                </span>
+              ) : null}
+              {row.genesis?.stakeRoute ? (
                 <span className="pf-participations__flag">{copy.routeStake}</span>
               ) : null}
-              {row.genesis.leverage > 0 ? (
+              {(row.genesis?.leverage ?? 0) > 0 ? (
                 <span className="pf-participations__flag">{copy.kindLeverage}</span>
               ) : null}
-              {row.genesis.preorder > 0 ? (
+              {(row.genesis?.preorder ?? 0) > 0 ? (
                 <span className="pf-participations__flag">{copy.kindPreorder}</span>
               ) : null}
             </span>
@@ -205,6 +290,7 @@ export function ParticipationsZone({
     const chainId = center.chainId as number
     const launcher = providerReader.addresses.MemeverseLauncher as Hex | undefined
     const polend = providerReader.addresses.POLend as Hex | undefined
+    const splitter = providerReader.addresses.POLSplitter as Hex | undefined
     if (!launcher || !polend) return
     const scoped = candidates
       .map((head) => ({ head, id: parseVerseIdParam(head.id) }))
@@ -241,22 +327,132 @@ export function ParticipationsZone({
           ),
         ]
         const uncachedAssets = uniqueUAssets.filter((address) => !uAssetDecimalsCache.has(address))
-        if (uncachedAssets.length > 0) {
-          const decimalsResults = (await providerReader.client.multicall({
-            contracts: uncachedAssets.map((address) => ({
-              address: address as Hex,
-              abi: erc20ReadAbi,
-              functionName: 'decimals',
-            })),
-            allowFailure: true,
-          })) as Array<{ status: string; result?: unknown }>
-          uncachedAssets.forEach((address, index) => {
-            const value = multicallLeg(decimalsResults[index])
-            if (typeof value === 'number') uAssetDecimalsCache.set(address, value)
+        // Round 2 mixes every leg that depends only on the ledger round: uncached uAsset
+        // decimals plus the on-chain stage re-read — the head's stage is a subgraph hint
+        // (portfolio-page comment) and the indexer can lag or regress (2026-10-31: OSMK
+        // on-chain Stage=2 while the subgraph entity read genesis), so the voucher scope
+        // is decided on the launcher struct, not the head. Index 5 = currentStage
+        // (execution-reads readVerseAddresses tuple-order precedent).
+        const stageCalls = scoped.map(({ id }) => ({
+          address: launcher,
+          abi: launcherAbi,
+          functionName: 'getMemeverseByVerseId',
+          args: [BigInt(id as string)],
+        }))
+        const stageResults =
+          uncachedAssets.length > 0 || stageCalls.length > 0
+            ? ((await providerReader.client.multicall({
+                contracts: [
+                  ...uncachedAssets.map((address) => ({
+                    address: address as Hex,
+                    abi: erc20ReadAbi,
+                    functionName: 'decimals',
+                  })),
+                  ...stageCalls,
+                ],
+                allowFailure: true,
+              })) as Array<{ status: string; result?: unknown }>)
+            : []
+        uncachedAssets.forEach((address, index) => {
+          const value = multicallLeg(stageResults[index])
+          if (typeof value === 'number') uAssetDecimalsCache.set(address, value)
+        })
+        const stageByVerse = new Map<string, VerseStage>()
+        scoped.forEach(({ head }, i) => {
+          const leg = multicallLeg(stageResults[uncachedAssets.length + i])
+          const tuple = leg == null ? [] : tupleArray(leg)
+          stageByVerse.set(head.id, stageFromChain(tuple[5]) ?? head.stage)
+        })
+        // Settled-verse voucher rows (locked/unlocked): holdings come from the splitter token
+        // trio + balances, not the genesis ledger — scoped with their ledger index for the
+        // pro-rata leg
+        const voucherScopes = splitter
+          ? scoped
+              .map((entry, index) => ({ ...entry, index }))
+              .filter(({ head }) => {
+                const stage = stageByVerse.get(head.id) ?? head.stage
+                return stage === 'locked' || stage === 'unlocked'
+              })
+          : []
+        // Round 3, only resolved settled verses: splitter token trio + the YT pro-rata legs
+        // (explicit-arg reads, claim-center's batch shape)
+        const voucherInfoCalls = voucherScopes.flatMap(({ id }) => {
+          const verseId = BigInt(id as string)
+          return [
+            { address: splitter as Hex, abi: splitterAbi, functionName: 'getPTAndYTAndPOL', args: [verseId] },
+            { address: launcher, abi: launcherAbi, functionName: 'totalNormalFunds', args: [verseId] },
+            { address: launcher, abi: launcherAbi, functionName: 'totalNormalClaimableYT', args: [verseId] },
+            { address: launcher, abi: launcherAbi, functionName: 'normalYTClaimed', args: [verseId, account] },
+          ]
+        })
+        const infoResults =
+          voucherInfoCalls.length > 0
+            ? ((await providerReader.client.multicall({
+                contracts: voucherInfoCalls,
+                allowFailure: true,
+              })) as Array<{ status: string; result?: unknown }>)
+            : []
+        const voucherWiring = voucherScopes.map(({ id, index }, i) => {
+          const base = i * 4
+          return {
+            id: id as string,
+            index,
+            trio: multicallLeg(infoResults[base]) as [string, string, string] | null,
+            totalNormalFunds: multicallLeg(infoResults[base + 1]) as bigint | null,
+            totalNormalClaimableYT: multicallLeg(infoResults[base + 2]) as bigint | null,
+            ytClaimed: multicallLeg(infoResults[base + 3]) as boolean | null,
+          }
+        })
+        // Round 4, only verses whose trio resolved to deployed tokens: three balanceOf legs.
+        // POL/PT/YT share the OutrunERC20 fixed 18 decimals, so no per-token decimals round.
+        const wired = voucherWiring.filter(
+          ({ trio }) => trio != null && trio.every((token) => token && token !== ZERO_ADDRESS),
+        )
+        const balanceResults =
+          wired.length > 0
+            ? ((await providerReader.client.multicall({
+                contracts: wired.flatMap(({ trio }) => {
+                  // getPTAndYTAndPOL returns (pt, yt, pol) — keep the balance legs named in
+                  // the same order, never positional into pol/pt/yt
+                  const [ptToken, ytToken, polToken] = trio as [string, string, string]
+                  return [
+                    { address: ptToken as Hex, abi: erc20ReadAbi, functionName: 'balanceOf', args: [account] },
+                    { address: ytToken as Hex, abi: erc20ReadAbi, functionName: 'balanceOf', args: [account] },
+                    { address: polToken as Hex, abi: erc20ReadAbi, functionName: 'balanceOf', args: [account] },
+                  ]
+                }),
+                allowFailure: true,
+              })) as Array<{ status: string; result?: unknown }>)
+            : []
+        const holdingsByVerse = new Map<string, NonNullable<ParticipationRow['holdings']>>()
+        wired.forEach(({ id, index, totalNormalFunds, totalNormalClaimableYT, ytClaimed }, i) => {
+          // The pro-rata base is the round-1 genesis leg (claim-center's userFund slot); a
+          // failed ledger leg nulls it and skips the row
+          const genesis = multicallLeg(ledgerResults[index * 4]) as [bigint, boolean, boolean] | null
+          const holdings = participationHoldings({
+            ptBalance: multicallLeg(balanceResults[i * 3]) as bigint | null,
+            ytBalance: multicallLeg(balanceResults[i * 3 + 1]) as bigint | null,
+            polBalance: multicallLeg(balanceResults[i * 3 + 2]) as bigint | null,
+            userFund: genesis ? genesis[0] : null,
+            totalNormalFunds,
+            totalNormalClaimableYT,
+            ytClaimed,
           })
-        }
+          if (holdings) holdingsByVerse.set(id, holdings)
+        })
         const next: ParticipationRow[] = []
         scoped.forEach(({ head }, index) => {
+          // Grouping rides the on-chain stage (fallback: the head's subgraph stage when the
+          // struct leg failed) — a verse the indexer shows as genesis can already be locked
+          const stage = stageByVerse.get(head.id) ?? head.stage
+          const verse: ParticipationRow['verse'] = { ...head, stage }
+          // Settled rows show voucher holdings; a verse whose wiring or balances failed has
+          // no row (null 不渲染) — never a genesis-style fallback row
+          if (stage === 'locked' || stage === 'unlocked') {
+            const holdings = holdingsByVerse.get(head.id)
+            if (holdings) next.push({ verse, genesis: null, holdings })
+            return
+          }
           const genesis = multicallLeg(ledgerResults[index * 4]) as [bigint, boolean, boolean] | null
           const preorder = multicallLeg(ledgerResults[index * 4 + 1]) as [bigint, bigint, boolean] | null
           const leveragedDebt = multicallLeg(ledgerResults[index * 4 + 2]) as bigint | null
@@ -267,7 +463,7 @@ export function ParticipationsZone({
           const totals = participationTotals(genesis[0], preorder[0], leveragedDebt, decimals)
           if (!totals) return
           next.push({
-            verse: head,
+            verse,
             // stakeRoute is not derivable on-chain (the ledger records uAsset regardless of the
             // pay route) — the stake badge stays a fixture-sample marker
             genesis: {

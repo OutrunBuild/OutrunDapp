@@ -57,7 +57,7 @@ import { FieldError } from '@/components/ui/field'
  * uAsset box, same order as the well readout); no separate You receive detail row (would
  * duplicate info); rate missing sample → Receive box degrades to placeholder 0.00.
  * CTA discipline same as Split/Merge: the CTA arms the real pipeline (disconnected=Connect
- * Wallet clickable; connected=Redeem PT / Redeem YT runs prepare → review → Type-4 /
+ * Wallet clickable; connected=Redeem PT / Redeem YT runs prepare → Type-4 /
  * wallet_sendCalls).
  * Max disabled at zero (same as the Split/Merge dialog): when the burn
  * token balance is ≤0 Max is disabled — amountToInputString(0) filling an empty string reads

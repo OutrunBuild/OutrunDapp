@@ -9,11 +9,10 @@ import {
   type FormEvent,
   type KeyboardEvent,
 } from 'react'
-import Link from 'next/link'
-import { Calculator, Check, ChevronDown, Globe, ImagePlus, Info, RotateCcw, WalletCards } from 'lucide-react'
+import { useRouter } from 'next/navigation'
+import { ChevronDown, Globe, ImagePlus, Info, WalletCards } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
-import { TxSuccessDialog } from '../global/tx-success-dialog'
 import {
   Field,
   FieldDescription,
@@ -44,27 +43,43 @@ import type {
 import { ChainLogoMark } from '../global/chain-icons'
 import { DiscordIcon, TelegramIcon, XIcon } from '../global/brand-icons'
 import { getCopy } from '../global/copy'
+import { RegistrationSpreadDialog } from './registration-spread-dialog'
+import { LogoCropDialog, type LogoCropSource } from './logo-crop-dialog'
 import { useAccountCenter } from '../global/use-account-center'
 import { useTxCenter, type WriteSpec } from '../global/use-tx-center'
 import { SwitchChainCta } from '../global/switch-chain-cta'
 import { verseHref } from '../global/routes'
-import { SourceRef, formatAmount } from '../global/signal-ui'
+import { SourceRef } from '../global/signal-ui'
 import {
   quoteRegistrationFanOut,
+  quoteSpokeRegisterFee,
   readSymbolAvailable,
   type ContractReader,
 } from '../global/execution-reads'
-import { TxStatus } from '../global/tx-status'
+import {
+  quoteHubRegistrationFanOutFee,
+  readHubSymbolAvailability,
+} from '@/lib/data/hub-registration-reads'
 import { executionChainId, getClientChainConfig } from '@/lib/web3/chains'
 import { getActiveEip1193Provider } from '@/lib/web3/active-provider'
-import { buildSessionWrite, registerAtCenterCall } from '@/lib/web3/session-actions'
+import {
+  buildSessionWrite,
+  registerAtCenterCall,
+  registerViaSpokeCall,
+  type BatchExecution,
+} from '@/lib/web3/session-actions'
 import { formatBaseUnits } from '@/lib/web3/base-units'
+import {
+  REGISTRATION_VALUE_HEADROOM_DEN,
+  REGISTRATION_VALUE_HEADROOM_NUM,
+} from '@/lib/web3/registration-message'
 import { createPublicClient, custom, type Hex } from 'viem'
 
 // Registration param scope = durationDays/name/symbol/uri/desc/uAsset/
 // omnichainIds; initial pricing / minimum success amount are not registration params;
-// lockup period = FIXED_LOCKUP_DURATION contract constant, not an input, shown in the review card's
-// "Lockup period" row. Symbol occupancy = locked while the previous verse with the same symbol still
+// lockup period = FIXED_LOCKUP_DURATION contract constant, not an input (no form field, no
+// config row). Symbol occupancy = locked while the previous verse
+// with the same symbol still
 // has an open genesis window (RegistrationCenter SymbolNotUnlock; endTime = the genesis deadline;
 // a window ending advances the nonce → a new uniqueId makes the symbol reusable again).
 // Samples = derived from the verses snapshot genesis rows (repository); exact byte-string match
@@ -75,17 +90,33 @@ import { createPublicClient, custom, type Hex } from 'viem'
 // ⊙ hover tooltip beside labels (Info)
 const NAME_SYMBOL_MAX_BYTES = 31
 const DESC_MAX_BYTES = 255
-const LOGO_MAX_BYTES = 3 * 1024 * 1024
+// Input-side floor and ceiling for the logo pick: the crop station resolves everything else by
+// construction (square 512×512 output), so validation only guards what the crop cannot fix —
+// undecodable files, decode-busting input sizes, and images too small to crop from
+const LOGO_INPUT_MAX_BYTES = 10 * 1024 * 1024
+const LOGO_MIN_EDGE = 96
 const LOGO_ACCEPTED_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp'])
-// Success dialog "View Verse" target is a fixture sample: the verseId of a newly registered verse
-// only comes into existence after on-chain registration, and the prototype has no wallet to get a
-// receipt — jump to the fixture sample verse (production = verseId returned by the registration event)
-const SAMPLE_VERSE_ID = 'verse-021'
 
 const encoder = new TextEncoder()
 
 export function byteLength(value: string) {
   return encoder.encode(value).length
+}
+
+/** Input floor for the token logo: below it the crop output would be invented blur — upscaling
+ *  cannot restore detail. 96px matches the site's largest logo render slot. */
+export function logoMinEdgeOk(width: number, height: number) {
+  return width >= LOGO_MIN_EDGE && height >= LOGO_MIN_EDGE
+}
+
+/** Orientation-corrected decode, or null when the bytes don't render as an image — the declared
+ *  MIME type can lie, and an undecodable pick is a bad type, not a size problem. */
+async function decodeLogo(file: File): Promise<ImageBitmap | null> {
+  try {
+    return await createImageBitmap(file, { imageOrientation: 'from-image' })
+  } catch {
+    return null
+  }
 }
 
 /** Help copy template fill: {min}/{max} = genesis duration range, {days} = lockup period,
@@ -94,29 +125,35 @@ export function fill(template: string, values: Record<string, string>) {
   return template.replace(/\{(\w+)\}/g, (match, key: string) => values[key] ?? match)
 }
 
-/** Live hub read handle. Client chain reads ride the active wallet provider (§2.3) — client chain
- *  configs carry no RPC endpoints — so the fee quote and the symbol probe resolve their reader
- *  through this one construction. Null while the provider or the RegistrationCenter address is
- *  unavailable; `addresses` carries the deployed contract map for extra lookups (uAsset). */
-function createHubReader(
-  execChainId: number | null,
-): { reader: ContractReader; center: Hex; addresses: Record<string, string> } | null {
+/** Registration `uri` payload. The contract rejects an empty one (InvalidLength, verified on the
+ *  deployed hub) but treats it as opaque external info (SPEC-M8: written back via
+ *  setExternalInfo) — no uploader exists yet, so a deterministic per-symbol placeholder rides
+ *  until the metadata scheme is decided. */
+export function registrationUri(symbol: string): string {
+  return `urn:outrun:verse:${symbol.trim()}`
+}
+
+/** Live read handle for the governance exec chain. Client chain reads ride the active wallet
+ *  provider (§2.3) — client chain configs carry no RPC endpoints — so the fee quote and the
+ *  symbol probe resolve their reader through this one construction. Null while the provider is
+ *  unavailable; `addresses` carries the deployed contract map — whether it holds the
+ *  RegistrationCenter (hub venue) or only the RegistrarOmnichain (spoke venue) decides each
+ *  caller's leg. */
+function createExecReader(
+  chainId: number | null,
+): { reader: ContractReader; addresses: Record<string, string> } | null {
   const provider = getActiveEip1193Provider()
-  const exec = execChainId != null ? getClientChainConfig(execChainId) : null
+  const exec = chainId != null ? getClientChainConfig(chainId) : null
   if (provider == null || exec?.status !== 'ok' || exec.config.contracts.status !== 'deployed') {
     return null
   }
-  const addresses = exec.config.contracts.addresses
-  const center = addresses.MemeverseRegistrationCenter as Hex | undefined
-  if (center == null) return null
   const client = createPublicClient({
     chain: exec.config.viemChain,
     transport: custom({ request: provider.request }),
   })
   return {
     reader: { read: (params) => client.readContract(params) as Promise<unknown> },
-    center,
-    addresses,
+    addresses: exec.config.contracts.addresses,
   }
 }
 
@@ -131,6 +168,95 @@ export function durationInRange(
     Number.isInteger(duration) &&
     duration >= config.minDurationDays &&
     duration <= config.maxDurationDays
+  )
+}
+
+/** Communities wire format: fixed slot indices on-chain (0:Website, 1:X, 2:Discord, 3:Telegram).
+ *  The X/Telegram/Discord tiles show their format prefix inside the input and join it onto the
+ *  typed tail here, so the stored value is the full handle/link; an empty slot stays an empty
+ *  string (the contract treats that as "leave the slot unset"). */
+export const COMMUNITY_PREFIXES = {
+  x: '@',
+  discord: 'https://discord.gg/',
+  telegram: '@',
+} as const
+
+export function buildCommunities(
+  website: string,
+  xHandle: string,
+  discord: string,
+  telegram: string,
+): [string, string, string, string] {
+  const joined = (prefix: string, tail: string) => {
+    const trimmed = tail.trim()
+    if (trimmed === '') return ''
+    // A tail that already carries the prefix (user typed @ or pasted a full invite link)
+    // is stored as-is rather than double-joined
+    return trimmed.startsWith(prefix) ? trimmed : prefix + trimmed
+  }
+  return [
+    website.trim(),
+    joined(COMMUNITY_PREFIXES.x, xHandle),
+    joined(COMMUNITY_PREFIXES.discord, discord),
+    joined(COMMUNITY_PREFIXES.telegram, telegram),
+  ]
+}
+
+/** Tile onChange snap for the prefix tiles: focus moves the prefix INTO the value (onFocus seeds
+ *  it, so the caret sits right after it; onBlur drops a bare prefix back to the placeholder).
+ *  Deleting into the prefix re-arms the full prefix rather than leaving a fragment or clearing,
+ *  so the caret always parks after the complete prefix; anything else keeps the prefix attached
+ *  (typing after it, or a full link pasted in). An explicit select-all delete reaches empty. */
+export function withCommunityPrefix(prefix: string, raw: string): string {
+  if (raw === '') return ''
+  if (prefix.startsWith(raw)) return prefix
+  if (!raw.startsWith(prefix)) return prefix + raw
+  return raw
+}
+
+/** Website gate: optional, but when present it must parse as a URL with an https: scheme (http:
+ *  and every non-web scheme are rejected) and stay inside a byte budget that keeps the on-chain
+ *  payload bounded (the contract stores communities verbatim, with no length check of its own). */
+export const WEBSITE_MAX_BYTES = 128
+
+export function websiteOk(raw: string): boolean {
+  const value = raw.trim()
+  if (value === '') return true
+  if (byteLength(value) > WEBSITE_MAX_BYTES) return false
+  try {
+    return new URL(value).protocol === 'https:'
+  } catch {
+    return false
+  }
+}
+
+/** Handle-tile gate: the tile value carries its wire prefix (focus seeds it), so validate the
+ *  tail after stripping the prefix; empty and bare-prefix (untouched) states stay valid — every
+ *  link is optional. Patterns follow the platforms' own username/invite-code rules. */
+export const X_HANDLE_PATTERN = /^[A-Za-z0-9_]{4,15}$/
+export const TELEGRAM_HANDLE_PATTERN = /^[A-Za-z][A-Za-z0-9_]{4,31}$/
+export const DISCORD_INVITE_PATTERN = /^[A-Za-z0-9_-]{2,32}$/
+
+export function handleOk(prefix: string, value: string, tailPattern: RegExp): boolean {
+  const trimmed = value.trim()
+  if (trimmed === '' || trimmed === prefix) return true
+  const tail = trimmed.startsWith(prefix) ? trimmed.slice(prefix.length) : trimmed
+  return tailPattern.test(tail)
+}
+
+/** Submit-time communities gate: every slot is optional, but a filled slot must match its
+ *  platform's format (the same predicate the tile errors and handleSubmit read). */
+export function communitiesInputsOk(
+  website: string,
+  xHandle: string,
+  discord: string,
+  telegram: string,
+): boolean {
+  return (
+    websiteOk(website) &&
+    handleOk(COMMUNITY_PREFIXES.x, xHandle, X_HANDLE_PATTERN) &&
+    handleOk(COMMUNITY_PREFIXES.discord, discord, DISCORD_INVITE_PATTERN) &&
+    handleOk(COMMUNITY_PREFIXES.telegram, telegram, TELEGRAM_HANDLE_PATTERN)
   )
 }
 
@@ -188,49 +314,6 @@ function FieldInfo({ text, hoverOnly }: { text: string; hoverOnly?: boolean }) {
   )
 }
 
-/** Registration success (2026-10-26 统一口径): the site-generic receipt dialog. Rows echo
-    the registered identity; the View Verse CTA stays fixture-only (a real verse id exists
-    only after indexing). */
-function CreateSuccessDialog({
-  locale,
-  open,
-  onOpenChange,
-  name,
-  symbol,
-  chainName,
-  hideVerseLink,
-}: {
-  locale: Locale
-  open: boolean
-  onOpenChange: (open: boolean) => void
-  name: string
-  symbol: string
-  chainName: string
-  hideVerseLink?: boolean
-}) {
-  const copy = getCopy(locale)
-  return (
-    <TxSuccessDialog
-      locale={locale}
-      open={open}
-      onOpenChange={onOpenChange}
-      title={`${copy.create.launchDoneLead}${copy.create.launchDoneAccent}`}
-      lead={copy.create.launchDoneLead}
-      accent={copy.create.launchDoneAccent}
-      rows={[
-        { label: copy.create.nameLabel, value: name },
-        { label: copy.create.symbolLabel, value: symbol },
-        { label: copy.create.govChainLabel, value: chainName },
-      ]}
-      cta={
-        hideVerseLink
-          ? undefined
-          : { label: copy.create.successViewVerse, href: verseHref(locale, SAMPLE_VERSE_ID) }
-      }
-    />
-  )
-}
-
 type CreateFormProps = {
   locale: Locale
   assets: Asset[]
@@ -263,13 +346,23 @@ export function CreateForm({
   const nameErrorId = useId()
   const symbolErrorId = useId()
   const durationErrorId = useId()
+  const linksErrorId = useId()
   const descErrorId = useId()
   const [logoUrl, setLogoUrl] = useState<string | null>(null)
   const logoInputRef = useRef<HTMLInputElement>(null)
-  // Upload required: report missing after blur (incl. canceling the selection); on
-  // submit failure show everything at once — same touched discipline as below
-  const [logoTouched, setLogoTouched] = useState(false)
-  const [logoReject, setLogoReject] = useState<'type' | 'size' | null>(null)
+  // Upload required: no blur-touch here — opening the picker blurs the input, so a blur report
+  // would fire mid-pick (the red "upload a logo" state while the file dialog is open). The
+  // missing-logo error reports on submit failure only; a failed pick reports through logoReject.
+  const [logoReject, setLogoReject] = useState<'type' | 'size' | 'small' | 'encode' | null>(null)
+  // Mounted crop station: the decoded pick awaiting the user's square crop. The form owns the
+  // bitmap and the object URL and releases them at every transition (confirm/cancel/fail/
+  // replace/unmount) — releasing in the dialog's own unmount effect would revoke the URL under
+  // StrictMode's mount cycle before the cropper's image ever loads.
+  const [logoCrop, setLogoCrop] = useState<{
+    source: LogoCropSource
+    imageUrl: string
+  } | null>(null)
+  const logoCropRef = useRef<{ source: LogoCropSource; imageUrl: string } | null>(null)
   const [name, setName] = useState('')
   const [symbol, setSymbol] = useState('')
   const [desc, setDesc] = useState('')
@@ -278,23 +371,36 @@ export function CreateForm({
   const [xHandle, setXHandle] = useState('')
   const [discord, setDiscord] = useState('')
   const [telegram, setTelegram] = useState('')
-  const [fundType, setFundType] = useState(assets[0]?.symbol ?? '')
+  // Default raise asset = UUSD; the whitelist has no UUSD (single-asset deployment) -> first asset
+  const [fundType, setFundType] = useState(
+    assets.find((asset) => asset.symbol === 'UUSD')?.symbol ?? assets[0]?.symbol ?? '',
+  )
   const [govChain, setGovChain] = useState(chains[0] ? String(chains[0].chainId) : '')
   // Spoke chains = deployment chains other than the governance chain; initially empty = show the
   // "Select Chains" placeholder (intentional: no spoke preselected)
   const [selectedChainIds, setSelectedChainIds] = useState<string[]>([])
   const [duration, setDuration] = useState('')
   const [fast, setFast] = useState(false)
-  const [reviewing, setReviewing] = useState(false)
-  // Registration success display = dialog; after closing, the card
-  // keeps a completed step + View Verse CTA fallback
-  const [successOpen, setSuccessOpen] = useState(false)
-  // Tx pipeline (replaces the retired timer simulation): review card → TxReviewPanel →
-  // Type-4 session registration(). Spoke fan-out rides the same session batch (payable legs
-  // carry the quoted native fees); the center generates uniqueId on-chain (§M8 protocol).
+  // Launch status dialog: opens with the wallet prompt and follows the registration across
+  // chains — the wallet write is only the source leg. `launch` snapshots the shape this run
+  // registered (symbol, targets, submit chain), so the poller never reads a form the user has
+  // edited since. Only the tx hash stays live — it does not exist until the wallet broadcast.
+  const [spreadOpen, setSpreadOpen] = useState(false)
+  const [launch, setLaunch] = useState<{
+    startedAt: number
+    chainIds: number[]
+    governanceChainId: number
+    symbol: string
+    sourceChainId: number | null
+  } | null>(null)
+  // Tx pipeline (form submit goes straight to the wallet — there is no review station between
+  // them): fresh symbol probe + fresh quote → Type-4 session registration(). Spoke fan-out rides
+  // the same session batch (payable legs carry the quoted native fees); the center generates
+  // uniqueId on-chain (§M8 protocol). Progress = RegistrationSpreadDialog (per-chain deployment).
   const tx = useTxCenter()
+  const router = useRouter()
   const [resolving, setResolving] = useState(false)
-  // Confirm-block reason for the review card's error slot: 'occupied' is deterministic (the
+  // Launch-block reason for the form foot's error slot: 'occupied' is deterministic (the
   // symbol stays taken until the genesis window ends — retry refails), 'unavailable' is transient
   const [resolveFailed, setResolveFailed] = useState<null | 'occupied' | 'unavailable'>(null)
   // Latest-wins token for resolve rounds: bumped on every handleSubmit/Revise, snapshotted at
@@ -302,7 +408,6 @@ export function CreateForm({
   // slot nor the wallet send it would trigger). Same stale-continuation class as useTxCenter's
   // runSeqRef, which cannot see this component-level promise chain.
   const resolveEpochRef = useRef(0)
-  const [realFlow, setRealFlow] = useState(false)
   // Live hub fan-out quote (native base units); null = no quote yet or quote unavailable —
   // while a re-quote is in flight the previous shape's value stays on display until replaced
   const [fanOutFee, setFanOutFee] = useState<bigint | null>(null)
@@ -314,13 +419,24 @@ export function CreateForm({
     available: boolean | null
   } | null>(null)
   // object URL lifetime = component lifetime: replace/remove/unmount all reclaim it here in one
-  // place (cleanup runs after the DOM image swap, so the old URL has no remaining references);
-  // pickLogo/removeLogo no longer scatter revoke calls
+  // place (cleanup runs after the DOM image swap, so the old URL has no remaining references)
   useEffect(
     () => () => {
       if (logoUrl) URL.revokeObjectURL(logoUrl)
     },
     [logoUrl],
+  )
+  // Unmount release for the crop resources: StrictMode's mount-cycle cleanup sees a null ref
+  // and no-ops — every other path releases through clearLogoCrop
+  useEffect(
+    () => () => {
+      const crop = logoCropRef.current
+      if (crop) {
+        URL.revokeObjectURL(crop.imageUrl)
+        crop.source.bitmap.close()
+      }
+    },
+    [],
   )
   const [invalid, setInvalid] = useState(false)
   // Instant validation (only changes when errors are reported, no counters
@@ -331,13 +447,14 @@ export function CreateForm({
   const [symbolTouched, setSymbolTouched] = useState(false)
   const [durationTouched, setDurationTouched] = useState(false)
   const [descTouched, setDescTouched] = useState(false)
+  const [linksTouched, setLinksTouched] = useState(false)
 
   const nameBytes = byteLength(name)
   const symbolBytes = byteLength(symbol)
   const descBytes = byteLength(desc)
   const numericDuration = Number(duration || 0)
 
-  const logoInvalid = (logoTouched || invalid) && logoUrl == null
+  const logoInvalid = invalid && logoUrl == null
   const nameInvalid =
     nameBytes > NAME_SYMBOL_MAX_BYTES || ((nameTouched || invalid) && nameBytes < 1)
   // Occupancy is judged on the raw value: value-driven like the byte limit, reported during typing;
@@ -364,10 +481,19 @@ export function CreateForm({
   // With config=null the submit button is already disabled; blur must not misreport "params
   // unavailable" as a user input error
   const durationInvalid = (durationTouched || invalid) && config != null && !durationRangeOk
+  // Per-tile verdicts drive aria-invalid on the four inputs; linksInvalid additionally covers
+  // the shared error line under the disclosure (tiny tiles can host a message each)
+  const websiteFieldOk = websiteOk(website)
+  const xFieldOk = handleOk(COMMUNITY_PREFIXES.x, xHandle, X_HANDLE_PATTERN)
+  const discordFieldOk = handleOk(COMMUNITY_PREFIXES.discord, discord, DISCORD_INVITE_PATTERN)
+  const telegramFieldOk = handleOk(COMMUNITY_PREFIXES.telegram, telegram, TELEGRAM_HANDLE_PATTERN)
+  const linksJudged = linksTouched || invalid
+  const linksInvalid =
+    linksJudged && !(websiteFieldOk && xFieldOk && discordFieldOk && telegramFieldOk)
 
   const govChainOption = chains.find((chain) => String(chain.chainId) === govChain) ?? null
-  // Spoke chains = deployment chains other than the governance chain (the governance chain no longer
-  // appears in the dropdown); each spoke costs one cross-chain fan-out fee
+  // Spoke chains = deployment chains other than the governance chain (the governance chain is
+  // not in the dropdown); each spoke costs one cross-chain fan-out fee
   const spokeOptions = chains.filter((chain) => String(chain.chainId) !== govChain)
   // Stable identity across renders: the quote effect keys on selectedChains, and a fresh filter
   // array every render would restart the debounce on unrelated interactions
@@ -376,47 +502,55 @@ export function CreateForm({
     [chains, selectedChainIds],
   )
   // Fee semantics: the registration tx pays the hub fan-out in one payment with msg.value, priced
-  // by the live center quoteSend (see the quote effect below); the fee's native symbol therefore
-  // follows the governance exec chain. Submission is gated to the governance exec chain — the
-  // origin only decides which chain the wallet sits on ("governance chain = hub chain" remains a
-  // sample-scenario assumption; hub chain ownership is unknown)
-  const govWalletChainId = govChainOption
-    ? executionChainId(govChainOption.chainId)
-    : undefined
-  const offGovChain =
-    connected && govWalletChainId !== undefined && walletChainId !== govWalletChainId
-  const connectedChain = offGovChain
-    ? (walletChains.find((chain) => chain.chainId === walletChainId) ?? null)
-    : null
+  // by the live venue quote (see the quote effect below); the fee's native symbol therefore
+  // follows the chain the wallet actually submits on. Submission is NOT tied to the governance
+  // chain: that chain is only `omnichainIds[0]` (MemeverseLauncherUpgradeable.sol:292, deciding
+  // where the YieldVault/Governor deploy), while `registration()` and `registerAtCenter()`
+  // enforce no origin-chain constraint
+  // (MemeverseRegistrationCenterUpgradeable.sol:173-215, MemeverseRegistrarOmnichain.sol:75-86).
+  // The submit chain is whichever chain the wallet sits on, provided that chain's deployment
+  // table carries a venue (a center = hub-direct, a registrar = the request crosses to the hub).
+  const walletChainOption = walletChains.find((chain) => chain.chainId === walletChainId) ?? null
+  const walletVenue = useMemo(() => {
+    const resolved = walletChainId != null ? getClientChainConfig(walletChainId) : null
+    if (resolved?.status !== 'ok' || resolved.config.contracts.status !== 'deployed') return null
+    return resolved.config.contracts.addresses
+  }, [walletChainId])
+  const submitCenterAddr = (walletVenue?.MemeverseRegistrationCenter ?? null) as Hex | null
+  const submitRegistrarAddr = (walletVenue?.MemeverseRegistrarOmnichain ?? null) as Hex | null
+  // null = the wallet's chain cannot originate a registration at all; the submit slot then falls
+  // back to the governance exec chain switch (a deployed network always carries one of the two
+  // venues on its governance chain).
+  const submitChainId =
+    submitCenterAddr != null || submitRegistrarAddr != null ? walletChainId : null
   const nativeSymbol =
-    (offGovChain ? connectedChain?.nativeSymbol : undefined) ?? govChainOption?.nativeSymbol ?? ''
+    walletChainOption?.nativeSymbol ?? govChainOption?.nativeSymbol ?? ''
   // Zero state (fee truly 0 = local-chain origin and no Spoke selected; also while the live quote
   // is in flight or unavailable): hide the whole cross-chain fee block, keep only the launch button
   const showFee = config != null && govChainOption != null && fanOutFee != null && fanOutFee > 0n
 
-  // Onchain registration (RegistrationCenter.registration; uniqueId is center-generated, §M8):
-  // execution chain = gov testnet (mainnet gov maps to its testnet stand-in, §26 chainset).
+  // Onchain registration (uniqueId is center-generated, §M8). The venue follows the submit
+  // chain's deployment table, never the governance chain's.
   const govChainId = govChainOption != null ? govChainOption.chainId : null
-  const execChainId = govChainId != null ? executionChainId(govChainId) : null
+  // CTA fallback only: the governance chain's exec twin is where an unusable wallet chain is
+  // steered, not a submission constraint.
+  const govExecChainId = govChainId != null ? executionChainId(govChainId) : null
   const uAssetKey = `UAsset.${fundType}`
-  // One chain gate for everything gov-exec-chain-scoped: the fee quote and the symbol probe arm
+  // One submit-chain gate for everything chain-scoped: the fee quote and the symbol probe arm
   // on it, the submit gate derives from it — tightening here must reach all three.
-  const quoteOnGovExecChain =
-    connected &&
-    center.source === 'real' &&
-    center.chainSupported &&
-    execChainId != null &&
-    center.chainId === execChainId
-  const executionReady = quoteOnGovExecChain && govChainOption != null
-  // One predicate for both confirm-gate halves: the review button's disabled state and
+  const quoteOnSubmitChain =
+    connected && center.source === 'real' && center.chainSupported && submitChainId != null
+  const executionReady = quoteOnSubmitChain && govChainOption != null
+  // One predicate for both launch-gate halves: the submit button's disabled state and
   // buildAndStart's first-line guard must not drift apart (a diverged pair leaves either a
-  // dead button or a click that silently no-ops).
-  const confirmGated = !executionReady || resolving
-  // Wrong-chain wallet parked on the review card: the fee block is hidden without a gov-exec-
-  // chain quote, so a disabled Confirm alone reads as a dead end — the confirm slot becomes the
-  // network switch instead, same in-place escape as the participation dialog. Real builds only;
-  // harness/fixture keeps both buttons for the prototype baseline.
-  const reviewWrongChain = center.source === 'real' && offGovChain
+  // dead button or a click that silently no-ops). tx.active keeps the button parked while a
+  // write is staged/running/holding a terminal state, until a dialog close resets the flow.
+  const launchGated = !executionReady || resolving || tx.active
+  // Wallet parked on a chain without a venue (mainnet, or an undeployed table): the fee block is
+  // hidden without a quote, so a disabled Launch alone reads as a dead end — the submit slot
+  // becomes the network switch instead, same in-place escape as the participation dialog. Real
+  // builds only; harness/fixture keeps the plain button for the prototype baseline.
+  const walletWithoutVenue = center.source === 'real' && connected && submitChainId == null
 
   // Targets travel in the contract's chain-id domain: quoteSend/registration compare
   // uint32(block.chainid) and the LzEndpointRegistry keys by chain id — never the LayerZero eid.
@@ -430,32 +564,53 @@ export function CreateForm({
     return ids
   }
 
-  // Live registration fee (page brief: 费用报价=RPC 参数联动刷新): re-quote the center's own
-  // fan-out price whenever the registration shape moves; the fee card stays hidden until a real
-  // quote lands. The quote rides the wallet provider — only meaningful on the gov exec chain,
-  // the same gate that arms submission.
+  // Live registration fee (page brief: 费用报价=RPC 参数联动刷新): re-quote the venue's own
+  // fee whenever the registration shape moves; the fee card stays hidden until a real quote
+  // lands. The quote rides the wallet provider — only meaningful on the submit chain, the same
+  // gate that arms submission.
   useEffect(() => {
-    if (!quoteOnGovExecChain) {
+    if (!quoteOnSubmitChain) {
       setFanOutFee(null)
       return
     }
     let cancelled = false
     const timer = setTimeout(() => {
       void (async () => {
-        const hub = createHubReader(execChainId)
+        const hub = createExecReader(submitChainId)
         if (hub == null) return
         const uAsset = hub.addresses[uAssetKey] as Hex | undefined
         if (uAsset == null) return
-        const fee = await quoteRegistrationFanOut(hub.reader, hub.center, {
+        const shape = {
           name: name.trim(),
           symbol: symbol.trim(),
-          uri: '',
+          uri: registrationUri(symbol),
           desc: desc.trim(),
-          communities: [],
+          communities: buildCommunities(website, xHandle, discord, telegram),
           omnichainIds: registrationTargets(),
           uAsset,
           flashGenesis: fast,
-        })
+        }
+        const centerAddr = hub.addresses.MemeverseRegistrationCenter as Hex | undefined
+        if (centerAddr != null) {
+          const fee = await quoteRegistrationFanOut(hub.reader, centerAddr, shape)
+          if (!cancelled) setFanOutFee(fee)
+          return
+        }
+        // Spoke origin: the hub is not the wallet's chain, so the native-drop value that must
+        // fund the hub-side registration comes from the server action; the displayed total is
+        // the registrar's own quoteRegister over that value (delivery fee + drop, one payment).
+        const registrarAddr = hub.addresses.MemeverseRegistrarOmnichain as Hex | undefined
+        if (registrarAddr == null) return
+        const hubFee = await quoteHubRegistrationFanOutFee(shape)
+        if (hubFee == null || cancelled) return
+        const nativeDrop =
+          (BigInt(hubFee) * REGISTRATION_VALUE_HEADROOM_NUM) / REGISTRATION_VALUE_HEADROOM_DEN
+        const fee = await quoteSpokeRegisterFee(
+          hub.reader,
+          registrarAddr,
+          { ...shape, durationDays: BigInt(numericDuration) },
+          nativeDrop,
+        )
         if (!cancelled) setFanOutFee(fee)
       })()
     }, 400)
@@ -464,15 +619,20 @@ export function CreateForm({
       clearTimeout(timer)
     }
   }, [
-    quoteOnGovExecChain,
-    execChainId,
+    quoteOnSubmitChain,
+    submitChainId,
     uAssetKey,
     govChainOption,
     selectedChains,
     name,
     symbol,
     desc,
+    website,
+    xHandle,
+    discord,
+    telegram,
     fast,
+    numericDuration,
   ])
 
   // Live symbol occupancy (page brief: symbol 占用校验=RPC 实时防抖): re-probe the hub whenever the
@@ -484,17 +644,24 @@ export function CreateForm({
     // Outside the contract's length window previewRegistration answers false for a different
     // reason — .sol:115 mirrors registration's InvalidLength gate — and the derivation below
     // discards the value, so skip the read instead of spending an RPC on a verdict nothing consumes
-    if (!quoteOnGovExecChain || !probeInWindow) {
+    if (!quoteOnSubmitChain || !probeInWindow) {
       setSymbolProbe(null)
       return
     }
     let cancelled = false
     const timer = setTimeout(() => {
       void (async () => {
-        const hub = createHubReader(execChainId)
+        const hub = createExecReader(submitChainId)
         if (hub == null) return
         const probed = symbol.trim()
-        const available = await readSymbolAvailable(hub.reader, hub.center, probed)
+        // Hub venue reads the registry through the wallet provider; spoke origin reads it via
+        // the server action (the registry lives on the hub, not the wallet's chain) — same
+        // null-means-unresolved discipline either way.
+        const centerAddr = hub.addresses.MemeverseRegistrationCenter as Hex | undefined
+        const available =
+          centerAddr != null
+            ? await readSymbolAvailable(hub.reader, centerAddr, probed)
+            : await readHubSymbolAvailability(probed)
         if (!cancelled) setSymbolProbe({ symbol: probed, available })
       })()
     }, 400)
@@ -502,15 +669,15 @@ export function CreateForm({
       cancelled = true
       clearTimeout(timer)
     }
-  }, [quoteOnGovExecChain, probeInWindow, execChainId, symbol])
+  }, [quoteOnSubmitChain, probeInWindow, submitChainId, symbol])
 
   async function buildAndStart(): Promise<void> {
-    if (confirmGated || execChainId == null || govChainOption == null) return
+    if (launchGated || submitChainId == null || govChainOption == null) return
     const myEpoch = resolveEpochRef.current
     const provider = getActiveEip1193Provider()
     const eoa = center.address as Hex | null
     if (!provider || !eoa) return
-    const resolved = getClientChainConfig(execChainId)
+    const resolved = getClientChainConfig(submitChainId)
     if (resolved.status !== 'ok' || resolved.config.contracts.status !== 'deployed') return
     const contracts = resolved.config.contracts.addresses
     // Hub (97) takes RegistrationCenter.registration; spokes take
@@ -525,25 +692,25 @@ export function CreateForm({
       return
     }
     const omnichainIds = registrationTargets()
+    // The contract requires a non-empty target set, and the governance chain is its first entry:
+    // an empty list means the governance chain itself is not deployable, so nothing can be priced.
+    if (omnichainIds.length === 0) {
+      setResolveFailed('unavailable')
+      return
+    }
     setResolving(true)
     setResolveFailed(null)
     try {
       const param = {
         name: name.trim(),
         symbol: symbol.trim(),
-        uri: '',
+        uri: registrationUri(symbol),
         desc: desc.trim(),
-        communities: [],
+        communities: buildCommunities(website, xHandle, discord, telegram),
         durationDays: BigInt(numericDuration),
         omnichainIds,
         uAsset,
         flashGenesis: fast,
-      }
-      if (centerAddr == null) {
-        // Spoke-origin submission sits behind the same gov-exec-chain gate; a registrar-only
-        // deployment has no quotable path, so fail closed instead of sending an unpriced tx.
-        setResolveFailed('unavailable')
-        return
       }
       const client = createPublicClient({
         chain: resolved.config.viemChain,
@@ -552,38 +719,96 @@ export function CreateForm({
       const reader: ContractReader = {
         read: (readParams) => client.readContract(readParams) as Promise<unknown>,
       }
-      // Fresh occupancy probe at submit: the debounced hint may predate the last edit, and
-      // registration() reverts with SymbolNotUnlock, so fail closed rather than price and send
-      const symbolFree = await readSymbolAvailable(reader, centerAddr, param.symbol)
-      // A Revise/re-Launch while the probe was in flight superseded this round: bail before any
-      // write — a stale verdict would refill the slot handleSubmit just cleared
-      if (resolveEpochRef.current !== myEpoch) return
-      if (symbolFree === false) {
-        setSymbolProbe({ symbol: param.symbol, available: false })
-        setResolveFailed('occupied')
-        return
-      }
-      // Fresh quote at submit prices both the review card and msg.value — a stale display quote
-      // never funds the send
-      const totalFee = await quoteRegistrationFanOut(reader, centerAddr, param)
-      // No yield between here and executeSession, so this check also covers the send — a
-      // superseded round must not start the wallet flow for the abandoned parameters
-      if (resolveEpochRef.current !== myEpoch) return
-      if (totalFee == null) {
+      // Venue branch. Hub: direct registration, priced by the hub's own fan-out quote. Spoke: the
+      // request crosses to the hub carrying a native drop that funds the hub-side fan-out, priced
+      // by the registrar's own quoteRegister (quote and send share one definition, so the quoted
+      // total is exactly what registerAtCenter enforces).
+      let action: BatchExecution
+      let targetContract: Hex
+      let functionName: string
+      let totalFee: bigint
+      let crossChain: boolean
+      if (centerAddr != null) {
+        // Fresh occupancy probe at submit: the debounced hint may predate the last edit, and
+        // registration() reverts with SymbolNotUnlock, so fail closed rather than price and send
+        const symbolFree = await readSymbolAvailable(reader, centerAddr, param.symbol)
+        // A re-Launch while the resolve was in flight superseded this round: bail before any
+        // write — a stale verdict would refill the slot handleSubmit just cleared
+        if (resolveEpochRef.current !== myEpoch) return
+        if (symbolFree === false) {
+          setSymbolProbe({ symbol: param.symbol, available: false })
+          setResolveFailed('occupied')
+          return
+        }
+        // Fresh quote at submit prices both the displayed fee row and msg.value — a stale display
+        // quote never funds the send
+        const hubFee = await quoteRegistrationFanOut(reader, centerAddr, param)
+        // No yield between here and executeSession, so this check also covers the send — a
+        // superseded round must not start the wallet flow for the abandoned parameters
+        if (resolveEpochRef.current !== myEpoch) return
+        if (hubFee == null) {
+          setResolveFailed('unavailable')
+          return
+        }
+        totalFee = hubFee
+        action = registerAtCenterCall(centerAddr, param, totalFee)
+        targetContract = centerAddr
+        functionName = 'registration'
+        // Completion is local only when every target IS the submit chain; any other target
+        // needs the hub's fan-out delivery (registration() sends a LayerZero packet per remote)
+        crossChain = omnichainIds.some((id) => id !== submitChainId)
+      } else if (spokeAddr != null) {
+        // Occupancy and the hub-side native-drop value are both hub-chain facts — one server
+        // round (parallel), then the registrar quote prices the delivery.
+        const [symbolFree, hubFee] = await Promise.all([
+          readHubSymbolAvailability(param.symbol),
+          quoteHubRegistrationFanOutFee({
+            name: param.name,
+            symbol: param.symbol,
+            uri: param.uri,
+            desc: param.desc,
+            communities: param.communities,
+            omnichainIds,
+            uAsset,
+            flashGenesis: fast,
+          }),
+        ])
+        if (resolveEpochRef.current !== myEpoch) return
+        if (symbolFree === false) {
+          setSymbolProbe({ symbol: param.symbol, available: false })
+          setResolveFailed('occupied')
+          return
+        }
+        if (hubFee == null) {
+          setResolveFailed('unavailable')
+          return
+        }
+        const nativeDrop =
+          (BigInt(hubFee) * REGISTRATION_VALUE_HEADROOM_NUM) / REGISTRATION_VALUE_HEADROOM_DEN
+        const spokeFee = await quoteSpokeRegisterFee(reader, spokeAddr, param, nativeDrop)
+        if (resolveEpochRef.current !== myEpoch) return
+        if (spokeFee == null) {
+          setResolveFailed('unavailable')
+          return
+        }
+        totalFee = spokeFee
+        action = registerViaSpokeCall(spokeAddr, param, nativeDrop, totalFee)
+        targetContract = spokeAddr
+        functionName = 'registerAtCenter'
+        crossChain = true
+      } else {
         setResolveFailed('unavailable')
         return
       }
       setFanOutFee(totalFee)
-      const action = registerAtCenterCall(centerAddr, param, totalFee)
-      const targetContract = centerAddr
       const { calls, calldata: batch } = buildSessionWrite({ hook, action })
       const spec: WriteSpec = {
         review: {
-          chainId: execChainId,
+          chainId: submitChainId,
           account: eoa,
           targetContract,
-          functionName: centerAddr != null ? 'registration' : 'registerAtCenter',
-          inputs: `${name.trim()} (${symbol.trim()})`,
+          functionName,
+          inputs: `${param.name} (${param.symbol})`,
           minOutput: '—',
           fee: totalFee > 0n ? `${formatBaseUnits(totalFee, 18, locale)} ${nativeSymbol}` : '—',
           gasPayer: eoa,
@@ -592,18 +817,28 @@ export function CreateForm({
           nativeBalance: '—',
         },
         kernel,
-        expectedChainId: execChainId,
+        expectedChainId: submitChainId,
         batchCallData: batch,
         calls,
         value: totalFee,
-        quoteId: `register:${symbol.trim()}:${govChain}:${selectedChainIds.join(',')}`,
+        quoteId: `register:${param.symbol}:${govChain}:${selectedChainIds.join(',')}:${submitChainId}`,
         minOutput: '—',
         slippageBps: 0,
         deadline: Math.floor(Date.now() / 1000) + 3600,
         manifestVersion: resolved.config.contracts.abiVersion,
-        crossChain: selectedChains.length > 0,
+        crossChain,
       }
-      setRealFlow(true)
+      // Snapshot the registered shape before the prompt: the status dialog polls the hub by
+      // symbol and needs a time floor that separates THIS registration from an older window;
+      // the submit chain is pinned too, so a mid-flight wallet switch cannot re-route the retry.
+      setLaunch({
+        startedAt: Math.floor(Date.now() / 1000),
+        chainIds: omnichainIds,
+        governanceChainId: omnichainIds[0]!,
+        symbol: symbol.trim(),
+        sourceChainId: submitChainId,
+      })
+      setSpreadOpen(true)
       void tx.executeSession(spec)
     } catch {
       if (resolveEpochRef.current === myEpoch) setResolveFailed('unavailable')
@@ -612,39 +847,68 @@ export function CreateForm({
     }
   }
 
-  // Success dialog opens on real confirm.
-  useEffect(() => {
-    if (tx.display === 'confirmed') setSuccessOpen(true)
-  }, [tx.display])
-  // Review rows grouped by platform (bare values side by side are unreadable); icons match the
-  // form input blocks
-  const linkItems = [
-    { id: 'website', icon: Globe, label: copy.create.linkWebsite, value: website },
-    { id: 'x', icon: XIcon, label: copy.create.linkX, value: xHandle },
-    { id: 'discord', icon: DiscordIcon, label: copy.create.linkDiscord, value: discord },
-    { id: 'telegram', icon: TelegramIcon, label: copy.create.linkTelegram, value: telegram },
-  ].filter((item) => item.value.trim().length > 0)
-
   function pickLogo(file: File | undefined) {
-    // The file picker can bypass the accept restriction: type/size get a second guard in onChange,
-    // a bad type breaks the <img> immediately
+    // The file picker can bypass the accept restriction: the input-side guards get a second pass
+    // in onChange — type/size before decode, the pixel floor after it
     if (!file) return
+    const input = logoInputRef.current
     if (!LOGO_ACCEPTED_TYPES.has(file.type)) {
       setLogoReject('type')
+      // Clear the value so re-picking the same file re-fires onChange
+      if (input) input.value = ''
       return
     }
-    if (file.size > LOGO_MAX_BYTES) {
+    if (file.size > LOGO_INPUT_MAX_BYTES) {
       setLogoReject('size')
+      if (input) input.value = ''
       return
     }
-    setLogoReject(null)
-    setLogoUrl(URL.createObjectURL(file))
+    void decodeLogo(file).then((bitmap) => {
+      // The pick may have moved on while the decode was in flight
+      if (input?.files?.[0] !== file) {
+        bitmap?.close()
+        return
+      }
+      // The file is captured; clear the value so re-picking it re-fires onChange
+      input.value = ''
+      if (!bitmap) {
+        setLogoReject('type')
+        return
+      }
+      if (!logoMinEdgeOk(bitmap.width, bitmap.height)) {
+        bitmap.close()
+        setLogoReject('small')
+        return
+      }
+      setLogoReject(null)
+      clearLogoCrop()
+      const next = { source: { bitmap }, imageUrl: URL.createObjectURL(file) }
+      logoCropRef.current = next
+      setLogoCrop(next)
+    })
   }
 
-  function removeLogo() {
-    setLogoUrl(null)
-    setLogoReject(null)
-    if (logoInputRef.current) logoInputRef.current.value = ''
+  function clearLogoCrop() {
+    const crop = logoCropRef.current
+    if (crop) {
+      URL.revokeObjectURL(crop.imageUrl)
+      crop.source.bitmap.close()
+      logoCropRef.current = null
+    }
+    setLogoCrop(null)
+  }
+
+  function acceptCroppedLogo(blob: Blob) {
+    // Plain replace, no side effects in the updater: the [logoUrl] cleanup effect revokes the
+    // previous URL on this state change
+    setLogoUrl(() => URL.createObjectURL(blob))
+    clearLogoCrop()
+  }
+
+  function cropFailed() {
+    // The pick already passed type/decode: this is an encode-pipeline failure, not a bad format
+    clearLogoCrop()
+    setLogoReject('encode')
   }
 
   /** Enter during IME composition does not trigger submit (same guard for all numeric inputs
@@ -678,15 +942,26 @@ export function CreateForm({
       setInvalid(true)
       return
     }
+    if (!communitiesInputsOk(website, xHandle, discord, telegram)) {
+      setInvalid(true)
+      return
+    }
     setInvalid(false)
-    // Re-entry clears the previous resolve verdict: the review card renders resolveFailed
-    // unconditionally, so a stale 'occupied' from an earlier Confirm would show before the
-    // next one runs (handleSubmit is the only entry into reviewing). The epoch bump also
+    // Re-entry clears the previous resolve verdict: the launch foot renders the unavailable
+    // slot unconditionally, so a stale failure from an earlier launch would show before the
+    // next one runs (handleSubmit is the only entry into buildAndStart). The epoch bump also
     // retires any resolve round still in flight — its continuation must not refill this
     // slot or send for the old parameters.
     resolveEpochRef.current += 1
     setResolveFailed(null)
-    setReviewing(true)
+    void buildAndStart()
+  }
+
+  /** Status dialog close = end of the write lifecycle: reset the flow so the launch button
+      re-arms (tx.active parks it from click until here). */
+  function closeSpread() {
+    setSpreadOpen(false)
+    tx.reset()
   }
 
   /** Fees card merged at the tail of the form card: below the Communities
@@ -698,49 +973,87 @@ export function CreateForm({
         className="create-launch-foot"
         aria-labelledby={showFee || !config || !govChainOption ? 'create-quote-title' : undefined}
       >
-        {showFee || !config || !govChainOption ? (
-          <div className="action-panel__head">
-            <span className="action-panel__icon" aria-hidden="true">
-              <Calculator />
-            </span>
-            <h2 id="create-quote-title">{copy.create.quoteTitle}</h2>
+        {showFee ? (
+          <div className="create-fee">
+            <div className="create-fee__row">
+              <span className="create-fee__title">
+                <h2 id="create-quote-title" className="create-fee__label">
+                  {/* Official LayerZero mark (cropped from the published wordmark asset,
+                    layerzero.network/images/logo-layerzero.png) — never redrawn. Rendered as a
+                    CSS mask over the cyan token so the icon keeps the hub's functional color. */}
+                <span className="create-fee__mark" aria-hidden="true" />
+                  {copy.create.quoteTitle}
+                </h2>
+                {/* The fee is LayerZero's, not ours: the ⓘ opens the provenance ledger (purpose,
+                    payment coin, zero Outrun share) signed by the official wordmark. Asset =
+                    layerzero.network's published logo, inverted for the dark shell — never
+                    redrawn or substituted. */}
+                <Tooltip>
+                  <TooltipTrigger
+                    className="create-info create-fee__info"
+                    aria-label={copy.create.quoteFeeInfoTitle}
+                  >
+                    <Info aria-hidden="true" />
+                  </TooltipTrigger>
+                  <TooltipContent data-fee-tooltip="">
+                    <div className="create-fee__tooltip">
+                      <strong>{copy.create.quoteFeeInfoTitle}</strong>
+                      <p>{copy.create.quoteFeeInfoBody}</p>
+                      <span className="create-fee__powered">
+                        {copy.create.quoteFeePoweredBy}
+                        <img
+                          src="/brand/layerzero-wordmark.png"
+                          alt={copy.common.brandLayerZero}
+                          width={46}
+                          height={12}
+                        />
+                      </span>
+                    </div>
+                  </TooltipContent>
+                </Tooltip>
+              </span>
+              <span className="create-fee__value" data-numeric>
+                {formatBaseUnits(fanOutFee ?? 0n, 18, locale)} {nativeSymbol}
+              </span>
+            </div>
+          </div>
+        ) : !config || !govChainOption ? (
+          <div className="create-fee">
+            <h2 id="create-quote-title" className="create-fee__label">
+              <span className="create-fee__mark" aria-hidden="true" />
+              {copy.create.quoteTitle}
+            </h2>
+            <p className="create-fee__empty">{copy.create.quoteEmpty}</p>
           </div>
         ) : null}
-        {showFee ? (
-          <>
-            {/* quoteSend returns only the cross-chain fee total,
-                not a per-chain breakdown — the UI shows a single total
-                row */}
-            <dl className="create-quote">
-              <div className="create-quote__row create-quote__row--total">
-                <dt>{copy.create.quoteTotal}</dt>
-                <dd data-numeric>
-                  {formatBaseUnits(fanOutFee ?? 0n, 18, locale)} {nativeSymbol}
-                </dd>
-              </div>
-            </dl>
-            {/* Payment semantics: paid in one payment with the registration tx's
-                msg.value (governance exec chain native); the amount = quoteSend's
-                live on-chain quote */}
-            <FieldDescription>{copy.create.quotePaidNote}</FieldDescription>
-          </>
-        ) : !config || !govChainOption ? (
-          <p>{copy.create.quoteEmpty}</p>
-        ) : null}
-        {/* No user involvement: the submit slot is wholly replaced by a
-            connect-wallet button — the slot keeps the ax-ghost-cta skin as-is (same
-            style as the header wallet button); clicking it hits the same connection toggle
-            as the header, and Launch returns unchanged after connecting; form fields stay fillable
-            as usual and connecting resets no entered drafts */}
+        {/* Submit slot three-way: unconnected = connect-wallet button (clicking it hits the same
+            connection toggle as the header; Launch returns unchanged after connecting and no
+            entered draft resets); connected on a chain without a venue = in-place network switch
+            (a disabled Launch would read as a dead end with the fee block hidden); otherwise the
+            Launch submit button. Any chain carrying a venue submits in place — the governance
+            chain is not a submission constraint. The slot keeps the ax-ghost-cta skin. */}
         {connected ? (
-          <Button
-            type="submit"
-            className="ax-ghost-cta create-submit"
-            size="lg"
-            disabled={assets.length === 0 || chains.length === 0 || config == null}
-          >
-            {copy.create.submit}
-          </Button>
+          walletWithoutVenue && govExecChainId != null ? (
+            <SwitchChainCta
+              className="ax-ghost-cta create-submit"
+              size="lg"
+              locale={locale}
+              execChain={govExecChainId}
+              chainName={govChainOption?.name ?? ''}
+              onSwitch={center.switchChainAction}
+            />
+          ) : (
+            <Button
+              type="submit"
+              className="ax-ghost-cta create-submit"
+              size="lg"
+              disabled={
+                launchGated || assets.length === 0 || chains.length === 0 || config == null
+              }
+            >
+              {copy.create.submit}
+            </Button>
+          )
         ) : (
           <Button
             type="button"
@@ -753,169 +1066,18 @@ export function CreateForm({
             {copy.common.connect}
           </Button>
         )}
+        {/* Transient resolve failures only: an occupied symbol already names itself at the
+            symbol field through the probe verdict, so the foot stays silent for it */}
+        {resolveFailed === 'unavailable' ? (
+          <FieldError>{copy.common.degrade.errorBody}</FieldError>
+        ) : null}
         {config ? <SourceRef value={config.sourceRef} /> : null}
       </section>
     )
   }
 
-  if (reviewing) {
-    return (
-      <>
-        <div className="create-layout">
-          <div className="workbench-primary">
-          <div className="participation-review" aria-live="polite">
-            <div className="participation-review__heading">
-              <span className="review-check" aria-hidden="true">
-                <Check />
-              </span>
-              <div>
-                <h3>{copy.create.reviewTitle}</h3>
-              </div>
-            </div>
-            <dl>
-              <div>
-                <dt>{copy.create.rowIdentity}</dt>
-                <dd>
-                  {name} <b data-numeric>({symbol})</b>
-                </dd>
-              </div>
-              <div>
-                <dt>{copy.create.rowChains}</dt>
-                <dd>
-                  {[govChainOption?.name, ...selectedChains.map((chain) => chain.name)]
-                    .filter((chainName, index, all) => chainName && !all.includes(chainName, index + 1))
-                    .join(' · ')}
-                </dd>
-              </div>
-              <div>
-                <dt>{copy.create.rowFundType}</dt>
-                <dd data-numeric>{fundType}</dd>
-              </div>
-              <div>
-                <dt>{copy.create.rowDuration}</dt>
-                <dd data-numeric>
-                  {formatAmount(numericDuration, locale)} {copy.create.dayUnit}
-                </dd>
-              </div>
-              <div>
-                <dt>{copy.create.rowFast}</dt>
-                <dd>{fast ? copy.create.enabled : copy.create.disabled}</dd>
-              </div>
-              <div>
-                <dt>{copy.create.rowLockup}</dt>
-                <dd data-numeric>
-                  {config
-                    ? `${formatAmount(config.lockupDays, locale)} ${copy.create.dayUnit}`
-                    : copy.create.noneYet}
-                </dd>
-              </div>
-              <div>
-                <dt>{copy.create.rowLinks}</dt>
-                <dd>
-                  {linkItems.length > 0 ? (
-                    <ul className="create-review-links">
-                      {linkItems.map((item) => (
-                        <li key={item.id}>
-                          <item.icon aria-hidden="true" />
-                          <span className="create-review-links__label">{item.label}</span>
-                          <span>{item.value}</span>
-                        </li>
-                      ))}
-                    </ul>
-                  ) : (
-                    copy.create.noneYet
-                  )}
-                </dd>
-              </div>
-              {showFee ? (
-                <div className="create-quote__total">
-                  <dt>{copy.create.quoteTotal}</dt>
-                  <dd data-numeric>
-                    {formatBaseUnits(fanOutFee ?? 0n, 18, locale)} {nativeSymbol}
-                  </dd>
-                </div>
-              ) : null}
-            </dl>
-            {/* Payment note merged into the review card along with the sidebar (below the total row,
-                same copy as the sidebar) */}
-            {showFee ? <FieldDescription>{copy.create.quotePaidNote}</FieldDescription> : null}
-            {tx.display === 'idle' ? (
-              <div className="participation-review__actions">
-                <Button
-                  variant="outline"
-                  onClick={() => {
-                    resolveEpochRef.current += 1
-                    setReviewing(false)
-                    tx.reset()
-                  }}
-                >
-                  <RotateCcw data-icon="inline-start" aria-hidden="true" />
-                  {copy.create.revise}
-                </Button>
-                {/* execChainId != null is implied by reviewWrongChain (offGovChain requires a
-                    resolved gov chain); spelled out for the narrowing. */}
-                {reviewWrongChain && execChainId != null ? (
-                  <SwitchChainCta
-                    className="ax-ghost-cta"
-                    locale={locale}
-                    execChain={execChainId}
-                    chainName={govChainOption?.name ?? ''}
-                    onSwitch={center.switchChainAction}
-                  />
-                ) : (
-                  <Button
-                    className="ax-ghost-cta"
-                    disabled={confirmGated || tx.running}
-                    onClick={() => void buildAndStart()}
-                  >
-                    {copy.verse.confirm}
-                  </Button>
-                )}
-              </div>
-            ) : tx.display === 'confirmed' ? (
-              <>
-                {/* The dialog already carries the success display; the
-                    card keeps a completed step + View Verse fallback (real flows hide the
-                    sample link — the verse id only exists after indexing) */}
-                <TxStatus locale={locale} state="confirmed" />
-                {realFlow ? null : (
-                  <Button
-                    className="ax-ghost-cta"
-                    nativeButton={false}
-                    render={<Link href={verseHref(locale, SAMPLE_VERSE_ID)} />}
-                  >
-                    {copy.create.successViewVerse}
-                  </Button>
-                )}
-              </>
-            ) : (
-              <TxStatus locale={locale} state={tx.display} />
-            )}
-            {resolveFailed ? (
-              <FieldError>
-                {resolveFailed === 'occupied'
-                  ? copy.create.symbolTaken
-                  : copy.common.degrade.errorBody}
-              </FieldError>
-            ) : null}
-            
-          </div>
-        </div>
-      </div>
-      <CreateSuccessDialog
-        locale={locale}
-        open={tx.display === 'confirmed' && successOpen}
-        onOpenChange={setSuccessOpen}
-        name={name}
-        symbol={symbol}
-        chainName={govChainOption?.name ?? ''}
-        hideVerseLink={realFlow}
-      />
-      </>
-    )
-  }
-
   return (
+    <>
     <div className="create-layout">
       <div className="workbench-primary">
         {/* required only carries the required-field semantics for screen-reader announcement;
@@ -947,6 +1109,8 @@ export function CreateForm({
                     <FieldInfo text={copy.create.logoHint} />
                   </FieldLabel>
                   <div className="create-logo">
+                    {/* Replace = click the box itself: the label always re-opens the picker,
+                        no separate action buttons (2026-10-31 user ruling) */}
                     <label className="create-logo__box" htmlFor="create-logo">
                       {logoUrl ? (
                         <img src={logoUrl} alt="" />
@@ -957,21 +1121,6 @@ export function CreateForm({
                         </>
                       )}
                     </label>
-                    {logoUrl ? (
-                      <div className="create-logo__actions">
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          onClick={() => logoInputRef.current?.click()}
-                        >
-                          {copy.create.logoReplace}
-                        </Button>
-                        <Button type="button" variant="ghost" size="sm" onClick={removeLogo}>
-                          {copy.create.logoRemove}
-                        </Button>
-                      </div>
-                    ) : null}
                   </div>
                   <input
                     ref={logoInputRef}
@@ -986,19 +1135,42 @@ export function CreateForm({
                     aria-label={copy.create.logoLabel}
                     aria-invalid={logoInvalid || logoReject ? true : undefined}
                     aria-describedby={logoInvalid || logoReject ? logoErrorId : undefined}
-                    onBlur={() => setLogoTouched(true)}
                     onChange={(event) => pickLogo(event.target.files?.[0])}
                   />
                   {logoReject ? (
                     <FieldError id={logoErrorId}>
-                      {logoReject === 'size' ? copy.create.logoTooLarge : copy.create.logoUnsupported}
+                      {logoReject === 'size'
+                        ? copy.create.logoTooLarge
+                        : logoReject === 'small'
+                          ? copy.create.logoTooSmall
+                          : logoReject === 'encode'
+                            ? copy.create.logoEncodeFailed
+                            : copy.create.logoUnsupported}
                     </FieldError>
                   ) : logoInvalid ? (
                     <FieldError id={logoErrorId}>{copy.create.logoRequired}</FieldError>
                   ) : null}
                 </Field>
+                {logoCrop ? (
+                  <LogoCropDialog
+                    key={logoCrop.imageUrl}
+                    locale={locale}
+                    source={logoCrop.source}
+                    imageUrl={logoCrop.imageUrl}
+                    onConfirm={acceptCroppedLogo}
+                    onDiscard={clearLogoCrop}
+                    onError={cropFailed}
+                  />
+                ) : null}
                 <Field data-invalid={nameInvalid ? true : undefined}>
-                  <FieldLabel htmlFor="create-name">{copy.create.nameLabel}</FieldLabel>
+                  <div className="create-label-row">
+                    <FieldLabel htmlFor="create-name">{copy.create.nameLabel}</FieldLabel>
+                    {/* Byte counter = the contract's own unit (1–31 bytes), so the error copy
+                        stays short and the number explains the limit while typing */}
+                    <span className="create-counter" data-numeric>
+                      {nameBytes}/{NAME_SYMBOL_MAX_BYTES}
+                    </span>
+                  </div>
                   <Input
                     id="create-name"
                     name="create-name"
@@ -1018,7 +1190,12 @@ export function CreateForm({
                   ) : null}
                 </Field>
                 <Field data-invalid={symbolInvalid ? true : undefined}>
-                  <FieldLabel htmlFor="create-symbol">{copy.create.symbolLabel}</FieldLabel>
+                  <div className="create-label-row">
+                    <FieldLabel htmlFor="create-symbol">{copy.create.symbolLabel}</FieldLabel>
+                    <span className="create-counter" data-numeric>
+                      {symbolBytes}/{NAME_SYMBOL_MAX_BYTES}
+                    </span>
+                  </div>
                   <Input
                     id="create-symbol"
                     name="create-symbol"
@@ -1236,7 +1413,10 @@ export function CreateForm({
                 ) : null}
               </Field>
 
-              {/* Disclosure panel: Communities (icons inside the inputs, all optional) */}
+              {/* Disclosure panel: Communities (icons inside the inputs, all optional). The
+                  X/Telegram/Discord placeholders ARE the wire prefix; typing snaps it into the
+                  value (withCommunityPrefix) so each tile shows one centered string, stored
+                  as-is by buildCommunities */}
               <div className="create-disclosure">
                 <button
                   type="button"
@@ -1269,7 +1449,10 @@ export function CreateForm({
                           autoComplete="off"
                           aria-label={copy.create.websitePlaceholder}
                           placeholder={copy.create.websitePlaceholder}
+                          aria-invalid={linksJudged && !websiteFieldOk ? true : undefined}
+                          aria-describedby={linksInvalid ? linksErrorId : undefined}
                           onChange={(event) => setWebsite(event.target.value)}
+                          onBlur={() => setLinksTouched(true)}
                         />
                       </label>
                       <label className="create-social">
@@ -1278,9 +1461,21 @@ export function CreateForm({
                           name="create-x"
                           value={xHandle}
                           autoComplete="off"
-                          aria-label={copy.create.xPlaceholder}
-                          placeholder={copy.create.xPlaceholder}
-                          onChange={(event) => setXHandle(event.target.value)}
+                          aria-label={copy.create.linkX}
+                          data-prefix={COMMUNITY_PREFIXES.x}
+                          placeholder={COMMUNITY_PREFIXES.x}
+                          aria-invalid={linksJudged && !xFieldOk ? true : undefined}
+                          aria-describedby={linksInvalid ? linksErrorId : undefined}
+                          onFocus={() => {
+                            if (xHandle === '') setXHandle(COMMUNITY_PREFIXES.x)
+                          }}
+                          onBlur={() => {
+                            if (xHandle === COMMUNITY_PREFIXES.x) setXHandle('')
+                            setLinksTouched(true)
+                          }}
+                          onChange={(event) =>
+                            setXHandle(withCommunityPrefix(COMMUNITY_PREFIXES.x, event.target.value))
+                          }
                         />
                       </label>
                       <label className="create-social">
@@ -1289,9 +1484,23 @@ export function CreateForm({
                           name="create-discord"
                           value={discord}
                           autoComplete="off"
-                          aria-label={copy.create.discordPlaceholder}
-                          placeholder={copy.create.discordPlaceholder}
-                          onChange={(event) => setDiscord(event.target.value)}
+                          aria-label={copy.create.linkDiscord}
+                          data-prefix={COMMUNITY_PREFIXES.discord}
+                          placeholder={COMMUNITY_PREFIXES.discord}
+                          aria-invalid={linksJudged && !discordFieldOk ? true : undefined}
+                          aria-describedby={linksInvalid ? linksErrorId : undefined}
+                          onFocus={() => {
+                            if (discord === '') setDiscord(COMMUNITY_PREFIXES.discord)
+                          }}
+                          onBlur={() => {
+                            if (discord === COMMUNITY_PREFIXES.discord) setDiscord('')
+                            setLinksTouched(true)
+                          }}
+                          onChange={(event) =>
+                            setDiscord(
+                              withCommunityPrefix(COMMUNITY_PREFIXES.discord, event.target.value),
+                            )
+                          }
                         />
                       </label>
                       <label className="create-social">
@@ -1300,13 +1509,30 @@ export function CreateForm({
                           name="create-telegram"
                           value={telegram}
                           autoComplete="off"
-                          aria-label={copy.create.telegramPlaceholder}
-                          placeholder={copy.create.telegramPlaceholder}
-                          onChange={(event) => setTelegram(event.target.value)}
+                          aria-label={copy.create.linkTelegram}
+                          data-prefix={COMMUNITY_PREFIXES.telegram}
+                          placeholder={COMMUNITY_PREFIXES.telegram}
+                          aria-invalid={linksJudged && !telegramFieldOk ? true : undefined}
+                          aria-describedby={linksInvalid ? linksErrorId : undefined}
+                          onFocus={() => {
+                            if (telegram === '') setTelegram(COMMUNITY_PREFIXES.telegram)
+                          }}
+                          onBlur={() => {
+                            if (telegram === COMMUNITY_PREFIXES.telegram) setTelegram('')
+                            setLinksTouched(true)
+                          }}
+                          onChange={(event) =>
+                            setTelegram(
+                              withCommunityPrefix(COMMUNITY_PREFIXES.telegram, event.target.value),
+                            )
+                          }
                         />
                       </label>
                     </div>
                     <p className="create-disclosure__note">{copy.create.linksOptional}</p>
+                    {linksInvalid ? (
+                      <FieldError id={linksErrorId}>{copy.create.linksError}</FieldError>
+                    ) : null}
                   </>
                 ) : null}
               </div>
@@ -1316,5 +1542,27 @@ export function CreateForm({
         </form>
       </div>
     </div>
+      {launch != null ? (
+        <RegistrationSpreadDialog
+          locale={locale}
+          open={spreadOpen}
+          symbol={launch.symbol}
+          startedAt={launch.startedAt}
+          chainIds={launch.chainIds}
+          governanceChainId={launch.governanceChainId}
+          chains={walletChains}
+          txState={tx.display}
+          sourceChainId={launch.sourceChainId}
+          // The provenance hash exists only after the source leg confirms (tx-signed / receipts):
+          // before that there is nothing on chain to retry, so the button stays hidden.
+          sourceTxHash={tx.context.crossChain?.sourceHash ?? null}
+          onClose={closeSpread}
+          onViewVerse={(verseId) => {
+            setSpreadOpen(false)
+            router.push(verseHref(locale, verseId))
+          }}
+        />
+      ) : null}
+    </>
   )
 }

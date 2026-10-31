@@ -86,3 +86,5 @@
 ## 6. 对账区（叙事与机制张力登记，Agent 不裁决）
 
 当前无未决项。已解决项的现行口径直接落在本表之外：叙事侧=OutrunBook 当前基线，界面侧=各 brief 与 `docs/design/decision-log.md`。
+
+| 2026-10-30 | spoke 发起注册的 native-drop 交付形态 | `MemeverseRegistrarOmnichain.sol:55-68` 注释称 drop 资助 center 链扇出（"the center-chain receive path can forward native value"）；LayerZero 官方文档（options 页）定义 receive-option value = lzReceive 的 msg.value；但 LayerZero 参考 executor 的 `nativeDropAndExecute302`（messagelib/contracts/Executor.sol:191-210）把 drop 以裸 call 送进 OApp **余额**、lzReceive msg.value=0；官方 Integration Checklist 亦警告 "it's not guaranteed the message will be delivered as expected"。**实测（测试网 2026-10-30）**：drop 以 lzReceive msg.value 形态交付时全链路落地（EXP1：hub Registration 事件 + 扇出包发出）；不带 value 则 hub `InsufficientLzFee` revert（EXP2）。机制成立的前提 = 投递以 msg.value 形态交付 drop；测试网投递者=自方 relay（relay-spoke-registration.sh 已固化带值投递），生产 executor 的实际投递策略未实测（参考实现另有 execute302 全传通道）——主网前需实测确认。前端 drop 余量取 +20%（RegisterMemeverse.s.sol 先例） | 登记待决：生产 executor 投递策略实测（主网前置项） |

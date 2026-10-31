@@ -267,7 +267,12 @@ Skill 路由：
 
 - 前置条件：目标链 ULN 配置的 `requiredDVNs` 含 owner（cUETH/cUUSD/cUBNB 在 Base+Arb 已配好）。改配置用 `Memeverse/script/LzSetConfig.s.sol`（`CFG_DVN=<owner>`，以 OApp delegate 身份广播）。发送侧配置保持 LayerZero 默认——死 DVN 的 `assignJob` 是无害空操作。
 - 同一路径按 nonce 顺序投递（端点 lazy-nonce 规则）；脚本一次处理一笔。
+- Launch 页 spoke 发起的注册（治理链选 Base/Arb，`registerAtCenter` 源链=该 spoke）分两段 relay：
+  1. spoke→hub 段用 `Memeverse/script/relay-spoke-registration.sh <源tx> <base|arb> <drop_wei>`——**必须带 drop（native-drop 预算）作为 lzReceive 的 msg.value**；实测（2026 年 10 月）：带值投递 hub `Registration` 落地，不带值 `InsufficientLzFee` revert 卡包（可重试救活）。drop 预算 = hub 扇出费 ×1.2（与 RegisterMemeverse 20% 余量先例一致，脚本侧未动）；**前端按实测漂移（同参数 quoteSend 2.5 分钟窗口漂移 1.0001×）下调为 ×1.1**（`lib/web3/registration-message.ts` 的 `REGISTRATION_VALUE_HEADROOM_*`，表单 drop 与重试 action 同源引用）——手动 relay 时两个倍率都可行（多付只沉淀 dust），但不要回改前端常量，主网前按漂移统计统一校准。
+  2. 到 hub 后 hub 自行扇出，第二段包（hub→其余 spoke）用 `relay-registration-packets.sh` 现有流程投递。
+- **窗口纪律**：测试网 `DAY=180s`，spoke 发起的创世窗口从 hub 注册时刻起算——relay 耗时必须短于 duration 窗口，否则 spoke 收包时 `RegistrationExpired`（durationDays=1 即 3 分钟窗口，跨链 relay 很容易超）。
 - 测试 UI「跨链中/待到账」状态时，别等链上自动到账——先跑 relay 再断言余额变化。
+- **Launch 页一键重试（OutrunTODO：主网删除）**：部署状态弹窗超时未落地时提供「重试投递」，调 `lib/data/registration-retry.ts`（server action）用 `RELAY_PRIVATE_KEY`（部署者）对源交易里的 PacketSent 逐包执行 verify→commit→lzReceive（回 hub 的包重算 drop ×1.1 作 msg.value）。**主网配真 DVN 后此功能与该 server action 必须整体删除**（自动投递后无 stuck 场景，owner 自签 relay 是多余信任面）。
 
 安全性：owner EOA 自签 = relay 脚本就是信任锚，仅测试网。主网必须配真 DVN（`requiredDVNs` = 各链 DVN 合约，同一个 `LzSetConfig.s.sol` 可接线）。
 

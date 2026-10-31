@@ -53,7 +53,7 @@ import { Input } from '@/components/ui/input'
  * LP balance=pol-positions myLp four-pool sample;
  * same discipline as Add: the quote is a linear-derivation sample; the CTA arms the real
  * pipeline (disconnected=Connect Wallet clickable to toggle connection,
- * connected=Remove runs prepare → review → Type-4 / wallet_sendCalls).
+ * connected=Remove runs prepare → Type-4 / wallet_sendCalls).
  */
 export function PoolRemoveLiquidityDialog({
   locale,

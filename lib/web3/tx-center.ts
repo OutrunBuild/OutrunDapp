@@ -1,7 +1,7 @@
 // Unified transaction center core (architecture.md §7 + §6.4).
 // Event-driven 11-state machine: no timers, no auto-advance — every transition is caused by
-// a wallet/chain event or an explicit user action (this replaces the prototype flow-machine
-// driver in step 5; the state names below are the §7 verbatim set).
+// a wallet/chain event or an explicit user action (the state names below are the §7 verbatim
+// set).
 // Copy rule: error lines are single short sentences with no interpolated values;
 // the confirm button never changes its label after click, it only disables (wiring rule,
 // asserted at the component layer).
@@ -75,6 +75,9 @@ export function isReviewComplete(review: Partial<TxReview>): review is TxReview 
 export type TxContext = {
   state: TxState;
   review: TxReview | null;
+  /** Chain the write targets, off the spec's expectedChainId — the receipt/gas-quote chain
+   *  without depending on the legacy review object. */
+  chainId: number | null;
   /** §6.4: insufficient native balance blocks authorization AND signature requests. */
   gasGate: 'ok' | 'insufficient';
   // B4: a rejected signature returns to the form; the dialog keeps its own input state.
@@ -89,6 +92,7 @@ export type TxContext = {
 export const INITIAL_TX_CONTEXT: TxContext = {
   state: 'Preparing…',
   review: null,
+  chainId: null,
   gasGate: 'ok',
   txHash: null,
   crossChain: null,
@@ -96,7 +100,7 @@ export const INITIAL_TX_CONTEXT: TxContext = {
 };
 
 export type TxEvent =
-  | { type: 'begin'; review: TxReview }
+  | { type: 'begin'; review: TxReview | null; chainId: number }
   | { type: 'preflight-ok' }
   | { type: 'preflight-block-gas' }
   | { type: 'authorization-requested' }
@@ -118,8 +122,8 @@ export type TxEvent =
 /**
  * Total reducer: meaningless events leave the context unchanged. Refusal is Cancelled;
  * scope drift (nonce/quote/manifest change, §16) discards auth and simulation and
- * restarts at Preparing…; a cross-chain source receipt keeps Confirming… until the
- * destination event arrives.
+ * restarts at Preparing…; a cross-chain source receipt concludes the write (bridge done
+ * = source confirmed) while the crossChain context stays for a destination event.
  */
 export function reduceTx(context: TxContext, event: TxEvent): TxContext {
   switch (event.type) {
@@ -127,6 +131,7 @@ export function reduceTx(context: TxContext, event: TxEvent): TxContext {
       return {
         ...INITIAL_TX_CONTEXT,
         review: event.review,
+        chainId: event.chainId,
       };
     case 'preflight-ok':
       return context.state === 'Preparing…' ? { ...context, state: 'Preflighting…' } : context;
@@ -182,8 +187,10 @@ export function reduceTx(context: TxContext, event: TxEvent): TxContext {
         crossChain: { ...context.crossChain, destinationConfirmed: true },
       };
     case 'receipt-success':
-      // Single-chain path only: a cross-chain leg must wait for destination-confirmed.
-      if (context.crossChain) return context;
+      // Bridge done = the source receipt (arrival is a separate later event — testnet
+      // arrival rides the manual relay, and nothing on the frontend watches for it, so
+      // holding Confirming… here would spin forever). The crossChain context stays intact
+      // so a future destination-confirmed can still land on it.
       return context.state === 'Confirming…' || context.state === 'Submitted'
         ? { ...context, state: 'Confirmed', txHash: event.hash }
         : context;

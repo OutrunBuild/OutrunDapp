@@ -28,6 +28,7 @@ function head(overrides: Partial<ParticipationRow['verse']> = {}): Participation
     endsAt: '2026-06-01T00:00:00Z',
     unlockAt: '2027-06-01T00:00:00Z',
     unlockedAt: null,
+    execChain: null,
     ...overrides,
   };
 }

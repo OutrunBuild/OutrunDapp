@@ -50,7 +50,7 @@ import { Input } from '@/components/ui/input'
  * exact-mode mint can never ask for more than the typed budgets after the pool moves; meta copy
  * such as "illustrative" or "reads on-chain values" never enters the UI — no disclaimers needed.
  * The CTA arms the real pipeline (disconnected=Connect Wallet clickable to toggle connection;
- * connected=Mint runs prepare → review → Type-4 / wallet_sendCalls).
+ * connected=Mint runs prepare → Type-4 / wallet_sendCalls).
  */
 export function PolMintDialog({
   locale,

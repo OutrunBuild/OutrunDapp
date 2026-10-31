@@ -35,7 +35,7 @@ import { argv, exit } from 'node:process';
 const args = new Set(argv.slice(2));
 const ROOT = argv.includes('--root') ? argv[argv.indexOf('--root') + 1] : process.cwd();
 
-// components no longer exempts any subdirectory: domain components (verse/home/…) and the common
+// No subdirectory under components is exempt: domain components (verse/home/…) and the common
 // layer are all barred from importing fixtures directly; the only legal consumer of fixtures is
 // lib/data/fixture-repository.ts itself
 const CORE_DIR_RE = /^(app|features|entities|components|lib(?!\/data\/fixture-repository))\//;

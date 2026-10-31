@@ -164,7 +164,7 @@ export function ActionZone({
                   </div>
                   <p className="pf-action__who">
                     <Link href={verseHref(locale, action.verse?.id ?? '')}>
-                      <strong>{action.verse?.symbol}</strong>
+                      <strong className="ax-ticker">{action.verse?.symbol}</strong>
                     </Link>
                     <span>{action.verse?.name}</span>
                   </p>
@@ -177,7 +177,7 @@ export function ActionZone({
                         <span className="pf-action__kv-label">{copy.principalLabel}</span>
                         <strong className="pf-action__kv-value" data-numeric>
                           {formatAmount(action.amount, locale)}
-                          <em> {action.verse?.raiseAsset}</em>
+                          <em className="ax-ticker"> {action.verse?.raiseAsset}</em>
                         </strong>
                       </div>
                     ) : null}
@@ -220,7 +220,7 @@ export function ActionZone({
                 {incentiveRows.map((action) => (
                   <li key={action.verse?.id} className="pf-claim-row">
                     <div className="pf-claim-row__id">
-                      <strong>{action.verse?.symbol}</strong>
+                      <strong className="ax-ticker">{action.verse?.symbol}</strong>
                       {action.remainingMs != null ? (
                         <span>
                           {copy.deadlineWithin.replace('{t}', staticDuration(action.remainingMs, locale))}
@@ -234,7 +234,7 @@ export function ActionZone({
                         <strong data-numeric>{formatAmount(action.amount, locale)}</strong>
                       ) : null}
                       {action.amountUsd == null && action.verse != null ? (
-                        <span data-numeric>{action.verse.symbol}</span>
+                        <span className="ax-ticker">{action.verse.symbol}</span>
                       ) : null}
                     </div>
                     <div className="pf-claim-row__actions">
@@ -260,14 +260,14 @@ export function ActionZone({
                 {refundRows.map((action) => (
                   <li key={action.verse?.id} className="pf-claim-row">
                     <div className="pf-claim-row__id">
-                      <strong>{action.verse?.symbol}</strong>
+                      <strong className="ax-ticker">{action.verse?.symbol}</strong>
                       <span>{copy.refundSub}</span>
                     </div>
                     <div className="pf-claim-row__amount">
                       {action.amount != null ? (
                         <strong data-numeric>{formatAmount(action.amount, locale)}</strong>
                       ) : null}
-                      <span data-numeric>{action.verse?.raiseAsset}</span>
+                      <span className="ax-ticker">{action.verse?.raiseAsset}</span>
                     </div>
                     <div className="pf-claim-row__actions">
                       <Link

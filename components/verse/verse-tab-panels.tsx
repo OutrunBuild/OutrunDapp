@@ -27,6 +27,16 @@ import { PolRedeemPtYtDialog } from './pol-redeem-pt-yt-dialog'
 import { PolSplitMergeDialog } from './pol-split-merge-dialog'
 import { formatAmount, formatDay, formatMarketCap, formatPercent, SourceRef } from '../global/signal-ui'
 
+/** Pool-type letter plates (one hue per derivative family, keyed to the POL
+ *  panel's token plates: POL cyan / PT yellow / YT magenta); the main pool
+ *  trades the memecoin itself — neutral plate, "LP" = the LP token it mints */
+const POOL_GLYPH: Record<'main' | 'pol-uasset' | 'pt-uasset' | 'pt-pol', string> = {
+  main: 'LP',
+  'pol-uasset': 'POL',
+  'pt-uasset': 'PT',
+  'pt-pol': 'PT·POL',
+}
+
 /** Liquidity tab: four-pool overview + pool cards (APR/volume=samples,
  *  missing fields → that row not rendered — null renders nothing);
  *  the pool cards' Add/Remove buttons open dialogs
@@ -83,11 +93,22 @@ export async function LiquidityPanel({
           <li key={pool.id} className="pool-card" data-pool={pool.pool}>
             {/* Three stacked sections (a single row of 6 elements squeezed at ~480px card width:
                 stat cells crushed to 54px, values wrapping, four cards uneven in height):
-                head row=pair+APR readout,
+                head row=glyph plate+pair+APR readout,
                 data row=TVL+24h volume, bottom row=full-width equal-split dual buttons */}
             <header className="pool-card__head">
               <strong className="pool-card__pair" data-numeric>
-                {pool.quoteSymbol ? `${pool.baseSymbol}/${pool.quoteSymbol}` : pool.baseSymbol}
+                <span className="pool-card__glyph" aria-hidden="true">
+                  {POOL_GLYPH[pool.pool]}
+                </span>
+                {pool.quoteSymbol ? (
+                  <>
+                    {pool.baseSymbol}
+                    <span className="pool-card__pair-sep">/</span>
+                    {pool.quoteSymbol}
+                  </>
+                ) : (
+                  pool.baseSymbol
+                )}
               </strong>
               {pool.apr7d != null ? (
                 <span className="pool-card__apr">
@@ -232,6 +253,36 @@ export async function PolPanel({
     pol == null || uAssetUsd == null || ytMemeLeg == null || ytUAssetLeg == null || price == null
       ? null
       : (ytMemeLeg * price + ytUAssetLeg) * uAssetUsd
+  // Well-head market column: PT market price=POL market price × ptPricePerPol (PT/POL pool read,
+  // uAsset per 1 PT — same conversion as SwapPanel's priceInUAsset); YT implied price=
+  // marketPricePerPol × (1−ptPricePerPol) (from the 1 POL=1 PT+1 YT identity — same as the Flash
+  // Swap dialog's YT leg). Compare=market vs nominal Δ% (the gauge's caliber); missing pool read
+  // → null → '--' slot.
+  const ptMarket =
+    pol != null && pol.marketPricePerPol != null && pol.ptPricePerPol != null
+      ? pol.marketPricePerPol * pol.ptPricePerPol
+      : null
+  const ytMarket =
+    pol != null && pol.marketPricePerPol != null && pol.ptPricePerPol != null
+      ? pol.marketPricePerPol * (1 - pol.ptPricePerPol)
+      : null
+  const ptCompare =
+    ptMarket != null && ptLeg != null && ptLeg > 0 ? ((ptMarket - ptLeg) / ptLeg) * 100 : null
+  // YT nominal in uAsset terms = meme leg × main-pool price + uAsset leg (same guard set as ytUsd)
+  const ytNominal =
+    ytMemeLeg != null && ytUAssetLeg != null && price != null
+      ? ytMemeLeg * price + ytUAssetLeg
+      : null
+  const ytCompare =
+    ytMarket != null && ytNominal != null && ytNominal > 0
+      ? ((ytMarket - ytNominal) / ytNominal) * 100
+      : null
+  // Same sign/percent format as the gauge's deltaLabel, wrapped in parens; trend color rides
+  // data-trend (same success/danger pairing as the gauge readout)
+  const compareLabel = (value: number | null) =>
+    value != null
+      ? `(${value < 0 ? '−' : '+'}${formatPercent(Math.abs(value), locale)}%)`
+      : '--'
 
   return (
     <div className="pol-panel">
@@ -241,7 +292,7 @@ export async function PolPanel({
           <section className="pol-card" data-token="pol">
             <header className="pol-card__head">
               <span className="pol-glyph">POL</span>
-              <strong className="pol-card__symbol" data-numeric>
+              <strong className="pol-card__symbol ax-ticker" data-numeric>
                 {polSymbol}
               </strong>
               <span className="pol-card__tag">{copy.polTag}</span>
@@ -329,7 +380,7 @@ export async function PolPanel({
                 {/* Mint opens a dialog (dual-token supply → POL,
                     mechanism same as mintNote;
                     the in-dialog CTA arms the real pipeline —
-                    prepare → review → Type-4 / wallet_sendCalls) */}
+                    prepare → Type-4 / wallet_sendCalls) */}
                 <PolMintDialog
                   locale={locale}
                   verse={verse}
@@ -400,6 +451,31 @@ export async function PolPanel({
                       </Tooltip>
                     </span>
                   </div>
+                  {/* Market column: price row aligns with the symbol row, Compare row with the
+                      name row (twin grids share the same row heights and 2px gap) */}
+                  <div className="pol-twin__market">
+                    <span className="pol-twin__price" data-numeric>
+                      {ptMarket != null ? (
+                        <>
+                          {`${formatAmount(ptMarket, locale)} `}
+                          {verse.raiseAsset ? (
+                            <span className="ax-ticker">{verse.raiseAsset}</span>
+                          ) : null}
+                        </>
+                      ) : (
+                        '--'
+                      )}
+                    </span>
+                    <span className="pol-twin__compare">
+                      {copy.compare}
+                      <span
+                        data-numeric
+                        data-trend={ptCompare != null ? (ptCompare < 0 ? 'down' : 'up') : undefined}
+                      >
+                        {compareLabel(ptCompare)}
+                      </span>
+                    </span>
+                  </div>
                 </div>
                 <div className="pol-twin__quote">
                   {/* Account row=nominal value scope (must be explicit
@@ -415,9 +491,16 @@ export async function PolPanel({
                   </span>
                   <div className="pol-twin__legs" data-numeric>
                     <span>
-                      {ptLeg != null
-                        ? `${formatAmount(ptLeg, locale)} ${verse.raiseAsset ?? ''}`
-                        : '--'}
+                      {ptLeg != null ? (
+                        <>
+                          {`${formatAmount(ptLeg, locale)} `}
+                          {verse.raiseAsset ? (
+                            <span className="ax-ticker">{verse.raiseAsset}</span>
+                          ) : null}
+                        </>
+                      ) : (
+                        '--'
+                      )}
                     </span>
                   </div>
                 </div>
@@ -447,6 +530,29 @@ export async function PolPanel({
                       </Tooltip>
                     </span>
                   </div>
+                  <div className="pol-twin__market">
+                    <span className="pol-twin__price" data-numeric>
+                      {ytMarket != null ? (
+                        <>
+                          {`${formatAmount(ytMarket, locale)} `}
+                          {verse.raiseAsset ? (
+                            <span className="ax-ticker">{verse.raiseAsset}</span>
+                          ) : null}
+                        </>
+                      ) : (
+                        '--'
+                      )}
+                    </span>
+                    <span className="pol-twin__compare">
+                      {copy.compare}
+                      <span
+                        data-numeric
+                        data-trend={ytCompare != null ? (ytCompare < 0 ? 'down' : 'up') : undefined}
+                      >
+                        {compareLabel(ytCompare)}
+                      </span>
+                    </span>
+                  </div>
                 </div>
                 <div className="pol-twin__quote">
                   {/* Account row=nominal value scope (must be explicit
@@ -464,14 +570,29 @@ export async function PolPanel({
                   </span>
                   <div className="pol-twin__legs" data-numeric>
                     <span>
-                      {ytMemeLeg != null
-                        ? `${formatAmount(ytMemeLeg, locale)} ${verse.symbol}`
-                        : '--'}
+                      {ytMemeLeg != null ? (
+                        <>
+                          {`${formatAmount(ytMemeLeg, locale)} `}
+                          <span className="ax-ticker">{verse.symbol}</span>
+                        </>
+                      ) : (
+                        '--'
+                      )}
                     </span>
                     {/* uAsset leg: unlocked=settlement sample truth; locked=settlement estimate
                         sample (locked-stage estimate; see above) */}
                     <span className="pol-twin__leg-extra">
-                      + {ytUAssetLeg != null ? `${formatAmount(ytUAssetLeg, locale)} ${verse.raiseAsset ?? ''}` : '--'}
+                      +{' '}
+                      {ytUAssetLeg != null ? (
+                        <>
+                          {`${formatAmount(ytUAssetLeg, locale)} `}
+                          {verse.raiseAsset ? (
+                            <span className="ax-ticker">{verse.raiseAsset}</span>
+                          ) : null}
+                        </>
+                      ) : (
+                        '--'
+                      )}
                     </span>
                   </div>
                 </div>
@@ -582,7 +703,10 @@ export function DaoPanel({
           {governance.totalVotingPower != null ? (
             <div>
               <dt>{copy.votingPower}</dt>
-              <dd>{`${formatMarketCap(governance.totalVotingPower)} s${verse.symbol}`}</dd>
+              <dd>
+                {formatMarketCap(governance.totalVotingPower)}{' '}
+                <span className="ax-ticker">{`s${verse.symbol}`}</span>
+              </dd>
             </div>
           ) : null}
           <div className="dao-panel__tally">

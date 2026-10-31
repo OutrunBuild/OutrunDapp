@@ -5,8 +5,8 @@ import { useSyncExternalStore } from 'react';
 import { ONCHAIN_BUILD } from '@/lib/data/source-flag';
 
 /**
- * Non-production account harness (runbook step 5): the e2e/visual successor of the retired
- * test harness wallet. Active ONLY in fixture mode (OUTRUN_DATA_SOURCE=fixture; onchain is the default) — onchain builds drive the
+ * Non-production account harness (runbook step 5). Active ONLY in fixture mode
+ * (OUTRUN_DATA_SOURCE=fixture; onchain is the default) — onchain builds drive the
  * real hooks in use-account-center and never touch this store (assertHarness throws there).
  * Zero fixture imports, so no boundary registration is needed.
  *
@@ -18,8 +18,8 @@ function assertHarness(): void {
   if (ONCHAIN_BUILD) throw new Error('outrun: test harness is unavailable on onchain builds');
 }
 
-// Harness default mirrors the retired mock: the shell falls back to chains[0] for display,
-// so connected/chain visuals are pixel-identical to the recorded baselines.
+// Harness default = the shell's chains[0] fallback, so connected/chain visuals stay
+// pixel-identical to the recorded baselines.
 const DEFAULT_CHAIN_ID = 11155111;
 
 let connected = false;

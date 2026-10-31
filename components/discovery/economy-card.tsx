@@ -116,11 +116,11 @@ export function EconomyCard({ locale, verse, chains, onOpen }: EconomyCardProps)
           <div className="economy-progress__thresholds">
             <div className="economy-progress__item">
               <div>
-                <span>{copy.discovery.stakingApy}</span>
-                {verse.stakingApy === null ? (
+                <span>{copy.discovery.stakingApr}</span>
+                {verse.stakingApr === null ? (
                   <b>{copy.discovery.unavailable}</b>
                 ) : (
-                  <b data-numeric>{formatPercent(verse.stakingApy, locale)}%</b>
+                  <b data-numeric>{formatPercent(verse.stakingApr, locale)}%</b>
                 )}
               </div>
             </div>

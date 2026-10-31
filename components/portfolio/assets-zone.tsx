@@ -35,7 +35,7 @@ function AssetRow({
 }: {
   locale: Locale
   asset: AssetRowView
-  /** Mainnet chain family (bridge dialog from/to) */
+  /** Execution chain family — the deployed testnets (bridge dialog from/to) */
   chains: Array<{ chainId: number; name: string }>
   /** Reserve asset balance table (Convert dialog Redeem-side Max) */
   reserveBalances: Record<string, number>
@@ -70,16 +70,16 @@ function AssetRow({
           not the asset, so it is not used for the identity slot). Chain badges remain in the
           chain-distribution row below (hover = chain name) */}
       <span className="pf-asset-row__tile">
-        <TokenIconMark symbol={asset.symbol} size={20} aria-hidden="true" />
+        <TokenIconMark symbol={asset.symbol} size={36} aria-hidden="true" />
       </span>
       <div className="pf-asset-row__id">
-        <strong>{asset.symbol}</strong>
+        <strong className="ax-ticker">{asset.symbol}</strong>
         <span className="pf-asset-row__chains">
           {asset.chains.map((chain) => (
             <span key={chain.chainId} className="pf-asset-row__chain">
               <Tooltip>
                 <TooltipTrigger aria-label={chain.chainName} className="pf-asset-row__icon-trigger">
-                  <ChainLogoMark chainId={chain.chainId} size={14} />
+                  <ChainLogoMark chainId={chain.chainId} size={20} />
                 </TooltipTrigger>
                 <TooltipContent>{chain.chainName}</TooltipContent>
               </Tooltip>
@@ -103,7 +103,7 @@ function AssetRow({
         {bridge}
       </div>
       {/* Mobile full-row hit layer (shown ≤54rem): opens the bottom action panel; on desktop the
-          display:none buttons work as before */}
+          display:none buttons keep handling the actions */}
       <AssetActionsSheet
         locale={locale}
         title={asset.symbol}
@@ -125,7 +125,7 @@ export function AssetsZone({
 }: {
   locale: Locale
   assets: AssetRowView[]
-  /** Mainnet chain family (bridge dialog from/to) */
+  /** Execution chain family — the deployed testnets (bridge dialog from/to) */
   chains: Array<{ chainId: number; name: string }>
   /** Reserve asset balance table (Convert dialog Redeem-side Max) */
   reserveBalances: Record<string, number>

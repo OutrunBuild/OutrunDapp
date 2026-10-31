@@ -1,4 +1,4 @@
-// resolveVerseSession deployment-guard tests (B3-R1-P3-015): a manifest missing the
+// resolveVerseSession deployment-guard tests: a manifest missing the
 // hook key must fail loud at the gate, not surface later as an invalid-address read/encode.
 import { describe, expect, it, vi } from 'vitest';
 import type { Hex } from 'viem';

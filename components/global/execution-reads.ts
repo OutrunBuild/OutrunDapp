@@ -1,15 +1,7 @@
 // Onchain execution reads: verse registry, pool keys, quotes and token state, all through
 // the active wallet provider (no server keys on the client path). The reader interface keeps
 // resolution logic unit-testable without a chain (§11.1).
-import {
-  createPublicClient,
-  custom,
-  encodeAbiParameters,
-  type Abi,
-  type AbiParameter,
-  type Chain,
-  type Hex,
-} from 'viem';
+import { createPublicClient, custom, type Abi, type Chain, type Hex } from 'viem';
 
 import {
   erc20ReadAbi,
@@ -17,10 +9,15 @@ import {
   launcherAbi,
   polendAbi,
   psmAbi,
+  registrarOmnichainAbi,
   registrationCenterAbi,
   splitterAbi,
   swapRouterAbi,
 } from '@/lib/web3/abis';
+import {
+  encodeRegistrationFanOutMessage,
+  type RegistrationQuoteShape,
+} from '@/lib/web3/registration-message';
 import { preorderCapacityCeilingBase } from '@/lib/web3/contract-formulas';
 import { getClientChainConfig } from '@/lib/web3/chains';
 import type { Eip1193Request } from '@/lib/web3/active-provider';
@@ -272,34 +269,7 @@ export async function readSwapQuote(
   };
 }
 
-/** Registration fan-out message pre-encoding. The hub re-wraps the request into a MemeverseParam
- *  with hub-derived uniqueId/endTime/unlockTime (MemeverseRegistrationCenterUpgradeable.sol:194-207);
- *  those are fixed-width ABI slots, so zero placeholders here keep the payload byte-length identical
- *  to the real message — and the LayerZero native fee, which prices payload length, quotes true. */
-const memeverseParamComponents: readonly AbiParameter[] = [
-  { type: 'string' },
-  { type: 'string' },
-  { type: 'string' },
-  { type: 'string' },
-  { type: 'string[]' },
-  { type: 'uint256' }, // uniqueId (hub-derived)
-  { type: 'uint64' }, // endTime (hub-derived)
-  { type: 'uint64' }, // unlockTime (hub-derived)
-  { type: 'uint32[]' },
-  { type: 'address' },
-  { type: 'bool' },
-];
-
-export type RegistrationQuoteShape = {
-  name: string;
-  symbol: string;
-  uri: string;
-  desc: string;
-  communities: readonly string[];
-  omnichainIds: readonly number[];
-  uAsset: Hex;
-  flashGenesis: boolean;
-};
+export type { RegistrationQuoteShape } from '@/lib/web3/registration-message';
 
 /** Live registration native fee: the center's own outbound LayerZero quote over the exact target
  *  set registration() will fan out to (MemeverseRegistrationCenterUpgradeable.sol:127-167). Null
@@ -309,22 +279,7 @@ export async function quoteRegistrationFanOut(
   center: Hex,
   shape: RegistrationQuoteShape,
 ): Promise<bigint | null> {
-  const message = encodeAbiParameters(
-    [{ type: 'tuple', components: memeverseParamComponents }],
-    [[
-      shape.name,
-      shape.symbol,
-      shape.uri,
-      shape.desc,
-      [...shape.communities],
-      0n,
-      0n,
-      0n,
-      [...shape.omnichainIds],
-      shape.uAsset,
-      shape.flashGenesis,
-    ]],
-  );
+  const message = encodeRegistrationFanOutMessage(shape);
   try {
     // quoteSend returns (totalFee, fees[], eids[]) — unwrap the tuple and keep the total
     const tuple = asTupleArray(
@@ -336,6 +291,46 @@ export async function quoteRegistrationFanOut(
       }),
     );
     return BigInt(String(tuple[0]));
+  } catch {
+    return null;
+  }
+}
+
+/** Spoke-origin registration quote: the registrar's own LayerZero fee for delivering the
+ *  registration request to the hub, with `nativeDrop` encoded into the receive options so the
+ *  hub-side registration runs funded (MemeverseRegistrarOmnichain.sol:55-68,120-142 — quote and
+ *  send derive from one definition, so a quoteRegister total is exactly what registerAtCenter
+ *  enforces). Null (endpoint error) degrades the fee card — never a fabricated 0. */
+export async function quoteSpokeRegisterFee(
+  reader: ContractReader,
+  registrar: Hex,
+  param: RegistrationQuoteShape & { durationDays: bigint },
+  nativeDrop: bigint,
+): Promise<bigint | null> {
+  try {
+    return BigInt(
+      String(
+        await reader.read({
+          address: registrar,
+          abi: registrarOmnichainAbi,
+          functionName: 'quoteRegister',
+          args: [
+            {
+              name: param.name,
+              symbol: param.symbol,
+              uri: param.uri,
+              desc: param.desc,
+              communities: [...param.communities],
+              durationDays: param.durationDays,
+              omnichainIds: [...param.omnichainIds],
+              uAsset: param.uAsset,
+              flashGenesis: param.flashGenesis,
+            },
+            nativeDrop,
+          ],
+        }),
+      ),
+    );
   } catch {
     return null;
   }

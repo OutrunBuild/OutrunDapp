@@ -1,4 +1,4 @@
-// Floor-aware tier ladder (ruling 049/050): percentiles from eth_feeHistory set the tips,
+// Floor-aware tier ladder: percentiles from eth_feeHistory set the tips,
 // the node's eth_gasPrice is a hard floor, and the tip never exceeds what the protocol can
 // actually pay (maxFee − baseFee).
 import { describe, expect, it } from 'vitest';

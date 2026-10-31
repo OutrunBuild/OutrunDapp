@@ -126,8 +126,8 @@ for (const verse of targets) {
   const rnd = rngOf(verse.id);
   const existing = markets.items.filter((m) => m.verseId === verse.id);
   const main = existing.find((m) => m.pool === 'main');
-  // projectedMarketCap snapshot was removed (market cap is now derived per stage at read
-  // time from raised/price×supply) — gap-filling fabricates from a fixed sample magnitude
+  // No projectedMarketCap snapshot field — market cap is derived per stage at read
+  // time from raised/price×supply; gap-filling fabricates from a fixed sample magnitude
   const projected = between(rnd, 4e6, 2e7);
 
   // -- four pools: missing pools are filled (tvl magnitude derived from the existing main; without
@@ -257,7 +257,12 @@ for (const verse of targets) {
       ),
       totalStaked: amount(totalStaked),
       assetsPerShare: rate(assetsPerShare.toFixed(4)),
-      apy7d: rate(between(rnd, 0.05, 0.31).toFixed(4)),
+      apr: {
+        d7: rate(between(rnd, 0.05, 0.31).toFixed(4)),
+        d14: rate(between(rnd, 0.05, 0.31).toFixed(4)),
+        d30: rate(between(rnd, 0.05, 0.31).toFixed(4)),
+        inception: rate(between(rnd, 0.05, 0.31).toFixed(4)),
+      },
       myShares: amount(round(totalStaked * between(rnd, 0.008, 0.03))),
       delegatee: addr(0x1111111000000000000000000000000000000001),
       pendingRedeems: pending,
