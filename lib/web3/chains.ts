@@ -315,7 +315,9 @@ function assembleDeployedConfig(
 }
 
 /** Client entry: the null transport is produced here, not passed by a caller, so a browser
- *  build can never carry an RPC endpoint or subgraph URL (wallet-provider reads only, §14). */
+ *  build can never carry an RPC endpoint or subgraph URL (wallet-provider reads only, §14).
+ *  Display-side browser RPC reads ride the separate endpoint table in lib/web3/browser-rpc.ts
+ *  (decision-log.md 2026-10-31); public endpoints never re-enter this config. */
 function assembleClientConfig(chainId: number, viemChain: Chain, d: Deployment): ResolvedChain {
   return assembleDeployedConfig(chainId, viemChain, d, { rpc: null, subgraphEndpoint: null });
 }

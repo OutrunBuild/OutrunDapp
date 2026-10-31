@@ -62,6 +62,10 @@ vi.mock('@/lib/web3/active-provider', () => ({
   getActiveEip1193Provider: () => bridgeState.provider,
   useActiveEip1193Provider: () => bridgeState.provider,
 }));
+// BridgeDialog's balance hook reads the browser RPC table once the dialog opens (source:'real'):
+// a null client drops every cross-chain leg, so the suite keeps its fixture leg and never
+// touches the public network.
+vi.mock('@/lib/web3/browser-rpc', () => ({ getBrowserReadClient: () => null }));
 // Partial chains mock: only `getClientChainConfig` is replaceable — `executionChainId`
 // and every other export stay the real implementation, so the twin mapping under test is
 // production truth. The undeployed simulation keeps `status: 'ok'` and strips only the
@@ -201,6 +205,7 @@ function openDialog(): Promise<void> {
       locale: 'en' as Locale,
       triggerLabel: 'Send cross-chain',
       assetSymbol: 'UETH',
+      kind: 'uasset',
       chains: CHAINS,
       balancesByChain: FROM_BALANCES,
     }),
