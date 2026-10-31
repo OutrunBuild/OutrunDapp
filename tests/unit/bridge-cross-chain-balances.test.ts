@@ -76,6 +76,8 @@ function Harness(props: { symbol: string; chainIds: number[]; enabled: boolean }
 // tests collide with view.getByTestId (queries bind to document.body, not the render container)
 afterEach(() => {
   cleanup();
+  // the fixture-build case flips this mid-file; restore for anything appended after it
+  mocks.onchainBuild = true;
 });
 
 describe('useCrossChainBalancesFor', () => {
@@ -181,6 +183,5 @@ describe('useCrossChainBalancesFor', () => {
     );
     expect(view.getByTestId('state').textContent).toBe('{}');
     expect(mocks.readContract).not.toHaveBeenCalled();
-    mocks.onchainBuild = true;
   });
 });

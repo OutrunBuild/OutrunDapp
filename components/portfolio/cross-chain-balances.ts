@@ -289,7 +289,14 @@ export function useCrossChainBalancesFor(input: {
   }, [account, currentChainId])
 
   const active =
-    ONCHAIN_BUILD && center.source === 'real' && center.connected && account != null && enabled
+    ONCHAIN_BUILD &&
+    center.source === 'real' &&
+    center.connected &&
+    account != null &&
+    // parity with useCrossChainAssetLegs: a connected wallet with a transient null chain
+    // reads zero chains, not all three (its own leg would be skipped the wrong way round)
+    center.chainId != null &&
+    enabled
 
   useEffect(() => {
     if (!active || account == null) {

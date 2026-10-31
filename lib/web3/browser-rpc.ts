@@ -3,7 +3,7 @@
 // MAINNET SWAP edits this table only: key-carrying endpoints must be referer-allowlisted and
 // rate-capped, bare public endpoints never reach mainnet. These URLs must never merge into
 // OutrunChainConfig.rpc (server path) or any server config. Every origin here must be
-// registered in docs/security/csp-origins.json connect-src (the CSP commit follows this one).
+// registered in docs/security/csp-origins.json connect-src.
 import { createPublicClient, fallback, http, type PublicClient } from 'viem';
 
 import { getClientChainConfig } from './chains';
