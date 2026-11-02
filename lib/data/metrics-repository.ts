@@ -11,6 +11,7 @@
 // breaker opens on the first database failure, waits 30 s, then lets exactly one probe through.
 // A 10 s page cache (LRU 200) and a last-good page LRU (128) sit in front of the ladder.
 import type { Verse } from './domain';
+import type { VerseCardView } from './graph/graph-repository';
 import type { VerseStage } from './types';
 import {
   CURSOR_VERSION,
@@ -103,8 +104,8 @@ const SORT_DEFINITIONS: Record<string, SortDefinition> = {
   volume: { column: 'volume_uasset_24h', kind: 'numeric', crossAsset: true },
 };
 
-/** Unknown keys share the default (participationSize) order, matching `compareVerses`. */
-const DEFAULT_SORT = 'size';
+/** Unknown keys share the spec's default order (registration time; spec §6 created_at). */
+const DEFAULT_SORT = 'createtime';
 
 const CROSS_ASSETS = ['UUSD', 'UETH', 'UBNB'] as const;
 const SINGLE_SEGMENT = '*';
@@ -165,7 +166,18 @@ function expectedSegmentKeys(definition: SortDefinition): string[] {
   return definition.crossAsset ? [...CROSS_ASSETS] : [SINGLE_SEGMENT];
 }
 
-/** A cursor is usable only when its fingerprint and segment shape match this request. */
+const NUMERIC_BOUNDARY = /^\d+(?:\.\d+)?$/;
+const TIMESTAMP_BOUNDARY = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?Z$/;
+
+/** A boundary value must be exactly the shape the column can store; a crafted cursor must not
+ *  reach SQL and turn a data exception into a circuit-breaker trip. */
+function validBoundaryValue(value: string, kind: SortKind): boolean {
+  if (kind === 'numeric') return NUMERIC_BOUNDARY.test(value);
+  return TIMESTAMP_BOUNDARY.test(value) && Number.isFinite(Date.parse(value));
+}
+
+/** A cursor is usable only when its fingerprint, segment shape and boundary value shapes match
+ *  this request. Anything else is treated as the first page (spec §7). */
 function usableCursor(
   params: NormalizedRankedParams,
   definition: SortDefinition,
@@ -175,6 +187,14 @@ function usableCursor(
   if (decoded.fp !== verseListFingerprint(fingerprintFields(params))) return null;
   const keys = expectedSegmentKeys(definition);
   if (!keys.every((key) => key in decoded.seg)) return null;
+  if (
+    !keys.every((key) => {
+      const segment = decoded.seg[key];
+      return segment == null || validBoundaryValue(segment.v, definition.kind);
+    })
+  ) {
+    return null;
+  }
   return decoded;
 }
 
@@ -313,6 +333,18 @@ function hydrateRow(
   const marketCapBase = displayDecimal(asText(row.market_cap_uasset), E18_DECIMALS);
   const volumeBase = displayDecimal(asText(row.volume_uasset_24h), E18_DECIMALS);
   const aprRatio = displayDecimal(asText(row.staking_apr), USD_DECIMALS);
+  const normal = displayDecimal(asText(row.genesis_raised), E18_DECIMALS) ?? 0;
+  const leverage = displayDecimal(asText(row.leverage_interest), E18_DECIMALS) ?? 0;
+  const preorder = displayDecimal(asText(row.preorder_raised), E18_DECIMALS) ?? 0;
+  // progress_sort is max(normal, leverage) / threshold × 100 (six decimals). The threshold is a
+  // card slot the rank table does not store, so recover it for display only; ordering and the
+  // cursor never use this value.
+  const progressPercent = displayDecimal(asText(row.progress_sort), USD_DECIMALS);
+  const peak = Math.max(normal, leverage);
+  const threshold =
+    progressPercent != null && progressPercent > 0 && peak > 0
+      ? peak / (progressPercent / 100)
+      : null;
   return {
     ...base,
     id,
@@ -328,10 +360,13 @@ function hydrateRow(
     omniRaised: displayDecimal(asText(row.omni_raised), E18_DECIMALS),
     omniParticipantCount: asInteger(row.omni_holders),
     participantCount: asInteger(row.local_holders) ?? base.participantCount,
-    normalRaised: displayDecimal(asText(row.genesis_raised), E18_DECIMALS) ?? 0,
-    leverageInterest: displayDecimal(asText(row.leverage_interest), E18_DECIMALS) ?? 0,
-    preorderRaised: displayDecimal(asText(row.preorder_raised), E18_DECIMALS) ?? 0,
+    normalRaised: normal,
+    leverageInterest: leverage,
+    preorderRaised: preorder,
     participationSize: displayDecimal(asText(row.size_uasset), E18_DECIMALS) ?? 0,
+    minSuccessThreshold: threshold ?? base.minSuccessThreshold,
+    normalProgress: threshold != null ? (normal / threshold) * 100 : base.normalProgress,
+    leverageProgress: threshold != null ? (leverage / threshold) * 100 : base.leverageProgress,
     marketCapUsd: marketCapBase != null && usdPrice != null ? marketCapBase * usdPrice : null,
     volume24h: volumeBase != null && usdPrice != null ? volumeBase * usdPrice : null,
     stakingApr: aprRatio != null ? aprRatio * APR_RATIO_TO_PERCENT : null,
@@ -402,9 +437,9 @@ function buildCrossAssetQuery(
   const legs: string[] = [];
   for (const asset of CROSS_ASSETS) {
     const usd = prices.get(asset);
-    // An asset with no current USD price cannot be ranked in the common unit; its rows are
-    // excluded from this ordering (an uncomputable value never occupies a rank).
-    if (usd == null) continue;
+    // load() degrades before calling this builder unless all three assets are priced, so a
+    // missing leg here is a programming error — never a silently dropped asset.
+    if (usd == null) throw new Error(`cross-asset sort requires a price for ${asset}`);
     const assetParam = builder.param(asset, 'text');
     const usdParam = builder.param(String(usd), 'numeric');
     const boundary = boundaryClause(definition, cursor?.seg[asset] ?? null, params.order, builder);
@@ -417,7 +452,6 @@ function buildCrossAssetQuery(
         ` LIMIT ${legLimit})`,
     );
   }
-  if (legs.length === 0) return { text: '', values: [] };
   const text =
     `SELECT u.*, (u.${definition.column} * u.usd) AS sort_value FROM (${legs.join(' UNION ALL ')}) u` +
     ` ORDER BY sort_value ${directionSql}, u.verse_id ${directionSql} LIMIT ${outputLimit}`;
@@ -511,6 +545,14 @@ function pageKey(sourceMode: string, params: NormalizedRankedParams): string {
 }
 
 const EMPTY_RESULT: RankedVerseResult = { rows: [], nextCursor: null, source: 'none' };
+
+/** SQLSTATE class 22 = data exception (bad cast, out-of-range text). These are input errors,
+ *  not connection failures, so they must not trip the circuit breaker. */
+function isDataException(error: unknown): boolean {
+  if (typeof error !== 'object' || error === null) return false;
+  const code = (error as { code?: unknown }).code;
+  return typeof code === 'string' && code.startsWith('22');
+}
 
 // --- repository ------------------------------------------------------------------------------
 
@@ -636,7 +678,6 @@ export function createMetricsRepository(deps: MetricsRepositoryDeps): MetricsRep
     rows: readonly Record<string, unknown>[],
     selected: readonly Record<string, unknown>[],
     previous: VerseCursor | null,
-    prices: ReadonlyMap<string, number | null>,
   ): string | null {
     const outputLimit = params.limit + CARD_OVERFETCH;
     const lastSelected = selected.at(-1);
@@ -647,9 +688,9 @@ export function createMetricsRepository(deps: MetricsRepositoryDeps): MetricsRep
     if (cutIndex < 0) return null;
     const seg: Record<string, VerseCursorSegment | null> = {};
     for (const asset of CROSS_ASSETS) {
-      // An unpriced asset has no rankable rows, so its segment stays empty even if a previous
-      // page carried a boundary while the price feed was up.
-      seg[asset] = prices.get(asset) == null ? null : (previous?.seg[asset] ?? null);
+      // A null segment means "this asset has no more rows"; never overwrite it just because a
+      // price read failed transiently (that would re-scan the leg and repeat rows).
+      seg[asset] = previous?.seg[asset] ?? null;
     }
     for (let index = 0; index <= cutIndex; index += 1) {
       const row = rows[index]!;
@@ -690,12 +731,12 @@ export function createMetricsRepository(deps: MetricsRepositoryDeps): MetricsRep
     params: NormalizedRankedParams,
     definition: SortDefinition,
     cursor: VerseCursor | null,
+    crossAssetPrices: ReadonlyMap<string, number | null> | null,
   ): Promise<RankedVerseResult> {
-    const prices = await priceLookup();
+    const prices = crossAssetPrices ?? (await priceLookup());
     const query = definition.crossAsset
       ? buildCrossAssetQuery(params, definition, cursor, prices)
       : buildSingleKeyQuery(params, definition, cursor);
-    if (query.text === '') return { rows: [], nextCursor: null, source: 'db' };
     const result = await pool.query(query.text, query.values);
     const rows = result.rows;
     const cards = await loadCardsSafe(params.chainId, rows);
@@ -704,7 +745,7 @@ export function createMetricsRepository(deps: MetricsRepositoryDeps): MetricsRep
       hydrateRow(row, cards.get(rowId(row)), prices.get(asText(row.raise_asset) ?? '') ?? null),
     );
     const nextCursor = definition.crossAsset
-      ? crossAssetCursor(params, rows, selected, cursor, prices)
+      ? crossAssetCursor(params, rows, selected, cursor)
       : singleKeyCursor(params, rows, selected, cursor);
     return { rows: verses, nextCursor, source: 'db' };
   }
@@ -712,10 +753,10 @@ export function createMetricsRepository(deps: MetricsRepositoryDeps): MetricsRep
   async function live(
     params: NormalizedRankedParams,
     key: string,
-    usable: boolean,
+    firstPage: boolean,
   ): Promise<RankedVerseResult> {
     // live degrades to the first page only; a cursor page cannot be reconstructed there
-    if (!usable) return lastGood.getStale(key) ?? EMPTY_RESULT;
+    if (!firstPage) return lastGood.getStale(key) ?? EMPTY_RESULT;
     const loader = deps.livePage ?? defaultLivePage;
     try {
       const rows = await loader(params);
@@ -742,27 +783,61 @@ export function createMetricsRepository(deps: MetricsRepositoryDeps): MetricsRep
   async function load(params: NormalizedRankedParams, key: string): Promise<RankedVerseResult> {
     if (params.query !== '') return search(params, key);
     const definition = SORT_DEFINITIONS[params.sort] ?? SORT_DEFINITIONS[DEFAULT_SORT]!;
+    // A forged/stale cursor is normalized to "first page" here: fp mismatch, wrong segment
+    // shape and invalid boundary values all mean page one, never a rejected request.
     const cursor = usableCursor(params, definition);
-    const usable = params.cursor == null || cursor != null;
+    const firstPage = cursor == null;
 
-    if (sourceMode === 'live') return live(params, key, usable);
+    if (sourceMode === 'live') return live(params, key, firstPage);
     const pool = deps.pool;
-    if (!pool) return live(params, key, usable);
-    if (!canAttemptDb()) return live(params, key, usable);
+    if (!pool) return live(params, key, firstPage);
+    if (!canAttemptDb()) return live(params, key, firstPage);
     if (sourceMode === 'auto') {
       const ready = await backfillComplete(pool);
-      if (!ready) return live(params, key, usable);
+      if (!ready) return live(params, key, firstPage);
       // the gate read itself may have tripped the breaker
-      if (!canAttemptDb()) return live(params, key, usable);
+      if (!canAttemptDb()) return live(params, key, firstPage);
     }
+
+    // Cross-asset ranks exist only in the common USD unit. If any configured asset has no
+    // current price, the db ranking is unavailable (never silently drop a leg or serve an
+    // authoritative empty page): degrade down the ladder instead.
+    let prices: Map<string, number | null> | null = null;
+    if (definition.crossAsset) {
+      prices = await priceLookup();
+      const missing = CROSS_ASSETS.filter((asset) => prices!.get(asset) == null);
+      if (missing.length > 0) {
+        console.warn('[metrics] cross-asset ranking degraded: missing uAsset USD price', {
+          sort: params.sort,
+          missing,
+        });
+        return live(params, key, firstPage);
+      }
+    }
+
     try {
-      const result = await queryDb(pool, params, definition, cursor);
+      const result = await queryDb(pool, params, definition, cursor, prices);
       noteDbSuccess();
       lastGood.set(key, result, now());
       return result;
-    } catch {
+    } catch (error) {
+      if (isDataException(error)) {
+        // 22xxx is bad input (a boundary value), not connectivity: it must never open the
+        // breaker. Retry once from the first page, which is the cursor contract's fallback.
+        if (cursor) {
+          try {
+            const result = await queryDb(pool, params, definition, null, prices);
+            noteDbSuccess();
+            lastGood.set(key, result, now());
+            return result;
+          } catch (retryError) {
+            if (!isDataException(retryError)) noteDbFailure();
+          }
+        }
+        return live(params, key, firstPage);
+      }
       noteDbFailure();
-      return live(params, key, usable);
+      return live(params, key, firstPage);
     }
   }
 
@@ -831,23 +906,50 @@ async function defaultPriceOf(symbol: string): Promise<number | null> {
   return getAssetUsdPrice(symbol);
 }
 
+const ISO_MAX_SECONDS = 8_640_000_000_000n;
+
+function isoFromSeconds(seconds: bigint): string | null {
+  if (seconds > ISO_MAX_SECONDS || seconds < -ISO_MAX_SECONDS) return null;
+  const date = new Date(Number(seconds) * 1000);
+  return Number.isNaN(date.getTime()) ? null : date.toISOString();
+}
+
+/** Card display fields for one verse; DB metric columns overlay this in `hydrateRow`. */
+function cardToVerse(card: VerseCardView): Verse {
+  const id = card.verseId.toString();
+  const base = blankVerse(id, card.chainId, card.stage);
+  return {
+    ...base,
+    sourceRef: `subgraph:${card.chainId}`,
+    name: card.name,
+    symbol: card.symbol,
+    stage: card.stage,
+    governanceChain: Number(card.omnichainIds[0] ?? BigInt(card.chainId)),
+    chainId: card.chainId,
+    omnichainIds: card.omnichainIds.map(Number),
+    createdAt: isoFromSeconds(card.registeredAt),
+    description: card.description,
+    fastGenesis: card.flashGenesis,
+    endsAt: isoFromSeconds(card.endTime),
+    unlockTimeAt: isoFromSeconds(card.unlockTime),
+    memecoinAddress: card.memecoin,
+  };
+}
+
 async function defaultLoadCards(
   chainId: number,
   verseIds: readonly string[],
 ): Promise<Map<string, Verse>> {
-  const { getVerse } = await import('./onchain-source');
-  const entries = await Promise.all(
-    verseIds.map(async (id) => {
-      try {
-        return [id, await getVerse(id, chainId)] as const;
-      } catch {
-        return [id, null] as const;
-      }
-    }),
-  );
   const cards = new Map<string, Verse>();
-  for (const [id, verse] of entries) {
-    if (verse) cards.set(id, verse);
+  if (verseIds.length === 0) return cards;
+  const { getGraphRepository } = await import('./graph/graph-repository');
+  try {
+    // One `verseId_in` read for the whole page (spec §7 card backfill).
+    const result = await getGraphRepository().getVerseCards(chainId, verseIds);
+    if (result.status !== 'ok') return cards;
+    for (const card of result.data) cards.set(card.verseId.toString(), cardToVerse(card));
+  } catch {
+    return cards;
   }
   return cards;
 }

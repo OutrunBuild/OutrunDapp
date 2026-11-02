@@ -292,6 +292,68 @@ describe.skipIf(!DATABASE_URL_TEST)('metrics repository (real Postgres)', () => 
     expect(seen).toEqual(['303', '302', '301']);
   });
 
+  it('does not repeat or skip rows when the price feed blips between pages', async () => {
+    await insertSeed(
+      Array.from({ length: 20 }, (_, index) => ({
+        id: index + 1,
+        asset: 'UUSD' as const,
+        marketCap: String((21 - (index + 1)) * 10 ** 18),
+      })),
+    );
+    let priceUp = true;
+    const repo = makeRepository({
+      priceOf: async (symbol) =>
+        priceUp ? ({ UUSD: 1, UETH: 3000, UBNB: 600 }[symbol] ?? null) : null,
+    });
+
+    const first = await repo.getRankedVerseRows({
+      chainId: 421614,
+      stage: 'genesis',
+      mode: 'all',
+      sort: 'marketcap',
+      order: 'desc',
+      limit: 7,
+    });
+    expect(first.source).toBe('db');
+    expect(first.nextCursor).not.toBeNull();
+    const seen = first.rows.map((row) => row.id);
+
+    priceUp = false;
+    const degraded = await repo.getRankedVerseRows({
+      chainId: 421614,
+      stage: 'genesis',
+      mode: 'all',
+      sort: 'marketcap',
+      order: 'desc',
+      cursor: first.nextCursor,
+      limit: 7,
+    });
+    expect(degraded.source).not.toBe('db');
+    expect(degraded.rows).toHaveLength(0);
+
+    priceUp = true;
+    let cursor = first.nextCursor;
+    for (let page = 0; page < 10; page += 1) {
+      const result = await repo.getRankedVerseRows({
+        chainId: 421614,
+        stage: 'genesis',
+        mode: 'all',
+        sort: 'marketcap',
+        order: 'desc',
+        cursor,
+        limit: 7,
+      });
+      expect(result.source).toBe('db');
+      seen.push(...result.rows.map((row) => row.id));
+      if (result.nextCursor === null) break;
+      cursor = result.nextCursor;
+    }
+
+    // mc desc = id asc; the blip consumed no rows, so the resume has no gap or duplicate
+    expect(seen).toEqual(Array.from({ length: 20 }, (_, index) => String(index + 1)));
+    expect(new Set(seen).size).toBe(seen.length);
+  });
+
   it('round-trips a 2^200 verse id through the cursor', async () => {
     const huge = (2n ** 200n).toString();
     await insertSeed([

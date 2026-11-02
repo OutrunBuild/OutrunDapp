@@ -2,7 +2,7 @@
 // UNION ALL merge over raise_asset, the auto-mode backfill gate, the circuit breaker and the
 // page/last-good LRUs. All DB behaviour is driven through a fake pool; the real SQL plan and
 // ordering are covered by tests/integration/metrics-repository.test.ts.
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import {
   CURSOR_VERSION,
@@ -10,15 +10,56 @@ import {
   encodeCursor,
   verseListFingerprint,
 } from '../../../lib/data/cursor';
+import type { GraphPort, GraphResponse } from '../../../lib/data/graph/graph-port';
+import { buildGraphRepository } from '../../../lib/data/graph/graph-repository';
 import {
   createMetricsRepository,
   type MetricsPool,
   type RankedVerseParams,
 } from '../../../lib/data/metrics-repository';
+import { resolveOutrunChain } from '../../../lib/web3/chains';
 import { sampleVerse } from '../../support/verse';
 
 const CHAIN = 421614;
 const STAGES = [421614, 84532, 11155111] as const;
+
+const GRAPH_ENV = {
+  ALCHEMY_KEY_ARB_SEPOLIA: 'k',
+  INFURA_KEY_ARB_SEPOLIA: 'k',
+  SUBGRAPH_ENDPOINT_ARB_SEPOLIA: 'https://graph.test/arb',
+};
+
+const CARD_ROW = {
+  verseId: '1',
+  name: 'Moon',
+  symbol: 'MOON',
+  description: null,
+  stage: 'genesis',
+  flashGenesis: false,
+  uAsset: '0xuusd',
+  memecoin: null,
+  omnichainIds: ['421614'],
+  communities: [],
+  registeredAtTimestamp: '1768000000',
+  endTime: '1770000000',
+  unlockTime: '1801536000',
+};
+
+class CountingGraphPort implements GraphPort {
+  requests: Array<{ document: string; variables: Record<string, unknown> }> = [];
+
+  async query<T>(
+    _endpoint: string,
+    document: string,
+    variables?: Record<string, unknown>,
+  ): Promise<GraphResponse<T>> {
+    this.requests.push({ document, variables: variables ?? {} });
+    return {
+      data: { verses: [CARD_ROW] } as unknown as T,
+      meta: { block: { number: 1, hasIndexingErrors: false } },
+    };
+  }
+}
 
 type Call = { text: string; values: readonly unknown[] };
 type Result = { rows: readonly Record<string, unknown>[] };
@@ -409,5 +450,207 @@ describe('ranked repository', () => {
       v: '1000000000000000000',
       id: '10',
     });
+  });
+
+  it('treats a forged numeric boundary as the first page and never opens the breaker', async () => {
+    const { repo, calls } = repository(() => ({ rows: [metricsRow({ verse_id: '3' })] }), {
+      pageCacheTtlMs: 0,
+    });
+    const forged = encodeCursor({
+      v: CURSOR_VERSION,
+      fp: fingerprintFor(),
+      seg: { UUSD: { v: 'not-a-number', id: '3' }, UETH: null, UBNB: null },
+    });
+
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      const result = await repo.getRankedVerseRows({ ...baseParams, cursor: forged });
+      expect(result.source).toBe('db');
+    }
+    const ranking = calls.filter((call) => call.text.includes('FROM verse_metrics'));
+    expect(ranking).toHaveLength(3);
+    expect(ranking.every((call) => !call.text.includes('m.verse_id) < ('))).toBe(true);
+  });
+
+  it('treats a malformed timestamp boundary as the first page', async () => {
+    const { repo, calls } = repository(() => ({ rows: [metricsRow()] }));
+    const forged = encodeCursor({
+      v: CURSOR_VERSION,
+      fp: fingerprintFor({ sort: 'createtime' }),
+      seg: { '*': { v: '2026-13-99T00:00:00.000000Z', id: '9' } },
+    });
+    const result = await repo.getRankedVerseRows({
+      ...baseParams,
+      sort: 'createtime',
+      cursor: forged,
+    });
+    expect(result.source).toBe('db');
+    const ranking = calls.find((call) => call.text.includes('FROM verse_metrics'))!;
+    expect(ranking.text).not.toContain('m.verse_id) < (');
+  });
+
+  it('retries from the first page on a SQLSTATE 22 data exception without tripping the breaker', async () => {
+    const { repo, calls } = repository(
+      (call) => {
+        if (call.text.includes('m.verse_id) < (')) {
+          const error = new Error('invalid input syntax') as Error & { code?: string };
+          error.code = '22P02';
+          throw error;
+        }
+        return { rows: [metricsRow({ verse_id: '8' })] };
+      },
+      { pageCacheTtlMs: 0 },
+    );
+    const cursor = encodeCursor({
+      v: CURSOR_VERSION,
+      fp: fingerprintFor(),
+      seg: { UUSD: { v: '100', id: '9' }, UETH: null, UBNB: null },
+    });
+
+    const first = await repo.getRankedVerseRows({ ...baseParams, cursor });
+    expect(first.source).toBe('db');
+    expect(first.rows.map((row) => row.id)).toEqual(['8']);
+
+    // still closed: a data exception is input, not a connection failure
+    const second = await repo.getRankedVerseRows({ ...baseParams, cursor });
+    expect(second.source).toBe('db');
+    expect(calls.filter((call) => call.text.includes('FROM verse_metrics'))).toHaveLength(4);
+  });
+
+  it('hydrates a card set with one verseId_in read instead of per-id point reads', async () => {
+    const port = new CountingGraphPort();
+    const graph = buildGraphRepository(
+      port,
+      (chainId) => resolveOutrunChain(chainId, GRAPH_ENV),
+      60_000,
+      () => 1_000,
+      null,
+    );
+    const ids = Array.from({ length: 24 }, (_, index) => String(index + 1));
+    const cards = await graph.getVerseCards(CHAIN, ids);
+    if (cards.status !== 'ok') throw new Error('cards unavailable');
+
+    expect(port.requests).toHaveLength(1);
+    expect(port.requests[0]!.document).toContain('verseId_in');
+    expect(port.requests[0]!.variables.ids).toEqual(ids);
+    expect(cards.data[0]!.verseId).toBe(1n);
+  });
+
+  it('asks the card loader exactly once for a whole page', async () => {
+    let loads = 0;
+    const { repo } = repository(
+      () => ({ rows: [metricsRow({ verse_id: '1' }), metricsRow({ verse_id: '2' })] }),
+      {
+        loadCards: async (_chainId, ids) => {
+          loads += 1;
+          return cardsFor(ids);
+        },
+      },
+    );
+    await repo.getRankedVerseRows({ ...baseParams, limit: 24 });
+    expect(loads).toBe(1);
+  });
+
+  it('degrades instead of dropping a leg when one asset has no USD price', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { repo, calls } = repository(() => ({ rows: [metricsRow({ verse_id: '1' })] }), {
+      sourceMode: 'db',
+      priceOf: async (symbol) => (symbol === 'UBNB' ? null : symbol === 'UETH' ? 3000 : 1),
+      pageCacheTtlMs: 0,
+    });
+
+    const result = await repo.getRankedVerseRows({ ...baseParams, sort: 'marketcap' });
+
+    expect(result.source).toBe('live');
+    expect(calls.some((call) => call.text.includes('FROM verse_metrics'))).toBe(false);
+    expect(warn).toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
+  it('never serves an authoritative db page when no asset can be priced', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { repo, calls } = repository(() => ({ rows: [metricsRow()] }), {
+      sourceMode: 'db',
+      priceOf: async () => null,
+      pageCacheTtlMs: 0,
+    });
+
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const result = await repo.getRankedVerseRows({ ...baseParams, sort: 'size' });
+      expect(result.source).toBe('live');
+    }
+    expect(calls.some((call) => call.text.includes('FROM verse_metrics'))).toBe(false);
+    warn.mockRestore();
+  });
+
+  it('keeps the previous boundaries when a price read fails mid-pagination', async () => {
+    let priceUp = true;
+    const { repo, calls } = repository(
+      () => ({ rows: [metricsRow({ verse_id: '1' }), metricsRow({ verse_id: '2' })] }),
+      {
+        sourceMode: 'db',
+        pageCacheTtlMs: 0,
+        priceOf: async (symbol) =>
+          priceUp ? ({ UUSD: 1, UETH: 3000, UBNB: 600 }[symbol] ?? null) : null,
+      },
+    );
+
+    const first = await repo.getRankedVerseRows({ ...baseParams, limit: 1 });
+    expect(first.source).toBe('db');
+    expect(first.nextCursor).not.toBeNull();
+
+    priceUp = false;
+    const degraded = await repo.getRankedVerseRows({
+      ...baseParams,
+      limit: 1,
+      cursor: first.nextCursor,
+    });
+    expect(degraded.source).toBe('none');
+    expect(degraded.rows).toHaveLength(0);
+
+    priceUp = true;
+    const resumed = await repo.getRankedVerseRows({
+      ...baseParams,
+      limit: 1,
+      cursor: first.nextCursor,
+    });
+    expect(resumed.source).toBe('db');
+    const ranking = calls.filter((call) => call.text.includes('FROM verse_metrics')).at(-1)!;
+    expect(ranking.text).toContain('m.verse_id) < (');
+  });
+
+  it('serves the live first page for a stale cursor when the database is down', async () => {
+    const { repo } = repository(
+      (call) => {
+        if (call.text.includes('FROM verse_metrics')) throw new Error('down');
+        return { rows: [] };
+      },
+      { sourceMode: 'db', pageCacheTtlMs: 0 },
+    );
+    const stale = encodeCursor({
+      v: CURSOR_VERSION,
+      fp: 'deadbeef',
+      seg: { UUSD: { v: '100', id: '9' }, UETH: null, UBNB: null },
+    });
+    const live = await repo.getRankedVerseRows({ ...baseParams, cursor: stale });
+    expect(live.source).toBe('live');
+    expect(live.rows.map((row) => row.id)).toEqual(['live']);
+
+    // a still-valid second-page cursor must never be served as page one
+    const valid = encodeCursor({
+      v: CURSOR_VERSION,
+      fp: fingerprintFor(),
+      seg: { UUSD: { v: '100', id: '9' }, UETH: null, UBNB: null },
+    });
+    const pageTwo = await repo.getRankedVerseRows({ ...baseParams, cursor: valid });
+    expect(pageTwo.source).toBe('none');
+    expect(pageTwo.rows).toEqual([]);
+  });
+
+  it('defaults to the registration-time axis when no sort is given', async () => {
+    const { repo, calls } = repository(() => ({ rows: [metricsRow()] }));
+    await repo.getRankedVerseRows({ chainId: CHAIN, stage: 'genesis', mode: 'all', limit: 24 });
+    const ranking = calls.find((call) => call.text.includes('FROM verse_metrics'))!;
+    expect(ranking.text).not.toContain('UNION ALL');
+    expect(ranking.text).toContain('created_at IS NOT NULL');
   });
 });

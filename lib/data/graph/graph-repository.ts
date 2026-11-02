@@ -51,6 +51,25 @@ export type VerseSummaryView = {
   participantCount: number;
 };
 
+/** Display fields one discovery card needs from Graph. Batched by `verseId_in` so a DB-ranked
+ *  page hydrates with one request per chain instead of one point read per id. */
+export type VerseCardView = {
+  chainId: number;
+  verseId: bigint;
+  name: string;
+  symbol: string;
+  description: string | null;
+  stage: VerseSummaryView['stage'];
+  flashGenesis: boolean;
+  uAsset: string;
+  memecoin: string | null;
+  omnichainIds: bigint[];
+  communities: string[];
+  registeredAt: bigint;
+  endTime: bigint;
+  unlockTime: bigint;
+};
+
 /** Per-chain participation sums for an explicit verse set, plus the verse ids that actually have
  * a Verse row on that chain. Registered-but-not-landed chains have no row, so `present` is the
  * only truthful source for "which chains hold this verse". */
@@ -116,6 +135,24 @@ type VerseRow = {
   communities: string[];
   registeredAtTimestamp: string;
 };
+
+/** Card-only projection of a Verse row (no participation totals). */
+type VerseCardRow = Pick<
+  VerseRow,
+  | 'verseId'
+  | 'name'
+  | 'symbol'
+  | 'description'
+  | 'stage'
+  | 'flashGenesis'
+  | 'uAsset'
+  | 'memecoin'
+  | 'omnichainIds'
+  | 'communities'
+  | 'registeredAtTimestamp'
+  | 'endTime'
+  | 'unlockTime'
+>;
 type GenesisRow = { verseId: string; payer: string; depositer: string; amount: string };
 type PreorderRow = { verseId: string; caller: string; user: string; amountInUAsset: string };
 type LeveragedRow = { verseId: string; payer: string; user: string; amount: string };
@@ -344,6 +381,9 @@ export interface GraphOnchainRepository {
   ): Promise<DataResult<VersePageView>>;
   /** Whole filtered chain list (bounded 1000) for sorts the subgraph cannot express. */
   getVerseList(chainId: number, filter: VerseListFilter): Promise<DataResult<VerseSummaryView[]>>;
+  /** Display fields for an explicit verse set (one `verseId_in` read) — the DB-ranked page's
+   *  card hydration path. Ids are decimal strings; missing rows are simply absent. */
+  getVerseCards(chainId: number, verseIds: readonly string[]): Promise<DataResult<VerseCardView[]>>;
   /** Raised sums + landed presence for an explicit verse set (powers the omni sidecar
    * without full pulls) */
   getRaisedSums(chainId: number, verseIds: readonly bigint[]): Promise<DataResult<VerseRaisedSums>>;
@@ -438,6 +478,7 @@ const LIST_DOC_PREFIXES: readonly string[] = [
   'query VerseParticipationLegs(',
   'query VersePresence(',
   'query VerseListAll(',
+  'query VerseCards(',
   'query VersePoolPrices(',
   'query VerseVolumes(',
   'query HomeMetrics(',
@@ -751,6 +792,45 @@ class GraphRepository implements GraphOnchainRepository {
       sums = sumPageRows(missing, { verses: missing, ...legs.data });
     }
     return ok(list.map((verse) => toSummaryView(chainId, verse, sums.get(verse.verseId))));
+  }
+
+  async getVerseCards(
+    chainId: number,
+    verseIds: readonly string[],
+  ): Promise<DataResult<VerseCardView[]>> {
+    const ids = [...new Set(verseIds.filter((id) => /^\d+$/.test(id)))];
+    if (ids.length === 0) return ok([]);
+    // One verseId_in read: a DB-ranked page hydrates its whole card set without point reads.
+    const r = await this.querySilently<{ verses: VerseCardRow[] }>(
+      chainId,
+      `query VerseCards($ids: [BigInt!]) {
+        verses(first: 1000, where: { verseId_in: $ids }) {
+          verseId name symbol description stage flashGenesis uAsset memecoin
+          omnichainIds communities registeredAtTimestamp endTime unlockTime
+        }
+        ${META_FRAGMENT}
+      }`,
+      { ids },
+    );
+    if (r.status !== 'ok') return r;
+    return ok(
+      r.data.verses.map((verse) => ({
+        chainId,
+        verseId: BigInt(verse.verseId),
+        name: verse.name,
+        symbol: verse.symbol,
+        description: verse.description ?? null,
+        stage: verse.stage as VerseCardView['stage'],
+        flashGenesis: verse.flashGenesis,
+        uAsset: verse.uAsset,
+        memecoin: verse.memecoin,
+        omnichainIds: verse.omnichainIds.map((value) => BigInt(value)),
+        communities: verse.communities,
+        registeredAt: BigInt(verse.registeredAtTimestamp),
+        endTime: BigInt(verse.endTime),
+        unlockTime: BigInt(verse.unlockTime),
+      })),
+    );
   }
 
   async getRaisedSums(
