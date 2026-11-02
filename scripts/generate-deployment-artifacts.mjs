@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 // generate-deployment-artifacts.mjs — assemble contracts/abi/<version>/manifest.json and
-// deployments/{421614,84532,97}.json from:
+// deployments/{421614,84532,11155111}.json from:
 //   /tmp/outrun-deploy-full.json      address-keyed chain reads (tx/block/codehash/impl)
 //   /tmp/outrun-abi-sha256.txt        per-ABI-file sha256 lines from export-abi.mjs
 // then validate both through scripts/deployment-schema.mjs (fail-closed, nothing is
-// written unless the schemas pass). Chain set: 421614/84532/97.
+// written unless the schemas pass). Chain set: 11155111/84532/421614.
 // Regen procedure: rerun the frozen-worktree export, the chain sweeps, then this script —
 // do not hand-edit the artifacts.
 
@@ -22,8 +22,8 @@ const REPO = fileURLToPath(new URL('.', import.meta.url)) + '../';
 const full = JSON.parse(readFileSync('/tmp/outrun-deploy-full.json', 'utf8'));
 
 const COMMITS = {
-  memeverse: 'f07e068120a815762f80de6898ff074edab27da8',
-  outstake: '2c033a89a247013d76482af2bd10ec2670b0647f',
+  memeverse: '3aaa71668ab8001e75b2cbbe0a15200c8ed38e42',
+  outstake: '4326369266c1cdee4c7fc78820f038f5b0091e59',
   kernel: 'cd697c7e21715d015e0643af22310a99aa17433b',
 };
 const KERNEL = {
@@ -31,11 +31,11 @@ const KERNEL = {
   // Measured via public RPCs (bsc-testnet-rpc.publicnode.com, sepolia.base.org,
   // sepolia-rollup.arbitrum.io/rpc).
   codehash: {
-    97: '0x5143969744cb305cedc9748f191ce11fb77fab00ae1e08f8d3beeeb0219239bd',
+    11155111: '0x1cacd781072bcb657a6306afd074049f35d0a9d7f50eccda9b12bdd00c636995',
     84532: '0x0b7b78a4c39a523ebfc23394a547dffd0b9eb0276740e8ce59b6b87287ded3af',
     421614: '0xbf56eb9abfca858cf7aef8c86b97b93fe776547de7793b0dc25d801ae26fc9ac',
   },
-  observedBlock: { 97: null, 84532: null, 421614: 318790661 },
+  observedBlock: { 11155111: null, 84532: null, 421614: 318790661 },
 };
 const CHAINS = [
   {
@@ -57,13 +57,13 @@ const CHAINS = [
     infuraHost: 'base-sepolia.infura.io',
   },
   {
-    id: 97,
-    env: 'BSC_TESTNET',
-    explorer: 'https://testnet.bscscan.com',
-    layerZeroEid: 40102, // BSC_TESTNET_EID from deployment .env
-    safeBlockLag: 15, // engineering default; tunable
-    alchemyHost: 'bnb-testnet.g.alchemy.com',
-    infuraHost: 'bsc-testnet.infura.io',
+    id: 11155111,
+    env: 'ETHEREUM_SEPOLIA',
+    explorer: 'https://sepolia.etherscan.io',
+    layerZeroEid: 40161, // ETHEREUM_SEPOLIA_EID from deployment .env
+    safeBlockLag: 12, // engineering default; tunable
+    alchemyHost: 'eth-sepolia.g.alchemy.com',
+    infuraHost: 'sepolia.infura.io',
   },
 ];
 const FEATURES = [
@@ -88,16 +88,23 @@ const FEATURES = [
 // mainnet and all three testnets; Sourcify-verified against official Uniswap source
 // (solc 0.8.17, optimizer 1000000 — Uniswap's own build config). Per-chain runtime
 // codehash differs BY DESIGN: Permit2's DOMAIN_SEPARATOR immutable hashes chainId.
+// Chainlink native/USD aggregators (onchain-observed; absent chain -> the USD rows hide).
+// BNB family has no feed in this chain set (no BSC testnet), so UBNB's USD line is hidden.
+const NATIVE_USD_FEED = {
+  11155111: toChecksumAddress('0x694aa1769357215de4fac081bf1f309adc325306'), // ETH/USD
+  421614: toChecksumAddress('0xd30e2101a97dcbaebcbc04f14c3f624e67a35165'), // ETH/USD (mock)
+};
+
 const PERMIT2 = toChecksumAddress('0x000000000022d473030f116ddee9f6b43ac78ba3');
 // Bytecode differs per chain (independently deployed instances); measured
 // via public RPCs, same sweep as the other codehashes.
 const PERMIT2_CODEHASH = {
-  97: '0xc9fc98683a624e287416c3560ef5f91675fa759668a377d4ce0adc080f315f3d',
+  11155111: '0x96d9f5c3f0fb0423426b7f970186235b7347027f4e5c19c40c412b7d97fc3751',
   84532: '0xdcde65555316946c298e4c60c6213eb5c3aeab4354d1f3fac5427236bcbb9ebe',
   421614: '0x055d90ff6146107f315c7c306b841138ec59c541a8e4e04df787c38ce400a1e4',
 };
 const POOL_MANAGER = {
-  97: toChecksumAddress('0xee88a92d87ed2e037a0c2f1bed6bab49e375be0c'), // self-deployed (poolmanager batch)
+  11155111: toChecksumAddress('0xe03a1074c86cfedd5c142c4f04f1a1536e203543'), // official
   84532: toChecksumAddress('0x05e73354cfdd6745c338b50bcfdfa3aa6fa03408'), // official
   421614: toChecksumAddress('0xfb3e0c6f74eb1a21cc1da29aec80d2dfe6c9a317'), // official
 };
@@ -126,7 +133,6 @@ function deployedEntry({ abi, row, status = 'deployed', note }) {
     address: toChecksumAddress(row.address),
     status,
     ...(row.implementation ? { implementation: toChecksumAddress(row.implementation) } : {}),
-    ...(row.tx ? { deploymentTx: row.tx } : {}),
     ...(row.block != null ? { deploymentBlock: parseInt(row.block, 16) } : {}),
     ...(row.codehash ? { runtimeCodehash: row.codehash } : {}),
     ...(note ? { note } : {}),
@@ -158,7 +164,6 @@ function instancesEntry({ abi, instances, note }) {
         {
           address: toChecksumAddress(r.address),
           ...(r.implementation ? { implementation: toChecksumAddress(r.implementation) } : {}),
-          ...(r.tx ? { deploymentTx: r.tx } : {}),
           ...(r.block != null ? { deploymentBlock: parseInt(r.block, 16) } : {}),
           ...(r.codehash ? { runtimeCodehash: r.codehash } : {}),
         },
@@ -170,17 +175,17 @@ function instancesEntry({ abi, instances, note }) {
 
 // Per-chain contract maps. Keys = canonical manifest names.
 function manifestContracts(chain) {
-  const isBsc = chain === 97;
+  const isSep = chain === 11155111;
   const isBase = chain === 84532;
   const c = {
     MemeverseLauncher: deployedEntry({
       abi: 'MemeverseLauncherUpgradeable',
       row: row(chain, 'MemeverseLauncher'),
     }),
-    MemeverseRegistrarOmnichain: isBsc
+    MemeverseRegistrarOmnichain: isSep
       ? undeployedEntry(
           'MemeverseRegistrarOmnichain',
-          'center chain (97) uses MemeverseRegistrarAtLocal; user entry there is MemeverseRegistrationCenter',
+          'center chain (11155111) uses MemeverseRegistrarAtLocal; user entry there is MemeverseRegistrationCenter',
         )
       : deployedEntry({
           abi: 'MemeverseRegistrarOmnichain',
@@ -249,6 +254,10 @@ function manifestContracts(chain) {
       abi: 'MemeverseOmnichainInteroperation',
       row: row(chain, 'MemeverseOmnichainInteroperation'),
     }),
+    MemeverseProxyDeployer: deployedEntry({
+      abi: 'MemeverseProxyDeployer',
+      row: row(chain, 'MemeverseProxyDeployer'),
+    }),
     OutrunRouter: deployedEntry({ abi: 'OutrunRouter', row: row(chain, 'OutrunRouter') }),
     OutrunStakingPosition: instancesEntry({
       abi: 'OutrunStakingPositionUpgradeable',
@@ -294,34 +303,36 @@ function manifestContracts(chain) {
       abi: 'MockOutrunSUSDSSYUpgradeable',
       row: row(chain, 'MockOutrunSUSDSSY'),
     }),
-    OutrunWstETHSY: undeployedEntry(
-      'OutrunWstETHSYUpgradeable',
-      'Sepolia-targeted batch; chain not in the testnet set (421614/84532/97)',
+    OutrunWstETHSY: isSep
+      ? deployedEntry({ abi: 'OutrunWstETHSYUpgradeable', row: row(chain, 'OutrunWstETHSY') })
+      : undeployedEntry('OutrunWstETHSYUpgradeable', 'Ethereum Sepolia only'),
+    OutrunStakedUSDeSY: isSep
+      ? deployedEntry({
+          abi: 'OutrunStakedUSDeSYUpgradeable',
+          row: row(chain, 'OutrunStakedUSDeSY'),
+        })
+      : undeployedEntry('OutrunStakedUSDeSYUpgradeable', 'Ethereum Sepolia only'),
+    OutrunSlisBNBSY: undeployedEntry(
+      'OutrunSlisBNBSYUpgradeable',
+      'BSC Testnet only; chain not in the current set',
     ),
-    OutrunStakedUSDeSY: undeployedEntry(
-      'OutrunStakedUSDeSYUpgradeable',
-      'Sepolia-targeted batch; chain not in the testnet set (421614/84532/97)',
-    ),
-    OutrunSlisBNBSY: isBsc
-      ? deployedEntry({ abi: 'OutrunSlisBNBSYUpgradeable', row: row(chain, 'OutrunSlisBNBSY') })
-      : undeployedEntry('OutrunSlisBNBSYUpgradeable', 'BSC Testnet only'),
     OutrunAaveV3SY: isBase
       ? deployedEntry({ abi: 'OutrunAaveV3SYUpgradeable', row: row(chain, 'OutrunAaveV3SY') })
       : undeployedEntry('OutrunAaveV3SYUpgradeable', 'Base Sepolia only'),
   };
-  if (isBsc) {
+  if (isSep) {
     c.MemeverseRegistrationCenter = deployedEntry({
       abi: 'MemeverseRegistrationCenterUpgradeable',
       row: row(chain, 'MemeverseRegistrationCenter'),
     });
   }
   // GenesisCreditRegistry and the credit trio live on ALL three chains (CREATE3
-  // same address everywhere): BSC is the claim home chain (merkle minting is
+  // same address everywhere): Ethereum Sepolia is the claim home chain (merkle minting is
   // homeChainEid-gated), Base/Arb instances are OFT bridge endpoints only.
   c.GenesisCreditRegistry = deployedEntry({
     abi: 'GenesisCredit',
     row: row(chain, 'GenesisCreditRegistry'),
-    note: 'registry dispenses per-verse GenesisCredit credits (home chain = BSC Testnet per GENESIS_CREDIT_HOME_EID); abi field points at the credit token ABI — the registry itself is not a frontend call target',
+    note: 'registry dispenses per-verse GenesisCredit credits (home chain = Ethereum Sepolia per GENESIS_CREDIT_HOME_EID); abi field points at the credit token ABI — the registry itself is not a frontend call target',
   });
   c.GenesisCredit = instancesEntry({
     abi: 'GenesisCredit',
@@ -416,6 +427,7 @@ for (const { id, env, explorer, layerZeroEid, safeBlockLag, alchemyHost, infuraH
     authorizationPolicy: 'chain-specific',
     gasPaymentPolicy: 'user-pays-native',
     subgraphEndpoint: `\${SUBGRAPH_ENDPOINT_${env}}`,
+    ...(NATIVE_USD_FEED[id] ? { nativeUsdFeed: NATIVE_USD_FEED[id] } : {}),
     features: FEATURES,
   };
   chainConfigSchema.parse(config);
@@ -427,5 +439,5 @@ writeFileSync(
   JSON.stringify(manifest, null, 2) + '\n',
 );
 console.log(
-  `wrote contracts/abi/${CURRENT_ABI_VERSION}/manifest.json + deployments/{421614,84532,97}.json (schema-validated)`,
+  `wrote contracts/abi/${CURRENT_ABI_VERSION}/manifest.json + deployments/{11155111,84532,421614}.json (schema-validated)`,
 );

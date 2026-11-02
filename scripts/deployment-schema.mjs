@@ -144,12 +144,14 @@ export const contractEntrySchema = z.object({
   note: z.string().optional(),
 });
 
-// ABI release directory name. Frozen releases are immutable: a semantic ABI change opens a NEW
-// version directory beside the old one instead of overwriting it, so rollback is a pointer flip
-// and one version never holds two different byte sets. The enum keeps retained releases
+// ABI release directory name. A release directory is immutable once written: a semantic ABI
+// change opens a NEW version directory instead of overwriting the old one, so one version never
+// holds two different byte sets. Only the current directory ships in the tree — a superseded RC
+// directory is removed once deployments/*.json points at the new version (docs/architecture.md
+// §36), and rolling back to a pruned release uses git history. The enum keeps historical names
 // parseable; new artifacts are always written with CURRENT_ABI_VERSION.
-export const ABI_VERSIONS = ['v1-rc', 'v1-rc2'];
-export const CURRENT_ABI_VERSION = 'v1-rc2';
+export const ABI_VERSIONS = ['v1-rc', 'v1-rc2', 'v1-rc3'];
+export const CURRENT_ABI_VERSION = 'v1-rc3';
 
 export const manifestSchema = z.object({
   abiVersion: z.enum(ABI_VERSIONS),

@@ -1,0 +1,1206 @@
+{
+  "abiVersion": "v1-rc3",
+  "memeverseCommit": "3aaa71668ab8001e75b2cbbe0a15200c8ed38e42",
+  "outstakeCommit": "4326369266c1cdee4c7fc78820f038f5b0091e59",
+  "kernelTagCommit": "cd697c7e21715d015e0643af22310a99aa17433b",
+  "abis": {
+    "Faucet": "ad38e69cfffe59cfa5ddfd254f2733d183c2dfab4da152e9945e0ee0051c64ce",
+    "GenesisCredit": "6724370d2508d49ce6dcbec5fd165d9800c636dbc214ac8da3b64a666b055794",
+    "GovernanceCycleIncentivizerUpgradeable": "4a082325f3c4969addd7def06b2dd3e7cbf3d07b2ffbc0cdee044e849fdc9409",
+    "Kernel": "034a576f5d8d085f118cf262500af749a183f0a6b17654d751c0dc3564866594",
+    "MemePol": "5039a4cc6961ef26aa6436c8d5fab39977f26aea695129da5014dad04c666438",
+    "Memecoin": "2c720ce79ee3e482a5c80fe0814f2c2d7c53c14b2ca0be87fe75596550ad9b89",
+    "MemecoinDaoGovernorUpgradeable": "2c73f07a4256184ab49867cf8395773b6ec5f3c9aff31b0ea18b790812286081",
+    "MemecoinYieldVault": "307b03f33dd8b4e7ea5b59b51a72c05b5e8398206c5832933a3c4d596aebbcc9",
+    "MemeverseFeePreviewReader": "7edbd84b9590a18266f59bde3235a26487aa62822cb196e8c0d29db03d04b786",
+    "MemeverseLauncherUpgradeable": "05132baebd5cb7998033f11263da83a9ec12a13189bd2af1f38525d665df38fe",
+    "MemeverseOmnichainInteroperation": "92a1d2459b494733e15593e36e0dad9a787d48b14a1313642a59a4106fd3c3e7",
+    "MemeverseRegistrarOmnichain": "5954bfd3111f2eb84f6ab15984afdae23746204914db840b64cfaa46494aa639",
+    "MemeverseRegistrationCenterUpgradeable": "42d4792d50a205fae73302c4368dd0401aedb7e61c2486dbfecf007cb3b3d0f1",
+    "MemeverseSwapRouter": "f287ab021445791d17a0e99d5f9d68cceab9f20ead59b7d663235e1698b9f87b",
+    "MemeverseUniswapHookLens": "502623d8240c66584a51131268d4bd3354e7a4d3c6e6f2ac91e39524491d5a77",
+    "MemeverseUniswapHookUpgradeable": "fb645dcd2389f48b2ed634caf453396139bb5b51176524878e115ca7e16cd366",
+    "MemeverseYTFlashSwapRouter": "80bde425ea890654f85b07be64ad62ea53fe66ba765c40570ad7cd26d58701cc",
+    "MockAUSDC": "6b163a625e0efaa5cc89f24b6bbefdd1d3e828160f0a14e39b4c724c5a53cd5c",
+    "MockOutrunAUSDCSYUpgradeable": "0a115dd70097bf742c3fe2e58b0a1a3b7d2a1cd15d3e7c984a301315ca732914",
+    "MockOutrunSUSDSSYUpgradeable": "8f4386ec48d24e734eddae550e481e428f570e3cc41adf2f2e0e3ff33328b047",
+    "MockSUSDS": "6b163a625e0efaa5cc89f24b6bbefdd1d3e828160f0a14e39b4c724c5a53cd5c",
+    "MockUSDC": "61a7a0daeb3bf55554990ce57485b3a23b5c740cba81d1d0760eb51189cdf493",
+    "OmnichainMemecoinStakerUpgradeable": "a2cfbc5ee86b0d12e990c5a1f29b13cb666d30b61df8240c59dcb02f22cfc4e2",
+    "OutrunAaveV3SYUpgradeable": "c30832c7628a8fc34821cb0c02966249a2b7abf56f1c34acf179bb73cd2e81de",
+    "OutrunPSMUpgradeable": "d59021c5407fe2791841744fde2d1b82d27e94dc49b01a0063b591bf61bf7699",
+    "OutrunRouter": "84bd3c33f53ca6f42675a7e5f78ce784d9c862fa64fa834f19b39ecaf2ffcdfe",
+    "OutrunSlisBNBSYUpgradeable": "dbfbbccb7e40e093df4be3fdaea99c91cbd2d038e5a9065c10f81dd1975eb742",
+    "OutrunStakedUSDeSYUpgradeable": "174cd1974592d9ee4e05c05ee0cd966841fc5590232bad00d3094ca9db0cbe5a",
+    "OutrunStakingPositionUpgradeable": "20587bdf6488f14653a669f22fc93eeba620471e51750fa2c4aa1f43b9f56ae3",
+    "OutrunUSRVaultUpgradeable": "dbf9e49166d769462a1c847d7f509296e287522483ccef2b8687f4546a541adb",
+    "OutrunUniversalAssetsUpgradeable": "e91482ff77dc6430a194473d620217b33c444880b5135cac3cd3f4c814bf669c",
+    "OutrunWstETHSYUpgradeable": "20a1b93de672a872c3c8c24566cb2981706593e9a4fdfd51e1347d00aaae1b99",
+    "POLSplitterUpgradeable": "71b3b17036ec5915f7e0b7ebd025263248e20dd4c08a879256973e9383c24190",
+    "POLendUpgradeable": "fcf32ecd568d4adc1b1387f40ae786cffa6846e8114f7fd30c8d23ec8d21900c",
+    "Permit2": "62dab8841513e558aeebdbe20dca54f7da8e2224b0c7d62ebc45f28caf45979d",
+    "PrincipalToken": "c2c6d35eda523eed584dc7cf9fa6aad4d874166cf3d3ab681821f997df700e4c",
+    "UniswapLP": "f815a03f3543004338814e9b673ff695982d441bcf34d88a0b49e77b8e2aa060",
+    "YieldToken": "c2c6d35eda523eed584dc7cf9fa6aad4d874166cf3d3ab681821f997df700e4c"
+  },
+  "chains": {
+    "84532": {
+      "kernel7702": {
+        "implementation": "0xd6CEDDe84be40893d153Be9d467CD6aD37875b28",
+        "runtimeCodehash": "0x0b7b78a4c39a523ebfc23394a547dffd0b9eb0276740e8ce59b6b87287ded3af",
+        "observedBlock": null
+      },
+      "contracts": {
+        "MemeverseLauncher": {
+          "abi": "MemeverseLauncherUpgradeable",
+          "address": "0xA496ee49885648ac2B42162a37F3Df002be41702",
+          "status": "deployed",
+          "implementation": "0x2cEa68acaCa16de67Ccd90ba4E37E47c3AE56a6b",
+          "deploymentBlock": 52899278,
+          "runtimeCodehash": "0xd5f442d9d013c3e7080e37267285da2ac59fd1da9de811ea955ad1fb6465bcda"
+        },
+        "MemeverseRegistrarOmnichain": {
+          "abi": "MemeverseRegistrarOmnichain",
+          "address": "0x965a10b7b6e937921a4f0E2AcdA4c56ab30f3086",
+          "status": "deployed",
+          "deploymentBlock": 52899278,
+          "runtimeCodehash": "0xc97613b1c9e1262286e03796230d4a48c8a82c2fe5bf3b455785e0d3f14a4e25",
+          "note": "same CREATE3 address hosts the Omnichain registrar form on remote chains"
+        },
+        "MemeverseFeePreviewReader": {
+          "abi": "MemeverseFeePreviewReader",
+          "address": "0x23E38FD63A8C6E27f16Fea20F06098bca312A375",
+          "status": "deployed",
+          "deploymentBlock": 52899278,
+          "runtimeCodehash": "0x4b7012df836d90d69b32df7c0ccbe983afbba6e2ddf504db15ad911f9504025f"
+        },
+        "POLend": {
+          "abi": "POLendUpgradeable",
+          "address": "0x694c0F0674776C46F54b2843B67824F3884419c0",
+          "status": "deployed",
+          "implementation": "0x316a29E31f3487D47E5D7832d51A927f020369a6",
+          "deploymentBlock": 52899278,
+          "runtimeCodehash": "0xaadfd24bc1eb4fac9d47928bb9fd215312e32126e062886badabf40abbe543fb"
+        },
+        "POLSplitter": {
+          "abi": "POLSplitterUpgradeable",
+          "address": "0x08878e06190129368F825815d72d5D12D8902f78",
+          "status": "deployed",
+          "implementation": "0xCA800040dddA3678Ee7FBe0E9d6Dc46A788493b0",
+          "deploymentBlock": 52899278,
+          "runtimeCodehash": "0x5abc850942c942f6dcbfe9e997a48ba9665558be939080597d6c657897cebfbf"
+        },
+        "MemeverseSwapRouter": {
+          "abi": "MemeverseSwapRouter",
+          "address": "0x1a1C489A8C1c227FC9ba36970Fd6DaA7F66516B7",
+          "status": "deployed",
+          "deploymentBlock": 52899278,
+          "runtimeCodehash": "0xbc5db4768f9f07fa1a75f5ab493dc8e936c6f78a536c693b6509bce69724b499"
+        },
+        "MemeverseYTFlashSwapRouter": {
+          "abi": "MemeverseYTFlashSwapRouter",
+          "address": "0x2e332905718a1a7FaCF9ADC66240cBc131f686F3",
+          "status": "deployed",
+          "deploymentBlock": 52899278,
+          "runtimeCodehash": "0xde817696bb3425dfc40c8da1e3c75e86b939fb3fa7705a17110b3cefd5d7d412"
+        },
+        "MemeverseUniswapHookLens": {
+          "abi": "MemeverseUniswapHookLens",
+          "address": "0xf3FA268fa485EB5Dcf470fCDa3f9bd739f0f9A40",
+          "status": "deployed",
+          "deploymentBlock": 52899278,
+          "runtimeCodehash": "0xa70dff3471b504bf7d72d07371c690513bdd8a3f9e60d5707a2051317ba1f2ad"
+        },
+        "MemeverseUniswapHook": {
+          "abi": "MemeverseUniswapHookUpgradeable",
+          "address": "0xa9aB84AD2B7106f387356cb7e286C998339Fa8Cc",
+          "status": "deployed",
+          "implementation": "0x11D55F3d0aaAb27319862aB82ecafDe12A03E752",
+          "deploymentBlock": 52899278,
+          "runtimeCodehash": "0x2ea2c7c345a2369292934123f49e26f69a41bd1e785327318aac1c3b8485c881"
+        },
+        "Permit2": {
+          "abi": "Permit2",
+          "address": "0x000000000022D473030F116dDEE9F6B43aC78BA3",
+          "status": "deployed",
+          "runtimeCodehash": "0xdcde65555316946c298e4c60c6213eb5c3aeab4354d1f3fac5427236bcbb9ebe",
+          "note": "address = MemeverseSwapRouter.permit2() immutable on all three chains (frozen script CANONICAL_PERMIT2); Uniswap canonical Permit2 singleton — same address live on Ethereum mainnet; per-chain codehash differs by design (chainId inside the DOMAIN_SEPARATOR immutable)"
+        },
+        "Memecoin": {
+          "abi": "Memecoin",
+          "address": null,
+          "status": "dynamic",
+          "implementation": "0xCC65EA3d023e4061C7B5d8987a2e05C384790C76",
+          "deploymentBlock": 52899278,
+          "runtimeCodehash": "0xb70d32325ba45b245505cbb8eafd226ea6f47e0765e9797dd367254a72cb244e",
+          "note": "per-verse instances are deployed at runtime via MemeverseProxyDeployer"
+        },
+        "MemePol": {
+          "abi": "MemePol",
+          "address": null,
+          "status": "dynamic",
+          "implementation": "0x3fa4E98B96a0b1994beaFBB927767Df5BF854BEb",
+          "deploymentBlock": 52899278,
+          "runtimeCodehash": "0xa782ddf4ecea8116c0e8efa638506a8eb98653bf388928a75e967aa71e083f3d",
+          "note": "per-verse instances are deployed at runtime via MemeverseProxyDeployer"
+        },
+        "UniswapLP": {
+          "abi": "UniswapLP",
+          "address": null,
+          "status": "dynamic",
+          "implementation": "0xb2689df756D025afe075EBE4CEf7f0aDE01d718b",
+          "deploymentBlock": 52899278,
+          "runtimeCodehash": "0x1f13ea9c71e4ae87a939879b62bca7bc240723b6b9e19d426a7a9cd968fdbf3e",
+          "note": "per-verse instances are deployed at runtime via MemeverseProxyDeployer"
+        },
+        "MemecoinYieldVault": {
+          "abi": "MemecoinYieldVault",
+          "address": null,
+          "status": "dynamic",
+          "implementation": "0xdee43b9B8972623d34302242C755E197dEdb199b",
+          "deploymentBlock": 52899278,
+          "runtimeCodehash": "0x1d09ab35fa72913f901e3dffadacbbdf4fcebefe23f3297942b644f8c9a6f876",
+          "note": "per-verse instances are deployed at runtime via MemeverseProxyDeployer"
+        },
+        "MemecoinDaoGovernor": {
+          "abi": "MemecoinDaoGovernorUpgradeable",
+          "address": null,
+          "status": "dynamic",
+          "implementation": "0x0A0540779f04dA0aD8242E0CA63262CFC1e49BA3",
+          "deploymentBlock": 52899278,
+          "runtimeCodehash": "0xa0275b811f6f28211f533b7a4261e38669583e79bd5733d6d651cf21832b3803",
+          "note": "per-verse instances are deployed at runtime via MemeverseProxyDeployer"
+        },
+        "GovernanceCycleIncentivizer": {
+          "abi": "GovernanceCycleIncentivizerUpgradeable",
+          "address": null,
+          "status": "dynamic",
+          "implementation": "0xAD8fF4F8ad777B6Cf8766b06Ac9aE7b6Fb76d799",
+          "deploymentBlock": 52899278,
+          "runtimeCodehash": "0x44666b8a52066eab2325d457d2b6683d8c3282f8123bb3f2ffdcea322bbc71ae",
+          "note": "per-verse instances are deployed at runtime via MemeverseProxyDeployer"
+        },
+        "PrincipalToken": {
+          "abi": "PrincipalToken",
+          "address": "0x7B057e6D70D0d4cCF9cb3170bc828b282789de1B",
+          "status": "deployed",
+          "deploymentBlock": 52899278,
+          "runtimeCodehash": "0xa53dd204c12e0c29c758fca725602bc48a88de5b846bb8fc4b45cf97107dd30e",
+          "note": "genesis-pair instance; per-verse pairs deploy dynamically via POLSplitter"
+        },
+        "YieldToken": {
+          "abi": "YieldToken",
+          "address": "0x2C21Efc734F05a66b58057e7dBaC18A41E978443",
+          "status": "deployed",
+          "deploymentBlock": 52899278,
+          "runtimeCodehash": "0x22bdf42581f383d62607400b962991686c8d40168dfb2b615f414acc0e715741",
+          "note": "genesis-pair instance; per-verse pairs deploy dynamically via POLSplitter"
+        },
+        "OmnichainMemecoinStaker": {
+          "abi": "OmnichainMemecoinStakerUpgradeable",
+          "address": "0xaA288D2A89F2BfE86D14a34DF64Da3Cdf0a24773",
+          "status": "deployed",
+          "implementation": "0xb3f4B98B1Bf67E2F0ACd4de1cbD6f0eFFe9b8747",
+          "deploymentBlock": 52899278,
+          "runtimeCodehash": "0xaadfd24bc1eb4fac9d47928bb9fd215312e32126e062886badabf40abbe543fb"
+        },
+        "MemeverseOmnichainInteroperation": {
+          "abi": "MemeverseOmnichainInteroperation",
+          "address": "0x661c74C9c6a5E7Deeb9f0E8c9e063B9ae1Ba8901",
+          "status": "deployed",
+          "deploymentBlock": 52899278,
+          "runtimeCodehash": "0xca550aa4c6a55467ecf8626be04f87dc41c12a52ab5e8a3980583ef70da7139d"
+        },
+        "MemeverseProxyDeployer": {
+          "abi": "MemeverseProxyDeployer",
+          "address": "0x86631aedabEeC91Ce5dd91d698E97eb9E7BbD4AB",
+          "status": "deployed",
+          "deploymentBlock": 52899278,
+          "runtimeCodehash": "0xe4955cccd73a00e602e7a2893f5362af4b09649b1b3b0c0f6c5d7a2177593475"
+        },
+        "OutrunRouter": {
+          "abi": "OutrunRouter",
+          "address": "0x2311241CB70205700442D82335F78E3C1c66ADd1",
+          "status": "deployed",
+          "deploymentBlock": 52899278,
+          "runtimeCodehash": "0x7a4179ff57b531658a4a3df3ca4a1d99f695e3e1063d78692542c778d39e13b3"
+        },
+        "OutrunStakingPosition": {
+          "abi": "OutrunStakingPositionUpgradeable",
+          "address": null,
+          "status": "deployed",
+          "instances": {
+            "aUSDC(AaveV3)": {
+              "address": "0xeF0999cEC7ef21A329A2c000b5AEb84C11C61b66",
+              "implementation": "0xAAA8D7FAdBE99D1af2fb4fdDF84CE6e68e846c1D",
+              "deploymentBlock": 52899278,
+              "runtimeCodehash": "0x901a64f12d492a3100e63b5dfa443831e68a375e93e484d9588f9fbff1e2b46b"
+            },
+            "sUSDS": {
+              "address": "0x77a4E3Ac02B1C43dF13016429472F8740aeB6368",
+              "implementation": "0x69A333430A4C75F6146ad268f03587583b2f3af3",
+              "deploymentBlock": 52899278,
+              "runtimeCodehash": "0x901a64f12d492a3100e63b5dfa443831e68a375e93e484d9588f9fbff1e2b46b"
+            },
+            "aUSDC": {
+              "address": "0xfDFd59FacadF93F5FaB399a6Bec7f651e471034F",
+              "implementation": "0x967130B6EFF6f74Bdb02fFb63A58eB4312CE15BB",
+              "deploymentBlock": 52899278,
+              "runtimeCodehash": "0x901a64f12d492a3100e63b5dfa443831e68a375e93e484d9588f9fbff1e2b46b"
+            }
+          }
+        },
+        "OutrunPSM": {
+          "abi": "OutrunPSMUpgradeable",
+          "address": null,
+          "status": "deployed",
+          "instances": {
+            "UBNB": {
+              "address": "0x11f1f33c7b155F98F83009df65a0058DCbeE07Bf",
+              "implementation": "0xaaA44e5840Cb3B36a164F6C2F379FE9514AB1fd3",
+              "deploymentBlock": 52899278,
+              "runtimeCodehash": "0x901a64f12d492a3100e63b5dfa443831e68a375e93e484d9588f9fbff1e2b46b"
+            },
+            "UUSD": {
+              "address": "0xf971337fB3B813453AC0E2ef639A9abB91b02676",
+              "implementation": "0x9D6181930Ef098b1a16aC850CdbB4D654ab86A87",
+              "deploymentBlock": 52899278,
+              "runtimeCodehash": "0x901a64f12d492a3100e63b5dfa443831e68a375e93e484d9588f9fbff1e2b46b"
+            },
+            "UETH": {
+              "address": "0xFcb9F9D002eE4AD994A589427F64E37FC09D9EC1",
+              "implementation": "0x68734B7ACf342E67D8a87f126ed4c38F100E02CC",
+              "deploymentBlock": 52899278,
+              "runtimeCodehash": "0x901a64f12d492a3100e63b5dfa443831e68a375e93e484d9588f9fbff1e2b46b"
+            }
+          }
+        },
+        "OutrunUSRVault": {
+          "abi": "OutrunUSRVaultUpgradeable",
+          "address": null,
+          "status": "deployed",
+          "instances": {
+            "UBNB": {
+              "address": "0x12559b7e18Fa6563d8DE65207c90403f0B9d87aA",
+              "implementation": "0x7DaFB21A6DB27E134a4d2CeDE524a8E398ca2287",
+              "deploymentBlock": 52899278,
+              "runtimeCodehash": "0x901a64f12d492a3100e63b5dfa443831e68a375e93e484d9588f9fbff1e2b46b"
+            },
+            "UUSD": {
+              "address": "0x18AbA763228222042030CE98015f23AB5396AB96",
+              "implementation": "0x4d17087B03e426373874e4a8BFc21257cC52454D",
+              "deploymentBlock": 52899278,
+              "runtimeCodehash": "0x901a64f12d492a3100e63b5dfa443831e68a375e93e484d9588f9fbff1e2b46b"
+            },
+            "UETH": {
+              "address": "0x67f8Aa0730e66b47E58fae1ddaeD5e849436D20C",
+              "implementation": "0xcF3Ee4E2A6a18A2979A77c840Ab19cdff540c116",
+              "deploymentBlock": 52899278,
+              "runtimeCodehash": "0x901a64f12d492a3100e63b5dfa443831e68a375e93e484d9588f9fbff1e2b46b"
+            }
+          }
+        },
+        "UAsset": {
+          "abi": "OutrunUniversalAssetsUpgradeable",
+          "address": null,
+          "status": "deployed",
+          "instances": {
+            "UETH": {
+              "address": "0x111644088892a3475920f34197413DF4e5330571",
+              "implementation": "0x516241903Bed1532333D59A80DcF06F1A097f29A",
+              "deploymentBlock": 52899278,
+              "runtimeCodehash": "0xac8b82c8295277453b3398cc49986573ed2e1ed8c9d318580b43d7585142a4ea"
+            },
+            "UUSD": {
+              "address": "0x2f5aEebaD7A7273d48fC1418bFDf61a3B0966D44",
+              "implementation": "0x6865003548728C3Bb559Ece93853FDd99b3858C2",
+              "deploymentBlock": 52899278,
+              "runtimeCodehash": "0xac8b82c8295277453b3398cc49986573ed2e1ed8c9d318580b43d7585142a4ea"
+            },
+            "UBNB": {
+              "address": "0xb8dD7f57bfBd59BaBa3786b0CBA2344CC832347C",
+              "implementation": "0xEF5904E653c33041217c63b6D7C56047AA30D6E2",
+              "deploymentBlock": 52899278,
+              "runtimeCodehash": "0xac8b82c8295277453b3398cc49986573ed2e1ed8c9d318580b43d7585142a4ea"
+            }
+          }
+        },
+        "Faucet": {
+          "abi": "Faucet",
+          "address": "0x79f5DB97BB2043e25BfAc4B639D2214C74A1B808",
+          "status": "deployed",
+          "deploymentBlock": 52899278,
+          "runtimeCodehash": "0xd5eabdc403916ae27b2faecde34201a1dd014ac5c00d4d0f10d7b166ce1bcfa3"
+        },
+        "MockUSDC": {
+          "abi": "MockUSDC",
+          "address": "0x9ecdcfdF49186B1CC2641DE78Eb9CA549Ecf7053",
+          "status": "deployed",
+          "deploymentBlock": 52899278,
+          "runtimeCodehash": "0xdaded3a39b4bb4912ab55d94501e6d2cd1831795abb8e8566178aea0a64272a1"
+        },
+        "MockSUSDS": {
+          "abi": "MockSUSDS",
+          "address": "0x88C0098697e508981A3a777D2f54e7a5C0991223",
+          "status": "deployed",
+          "deploymentBlock": 52899278,
+          "runtimeCodehash": "0x46607dc56e6e057cb4b5027a2080249f6771bed4e533a4ecc3ca84c5a554e3be"
+        },
+        "MockAUSDC": {
+          "abi": "MockAUSDC",
+          "address": "0xA40B3c80CFbe85A015e595578AF2C7d06E1fFB68",
+          "status": "deployed",
+          "deploymentBlock": 52899278,
+          "runtimeCodehash": "0x716d22e670094c95038a8b15938e206e3e3d630d0af9daadb1104f1966c04fda"
+        },
+        "MockOutrunAUSDCSY": {
+          "abi": "MockOutrunAUSDCSYUpgradeable",
+          "address": "0x77A4527a6fe948B942dFAC03647e121EF05876e7",
+          "status": "deployed",
+          "implementation": "0x44dEc40a63A15c2be46bc27caC6fEEa39268e756",
+          "deploymentBlock": 52899278,
+          "runtimeCodehash": "0x901a64f12d492a3100e63b5dfa443831e68a375e93e484d9588f9fbff1e2b46b"
+        },
+        "MockOutrunSUSDSSY": {
+          "abi": "MockOutrunSUSDSSYUpgradeable",
+          "address": "0x8844d0E8db90A182Ede66aD32ca68950Bfa52A6d",
+          "status": "deployed",
+          "implementation": "0x17A5986DEd92034D2DE9A8B2299A94683675969d",
+          "deploymentBlock": 52899278,
+          "runtimeCodehash": "0x901a64f12d492a3100e63b5dfa443831e68a375e93e484d9588f9fbff1e2b46b"
+        },
+        "OutrunWstETHSY": {
+          "abi": "OutrunWstETHSYUpgradeable",
+          "address": null,
+          "status": "undeployed",
+          "note": "Ethereum Sepolia only"
+        },
+        "OutrunStakedUSDeSY": {
+          "abi": "OutrunStakedUSDeSYUpgradeable",
+          "address": null,
+          "status": "undeployed",
+          "note": "Ethereum Sepolia only"
+        },
+        "OutrunSlisBNBSY": {
+          "abi": "OutrunSlisBNBSYUpgradeable",
+          "address": null,
+          "status": "undeployed",
+          "note": "BSC Testnet only; chain not in the current set"
+        },
+        "OutrunAaveV3SY": {
+          "abi": "OutrunAaveV3SYUpgradeable",
+          "address": "0x1984B38c7806477f65794dF8Faa462315Ed2ee83",
+          "status": "deployed",
+          "implementation": "0x582453ECf9fFe2df32B171125c2dC405eFB10d94",
+          "deploymentBlock": 52899278,
+          "runtimeCodehash": "0x901a64f12d492a3100e63b5dfa443831e68a375e93e484d9588f9fbff1e2b46b"
+        },
+        "GenesisCreditRegistry": {
+          "abi": "GenesisCredit",
+          "address": "0x129126be086316347dCe4eF9072D12986cD0CcaF",
+          "status": "deployed",
+          "deploymentBlock": 52899278,
+          "runtimeCodehash": "0xefccdd1ef0e71aede5991ac15028697d3c6ef9dee317f788575f247ef8165e4e",
+          "note": "registry dispenses per-verse GenesisCredit credits (home chain = Ethereum Sepolia per GENESIS_CREDIT_HOME_EID); abi field points at the credit token ABI — the registry itself is not a frontend call target"
+        },
+        "GenesisCredit": {
+          "abi": "GenesisCredit",
+          "address": null,
+          "status": "deployed",
+          "instances": {
+            "UETH": {
+              "address": "0xd4696EFC4Fbf41F554c88e6De12d3Fc3cb8642da",
+              "deploymentBlock": 52899278,
+              "runtimeCodehash": "0xb688cb04e8170ff21604e6b270d637f8791e8ae59b2e0cb03368e3c99e906e1f"
+            },
+            "UUSD": {
+              "address": "0x22582459e2c3CFCCb1A520d81B2A2289A2F40100",
+              "deploymentBlock": 52899278,
+              "runtimeCodehash": "0xb688cb04e8170ff21604e6b270d637f8791e8ae59b2e0cb03368e3c99e906e1f"
+            },
+            "UBNB": {
+              "address": "0x48019565601e01c1A8016112F5B5B90E07c7ebF3",
+              "deploymentBlock": 52899278,
+              "runtimeCodehash": "0xb688cb04e8170ff21604e6b270d637f8791e8ae59b2e0cb03368e3c99e906e1f"
+            }
+          },
+          "note": "this generation's credit trio, dispensed via Faucet claimHeld"
+        }
+      }
+    },
+    "421614": {
+      "kernel7702": {
+        "implementation": "0xd6CEDDe84be40893d153Be9d467CD6aD37875b28",
+        "runtimeCodehash": "0xbf56eb9abfca858cf7aef8c86b97b93fe776547de7793b0dc25d801ae26fc9ac",
+        "observedBlock": 318790661
+      },
+      "contracts": {
+        "MemeverseLauncher": {
+          "abi": "MemeverseLauncherUpgradeable",
+          "address": "0xA496ee49885648ac2B42162a37F3Df002be41702",
+          "status": "deployed",
+          "implementation": "0x2cEa68acaCa16de67Ccd90ba4E37E47c3AE56a6b",
+          "deploymentBlock": 324830883,
+          "runtimeCodehash": "0xd5f442d9d013c3e7080e37267285da2ac59fd1da9de811ea955ad1fb6465bcda"
+        },
+        "MemeverseRegistrarOmnichain": {
+          "abi": "MemeverseRegistrarOmnichain",
+          "address": "0x965a10b7b6e937921a4f0E2AcdA4c56ab30f3086",
+          "status": "deployed",
+          "deploymentBlock": 324830883,
+          "runtimeCodehash": "0xc97613b1c9e1262286e03796230d4a48c8a82c2fe5bf3b455785e0d3f14a4e25",
+          "note": "same CREATE3 address hosts the Omnichain registrar form on remote chains"
+        },
+        "MemeverseFeePreviewReader": {
+          "abi": "MemeverseFeePreviewReader",
+          "address": "0x01628cF2af213505D1aE6676229E20CFf16aFccF",
+          "status": "deployed",
+          "deploymentBlock": 324830883,
+          "runtimeCodehash": "0x4b7012df836d90d69b32df7c0ccbe983afbba6e2ddf504db15ad911f9504025f"
+        },
+        "POLend": {
+          "abi": "POLendUpgradeable",
+          "address": "0x694c0F0674776C46F54b2843B67824F3884419c0",
+          "status": "deployed",
+          "implementation": "0x316a29E31f3487D47E5D7832d51A927f020369a6",
+          "deploymentBlock": 324830883,
+          "runtimeCodehash": "0xaadfd24bc1eb4fac9d47928bb9fd215312e32126e062886badabf40abbe543fb"
+        },
+        "POLSplitter": {
+          "abi": "POLSplitterUpgradeable",
+          "address": "0x08878e06190129368F825815d72d5D12D8902f78",
+          "status": "deployed",
+          "implementation": "0xCA800040dddA3678Ee7FBe0E9d6Dc46A788493b0",
+          "deploymentBlock": 324830883,
+          "runtimeCodehash": "0x5abc850942c942f6dcbfe9e997a48ba9665558be939080597d6c657897cebfbf"
+        },
+        "MemeverseSwapRouter": {
+          "abi": "MemeverseSwapRouter",
+          "address": "0x1a1C489A8C1c227FC9ba36970Fd6DaA7F66516B7",
+          "status": "deployed",
+          "deploymentBlock": 324830883,
+          "runtimeCodehash": "0x4cf2c95cb81a69556fdbd585faeff9a06816bb7af1afeb179b0242be0c891ea5"
+        },
+        "MemeverseYTFlashSwapRouter": {
+          "abi": "MemeverseYTFlashSwapRouter",
+          "address": "0x2e332905718a1a7FaCF9ADC66240cBc131f686F3",
+          "status": "deployed",
+          "deploymentBlock": 324830883,
+          "runtimeCodehash": "0x8e0fc41267aa3c207a484f19f3f54ca36078ff515073e491c4da63dd37f5ba58"
+        },
+        "MemeverseUniswapHookLens": {
+          "abi": "MemeverseUniswapHookLens",
+          "address": "0xf3FA268fa485EB5Dcf470fCDa3f9bd739f0f9A40",
+          "status": "deployed",
+          "deploymentBlock": 324830883,
+          "runtimeCodehash": "0x2026c1f93d2b5696c7848447c35722943fa1c8fd707360fdbf0b582e99a9e80e"
+        },
+        "MemeverseUniswapHook": {
+          "abi": "MemeverseUniswapHookUpgradeable",
+          "address": "0xa9aB84AD2B7106f387356cb7e286C998339Fa8Cc",
+          "status": "deployed",
+          "implementation": "0x11D55F3d0aaAb27319862aB82ecafDe12A03E752",
+          "deploymentBlock": 324830883,
+          "runtimeCodehash": "0x2ea2c7c345a2369292934123f49e26f69a41bd1e785327318aac1c3b8485c881"
+        },
+        "Permit2": {
+          "abi": "Permit2",
+          "address": "0x000000000022D473030F116dDEE9F6B43aC78BA3",
+          "status": "deployed",
+          "runtimeCodehash": "0x055d90ff6146107f315c7c306b841138ec59c541a8e4e04df787c38ce400a1e4",
+          "note": "address = MemeverseSwapRouter.permit2() immutable on all three chains (frozen script CANONICAL_PERMIT2); Uniswap canonical Permit2 singleton — same address live on Ethereum mainnet; per-chain codehash differs by design (chainId inside the DOMAIN_SEPARATOR immutable)"
+        },
+        "Memecoin": {
+          "abi": "Memecoin",
+          "address": null,
+          "status": "dynamic",
+          "implementation": "0xCC65EA3d023e4061C7B5d8987a2e05C384790C76",
+          "deploymentBlock": 324830883,
+          "runtimeCodehash": "0xb70d32325ba45b245505cbb8eafd226ea6f47e0765e9797dd367254a72cb244e",
+          "note": "per-verse instances are deployed at runtime via MemeverseProxyDeployer"
+        },
+        "MemePol": {
+          "abi": "MemePol",
+          "address": null,
+          "status": "dynamic",
+          "implementation": "0x3fa4E98B96a0b1994beaFBB927767Df5BF854BEb",
+          "deploymentBlock": 324830883,
+          "runtimeCodehash": "0xa782ddf4ecea8116c0e8efa638506a8eb98653bf388928a75e967aa71e083f3d",
+          "note": "per-verse instances are deployed at runtime via MemeverseProxyDeployer"
+        },
+        "UniswapLP": {
+          "abi": "UniswapLP",
+          "address": null,
+          "status": "dynamic",
+          "implementation": "0xb2689df756D025afe075EBE4CEf7f0aDE01d718b",
+          "deploymentBlock": 324830883,
+          "runtimeCodehash": "0x1f13ea9c71e4ae87a939879b62bca7bc240723b6b9e19d426a7a9cd968fdbf3e",
+          "note": "per-verse instances are deployed at runtime via MemeverseProxyDeployer"
+        },
+        "MemecoinYieldVault": {
+          "abi": "MemecoinYieldVault",
+          "address": null,
+          "status": "dynamic",
+          "implementation": "0xdee43b9B8972623d34302242C755E197dEdb199b",
+          "deploymentBlock": 324830883,
+          "runtimeCodehash": "0x1d09ab35fa72913f901e3dffadacbbdf4fcebefe23f3297942b644f8c9a6f876",
+          "note": "per-verse instances are deployed at runtime via MemeverseProxyDeployer"
+        },
+        "MemecoinDaoGovernor": {
+          "abi": "MemecoinDaoGovernorUpgradeable",
+          "address": null,
+          "status": "dynamic",
+          "implementation": "0x0A0540779f04dA0aD8242E0CA63262CFC1e49BA3",
+          "deploymentBlock": 324830883,
+          "runtimeCodehash": "0xa0275b811f6f28211f533b7a4261e38669583e79bd5733d6d651cf21832b3803",
+          "note": "per-verse instances are deployed at runtime via MemeverseProxyDeployer"
+        },
+        "GovernanceCycleIncentivizer": {
+          "abi": "GovernanceCycleIncentivizerUpgradeable",
+          "address": null,
+          "status": "dynamic",
+          "implementation": "0xAD8fF4F8ad777B6Cf8766b06Ac9aE7b6Fb76d799",
+          "deploymentBlock": 324830883,
+          "runtimeCodehash": "0x44666b8a52066eab2325d457d2b6683d8c3282f8123bb3f2ffdcea322bbc71ae",
+          "note": "per-verse instances are deployed at runtime via MemeverseProxyDeployer"
+        },
+        "PrincipalToken": {
+          "abi": "PrincipalToken",
+          "address": "0x7B057e6D70D0d4cCF9cb3170bc828b282789de1B",
+          "status": "deployed",
+          "deploymentBlock": 324830883,
+          "runtimeCodehash": "0xa53dd204c12e0c29c758fca725602bc48a88de5b846bb8fc4b45cf97107dd30e",
+          "note": "genesis-pair instance; per-verse pairs deploy dynamically via POLSplitter"
+        },
+        "YieldToken": {
+          "abi": "YieldToken",
+          "address": "0x2C21Efc734F05a66b58057e7dBaC18A41E978443",
+          "status": "deployed",
+          "deploymentBlock": 324830883,
+          "runtimeCodehash": "0x22bdf42581f383d62607400b962991686c8d40168dfb2b615f414acc0e715741",
+          "note": "genesis-pair instance; per-verse pairs deploy dynamically via POLSplitter"
+        },
+        "OmnichainMemecoinStaker": {
+          "abi": "OmnichainMemecoinStakerUpgradeable",
+          "address": "0xaA288D2A89F2BfE86D14a34DF64Da3Cdf0a24773",
+          "status": "deployed",
+          "implementation": "0xb3f4B98B1Bf67E2F0ACd4de1cbD6f0eFFe9b8747",
+          "deploymentBlock": 324830883,
+          "runtimeCodehash": "0xaadfd24bc1eb4fac9d47928bb9fd215312e32126e062886badabf40abbe543fb"
+        },
+        "MemeverseOmnichainInteroperation": {
+          "abi": "MemeverseOmnichainInteroperation",
+          "address": "0x661c74C9c6a5E7Deeb9f0E8c9e063B9ae1Ba8901",
+          "status": "deployed",
+          "deploymentBlock": 324830883,
+          "runtimeCodehash": "0xca550aa4c6a55467ecf8626be04f87dc41c12a52ab5e8a3980583ef70da7139d"
+        },
+        "MemeverseProxyDeployer": {
+          "abi": "MemeverseProxyDeployer",
+          "address": "0x86631aedabEeC91Ce5dd91d698E97eb9E7BbD4AB",
+          "status": "deployed",
+          "deploymentBlock": 324830883,
+          "runtimeCodehash": "0xe4955cccd73a00e602e7a2893f5362af4b09649b1b3b0c0f6c5d7a2177593475"
+        },
+        "OutrunRouter": {
+          "abi": "OutrunRouter",
+          "address": "0x2311241CB70205700442D82335F78E3C1c66ADd1",
+          "status": "deployed",
+          "deploymentBlock": 324830883,
+          "runtimeCodehash": "0x7a4179ff57b531658a4a3df3ca4a1d99f695e3e1063d78692542c778d39e13b3"
+        },
+        "OutrunStakingPosition": {
+          "abi": "OutrunStakingPositionUpgradeable",
+          "address": null,
+          "status": "deployed",
+          "instances": {
+            "sUSDS": {
+              "address": "0x77a4E3Ac02B1C43dF13016429472F8740aeB6368",
+              "implementation": "0x69A333430A4C75F6146ad268f03587583b2f3af3",
+              "deploymentBlock": 324830883,
+              "runtimeCodehash": "0x901a64f12d492a3100e63b5dfa443831e68a375e93e484d9588f9fbff1e2b46b"
+            },
+            "aUSDC": {
+              "address": "0xfDFd59FacadF93F5FaB399a6Bec7f651e471034F",
+              "implementation": "0x967130B6EFF6f74Bdb02fFb63A58eB4312CE15BB",
+              "deploymentBlock": 324830883,
+              "runtimeCodehash": "0x901a64f12d492a3100e63b5dfa443831e68a375e93e484d9588f9fbff1e2b46b"
+            }
+          }
+        },
+        "OutrunPSM": {
+          "abi": "OutrunPSMUpgradeable",
+          "address": null,
+          "status": "deployed",
+          "instances": {
+            "UBNB": {
+              "address": "0x11f1f33c7b155F98F83009df65a0058DCbeE07Bf",
+              "implementation": "0xaaA44e5840Cb3B36a164F6C2F379FE9514AB1fd3",
+              "deploymentBlock": 324830883,
+              "runtimeCodehash": "0x901a64f12d492a3100e63b5dfa443831e68a375e93e484d9588f9fbff1e2b46b"
+            },
+            "UUSD": {
+              "address": "0xf971337fB3B813453AC0E2ef639A9abB91b02676",
+              "implementation": "0x9D6181930Ef098b1a16aC850CdbB4D654ab86A87",
+              "deploymentBlock": 324830883,
+              "runtimeCodehash": "0x901a64f12d492a3100e63b5dfa443831e68a375e93e484d9588f9fbff1e2b46b"
+            },
+            "UETH": {
+              "address": "0xFcb9F9D002eE4AD994A589427F64E37FC09D9EC1",
+              "implementation": "0x68734B7ACf342E67D8a87f126ed4c38F100E02CC",
+              "deploymentBlock": 324830883,
+              "runtimeCodehash": "0x901a64f12d492a3100e63b5dfa443831e68a375e93e484d9588f9fbff1e2b46b"
+            }
+          }
+        },
+        "OutrunUSRVault": {
+          "abi": "OutrunUSRVaultUpgradeable",
+          "address": null,
+          "status": "deployed",
+          "instances": {
+            "UBNB": {
+              "address": "0x12559b7e18Fa6563d8DE65207c90403f0B9d87aA",
+              "implementation": "0x7DaFB21A6DB27E134a4d2CeDE524a8E398ca2287",
+              "deploymentBlock": 324830883,
+              "runtimeCodehash": "0x901a64f12d492a3100e63b5dfa443831e68a375e93e484d9588f9fbff1e2b46b"
+            },
+            "UUSD": {
+              "address": "0x18AbA763228222042030CE98015f23AB5396AB96",
+              "implementation": "0x4d17087B03e426373874e4a8BFc21257cC52454D",
+              "deploymentBlock": 324830883,
+              "runtimeCodehash": "0x901a64f12d492a3100e63b5dfa443831e68a375e93e484d9588f9fbff1e2b46b"
+            },
+            "UETH": {
+              "address": "0x67f8Aa0730e66b47E58fae1ddaeD5e849436D20C",
+              "implementation": "0xcF3Ee4E2A6a18A2979A77c840Ab19cdff540c116",
+              "deploymentBlock": 324830883,
+              "runtimeCodehash": "0x901a64f12d492a3100e63b5dfa443831e68a375e93e484d9588f9fbff1e2b46b"
+            }
+          }
+        },
+        "UAsset": {
+          "abi": "OutrunUniversalAssetsUpgradeable",
+          "address": null,
+          "status": "deployed",
+          "instances": {
+            "UETH": {
+              "address": "0x111644088892a3475920f34197413DF4e5330571",
+              "implementation": "0x516241903Bed1532333D59A80DcF06F1A097f29A",
+              "deploymentBlock": 324830883,
+              "runtimeCodehash": "0xac8b82c8295277453b3398cc49986573ed2e1ed8c9d318580b43d7585142a4ea"
+            },
+            "UUSD": {
+              "address": "0x2f5aEebaD7A7273d48fC1418bFDf61a3B0966D44",
+              "implementation": "0x6865003548728C3Bb559Ece93853FDd99b3858C2",
+              "deploymentBlock": 324830883,
+              "runtimeCodehash": "0xac8b82c8295277453b3398cc49986573ed2e1ed8c9d318580b43d7585142a4ea"
+            },
+            "UBNB": {
+              "address": "0xb8dD7f57bfBd59BaBa3786b0CBA2344CC832347C",
+              "implementation": "0xEF5904E653c33041217c63b6D7C56047AA30D6E2",
+              "deploymentBlock": 324830883,
+              "runtimeCodehash": "0xac8b82c8295277453b3398cc49986573ed2e1ed8c9d318580b43d7585142a4ea"
+            }
+          }
+        },
+        "Faucet": {
+          "abi": "Faucet",
+          "address": "0x79f5DB97BB2043e25BfAc4B639D2214C74A1B808",
+          "status": "deployed",
+          "deploymentBlock": 324830883,
+          "runtimeCodehash": "0xd5eabdc403916ae27b2faecde34201a1dd014ac5c00d4d0f10d7b166ce1bcfa3"
+        },
+        "MockUSDC": {
+          "abi": "MockUSDC",
+          "address": "0x9ecdcfdF49186B1CC2641DE78Eb9CA549Ecf7053",
+          "status": "deployed",
+          "deploymentBlock": 324830883,
+          "runtimeCodehash": "0xdaded3a39b4bb4912ab55d94501e6d2cd1831795abb8e8566178aea0a64272a1"
+        },
+        "MockSUSDS": {
+          "abi": "MockSUSDS",
+          "address": "0x88C0098697e508981A3a777D2f54e7a5C0991223",
+          "status": "deployed",
+          "deploymentBlock": 324830883,
+          "runtimeCodehash": "0x46607dc56e6e057cb4b5027a2080249f6771bed4e533a4ecc3ca84c5a554e3be"
+        },
+        "MockAUSDC": {
+          "abi": "MockAUSDC",
+          "address": "0xA40B3c80CFbe85A015e595578AF2C7d06E1fFB68",
+          "status": "deployed",
+          "deploymentBlock": 324830883,
+          "runtimeCodehash": "0x716d22e670094c95038a8b15938e206e3e3d630d0af9daadb1104f1966c04fda"
+        },
+        "MockOutrunAUSDCSY": {
+          "abi": "MockOutrunAUSDCSYUpgradeable",
+          "address": "0x77A4527a6fe948B942dFAC03647e121EF05876e7",
+          "status": "deployed",
+          "implementation": "0x44dEc40a63A15c2be46bc27caC6fEEa39268e756",
+          "deploymentBlock": 324830883,
+          "runtimeCodehash": "0x901a64f12d492a3100e63b5dfa443831e68a375e93e484d9588f9fbff1e2b46b"
+        },
+        "MockOutrunSUSDSSY": {
+          "abi": "MockOutrunSUSDSSYUpgradeable",
+          "address": "0x8844d0E8db90A182Ede66aD32ca68950Bfa52A6d",
+          "status": "deployed",
+          "implementation": "0x17A5986DEd92034D2DE9A8B2299A94683675969d",
+          "deploymentBlock": 324830883,
+          "runtimeCodehash": "0x901a64f12d492a3100e63b5dfa443831e68a375e93e484d9588f9fbff1e2b46b"
+        },
+        "OutrunWstETHSY": {
+          "abi": "OutrunWstETHSYUpgradeable",
+          "address": null,
+          "status": "undeployed",
+          "note": "Ethereum Sepolia only"
+        },
+        "OutrunStakedUSDeSY": {
+          "abi": "OutrunStakedUSDeSYUpgradeable",
+          "address": null,
+          "status": "undeployed",
+          "note": "Ethereum Sepolia only"
+        },
+        "OutrunSlisBNBSY": {
+          "abi": "OutrunSlisBNBSYUpgradeable",
+          "address": null,
+          "status": "undeployed",
+          "note": "BSC Testnet only; chain not in the current set"
+        },
+        "OutrunAaveV3SY": {
+          "abi": "OutrunAaveV3SYUpgradeable",
+          "address": null,
+          "status": "undeployed",
+          "note": "Base Sepolia only"
+        },
+        "GenesisCreditRegistry": {
+          "abi": "GenesisCredit",
+          "address": "0x129126be086316347dCe4eF9072D12986cD0CcaF",
+          "status": "deployed",
+          "deploymentBlock": 324830883,
+          "runtimeCodehash": "0xefccdd1ef0e71aede5991ac15028697d3c6ef9dee317f788575f247ef8165e4e",
+          "note": "registry dispenses per-verse GenesisCredit credits (home chain = Ethereum Sepolia per GENESIS_CREDIT_HOME_EID); abi field points at the credit token ABI — the registry itself is not a frontend call target"
+        },
+        "GenesisCredit": {
+          "abi": "GenesisCredit",
+          "address": null,
+          "status": "deployed",
+          "instances": {
+            "UETH": {
+              "address": "0xd4696EFC4Fbf41F554c88e6De12d3Fc3cb8642da",
+              "deploymentBlock": 324830883,
+              "runtimeCodehash": "0xb688cb04e8170ff21604e6b270d637f8791e8ae59b2e0cb03368e3c99e906e1f"
+            },
+            "UUSD": {
+              "address": "0x22582459e2c3CFCCb1A520d81B2A2289A2F40100",
+              "deploymentBlock": 324830883,
+              "runtimeCodehash": "0xb688cb04e8170ff21604e6b270d637f8791e8ae59b2e0cb03368e3c99e906e1f"
+            },
+            "UBNB": {
+              "address": "0x48019565601e01c1A8016112F5B5B90E07c7ebF3",
+              "deploymentBlock": 324830883,
+              "runtimeCodehash": "0xb688cb04e8170ff21604e6b270d637f8791e8ae59b2e0cb03368e3c99e906e1f"
+            }
+          },
+          "note": "this generation's credit trio, dispensed via Faucet claimHeld"
+        }
+      }
+    },
+    "11155111": {
+      "kernel7702": {
+        "implementation": "0xd6CEDDe84be40893d153Be9d467CD6aD37875b28",
+        "runtimeCodehash": "0x1cacd781072bcb657a6306afd074049f35d0a9d7f50eccda9b12bdd00c636995",
+        "observedBlock": null
+      },
+      "contracts": {
+        "MemeverseLauncher": {
+          "abi": "MemeverseLauncherUpgradeable",
+          "address": "0xA496ee49885648ac2B42162a37F3Df002be41702",
+          "status": "deployed",
+          "implementation": "0x2cEa68acaCa16de67Ccd90ba4E37E47c3AE56a6b",
+          "deploymentBlock": 12037490,
+          "runtimeCodehash": "0xd5f442d9d013c3e7080e37267285da2ac59fd1da9de811ea955ad1fb6465bcda"
+        },
+        "MemeverseRegistrarOmnichain": {
+          "abi": "MemeverseRegistrarOmnichain",
+          "address": null,
+          "status": "undeployed",
+          "note": "center chain (11155111) uses MemeverseRegistrarAtLocal; user entry there is MemeverseRegistrationCenter"
+        },
+        "MemeverseFeePreviewReader": {
+          "abi": "MemeverseFeePreviewReader",
+          "address": "0x027F6b1410acD609EA55ea886055dA9b9113763a",
+          "status": "deployed",
+          "deploymentBlock": 12037490,
+          "runtimeCodehash": "0x4b7012df836d90d69b32df7c0ccbe983afbba6e2ddf504db15ad911f9504025f"
+        },
+        "POLend": {
+          "abi": "POLendUpgradeable",
+          "address": "0x694c0F0674776C46F54b2843B67824F3884419c0",
+          "status": "deployed",
+          "implementation": "0x316a29E31f3487D47E5D7832d51A927f020369a6",
+          "deploymentBlock": 12037490,
+          "runtimeCodehash": "0xaadfd24bc1eb4fac9d47928bb9fd215312e32126e062886badabf40abbe543fb"
+        },
+        "POLSplitter": {
+          "abi": "POLSplitterUpgradeable",
+          "address": "0x08878e06190129368F825815d72d5D12D8902f78",
+          "status": "deployed",
+          "implementation": "0xCA800040dddA3678Ee7FBe0E9d6Dc46A788493b0",
+          "deploymentBlock": 12037490,
+          "runtimeCodehash": "0x5abc850942c942f6dcbfe9e997a48ba9665558be939080597d6c657897cebfbf"
+        },
+        "MemeverseSwapRouter": {
+          "abi": "MemeverseSwapRouter",
+          "address": "0x1a1C489A8C1c227FC9ba36970Fd6DaA7F66516B7",
+          "status": "deployed",
+          "deploymentBlock": 12037490,
+          "runtimeCodehash": "0x481da6c42913da8f9a617e648c7e1c402e3942a3510dad1c19c07edef8aebddc"
+        },
+        "MemeverseYTFlashSwapRouter": {
+          "abi": "MemeverseYTFlashSwapRouter",
+          "address": "0x2e332905718a1a7FaCF9ADC66240cBc131f686F3",
+          "status": "deployed",
+          "deploymentBlock": 12037490,
+          "runtimeCodehash": "0xbd0b06c221c7acde37757f1f8f303742e486f3b691d5d2c917ea145ef00918a9"
+        },
+        "MemeverseUniswapHookLens": {
+          "abi": "MemeverseUniswapHookLens",
+          "address": "0xf3FA268fa485EB5Dcf470fCDa3f9bd739f0f9A40",
+          "status": "deployed",
+          "deploymentBlock": 12037490,
+          "runtimeCodehash": "0xc9994e9d544e716b13bea820396507175e2c7695c22faf28f2d2f0926b698097"
+        },
+        "MemeverseUniswapHook": {
+          "abi": "MemeverseUniswapHookUpgradeable",
+          "address": "0xa9aB84AD2B7106f387356cb7e286C998339Fa8Cc",
+          "status": "deployed",
+          "implementation": "0x11D55F3d0aaAb27319862aB82ecafDe12A03E752",
+          "deploymentBlock": 12037490,
+          "runtimeCodehash": "0x2ea2c7c345a2369292934123f49e26f69a41bd1e785327318aac1c3b8485c881"
+        },
+        "Permit2": {
+          "abi": "Permit2",
+          "address": "0x000000000022D473030F116dDEE9F6B43aC78BA3",
+          "status": "deployed",
+          "runtimeCodehash": "0x96d9f5c3f0fb0423426b7f970186235b7347027f4e5c19c40c412b7d97fc3751",
+          "note": "address = MemeverseSwapRouter.permit2() immutable on all three chains (frozen script CANONICAL_PERMIT2); Uniswap canonical Permit2 singleton — same address live on Ethereum mainnet; per-chain codehash differs by design (chainId inside the DOMAIN_SEPARATOR immutable)"
+        },
+        "Memecoin": {
+          "abi": "Memecoin",
+          "address": null,
+          "status": "dynamic",
+          "implementation": "0xCC65EA3d023e4061C7B5d8987a2e05C384790C76",
+          "deploymentBlock": 12037490,
+          "runtimeCodehash": "0xb70d32325ba45b245505cbb8eafd226ea6f47e0765e9797dd367254a72cb244e",
+          "note": "per-verse instances are deployed at runtime via MemeverseProxyDeployer"
+        },
+        "MemePol": {
+          "abi": "MemePol",
+          "address": null,
+          "status": "dynamic",
+          "implementation": "0x3fa4E98B96a0b1994beaFBB927767Df5BF854BEb",
+          "deploymentBlock": 12037490,
+          "runtimeCodehash": "0xa782ddf4ecea8116c0e8efa638506a8eb98653bf388928a75e967aa71e083f3d",
+          "note": "per-verse instances are deployed at runtime via MemeverseProxyDeployer"
+        },
+        "UniswapLP": {
+          "abi": "UniswapLP",
+          "address": null,
+          "status": "dynamic",
+          "implementation": "0xb2689df756D025afe075EBE4CEf7f0aDE01d718b",
+          "deploymentBlock": 12037490,
+          "runtimeCodehash": "0x1f13ea9c71e4ae87a939879b62bca7bc240723b6b9e19d426a7a9cd968fdbf3e",
+          "note": "per-verse instances are deployed at runtime via MemeverseProxyDeployer"
+        },
+        "MemecoinYieldVault": {
+          "abi": "MemecoinYieldVault",
+          "address": null,
+          "status": "dynamic",
+          "implementation": "0xdee43b9B8972623d34302242C755E197dEdb199b",
+          "deploymentBlock": 12037490,
+          "runtimeCodehash": "0x1d09ab35fa72913f901e3dffadacbbdf4fcebefe23f3297942b644f8c9a6f876",
+          "note": "per-verse instances are deployed at runtime via MemeverseProxyDeployer"
+        },
+        "MemecoinDaoGovernor": {
+          "abi": "MemecoinDaoGovernorUpgradeable",
+          "address": null,
+          "status": "dynamic",
+          "implementation": "0x0A0540779f04dA0aD8242E0CA63262CFC1e49BA3",
+          "deploymentBlock": 12037490,
+          "runtimeCodehash": "0xa0275b811f6f28211f533b7a4261e38669583e79bd5733d6d651cf21832b3803",
+          "note": "per-verse instances are deployed at runtime via MemeverseProxyDeployer"
+        },
+        "GovernanceCycleIncentivizer": {
+          "abi": "GovernanceCycleIncentivizerUpgradeable",
+          "address": null,
+          "status": "dynamic",
+          "implementation": "0xAD8fF4F8ad777B6Cf8766b06Ac9aE7b6Fb76d799",
+          "deploymentBlock": 12037490,
+          "runtimeCodehash": "0x44666b8a52066eab2325d457d2b6683d8c3282f8123bb3f2ffdcea322bbc71ae",
+          "note": "per-verse instances are deployed at runtime via MemeverseProxyDeployer"
+        },
+        "PrincipalToken": {
+          "abi": "PrincipalToken",
+          "address": "0x7B057e6D70D0d4cCF9cb3170bc828b282789de1B",
+          "status": "deployed",
+          "deploymentBlock": 12037490,
+          "runtimeCodehash": "0xa53dd204c12e0c29c758fca725602bc48a88de5b846bb8fc4b45cf97107dd30e",
+          "note": "genesis-pair instance; per-verse pairs deploy dynamically via POLSplitter"
+        },
+        "YieldToken": {
+          "abi": "YieldToken",
+          "address": "0x2C21Efc734F05a66b58057e7dBaC18A41E978443",
+          "status": "deployed",
+          "deploymentBlock": 12037490,
+          "runtimeCodehash": "0x22bdf42581f383d62607400b962991686c8d40168dfb2b615f414acc0e715741",
+          "note": "genesis-pair instance; per-verse pairs deploy dynamically via POLSplitter"
+        },
+        "OmnichainMemecoinStaker": {
+          "abi": "OmnichainMemecoinStakerUpgradeable",
+          "address": "0xaA288D2A89F2BfE86D14a34DF64Da3Cdf0a24773",
+          "status": "deployed",
+          "implementation": "0xb3f4B98B1Bf67E2F0ACd4de1cbD6f0eFFe9b8747",
+          "deploymentBlock": 12037490,
+          "runtimeCodehash": "0xaadfd24bc1eb4fac9d47928bb9fd215312e32126e062886badabf40abbe543fb"
+        },
+        "MemeverseOmnichainInteroperation": {
+          "abi": "MemeverseOmnichainInteroperation",
+          "address": "0x661c74C9c6a5E7Deeb9f0E8c9e063B9ae1Ba8901",
+          "status": "deployed",
+          "deploymentBlock": 12037490,
+          "runtimeCodehash": "0xca550aa4c6a55467ecf8626be04f87dc41c12a52ab5e8a3980583ef70da7139d"
+        },
+        "MemeverseProxyDeployer": {
+          "abi": "MemeverseProxyDeployer",
+          "address": "0x86631aedabEeC91Ce5dd91d698E97eb9E7BbD4AB",
+          "status": "deployed",
+          "deploymentBlock": 12037490,
+          "runtimeCodehash": "0xe4955cccd73a00e602e7a2893f5362af4b09649b1b3b0c0f6c5d7a2177593475"
+        },
+        "OutrunRouter": {
+          "abi": "OutrunRouter",
+          "address": "0x2311241CB70205700442D82335F78E3C1c66ADd1",
+          "status": "deployed",
+          "deploymentBlock": 12037490,
+          "runtimeCodehash": "0x7a4179ff57b531658a4a3df3ca4a1d99f695e3e1063d78692542c778d39e13b3"
+        },
+        "OutrunStakingPosition": {
+          "abi": "OutrunStakingPositionUpgradeable",
+          "address": null,
+          "status": "deployed",
+          "instances": {
+            "sUSDS": {
+              "address": "0x77a4E3Ac02B1C43dF13016429472F8740aeB6368",
+              "implementation": "0x69A333430A4C75F6146ad268f03587583b2f3af3",
+              "deploymentBlock": 12037490,
+              "runtimeCodehash": "0x901a64f12d492a3100e63b5dfa443831e68a375e93e484d9588f9fbff1e2b46b"
+            },
+            "sUSDe": {
+              "address": "0xECdE428dEeA39c3B4D3B70d086B07dcFA68Ecc91",
+              "implementation": "0x62b101254E275BB1fD84169e01BC7faE4e63BE51",
+              "deploymentBlock": 12037490,
+              "runtimeCodehash": "0x901a64f12d492a3100e63b5dfa443831e68a375e93e484d9588f9fbff1e2b46b"
+            },
+            "wstETH": {
+              "address": "0xF3C53EcAbF3B55702c21FfCD35A04d52ccf8D704",
+              "implementation": "0x5bF78a552De44d862Ed6A583F395A49504d3A239",
+              "deploymentBlock": 12037490,
+              "runtimeCodehash": "0x901a64f12d492a3100e63b5dfa443831e68a375e93e484d9588f9fbff1e2b46b"
+            },
+            "aUSDC": {
+              "address": "0xfDFd59FacadF93F5FaB399a6Bec7f651e471034F",
+              "implementation": "0x967130B6EFF6f74Bdb02fFb63A58eB4312CE15BB",
+              "deploymentBlock": 12037490,
+              "runtimeCodehash": "0x901a64f12d492a3100e63b5dfa443831e68a375e93e484d9588f9fbff1e2b46b"
+            }
+          }
+        },
+        "OutrunPSM": {
+          "abi": "OutrunPSMUpgradeable",
+          "address": null,
+          "status": "deployed",
+          "instances": {
+            "UBNB": {
+              "address": "0x11f1f33c7b155F98F83009df65a0058DCbeE07Bf",
+              "implementation": "0xaaA44e5840Cb3B36a164F6C2F379FE9514AB1fd3",
+              "deploymentBlock": 12037490,
+              "runtimeCodehash": "0x901a64f12d492a3100e63b5dfa443831e68a375e93e484d9588f9fbff1e2b46b"
+            },
+            "UUSD": {
+              "address": "0xf971337fB3B813453AC0E2ef639A9abB91b02676",
+              "implementation": "0x9D6181930Ef098b1a16aC850CdbB4D654ab86A87",
+              "deploymentBlock": 12037490,
+              "runtimeCodehash": "0x901a64f12d492a3100e63b5dfa443831e68a375e93e484d9588f9fbff1e2b46b"
+            },
+            "UETH": {
+              "address": "0xFcb9F9D002eE4AD994A589427F64E37FC09D9EC1",
+              "implementation": "0x68734B7ACf342E67D8a87f126ed4c38F100E02CC",
+              "deploymentBlock": 12037490,
+              "runtimeCodehash": "0x901a64f12d492a3100e63b5dfa443831e68a375e93e484d9588f9fbff1e2b46b"
+            }
+          }
+        },
+        "OutrunUSRVault": {
+          "abi": "OutrunUSRVaultUpgradeable",
+          "address": null,
+          "status": "deployed",
+          "instances": {
+            "UBNB": {
+              "address": "0x12559b7e18Fa6563d8DE65207c90403f0B9d87aA",
+              "implementation": "0x7DaFB21A6DB27E134a4d2CeDE524a8E398ca2287",
+              "deploymentBlock": 12037490,
+              "runtimeCodehash": "0x901a64f12d492a3100e63b5dfa443831e68a375e93e484d9588f9fbff1e2b46b"
+            },
+            "UUSD": {
+              "address": "0x18AbA763228222042030CE98015f23AB5396AB96",
+              "implementation": "0x4d17087B03e426373874e4a8BFc21257cC52454D",
+              "deploymentBlock": 12037490,
+              "runtimeCodehash": "0x901a64f12d492a3100e63b5dfa443831e68a375e93e484d9588f9fbff1e2b46b"
+            },
+            "UETH": {
+              "address": "0x67f8Aa0730e66b47E58fae1ddaeD5e849436D20C",
+              "implementation": "0xcF3Ee4E2A6a18A2979A77c840Ab19cdff540c116",
+              "deploymentBlock": 12037490,
+              "runtimeCodehash": "0x901a64f12d492a3100e63b5dfa443831e68a375e93e484d9588f9fbff1e2b46b"
+            }
+          }
+        },
+        "UAsset": {
+          "abi": "OutrunUniversalAssetsUpgradeable",
+          "address": null,
+          "status": "deployed",
+          "instances": {
+            "UETH": {
+              "address": "0x111644088892a3475920f34197413DF4e5330571",
+              "implementation": "0x516241903Bed1532333D59A80DcF06F1A097f29A",
+              "deploymentBlock": 12037490,
+              "runtimeCodehash": "0xac8b82c8295277453b3398cc49986573ed2e1ed8c9d318580b43d7585142a4ea"
+            },
+            "UUSD": {
+              "address": "0x2f5aEebaD7A7273d48fC1418bFDf61a3B0966D44",
+              "implementation": "0x6865003548728C3Bb559Ece93853FDd99b3858C2",
+              "deploymentBlock": 12037490,
+              "runtimeCodehash": "0xac8b82c8295277453b3398cc49986573ed2e1ed8c9d318580b43d7585142a4ea"
+            },
+            "UBNB": {
+              "address": "0xb8dD7f57bfBd59BaBa3786b0CBA2344CC832347C",
+              "implementation": "0xEF5904E653c33041217c63b6D7C56047AA30D6E2",
+              "deploymentBlock": 12037490,
+              "runtimeCodehash": "0xac8b82c8295277453b3398cc49986573ed2e1ed8c9d318580b43d7585142a4ea"
+            }
+          }
+        },
+        "Faucet": {
+          "abi": "Faucet",
+          "address": "0x79f5DB97BB2043e25BfAc4B639D2214C74A1B808",
+          "status": "deployed",
+          "deploymentBlock": 12037490,
+          "runtimeCodehash": "0xd5eabdc403916ae27b2faecde34201a1dd014ac5c00d4d0f10d7b166ce1bcfa3"
+        },
+        "MockUSDC": {
+          "abi": "MockUSDC",
+          "address": "0x9ecdcfdF49186B1CC2641DE78Eb9CA549Ecf7053",
+          "status": "deployed",
+          "deploymentBlock": 12037490,
+          "runtimeCodehash": "0xdaded3a39b4bb4912ab55d94501e6d2cd1831795abb8e8566178aea0a64272a1"
+        },
+        "MockSUSDS": {
+          "abi": "MockSUSDS",
+          "address": "0x88C0098697e508981A3a777D2f54e7a5C0991223",
+          "status": "deployed",
+          "deploymentBlock": 12037490,
+          "runtimeCodehash": "0x46607dc56e6e057cb4b5027a2080249f6771bed4e533a4ecc3ca84c5a554e3be"
+        },
+        "MockAUSDC": {
+          "abi": "MockAUSDC",
+          "address": "0xA40B3c80CFbe85A015e595578AF2C7d06E1fFB68",
+          "status": "deployed",
+          "deploymentBlock": 12037490,
+          "runtimeCodehash": "0x716d22e670094c95038a8b15938e206e3e3d630d0af9daadb1104f1966c04fda"
+        },
+        "MockOutrunAUSDCSY": {
+          "abi": "MockOutrunAUSDCSYUpgradeable",
+          "address": "0x77A4527a6fe948B942dFAC03647e121EF05876e7",
+          "status": "deployed",
+          "implementation": "0x44dEc40a63A15c2be46bc27caC6fEEa39268e756",
+          "deploymentBlock": 12037490,
+          "runtimeCodehash": "0x901a64f12d492a3100e63b5dfa443831e68a375e93e484d9588f9fbff1e2b46b"
+        },
+        "MockOutrunSUSDSSY": {
+          "abi": "MockOutrunSUSDSSYUpgradeable",
+          "address": "0x8844d0E8db90A182Ede66aD32ca68950Bfa52A6d",
+          "status": "deployed",
+          "implementation": "0x17A5986DEd92034D2DE9A8B2299A94683675969d",
+          "deploymentBlock": 12037490,
+          "runtimeCodehash": "0x901a64f12d492a3100e63b5dfa443831e68a375e93e484d9588f9fbff1e2b46b"
+        },
+        "OutrunWstETHSY": {
+          "abi": "OutrunWstETHSYUpgradeable",
+          "address": "0x4222733F161B04723Ef62F0341a9eB0dfaa68AF2",
+          "status": "deployed",
+          "implementation": "0x9d7c6Edf36bA39B1aa7eB453634FD6A066dDe157",
+          "deploymentBlock": 12037490,
+          "runtimeCodehash": "0x901a64f12d492a3100e63b5dfa443831e68a375e93e484d9588f9fbff1e2b46b"
+        },
+        "OutrunStakedUSDeSY": {
+          "abi": "OutrunStakedUSDeSYUpgradeable",
+          "address": "0x44b0d2f63852b2Ae45ECdce743E731563d50f542",
+          "status": "deployed",
+          "implementation": "0x2dE77dD559685f15254704a34881b5F4ad3C37d9",
+          "deploymentBlock": 12037490,
+          "runtimeCodehash": "0x901a64f12d492a3100e63b5dfa443831e68a375e93e484d9588f9fbff1e2b46b"
+        },
+        "OutrunSlisBNBSY": {
+          "abi": "OutrunSlisBNBSYUpgradeable",
+          "address": null,
+          "status": "undeployed",
+          "note": "BSC Testnet only; chain not in the current set"
+        },
+        "OutrunAaveV3SY": {
+          "abi": "OutrunAaveV3SYUpgradeable",
+          "address": null,
+          "status": "undeployed",
+          "note": "Base Sepolia only"
+        },
+        "MemeverseRegistrationCenter": {
+          "abi": "MemeverseRegistrationCenterUpgradeable",
+          "address": "0x6887a7d5799609fe6e7719E4441a33826e20e640",
+          "status": "deployed",
+          "implementation": "0x174E9B8936d5a62966dA906cD61E1Fb918e177d6",
+          "deploymentBlock": 12037490,
+          "runtimeCodehash": "0xaadfd24bc1eb4fac9d47928bb9fd215312e32126e062886badabf40abbe543fb"
+        },
+        "GenesisCreditRegistry": {
+          "abi": "GenesisCredit",
+          "address": "0x129126be086316347dCe4eF9072D12986cD0CcaF",
+          "status": "deployed",
+          "deploymentBlock": 12037490,
+          "runtimeCodehash": "0xefccdd1ef0e71aede5991ac15028697d3c6ef9dee317f788575f247ef8165e4e",
+          "note": "registry dispenses per-verse GenesisCredit credits (home chain = Ethereum Sepolia per GENESIS_CREDIT_HOME_EID); abi field points at the credit token ABI — the registry itself is not a frontend call target"
+        },
+        "GenesisCredit": {
+          "abi": "GenesisCredit",
+          "address": null,
+          "status": "deployed",
+          "instances": {
+            "UETH": {
+              "address": "0xd4696EFC4Fbf41F554c88e6De12d3Fc3cb8642da",
+              "deploymentBlock": 12037490,
+              "runtimeCodehash": "0xb688cb04e8170ff21604e6b270d637f8791e8ae59b2e0cb03368e3c99e906e1f"
+            },
+            "UUSD": {
+              "address": "0x22582459e2c3CFCCb1A520d81B2A2289A2F40100",
+              "deploymentBlock": 12037490,
+              "runtimeCodehash": "0xb688cb04e8170ff21604e6b270d637f8791e8ae59b2e0cb03368e3c99e906e1f"
+            },
+            "UBNB": {
+              "address": "0x48019565601e01c1A8016112F5B5B90E07c7ebF3",
+              "deploymentBlock": 12037490,
+              "runtimeCodehash": "0xb688cb04e8170ff21604e6b270d637f8791e8ae59b2e0cb03368e3c99e906e1f"
+            }
+          },
+          "note": "this generation's credit trio, dispensed via Faucet claimHeld"
+        }
+      }
+    }
+  }
+}
