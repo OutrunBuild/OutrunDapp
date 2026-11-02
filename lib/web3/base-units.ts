@@ -61,6 +61,18 @@ export const estimateBaseUnitsFloor = (value: number, decimals: number): bigint 
 export const estimateBaseUnitsCeil = (value: number, decimals: number): bigint =>
   estimateBaseUnits(value, decimals, 'ceil');
 
+/** Ceil a base-unit value by `bps` — max-in bounds (Uniswap rounding convention). */
+export function slipUp(value: bigint, bps: number): bigint {
+  const clamped = Math.max(0, Math.round(bps));
+  return (value * (BPS + BigInt(clamped)) + BPS - 1n) / BPS;
+}
+
+/** Floor a base-unit value by `bps` — min-out bounds (Uniswap rounding convention). */
+export function slipDown(value: bigint, bps: number): bigint {
+  const clamped = Math.min(10_000, Math.max(0, Math.round(bps)));
+  return (value * (BPS - BigInt(clamped))) / BPS;
+}
+
 /**
  * Exact base-units -> display string: whole part locale-grouped, fraction truncated (never
  * rounded) to `maxFractionDigits`, trailing zeros dropped. Uses Intl on BigInt so large

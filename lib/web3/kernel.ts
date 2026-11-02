@@ -69,21 +69,33 @@ export type SessionBatchParts = {
   preActions?: BatchExecution[];
   /** Swap-session guards — present only for hook-pool swap actions (see buildSessionWrite). */
   beginAccountSession?: BatchExecution;
+  /** Router-visible legs that must run after begin and before the single Router action
+   *  (e.g. the uAsset flash buy's POL/uAsset wrapper swap). */
+  sessionActions?: BatchExecution[];
   /** Exactly one Router action per batch. */
   routerAction: BatchExecution;
+  /** Router-visible legs that must run after the Router action but still inside the session
+   *  (e.g. the uAsset flash sell's wrapper, which spends the Router action's POL output). */
+  postSessionActions?: BatchExecution[];
   /** Swap-session guards — present only for hook-pool swap actions (see buildSessionWrite). */
   endAccountSession?: BatchExecution;
+  /** Cleanup legs after endAccountSession (e.g. approve(...,0)). */
+  postActions?: BatchExecution[];
 };
 
-/** Assemble the fixed call order: approvals? → preActions? → (begin → Router → end)? */
+/** Assemble the fixed call order:
+ *  approvals? → preActions? → (begin → sessionActions → Router → postSessionActions → end)? → postActions? */
 export function buildSessionBatch(parts: SessionBatchParts): BatchExecution[] {
   return [
     ...(parts.approval ? [parts.approval] : []),
     ...(parts.approvals ?? []),
     ...(parts.preActions ?? []),
     ...(parts.beginAccountSession ? [parts.beginAccountSession] : []),
+    ...(parts.sessionActions ?? []),
     parts.routerAction,
+    ...(parts.postSessionActions ?? []),
     ...(parts.endAccountSession ? [parts.endAccountSession] : []),
+    ...(parts.postActions ?? []),
   ];
 }
 

@@ -4,7 +4,13 @@
 // probe results instead.
 import type { PublicClient } from 'viem';
 import { ContractFunctionExecutionError } from 'viem';
-import type { ContractCallSpec, ProbeResult, ReceiptView, RpcPort } from './rpc-port';
+import type {
+  ContractCallSpec,
+  ContractLogSpec,
+  ProbeResult,
+  ReceiptView,
+  RpcPort,
+} from './rpc-port';
 
 const asAddress = (a: string) => a as `0x${string}`;
 
@@ -77,6 +83,24 @@ export function createViemRpcPort(client: PublicClient): RpcPort {
       };
       return view;
     },
+    async getLogs(spec: ContractLogSpec) {
+      const logs = await client.getLogs({
+        address: asAddress(spec.address),
+        abi: spec.abi,
+        eventName: spec.eventName,
+        ...(spec.args ? { args: spec.args } : {}),
+        fromBlock: spec.fromBlock ?? 0n,
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      } as any);
+      return logs.map(
+        (log: { blockNumber: bigint; args?: Record<string, unknown> | undefined }) => ({
+          blockNumber: Number(log.blockNumber),
+          args: (log.args ?? {}) as Record<string, unknown>,
+        }),
+      );
+    },
+    getBlockTimestamp: async (blockNumber: number) =>
+      (await client.getBlock({ blockNumber: BigInt(blockNumber) })).timestamp,
   };
 }
 

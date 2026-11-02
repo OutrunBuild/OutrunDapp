@@ -1,4 +1,4 @@
-// OutrunStakingPosition.slisBNB (BSC Testnet only): separate file so the arb/base manifests
+// OutrunStakingPosition.slisBNB (BSC only): separate file so the arb/base manifests
 // without this data source never compile these imports.
 import {
   Redeem as RedeemSlisbnb,

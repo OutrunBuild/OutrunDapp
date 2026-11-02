@@ -1,5 +1,5 @@
 // Read-side RPC client (architecture.md §5): viem fallback transport with health ranking and
-// multicall batching. Wallet-side wiring (Privy/Kernel/Type-4) is stage 6 -- this module must stay
+// multicall batching. Wallet-side wiring (Privy/Kernel/Type-4) lives elsewhere -- this module must stay
 // free of wallet concerns. Chains that resolve to not-configured (or undeployed without RPC)
 // return null; callers map that to the structured unavailable state, never to a public RPC.
 import { createPublicClient, fallback, http, type PublicClient } from 'viem';

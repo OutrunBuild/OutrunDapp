@@ -11,12 +11,12 @@ import { fileURLToPath } from 'node:url';
 import { getAddress } from 'viem';
 
 const repo = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
-const deployment = JSON.parse(readFileSync(join(repo, 'deployments/97.json'), 'utf8'));
+const deployment = JSON.parse(readFileSync(join(repo, 'deployments/11155111.json'), 'utf8'));
 
 // Chain resolution fails closed without RPC env placeholders — provision before the import.
-process.env.ALCHEMY_KEY_BSC_TESTNET ??= 'test-key';
-process.env.INFURA_KEY_BSC_TESTNET ??= 'test-key';
-process.env.SUBGRAPH_ENDPOINT_BSC_TESTNET ??= 'http://subgraph.test';
+process.env.ALCHEMY_KEY_ETHEREUM_SEPOLIA ??= 'test-key';
+process.env.INFURA_KEY_ETHEREUM_SEPOLIA ??= 'test-key';
+process.env.SUBGRAPH_ENDPOINT_ETHEREUM_SEPOLIA ??= 'http://subgraph.test';
 
 const E = 10n ** 18n;
 const ok = <T>(data: T) => ({ status: 'ok' as const, data });
@@ -34,7 +34,7 @@ const UUSD = deployment.contracts['UAsset.UUSD'];
 // genesis/refund or zero contracts — either bail would leave its key group unwarmed.
 function view(verseId: bigint) {
   return {
-    chainId: 97,
+    chainId: 11155111,
     verseId,
     name: 'Osmosis Kitty',
     symbol: 'OSMK',
@@ -48,7 +48,7 @@ function view(verseId: bigint) {
     incentivizer: INCENTIVIZER,
     endTime: 1800000000n,
     unlockTime: 1800000000n,
-    omnichainIds: [97n],
+    omnichainIds: [11155111n],
     communities: [],
     registeredAt: 1790000000n,
     raised: { genesis: 0n, leveraged: 0n, preorder: 0n },
@@ -70,6 +70,8 @@ vi.mock('@/lib/data/graph/graph-repository', () => ({
 const rpcMock = vi.hoisted(() => ({
   getVerseFinancials: vi.fn(),
   getVerseRuntime: vi.fn(),
+  getVerseStage: vi.fn(),
+  getVerseLockedAt: vi.fn(),
   getVersePtAddress: vi.fn(),
   getTokenBalances: vi.fn(),
   getTokenTotalSupply: vi.fn(),
@@ -94,7 +96,7 @@ vi.mock('@/lib/data/persisted-swr', () => seedMock);
 
 async function wireAllReadsOk(verseId: bigint) {
   graphMock.getVerseDetail.mockImplementation((chainId: number, id: bigint) =>
-    Promise.resolve(chainId === 97 && id === verseId ? ok(view(verseId)) : ok(null)),
+    Promise.resolve(chainId === 11155111 && id === verseId ? ok(view(verseId)) : ok(null)),
   );
   graphMock.getGovernanceStatus.mockResolvedValue(ok(null));
   // APR windows read settlement age + the price at each cutoff through the same group
@@ -110,6 +112,10 @@ async function wireAllReadsOk(verseId: bigint) {
     }),
   );
   rpcMock.getVerseRuntime.mockResolvedValue(ok({ remainingPreorderCapacity: 10n * E }));
+  // Head stage agrees with the subgraph row (the overlay no-ops); the settlement timestamp
+  // rides the RPC event log — the graph fallback only answers in the dedicated fallback test
+  rpcMock.getVerseStage.mockResolvedValue(ok('locked'));
+  rpcMock.getVerseLockedAt.mockResolvedValue(ok(1_700_000_000));
   rpcMock.getVersePtAddress.mockResolvedValue(ok(PT));
   rpcMock.getTokenBalances.mockResolvedValue(ok([]));
   rpcMock.getTokenTotalSupply.mockResolvedValue(ok(1_000_000n * E));
@@ -149,6 +155,8 @@ function readCount() {
     vault: rpcMock.getVaultState.mock.calls.length,
     split: rpcMock.getVerseSplitInfo.mock.calls.length,
     gov: rpcMock.getGovernanceSnapshot.mock.calls.length,
+    stage: rpcMock.getVerseStage.mock.calls.length,
+    lockedat: rpcMock.getVerseLockedAt.mock.calls.length,
   };
 }
 
@@ -190,16 +198,18 @@ describe('invalidateVerseConfig', () => {
     seedMock.deleteSeed.mockClear();
     adapter.invalidateVerseConfig('9001');
 
-    // Exactly this verse's six keys left the cache (and the seed disk); nothing else did.
+    // Exactly this verse's eight keys left the cache (and the seed disk); nothing else did.
     const dropped = seedMock.deleteSeed.mock.calls.map((call) => call[1]).sort();
     expect(dropped).toEqual(
       [
-        'verse-fin-97-9001',
+        'verse-fin-11155111-9001',
         'verse-meme-supply-9001',
-        'verse-trade-97-9001',
-        'verse-vault-97-9001',
-        'verse-split-97-9001',
-        'verse-gov-97-9001',
+        'verse-trade-11155111-9001',
+        'verse-vault-11155111-9001',
+        'verse-split-11155111-9001',
+        'verse-gov-11155111-9001',
+        'verse-stage-11155111-9001',
+        'verse-lockedat-11155111-9001',
       ].sort(),
     );
 
@@ -219,20 +229,22 @@ describe('invalidateVerseConfig', () => {
     expect(seedMock.deleteSeedsMatching).toHaveBeenCalledTimes(2);
     const diskMatch = seedMock.deleteSeedsMatching.mock.calls[0]![1] as (key: string) => boolean;
     for (const key of [
-      'verse-fin-97-9001',
-      'verse-trade-97-9001',
-      'verse-split-97-9001',
-      'verse-gov-97-9001',
-      'verse-vault-97-9001',
+      'verse-fin-11155111-9001',
+      'verse-trade-11155111-9001',
+      'verse-split-11155111-9001',
+      'verse-gov-11155111-9001',
+      'verse-vault-11155111-9001',
+      'verse-stage-11155111-9001',
+      'verse-lockedat-11155111-9001',
     ]) {
       expect(diskMatch(key)).toBe(true);
     }
-    expect(diskMatch('verse-fin-97-9002')).toBe(false);
+    expect(diskMatch('verse-fin-11155111-9002')).toBe(false);
     expect(diskMatch('threshold-x')).toBe(false);
     const supplyMatch = seedMock.deleteSeedsMatching.mock.calls[1]![1] as (key: string) => boolean;
     expect(supplyMatch('verse-meme-supply-9001')).toBe(true);
     expect(supplyMatch('verse-meme-supply-9002')).toBe(false);
-    expect(supplyMatch('verse-fin-97-9001')).toBe(false);
+    expect(supplyMatch('verse-fin-11155111-9001')).toBe(false);
 
     await warmAll(adapter);
     const after = readCount();
@@ -242,18 +254,22 @@ describe('invalidateVerseConfig', () => {
     expect(after.vault).toBeGreaterThan(warm.vault);
     expect(after.split).toBeGreaterThan(warm.split);
     expect(after.gov).toBeGreaterThan(warm.gov);
+    expect(after.stage).toBeGreaterThan(warm.stage);
+    expect(after.lockedat).toBeGreaterThan(warm.lockedat);
   });
 
   it('matches every surface spelling of the id and ignores unknown ids', async () => {
     await wireAllReadsOk(9001n);
     const adapter = await import('../../../lib/data/onchain-source');
     const expected = [
-      'verse-fin-97-9001',
+      'verse-fin-11155111-9001',
       'verse-meme-supply-9001',
-      'verse-trade-97-9001',
-      'verse-vault-97-9001',
-      'verse-split-97-9001',
-      'verse-gov-97-9001',
+      'verse-trade-11155111-9001',
+      'verse-vault-11155111-9001',
+      'verse-split-11155111-9001',
+      'verse-gov-11155111-9001',
+      'verse-stage-11155111-9001',
+      'verse-lockedat-11155111-9001',
     ].sort();
 
     // An id nothing was warmed under drops nothing (guards the match from over-reaching)
@@ -301,13 +317,75 @@ describe('invalidateVerseConfig', () => {
     seedMock.writeSeed.mockClear();
     seedMock.deleteSeed.mockClear();
     adapter.invalidateVerseConfig('9101');
-    expect(seedMock.deleteSeed.mock.calls.map((call) => call[1])).toContain('verse-fin-97-9101');
+    expect(seedMock.deleteSeed.mock.calls.map((call) => call[1])).toContain(
+      'verse-fin-11155111-9101',
+    );
 
     releaseFin(undefined);
     await pending;
 
     // The detached settle still answers the read that was already in flight, but it must not
     // re-publish the pre-write value into the seed the invalidation just cleared.
-    expect(seedMock.writeSeed.mock.calls.map((call) => call[1])).not.toContain('verse-fin-97-9101');
+    expect(seedMock.writeSeed.mock.calls.map((call) => call[1])).not.toContain(
+      'verse-fin-11155111-9101',
+    );
+  });
+});
+
+describe('loadVerse stage overlay (RPC head truth over the subgraph entity)', () => {
+  // Distinct ids per case: the module-level cachedConfig map outlives each test, and a
+  // carryover from an earlier case would mask the behavior under test
+  it('a head stage that has advanced past the lagging subgraph entity wins', async () => {
+    await wireAllReadsOk(9002n);
+    // Re-indexing subgraph still reports genesis; the launcher at head already locked
+    graphMock.getVerseDetail.mockImplementation((chainId: number, id: bigint) =>
+      Promise.resolve(
+        chainId === 11155111 && id === 9002n ? ok({ ...view(9002n), stage: 'genesis' }) : ok(null),
+      ),
+    );
+    rpcMock.getVerseStage.mockResolvedValue(ok('locked'));
+
+    const adapter = await import('../../../lib/data/onchain-source');
+    const verse = await adapter.getVerse('9002');
+    expect(verse!.stage).toBe('locked');
+  });
+
+  it('a failed head read keeps the subgraph stage (degrade, never fabricate)', async () => {
+    await wireAllReadsOk(9003n);
+    graphMock.getVerseDetail.mockImplementation((chainId: number, id: bigint) =>
+      Promise.resolve(
+        chainId === 11155111 && id === 9003n ? ok({ ...view(9003n), stage: 'genesis' }) : ok(null),
+      ),
+    );
+    rpcMock.getVerseStage.mockResolvedValue({
+      status: 'unavailable',
+      reason: 'rpc-error',
+      detail: 'down',
+    });
+
+    const adapter = await import('../../../lib/data/onchain-source');
+    const verse = await adapter.getVerse('9003');
+    expect(verse!.stage).toBe('genesis');
+  });
+
+  it('the RPC settlement timestamp wins; the subgraph log only answers a failed RPC', async () => {
+    await wireAllReadsOk(9004n);
+    const adapter = await import('../../../lib/data/onchain-source');
+    graphMock.getVerseLockedAt.mockClear();
+    // warm the verse-lockedat group through the staking APR fallback path
+    await adapter.getStaking('9004');
+    expect(rpcMock.getVerseLockedAt).toHaveBeenCalled();
+    expect(graphMock.getVerseLockedAt).not.toHaveBeenCalled();
+
+    // Post-invalidation with the RPC down: the graph stage-change log answers instead —
+    // an unreachable RPC must not take the settlement timestamp down with it
+    adapter.invalidateVerseConfig('9004');
+    rpcMock.getVerseLockedAt.mockResolvedValue({
+      status: 'unavailable',
+      reason: 'rpc-error',
+      detail: 'down',
+    });
+    await adapter.getStaking('9004');
+    expect(graphMock.getVerseLockedAt).toHaveBeenCalledWith(11155111, 9004n);
   });
 });

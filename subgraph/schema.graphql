@@ -161,8 +161,22 @@ type Pool @entity(immutable: false) {
   currency1: Bytes!
   liquidityToken: Bytes!
   startPriceX96: BigInt
+  # Main pool only: the verse it belongs to (resolved from the memecoin side at initialization)
+  verseId: BigInt @index
+  # Latest swap price (set from PoolManager Swap, initialized from startPriceX96)
+  lastSqrtPriceX96: BigInt
   createdAtBlock: BigInt!
   createdAtTimestamp: BigInt!
+}
+
+# Start price captured when the launcher authorizes a pool. PoolInitialized may be emitted
+# after this event (hook beforeInitialize), so the price is stored separately and read back
+# when the Pool entity is created; otherwise the pool's start price would be lost.
+type PoolStartPrice @entity(immutable: true) {
+  id: ID! # {chainId}-{poolId}
+  chainId: Int!
+  poolId: Bytes!
+  startPriceX96: BigInt!
 }
 
 type PoolSwap @entity(immutable: true) {
@@ -454,4 +468,24 @@ type VaultRateDay @entity(immutable: false) {
   vault: Bytes!
   day: BigInt! # floor(blockTimestamp / 86400)
   rate: BigInt! # last accrual rate within the day (= the day's closing share price)
+}
+
+# Memecoin address -> verse, written at registration. Lets the pool mapping recognize the main
+# (memecoin/uAsset) pool without re-deriving token roles on the app side.
+type MemecoinVerse @entity(immutable: true) {
+  id: ID! # lowercase memecoin address
+  chainId: Int!
+  verseId: BigInt!
+}
+
+# Hourly main-pool volume for one verse, in uAsset base units. The discovery card sums the
+# last 24 buckets; writing a bucket per swap keeps the list read O(24) instead of aggregating
+# the raw swap history at request time.
+type VerseHourData @entity(immutable: false) {
+  id: ID! # {chainId}-{verseId}-{hourStart}
+  chainId: Int!
+  verseId: BigInt! @index
+  hourStart: BigInt! @index
+  volumeUAsset: BigInt!
+  swaps: Int!
 }

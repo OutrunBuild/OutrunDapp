@@ -18,11 +18,15 @@ import {
   YTFlashSwapYTForPOL,
 } from '../generated/YTFlashSwapRouter/YTFlashSwapRouter';
 import {
+  MemecoinVerse,
   Pool,
+  PoolStartPrice,
   PoolFee,
   PoolLiquidity,
   PoolSwap,
   ReferralRebate,
+  Verse,
+  VerseHourData,
   YTFlashSwap,
 } from '../generated/schema';
 import { BigInt, Bytes, ethereum } from '@graphprotocol/graph-ts';
@@ -61,23 +65,52 @@ function savePoolFee(
 }
 
 export function handlePoolInitialized(event: HookPoolInitialized): void {
-  const p = new Pool(poolKey(event.params.poolId));
-  p.chainId = chainIdInt();
-  p.poolId = event.params.poolId;
+  // Load-then-create: PoolInitializationAuthorized may have run first (it only stores the start
+  // price seed), and a re-created entity would wipe whatever already exists.
+  const id = poolKey(event.params.poolId);
+  let p = Pool.load(id);
+  if (p === null) {
+    p = new Pool(id);
+    p.chainId = chainIdInt();
+    p.poolId = event.params.poolId;
+    p.startPriceX96 = null;
+    p.lastSqrtPriceX96 = null;
+    p.verseId = null;
+  }
   p.currency0 = event.params.currency0;
   p.currency1 = event.params.currency1;
   p.liquidityToken = event.params.liquidityToken;
-  p.startPriceX96 = null;
+  // The launcher's authorization carries the start price; it can arrive before this event.
+  const seed = PoolStartPrice.load(id);
+  if (seed !== null) {
+    p.startPriceX96 = seed.startPriceX96;
+    p.lastSqrtPriceX96 = seed.startPriceX96;
+  }
+  // Main pool = the one whose memecoin side is a registered Verse (POL/PT pools carry neither)
+  const c0 = MemecoinVerse.load(event.params.currency0.toHexString());
+  const c1 = MemecoinVerse.load(event.params.currency1.toHexString());
+  if (c0 !== null) p.verseId = c0.verseId;
+  else if (c1 !== null) p.verseId = c1.verseId;
   p.createdAtBlock = event.block.number;
   p.createdAtTimestamp = event.block.timestamp;
   p.save();
 }
 
 export function handlePoolInitializationAuthorized(event: HookPoolInitializationAuthorized): void {
-  const p = Pool.load(poolKey(event.params.poolId));
-  if (p === null) return;
-  p.startPriceX96 = event.params.startPriceX96;
-  p.save();
+  const id = poolKey(event.params.poolId);
+  // PoolInitialized (hook beforeInitialize) may come after this event, so persist the price in
+  // its own entity; when the Pool already exists, update it directly too.
+  const seed = new PoolStartPrice(id);
+  seed.chainId = chainIdInt();
+  seed.poolId = event.params.poolId;
+  seed.startPriceX96 = event.params.startPriceX96;
+  seed.save();
+  const p = Pool.load(id);
+  if (p !== null) {
+    p.startPriceX96 = event.params.startPriceX96;
+    p.lastSqrtPriceX96 = event.params.startPriceX96;
+    p.save();
+  }
 }
 
 function saveLiquidity(kind: string, poolId: Bytes, provider: Bytes, to: Bytes | null, liquidity: BigInt, amount0: BigInt, amount1: BigInt, event: ethereum.Event): void {
@@ -105,7 +138,9 @@ export function handleLiquidityRemoved(event: HookLiquidityRemoved): void {
 
 export function handleFeesClaimed(event: HookFeesClaimed): void {
   savePoolFee(event.params.poolId, 'claimed', event.params.user, event.params.currency0, event.params.fee0Amount, null, null, event.params.currency1, event.params.fee1Amount, event);
-  savePoolFee(event.params.poolId, 'claimed', event.params.user, event.params.currency1, event.params.fee1Amount, null, null, event.params.currency0, event.params.fee0Amount, event);
+  // scope must include the currency: both rows share the same tx/logIndex, so a shared scope
+  // would make the second save overwrite the first.
+  savePoolFee(event.params.poolId, 'claimed-' + event.params.currency1.toHexString(), event.params.user, event.params.currency1, event.params.fee1Amount, null, null, event.params.currency0, event.params.fee0Amount, event);
 }
 
 export function handleLPFeeCollected(event: HookLPFeeCollected): void {
@@ -130,6 +165,41 @@ export function handlePoolSwap(event: PoolManagerSwap): void {
   e.blockTimestamp = event.block.timestamp;
   e.tx = event.transaction.hash;
   e.save();
+
+  // Live price + hourly volume rollup for the main pool. The card's 24h volume sums the last
+  // 24 buckets; raw swap history stays immutable and is never aggregated at request time.
+  const pool = Pool.load(poolKey(event.params.id));
+  if (pool === null) return;
+  // Only the main pool (memecoin/uAsset) feeds the card's price and 24h volume. Auxiliary
+  // POL/PT pools carry no verseId, so skipping them avoids an entity write on every swap
+  // in the busiest pools.
+  if (pool.verseId === null) return;
+  pool.lastSqrtPriceX96 = event.params.sqrtPriceX96;
+  {
+    const verse = Verse.load(chainId() + '-' + pool.verseId!.toString());
+    if (verse !== null) {
+      let volume = BigInt.fromI32(0);
+      if (pool.currency0.equals(verse.uAsset)) volume = event.params.amount0.abs();
+      else if (pool.currency1.equals(verse.uAsset)) volume = event.params.amount1.abs();
+      if (volume.gt(BigInt.fromI32(0))) {
+        const hourStart = event.block.timestamp.div(BigInt.fromI32(3600)).times(BigInt.fromI32(3600));
+        const id = chainId() + '-' + pool.verseId!.toString() + '-' + hourStart.toString();
+        let bucket = VerseHourData.load(id);
+        if (bucket === null) {
+          bucket = new VerseHourData(id);
+          bucket.chainId = chainIdInt();
+          bucket.verseId = pool.verseId!;
+          bucket.hourStart = hourStart;
+          bucket.volumeUAsset = BigInt.fromI32(0);
+          bucket.swaps = 0;
+        }
+        bucket.volumeUAsset = bucket.volumeUAsset.plus(volume);
+        bucket.swaps = bucket.swaps + 1;
+        bucket.save();
+      }
+    }
+  }
+  pool.save();
 }
 
 export function handleReferralRebateAccrued(event: HookReferralRebateAccrued): void {

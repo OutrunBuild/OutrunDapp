@@ -11,7 +11,7 @@ import { getClientChainConfig } from './chains';
 const BROWSER_RPC_ENDPOINTS: Record<number, readonly string[]> = {
   421614: ['https://arbitrum-sepolia-rpc.publicnode.com', 'https://sepolia-rollup.arbitrum.io/rpc'],
   84532: ['https://base-sepolia-rpc.publicnode.com', 'https://sepolia.base.org'],
-  97: ['https://bsc-testnet-rpc.publicnode.com', 'https://data-seed-prebsc-1-s1.bnbchain.org:8545'],
+  11155111: ['https://ethereum-sepolia-rpc.publicnode.com', 'https://sepolia.drpc.org'],
 };
 
 export function browserReadChainIds(): number[] {

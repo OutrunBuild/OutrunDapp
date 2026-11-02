@@ -27,7 +27,7 @@ import {
   type Hex,
 } from 'viem';
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
-import { bscTestnet } from 'viem/chains';
+import { sepolia } from 'viem/chains';
 
 const ANVIL_URL = process.env.ANVIL_URL ?? '';
 const VERSE_ID = process.env.VERSE_ID ?? '';
@@ -35,7 +35,7 @@ const GATED = process.env.WALLET_E2E === '1' && ANVIL_URL !== '' && VERSE_ID !==
 
 // Playwright always runs from the repo root (its own loader rejects import.meta here).
 const repo = process.cwd();
-const CHAIN_ID = Number(process.env.TEST_CHAIN_ID ?? 97);
+const CHAIN_ID = Number(process.env.TEST_CHAIN_ID ?? 11155111);
 
 const ERC20 = parseAbi([
   'function transfer(address to, uint256 amount) returns (bool)',
@@ -317,7 +317,7 @@ async function sendAs(
 test.describe('wallet-boundary participation matrix (real page × fork)', () => {
   test.skip(!GATED, 'requires WALLET_E2E=1, ANVIL_URL and VERSE_ID (see file header)');
 
-  const publicClient = createPublicClient({ chain: bscTestnet, transport: http(ANVIL_URL) });
+  const publicClient = createPublicClient({ chain: sepolia, transport: http(ANVIL_URL) });
   const contracts = deployment.contracts;
   const launcher = contracts.MemeverseLauncher as Hex;
   const uusd = contracts['UAsset.UUSD'] as Hex;
@@ -650,8 +650,9 @@ test.describe('wallet-boundary participation matrix (real page × fork)', () => 
         await page.getByRole('textbox', { name: 'Preorder amount' }).fill(v.preorder.amount);
       }
 
+      // External wallets have no site-side review (TxConfirmDialog is embedded-only): the
+      // form CTA prepares and hands the batch straight to wallet_sendCalls.
       await page.getByRole('button', { name: 'Confirm Participation' }).click();
-      await page.getByRole('button', { name: 'Confirm', exact: true }).click();
       try {
         await expect(page.getByText(/Participation\s*Success|参与\s*成功/).first()).toBeVisible({
           timeout: 60_000,
@@ -771,7 +772,6 @@ test.describe('wallet-boundary participation matrix (real page × fork)', () => 
     await connect(page);
     await page.getByRole('textbox', { name: 'Amount' }).fill('1');
     await page.getByRole('button', { name: 'Confirm Participation' }).click();
-    await page.getByRole('button', { name: 'Confirm', exact: true }).click();
 
     // The terminal state names the cancellation and states nothing was sent — never success.
     await expect(page.getByText('Cancelled').first()).toBeVisible({ timeout: 60_000 });
@@ -806,7 +806,6 @@ test.describe('wallet-boundary participation matrix (real page × fork)', () => 
     await connect(page);
     await page.getByRole('textbox', { name: 'Amount' }).fill('1');
     await page.getByRole('button', { name: 'Confirm Participation' }).click();
-    await page.getByRole('button', { name: 'Confirm', exact: true }).click();
 
     await expect(page.getByText('Reverted').first()).toBeVisible({ timeout: 60_000 });
     await expect(page.getByText('The chain rejected the action. Adjust and retry.')).toBeVisible();
@@ -837,7 +836,6 @@ test.describe('wallet-boundary participation matrix (real page × fork)', () => 
     await connect(page);
     await page.getByRole('textbox', { name: 'Amount' }).fill('1');
     await page.getByRole('button', { name: 'Confirm Participation' }).click();
-    await page.getByRole('button', { name: 'Confirm', exact: true }).click();
 
     await expect(page.getByText('Reverted').first()).toBeVisible({ timeout: 60_000 });
     await expect(page.getByText('The chain rejected the action. Adjust and retry.')).toBeVisible();
@@ -961,8 +959,9 @@ test.describe('wallet-boundary participation matrix (real page × fork)', () => 
 
     for (let round = 0; round < 2; round += 1) {
       await page.getByRole('textbox', { name: 'Amount' }).fill('1');
+      // External wallets have no site-side review (TxConfirmDialog is embedded-only): the
+      // form CTA prepares and hands the batch straight to wallet_sendCalls.
       await page.getByRole('button', { name: 'Confirm Participation' }).click();
-      await page.getByRole('button', { name: 'Confirm', exact: true }).click();
       await expect(page.getByText(/Participation\s*Success|参与\s*成功/).first()).toBeVisible({
         timeout: 60_000,
       });

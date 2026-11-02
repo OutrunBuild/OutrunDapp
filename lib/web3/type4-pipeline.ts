@@ -142,6 +142,8 @@ export type Type4Ports = {
   getChainId(): Promise<number>;
   getCode(eoa: Hex): Promise<Hex>;
   signAuthorization(req: AuthorizationRequest, walletAddress: Hex): Promise<SignedAuthorization>;
+  /** Gas limit of the exact prepared tx, authorizationList included (see prepareType4). */
+  estimateType4(tx: UnsignedType4): Promise<bigint>;
   simulateType4(tx: UnsignedType4): Promise<{ ok: true } | { ok: false; revertData?: Hex }>;
   /**
    * Broadcast the prepared fields. The same prepared object flows from simulation to
@@ -164,9 +166,10 @@ export type PrepareInput = {
   slippageBps: number;
   deadline: number;
   manifestVersion: string;
-  /** Native balance vs estimated total cost: the §6.4 gate, checked before any signing. */
+  /** Native balance the §6.4 gate compares against the MEASURED limit below. */
   nativeBalance: bigint;
-  estimatedCost: bigint;
+  /** Price the gate charges the measured limit at. */
+  feePerGas: bigint;
   /** User-adjusted gas (in-app gas control): carried onto the prepared tx unchanged. */
   gasLimit?: bigint;
   maxFeePerGas?: bigint;
@@ -189,7 +192,6 @@ export async function prepareType4(ports: Type4Ports, input: PrepareInput): Prom
   ]);
   if (chainId === 0) return { blocked: 'chain-id-zero' };
   if (chainId !== input.expectedChainId) return { blocked: 'chain-mismatch' };
-  if (input.nativeBalance < input.estimatedCost) return { blocked: 'insufficient-native-balance' };
 
   const delegated = detectCodeCapability(code, input.kernel) === 'kernel-delegated';
   const authorization = delegated
@@ -216,10 +218,25 @@ export async function prepareType4(ports: Type4Ports, input: PrepareInput): Prom
       ? { maxPriorityFeePerGas: input.maxPriorityFeePerGas }
       : {}),
   };
+  // Simulate BEFORE sizing: a batch that reverts on its own (balance, allowance, cap, stage)
+  // must be reported as that revert, not as "gas estimation failed" — the node rejects the
+  // estimate first for exactly the same reason, which makes a state-dependent revert look
+  // like an intermittent estimator problem.
   const simulation = await ports.simulateType4(tx);
   if (!simulation.ok) {
     return { blocked: 'simulation-failed', revert: decodeNestedRevert(simulation.revertData) };
   }
+  // Size the send from the measured execution, never from a quote taken before the
+  // authorization existed (a first delegation quote can only see a codeless EOA). The gas
+  // control chooses fees, never the limit, so a larger caller limit is kept as-is.
+  const measured = await ports.estimateType4(tx);
+  const gasLimit = input.gasLimit != null && input.gasLimit > measured ? input.gasLimit : measured;
+  // §6.4 gate: the balance must cover the limit that will actually be broadcast. For a
+  // first delegation the measurement needs the (embedded, silent) signature first.
+  if (input.nativeBalance < gasLimit * input.feePerGas + (input.value ?? 0n)) {
+    return { blocked: 'insufficient-native-balance' };
+  }
+  tx.gasLimit = gasLimit;
   return {
     prepared: {
       ...tx,

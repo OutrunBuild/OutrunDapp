@@ -8,8 +8,26 @@ import {
   estimateBaseUnitsFloor,
   formatBaseUnits,
   formatWadPercent,
+  slipDown,
+  slipUp,
   toBaseUnits,
 } from '../../../lib/web3/base-units';
+
+describe('slipUp / slipDown', () => {
+  it('ceils max-in bounds and floors min-out bounds at bps boundaries', () => {
+    expect(slipUp(1000n, 50)).toBe(1005n);
+    expect(slipUp(1001n, 50)).toBe(1007n);
+    expect(slipDown(1000n, 50)).toBe(995n);
+    expect(slipDown(1001n, 50)).toBe(995n);
+    expect(slipDown(100n, 50)).toBe(99n);
+  });
+
+  it('clamps out-of-range bps instead of underflowing the base', () => {
+    expect(slipUp(100n, -10)).toBe(100n);
+    expect(slipDown(100n, 10_000)).toBe(0n);
+    expect(slipDown(100n, 20_000)).toBe(0n);
+  });
+});
 
 describe('toBaseUnits', () => {
   it('parses plain decimals exactly (no float round-trip)', () => {

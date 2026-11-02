@@ -17,6 +17,15 @@ import { BPS, WAD, floorDiv } from './base-units';
 /** Product rule shared with the UI copy: preorder cap = genesis funds × 70% × capacity ratio. */
 export const PREORDER_CAP_RATE_BPS = 7_000n;
 
+/** Largest swap the router will price or execute, measured on the POOL leg's base units.
+ *  Uniswap v4's pool-manager and hook-callback deltas are int128, and the router rejects
+ *  anything past that bound with `AmountNotRepresentable()` (Memeverse
+ *  SwapFacet._revertIfBeforeSwapAmountsAreNotRepresentable /
+ *  DynamicFeeFacet._revertIfQuoteAmountsAreNotRepresentable) — strict `>`, so the bound itself
+ *  still quotes. Same cap in both directions. A reserve buy's pool leg is the PSM's 18-dec
+ *  face value, not the reserve amount the user typed. */
+export const MAX_SWAP_AMOUNT = (1n << 127n) - 1n;
+
 /** Reserve base units -> 18-dec face value (reserves above 18 decimals are outside the PSM
  * domain; the contract's rescale reverts, so callers must not quote them). */
 export function faceValue18(amountIn: bigint, reserveDecimals: number): bigint {

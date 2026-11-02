@@ -1,4 +1,4 @@
-// Account nine-state machine + capability detection contract tests (stage 6 step 2):
+// Account nine-state machine + capability detection contract tests:
 // - the nine states are exactly the architecture §6.2 set (no tenth state is reachable)
 // - authorization refusal returns to Connected EOA (B4: not an error, draft preserved)
 // - delegation standing is per-chain: chain-changed re-evaluates from Connected EOA

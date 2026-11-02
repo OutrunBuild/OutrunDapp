@@ -29,8 +29,10 @@ vi.mock('../../../lib/web3/active-provider', () => ({
   }),
 }));
 
+const resolveSpy = vi.hoisted(() => vi.fn(async (_input: unknown) => 400_000n));
+
 vi.mock('../../../lib/web3/viem-type4-adapter', () => ({
-  resolveType4GasLimit: async () => 400_000n,
+  resolveType4GasLimit: resolveSpy,
 }));
 
 vi.mock('../../../lib/web3/native-price', () => ({
@@ -44,7 +46,7 @@ function Harness({ onQuote }: { onQuote: (q: GasQuote) => void }) {
   const [active, setActive] = useState(true);
   const quote = useGasQuote({
     locale: 'en',
-    chainId: 97,
+    chainId: 11155111,
     eoa: EOA,
     kernel: KERNEL,
     data: '0x1234' as Hex,
@@ -101,5 +103,64 @@ describe('useGasQuote window lifecycle', () => {
     // environment tears down (otherwise it can fire with no window and surface as an
     // unhandled error).
     unmount();
+  });
+});
+
+describe('useGasQuote — first (undelegated) write sizing', () => {
+  const AUTH = {
+    chainId: 11155111,
+    address: KERNEL,
+    nonce: 8,
+    r: ('0x' + 'ab'.repeat(32)) as Hex,
+    s: ('0x' + 'cd'.repeat(32)) as Hex,
+    yParity: 0,
+  };
+  type Preview = { authorization: typeof AUTH; nonce: number } | null;
+
+  function PreviewHarness({ sign }: { sign: (kernel: Hex) => Promise<Preview> }) {
+    useGasQuote({
+      locale: 'en',
+      chainId: 11155111,
+      eoa: EOA,
+      kernel: KERNEL,
+      data: '0x1234' as Hex,
+      active: true,
+      resetToken: 'first-write',
+      previewAuthorization: sign,
+      onResolved: () => {},
+    });
+    return null;
+  }
+
+  it('quotes the batch with the preview authorization at the preview nonce', async () => {
+    const sign = vi.fn(async () => ({ authorization: AUTH, nonce: 7 }));
+    resolveSpy.mockClear();
+    const view = render(createElement(PreviewHarness, { sign }));
+    await waitFor(() => expect(sign).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(resolveSpy).toHaveBeenCalled());
+    const args = resolveSpy.mock.calls.at(-1)![0] as {
+      authorizationList?: unknown[];
+      authorizationCount?: number;
+      nonce?: number;
+    };
+    expect(sign).toHaveBeenCalledWith(KERNEL);
+    expect(args.authorizationList).toHaveLength(1);
+    expect(args.authorizationCount).toBe(1);
+    // Quote and send must describe the same request: the estimated nonce is the one the
+    // authorization is valid at, not the node's default.
+    expect(args.nonce).toBe(7);
+    view.unmount();
+  });
+
+  it('a rejected preview publishes no limit instead of the intrinsic floor', async () => {
+    resolveSpy.mockClear();
+    const sign = vi.fn(async (): Promise<Preview> => {
+      throw new Error('signer refused');
+    });
+    const view = render(createElement(PreviewHarness, { sign }));
+    await waitFor(() => expect(sign).toHaveBeenCalled());
+    // Nothing is published from a probe that never saw the delegation.
+    expect(resolveSpy).not.toHaveBeenCalled();
+    view.unmount();
   });
 });

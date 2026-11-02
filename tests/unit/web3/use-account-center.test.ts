@@ -44,7 +44,6 @@ const switchControl = vi.hoisted(() => ({
   impl: (_chainId: number) => Promise.resolve(undefined) as Promise<unknown>,
 }));
 
-vi.mock('@/lib/data/source-flag', () => ({ ONCHAIN_BUILD: true }));
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 vi.mock('wagmi', () => ({
   useAccount: () => ({
@@ -60,7 +59,6 @@ vi.mock('wagmi', () => ({
   }),
 }));
 vi.mock('@privy-io/react-auth', () => ({ usePrivy: () => ({ authenticated: false }) }));
-vi.mock('@/components/global/web3-harness', () => ({ useHarnessWallet: () => ({}) }));
 vi.mock('@/components/global/wallet-selector-dialog', () => ({
   openWalletSelector: vi.fn(),
 }));
@@ -81,8 +79,16 @@ function withProvider(node: ReactElement) {
 
 function connectMetamask(): void {
   wagmiState.address = ADDRESS;
-  wagmiState.chainId = 97;
+  wagmiState.chainId = 11155111;
   wagmiState.connectorId = 'io.metamask';
+  wagmiState.isConnected = true;
+  wagmiState.status = 'connected';
+}
+
+function connectEmbedded(chainId: number): void {
+  wagmiState.address = ADDRESS;
+  wagmiState.chainId = chainId;
+  wagmiState.connectorId = `io.privy.wallet.${ADDRESS}`;
   wagmiState.isConnected = true;
   wagmiState.status = 'connected';
 }
@@ -150,6 +156,95 @@ function providerReportingChain(chainId: number | null): Eip1193ProviderLike {
   };
 }
 
+describe('useAccountCenter chain preference', () => {
+  const CHAIN_KEY = 'outrun:wallet-chain';
+
+  it('records a confirmed pick for the next session', async () => {
+    switchControl.impl = () => Promise.resolve(undefined);
+    connectMetamask();
+    render(withProvider(createElement(Capture)));
+    await act(async () => {});
+    await act(async () => {
+      expect(await latest!.switchChainAction(84532)).toBe(true);
+    });
+    expect(window.localStorage.getItem(CHAIN_KEY)).toBe('84532');
+  });
+
+  it('restores the stored chain onto the embedded wallet once the session lands', async () => {
+    window.localStorage.setItem(CHAIN_KEY, '84532');
+    const calls: number[] = [];
+    switchControl.impl = (chainId) => {
+      calls.push(chainId);
+      return Promise.resolve(undefined);
+    };
+    connectEmbedded(11155111);
+    render(withProvider(createElement(Capture)));
+    await act(async () => {});
+    expect(calls).toEqual([84532]);
+  });
+
+  it('re-asserts the chain when the connect settle puts the wallet back on the default', async () => {
+    window.localStorage.setItem(CHAIN_KEY, '84532');
+    const calls: number[] = [];
+    switchControl.impl = (chainId) => {
+      calls.push(chainId);
+      wagmiState.chainId = chainId; // the wallet accepted the switch
+      return Promise.resolve(undefined);
+    };
+    connectEmbedded(11155111);
+    const view = render(withProvider(createElement(Probe)));
+    await act(async () => {});
+    view.rerender(withProvider(createElement(Probe)));
+    await act(async () => {});
+    expect(calls).toEqual([84532]);
+
+    // Privy's late connect settle re-applies its configured default after our switch.
+    wagmiState.chainId = 11155111;
+    view.rerender(withProvider(createElement(Probe)));
+    await act(async () => {});
+    expect(calls).toEqual([84532, 84532]);
+  });
+
+  it('stops re-asserting after the retry budget', async () => {
+    vi.useFakeTimers();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    window.localStorage.setItem(CHAIN_KEY, '84532');
+    const calls: number[] = [];
+    switchControl.impl = (chainId) => {
+      calls.push(chainId);
+      return Promise.resolve(undefined);
+    };
+    connectEmbedded(11155111);
+    render(withProvider(createElement(Probe)));
+    for (let tick = 0; tick < 6; tick += 1) {
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(700);
+      });
+    }
+    expect(calls).toHaveLength(4);
+    // The give-up is the only diagnostic trail for a restoration that lost.
+    expect(warn).toHaveBeenCalledWith(
+      '[chain-restore] giving up on the stored chain',
+      expect.objectContaining({ preferred: 84532, walletChainId: 11155111 }),
+    );
+    warn.mockRestore();
+    vi.useRealTimers();
+  });
+
+  it('never moves an external wallet on load', async () => {
+    window.localStorage.setItem(CHAIN_KEY, '84532');
+    const calls: number[] = [];
+    switchControl.impl = (chainId) => {
+      calls.push(chainId);
+      return Promise.resolve(undefined);
+    };
+    connectMetamask();
+    render(withProvider(createElement(Capture)));
+    await act(async () => {});
+    expect(calls).toEqual([]);
+  });
+});
+
 describe('useAccountCenter switchChainAction deadline race', () => {
   const DEADLINE_MS = 15_000;
 
@@ -180,7 +275,12 @@ describe('useAccountCenter switchChainAction deadline race', () => {
     });
     expect(outcome).toBe(true);
     expect(latest!.switchChainError).toBeNull();
-    // The deadline timer fired; nothing may leak past the finally-cleanup.
+    // The deadline timer fired; nothing may leak past the finally-cleanup. The
+    // success path also records the chain preference, whose jsdom storage write
+    // queues a microtask that fake timers count — flush it before asserting.
+    await act(async () => {
+      await vi.runOnlyPendingTimersAsync();
+    });
     expect(vi.getTimerCount()).toBe(0);
   });
 
@@ -189,7 +289,7 @@ describe('useAccountCenter switchChainAction deadline race', () => {
     connectMetamask();
     render(withProvider(createElement(Capture)));
     await act(async () => {});
-    setActiveEip1193Provider(providerReportingChain(97)); // the wallet never moved
+    setActiveEip1193Provider(providerReportingChain(11155111)); // the wallet never moved
     switchControl.impl = () => new Promise(() => {});
     let outcome: boolean | undefined;
     await act(async () => {
@@ -227,11 +327,19 @@ describe('useAccountCenter switchChainAction deadline race', () => {
     connectMetamask();
     render(withProvider(createElement(Capture)));
     await act(async () => {});
+    // Settle the render-scheduled zero-delay work first, so the delta below only
+    // tracks the switch itself.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
     const pendingBefore = vi.getTimerCount(); // the 7s restore-window timer
     expect(pendingBefore).toBeGreaterThan(0);
     let outcome: boolean | undefined;
     await act(async () => {
       outcome = await latest!.switchChainAction(84532);
+      // Persisting the preference queues a jsdom storage microtask; settle it so the
+      // count below only reflects real timers.
+      await vi.advanceTimersByTimeAsync(0);
     });
     expect(outcome).toBe(true);
     expect(latest!.switchChainError).toBeNull();

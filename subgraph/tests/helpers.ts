@@ -1,4 +1,4 @@
-// Shared fixtures for the matchstick suites. The chainId side of every entity id comes from
+// Shared test data for the matchstick suites. The chainId side of every entity id comes from
 // dataSource.network() — matchstick serves the manifest's network ("chapel"), so ids read
 // "97-…" exactly like a BSC-testnet index run.
 import {

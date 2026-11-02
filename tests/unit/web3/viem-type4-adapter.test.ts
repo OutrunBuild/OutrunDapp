@@ -5,7 +5,10 @@ import { parseTransaction } from 'viem';
 import { arbitrumSepolia } from 'viem/chains';
 import type { Hex } from 'viem';
 
-import { buildType4Ports as buildPorts } from '../../../lib/web3/viem-type4-adapter';
+import {
+  buildType4Ports as buildPorts,
+  resolveType4GasLimit,
+} from '../../../lib/web3/viem-type4-adapter';
 import type { UnsignedType4 } from '../../../lib/web3/type4-pipeline';
 
 const EOA = '0x1111111111111111111111111111111111111111' as Hex;
@@ -205,5 +208,129 @@ describe('sendType4 broadcast', () => {
     // The in-app gas control owns both numbers: no estimation, no price read.
     expect(requests.some((r) => r.method === 'eth_estimateGas')).toBe(false);
     expect(requests.some((r) => r.method === 'eth_gasPrice')).toBe(false);
+  });
+});
+
+describe('resolveType4GasLimit', () => {
+  // 1,354-char Kernel session batch calldata (approve + mint), the shape a first faucet
+  // swap sends on an undelegated embedded wallet.
+  const BATCH = ('0x' + '11'.repeat(676)) as Hex;
+  const AUTH = {
+    chainId: 421414,
+    address: EOA,
+    nonce: 8,
+    r: ('0x' + 'ab'.repeat(32)) as Hex,
+    s: ('0x' + 'cd'.repeat(32)) as Hex,
+    yParity: 1,
+  } as const;
+  const recorder = (estimate: string, seen: unknown[][]) => ({
+    request: async (args: { method: string; params?: unknown }) => {
+      if (args.method === 'eth_estimateGas') {
+        seen.push(args.params as unknown[]);
+        return estimate;
+      }
+      throw new Error(`unexpected ${args.method}`);
+    },
+  });
+
+  it('sizes an undelegated batch from the estimate carrying the authorizationList', async () => {
+    const seen: unknown[][] = [];
+    const limit = await resolveType4GasLimit({
+      provider: recorder('0x28804', seen), // 165,892: the node executed the delegated batch
+      chain: arbitrumSepolia,
+      eoa: EOA,
+      to: EOA,
+      data: BATCH,
+      authorizationList: [AUTH],
+      authorizationCount: 1,
+    });
+    expect(limit).toBe(207_365n); // 165,892 x 1.25
+    const tx = (seen[0] as unknown[])[0] as { authorizationList?: unknown[] };
+    expect(tx.authorizationList).toHaveLength(1);
+  });
+
+  /** estimateGas answers intrinsic-only; eth_call executes for real from `threshold` up. */
+  const providerMeasuring = (threshold: bigint | null) => ({
+    request: async (args: { method: string; params?: unknown }) => {
+      if (args.method === 'eth_estimateGas') return '0x7a9a';
+      if (args.method === 'eth_call') {
+        if (threshold == null) return '0x'; // executes nothing at any gas
+        const gas = BigInt((args.params as [{ gas: string }])[0].gas);
+        if (gas >= threshold) return '0x';
+        throw new Error('out of gas');
+      }
+      throw new Error(`unexpected ${args.method}`);
+    },
+  });
+
+  it('measures the batch by execution when the endpoint ignores the authorizationList', async () => {
+    const limit = await resolveType4GasLimit({
+      provider: providerMeasuring(150_000n),
+      chain: arbitrumSepolia,
+      eoa: EOA,
+      to: EOA,
+      data: BATCH,
+      authorizationList: [AUTH],
+      authorizationCount: 1,
+    });
+    // The measured bound is ~152k (+25% drift); neither the intrinsic floor nor a
+    // hard-coded ceiling may stand in for it.
+    expect(limit).toBeGreaterThanOrEqual(150_000n);
+    expect(limit).toBeLessThanOrEqual(200_000n);
+    expect(limit).not.toBe(76_816n);
+  });
+
+  it('measures when the endpoint rejects the estimate outright', async () => {
+    const provider = {
+      request: async (args: { method: string; params?: unknown }) => {
+        if (args.method === 'eth_estimateGas') throw new Error('invalid params');
+        if (args.method === 'eth_call') {
+          const gas = BigInt((args.params as [{ gas: string }])[0].gas);
+          if (gas >= 150_000n) return '0x';
+          throw new Error('out of gas');
+        }
+        throw new Error(`unexpected ${args.method}`);
+      },
+    };
+    const limit = await resolveType4GasLimit({
+      provider,
+      chain: arbitrumSepolia,
+      eoa: EOA,
+      to: EOA,
+      data: BATCH,
+      authorizationList: [AUTH],
+      authorizationCount: 1,
+    });
+    expect(limit).toBeGreaterThanOrEqual(150_000n);
+    expect(limit).not.toBe(1_500_000n);
+  });
+
+  it('fails closed when no gas value executes the batch', async () => {
+    await expect(
+      resolveType4GasLimit({
+        provider: providerMeasuring(null),
+        chain: arbitrumSepolia,
+        eoa: EOA,
+        to: EOA,
+        data: BATCH,
+        authorizationList: [AUTH],
+        authorizationCount: 1,
+      }),
+    ).rejects.toThrow(/executed nothing at intrinsic gas/);
+  });
+
+  it('keeps the intrinsic floor when no authorization rides along (pre-sign gate)', async () => {
+    const seen: unknown[][] = [];
+    const limit = await resolveType4GasLimit({
+      provider: recorder('0x7a9a', seen), // 31,390 — a codeless EOA answers intrinsic only
+      chain: arbitrumSepolia,
+      eoa: EOA,
+      to: EOA,
+      data: BATCH,
+      authorizationCount: 1,
+    });
+    expect(limit).toBe(76_816n); // 21,000 + 25,000 auth + 10,816 calldata + 20,000
+    const tx = (seen[0] as unknown[])[0] as { authorizationList?: unknown[] };
+    expect(tx.authorizationList).toBeUndefined();
   });
 });

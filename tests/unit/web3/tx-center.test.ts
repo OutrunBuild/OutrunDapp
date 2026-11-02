@@ -1,4 +1,4 @@
-// Transaction center contract tests (stage 6 step 4, architecture.md §6.4/§7):
+// Transaction center contract tests (architecture.md §6.4/§7):
 // - the eleven states are the §7 verbatim set and advance only on events (no timers)
 // - the review panel gates signing; gas shortage blocks authorization AND signature
 // - refusal cancels with no error tone (B4)

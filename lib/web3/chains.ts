@@ -7,27 +7,27 @@
 import { z } from 'zod';
 import type { Chain } from 'viem';
 import { getAddress } from 'viem';
-import { arbitrumSepolia, base, baseSepolia, bsc, bscTestnet, mainnet } from 'viem/chains';
+import { arbitrumSepolia, base, baseSepolia, bsc, mainnet, sepolia } from 'viem/chains';
 import deployment421614 from '../../deployments/421614.json';
 import deployment84532 from '../../deployments/84532.json';
-import deployment97 from '../../deployments/97.json';
+import deployment11155111 from '../../deployments/11155111.json';
 
 export type EnvLookup = Record<string, string | undefined>;
 
-export const CHAIN_IDS = [1, 8453, 56, 421614, 84532, 97] as const;
+export const CHAIN_IDS = [1, 8453, 56, 421614, 84532, 11155111] as const;
 export const MAINNET_CHAIN_IDS = [1, 8453, 56] as const;
-export const TESTNET_CHAIN_IDS = [421614, 84532, 97] as const;
+export const TESTNET_CHAIN_IDS = [421614, 84532, 11155111] as const;
 
 /** The registration hub: the only chain carrying `MemeverseRegistrationCenter` (symbol registry +
  *  registration fan-out origin). Spokes carry `MemeverseRegistrarOmnichain` only. Single source —
  *  reads, quotes and the sponsored-fee surfaces all resolve the hub here rather than re-deriving
  *  it, so a future center migration is one edit. */
-export const REGISTRATION_HUB_CHAIN_ID = 97;
+export const REGISTRATION_HUB_CHAIN_ID = 11155111;
 
 /** Wallet-execution chain for a verse governed on `governanceChainId`: mainnet governance chains
  * execute on their testnet twin while mainnets are undeployed; testnet ids are their own. */
 export function executionChainId(governanceChainId: number): number {
-  const twin: Record<number, number> = { 1: 421614, 8453: 84532, 56: 97 };
+  const twin: Record<number, number> = { 1: 11155111, 8453: 84532 };
   return twin[governanceChainId] ?? governanceChainId;
 }
 
@@ -148,7 +148,7 @@ const REGISTRY = new Map<number, RegistryEntry>([
   [56, mainnetEntry(56, bsc, 'https://bscscan.com', 30102)],
   [421614, { kind: 'deployed', viemChain: arbitrumSepolia, deployment: deployment421614 }],
   [84532, { kind: 'deployed', viemChain: baseSepolia, deployment: deployment84532 }],
-  [97, { kind: 'deployed', viemChain: bscTestnet, deployment: deployment97 }],
+  [11155111, { kind: 'deployed', viemChain: sepolia, deployment: deployment11155111 }],
 ]);
 
 export type DeployedContracts = {
@@ -268,7 +268,7 @@ export function getChainConfig(chainId: number): ResolvedChain {
 
 type Deployment = z.infer<typeof deploymentSchema>;
 
-// EIP-55 normalization at the registry boundary (AC-3): deployment files carry raw hex
+// EIP-55 normalization at the registry boundary: deployment files carry raw hex
 // casing, but every viem send path validates checksums — normalize once here so all
 // downstream readers, encoders and comparisons see canonical addresses.
 const checksumValues = (record: Record<string, string>): Record<string, string> =>

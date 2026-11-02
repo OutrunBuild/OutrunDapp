@@ -136,7 +136,12 @@ export function reduceTx(context: TxContext, event: TxEvent): TxContext {
     case 'preflight-ok':
       return context.state === 'Preparing…' ? { ...context, state: 'Preflighting…' } : context;
     case 'preflight-block-gas':
-      if (context.state !== 'Preparing…' && context.state !== 'Preflighting…') return context;
+      if (
+        context.state !== 'Preparing…' &&
+        context.state !== 'Preflighting…' &&
+        context.state !== 'Awaiting authorization…'
+      )
+        return context;
       return { ...context, gasGate: 'insufficient', errorKind: 'gas' };
     case 'authorization-requested':
       if (context.gasGate === 'insufficient') return context;

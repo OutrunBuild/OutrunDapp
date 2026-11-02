@@ -17,8 +17,22 @@ export type ReceiptView = {
   blockNumber: number;
   gasUsed: bigint;
   from: string;
-  to: string | null;
+  to: null | string;
 };
+
+/** Topic-filtered event-log read through the ABI decoder (eth_getLogs). Only decoded logs come
+ * back — block timestamps need the separate getBlockTimestamp read. */
+export type ContractLogSpec = {
+  address: string;
+  abi: Abi;
+  eventName: string;
+  /** Indexed-arg topic filter; omitted args match anything */
+  args?: Record<string, unknown>;
+  /** Default 0n (chain start) — a provider's range cap surfaces as a thrown error */
+  fromBlock?: bigint;
+};
+
+export type ContractLogView = { blockNumber: number; args: Record<string, unknown> };
 
 export type ProbeResult = { ok: true; data: unknown } | { ok: false; reason: string };
 
@@ -35,4 +49,8 @@ export interface RpcPort {
   getTransactionCount(address: string): Promise<number>;
   getBlockNumber(): Promise<number>;
   getTransactionReceipt(hash: string): Promise<ReceiptView | null>;
+  /** ABI-decoded topic-filtered event logs (see ContractLogSpec) */
+  getLogs(spec: ContractLogSpec): Promise<ContractLogView[]>;
+  /** Header timestamp of one block — event logs carry no timestamps of their own */
+  getBlockTimestamp(blockNumber: number): Promise<bigint>;
 }

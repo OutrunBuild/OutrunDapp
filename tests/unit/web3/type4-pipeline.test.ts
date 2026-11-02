@@ -1,4 +1,4 @@
-// Type-4 pipeline contract tests (stage 6 step 3, architecture.md §6.3/§6.4/§14):
+// Type-4 pipeline contract tests (architecture.md §6.3/§6.4/§14):
 // - N/N+1 nonce relation, chain-specific authorization (chainId=0 forbidden), to=self EOA
 // - gas gate fires before any authorization/signature request (§6.4)
 // - simulation failure blocks sending (no silent retry, no broadcast)
@@ -41,8 +41,8 @@ const baseInput = (overrides: Partial<PrepareInput> = {}): PrepareInput => ({
   slippageBps: 50,
   deadline: 9999999999,
   manifestVersion: 'v1-rc',
-  nativeBalance: 1000n,
-  estimatedCost: 100n,
+  nativeBalance: 1_000_000n,
+  feePerGas: 1n,
   ...overrides,
 });
 
@@ -56,6 +56,7 @@ const mockPorts = (overrides: Partial<Type4Ports> = {}) => {
       log.push(`sign:${req.chainId}:${req.nonce}:${req.executor}`);
       return { ...AUTH, chainId: req.chainId, nonce: req.nonce };
     },
+    estimateType4: async () => 200_000n,
     simulateType4: async () => {
       log.push('simulate');
       return { ok: true };
@@ -118,14 +119,59 @@ describe('prepareType4', () => {
     expect(result.prepared.authorizationList).toBeUndefined();
   });
 
-  it('blocks before signing when the native balance cannot cover gas (§6.4)', async () => {
-    const { ports, log } = mockPorts();
-    const result = await prepareType4(
-      ports,
-      baseInput({ nativeBalance: 50n, estimatedCost: 100n }),
-    );
+  it('sizes a first (undelegated) send from the estimate carrying the authorization', async () => {
+    const seen: bigint[] = [];
+    const { ports } = mockPorts({
+      // The pre-sign quote could only see a codeless EOA; the delegated batch needs more.
+      estimateType4: async (tx) => {
+        expect(tx.authorizationList).toHaveLength(1);
+        seen.push(165_892n);
+        return 165_892n;
+      },
+    });
+    const result = await prepareType4(ports, baseInput({ gasLimit: 60_000n }));
+    if (!('prepared' in result)) throw new Error('unreachable');
+    expect(seen).toHaveLength(1);
+    // A limit below the real requirement is never the caller's intent (the gas control
+    // picks fees): it is raised; a larger caller limit is kept as-is.
+    expect(result.prepared.gasLimit).toBe(165_892n);
+    const kept = await prepareType4(ports, baseInput({ gasLimit: 400_000n }));
+    if (!('prepared' in kept)) throw new Error('unreachable');
+    expect(kept.prepared.gasLimit).toBe(400_000n);
+  });
+
+  it('measures a delegated send too, without an authorization leg', async () => {
+    let seenAuth: unknown;
+    const { ports } = mockPorts({
+      getCode: async () => `0xef0100${KERNEL.slice(2)}` as Hex,
+      estimateType4: async (tx) => {
+        seenAuth = tx.authorizationList;
+        return 200_000n;
+      },
+    });
+    const result = await prepareType4(ports, baseInput());
+    if (!('prepared' in result)) throw new Error('unreachable');
+    expect(seenAuth).toBeUndefined();
+    expect(result.prepared.gasLimit).toBe(200_000n);
+  });
+
+  it('blocks when the measured limit costs more than the balance (§6.4)', async () => {
+    const { ports, log } = mockPorts({ estimateType4: async () => 300_000n });
+    const result = await prepareType4(ports, baseInput({ nativeBalance: 200_000n, feePerGas: 1n }));
+    // The limit is the measured 300k, not a constant: 200k of balance cannot fund it, so
+    // the flow stops before broadcast instead of failing at the pool. The simulation runs
+    // first (it is the revert gate), but nothing is ever signed-and-sent.
     expect(result).toEqual({ blocked: 'insufficient-native-balance' });
-    expect(log).toEqual([]);
+    expect(log).not.toContain('send');
+  });
+
+  it('fails closed when the batch cannot be measured at all', async () => {
+    const { ports } = mockPorts({
+      estimateType4: async () => {
+        throw new Error('outrun: gas estimate unavailable');
+      },
+    });
+    await expect(prepareType4(ports, baseInput())).rejects.toThrow(/gas estimate unavailable/);
   });
 
   it('blocks chain mismatch and chainId=0 without signing', async () => {

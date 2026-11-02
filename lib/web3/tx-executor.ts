@@ -36,7 +36,7 @@ import {
   type Type4Ports,
   type UnsignedType4,
 } from './type4-pipeline';
-import { buildType4Ports, resolveType4GasLimit } from './viem-type4-adapter';
+import { buildType4Ports } from './viem-type4-adapter';
 
 export type WriteSpec = {
   /** Legacy review-panel metadata (the site-side review station was removed — the wallet's
@@ -107,8 +107,6 @@ export type ExecDeps = {
   /** True once the hook's run generation changed (reset or a newer flow). */
   isStale: () => boolean;
 };
-
-const ESTIMATE_BUFFER_DEFAULT_BPS = 12500;
 
 function isUserRejection(error: unknown): boolean {
   if (typeof error !== 'object' || error === null) return false;
@@ -336,6 +334,13 @@ export async function runDirect(
         to: direct.to,
         data: direct.data,
         value: direct.value ?? 0n,
+        // In-app fee control (embedded wallets): the quote came from the same call shape,
+        // so the send must use it rather than let the provider re-price behind the dialog.
+        ...(spec.gasLimit != null ? { gas: spec.gasLimit } : {}),
+        ...(spec.maxFeePerGas != null ? { maxFeePerGas: spec.maxFeePerGas } : {}),
+        ...(spec.maxPriorityFeePerGas != null
+          ? { maxPriorityFeePerGas: spec.maxPriorityFeePerGas }
+          : {}),
       }),
     );
     if (!locked.acquired) {
@@ -388,9 +393,9 @@ export async function runSession(spec: WriteSpec, deps: ExecDeps): Promise<Write
     signAuthorization: (request, walletAddress) => deps.signAuthorization(request, walletAddress),
   });
 
-  // §6.4 gate before any authorization/signature: balance vs buffered estimate.
-  // Estimate source matches the send path (resolveType4GasLimit): a static ceiling here
-  // would pass balances that cannot fund the broadcast limit and fail post-signature.
+  // §6.4 gate. The only size known before the batch is measured is a caller-supplied
+  // limit (the gas control); without one the gate runs in prepareType4 against the
+  // measured limit. Nothing here ever assumes a gas number of its own.
   const reader = createPublicClient({
     chain: deps.chain,
     transport: custom({ request: provider.request }),
@@ -417,36 +422,13 @@ export async function runSession(spec: WriteSpec, deps: ExecDeps): Promise<Write
     dispatch({ type: 'tx-reverted', kind: 'unknown' });
     return 'failed';
   }
-  // Same-source gate: the send path broadcasts `spec.gasLimit ?? resolveType4GasLimit`
-  // priced at `spec.maxFeePerGas ?? 2 * marketPrice`, so the gate resolves the same pair.
-  // The static ceiling below is only the fallback when the resolve fails. One
-  // authorization leg is assumed (undelegated worst case; delegated accounts clear a
-  // slightly higher bar, never a lower one).
-  const SESSION_GAS_CEILING = 500_000n;
-  let gateGasLimit: bigint | null = spec.gasLimit ?? null;
-  if (gateGasLimit == null && spec.kernel) {
-    try {
-      gateGasLimit = await resolveType4GasLimit({
-        provider,
-        chain: deps.chain,
-        eoa,
-        to: eoa,
-        data: spec.batchCallData,
-        ...(spec.value != null ? { value: spec.value } : {}),
-        kernel: spec.kernel,
-        authorizationCount: 1,
-      });
-    } catch {
-      gateGasLimit = null;
-    }
-  }
+  // §6.4 gate on numbers that are actually known now: a caller-supplied limit (the gas
+  // control) is checked here, before any signature; without one the limit only exists once
+  // the batch is measured inside prepareType4, which does the same check there.
   const gateFeePerGas = spec.maxFeePerGas ?? gasPrice * 2n;
-  const fallbackCost =
-    (SESSION_GAS_CEILING * gasPrice * BigInt(ESTIMATE_BUFFER_DEFAULT_BPS)) / 10000n;
-  const estimatedCost = gateGasLimit != null ? gateGasLimit * gateFeePerGas : fallbackCost;
   if (deps.isStale()) return 'failed';
   dispatch({ type: 'preflight-ok' });
-  if (balance < estimatedCost) {
+  if (spec.gasLimit != null && balance < spec.gasLimit * gateFeePerGas + (spec.value ?? 0n)) {
     dispatch({ type: 'preflight-block-gas' });
     return 'failed';
   }
@@ -484,7 +466,7 @@ export async function runSession(spec: WriteSpec, deps: ExecDeps): Promise<Write
           deadline: spec.deadline,
           manifestVersion: spec.manifestVersion,
           nativeBalance: balance,
-          estimatedCost,
+          feePerGas: gateFeePerGas,
           ...(spec.gasLimit != null ? { gasLimit: spec.gasLimit } : {}),
           ...(spec.maxFeePerGas != null ? { maxFeePerGas: spec.maxFeePerGas } : {}),
           ...(spec.maxPriorityFeePerGas != null
@@ -496,7 +478,8 @@ export async function runSession(spec: WriteSpec, deps: ExecDeps): Promise<Write
             console.error('[tx] prepare blocked', result.blocked, result.revert);
           }
           if (result.blocked === 'insufficient-native-balance') {
-            dispatch({ type: 'tx-reverted', kind: 'unknown' });
+            deps.dispatchAccount({ type: 'reject-authorization' });
+            dispatch({ type: 'preflight-block-gas' });
           } else if (result.blocked === 'simulation-failed') {
             dispatch({ type: 'authorization-signed' });
             deps.dispatchAccount({ type: 'authorization-signed' });

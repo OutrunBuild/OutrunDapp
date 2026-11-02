@@ -1,9 +1,9 @@
 // Anvil fork Type-4 session suite (architecture.md §11.3).
 // One fork at a time; the chain under test comes from the environment:
 //
-//   TEST_CHAIN_ID=97 ANVIL_URL=http://localhost:8545 VERSE_ID=<id> pnpm exec vitest run tests/integration
+//   TEST_CHAIN_ID=11155111 ANVIL_URL=http://localhost:8545 VERSE_ID=<id> pnpm exec vitest run tests/integration
 //
-// VERSE_ID empty = skip verse flows (genesis needs a deployed verse; only BSC has one).
+// VERSE_ID empty = skip verse flows (genesis needs a deployed verse).
 // Without ANVIL_URL the whole file skips, so plain `pnpm test` never needs a fork.
 // Pin chain state with --fork-block-number <n> on the anvil command when needed.
 import {
@@ -46,7 +46,7 @@ import {
   psmRedeemCall,
   usrDepositCall,
 } from '../../lib/web3/session-actions';
-import { toRpcAuthorization } from '../../lib/web3/viem-type4-adapter';
+import { resolveType4GasLimit, toRpcAuthorization } from '../../lib/web3/viem-type4-adapter';
 
 const ANVIL_URL = process.env.ANVIL_URL ?? '';
 const TEST_CHAIN_ID = Number(process.env.TEST_CHAIN_ID ?? 0);
@@ -180,6 +180,25 @@ describe.skipIf(!ANVIL_URL)('anvil fork Type-4 session', () => {
           accountIndex,
           burnerAddress,
         ),
+      // Same port production uses: the list rides the estimate and the same 1.25/floor
+      // sizing applies, so the fork exercises the real contract instead of a lookalike.
+      estimateType4: (tx: UnsignedType4) => {
+        const list = tx.authorizationList;
+        return resolveType4GasLimit({
+          provider: {
+            request: (args) => publicClient.request(args as never) as Promise<unknown>,
+          },
+          chain,
+          eoa: tx.eoa,
+          to: tx.to,
+          data: tx.data,
+          value: tx.value,
+          nonce: tx.nonce,
+          ...(list && list.length > 0
+            ? { authorizationList: list, authorizationCount: list.length }
+            : {}),
+        });
+      },
       simulateType4: async (tx: UnsignedType4) => {
         try {
           const list = tx.authorizationList;
@@ -318,7 +337,7 @@ describe.skipIf(!ANVIL_URL)('anvil fork Type-4 session', () => {
       deadline: Math.floor(Date.now() / 1000) + 3600,
       manifestVersion: 'v1-rc',
       nativeBalance: await publicClient.getBalance({ address }).catch(() => 1n),
-      estimatedCost: 0n,
+      feePerGas: 1_000_000_000n,
     });
     if (!('prepared' in result)) throw new Error('outrun: warm-up Type-4 failed to prepare');
     await receiptWithResend(() => ports.sendType4(result.prepared), 15_000, 10);
@@ -364,7 +383,7 @@ describe.skipIf(!ANVIL_URL)('anvil fork Type-4 session', () => {
       deadline: Math.floor(Date.now() / 1000) + 3600,
       manifestVersion: 'v1-rc',
       nativeBalance: await publicClient.getBalance({ address: burner.address }),
-      estimatedCost: 0n,
+      feePerGas: 1_000_000_000n,
     });
     expect(mintResult).toHaveProperty('prepared');
     if (!('prepared' in mintResult)) throw new Error('unreachable');
@@ -403,7 +422,7 @@ describe.skipIf(!ANVIL_URL)('anvil fork Type-4 session', () => {
       deadline: Math.floor(Date.now() / 1000) + 3600,
       manifestVersion: 'v1-rc',
       nativeBalance: await publicClient.getBalance({ address: burner.address }),
-      estimatedCost: 0n,
+      feePerGas: 1_000_000_000n,
     });
     expect(depositResult).toHaveProperty('prepared');
     if (!('prepared' in depositResult)) throw new Error('unreachable');
@@ -482,7 +501,7 @@ describe.skipIf(!ANVIL_URL)('anvil fork Type-4 session', () => {
         deadline: Math.floor(Date.now() / 1000) + 3600,
         manifestVersion: 'v1-rc',
         nativeBalance: await publicClient.getBalance({ address: burner.address }),
-        estimatedCost: 0n,
+        feePerGas: 1_000_000_000n,
       });
       expect(result).toHaveProperty('prepared');
       if (!('prepared' in result)) throw new Error('unreachable');
@@ -585,7 +604,7 @@ describe.skipIf(!ANVIL_URL)('anvil fork Type-4 session', () => {
       deadline: Math.floor(Date.now() / 1000) + 3600,
       manifestVersion: 'v1-rc',
       nativeBalance: await publicClient.getBalance({ address: bare.address }).catch(() => 0n),
-      estimatedCost: 0n,
+      feePerGas: 1_000_000_000n,
     });
     expect(result).toMatchObject({ blocked: 'simulation-failed' });
   }, 120_000);

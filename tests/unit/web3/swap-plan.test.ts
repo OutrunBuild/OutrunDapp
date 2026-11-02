@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { decodeFunctionData, type Hex } from 'viem';
 
 import { swapRouterAbi } from '../../../lib/web3/abis';
+import sepoliaDeploy from '../../../deployments/11155111.json';
 import { buildSwapPlan, swapApprovalLegs, swapFeeBps } from '../../../components/verse/swap-plan';
 import type { SwapQuoteContext, SwapQuoteValue } from '../../../components/verse/swap-live-quote';
 
@@ -36,13 +37,13 @@ const KEY = {
 
 function ctxOf(overrides: Partial<SwapQuoteContext> = {}): SwapQuoteContext {
   return {
-    chainId: 97,
+    chainId: 11155111,
     verseId: '21',
     reader: { read: async () => 0n },
     router: ROUTER,
     hook: HOOK,
     kernel: KERNEL,
-    manifestVersion: 'v1-rc2',
+    manifestVersion: sepoliaDeploy.abiVersion,
     tokenIn: MEMECOIN,
     tokenOut: UASSET,
     key: KEY,

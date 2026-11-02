@@ -17,6 +17,7 @@ import {
 } from '../generated/Launcher/Launcher';
 import {
   GenesisParticipation,
+  MemecoinVerse,
   ParticipationClaim,
   ParticipationRefund,
   PreorderParticipation,
@@ -116,6 +117,15 @@ export function handleRegisterMemeverse(event: RegisterMemeverse): void {
   verse.participantCount = 0;
   verse.save();
 
+  // Main-pool identification index: the pool mapping matches currency0/1 against this
+  // address to tag the memecoin/uAsset pool with its verse.
+  if (event.params.verse.memecoin.notEqual(Bytes.fromHexString('0x0000000000000000000000000000000000000000'))) {
+    const index = new MemecoinVerse(event.params.verse.memecoin.toHexString());
+    index.chainId = chainIdInt();
+    index.verseId = event.params.verseId;
+    index.save();
+  }
+
   const aggregate = stats();
   aggregate.verseCount = aggregate.verseCount + 1;
   if (countDeployed(verse.stage)) aggregate.deployedVerseCount = aggregate.deployedVerseCount + 1;
@@ -124,7 +134,11 @@ export function handleRegisterMemeverse(event: RegisterMemeverse): void {
   // Memecoin deploys at registration, so its template attaches here. The governance contracts
   // (vault/governor/incentivizer) deploy at SETTLEMENT — the tuple carries registration zeros —
   // their templates attach in governance-deploy.ts on the deployer's real-address events.
-  MemecoinTemplate.create(event.params.verse.memecoin);
+  // Guard the zero address: the tuple can carry it before deployment, and a template data source
+  // on 0x0 would index transfers of the zero address.
+  if (event.params.verse.memecoin.notEqual(Bytes.fromHexString('0x0000000000000000000000000000000000000000'))) {
+    MemecoinTemplate.create(event.params.verse.memecoin);
+  }
 }
 
 export function handleChangeStage(event: ChangeStage): void {

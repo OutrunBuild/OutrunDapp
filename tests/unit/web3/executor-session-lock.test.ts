@@ -113,6 +113,7 @@ function ledgerPorts(timeline: string[]): Type4Ports {
     getChainId: async () => 97,
     getCode: async () => '0x' as Hex,
     signAuthorization: async (req) => ({ ...AUTH, nonce: req.nonce }),
+    estimateType4: async () => 200_000n,
     simulateType4: async () => ({ ok: true as const }),
     sendType4: async (tx: UnsignedType4) => {
       timeline.push(`send:nonce=${tx.nonce}:auth=${tx.authorizationList?.[0]?.nonce ?? 'none'}`);

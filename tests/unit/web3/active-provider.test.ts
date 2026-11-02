@@ -1,9 +1,10 @@
-// Privy + wagmi assembly contract tests (stage 6 step 2):
+// Privy + wagmi assembly contract tests:
 // - app id resolves only from NEXT_PUBLIC_PRIVY_APP_ID (blank counts as missing)
 // - the six wagmi chains are exactly the §5 chain set
 // - transports carry no URLs: without an active wallet provider every chain fails closed;
 //   with one, calls delegate to it (server keys never enter the client path)
 import { afterEach, describe, expect, it } from 'vitest';
+import { sepolia } from 'viem/chains';
 
 import {
   buildChainTransports,
@@ -33,9 +34,9 @@ describe('getPrivyAppId', () => {
 
 describe('buildWagmiConfig', () => {
   it('covers exactly the three §26 testnets (mainnets stay undeployed)', () => {
-    expect(WALLET_CHAINS.map((chain) => chain.id)).toEqual([421614, 84532, 97]);
+    expect(WALLET_CHAINS.map((chain) => chain.id)).toEqual([421614, 84532, 11155111]);
     const config = buildWagmiConfig();
-    expect(config.chains.map((chain) => chain.id)).toEqual([421614, 84532, 97]);
+    expect(config.chains.map((chain) => chain.id)).toEqual([421614, 84532, 11155111]);
   });
 
   it('fails closed on every chain without an active provider', async () => {
@@ -94,6 +95,17 @@ describe('buildPrivyConfig', () => {
     expect(config.embeddedWallets?.ethereum?.createOnLogin).toBe('users-without-wallets');
     expect('appearance' in config).toBe(false);
   });
+
+  it('uses the stored chain as the Privy default when it is in the wallet set', () => {
+    expect(buildPrivyConfig(84532).defaultChain?.id).toBe(84532);
+    expect(buildPrivyConfig(421614).defaultChain?.id).toBe(421614);
+  });
+
+  it('falls back to the Sepolia first-session default for a missing or off-set pick', () => {
+    expect(buildPrivyConfig().defaultChain?.id).toBe(sepolia.id);
+    expect(buildPrivyConfig(null).defaultChain?.id).toBe(sepolia.id);
+    expect(buildPrivyConfig(1).defaultChain?.id).toBe(sepolia.id);
+  });
 });
 
 describe('switchProviderChain', () => {
@@ -120,42 +132,42 @@ describe('switchProviderChain', () => {
 
   it('reports no-provider with no wallet registered', async () => {
     setActiveEip1193Provider(null);
-    await expect(switchProviderChain(97)).resolves.toBe('no-provider');
+    await expect(switchProviderChain(11155111)).resolves.toBe('no-provider');
   });
 
   it('reports switched when the wallet accepts the switch', async () => {
     const calls = scripted(null);
-    await expect(switchProviderChain(97)).resolves.toBe('switched');
+    await expect(switchProviderChain(11155111)).resolves.toBe('switched');
     expect(calls).toEqual(['wallet_switchEthereumChain']);
   });
 
   it('reports rejected on a declined switch prompt and never fires the add prompt', async () => {
     const calls = scripted(USER_REJECTION);
-    await expect(switchProviderChain(97)).resolves.toBe('rejected');
+    await expect(switchProviderChain(11155111)).resolves.toBe('rejected');
     expect(calls).toEqual(['wallet_switchEthereumChain']);
   });
 
   it('routes wallet-side switch failures to the wagmi fallback', async () => {
     const calls = scripted(INTERNAL_ERROR);
-    await expect(switchProviderChain(97)).resolves.toBe('unsupported');
+    await expect(switchProviderChain(11155111)).resolves.toBe('unsupported');
     expect(calls).toEqual(['wallet_switchEthereumChain']);
   });
 
   it('adds an unknown chain on 4902 and reports switched', async () => {
     const calls = scripted(NOT_ADDED, null);
-    await expect(switchProviderChain(97)).resolves.toBe('switched');
+    await expect(switchProviderChain(11155111)).resolves.toBe('switched');
     expect(calls).toEqual(['wallet_switchEthereumChain', 'wallet_addEthereumChain']);
   });
 
   it('reports rejected when the add prompt itself is declined', async () => {
     const calls = scripted(NOT_ADDED, USER_REJECTION);
-    await expect(switchProviderChain(97)).resolves.toBe('rejected');
+    await expect(switchProviderChain(11155111)).resolves.toBe('rejected');
     expect(calls).toEqual(['wallet_switchEthereumChain', 'wallet_addEthereumChain']);
   });
 
   it('routes wallet-side add failures to the wagmi fallback instead of swallowing them', async () => {
     const calls = scripted(NOT_ADDED, INTERNAL_ERROR);
-    await expect(switchProviderChain(97)).resolves.toBe('unsupported');
+    await expect(switchProviderChain(11155111)).resolves.toBe('unsupported');
     expect(calls).toEqual(['wallet_switchEthereumChain', 'wallet_addEthereumChain']);
   });
 

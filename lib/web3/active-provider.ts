@@ -9,14 +9,13 @@ import { useSyncExternalStore } from 'react';
 import { PrivyProvider } from '@privy-io/react-auth';
 import { createConfig } from '@privy-io/wagmi';
 import { custom, type Transport } from 'viem';
-import { arbitrumSepolia, baseSepolia, bscTestnet } from 'viem/chains';
+import { arbitrumSepolia, baseSepolia, sepolia } from 'viem/chains';
 
-/**
- * Wallet-available chains: testnets only (§26 chainset). Mainnets stay structurally
- * undeployed until their deployment certification round — listing them here makes the
- * embedded wallet default to mainnet (mainnet.rpc.privy.systems 400) and breaks switching.
- */
-export const WALLET_CHAINS = [arbitrumSepolia, baseSepolia, bscTestnet] as const;
+import { WALLET_CHAINS } from './wallet-chains';
+
+// Re-exported here because this module is the provider registry's public seam; the
+// canonical list lives in wallet-chains.ts so light validators can import it alone.
+export { WALLET_CHAINS } from './wallet-chains';
 
 export type Eip1193Request = (args: { method: string; params?: unknown }) => Promise<unknown>;
 export type Eip1193ProviderLike = { request: Eip1193Request };
@@ -139,7 +138,7 @@ export function buildChainTransports(): Record<(typeof WALLET_CHAINS)[number]['i
   return {
     [arbitrumSepolia.id]: transport(),
     [baseSepolia.id]: transport(),
-    [bscTestnet.id]: transport(),
+    [sepolia.id]: transport(),
   };
 }
 
@@ -160,7 +159,7 @@ export function getPrivyAppId(env?: Record<string, string | undefined>): string 
   return trimmed ? trimmed : null;
 }
 
-/** False in fixture mode / e2e / any build without an app id: the providers shell then
+/** False in e2e / any build without an app id: the providers shell then
  * renders children unwrapped and the account machine rests at Disconnected. */
 export function isWeb3Configured(env?: Record<string, string | undefined>): boolean {
   return getPrivyAppId(env) !== null;
@@ -173,14 +172,22 @@ type PrivyConfig = NonNullable<Parameters<typeof PrivyProvider>[0]['config']>;
  * Embedded EOAs auto-mint on OAuth login for users without a wallet; no login modal
  * styling and no wallet list here — the product Login dialog is our own UI (§7),
  * never the third-party default modal.
+ *
+ * `defaultChainId` is the chain the user picked last session (frozen once per page
+ * load by the provider shell). Passing `defaultChain` also turns on Privy's
+ * switch-on-connect enforcement; pointing it at the stored pick keeps that
+ * enforcement from resetting a Base/Arbitrum choice back to the Sepolia default.
  */
-export function buildPrivyConfig(): PrivyConfig {
+export function buildPrivyConfig(defaultChainId?: number | null): PrivyConfig {
+  const preferred =
+    defaultChainId == null ? null : (WALLET_CHAINS.find((c) => c.id === defaultChainId) ?? null);
   return {
     loginMethods: ['google', 'twitter', 'wallet'],
     // Testnets only: keeps the embedded wallet off mainnet (mainnet.rpc.privy.systems 400).
     supportedChains: [...WALLET_CHAINS],
-    // BSC Testnet first: Faucet hub + the only verse-bearing chain (new sessions land here).
-    defaultChain: bscTestnet,
+    // First session: Sepolia (the registration hub — launch reads and quotes live there).
+    // Later loads: the stored pick, so the wallet comes up where the user left it.
+    defaultChain: preferred ?? sepolia,
     embeddedWallets: {
       // Privy's own wallet popup is off site-wide: embedded signing is
       // silent and every write reports through the product's own surfaces instead.

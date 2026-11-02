@@ -1,5 +1,5 @@
 // Session write-action builders (architecture.md §6.3 + frozen contract specs per
-// source-map.md M1–M4/S1/S4/S8/S11). Pure encodeFunctionData over the frozen v1-rc2 ABIs:
+// source-map.md M1–M4/S1/S4/S8/S11). Pure encodeFunctionData over the frozen contract ABIs:
 // each builder returns one Router (or Hook/Faucet/PSM/USR/Governor) call; the caller wraps
 // it as the Router leg of buildSessionBatch (approvals? → action, with the hook's
 // begin/end session guards only on swapSession paths).
@@ -954,6 +954,8 @@ export function flashYtToPolCall(
     sqrtPriceLimitX96: bigint;
     recipient: Hex;
     deadline: bigint;
+    /** Pass-through referral address; the referral service owns the value (zero when absent). */
+    referrer?: Hex;
   },
 ): BatchExecution {
   const zero = '0x0000000000000000000000000000000000000000' as Hex;
@@ -970,7 +972,7 @@ export function flashYtToPolCall(
         input.sqrtPriceLimitX96,
         input.recipient,
         input.deadline,
-        zero,
+        input.referrer ?? zero,
       ],
     }),
   };
@@ -985,6 +987,8 @@ export function flashPolToYtCall(
     sqrtPriceLimitX96: bigint;
     recipient: Hex;
     deadline: bigint;
+    /** Pass-through referral address; the referral service owns the value (zero when absent). */
+    referrer?: Hex;
   },
 ): BatchExecution {
   const zero = '0x0000000000000000000000000000000000000000' as Hex;
@@ -1001,7 +1005,7 @@ export function flashPolToYtCall(
         input.sqrtPriceLimitX96,
         input.recipient,
         input.deadline,
-        zero,
+        input.referrer ?? zero,
       ],
     }),
   };
@@ -1134,6 +1138,14 @@ export type SessionWriteInput = {
   /** Non-Router legs that must run before the swap session and the Router action (e.g. a PSM
    *  mint funding the swap's uAsset input on the reserve-buy path). */
   preActions?: BatchExecution[];
+  /** Router-visible legs that must run after begin and before the action (e.g. the uAsset flash
+   *  buy's POL/uAsset wrapper, which funds the flash's POL cost). */
+  sessionActions?: BatchExecution[];
+  /** Router-visible legs that must run after the action but still inside the session (e.g. the
+   *  uAsset flash sell's wrapper, which spends the flash's POL output). */
+  postSessionActions?: BatchExecution[];
+  /** Cleanup legs after endAccountSession (e.g. approve(...,0)). */
+  postActions?: BatchExecution[];
   /**
    * Hook-pool swap actions only (MemeverseSwapRouter.swap/swapWithPermit2 and the YT flash
    * swaps): the hook's beforeSwap/afterSwap revert AccountSessionNotActive without an active
@@ -1161,8 +1173,11 @@ export function buildSessionWrite(input: SessionWriteInput): {
     ...(input.approvals ? { approvals: input.approvals } : {}),
     ...(input.preActions ? { preActions: input.preActions } : {}),
     ...(input.swapSession ? { beginAccountSession: beginSessionCall(input.hook) } : {}),
+    ...(input.sessionActions ? { sessionActions: input.sessionActions } : {}),
     routerAction: input.action,
+    ...(input.postSessionActions ? { postSessionActions: input.postSessionActions } : {}),
     ...(input.swapSession ? { endAccountSession: endSessionCall(input.hook) } : {}),
+    ...(input.postActions ? { postActions: input.postActions } : {}),
   });
   return { calls, calldata: encodeKernelExecute(calls) };
 }

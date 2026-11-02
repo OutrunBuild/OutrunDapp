@@ -1,4 +1,4 @@
-// Kernel encoder contract tests (stage 6 step 3, architecture.md §6.3):
+// Kernel encoder contract tests (architecture.md §6.3):
 // - only the default atomic batch mode is encodable (TRY_EXEC-class modes fail)
 // - execute(bytes32,bytes) encoding round-trips through the frozen Kernel ABI
 // - session order is approval? → begin → Router → end
@@ -107,6 +107,21 @@ describe('buildSessionBatch', () => {
         routerAction: router,
       }),
     ).toEqual([{ target: TARGET, value: 0n, callData: '0x00' }, router]);
+  });
+
+  it('keeps postSessionActions inside the session and postActions after end', () => {
+    const call = (tag: string) => ({ target: TARGET, value: 0n, callData: tag }) as BatchExecution;
+    expect(
+      buildSessionBatch({
+        approvals: [call('0x01')],
+        beginAccountSession: call('0x02'),
+        sessionActions: [call('0x03')],
+        routerAction: call('0x04'),
+        postSessionActions: [call('0x05')],
+        endAccountSession: call('0x06'),
+        postActions: [call('0x07')],
+      }).map((entry) => entry.callData),
+    ).toEqual(['0x01', '0x02', '0x03', '0x04', '0x05', '0x06', '0x07']);
   });
 });
 

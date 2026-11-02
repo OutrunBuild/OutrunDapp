@@ -9,13 +9,13 @@ import { fileURLToPath } from 'node:url';
 import { getAddress } from 'viem';
 
 const repo = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
-const deployment = JSON.parse(readFileSync(join(repo, 'deployments/97.json'), 'utf8'));
+const deployment = JSON.parse(readFileSync(join(repo, 'deployments/11155111.json'), 'utf8'));
 
 // Chain resolution fails closed without RPC env placeholders — the composition path reads the
 // deployment table directly, so provision dummy values before the adapter import.
-process.env.ALCHEMY_KEY_BSC_TESTNET ??= 'test-key';
-process.env.INFURA_KEY_BSC_TESTNET ??= 'test-key';
-process.env.SUBGRAPH_ENDPOINT_BSC_TESTNET ??= 'http://subgraph.test';
+process.env.ALCHEMY_KEY_ETHEREUM_SEPOLIA ??= 'test-key';
+process.env.INFURA_KEY_ETHEREUM_SEPOLIA ??= 'test-key';
+process.env.SUBGRAPH_ENDPOINT_ETHEREUM_SEPOLIA ??= 'http://subgraph.test';
 
 const MEMECOIN = getAddress('0x0a0aa00000000000000000000000000000000001');
 const POL = getAddress('0x0a0aa00000000000000000000000000000000002');
@@ -34,7 +34,7 @@ const unavailable = { status: 'unavailable' as const, reason: 'rpc-error', detai
 
 function view(verseId: bigint, uAsset: string = UUSD) {
   return {
-    chainId: 97,
+    chainId: 11155111,
     verseId,
     name: 'Osmosis Kitty',
     symbol: 'OSMK',
@@ -48,7 +48,7 @@ function view(verseId: bigint, uAsset: string = UUSD) {
     incentivizer: null,
     endTime: 1800000000n,
     unlockTime: 1800000000n,
-    omnichainIds: [97n],
+    omnichainIds: [11155111n],
     communities: [],
     registeredAt: 1790000000n,
     raised: { genesis: 0n, leveraged: 0n, preorder: 0n },
@@ -70,6 +70,8 @@ vi.mock('@/lib/data/graph/graph-repository', () => ({
 const rpcMock = vi.hoisted(() => ({
   getVerseFinancials: vi.fn(),
   getVerseRuntime: vi.fn(),
+  getVerseStage: vi.fn(),
+  getVerseLockedAt: vi.fn(),
   getVersePtAddress: vi.fn(),
   getTokenBalances: vi.fn(),
   getTokenTotalSupply: vi.fn(),
@@ -111,7 +113,9 @@ async function wireComposition(
 ) {
   const { hookPoolKey, poolIdOf } = await import('../../../lib/web3/pool-quote');
   graphMock.getVerseDetail.mockImplementation((chainId: number, id: bigint) =>
-    Promise.resolve(chainId === 97 && id === verseId ? ok(view(verseId, opts?.uAsset)) : ok(null)),
+    Promise.resolve(
+      chainId === 11155111 && id === verseId ? ok(view(verseId, opts?.uAsset)) : ok(null),
+    ),
   );
   rpcMock.getVerseFinancials.mockResolvedValue(unavailable);
   rpcMock.getVerseRuntime.mockResolvedValue(unavailable);
@@ -252,7 +256,7 @@ describe('getVerseTrade onchain composition', () => {
   it('genesis verses carry no pools (memecoin deploys at settlement)', async () => {
     const genesis = { ...view(9004n), stage: 'genesis' as const };
     graphMock.getVerseDetail.mockImplementation((chainId: number) =>
-      Promise.resolve(chainId === 97 ? ok(genesis) : ok(null)),
+      Promise.resolve(chainId === 11155111 ? ok(genesis) : ok(null)),
     );
     rpcMock.getVerseFinancials.mockResolvedValue(unavailable);
     rpcMock.getVerseRuntime.mockResolvedValue(unavailable);
@@ -296,7 +300,7 @@ describe('getAssetUsdPrice onchain', () => {
 describe('getPolPosition onchain', () => {
   function wireSplit(verseId: bigint, opts?: { backingFails?: boolean; ytLegReverts?: boolean }) {
     graphMock.getVerseDetail.mockImplementation((chainId: number, id: bigint) =>
-      Promise.resolve(chainId === 97 && id === verseId ? ok(view(verseId)) : ok(null)),
+      Promise.resolve(chainId === 11155111 && id === verseId ? ok(view(verseId)) : ok(null)),
     );
     rpcMock.getVerseFinancials.mockResolvedValue(unavailable);
     rpcMock.getVerseRuntime.mockResolvedValue(unavailable);
@@ -401,7 +405,7 @@ describe('getPolPosition onchain', () => {
   it('genesis verses have no POL position', async () => {
     const genesis = { ...view(9104n), stage: 'genesis' as const };
     graphMock.getVerseDetail.mockImplementation((chainId: number) =>
-      Promise.resolve(chainId === 97 ? ok(genesis) : ok(null)),
+      Promise.resolve(chainId === 11155111 ? ok(genesis) : ok(null)),
     );
     rpcMock.getVerseFinancials.mockResolvedValue(unavailable);
     rpcMock.getVerseRuntime.mockResolvedValue(unavailable);
@@ -422,7 +426,7 @@ describe('getStaking onchain', () => {
    *  1.2145 (now) / 1.1 (7d start) / 1.05 (14d) / 1.02 (30d). */
   function entityRow(overrides?: Partial<Record<string, unknown>>) {
     return {
-      id: '97-' + VAULT.toLowerCase(),
+      id: '11155111-' + VAULT.toLowerCase(),
       verseId: '9201',
       deployedAtSec: nowSec() - 10 * 86_400,
       lastRate: '1214500000000000000',
@@ -437,7 +441,9 @@ describe('getStaking onchain', () => {
   function wireVault(verseId: bigint, opts?: { fails?: boolean; ageDays?: number }) {
     graphMock.getVerseDetail.mockImplementation((chainId: number, id: bigint) =>
       Promise.resolve(
-        chainId === 97 && id === verseId ? ok({ ...view(verseId), yieldVault: VAULT }) : ok(null),
+        chainId === 11155111 && id === verseId
+          ? ok({ ...view(verseId), yieldVault: VAULT })
+          : ok(null),
       ),
     );
     const ageDays = opts?.ageDays ?? 10;
@@ -453,6 +459,10 @@ describe('getStaking onchain', () => {
     graphMock.getVaultAprStates.mockResolvedValue(unavailable);
     rpcMock.getVerseFinancials.mockResolvedValue(unavailable);
     rpcMock.getVerseRuntime.mockResolvedValue(unavailable);
+    // The settlement timestamp's RPC-primary lane stays down in these tests — the graph
+    // stage-change mock above is the answering source through the wrapper's fallback
+    rpcMock.getVerseLockedAt.mockReset();
+    rpcMock.getVerseLockedAt.mockResolvedValue(unavailable);
     if (opts?.fails) rpcMock.getVaultState.mockResolvedValue(unavailable);
     else
       rpcMock.getVaultState.mockResolvedValue(
@@ -463,7 +473,7 @@ describe('getStaking onchain', () => {
   function wireVaultEntity(verseId: bigint, row: Record<string, unknown>) {
     wireVault(verseId);
     graphMock.getVaultAprStates.mockResolvedValue(
-      ok(new Map([['97-' + VAULT.toLowerCase(), row]])),
+      ok(new Map([['11155111-' + VAULT.toLowerCase(), row]])),
     );
   }
 
@@ -551,7 +561,7 @@ describe('getStaking onchain', () => {
     expect(await adapter.getStaking('9202')).toBeNull();
     graphMock.getVerseDetail.mockImplementation((chainId: number) =>
       Promise.resolve(
-        chainId === 97 ? ok({ ...view(9203n), stage: 'genesis' as const }) : ok(null),
+        chainId === 11155111 ? ok({ ...view(9203n), stage: 'genesis' as const }) : ok(null),
       ),
     );
     rpcMock.getVerseFinancials.mockResolvedValue(unavailable);
@@ -563,7 +573,7 @@ describe('getStaking onchain', () => {
     // The row's governance fields are written by the proxy deployer's settlement events; a
     // missing/zero vault there = settlement deployed none — null, never an RPC probe at 0x0.
     graphMock.getVerseDetail.mockImplementation((chainId: number, id: bigint) =>
-      Promise.resolve(chainId === 97 && id === 9205n ? ok(view(9205n)) : ok(null)),
+      Promise.resolve(chainId === 11155111 && id === 9205n ? ok(view(9205n)) : ok(null)),
     );
     rpcMock.getVerseFinancials.mockResolvedValue(unavailable);
     rpcMock.getVerseRuntime.mockResolvedValue(unavailable);
@@ -585,7 +595,7 @@ describe('getGovernanceState onchain', () => {
   function wireGov(verseId: bigint, opts?: { noPrevious?: boolean }) {
     graphMock.getVerseDetail.mockImplementation((chainId: number, id: bigint) =>
       Promise.resolve(
-        chainId === 97 && id === verseId
+        chainId === 11155111 && id === verseId
           ? ok({
               ...view(verseId),
               governor: GOVERNOR,
@@ -735,7 +745,7 @@ describe('getGovernanceState onchain', () => {
     // Row fields are settlement-deploy-event-written; missing/zero = none deployed → null
     wireGov(9303n);
     graphMock.getVerseDetail.mockImplementation((chainId: number, id: bigint) =>
-      Promise.resolve(chainId === 97 && id === 9303n ? ok(view(9303n)) : ok(null)),
+      Promise.resolve(chainId === 11155111 && id === 9303n ? ok(view(9303n)) : ok(null)),
     );
     const adapter = await import('../../../lib/data/onchain-source');
     expect(await adapter.getGovernanceState('9303')).toBeNull();

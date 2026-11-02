@@ -1,5 +1,5 @@
-// Session action builder tests (stage 6 step 3/4): every Router/Hook write leg encodes
-// against the frozen v1-rc ABIs (byte snapshots); approval defaults to the exact amount
+// Session action builder tests: every Router/Hook write leg encodes
+// against the frozen contract ABIs (byte snapshots); approval defaults to the exact amount
 // with unlimited as an explicit opt-in; session assembly keeps approvals? → action, the
 // begin/end guards present only for swapSession (hook-pool swap) paths.
 import { describe, expect, it } from 'vitest';

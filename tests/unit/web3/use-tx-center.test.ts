@@ -51,7 +51,7 @@ vi.mock('../../../components/global/verse-write-signal', () => ({
 vi.mock('../../../components/global/use-account-center', () => ({
   useAccountCenter: () => ({
     address: H.EOA,
-    chainId: 97,
+    chainId: 11155111,
     dispatchAccount: vi.fn(),
     reportProviderLimitation: vi.fn(),
   }),
@@ -64,12 +64,11 @@ vi.mock('../../../lib/web3/tx-executor', async (importOriginal) => {
 });
 
 // Pin the build branch: the suite always exercises useRealTxCenter, never the no-op harness.
-vi.mock('../../../lib/data/source-flag', () => ({ ONCHAIN_BUILD: true }));
 
 function writeSpec(overrides: Partial<WriteSpec> = {}): WriteSpec {
   return {
     review: {
-      chainId: 97,
+      chainId: 11155111,
       account: H.EOA,
       targetContract: H.TARGET,
       functionName: 'claim',
@@ -81,7 +80,7 @@ function writeSpec(overrides: Partial<WriteSpec> = {}): WriteSpec {
       estimatedGas: '',
       nativeBalance: '',
     },
-    expectedChainId: 97,
+    expectedChainId: 11155111,
     batchCallData: '0x',
     quoteId: 'unit-refresh-gate',
     minOutput: '—',
@@ -89,7 +88,7 @@ function writeSpec(overrides: Partial<WriteSpec> = {}): WriteSpec {
     deadline: 0,
     manifestVersion: 'v1-rc',
     direct: { to: H.TARGET as Hex, data: '0x' },
-    writeScope: { kind: 'verse', chainId: 97, verseId: '21' },
+    writeScope: { kind: 'verse', chainId: 11155111, verseId: '21' },
     ...overrides,
   };
 }
@@ -137,7 +136,7 @@ describe('use-tx-center post-write refresh gate', () => {
 
     await waitFor(() => expect(H.refreshVerseAfterWrite).toHaveBeenCalledTimes(1));
     expect(H.refreshVerseAfterWrite).toHaveBeenCalledWith({
-      chainId: 97,
+      chainId: 11155111,
       verseId: '21',
       txHash: H.HASH_FIRST,
     });
@@ -179,7 +178,7 @@ describe('use-tx-center post-write refresh gate', () => {
     // …but the central refresh does not fire on it: one call total, from run 1 only.
     expect(H.refreshVerseAfterWrite).toHaveBeenCalledTimes(1);
     expect(H.refreshVerseAfterWrite).toHaveBeenCalledWith({
-      chainId: 97,
+      chainId: 11155111,
       verseId: '21',
       txHash: H.HASH_FIRST,
     });

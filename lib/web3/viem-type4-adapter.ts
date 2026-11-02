@@ -80,14 +80,97 @@ function isMethodUnavailable(error: unknown): boolean {
   );
 }
 
+/** Search bound for the execution measurement. A session batch above this is not a write
+ *  this client can pay for; the flow fails closed rather than guess. */
+const MEASURE_GAS_CEILING = 5_000_000n;
+
+/**
+ * Whether a failed call failed for lack of gas. Anything else (transport, rate limit, a
+ * revert of the batch) says nothing about the size: reading it as "too small" turns a
+ * transient RPC hiccup into a wrong measurement or a spurious failure.
+ */
+function isGasShortfall(error: unknown): boolean {
+  const message = String((error as { message?: unknown })?.message ?? error);
+  const details = String((error as { details?: unknown })?.details ?? '');
+  return /out of gas|out-of-gas|gas required|exceeds allowance|intrinsic gas|gas limit/i.test(
+    `${message} ${details}`,
+  );
+}
+
+/** One-line cause for a fail-closed error message (the original error object keeps the rest). */
+function describeError(error: unknown): string {
+  const message = String((error as { message?: unknown })?.message ?? error ?? 'unknown');
+  return message.length > 160 ? `${message.slice(0, 157)}...` : message;
+}
+
+/**
+ * Size a delegated batch by EXECUTING it. eth_call carries the authorizationList where
+ * eth_estimateGas may accept and silently ignore it, so when an estimate proves it never
+ * ran the batch (intrinsic answer), bisect the real call instead of inventing a limit.
+ * Null = the call executes nothing even at intrinsic gas (the list is ignored there too),
+ * i.e. the size is unknowable and the caller must fail closed.
+ */
+async function measureDelegatedGas(
+  input: {
+    provider: { request: Eip1193RequestFn };
+    eoa: Hex;
+    to: Hex;
+    data: Hex;
+    value?: bigint;
+    authorizationList: readonly SignedAuthorization[];
+  },
+  intrinsic: bigint,
+): Promise<bigint | null> {
+  const authorizationList = input.authorizationList.map(toRpcAuthorization);
+  const executes = async (gas: bigint): Promise<boolean> => {
+    try {
+      await input.provider.request({
+        method: 'eth_call',
+        params: [
+          {
+            from: input.eoa,
+            to: input.to,
+            data: input.data,
+            value: numberToHex(input.value ?? 0n),
+            gas: numberToHex(gas),
+            authorizationList,
+          },
+          'latest',
+        ],
+      });
+      return true;
+    } catch (error) {
+      if (isGasShortfall(error)) return false;
+      throw error;
+    }
+  };
+  // A batch that performs calls cannot fit intrinsic gas; succeeding there means nothing
+  // was executed, so there is no size to measure.
+  if (await executes(intrinsic)) return null;
+  let low = intrinsic;
+  let high = intrinsic * 2n;
+  while (high <= MEASURE_GAS_CEILING && !(await executes(high))) {
+    low = high;
+    high *= 2n;
+  }
+  if (high > MEASURE_GAS_CEILING) return null;
+  // Narrow to 5%: the bound returned already executed once, so it is a measured size.
+  while (high - low > high / 20n) {
+    const mid = (low + high) / 2n;
+    if (await executes(mid)) high = mid;
+    else low = mid;
+  }
+  return high;
+}
+
 /**
  * Gas limit for a self-executed type-4 batch, shared by the send path and the in-app gas
- * preview so both quote the same number. eth_estimateGas ignores the authorizationList (a
- * codeless EOA returns intrinsic-only gas and the pool then rejects the tx below the true
- * intrinsic floor — observed 2026-10-25: 43,548 < 51,392). With a kernel address the EOA's
- * code is overridden to the 7702 designator so the estimate executes the real delegated
- * batch; nodes that reject overrides keep the ceiling. The intrinsic floor always covers
- * the per-authorization cost (EIP-7702: 25,000 gas per entry).
+ * preview so both quote the same number. An EOA without code answers eth_estimateGas with
+ * its intrinsic cost only, so the authorization must ride along with the estimate: viem
+ * accepts the signed `authorizationList` on estimateGas and the node then executes the
+ * delegated batch exactly as it will at send time. The intrinsic floor keeps a probe that
+ * ran before signing (no list yet) from going out below what the pool accepts
+ * (EIP-7702: 25,000 gas per entry).
  */
 export async function resolveType4GasLimit(input: {
   provider: { request: Eip1193RequestFn };
@@ -97,7 +180,8 @@ export async function resolveType4GasLimit(input: {
   data: Hex;
   value?: bigint;
   nonce?: number;
-  kernel?: Hex;
+  /** Signed authorizations of the exact send; with them the node executes the batch. */
+  authorizationList?: readonly SignedAuthorization[];
   authorizationCount?: number;
 }): Promise<bigint> {
   const publicClient = createPublicClient({
@@ -111,21 +195,64 @@ export async function resolveType4GasLimit(input: {
     value: input.value ?? 0n,
     ...(input.nonce != null ? { nonce: input.nonce } : {}),
   };
-  let estimate = 1_500_000n;
+  let estimate: bigint | null = null;
+  let estimateFailure: unknown = null;
   try {
-    estimate = input.kernel
-      ? await publicClient.estimateGas({
-          ...base,
-          stateOverride: [
-            { address: input.eoa, code: ('0xef0100' + input.kernel.slice(2)) as Hex },
-          ],
-        })
-      : await publicClient.estimateGas(base);
-  } catch {
-    // keep the ceiling (limit-only: unused gas is refunded)
+    estimate = await publicClient.estimateGas({
+      ...base,
+      ...(input.authorizationList?.length
+        ? {
+            // viem emits `v` when `yParity` is absent and geth rejects V > 1.
+            authorizationList: input.authorizationList.map((auth) => ({
+              ...auth,
+              yParity: toYParity(auth),
+            })),
+          }
+        : {}),
+    });
+  } catch (error) {
+    // null: the branch below decides (a list-carrying estimate must be measured, not guessed).
+    // The node's rejection reason is the only diagnosis for the fail-closed error below.
+    estimateFailure = error;
+    if (process.env.NODE_ENV !== 'production') {
+      console.error('[tx] gas estimate rejected', error);
+    }
   }
   const count = BigInt(input.authorizationCount ?? 0);
-  const floor = 21_000n + 25_000n * count + 16n * BigInt((input.data.length - 2) / 2) + 20_000n;
+  const intrinsic = 21_000n + 25_000n * count + 16n * BigInt((input.data.length - 2) / 2);
+  const floor = intrinsic + 20_000n;
+  const signedAuthorizations = input.authorizationList;
+  // A list-carrying estimate is the only trustworthy size: an intrinsic-only answer means
+  // the node never ran the delegated batch, and a rejected request tells us nothing at all.
+  // Both are measured by executing the real call; an unmeasurable batch fails closed.
+  if (signedAuthorizations?.length && (estimate == null || estimate <= intrinsic)) {
+    if (process.env.NODE_ENV !== 'production') {
+      console.error('[tx] gas estimate ignored the authorizationList; measuring the batch');
+    }
+    const measured = await measureDelegatedGas(
+      {
+        provider: input.provider,
+        eoa: input.eoa,
+        to: input.to,
+        data: input.data,
+        ...(input.value != null ? { value: input.value } : {}),
+        authorizationList: signedAuthorizations,
+      },
+      intrinsic,
+    );
+    if (measured == null) {
+      throw new Error(
+        'outrun: the endpoint executed nothing at intrinsic gas (authorizationList ignored)',
+      );
+    }
+    return (measured * 125n) / 100n;
+  }
+  // Without an estimate there is no size: never substitute a constant for a measurement.
+  if (estimate == null) {
+    throw new Error(`outrun: gas estimate unavailable (${describeError(estimateFailure)})`, {
+      cause: estimateFailure,
+    });
+  }
   const buffered = (estimate * 125n) / 100n;
   return buffered > floor ? buffered : floor;
 }
@@ -145,6 +272,22 @@ export function buildType4Ports(input: {
     getChainId: () => publicClient.getChainId(),
     getCode: async (eoa: Hex) => (await publicClient.getCode({ address: eoa })) ?? '0x',
     signAuthorization: (req, walletAddress) => input.signAuthorization(req, walletAddress),
+    estimateType4: (tx: UnsignedType4) =>
+      resolveType4GasLimit({
+        provider: input.provider,
+        chain: input.chain,
+        eoa: tx.eoa,
+        to: tx.to,
+        data: tx.data,
+        value: tx.value,
+        nonce: tx.nonce,
+        ...(tx.authorizationList?.length
+          ? {
+              authorizationList: tx.authorizationList,
+              authorizationCount: tx.authorizationList.length,
+            }
+          : {}),
+      }),
     simulateType4: async (tx: UnsignedType4) => {
       // The authorizationList goes out if and only if it is non-empty: already-delegated
       // accounts simulate (and send) with no list at all — an empty list is invalid per
@@ -179,7 +322,7 @@ export function buildType4Ports(input: {
           data: tx.data,
           value: tx.value,
           nonce: tx.nonce,
-          ...(list ? { kernel: list[0]!.address, authorizationCount: list.length } : {}),
+          ...(list ? { authorizationList: list, authorizationCount: list.length } : {}),
         }));
       // The in-app gas control supplies both fees; only a caller without them pays for
       // the extra market-price read.

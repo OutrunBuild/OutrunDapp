@@ -27,7 +27,6 @@ const CHAIN = { id: 97 } as Chain;
 // only the pre-send read sites run against failure-injecting fakes.
 const session = vi.hoisted(() => ({
   hash: `0x${'ab'.repeat(32)}`,
-  gasLimit: null as bigint | null,
   ports: {
     getPendingNonce: async () => 5,
     getChainId: async () => 97,
@@ -37,10 +36,6 @@ const session = vi.hoisted(() => ({
 
 vi.mock('../../../lib/web3/viem-type4-adapter', () => ({
   buildType4Ports: () => session.ports,
-  resolveType4GasLimit: async () => {
-    if (session.gasLimit == null) throw new Error('no estimate');
-    return session.gasLimit;
-  },
 }));
 vi.mock('../../../lib/web3/type4-pipeline', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../../lib/web3/type4-pipeline')>();
@@ -58,7 +53,6 @@ vi.mock('../../../lib/web3/type4-pipeline', async (importOriginal) => {
 });
 
 function resetPorts(): void {
-  session.gasLimit = null;
   session.ports.getPendingNonce = async () => 5;
   session.ports.getChainId = async () => 97;
   session.ports.getCode = async () => '0x' as Hex;
@@ -137,15 +131,13 @@ describe('runSession × pre-send read failures', () => {
     vi.restoreAllMocks();
   });
 
-  it('a same-source gate blocks a balance that covers the static ceiling only', async () => {
-    // Resolver quotes 1.5M gas priced at 2x gasPrice (3M wei) while the static fallback
-    // covers 625k wei: a 1M-wei balance sits in the gap the old ceiling would have let
-    // through, and must hit preflight-block-gas before any wallet prompt.
+  it('blocks a caller-supplied limit the balance cannot fund, before any signature', async () => {
+    // A gas-control limit is the one size known before the batch is measured: 1.5M at 2x
+    // gasPrice (3M wei) against a 1M-wei balance must block before any wallet prompt.
     resetPorts();
-    session.gasLimit = 1_500_000n;
     const events: TxEvent[] = [];
     const outcome = await runSession(
-      sessionSpec(),
+      { ...sessionSpec(), gasLimit: 1_500_000n },
       depsFor(gateReadProvider({ balanceHex: '0xf4240' }), events),
     );
     expect(outcome).toBe('failed');

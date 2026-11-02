@@ -1,4 +1,4 @@
-// lib/web3 chain registry contract tests (stage 5 step 2):
+// lib/web3 chain registry contract tests:
 // - six-chain config snapshot: three testnets deployed from deployments/*.json with resolved RPC
 //   endpoints, three mainnets structurally undeployed (zero addresses must not appear anywhere)
 // - bad configs fail closed to not-configured (missing field / wrong chainId / zero address /
@@ -31,19 +31,19 @@ const FULL_ENV = {
   INFURA_KEY_ARB_SEPOLIA: 'infura-arb',
   ALCHEMY_KEY_BASE_SEPOLIA: 'alchemy-base',
   INFURA_KEY_BASE_SEPOLIA: 'infura-base',
-  ALCHEMY_KEY_BSC_TESTNET: 'alchemy-bsc',
-  INFURA_KEY_BSC_TESTNET: 'infura-bsc',
+  ALCHEMY_KEY_ETHEREUM_SEPOLIA: 'alchemy-bsc',
+  INFURA_KEY_ETHEREUM_SEPOLIA: 'infura-bsc',
   SUBGRAPH_ENDPOINT_ARB_SEPOLIA: 'https://api.thegraph.com/deployments/id/arb',
   SUBGRAPH_ENDPOINT_BASE_SEPOLIA: 'https://api.thegraph.com/deployments/id/base',
-  SUBGRAPH_ENDPOINT_BSC_TESTNET: 'https://api.thegraph.com/deployments/id/bsc',
+  SUBGRAPH_ENDPOINT_ETHEREUM_SEPOLIA: 'https://api.thegraph.com/deployments/id/bsc',
 };
 const RPC_ENV = {
   ALCHEMY_KEY_ARB_SEPOLIA: FULL_ENV.ALCHEMY_KEY_ARB_SEPOLIA,
   INFURA_KEY_ARB_SEPOLIA: FULL_ENV.INFURA_KEY_ARB_SEPOLIA,
   ALCHEMY_KEY_BASE_SEPOLIA: FULL_ENV.ALCHEMY_KEY_BASE_SEPOLIA,
   INFURA_KEY_BASE_SEPOLIA: FULL_ENV.INFURA_KEY_BASE_SEPOLIA,
-  ALCHEMY_KEY_BSC_TESTNET: FULL_ENV.ALCHEMY_KEY_BSC_TESTNET,
-  INFURA_KEY_BSC_TESTNET: FULL_ENV.INFURA_KEY_BSC_TESTNET,
+  ALCHEMY_KEY_ETHEREUM_SEPOLIA: FULL_ENV.ALCHEMY_KEY_ETHEREUM_SEPOLIA,
+  INFURA_KEY_ETHEREUM_SEPOLIA: FULL_ENV.INFURA_KEY_ETHEREUM_SEPOLIA,
 };
 
 const okConfig = (chainId: number, env: EnvLookup = FULL_ENV): OutrunChainConfig => {
@@ -55,8 +55,8 @@ const okConfig = (chainId: number, env: EnvLookup = FULL_ENV): OutrunChainConfig
 
 describe('six-chain registry snapshot', () => {
   it('covers exactly the six §5 chains', () => {
-    expect([...CHAIN_IDS].sort((a, b) => a - b)).toEqual([1, 56, 97, 8453, 84532, 421614]);
-    expect([...TESTNET_CHAIN_IDS].sort((a, b) => a - b)).toEqual([97, 84532, 421614]);
+    expect([...CHAIN_IDS].sort((a, b) => a - b)).toEqual([1, 56, 8453, 84532, 421614, 11155111]);
+    expect([...TESTNET_CHAIN_IDS].sort((a, b) => a - b)).toEqual([84532, 421614, 11155111]);
     expect([...MAINNET_CHAIN_IDS].sort((a, b) => a - b)).toEqual([1, 56, 8453]);
   });
 
@@ -69,8 +69,8 @@ describe('six-chain registry snapshot', () => {
     expect(arb.finalityPolicy).toEqual({ safeBlockLag: 24 });
     expect(arb.contracts).toMatchObject({
       status: 'deployed',
-      abiVersion: 'v1-rc2',
-      deploymentBlock: 318640845,
+      abiVersion: 'v1-rc3',
+      deploymentBlock: 324830883,
     });
     expect(
       Object.keys(arb.contracts.status === 'deployed' ? arb.contracts.addresses : {}),
@@ -89,11 +89,11 @@ describe('six-chain registry snapshot', () => {
     expect(arb.subgraphEndpoint).toBe('https://api.thegraph.com/deployments/id/arb');
     expect(arb.features).toHaveLength(13);
 
-    const bscChain = okConfig(97);
+    const sepChain = okConfig(11155111);
     expect(
-      Object.keys(bscChain.contracts.status === 'deployed' ? bscChain.contracts.addresses : {}),
-    ).toHaveLength(40);
-    expect(bscChain.finalityPolicy).toEqual({ safeBlockLag: 15 });
+      Object.keys(sepChain.contracts.status === 'deployed' ? sepChain.contracts.addresses : {}),
+    ).toHaveLength(42);
+    expect(sepChain.finalityPolicy).toEqual({ safeBlockLag: 12 });
 
     const baseChain = okConfig(84532);
     expect(
@@ -218,33 +218,40 @@ describe('ENV placeholder resolution', () => {
 // chain but must fall back to a chain that actually landed.
 describe('verse execution chains', () => {
   it('uses the landed set and prefers the landed governance chain', () => {
-    expect(verseExecutionChains(97, [421614, 84532, 97])).toEqual([97, 84532, 421614]);
-    expect(verseSwitchChainId(97, [421614, 84532, 97])).toBe(97);
+    expect(verseExecutionChains(11155111, [421614, 84532, 11155111])).toEqual([
+      84532, 421614, 11155111,
+    ]);
+    expect(verseSwitchChainId(11155111, [421614, 84532, 11155111])).toBe(11155111);
   });
 
   it('sorts the landed set so the fallback target cannot depend on caller order', () => {
-    expect(verseExecutionChains(97, [84532, 421614])).toEqual([84532, 421614]);
-    expect(verseSwitchChainId(97, [84532, 421614])).toBe(84532);
+    expect(verseExecutionChains(11155111, [84532, 421614])).toEqual([84532, 421614]);
+    expect(verseSwitchChainId(11155111, [84532, 421614])).toBe(84532);
   });
 
   it('falls back to the first landed chain when the governance chain never landed', () => {
-    expect(verseSwitchChainId(97, [421614, 84532])).toBe(84532);
+    expect(verseSwitchChainId(11155111, [421614, 84532])).toBe(84532);
   });
 
   it('maps mainnet ids inside the landed set, not only the governance id', () => {
-    expect(verseExecutionChains(97, [8453, 1])).toEqual([84532, 421614]);
-    expect(verseSwitchChainId(97, [8453, 1])).toBe(84532);
+    expect(verseExecutionChains(11155111, [8453, 1])).toEqual([84532, 11155111]);
+    expect(verseSwitchChainId(11155111, [8453, 1])).toBe(11155111);
   });
 
-  it('maps a mainnet governance id to its testnet twin and dedupes', () => {
-    expect(verseExecutionChains(56, [97, 97, 84532])).toEqual([97, 84532]);
-    expect(verseSwitchChainId(56, [97, 97, 84532])).toBe(97);
-    expect(verseSwitchChainId(56, [421614, 84532])).toBe(84532);
+  it('maps a mainnet governance id to its testnet twin and dedupes (1 -> Ethereum Sepolia)', () => {
+    expect(verseExecutionChains(1, [11155111, 11155111, 84532])).toEqual([84532, 11155111]);
+    expect(verseSwitchChainId(1, [11155111, 11155111, 84532])).toBe(11155111);
+    expect(verseSwitchChainId(1, [421614, 84532])).toBe(84532);
   });
 
-  it('keeps the governance chain when the source carries no presence data (fixture)', () => {
-    expect(verseExecutionChains(1, null)).toEqual([421614]);
-    expect(verseSwitchChainId(1, null)).toBe(421614);
+  it('keeps a mainnet id with no twin in the chain set undeployed-side (56)', () => {
+    expect(verseExecutionChains(56, [11155111, 84532])).toEqual([84532, 11155111]);
+    expect(verseSwitchChainId(56, [11155111, 84532])).toBe(84532);
+  });
+
+  it('keeps the governance chain when the source carries no presence data (sample)', () => {
+    expect(verseExecutionChains(1, null)).toEqual([11155111]);
+    expect(verseSwitchChainId(1, null)).toBe(11155111);
   });
 
   it('treats an empty landed set like no data instead of allowing nothing', () => {

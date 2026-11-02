@@ -1,5 +1,6 @@
-// Registration-hub-only source (MemeverseRegistrationCenter on BSC Testnet): kept in its own
-// mapping file because remote-chain manifests do not include the data source, so importing its
+// Registration-hub-only source (MemeverseRegistrationCenter on the registration hub —
+// Ethereum Sepolia): kept in its own mapping file because remote-chain manifests do not
+// include the data source, so importing its
 // generated types from a shared file would break those builds.
 import { Registration } from '../generated/RegistrationCenter/RegistrationCenter';
 import { SymbolRegistration } from '../generated/schema';
