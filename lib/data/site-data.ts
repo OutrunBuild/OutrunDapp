@@ -5,3 +5,4 @@ export * from './types';
 export * from './view-models';
 export * from './domain';
 export * from './onchain-source';
+export * from './metrics-repository';

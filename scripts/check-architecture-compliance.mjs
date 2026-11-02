@@ -39,6 +39,8 @@ const ALLOWLIST = {
     '@graphprotocol/graph-cli': '0.98.1',
     // subgraph mapping unit tests (matchstick runner + its AS assert library, versions paired)
     'matchstick-as': '0.6.0',
+    // pg type definitions (paired exactly with pg)
+    '@types/pg': '8.23.1',
   },
   dependencies: {
     zod: '4.6.7',
@@ -62,6 +64,8 @@ const ALLOWLIST = {
     '@privy-io/react-auth': '3.38.0',
     '@privy-io/wagmi': '4.0.16',
     '@sentry/nextjs': '10.76.2',
+    // ranked-verse read path (spec §7): read-only Postgres pool, no ORM
+    pg: '8.23.1',
   },
 };
 if (existsSync('package.json')) {

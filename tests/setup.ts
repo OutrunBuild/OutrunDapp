@@ -1,3 +1,8 @@
+// Local integration database (tests/integration/metrics-repository.test.ts). Defaulting here
+// keeps `pnpm test` runnable on a dev machine with the local Postgres; an explicit empty value
+// (`DATABASE_URL_TEST='' pnpm test`) forces the DB-backed suite to skip.
+process.env.DATABASE_URL_TEST ??= 'postgres:///outrun_test?host=/var/run/postgresql';
+
 // jsdom ships no Web Animations API: Headless UI otherwise installs its own
 // Element.prototype.getAnimations polyfill at import time and warns on every test
 // that renders a transition-capable component. Pre-installing a stub keeps the API
