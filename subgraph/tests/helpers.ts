@@ -65,6 +65,7 @@ export function seedVerse(verseId: BigInt): void {
   verse.communities = ['test'];
   verse.registeredAtBlock = BigInt.fromI32(0);
   verse.registeredAtTimestamp = BigInt.fromI32(0);
+  verse.lastActivityAt = BigInt.fromI32(0);
   verse.registeredTx = Bytes.fromHexString('0x00');
   verse.totalGenesisFunds = BigInt.fromI32(0);
   verse.totalLeveragedInterest = BigInt.fromI32(0);

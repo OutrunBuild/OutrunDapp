@@ -62,9 +62,11 @@ export function accumulateFunds(
   leveragedAmount: BigInt,
   preorderAmount: BigInt,
   account: Bytes,
+  activityAt: BigInt,
 ): void {
   const verse = Verse.load(chainId() + '-' + verseId.toString());
   if (verse === null) return;
+  verse.lastActivityAt = activityAt;
   verse.totalGenesisFunds = verse.totalGenesisFunds.plus(genesisAmount);
   verse.totalLeveragedInterest = verse.totalLeveragedInterest.plus(leveragedAmount);
   verse.totalPreorderFunds = verse.totalPreorderFunds.plus(preorderAmount);
@@ -115,6 +117,7 @@ export function handleRegisterMemeverse(event: RegisterMemeverse): void {
   verse.totalLeveragedInterest = zero();
   verse.totalPreorderFunds = zero();
   verse.participantCount = 0;
+  verse.lastActivityAt = event.block.timestamp;
   verse.save();
 
   // Main-pool identification index: the pool mapping matches currency0/1 against this
@@ -147,6 +150,7 @@ export function handleChangeStage(event: ChangeStage): void {
   if (verse !== null) {
     const wasDeployed = countDeployed(verse.stage);
     verse.stage = nextStage;
+    verse.lastActivityAt = event.block.timestamp;
     verse.save();
     if (!wasDeployed && countDeployed(nextStage)) {
       const aggregate = stats();
@@ -185,7 +189,14 @@ export function handleGenesis(event: Genesis): void {
   e.blockTimestamp = event.block.timestamp;
   e.tx = event.transaction.hash;
   e.save();
-  accumulateFunds(event.params.verseId, event.params.amount, zero(), zero(), event.params.depositer);
+  accumulateFunds(
+    event.params.verseId,
+    event.params.amount,
+    zero(),
+    zero(),
+    event.params.depositer,
+    event.block.timestamp,
+  );
 }
 
 export function handlePreorder(event: Preorder): void {
@@ -198,7 +209,14 @@ export function handlePreorder(event: Preorder): void {
   e.blockTimestamp = event.block.timestamp;
   e.tx = event.transaction.hash;
   e.save();
-  accumulateFunds(event.params.verseId, zero(), zero(), event.params.amountInUAsset, event.params.user);
+  accumulateFunds(
+    event.params.verseId,
+    zero(),
+    zero(),
+    event.params.amountInUAsset,
+    event.params.user,
+    event.block.timestamp,
+  );
 }
 
 export function handleRefund(event: Refund): void {

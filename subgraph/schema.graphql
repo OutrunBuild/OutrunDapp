@@ -38,6 +38,10 @@ type Verse @entity(immutable: false) {
   totalLeveragedInterest: BigInt!
   totalPreorderFunds: BigInt!
   participantCount: Int!
+  # Latest lifecycle/participation event time (registration, genesis, preorder, leveraged
+  # direct/credit, stage change) — the listing activity sort key. Swaps are excluded by design:
+  # swap-driven activity is carried by VerseHourData's hourly volume buckets.
+  lastActivityAt: BigInt! @index
 }
 
 type VerseStageChange @entity(immutable: true) {

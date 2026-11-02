@@ -36,9 +36,10 @@ function stats(): ProtocolStats {
 
 /** Mirror of verse-participation accumulateFunds (one copy per mapping file: mappings are
  * per-datasource and cannot share code that touches the other's entities). */
-function accumulateLeveraged(verseId: BigInt, amount: BigInt, account: Bytes): void {
+function accumulateLeveraged(verseId: BigInt, amount: BigInt, account: Bytes, activityAt: BigInt): void {
   const verse = Verse.load(chainId() + '-' + verseId.toString());
   if (verse === null) return;
+  verse.lastActivityAt = activityAt;
   verse.totalLeveragedInterest = verse.totalLeveragedInterest.plus(amount);
   const markerId = chainId() + '-' + verseId.toString() + '-' + account.toHexString();
   if (VerseParticipant.load(markerId) === null) {
@@ -73,12 +74,12 @@ function leveraged(eventKind: string, kind: string, verseId: BigInt, payer: Byte
 
 export function handleLeveragedGenesis(event: LeveragedGenesis): void {
   leveraged('lev-genesis', 'direct', event.params.verseId, event.params.payer, event.params.user, event.params.interestAmount, event);
-  accumulateLeveraged(event.params.verseId, event.params.interestAmount, event.params.user);
+  accumulateLeveraged(event.params.verseId, event.params.interestAmount, event.params.user, event.block.timestamp);
 }
 
 export function handleLeveragedGenesisWithCredit(event: LeveragedGenesisWithCredit): void {
   leveraged('lev-genesis-credit', 'credit', event.params.verseId, event.params.payer, event.params.user, event.params.creditAmount, event);
-  accumulateLeveraged(event.params.verseId, event.params.creditAmount, event.params.user);
+  accumulateLeveraged(event.params.verseId, event.params.creditAmount, event.params.user, event.block.timestamp);
 }
 
 export function handlePolendClaimRefund(event: ClaimRefund): void {
