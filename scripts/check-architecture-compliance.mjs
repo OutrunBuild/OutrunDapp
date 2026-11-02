@@ -2,8 +2,7 @@
 // check-architecture-compliance.mjs -- implemented checks: the version/runtime allowlist, the
 // workspace contract and engines (v0/create-next-app exports reuse this checker).
 // Directory layout and the RSC/Client boundary are advisory extension points (not scanned here);
-// fixture isolation is enforced by scripts/check-fixture-boundary.mjs. Deferred advisories are
-// printed so missing app code is not misreported as a pass.
+// deferred advisories are printed so missing app code is not misreported as a pass.
 // 4) click-path budget (docs/engineering/performance.md): every write dialog must resolve its verse session
 // through the shared prefetch cache; importing the raw resolver in a component is where the
 // per-click verse-tuple read came from, so it is rejected here instead of found by hand later.
@@ -134,7 +133,7 @@ if (existsSync('.node-version')) {
   if (v !== '24.20.0') problems.push(`.node-version=${v} != 24.20.0`);
 } else problems.push('.node-version missing');
 
-// 3) directories and RSC/Client boundary + fixture data sources
+// 3) directories and RSC/Client boundary
 if (!existsSync('app')) {
   deferred.push(
     'RSC/Client boundary and directory layout advisory: app/ not created yet (deferred; check against docs/prototype/architecture-compliance.md when the v0 export lands)',
@@ -144,9 +143,7 @@ if (!existsSync('app')) {
     'app/ exists: this checker does not scan the RSC/Client boundary (extension point); no automated RSC/Client gate is wired up',
   );
 }
-deferred.push(
-  'fixture data source runtime proof: enforced by the check-fixture-boundary --source/--graph/--bundle layers',
-);
+deferred.push();
 
 // 4) click-path budget: components resolve write sessions only through write-session.ts
 if (existsSync('components')) {

@@ -1,7 +1,7 @@
 # Minimal CI: a precursor subset of the scope ruled in docs/architecture.md §12 (typecheck/lint/format/full vitest,
-# with the fixture-boundary gate and all contract-gate checkers bundled in vitest — the authoritative list is
-# tests/unit/fixtures/boundary.test.ts and tests/unit/contract-gates.test.ts) + ABI/manifest integrity check
-# (wired in the stage 4 freeze round); production build and Playwright follow with the full §12 compliance round. Gate policy stays consistent with .githooks/pre-push.
+# with all contract-gate checkers bundled in vitest — the authoritative list is
+# tests/unit/contract-gates.test.ts) + ABI/manifest integrity check
+# (wired in the freeze round); production build and Playwright follow with the full §12 compliance round. Gate policy stays consistent with .githooks/pre-push.
 name: ci
 on:
   push:
@@ -30,5 +30,5 @@ jobs:
       - run: pnpm format:check
       - run: pnpm test
       # ABI/manifest integrity (schema/SHA256/EIP-55/cross-consistency/plaintext key scan, offline, no network;
-      # on-chain live codehash verification = release certification (stage-04 step 9/12), not in CI)
+      # on-chain live codehash verification = release certification, not in CI)
       - run: pnpm node scripts/check-abi-manifest.mjs

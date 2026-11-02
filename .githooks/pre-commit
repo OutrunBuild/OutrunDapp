@@ -2,7 +2,7 @@
 # Fast gate: runs prettier --check and eslint against staged blobs (git show :file, not the worktree
 # version). Checks the staged content itself -- a mismatch between staged and worktree (worktree
 # changed/reformatted after staging) produces neither false blocks nor false passes.
-# prettier domain = staged ∩ not in .prettierignore: components/fixtures/docs are outside the domain
+# prettier domain = staged ∩ not in .prettierignore: components/docs are outside the domain
 # per the repo's byte-freeze-first policy for those trees; they are skipped and the list is announced.
 # eslint uses --stdin --stdin-filename; the filename must be repo-relative (absolute paths cannot find
 # the flat config).
@@ -10,7 +10,7 @@
 # (same .githooks convention as Memeverse/OutStake).
 # Mount: git config core.hooksPath .githooks (already set in this repo's .git/config; the global
 # ~/.gitconfig also points at the same path).
-# Heavy gates (typecheck + full vitest, which includes the fixture-boundary gate and the five
+# Heavy gates (typecheck + full vitest, which includes the contract gates and the five
 # design/CJK checkers) run in pre-push; emergency bypass = git commit
 # --no-verify, then re-run afterwards:
 #   pnpm typecheck && pnpm lint && pnpm format:check && pnpm test \

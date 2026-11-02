@@ -1,4 +1,4 @@
-// CSP nonce policy checker (architecture.md §14, runbook stage 6 step 7).
+// CSP nonce policy checker (architecture.md §14).
 // Proves three things against a production preview (default: the 4175 onchain build):
 //   1. two independent document requests carry valid script-src nonces (base64, encoded
 //      length >= csp-origins.json noncePolicy.minimumEncodedLength — the single threshold
@@ -14,7 +14,7 @@
 // read from the workspace registry while the proofed artifact is the deployed build — a
 // tree/build skew can only shift that shape floor, never origin decisions (the header is
 // still the sole policy surface).
-// CI wiring lands in stage 8 (§12); this step only builds the script and proves it locally.
+// CI wiring lands in §12; the script itself only proves the policy locally.
 //
 // Run: node scripts/check-csp-policy.mjs --base-url http://localhost:4175 [--path /]
 // Self-test (tamper modes must exit non-zero): node scripts/check-csp-policy.mjs --self-test

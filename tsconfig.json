@@ -35,10 +35,8 @@
     ".next-dev/dev/types/**/*.ts",
     ".next-shots/types/**/*.ts",
     ".next-shots/dev/types/**/*.ts",
-    ".next-fixture/types/**/*.ts",
-    ".next-fixture/dev/types/**/*.ts",
-    ".next-dev-fixture/types/**/*.ts",
-    ".next-dev-fixture/dev/types/**/*.ts"
+    ".next-verify/types/**/*.ts",
+    ".next-verify/dev/types/**/*.ts"
   ],
   "exclude": ["node_modules", "subgraph"]
 }
