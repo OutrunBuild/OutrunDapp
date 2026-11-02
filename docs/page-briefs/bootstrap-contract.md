@@ -19,8 +19,8 @@ devDependencies：`typescript7@npm:typescript@7.0.2`、`typescript@link:./vendor
 ## 3. 脚手架红线
 
 1. 本仓库**已有非空 package.json** → **禁止**运行 `create-next-app`（或任何全量脚手架）；应用骨架按 architecture §4 目录手工增量搭建。
-2. 导入/搬运代码必须过 `scripts/check-fixture-boundary.mjs` 与 `scripts/check-architecture-compliance.mjs`（不得另写兼容规则）。
-3. 生产分支只返回真实数据 repository 或结构化 unavailable 状态，**永不回退到 fixture**（步骤 10 的 resolver 强制）。
+2. 导入/搬运代码必须过 `scripts/check-architecture-compliance.mjs`（不得另写兼容规则）。
+3. 生产分支只返回真实数据 repository 或结构化 unavailable 状态，**永不回退到 样本**（步骤 10 的 resolver 强制）。
 
 ## 4. Git
 

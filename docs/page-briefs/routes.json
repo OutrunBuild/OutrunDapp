@@ -1,10 +1,13 @@
 {
   "urlScheme": {
-    "locales": ["en", "zh"],
+    "locales": [
+      "en",
+      "zh"
+    ],
     "defaultLocale": "en",
     "canonical": "en 无前缀（proxy.ts 内部 rewrite 到 /en/**）；zh 带 /zh 前缀",
     "legacyConvergence": "外部直连 /en/** 由 proxy.ts 307 收敛到无前缀 canonical（x-locale 防伪造守卫）；legacy /launch、/memeverse 跳转已退役（决议 039）；语言切换走 components/global/routes.ts 的 localePath",
-    "dynamicSegmentConvention": "[verseId]（= 链上 uint256 verseId；fixture 行 id 不进 URL）"
+    "dynamicSegmentConvention": "[verseId]（= 链上 uint256 verseId）"
   },
   "entries": [
     {
@@ -13,7 +16,6 @@
       "path": "/",
       "responsibility": "产品落地页：Hero 定位+证据带（营销口径指标）、双引擎卡、机制入门段、生命周期教育段、收尾 CTA；无个性化摘要",
       "dynamicParams": [],
-      "fixturePath": null,
       "sources": [
         "docs/architecture.md#2",
         "vision.md",
@@ -36,7 +38,6 @@
       "path": "/memeverse/explore",
       "responsibility": "Memeverse 发现：Verse 列表（阶段 tab：创世中默认/锁定中/已解锁）、阶段内排序、链/创世模式过滤、搜索、参与规模",
       "dynamicParams": [],
-      "fixturePath": null,
       "sources": [
         "docs/spec/verse/state-machines.md",
         "docs/spec/verse/lifecycle-details.md",
@@ -59,7 +60,6 @@
       "path": "/memeverse/launch",
       "responsibility": "创建 Memeverse（Consensus Launch）：注册参数、symbol 校验、多链选择、费用报价、提交与跨链注册状态",
       "dynamicParams": [],
-      "fixturePath": null,
       "sources": [
         "docs/spec/verse/registration-details.md"
       ],
@@ -80,8 +80,9 @@
       "kind": "route",
       "path": "/memeverse/[verseId]",
       "responsibility": "Verse 详情单页：头卡（Overview）+交易台持久区（统计条/K 线/Swap）+ 参与面板（普通/杠杆/预购，挂 EF-1/EF-2）+ 四标签 ?tab=liquidity|pol|vault|dao（tab 白名单=components/global/routes.ts VERSE_TAB_KEYS；非白名单值回落 liquidity）",
-      "dynamicParams": ["verseId"],
-      "fixturePath": "fixtures/data/verses.json#verse-001|verse-002|verse-003|verse-004",
+      "dynamicParams": [
+        "verseId"
+      ],
       "tabBriefs": {
         "tradeDesk+liquidity": "verse-trade.md",
         "pol+vault": "verse-yield.md",
@@ -122,7 +123,6 @@
       "path": "/portfolio",
       "responsibility": "统一资产与活动：六链余额、uAsset/SY 资产（行内跨链 BridgeDialog、面值兑换、存入储蓄入口）、CDP 仓位与债务赎回（EF-4）、USR 储蓄（EF-3）、GenesisCredit、Genesis/POL/PT/YT 凭证、待领取项、跨链在途/滞留提醒；交易历史归全局交易中心",
       "dynamicParams": [],
-      "fixturePath": null,
       "sources": [
         "docs/spec/router/router-and-user-flows.md",
         "docs/spec/position/accounting.md",
@@ -157,7 +157,6 @@
       "path": "/referral",
       "responsibility": "推荐返佣：邀请链接生成（/ref/<短码> 样式）、返佣 KPI（累计收益/待领/推荐人数/费率）、逐币种待领与领取入口、运作方式说明（65/25/10 分账）、返佣流水与被推荐朋友表",
       "dynamicParams": [],
-      "fixturePath": "fixtures/data/referral.json",
       "sources": [
         "docs/spec/swap/uniswap-v4.md",
         "src/swap/MemeverseUniswapHookUpgradeable.sol",
@@ -180,7 +179,7 @@
         ]
       },
       "briefFile": null,
-      "note": "机制细节台账与行为契约见 components/design-system/component-contract.md §32；Friends 表=fixture 样本；链接短码样式为样本（链上无 code 注册表，生产映射待定）；/ref/<code> 落地路由与 swap 侧 ref 接线不在本期"
+      "note": "机制细节台账与行为契约见 components/design-system/component-contract.md §32；Friends 表=样本数据；链接短码样式为样本（链上无 code 注册表，生产映射待定）；/ref/<code> 落地路由与 swap 侧 ref 接线不在本期"
     },
     {
       "id": "R-07",
@@ -188,7 +187,6 @@
       "path": "/faucet",
       "responsibility": "测试网水龙头：三 mock 代币逐 token 24h 冷却领取/批量领取、UUSD 面值兑换（PSM 口径）、生息资产直达创世入口",
       "dynamicParams": [],
-      "fixturePath": "fixtures/data/faucet.json",
       "sources": [
         "test/support/Faucet.sol",
         "script/deploy/OutstakeScript.s.sol",
@@ -214,7 +212,6 @@
       "path": "/design-system",
       "responsibility": "设计系统 showcase 工具页（tokens/组件/状态矩阵可视核对）；不进产品导航，e2e 视觉基线承载页之一",
       "dynamicParams": [],
-      "fixturePath": null,
       "sources": [
         "DESIGN.md",
         "components/design-system/tokens.css"
@@ -233,7 +230,6 @@
       "path": null,
       "responsibility": "全局交互面（非 URL 路由）：主网/测试网模式、链选择器（钱包链切换）、钱包选择器、交易中心、跨链消息详情、通知中心（v1 延后）、中英文切换",
       "dynamicParams": [],
-      "fixturePath": null,
       "sources": [
         "docs/architecture.md#2",
         "docs/architecture.md#5",
@@ -247,11 +243,12 @@
       "kind": "embedded-flow",
       "path": null,
       "responsibility": "创世质押铸 uAsset（CDP / OutStake router `SP.stakeForGenesis`；uAsset 面值铸造唯一入口）",
-      "dynamicParams": ["verseId (上下文)"],
+      "dynamicParams": [
+        "verseId (上下文)"
+      ],
       "mountPoints": [
         "R-04 /memeverse/[verseId] 参与面板（质押参与路径）"
       ],
-      "fixturePath": null,
       "sources": [
         "docs/spec/router/router-and-user-flows.md",
         "docs/spec/position/accounting.md",
@@ -266,13 +263,14 @@
       "kind": "embedded-flow",
       "path": null,
       "responsibility": "PSM 面值兑换（tin/tout 费率、stockCap headroom、dust 域 quote 返 0 不可执行、储备枯竭关闭面值退出）",
-      "dynamicParams": ["verseId (上下文)"],
+      "dynamicParams": [
+        "verseId (上下文)"
+      ],
       "mountPoints": [
         "R-04 /memeverse/[verseId] 参与面板（直接参与路径）",
         "R-05 /portfolio（uAsset 行内「面值兑换」）",
         "R-07 /faucet（Get UUSD 弹窗）"
       ],
-      "fixturePath": null,
       "sources": [
         "docs/spec/psm/peg-stability-module.md",
         "outstake/psm.md"
@@ -289,7 +287,6 @@
       "mountPoints": [
         "R-05 /portfolio"
       ],
-      "fixturePath": null,
       "sources": [
         "docs/spec/usr/usr-vaults.md",
         "outstake/usr.md"
@@ -306,7 +303,6 @@
       "mountPoints": [
         "R-05 /portfolio"
       ],
-      "fixturePath": null,
       "sources": [
         "docs/spec/position/accounting.md",
         "docs/spec/position/state-machines.md",

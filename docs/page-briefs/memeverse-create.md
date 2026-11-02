@@ -17,7 +17,7 @@
 |---|---|
 | 基本信息表单 | 名称/symbol（格式校验：SPEC-M8 规则读链校验，冲突实时提示）/描述/图片（必填——上传为必选项，提交校验+`required` 语义）/**社交链接选填**（Website/X/Telegram——详情与列表展示位；链上元数据是否容纳标 `pending-manifest`，暂存前端/索引层） |
 | 链选择 | 多链启动选择器（六链限 §5）+ 治理链单选（必选其一）。治理链 = 注册参数 `omnichainIds[0]`（YieldVault/Governor 落点，`MemeverseLauncherUpgradeable.sol:292`／`MemeverseLaunchImpl.sol:352`），不约束提交交易所在链；提交链 = 钱包所在且部署表带 venue 的链（`registration()` 与 `registerAtCenter()` 均无发起链检查） |
-| 参数表单 | 创世时长（1–3 天=注册中心 min/maxDurationDays 读值样本）、Fast Genesis 开关（机制=快速创世：默认关闭；开启=任一门槛达标即可提前结束创世，无需等到截止——state-machines:33-35/lifecycle.md:52-54；UI 命名 Fast Genesis，glossary B；fixture 字段 `genesis.fastGenesis`，verse-020/022 样本）。**初始定价/最低成功额度不渲染**：非注册参数（SPEC-M8 §3），OB lifecycle.md:22 张力登记 source-map §6 对账区 |
+| 参数表单 | 创世时长（1–3 天=注册中心 min/maxDurationDays 读值样本）、Fast Genesis 开关（机制=快速创世：默认关闭；开启=任一门槛达标即可提前结束创世，无需等到截止——state-machines:33-35/lifecycle.md:52-54；UI 命名 Fast Genesis，glossary B；样本 字段 `genesis.fastGenesis`，verse-020/022 样本）。**初始定价/最低成功额度不渲染**：非注册参数（SPEC-M8 §3），OB lifecycle.md:22 张力登记 source-map §6 对账区 |
 | 费用报价卡 | 注册费用+多链部署费（SPEC-M8 费用口径；**报价结构以 spec 为准，字段依赖冻结 ABI 后确认的标 `pending-manifest`**） |
 | 提交与状态 | 提交→跨链注册状态（逐链部署进度；源链与目标链事件分开） |
 
@@ -33,7 +33,7 @@ symbol/名称占用校验=RPC（实时防抖）；费用报价=RPC（参数联�
 
 ## 5. 文案键
 
-`create.govChainNote`（治理链=质押、收益分配、DAO 投票所在链——glossary 全口径）/ `create.fastLabel`+`fastNote`（Fast Genesis：任一门槛达标即可提前结束创世，无需等到截止时间）/ `create.durationNote`（创世时长 min/max 读值口径）/ `create.rowLockup`（锁定期 365 天硬约束，lifecycle.md:62；展示面已随确认卡删除，字典键保留）/ `create.symbolError`|`symbolTaken`（symbol 格式与占用校验）。剩余资金去向**不展示**（决议 C2）。
+`create.govChainNote`（治理链=质押、收益分配、DAO 治理所在链——glossary 全口径）/ `create.fastLabel`+`fastNote`（Fast Genesis：任一门槛达标即可提前结束创世，无需等到截止时间）/ `create.durationNote`（创世时长 min/max 读值口径）/ `create.rowLockup`（锁定期 365 天硬约束，lifecycle.md:62；展示面已随确认卡删除，字典键保留）/ `create.symbolError`|`symbolTaken`（symbol 格式与占用校验）。剩余资金去向**不展示**（决议 C2）。
 
 ## 6. 全状态标注
 
@@ -45,12 +45,12 @@ A1 rendered-here（可填不可提）；A3 rendered-here（钱包链无 venue �
 
 ## 8. 错误恢复
 
-symbol 冲突：行内提示+建议；校验失败：字段级错误（不弹窗）；提交失败：错误解码+重试（草稿保留）；部分链长时间未落地：弹窗 >3min 显示等待说明行，并出现「重试投递」按钮（testnet-only：owner-as-DVN relay，`registration-retry.ts`，主网删除；真机口径见 AGENTS.md §9.2），面板随全链落地自行消失。
+symbol 冲突：行内提示+建议；校验失败：字段级错误（不弹窗）；提交失败：错误解码+重试（草稿保留）；部分链长时间未落地：弹窗 >3min 显示等待说明行（跨链投递由 LayerZero 官方 DVN 自动完成，无手动重试入口；真机口径见 AGENTS.md §9.2），面板随全链落地自行消失。
 
 ## 9. 视觉证据
 
 DESIGN.md 四轴；表单组件行为契约（键盘/错误呈现）；费用报价卡 tabular-nums；无签名动效（唯一品牌 moment 限交易确认）。
 
-## 10. fixture 场景
+## 10. 数据场景
 
 `normal`/`wrong-network`/`zero-balance`（费用余额不足）/`user-rejected`/`tx-failure`（部署部分失败）；symbol 占用=表单校验行为（断言，RPC 防抖）。

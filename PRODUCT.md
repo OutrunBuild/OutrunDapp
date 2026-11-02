@@ -17,7 +17,7 @@
 
 ## 2. 路由范围（真相源=`docs/page-briefs/routes.json`）
 
-URL scheme：`en` 无前缀（`proxy.ts` 内部 rewrite 到 `/en/**`，URL 不显露），`zh` 带 `/zh` 前缀，**默认 `en`**，裸 `/` 即 en 落地页（rewrite，非 307）。memeverse 子域命名：创建页 `/memeverse/launch`、发现页 `/memeverse/explore`，详情页 URL 用数字段（= 链上 uint256 verseId 口径，fixture 行 id 不进 URL）；旧地址由 `proxy.ts` 307 收敛。
+URL scheme：`en` 无前缀（`proxy.ts` 内部 rewrite 到 `/en/**`，URL 不显露），`zh` 带 `/zh` 前缀，**默认 `en`**，裸 `/` 即 en 落地页（rewrite，非 307）。memeverse 子域命名：创建页 `/memeverse/launch`、发现页 `/memeverse/explore`，详情页 URL 用数字段（= 链上 uint256 verseId 口径）；旧地址由 `proxy.ts` 307 收敛。
 
 现行 7 条产品路由（职责与动线详见 routes.json 与各页面 brief）：`/`（落地页）、`/memeverse/explore`（发现）、`/memeverse/launch`（创建）、`/memeverse/[verseId]`（详情单页四标签 liquidity/pol/vault/dao）、`/portfolio`（资产与活动，含跨链 BridgeDialog——v1 无独立 /bridge、无 /account 页，账户面=组件级弹窗）、`/referral`（推荐返佣）、`/faucet`（测试网水龙头）；另有内部工具页 `/design-system`（不进导航）。
 
@@ -34,10 +34,10 @@ URL scheme：`en` 无前缀（`proxy.ts` 内部 rewrite 到 `/en/**`，URL 不�
 
 原型必须覆盖（architecture.md §1 + §10）：未连接、连接中、错误网络、普通 EOA、智能账户启用中、已启用智能账户、授权、签名、提交、确认、成功、失败、Loading、Empty、Error；零余额、零仓位、未部署、暂停、RPC 故障、索引延迟（lag >120s）、用户拒签。
 
-## 5. fixture 边界
+## 5. 数据边界
 
-- 原型数据用符合真实产品规则的确定性 fixture。
-- fixture 不得进入生产数据路径（`fixtures/` 与生产构建隔离；onchain 为默认构建，fixture 经 `OUTRUN_DATA_SOURCE=fixture` 显式退出，见 `next.config.ts`）。
+- 唯一数据源 = 链上（RPC + 各链 subgraph），页面经 `lib/data/site-data.ts` 读取。
+- 不存在第二数据源、构建开关或数据快照；链上读不到的字段按「null 不渲染」处理。
 
 ## 6. 原型阶段门
 

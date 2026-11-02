@@ -14,7 +14,7 @@
    - 「**质押参与**」（=CDP 门 `genesisByToken` token 正门/`genesisBySY` SY 高级入口；同资产可多 SP；原「质押参与 · {生息来源品牌}」简写）：支付资产=所选 SP 可存资产（SY 适配器矩阵读链）：副文案「继续生息，留仓位随时可赎」——SP 列表来自 registry（**不得写死**，运行时读链），**且按本 Verse uAsset 族过滤**（来源 `anchor`=uAsset 符号去 U 前缀；UETH verse 不出现 sUSDe 类 USD 来源）
    - 单选项自动选中呈固定值；多选项显式选择（收益权衡在副文案）
 3. **杠杆面板**：输入利息金额+支付资产（uAsset/创世积分直付；储备资产自动经面值兑换转 uAsset 利息——`leveragedGenesisByPSM`，全额作为利息，无 CDP 仓位）→ 实时预览：债务额度=利息÷利率（一次性比例**非年化**）、债务上限余量（**余量不足→输入实时拦截+显示剩余可建额度**——对照 PSM stockCap 模式） → 披露「损失上限=利息、无清算、创世失败利息全额退」
-4. **预购**：与普通/杠杆创世**同级**的独立参与路径（模式层第三项，仅预购不创世）；普通/杠杆面板内另提供「一键预购」开关——开启后出现预购金额输入，**实时显示可预购上限=创世资金按面值折算 uAsset×70%×容量比例（glossary 公式；容量比例为 per-Verse 读链参数，fixture 快照缺失时 UI 不渲染），超限输入实时拦截**（对照 stockCap 模式），最终按钮一笔同时提交创世+预购；全局预购容量口径不变（=(普通资金+杠杆债务本金)×70%×容量比例，读链）
+4. **预购**：与普通/杠杆创世**同级**的独立参与路径（模式层第三项，仅预购不创世）；普通/杠杆面板内另提供「一键预购」开关——开启后出现预购金额输入，**实时显示可预购上限=创世资金按面值折算 uAsset×70%×容量比例（glossary 公式；容量比例为 per-Verse 读链参数，样本 快照缺失时 UI 不渲染），超限输入实时拦截**（对照 stockCap 模式），最终按钮一笔同时提交创世+预购；全局预购容量口径不变（=(普通资金+杠杆债务本金)×70%×容量比例，读链）
 5. **代付**：无入口（决议 007 PD-11；`genesisUser`=调用者（产品约束 PD-11；合约层支持代付——genesis.md:95））
 6. **确认卡**（提交前）：路径、金额、费率、到账/份额预估、滑点保护（minUAssetMinted/minSyOut/minTokenOut 下限——SPEC-S1 §6.1 签名）、授权链清单
 
@@ -28,7 +28,7 @@
 - **授权/状态面**：token 授权（ERC20 approve router，界面只说「授权」）→ Kernel batch：`genesisByToken(SP, tokenIn, …)`（A5→A12 全程交易中心）；披露（**当前零利率**（v1 默认、治理参数可调——position/accounting.md:87,147）/无清算/无到期——glossary 仓位词条）
 - **赎出资产≠存入资产警示**：适配器决定赎出物（如只出生息代币），确认卡明示（OB:outstake/sy-adapters.md:33）
 - **出口**：完成→参与确认态（份额到账视图）；仓位归 Portfolio 仓位区（EF-4）
-- fixture 场景：`normal`/`paused`（SP 暂停或 uAsset 传导）/`undeployed`（SP 未注册）/`zero-balance`/`user-rejected`/`tx-failure`；页面特有数据变体见 fixture 记录：`fixtures/data/positions.json#pos-001~003`+`fixtures/data/psm.json#psm-001~004`+`fixtures/data/usr-vaults.json#usr-001~003`；min-mint-slippage=审阅卡下限行为（断言）
+- 数据场景：`normal`/`paused`（SP 暂停或 uAsset 传导）/`undeployed`（SP 未注册）/`zero-balance`/`user-rejected`/`tx-failure`；页面特有数据变体见 数据记录：`链上数据；min-mint-slippage=审阅卡下限行为（断言）
 
 ## 2. EF-2 PSM 面值兑换
 
@@ -38,7 +38,7 @@
 - **授权/状态面**：reserve 授权（**原生 ETH/BNB 免授权**——psm.md:20）→PSM `mint/redeem`（或经参与面板单笔合成）；状态面=交易中心；「换完即结清：无仓位、无债务」
 - **边界态**：储备枯竭关闭面值退出（redeem 侧不可用→说明+等待）；uAsset 暂停→reserveMint `EnforcedPause`（B1）
 - **出口**：参与语境→参与确认；独立语境→余额到账（Portfolio 原位刷新）
-- fixture：`normal`/`psm-stockcap-full`/`psm-dust-quote-zero`/`psm-reserve-depleted`/`paused`
+- 样本：`normal`/`psm-stockcap-full`/`psm-dust-quote-zero`/`psm-reserve-depleted`/`paused`
 
 ## 3. EF-3 USR 储蓄
 
@@ -49,7 +49,7 @@
 - **警示**：直接向储蓄金库地址转账不产生储蓄份额且无法找回（OB:outstake/usr.md:20）→ 表单只用协议入口
 - **预算耗尽态**：利息暂停增长、已累积不变、存取不受影响（usr.md:20——利率状态并列展示）；**封顶钳制域**（SPEC-S9 §封顶规则）：份额价增长不越过「实际余额/流通份额」；UI 不展示内部钳制细节，只以 preview 实值为准
 - **出口**：完成→Portfolio 储蓄区原位刷新（不跳页）
-- fixture：`normal`/`usr-rate-zero`（未激活）/`usr-capped`（钳制域）/`usr-share-growth`（时间推进）
+- 样本：`normal`/`usr-rate-zero`（未激活）/`usr-capped`（钳制域）/`usr-share-growth`（时间推进）
 
 ## 4. EF-4 CDP 仓位管理与债务赎回
 
@@ -61,7 +61,7 @@
 - **赎出资产选择**：适配器矩阵可赎出物（读链）；「能存进去什么≠能原样取回什么」警示
 - **授权/状态面**：uAsset 授权→redeem；状态面=交易中心；完成=生息资产到账+仓位结清（或部分存续）
 - **出口**：Portfolio 仓位区原位刷新
-- fixture：`normal`/`cdp-partial-redeem`/`cdp-insufficient-uasset`（联动约束触发）/`cdp-debt-redeem`；跨链抵押（需桥回）无对应 fixture 场景
+- 样本：`normal`/`cdp-partial-redeem`/`cdp-insufficient-uasset`（联动约束触发）/`cdp-debt-redeem`；跨链抵押（需桥回）无对应 数据场景
 
 ## 全动线状态标注（共用）
 

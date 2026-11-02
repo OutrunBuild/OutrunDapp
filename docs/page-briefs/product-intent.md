@@ -84,7 +84,7 @@
 - 用户任务：生成邀请链接（`/ref/<短码>` 样式——链上无 code 注册表，生产映射待定）；看返佣 KPI（累计收益/待领/推荐人数/费率）；逐币种领取待领返佣；看懂分账与流水
 - 完成定义：claimRebate 到账（逐币 pull，无批量）
 - 最重要的一个决策：**领哪个币种的待领返佣**
-- 机制依据：LP 分成 65/25/10（有推荐人，hook.md:64-67）；referrerRebateBps 默认 1000bps（SPEC-M5:106 单层无绑定/自推荐合法/按链独立）；in-kind 多币种累积不进国库（docs/GLOSSARY.md:34）；链上事件只记 referrer+币种+金额，被推荐人明细走索引器口径（Friends 表=fixture 样本）
+- 机制依据：LP 分成 65/25/10（有推荐人，hook.md:64-67）；referrerRebateBps 默认 1000bps（SPEC-M5:106 单层无绑定/自推荐合法/按链独立）；in-kind 多币种累积不进国库（docs/GLOSSARY.md:34）；链上事件只记 referrer+币种+金额，被推荐人明细走索引器口径（Friends 表=样本）
 - 行为契约：component-contract.md §32；`/ref/<code>` 落地路由与 swap 侧 ref 接线不在本期
 
 ### R-07 `/faucet` 测试网水龙头

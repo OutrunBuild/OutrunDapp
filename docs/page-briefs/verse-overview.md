@@ -1,6 +1,6 @@
 # Brief：`/memeverse/[verseId]`（Verse 详情单页）
 
-- routes.json ID：R-04（动态 `[verseId]`，= 链上 uint256 verseId；fixture 行 id 不进 URL）；决议 007（PD-01/03/05 参与面板；asset-flows.md §0 为组件规范）
+- routes.json ID：R-04（动态 `[verseId]`，= 链上 uint256 verseId；样本行 id 不进 URL）；决议 007（PD-01/03/05 参与面板；asset-flows.md §0 为组件规范）
 - 依据：architecture §2/§7；SPEC-M7 lifecycle-details.md、SPEC-M9 state-machines.md、SPEC-S1 router-and-user-flows.md；OB:memeverse/{lifecycle,genesis,preorder,four-pools}.md；product-intent.md R-04
 - 子规范：交易台+Liquidity 标签=[verse-trade.md](verse-trade.md)；POL+Yield Vault 标签=[verse-yield.md](verse-yield.md)；DAO 标签=[verse-governance.md](verse-governance.md)
 - 实现：`components/verse/verse-page.tsx`（按阶段双形态）+ `components/verse/*`
@@ -28,7 +28,7 @@
 | 触发阶段推进 | **permissionless 入口**：阶段推进需链上交易触发、不随时间自动发生（lifecycle.md:51/state-machines:69）——显示当前可推进阶段+触发按钮（手续费由触发者承担；到点未触发则后续操作阻塞，此入口即出口） |
 | 四池概览 | 主池（Memecoin/uAsset）+三辅助池；资金流向 70/30 与 POL 2:3:2、PT 1:2（four-pools.md:22-23）；剩余资金去向不展示（决议 C2） |
 | 领取/退款中心 | **已落地为第五签 Claim Center**（2026-10-26 用户裁定：tab 形态、确认弹窗一步、未连接不渲染徽章、四行一次做全）：锁定期起领取项（预购线性解锁可领量、创世 YT、辅助池分成、LP 费——LP 首版仅主池）集中第五签，`?tab=claim` 深链；契约见 component-contract §38；退款领取（每地址一次；POLend 杠杆退款领受益人、普通/预购退款领领取人——无代付下两者同为本账户）仍在退款态 `.refund-settle` 整区，与领取中心阶段互斥不共面 |
-| Spoke 链状态（跨阶段，身份行内联） | `components/verse/verse-spoke-chains.tsx`：未上线的 Spoke 链在**链图标右上角**带一个小转圈（同 `.tx-status` 三步条 spinner），该链上线后转圈消失；只要仍有链在注册，点击**图标或「Spoke chains」文案**弹出逐链状态面板（注册中 / 已上线），全部上线后恢复为普通标签（不可点）。数据源同 Launch 弹窗（各链 launcher `getStageByVerseId`，revert=未落地；`omnichainIds` 是注册请求、不是落地证据）；RSC 首读后客户端 5s 轮询；`omnichainIds` 为空或单链不渲染角标也不可弹窗（fixture 快照无该字段→普通图标）。 |
+| 链部署状态（跨阶段，身份行内联） | `components/verse/verse-chains-row.tsx`：未上线的链（治理链与 Spoke 同规则，2026-11-01 治理链徽章并入同一状态面）在**链图标右上角**带一个小转圈（同 `.tx-status` 三步条 spinner），该链上线后转圈消失；只要仍有链在注册，点击**图标或「Spoke chains」文案**弹出逐链状态面板（注册中 / 已上线），全部上线后恢复为普通标签（不可点）。数据源同 Launch 弹窗（各链 launcher `getStageByVerseId`，revert=未落地；`omnichainIds` 是注册请求、不是落地证据）；RSC 首读后客户端 5s 轮询；`omnichainIds` 为空不渲染角标也不可弹窗（样本 快照无该字段→普通图标）。 |
 
 **Locked/Unlocked 态**：交易台持久区（`VerseTradeDesk`，规范见 verse-trade.md）+ 五标签（`VerseTabs`，白名单 `liquidity|pol|vault|dao|claim`——components/global/routes.ts `VERSE_TAB_KEYS`；第五签=领取中心，`ClaimCenterProvider` 包住标签区共享一次 entitlements 读）。
 
@@ -65,6 +65,6 @@ A1 rendered-here（只读完整；参与面板引导连接）；A2 delegated-to-
 
 DESIGN.md 四轴；阶段徽章+倒计时=VerseStage 契约；双门槛进度条零 glow、tabular-nums；参与面板切换=echo-confirm 候选（杠杆面板形态变化）；时间线线性（禁旋转/3D）。
 
-## 10. fixture 场景
+## 10. 数据场景
 
-`normal`/`zero-balance`/`paused`/`undeployed`/`wrong-network`/`user-rejected`/`index-lag`；页面特有数据变体见 fixture 记录：`fixtures/data/verses.json#verse-001~004`（创世期近门槛/锁定含领取项/解锁保护期内/退款态——即 routes.json fixturePath）；`genesis.fastGenesis`=verse-020（已达标待推进）/verse-022（未达标）；`fixtures/data/transactions.json`（参与/领取交易样本）。
+`normal`/`zero-balance`/`paused`/`undeployed`/`wrong-network`/`user-rejected`/`index-lag`；页面特有数据变体见 数据记录：`链上数据 routes.json 样本路径）；`genesis.fastGenesis`=verse-020（已达标待推进）/verse-022（未达标）；`链上数据）。

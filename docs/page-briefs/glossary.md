@@ -67,7 +67,7 @@
 | 质押（Memecoin Staking） | 质押：把 Memecoin 存入收益库，赚持续收益 | Memecoin staking | OB-沿用 |
 | 收益库（YieldVault） | 收益库：存入即时；赎回分两步——先申请，约 1 天后回来自助执行到账；≤5 笔待执行；申请即固定价值、票权消失 | Yield vault (async redemption) | OB-沿用 |
 | 委托 | 委托：份额投票权委托给自己或代表（未委托=无票权，仍计入基数） | Delegation | OB-沿用 |
-| 治理链 | 治理链：该 Memecoin 的质押、收益分配、DAO 投票所在链 | Governance chain | OB-沿用 |
+| 治理链 | 治理链：该 Memecoin 的质押、收益分配、DAO 治理所在链 | Governance chain | OB-沿用 |
 | 周期激励 | 周期激励：周期结束需有人触发结算划拨（默认国库入账 25%）；窗口内主动领取，逾期并入国库不补发；**UI 读链显示真实周期值、文案不硬编码**（CYCLE_DURATION=合约常量、v1 固定 90 天，非部署参数——决议 007） | Epoch incentives (triggered, claim-windowed; length read on-chain) | PD-09/C4 |
 | 超级多数/法定人数/启动期 | 超级多数 / 法定人数 / 启动期（部署后一段时期不能提案） | Supermajority / quorum / bootstrap | OB-沿用 |
 

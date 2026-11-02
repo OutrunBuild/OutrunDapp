@@ -51,7 +51,7 @@ Outrun DApp 提供 Memeverse 与 OutStake 的完整用户功能、全部核心�
 - 同时提供中文和英文内容，禁止只验证一种语言后推断另一种语言可用。
 - 覆盖未连接、连接中、错误网络、普通 EOA、智能账户启用中、已启用智能账户、授权、签名、提交、确认、成功、失败、Loading…、Empty 和 Error 状态。
 - 所有主流程可点击完成，禁止静态拼图、空按钮、占位页面和 lorem 文本。
-- 原型数据采用符合真实产品规则的确定性 fixture；fixture 不得进入生产数据路径。
+- 数据只有一条路径：链上（RPC + 各链 subgraph）。不存在第二数据源、构建开关或数据快照；页面统一经 `lib/data/site-data.ts` 取数。
 - 每轮设计反馈维护“本轮关闭的差异项”。连续两轮没有有效关闭差异时，停止生成并进入人工对齐。
 
 原型载体是可运行的 Next.js 应用。验收通过的原型代码直接成为生产 UI 层，避免重新翻译设计稿。设计真相固定在 `PRODUCT.md`、`DESIGN.md`、设计 token、页面 brief、桌面截图和移动截图中。
@@ -60,7 +60,7 @@ Outrun DApp 提供 Memeverse 与 OutStake 的完整用户功能、全部核心�
 
 ## 2. 信息架构与页面清单
 
-URL 方案：zh 路径带 `/zh` 前缀；en 为无前缀 canonical（`proxy.ts` 内部 rewrite 到 `/en/**`，应用树只有 `app/[locale]`）。表中的 `/` 代表落地页（en canonical `/`、zh `/zh`）。外部直连 `/en/**` 由 `proxy.ts` 307 收敛到无前缀 canonical（x-locale 防伪造守卫，非兼容跳转；307 防浏览器缓存，URL 冻结后换 301；legacy `/launch`、`/memeverse` 跳转已按决议 039 退役，未匹配路径落 `app/not-found.tsx` 兜底页）。语言切换走 `components/global/routes.ts` 的 `localePath`，禁止手拼 `/${locale}`。共 7 条产品路由；另有 `/design-system` 设计系统工具页（内部，不进导航）与 4 条嵌入型资产动线（组件级，非路由）。动态段 `[verseId]` = 链上 uint256 verseId，fixture 行 id 不进 URL。
+URL 方案：zh 路径带 `/zh` 前缀；en 为无前缀 canonical（`proxy.ts` 内部 rewrite 到 `/en/**`，应用树只有 `app/[locale]`）。表中的 `/` 代表落地页（en canonical `/`、zh `/zh`）。外部直连 `/en/**` 由 `proxy.ts` 307 收敛到无前缀 canonical（x-locale 防伪造守卫，非兼容跳转；307 防浏览器缓存，URL 冻结后换 301；legacy `/launch`、`/memeverse` 跳转已按决议 039 退役，未匹配路径落 `app/not-found.tsx` 兜底页）。语言切换走 `components/global/routes.ts` 的 `localePath`，禁止手拼 `/${locale}`。共 7 条产品路由；另有 `/design-system` 设计系统工具页（内部，不进导航）与 4 条嵌入型资产动线（组件级，非路由）。动态段 `[verseId]` = 链上 uint256 verseId。
 
 | 路由                    | 页面职责         | 核心功能与数据                                                                        |
 | ----------------------- | ---------------- | ------------------------------------------------------------------------------------- |
@@ -139,7 +139,6 @@ lib/data/            RPC/Graph repository、query key 和 ViewModel 映射
 contracts/abi/       冻结 ABI
 deployments/         按 chainId 管理的部署 manifest
 subgraph/            事件索引 schema、mapping 和 data source template
-fixtures/            原型和测试 fixture，生产构建禁止导入
 tests/               unit、integration、e2e 和 visual
 ```
 
@@ -339,7 +338,7 @@ Cancelled
 
 ## 8. 合约并行开发与 ABI 冻结
 
-设计阶段允许 Memeverse 和 OutStake 合约继续开发，前端原型只依赖领域 ViewModel fixture，不直接读取未冻结 Foundry artifact。
+设计阶段允许 Memeverse 和 OutStake 合约继续开发，前端只依赖领域 ViewModel（`lib/data/domain.ts`），读数经 onchain adapter 进入。
 
 高保真原型通过后，从固定合约 commit 导出前端 ABI release candidate：
 
@@ -348,7 +347,7 @@ contracts/abi/<abiVersion>/*.json
 contracts/abi/<abiVersion>/manifest.json
 ```
 
-`<abiVersion>` 由 `scripts/deployment-schema.mjs` 的 `CURRENT_ABI_VERSION` 决定（取值随该常量，本节不重复登记）；初版产物落在 `v1-rc/`，该目录已按 §30 冻结不再变更。
+`<abiVersion>` 由 `scripts/deployment-schema.mjs` 的 `CURRENT_ABI_VERSION` 决定（取值随该常量，本节不重复登记）；当前发布目录为 `v1-rc3/`，被取代的 RC 目录按 §36 口径移除。
 
 manifest 记录：
 
@@ -361,13 +360,13 @@ manifest 记录：
 - runtime codehash。
 - Kernel V3.3 implementation 地址和 codehash。
 
-ABI RC 冻结后部署 Arbitrum Sepolia、Base Sepolia 和 BSC Testnet。前端合约集成只使用冻结 ABI 和真实测试网地址。冻结后的 ABI 语义变化必须提升 ABI 版本、更新 manifest、重新部署受影响测试网实例并完成全量回归。
+ABI RC 冻结后部署 Arbitrum Sepolia、Base Sepolia 和 Ethereum Sepolia。前端合约集成只使用冻结 ABI 和真实测试网地址。冻结后的 ABI 语义变化必须提升 ABI 版本、更新 manifest、重新部署受影响测试网实例并完成全量回归。
 
 主网发布前将 ABI 冻结为 `v1`。生产前端保留旧 ABI 直到对应旧代理和用户交易全部完成，禁止原地覆盖 ABI 文件。
 
 ## 9. 链上数据架构
 
-数据按用途分成两条路径。取数纪律：每个数值只有一个权威来源与统一取数入口；真数据接入后不允许同一数值保留 fixture 与推导双路径并行维护。
+数据按用途分成两条路径。取数纪律：每个数值只有一个权威来源与统一取数入口；真数据接入后不允许同一数值保留 样本 与推导双路径并行维护。
 
 ### 9.1 直接 RPC
 
@@ -440,7 +439,7 @@ Anvil 使用与合约仓相同的 Foundry `1.8.5`。集成测试覆盖：
 - delegation 替换、撤销、错误 codehash 和逐链状态隔离。
 - PSM 面值兑换（`tin`/`tout` 费率、`stockCap` headroom、dust 域 quote 返 0 而执行 revert）、USR ERC4626 计息（`accrualIndex` 平方求幂外推、封顶钳制、`usrRate` 前瞻生效）与 open-term CDP 仓位（`stakeForGenesis` 唯一铸造入口、债务/赎回状态机）。
 
-真实 Arbitrum Sepolia、Base Sepolia 和 BSC Testnet 测试使用 Privy embedded/external wallet、viem Type-4 transaction 和 Kernel V3.3 implementation。三条链都必须覆盖真实 authorization、带 `authorizationList` 的最终 Type-4 simulation、签名、提交、回执和 session Swap。该套件在 ABI、账户依赖、部署 manifest 变化和发布候选上执行，不作为普通样式 PR 的外部网络硬依赖。
+真实 Arbitrum Sepolia、Base Sepolia 和 Ethereum Sepolia 测试使用 Privy embedded/external wallet、viem Type-4 transaction 和 Kernel V3.3 implementation。三条链都必须覆盖真实 authorization、带 `authorizationList` 的最终 Type-4 simulation、签名、提交、回执和 session Swap。该套件在 ABI、账户依赖、部署 manifest 变化和发布候选上执行，不作为普通样式 PR 的外部网络硬依赖。
 
 ## 12. 持续集成、部署与环境
 
@@ -458,13 +457,13 @@ GitHub Actions 是唯一 CI。所有 PR 必须通过：
 
 涉及 ABI、chain、account、Privy、external wallet、EIP-7702、Kernel、交易或 subgraph 的变更增加 Anvil fork 和真实测试网套件。
 
-机器闸门为 `.githooks` + GitHub Actions 双轨。`.githooks` 已入库（`git config core.hooksPath .githooks` 挂载）：pre-commit 对 staged blob 跑 prettier 与 eslint（staged-blob 语义，`--no-verify` 绕过后须补跑全量）；pre-push 跑全仓 typecheck 与 vitest 全量（vitest 内含 fixture 边界与全部契约门禁 checker，清单见 `tests/unit/fixtures/boundary.test.ts` 与 `tests/unit/contract-gates.test.ts`）。CI 现状为上列契约的先导子集：typecheck、lint、format、vitest、冻结清单完整性与 ABI manifest 校验（`scripts/check-abi-manifest.mjs`）已接线（lint 存量债已清偿、阻断已恢复，见 §25）；生产构建与 Playwright 原型期走本地 `pnpm build` / `pnpm test:e2e`，未进 CI。
+机器闸门为 `.githooks` + GitHub Actions 双轨。`.githooks` 已入库（`git config core.hooksPath .githooks` 挂载）：pre-commit 对 staged blob 跑 prettier 与 eslint（staged-blob 语义，`--no-verify` 绕过后须补跑全量）；pre-push 跑全仓 typecheck 与 vitest 全量（vitest 内含全部契约门禁 checker，清单见 `tests/unit/contract-gates.test.ts`）。CI 现状为上列契约的先导子集：typecheck、lint、format、vitest、冻结清单完整性与 ABI manifest 校验（`scripts/check-abi-manifest.mjs`）已接线（lint 存量债已清偿、阻断已恢复，见 §25）；生产构建与 Playwright 原型期走本地 `pnpm build` / `pnpm test:e2e`，未进 CI。
 
 Vercel 环境固定为：
 
 | 环境       | 网络             | 用途                                                           |
 | ---------- | ---------------- | -------------------------------------------------------------- |
-| Preview    | fixture 或测试网 | PR 视觉和功能验收                                              |
+| Preview    | 测试网           | PR 视觉和功能验收                                              |
 | Staging    | 三条测试网       | 真实合约、Privy embedded/external wallet、Kernel 和 Graph 集成 |
 | Production | 三条主网         | 用户生产流量                                                   |
 
@@ -516,7 +515,7 @@ Sentry 中的钱包地址默认哈希化；只有用户主动复制或进入区�
 
 - 对应页面达到已验收高保真设计，桌面和移动无布局重叠或文本溢出。
 - 中文和英文内容完整。
-- 只使用真实测试网/主网数据，生产路径无 fixture。
+- 只使用真实测试网/主网数据，生产路径无 样本。
 - 正常、Loading…、Empty、Error、暂停、错误网络和拒签状态完整。
 - 写操作包含正确执行上下文的 Type-4 simulation、交易审阅、明确 authorization/transaction 签名阶段和最终结果。
 - ABI、地址、codehash 和起始块来自冻结 manifest。
@@ -673,14 +672,14 @@ x-locale 头伪造面封堵与「rewrite 二次进入」实证修正（P0-1 裁�
 - 勘误：撤「决议 015」错引（实为品红分层管辖）；§16 Graph 行对齐静默降级；§4 移除未建的 `check-csp-policy.mjs`。
 - handoff 机制退役（用户裁定）；`check-handoff-integrity.mjs` 零接线，物理删除并入下一次 freeze 清单重生成轮（清单另有 2 条已提交漂移待收敛）。
 
-## 25. 架构修订记录（2026-10-10，runbook 对账裁决轮）
+## 25. 架构修订记录（2026-10-10，对账裁决轮）
 
 - OutStake 基线自 `81e53ac6` 推进到 `0ab97820f7f563be94aae7298d7712105f25877f`（用户裁决：取实际 HEAD）。区间 4 commits（`b18e3cd` idempotent CREATE3 部署与 mocksy/mocksp 批次拆分、`9165167` 单点部署日志与 impl-slot 续跑守卫、`e951520` setFeeRecipient 规格化、`0ab9782` 部署批次记录）均为部署面与 docs 变更；`37063aa→0ab9782` 区间内 `src/psm` 的两处语义变更（PSM 收敛 USDC 单腿、owner-only `setFeeRecipient`）已由 §24 先行登记。`source-map.md` 基线行同步推进并按其注记方法重跑复核（变更 × 引用交集 = S1/S4/S8/S11 四文件，锚点零漂移）。
 - 真源仓工作树的未提交修改不作为前端侧登记或管理对象（用户裁定：与前端无关）；阶段 4 起一切合约产物一律自冻结 commit 导出（`git archive` / 独立 worktree），不读取工作树状态。
 - CI lint 门恢复阻断（用户裁决「现在就摘掉」）：存量 11 处 lint 债已随重构清零（2026-10-10 实测 `pnpm lint` 零问题），ci.yml 移除 `continue-on-error`，lint 回归红线拦截；§12 现状句同步改写。
 - e2e/视觉基线视口口径对齐实况（用户裁定「一切以最新代码优先」）：§1/§11.2 的「1440px 桌面 + 390px 移动」改为已冻结的三档 1280×800 / 860×900 / 390×844（DPR 固定 1）；不新增 1440 档。
 - §3/§18 补登记 `@base-ui/react 1.5.0`（shadcn base 变体组件原语运行时，本仓 12 个 `components/ui` 组件的渲染依赖）及四个随附样式工具（cva/clsx/tailwind-merge/tw-animate-css）——既成事实补录，非新增依赖。
-- 冻结清单收敛（用户裁定「清单和文档如果有问题就处理」）：`docs/design/final-artifacts.sha256` 重生成（两条漂移已核为有意改动：decision-log 极简口径清理、`.prettierignore` 增 `test-results/`）；阶段 2 遗留的 `docs/page-briefs/freeze-artifacts.sha256` 及其失修生成脚本 `write-stage02-freeze-manifest.mjs` 废弃删除（防篡改统一由 CI 在用的 final-artifacts 清单承担；brief/fixture 覆盖面如需并入，阶段 8 CI 轮处理）；`check-handoff-integrity.mjs` 按 §24 既定裁定物理删除并移出清单生成范围。
+- 冻结清单收敛（用户裁定「清单和文档如果有问题就处理」）：`docs/design/final-artifacts.sha256` 重生成（两条漂移已核为有意改动：decision-log 极简口径清理、`.prettierignore` 增 `test-results/`）；阶段 2 遗留的 `docs/page-briefs/freeze-artifacts.sha256` 及其失修生成脚本 `write-stage02-freeze-manifest.mjs` 废弃删除（防篡改统一由 CI 在用的 final-artifacts 清单承担；brief/样本 覆盖面如需并入，阶段 8 CI 轮处理）；`check-handoff-integrity.mjs` 按 §24 既定裁定物理删除并移出清单生成范围。
 
 ## 26. 架构修订记录（2026-10-13，nonce-4 部署实况对齐轮）
 
@@ -713,7 +712,7 @@ MemeverseYTFlashSwapRouter 三测试网补部署（阶段 4「未部署」遗留
 
 - §7「每笔交易签名前显示九项」修订为按交易定制：简单直调（Faucet claim/batchClaim 这类无输出、无费用、无授权变化的直接 EOA 写）跳过站内审阅面板，点 Claim 直进钱包确认弹框；复杂交易（创世/参与/Swap/POL/治理等）保留审阅面板。审阅面板本身是按交易定制的 UI，不是全站写死的九项。
 - 直调仍受 §14 约束：同字段 eth_call 模拟先行（`use-tx-center` direct 分支）、签名后字段变化废弃。余额不由站内重复校验——空账户过不了钱包自己的预检（节点在 mempool 前拒收，无任何花费）。免的是站内确认 UI 与重复校验，不是模拟。
-- AC-1 第 5/6 步同步改写：有审阅面板的交易抄面板核钱包弹框；直调交易只核钱包弹框 To/网络。
+- 验收第 5/6 步同步改写：有审阅面板的交易抄面板核钱包弹框；直调交易只核钱包弹框 To/网络。
 - 同轮补充（Get UUSD，2026-10-22 用户裁定）：PSM 面值兑换弹窗自带 Rate/Fee/You receive/Mint capacity left 四行、无滑点/deadline，站内审阅卡同样删除；该流仍需 approval+mint 同批，故走无面板的 `executeSession`，不是 direct。Portfolio Convert 弹窗不受影响，仍保留审阅面板。
 - 三轮补充（钱包路由，2026-10-22 用户指出 MetaMask 本身支持 EIP-7702）：`use-tx-center` 的执行入口收口为 `executeByWallet` 单一分派（决策体抽到 `lib/web3/write-route.ts`），`confirm`/`executeSession`/`executeDirect` 全部经它：direct 直调 → Privy 内嵌钱包 Kernel type-4（`useSign7702Authorization` 的 `secp256k1_sign` 仅内嵌钱包可用）→ 外部钱包 EIP-5792 `wallet_sendCalls`（spec 携带 `calls` 时；钱包在自己的弹窗内完成 7702 升级，dapp 不签 authorization）→ 无 `calls` 的 spec 返回 `unsupported`（`wallet-unsupported` 状态，不伪装成用户取消）。执行管线抽到 `lib/web3/tx-executor.ts`（端口注入、无 React/Privy 依赖）；`session-actions` 的 `buildSessionWrite` 同时产出 5792 `calls` 与 Kernel `calldata`，全部 Router 弹窗（Swap/POL/池/金库/创建/参与/Portfolio 桥/保护窗）共用，外部钱包无需逐弹窗适配。`wallet_getCapabilities` 探测失败只影响该笔，不标脏全局 provider capability；`wallet_getCallsStatus` 参数为 `[batchId]`、状态按规范数字码解析（100/200/400/500/600），轮询超时保持 Confirming…（pending），不判取消；`begin/reset` 递增 run 代际，旧异步续写不得写入新流程。
 - 二轮补充（直调免模拟，2026-10-22 用户裁定「必败交易为什么不是钱包自己模拟」）：免审阅的直接 EOA 写连站内 eth_call 也删除——点击直进钱包弹框，必败交易由钱包自身预检拦截（MetaMask 等在确认框内红色警告；强签则链上 revert、烧微量测试网 gas）。领取流站内进度/错误 UI 删除后，模拟结果（`simulation-failed`/`errorKind`）已无站内消费方，保留只剩弹窗前固定 RPC 往返与必败时无声失败两个负面效果。§7 直调句与 §14「所有写操作先 simulation」按此加简单直调例外；`use-tx-center` direct 分支事件链原样保留（`simulation-ok` 仅作状态推进，无链上读）。Get UUSD 的 session/type-4 管线不受影响——授权管线与 §6.4 gas 闸门需要自身模拟。
@@ -725,12 +724,12 @@ MemeverseYTFlashSwapRouter 三测试网补部署（阶段 4「未部署」遗留
 
 - 合约侧（Memeverse `6f026e1`）新增 `MemeverseSwapRouter.swapExactInToReserve(...)`：单笔内完成 memecoin→uAsset 的内部 exact-input swap 与外部 PSM 赎回（uAsset→储备 token）。它在任何资金移动前校验 `psm.uAsset()` 与 `psm.reserveToken()` 双绑定，swap 输出落在 Router 自身并用余额差赎回（隔离 Router 上既有的同类代币尘埃），两份 floor（`minUAssetOut` / `minReserveOut`）承载滑点，入口带 transient 重入锁，不发业务事件。OutStake 零改动。
 - 买入方向不新增合约入口：`approve reserve→PSM → PSM.mint → approve uAsset→router → swap(exact-in)` 由一批完成，因为 `quoteMint` 是 1:1 减费的确定性输出，后续 swap 的 `amountIn` 是静态值。`buildSessionBatch` 因此增加 `preActions`（approvals → preActions → begin → Router → end）。
-- ABI 版本从 `v1-rc` 升到 `v1-rc2`：`contracts/abi/v1-rc/` 整目录冻结不动，`v1-rc2/` 是完整新快照（38 个文件，只有 `MemeverseSwapRouter.json` 变化）。`scripts/deployment-schema.mjs` 导出 `ABI_VERSIONS` 与 `CURRENT_ABI_VERSION`，五个生成/校验脚本（`export-abi` / `check-abi-manifest` / `gen-subgraph-config` / `generate-deployment-artifacts` / 对应 fixture）全部改为从该常量取版本，不再硬编码目录名；应用侧只有 `lib/web3/abis.ts` 一个文件知道目录。`deployments/*.json` 的 `abiVersion` 同步为 `v1-rc2`。
+- ABI 版本从 `v1-rc` 升到 `v1-rc2`：`contracts/abi/v1-rc/` 整目录冻结不动，`v1-rc2/` 是完整新快照（38 个文件，只有 `MemeverseSwapRouter.json` 变化）。`scripts/deployment-schema.mjs` 导出 `ABI_VERSIONS` 与 `CURRENT_ABI_VERSION`，五个生成/校验脚本（`export-abi` / `check-abi-manifest` / `gen-subgraph-config` / `generate-deployment-artifacts` / 对应 样本）全部改为从该常量取版本，不再硬编码目录名；应用侧只有 `lib/web3/abis.ts` 一个文件知道目录。`deployments/*.json` 的 `abiVersion` 同步为 `v1-rc2`。
 - 报价层：`resolveSwapQuoteContext` 区分池腿（memecoin↔uAsset）与卡片腿（储备选中时是 USDC），`SwapQuoteValue` 增加 `cardDecimalsIn/Out` 与可选 `psm` 段（`uAssetAmount` / `psmAmountIn` / `psmAmountOut` / `feeInInput`）。PSM 报价直接读 `quoteMint`/`quoteRedeem`，不读 `tin`/`tout` 固定值。
 - 费用呈现：只保留 `swapFee` 一行，语义改为「本次交易按输入币计的总成本」。Router 费取 `quoteSwap` 的 `estimatedLpFeeAmount` + `estimatedProtocolFeeAmount`（协议费在输出侧时按本笔汇率折回输入币），PSM 费取两端报价差再折成输入币，两者相加后除以输入额。uAsset 直连时 PSM 项为 0，行值退化为原行为。
 - 执行层：新增 `components/verse/swap-plan.ts`（纯函数，可单测）把三种批次形状钉死——uAsset 直连、储备买入（mint→swap）、储备卖出（Router 单调用）；`swap-panel` 只负责读 allowance 与组装 `WriteSpec`。
 - 失败面：`decodeNestedRevert` 新增 `psm-cap-exceeded` / `psm-reserve-short` / `psm-dust` / `reserve-leg-unavailable` 四类，文案中英各四条；这四类都在 `tx-copy.ts` 映射，不会落到通用「未知错误」。
-- 部署（2026-10-28）：三链已重部署 `swaprouter` 批，Router 同址 `0x416315158C6779DCbAFc14869FF55921D30DE7fa`、Lens `0x350D7b9096Ba127B22189e78953272fb708E1f80`，nonce 为 256-bit 随机值（记录见 `DEPLOYMENT.md` §1「局部换代」）。只换这两个合约：uAsset/PSM/launcher/hook/POLend/SP 仍是 nonce-4 地址。launcher 的 `memeverseSwapRouter` 与 hook 的 `poolInitializer` 已重指向新 Router。
+- 部署（2026-10-28）：三链已重部署 `swaprouter` 批，Router 同址 `0x416315158C6779DCbAFc14869FF55921D30DE7fa`、Lens `0x350D7b9096Ba127B22189e78953272fb708E1f80`，nonce 为 256-bit 随机值（记录见 `DEPLOYMENT.md` §1「局部换代」）。只换这两个合约：uAsset/PSM/launcher/hook/POLend/SP 仍是 nonce-4 地址。launcher 的 `memeverseSwapRouter` 与 hook 的 `poolInitializer` 已重指向新 Router。（勘误 2026-11-01：上述两个地址已被后续 v1-rc3 重部署取代，现为 Router `0x57F1C66F2F05022e1E6F9EA4264a1EeE2615D8F4`、Lens `0x404d1b819E76c34c4C307963347F666537B9D330`，三链一致，见 `deployments/*.json`。）
 - 链上验证：用 BSC 上真实 OSMK verse（`52837714424155436352242994144496188832833587031649586216523996295503828439311`）跑 fork 测试，两个方向都通过——卖出 100 OSMK → 0.003181 USDC（返回值=实际到账，Router 零 uAsset 残留）；买入 10 USDC → 9.99 UUSD（0.1% 费）→ 307.46 OSMK（无 UUSD 残留）。测试同时暴露两条前端必须满足的前置条件：hook 要求 `beginAccountSession` 的调用方有代码（EIP-7702 委托或部署账户），且 swap 必须在 session 窗口内——这正是 `buildSessionWrite` 的 `swapSession: true` 路径。
 
 ## 31. 架构修订记录（2026-10-28，钱包列表死模块清理轮）
@@ -750,7 +749,7 @@ MemeverseYTFlashSwapRouter 三测试网补部署（阶段 4「未部署」遗留
 
 ## 33. 架构修订记录（2026-10-29，check-csp-policy 建成补录轮）
 
-登记滞后补录：`check-csp-policy.mjs` 已随 `f04daec`（2026-10-23）建成入仓，自带 `--self-test` 本地自证——§24 勘误「§4 移除未建的 `check-csp-policy.mjs`」的「未建」表述就此翻旧（该表述对勘误当日为真，脚本建成在其后十三天，当时未按 §25「既成事实补录」惯例回写，本轮补上）。运行面两种跑法：`node scripts/check-csp-policy.mjs --base-url http://localhost:4175 [--path /]`（验收 onchain build，脚本自带三条判据，非零退出即失败）与 `node scripts/check-csp-policy.mjs --self-test`（本地自证）；CI 接线按脚本头注计划待 §12 stage-8 轮，届时由该轮登记。
+登记滞后补录：`check-csp-policy.mjs` 已随 `f04daec`（2026-10-23）建成入仓，自带 `--self-test` 本地自证——§24 勘误「§4 移除未建的 `check-csp-policy.mjs`」的「未建」表述就此翻旧（该表述对勘误当日为真，脚本建成在其后十三天，当时未按 §25「既成事实补录」惯例回写，本轮补上）。运行面两种跑法：`node scripts/check-csp-policy.mjs --base-url http://localhost:4175 [--path /]`（验收 onchain build，脚本自带三条判据，非零退出即失败）与 `node scripts/check-csp-policy.mjs --self-test`（本地自证）；CI 接线按 §12 规划待补，届时由该轮登记。
 
 ## 34. 架构修订记录（2026-10-29，B1-ADJ-P3-005/006 裁决修复轮）
 
@@ -762,3 +761,9 @@ MemeverseYTFlashSwapRouter 三测试网补部署（阶段 4「未部署」遗留
 ## 35. 架构修订记录（2026-10-29，品红小字号禁令放宽轮）
 
 B6-FR-P3-002（首页生命周期段 14px 品红信号标题与「正文与小字号全层禁用」字面冲突，复核 UNPROVEN 待拍板）经用户裁定收口：品红三层管辖保留，删除「正文与小字号全层禁用」统一禁令——阶段色等数据语义文本不再受字号下限约束，StageBadge 14px locked 品红与生命周期段 14px 信号标题同口径合法；品牌铬层回声纪律（1–2px 线/徽章/≥20px 大字或图形）与「不与黄/青争语义」不变。同步口径：README §3.4 第 4 条删禁令句；token-contract §2.3 第 3 条删「正文与小字号禁用（对比 5.19~5.89:1 档）」；tokens.css `--accent-echo` 注释、globals.css 生命周期段注释与 verse-lifecycle-tokens.test.ts 头注改为陈述本组件阶段色范围（测试断言不变，12px meta/node 中性化继续锁定）。按 decision-log 极简收录标准（裁定完全落地于文档条文），不入册。
+
+## 36. 架构修订记录（2026-11-01，单一数据源收口 + ABI v1-rc3 轮）
+
+fixture 第二数据源整体退场：删除 `fixtures/**`、`lib/data/{fixture-repository,source-flag,source-resolver}.ts`、`scripts/` 下的 fixture 生成与边界脚本、`next.config.ts` 的 `OUTRUN_DATA_SOURCE` 构建别名以及 `dev:fixture`/`build:fixture`；页面与领域组件统一经 `lib/data/site-data.ts` 取数，测试用 `tests/support/verse.ts` 这类显式样本工厂构造行（§1、§8、§9 与 AGENTS/页面 brief 同步改写）。e2e 随之收缩为「测试网冒烟 + axe」：`e2e/visual.spec.ts` 与像素基线删除，`e2e/smoke.spec.ts` 承接路由冒烟，弹窗态覆盖移交 `agent-browser` 人工验收。
+
+ABI 版本从 `v1-rc2` 升到 `v1-rc3`（Memeverse `3aaa71668ab8001e75b2cbbe0a15200c8ed38e42`、OutStake `4326369266c1cdee4c7fc78820f038f5b0091e59`、Kernel `cd697c7e21715d015e0643af22310a99aa17433b`）：`contracts/abi/v1-rc3/` 为 38 份 ABI + manifest，三链 `deployments/*.json` 的 `abiVersion` 同步为 `v1-rc3` 并随重部署更新地址与 codehash。本轮同时改变目录保留口径：`v1-rc/` 与 `v1-rc2/` 不再随树保留（§30 的「整目录冻结不动」只描述该轮做法，对之后的 RC 轮不再适用），被取代目录的移除条件是该版本已被 `deployments/*.json` 整体取代、且 git 历史保留原字节；回滚依据为 git 历史 + manifest 的 `abiVersion`/commit 登记。`ABI_VERSIONS` 仍保留历史版本名，使以旧版本号记录的产物可解析。§8 的发布目录表述同步为 `v1-rc3/`；主网 `v1` 冻结后的保留纪律（§8「生产前端保留旧 ABI」）不受本轮影响。

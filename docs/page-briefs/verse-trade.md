@@ -63,6 +63,6 @@ A1 rendered-here（报价可看不可交易）；A3 rendered-here（错链禁交
 
 DESIGN.md 四轴；交易台密度=P4 受众页（PD-06 分层）；数字全部 tabular-nums、等宽仅数据字段（决议 001-A）；费率构成用分层展开（规范项，默认收起防新手过载）；TokenPair/AmountInput/ActionDialogShell 契约。
 
-## 10. fixture 场景
+## 10. 数据场景
 
-`normal`/`zero-balance`/`wrong-network`/`paused`/`tx-failure`（slippage revert 样本=tx-006）/`index-lag`（K 线历史段降级）；页面特有数据变体见 fixture 记录：`fixtures/data/markets.json#mkt-001~004`（含开池衰减/保护窗暂停费率态与 K 线蜡烛、四池样本）。
+`normal`/`zero-balance`/`wrong-network`/`paused`/`tx-failure`（slippage revert 样本=tx-006）/`index-lag`（K 线历史段降级）；页面特有数据变体见 数据记录：`链上数据 K 线蜡烛、四池样本）。

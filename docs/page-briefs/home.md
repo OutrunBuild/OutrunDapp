@@ -30,7 +30,7 @@
 
 | 数据 | 当前来源 | 生产来源 | 降级行为 |
 |---|---|---|---|
-| 总锁定 / Verse 数 / 参与地址 | `getHomeMetrics()`（`lib/data/fixture-repository.ts`：fixture 构建=fixtures 快照） | Graph（onchain-source 走 Graph ProtocolStats 逐链聚合，RSC） | 数值带骨架或「—」+重试；不阻塞首屏 |
+| 总锁定 / Verse 数 / 参与地址 | `getHomeMetrics()`（`lib/data/site-data.ts` → Graph ProtocolStats 逐链聚合，RSC） | 同左 | 数值带骨架或「—」+重试；不阻塞首屏 |
 
 渲染边界：整页 RSC；CTA 为链接（Link/`<a>`）无客户端数据交互；OutrunShell 导航内含全局钱包按钮（Client 岛）。
 
@@ -73,7 +73,7 @@
 
 - DESIGN.md 四轴；tokens.css 语义类（`home-*` 布局类登记于 docs/design-system/components.md）；指标数字 tabular-nums、零 glow；hero 禁模板化「大数字+渐变」（hero 是论点：首屏传达双模块闭环）
 
-## 10. fixture 场景
+## 10. 数据场景
 
 - `normal`：证据带三数有值；`zero-balance`：冷启动全零；`rpc-fail`：指标 Error 态；`index-lag`：静默（数据稍旧，无可见状态）
-- 数据经 `getHomeMetrics()` 组装（fixture 构建=fixtures 快照 `homeMetrics`，onchain 构建=Graph 逐链聚合）；场景 ID 引 fixtures/scenarios/states.json
+- 数据经 `getHomeMetrics()` 组装（Graph 逐链聚合 ProtocolStats）；场景 ID 引 场景清单

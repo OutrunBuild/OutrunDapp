@@ -46,6 +46,6 @@
 
 A1/A2→GS-3；A3→GS-1/GS-2 联动各页写操作；A7–A12→GS-4；跨链三阶段→GS-5；B4→GS-4 草稿纪律。各页面 rendered-here 状态见各 brief §6；交叉可观察性由 [state-coverage-matrix.md](state-coverage-matrix.md) 统一证明。
 
-## fixture 场景
+## 数据场景
 
-`normal`/`tx-failure`/`user-rejected`/`wrong-network`；交易全状态推进与卡型样本见 `fixtures/data/transactions.json`（tx-001~007 含 type4 与跨链卡）；gas 不足拦截=GS-4 签名前规则（实装验证）；环境切换清空草稿/locale 切换保路径=GS-1/GS-7 行为规则（e2e 断言）。
+`normal`/`tx-failure`/`user-rejected`/`wrong-network`；交易全状态推进与卡型样本见 `链上数据 含 type4 与跨链卡）；gas 不足拦截=GS-4 签名前规则（实装验证）；环境切换清空草稿/locale 切换保路径=GS-1/GS-7 行为规则（e2e 断言）。

@@ -53,6 +53,6 @@ A1 rendered-here（只读完整）；A3 rendered-here（投票/领取禁用）�
 
 DESIGN.md 四轴；提案状态=徽章系统（线性时间线）；票数条形对比（赞成/反对）；零 glow；tabular-nums。
 
-## 10. fixture 场景
+## 10. 数据场景
 
-`normal`/`paused`（governance 暂停）/`undeployed`（非治理链）/`index-lag`（历史降级）/`user-rejected`；页面特有数据变体见 fixture 记录：`fixtures/data/governance.json#gov-001`（含 supermajority 提案+待 finalize 周期）、`fixtures/data/accounts.json#acct-001`（no-voting-power=未委托）、启动期=verse 部署后初期（governor 读链状态）。
+`normal`/`paused`（governance 暂停）/`undeployed`（非治理链）/`index-lag`（历史降级）/`user-rejected`；页面特有数据变体见 数据记录：`链上数据 supermajority 提案+待 finalize 周期）、`链上数据）、启动期=verse 部署后初期（governor 读链状态）。

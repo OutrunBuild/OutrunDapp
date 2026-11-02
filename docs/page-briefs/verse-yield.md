@@ -61,6 +61,6 @@ A1 rendered-here；A3 rendered-here（错链禁写）；A4 rendered-here；A5–
 
 DESIGN.md 四轴；交易台密度（PD-06）；六步向导=进度指示器（线性、可回溯步骤状态）；数字 tabular-nums；红色语义仅损失场景；风险披露用警示条非弹窗（不打断）。
 
-## 10. fixture 场景
+## 10. 数据场景
 
-`normal`/`zero-position`/`zero-balance`/`paused`/`index-lag`/`user-rejected`/`tx-failure`；页面特有数据变体见 fixture 记录：`fixtures/data/verses.json#verse-002|003`（锁定/解锁态门控）+`fixtures/data/transactions.json`（向导各步与拆合交易样本）；债务上限余量/积分余额=运行时读链展示。
+`normal`/`zero-position`/`zero-balance`/`paused`/`index-lag`/`user-rejected`/`tx-failure`；页面特有数据变体见 数据记录：`链上数据）+`链上数据）；债务上限余量/积分余额=运行时读链展示。
