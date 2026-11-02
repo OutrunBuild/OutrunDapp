@@ -17,15 +17,15 @@ const repo = join(dirname(fileURLToPath(import.meta.url)), '..');
 // accepts these, aliases like bnb-testnet/bsc-testnet are rejected as "network is not supported");
 // file = the manifest file name, decoupled so repo naming stays independent of registry ids
 const NETWORKS = [
-  { key: 'arbitrum-sepolia', chainId: '421614', file: 'arbitrum-sepolia' },
+  { key: 'sepolia', chainId: '11155111', file: 'ethereum-sepolia' },
   { key: 'base-sepolia', chainId: '84532', file: 'base-sepolia' },
-  { key: 'chapel', chainId: '97', file: 'bnb-testnet' },
+  { key: 'arbitrum-sepolia', chainId: '421614', file: 'arbitrum-sepolia' },
 ];
 const deployment = (chainId) =>
   JSON.parse(readFileSync(join(repo, 'deployments', `${chainId}.json`), 'utf8'));
 
-//YTFlashSwapRouter per-chain deployment blocks (§27); all other sources start at the chain block
-const YT_FLASH_BLOCKS = { 421614: 319059915, 84532: 48102821, 97: 136726282 };
+// All sources (YTFlashSwapRouter included) start at the chain deployment block from the
+// deployment manifest — a slightly earlier start only re-scans empty blocks, never misses events.
 
 const camel = (s) => {
   const cased = s.replace(/[^A-Za-z0-9]+(.)/g, (_, c) => c.toUpperCase());
@@ -376,7 +376,7 @@ for (const net of NETWORKS) {
   for (const [name, abiFile, keyRe, file, handlers, entities] of STATIC_SOURCES) {
     const key = keys.find((k) => keyRe.test(k));
     if (!key) continue; // optional per-chain source (e.g. RegistrationCenter on the hub only)
-    const block = name === 'YTFlashSwapRouter' ? YT_FLASH_BLOCKS[net.chainId] : defaultBlock;
+    const block = defaultBlock;
     sources.push(
       yamlDataSource(
         name,
@@ -442,12 +442,12 @@ dataSources:
   console.log(
     `subgraph/subgraph.${net.file}.yaml written (${out.split('\n').length} lines, network=${net.key})`,
   );
-  if (net.file === 'bnb-testnet') {
+  if (net.file === 'ethereum-sepolia') {
     // Matchstick runs against a bare `subgraph.yaml` in its cwd (graph test convention); pin it
     // to the primary testnet manifest so `cd subgraph && pnpm exec graph test` needs no env
     writeFileSync(join(repo, 'subgraph', 'subgraph.yaml'), out);
     console.log(
-      'subgraph/subgraph.yaml written (copy of subgraph.bnb-testnet.yaml, matchstick cwd)',
+      'subgraph/subgraph.yaml written (copy of subgraph.ethereum-sepolia.yaml, matchstick cwd)',
     );
   }
 }
