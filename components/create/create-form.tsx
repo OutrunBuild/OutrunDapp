@@ -9,7 +9,6 @@ import {
   type FormEvent,
   type KeyboardEvent,
 } from 'react'
-import { useRouter } from 'next/navigation'
 import { ChevronDown, Globe, ImagePlus, Info, WalletCards } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
@@ -38,7 +37,7 @@ import type {
   Asset,
   ChainInfo,
   CreateConfig,
-} from '@/lib/data/fixture-repository'
+} from '@/lib/data/site-data'
 
 import { ChainLogoMark } from '../global/chain-icons'
 import { DiscordIcon, TelegramIcon, XIcon } from '../global/brand-icons'
@@ -47,8 +46,9 @@ import { RegistrationSpreadDialog } from './registration-spread-dialog'
 import { LogoCropDialog, type LogoCropSource } from './logo-crop-dialog'
 import { useAccountCenter } from '../global/use-account-center'
 import { useTxCenter, type WriteSpec } from '../global/use-tx-center'
+import { TxProgressDialog } from '../global/tx-progress-dialog'
+import { useTxConfirm, TxConfirmDialog, type ConfirmReview } from '../global/tx-confirm-dialog'
 import { SwitchChainCta } from '../global/switch-chain-cta'
-import { verseHref } from '../global/routes'
 import { SourceRef } from '../global/signal-ui'
 import {
   quoteRegistrationFanOut,
@@ -268,7 +268,7 @@ export function registrationInputsOk(input: {
   symbol: string
   desc: string
   occupiedSymbols: string[]
-  /** Live hub verdict for `symbol` (previewRegistration). Optional so the fixture path is
+  /** Live hub verdict for `symbol` (previewRegistration). Optional so the no-probe path is
    *  unchanged; null = not probed or unreadable, which must not be read as "available" — the
    *  async submit path re-probes and fails closed instead. */
   symbolAvailable?: boolean | null
@@ -381,24 +381,33 @@ export function CreateForm({
   const [selectedChainIds, setSelectedChainIds] = useState<string[]>([])
   const [duration, setDuration] = useState('')
   const [fast, setFast] = useState(false)
-  // Launch status dialog: opens with the wallet prompt and follows the registration across
-  // chains — the wallet write is only the source leg. `launch` snapshots the shape this run
-  // registered (symbol, targets, submit chain), so the poller never reads a form the user has
-  // edited since. Only the tx hash stays live — it does not exist until the wallet broadcast.
+  // Launch dialog sequence (house discipline): the write's own three-step progress lives in
+  // TxProgressDialog and, once it confirms, the registration spread dialog takes over as the
+  // last dialog. `launch` snapshots the shape this run registered (symbol, targets, submit
+  // chain), so the poller never reads a form the user has edited since.
+  const [txOpen, setTxOpen] = useState(false)
   const [spreadOpen, setSpreadOpen] = useState(false)
   const [launch, setLaunch] = useState<{
     startedAt: number
     chainIds: number[]
     governanceChainId: number
     symbol: string
-    sourceChainId: number | null
   } | null>(null)
   // Tx pipeline (form submit goes straight to the wallet — there is no review station between
   // them): fresh symbol probe + fresh quote → Type-4 session registration(). Spoke fan-out rides
   // the same session batch (payable legs carry the quoted native fees); the center generates
   // uniqueId on-chain (§M8 protocol). Progress = RegistrationSpreadDialog (per-chain deployment).
   const tx = useTxCenter()
-  const router = useRouter()
+  const confirm = useTxConfirm(locale, tx)
+  // Confirmed handoff (house dialog-sequence discipline): the write leaves its progress dialog
+  // to the registration spread dialog, and the write flow resets so the progress dialog never
+  // re-opens behind it.
+  useEffect(() => {
+    if (!txOpen || tx.display !== 'confirmed') return
+    setTxOpen(false)
+    setSpreadOpen(true)
+    tx.reset()
+  }, [txOpen, tx.display, tx.reset])
   const [resolving, setResolving] = useState(false)
   // Launch-block reason for the form foot's error slot: 'occupied' is deterministic (the
   // symbol stays taken until the genesis window ends — retry refails), 'unavailable' is transient
@@ -460,7 +469,7 @@ export function CreateForm({
   // Occupancy is judged on the raw value: value-driven like the byte limit, reported during typing;
   // submit interception uses the trimmed cleanSymbol (same source as the actual registration param),
   // so trailing whitespace only counts as a hit at submit time.
-  // Two sources feed it: the fixture sample set, and the hub's own previewRegistration verdict.
+  // Two sources feed it: the sample set, and the hub's own previewRegistration verdict.
   // The onchain term only counts inside the contract's length window — previewRegistration mirrors
   // registration's InvalidLength gate (.sol:115) and answers false for an empty or over-long
   // symbol, which the byte-limit error already reports and must not surface as "taken".
@@ -540,16 +549,16 @@ export function CreateForm({
   // on it, the submit gate derives from it — tightening here must reach all three.
   const quoteOnSubmitChain =
     connected && center.source === 'real' && center.chainSupported && submitChainId != null
-  const executionReady = quoteOnSubmitChain && govChainOption != null
   // One predicate for both launch-gate halves: the submit button's disabled state and
   // buildAndStart's first-line guard must not drift apart (a diverged pair leaves either a
   // dead button or a click that silently no-ops). tx.active keeps the button parked while a
   // write is staged/running/holding a terminal state, until a dialog close resets the flow.
+  const executionReady = quoteOnSubmitChain && govChainOption != null
   const launchGated = !executionReady || resolving || tx.active
   // Wallet parked on a chain without a venue (mainnet, or an undeployed table): the fee block is
   // hidden without a quote, so a disabled Launch alone reads as a dead end — the submit slot
   // becomes the network switch instead, same in-place escape as the participation dialog. Real
-  // builds only; harness/fixture keeps the plain button for the prototype baseline.
+  // builds only; harness/sample keeps the plain button for the prototype baseline.
   const walletWithoutVenue = center.source === 'real' && connected && submitChainId == null
 
   // Targets travel in the contract's chain-id domain: quoteSend/registration compare
@@ -828,18 +837,20 @@ export function CreateForm({
         manifestVersion: resolved.config.contracts.abiVersion,
         crossChain,
       }
-      // Snapshot the registered shape before the prompt: the status dialog polls the hub by
-      // symbol and needs a time floor that separates THIS registration from an older window;
-      // the submit chain is pinned too, so a mid-flight wallet switch cannot re-route the retry.
-      setLaunch({
-        startedAt: Math.floor(Date.now() / 1000),
-        chainIds: omnichainIds,
-        governanceChainId: omnichainIds[0]!,
-        symbol: symbol.trim(),
-        sourceChainId: submitChainId,
+      // Snapshot the registered shape at the CONFIRM click — the status dialog polls the hub
+      // by symbol and needs a time floor that separates THIS registration from an older
+      // window. Preparing alone must not open the progress dialog or start that clock.
+      await confirm.request(spec, {
+        onBeforeExecute: () => {
+          setLaunch({
+            startedAt: Math.floor(Date.now() / 1000),
+            chainIds: omnichainIds,
+            governanceChainId: omnichainIds[0]!,
+            symbol: symbol.trim(),
+          })
+          setTxOpen(true)
+        },
       })
-      setSpreadOpen(true)
-      void tx.executeSession(spec)
     } catch {
       if (resolveEpochRef.current === myEpoch) setResolveFailed('unavailable')
     } finally {
@@ -957,11 +968,59 @@ export function CreateForm({
     void buildAndStart()
   }
 
-  /** Status dialog close = end of the write lifecycle: reset the flow so the launch button
-      re-arms (tx.active parks it from click until here). */
+  /** Progress dialog ✕ before the confirmed handoff (or on a failure outcome) = end of the
+      write lifecycle: reset the flow so Launch re-arms. */
+  function dismissTxDialog() {
+    setTxOpen(false)
+    confirm.reset()
+    tx.reset()
+    setLaunch(null)
+    resetFormInputs()
+  }
+
+  /** Spread dialog close (✕) = the registration run is over without a jump: the write
+      lifecycle already ended at the confirmed handoff; reset the rest — including the form
+      itself, so the next launch starts from a clean draft. */
   function closeSpread() {
     setSpreadOpen(false)
+    confirm.reset()
     tx.reset()
+    setLaunch(null)
+    resetFormInputs()
+  }
+
+  /** Clean-draft reset after a dialog close: every input back to its initial value, touched
+      flags and verdicts cleared, logo resources released (the object URL is revoked by the
+      [logoUrl] cleanup effect), the file input emptied so re-picking the same file re-fires.
+      The epoch bump retires any resolve round still in flight. */
+  function resetFormInputs() {
+    clearLogoCrop()
+    setLogoUrl(null)
+    setLogoReject(null)
+    if (logoInputRef.current) logoInputRef.current.value = ''
+    setName('')
+    setSymbol('')
+    setDesc('')
+    setWebsite('')
+    setXHandle('')
+    setDiscord('')
+    setTelegram('')
+    setFundType(assets.find((asset) => asset.symbol === 'UUSD')?.symbol ?? assets[0]?.symbol ?? '')
+    setGovChain(chains[0] ? String(chains[0].chainId) : '')
+    setSelectedChainIds([])
+    setDuration('')
+    setFast(false)
+    setLinksOpen(false)
+    setInvalid(false)
+    setNameTouched(false)
+    setSymbolTouched(false)
+    setDurationTouched(false)
+    setDescTouched(false)
+    setLinksTouched(false)
+    setResolveFailed(null)
+    setSymbolProbe(null)
+    setFanOutFee(null)
+    resolveEpochRef.current += 1
   }
 
   /** Fees card merged at the tail of the form card: below the Communities
@@ -971,7 +1030,7 @@ export function CreateForm({
     return (
       <section
         className="create-launch-foot"
-        aria-labelledby={showFee || !config || !govChainOption ? 'create-quote-title' : undefined}
+        aria-labelledby={showFee ? 'create-quote-title' : undefined}
       >
         {showFee ? (
           <div className="create-fee">
@@ -1007,6 +1066,7 @@ export function CreateForm({
                           width={46}
                           height={12}
                         />
+                        {copy.create.quoteFeePoweredSuffix}
                       </span>
                     </div>
                   </TooltipContent>
@@ -1016,14 +1076,6 @@ export function CreateForm({
                 {formatBaseUnits(fanOutFee ?? 0n, 18, locale)} {nativeSymbol}
               </span>
             </div>
-          </div>
-        ) : !config || !govChainOption ? (
-          <div className="create-fee">
-            <h2 id="create-quote-title" className="create-fee__label">
-              <span className="create-fee__mark" aria-hidden="true" />
-              {copy.create.quoteTitle}
-            </h2>
-            <p className="create-fee__empty">{copy.create.quoteEmpty}</p>
           </div>
         ) : null}
         {/* Submit slot three-way: unconnected = connect-wallet button (clicking it hits the same
@@ -1048,7 +1100,12 @@ export function CreateForm({
               className="ax-ghost-cta create-submit"
               size="lg"
               disabled={
-                launchGated || assets.length === 0 || chains.length === 0 || config == null
+                launchGated ||
+                assets.length === 0 ||
+                chains.length === 0 ||
+                config == null ||
+                confirm.preparing ||
+                confirm.open
               }
             >
               {copy.create.submit}
@@ -1074,6 +1131,37 @@ export function CreateForm({
         {config ? <SourceRef value={config.sourceRef} /> : null}
       </section>
     )
+  }
+
+  const confirmReview: ConfirmReview = {
+    kind: 'custom',
+    content: (
+      <dl className="swap-panel__details">
+        <div>
+          <dt>{copy.create.nameLabel}</dt>
+          <dd>{name.trim()}</dd>
+        </div>
+        <div>
+          <dt>{copy.create.symbolLabel}</dt>
+          <dd>{symbol.trim()}</dd>
+        </div>
+        <div>
+          <dt>{copy.create.chainsLabel}</dt>
+          <dd>
+            {selectedChainIds
+              .map(
+                (id) =>
+                  walletChains.find((chain) => String(chain.chainId) === id)?.name ?? id,
+              )
+              .join(' · ')}
+          </dd>
+        </div>
+        <div>
+          <dt>{copy.create.durationLabel}</dt>
+          <dd data-numeric>{numericDuration}</dd>
+        </div>
+      </dl>
+    ),
   }
 
   return (
@@ -1542,26 +1630,36 @@ export function CreateForm({
         </form>
       </div>
     </div>
+      <TxConfirmDialog
+        locale={locale}
+        confirm={confirm}
+        title={copy.create.submit}
+        confirmLabel={copy.create.submit}
+        review={confirmReview}
+      />
       {launch != null ? (
-        <RegistrationSpreadDialog
-          locale={locale}
-          open={spreadOpen}
-          symbol={launch.symbol}
-          startedAt={launch.startedAt}
-          chainIds={launch.chainIds}
-          governanceChainId={launch.governanceChainId}
-          chains={walletChains}
-          txState={tx.display}
-          sourceChainId={launch.sourceChainId}
-          // The provenance hash exists only after the source leg confirms (tx-signed / receipts):
-          // before that there is nothing on chain to retry, so the button stays hidden.
-          sourceTxHash={tx.context.crossChain?.sourceHash ?? null}
-          onClose={closeSpread}
-          onViewVerse={(verseId) => {
-            setSpreadOpen(false)
-            router.push(verseHref(locale, verseId))
-          }}
-        />
+        <>
+          {/* House dialog-sequence discipline: the write's own progress is a button-less
+              dialog that never shares a shell with the per-chain status — confirmed hands off
+              to the spread dialog (effect at the top), failures stay here until dismissed. */}
+          <TxProgressDialog
+            locale={locale}
+            title={copy.create.launchTxTitle}
+            state={tx.display}
+            open={txOpen}
+            onDismiss={dismissTxDialog}
+          />
+          <RegistrationSpreadDialog
+            locale={locale}
+            open={spreadOpen}
+            symbol={launch.symbol}
+            startedAt={launch.startedAt}
+            chainIds={launch.chainIds}
+            governanceChainId={launch.governanceChainId}
+            chains={walletChains}
+            onClose={closeSpread}
+          />
+        </>
       ) : null}
     </>
   )

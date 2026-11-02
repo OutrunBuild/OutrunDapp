@@ -1,33 +1,36 @@
 'use client'
 
-// Launch progress dialog: the wallet write is only the source leg. This dialog follows the
-// registration across chains — the hub derives the verseId, then every requested chain deploys
-// its own Verse when the registration message lands there. The list is read from each launcher
+// Launch registration dialog: opens once the source-leg wallet write confirms — the write's own
+// three-step progress lives in TxProgressDialog (house dialog-sequence discipline: a write's
+// progress is never a strip inside the next dialog). This dialog follows the registration across
+// chains — the hub derives the verseId, then every requested chain deploys its own Verse when
+// the registration message lands there. The list is read from each launcher
 // (`readRegistrationSpread`), not from the registration request, because a requested target can
 // still be waiting for delivery.
 //
 // Two completion gates, per the product rule:
-// - the governance chain landing first unlocks "View verse" (the detail page reads that chain);
-// - the whole requested set landing turns the footer into "Done", which closes the dialog.
+// - the first chain landing unlocks "View verse" — a hub-direct submit lands the hub chain in
+//   the submit tx itself while the governance leg can still be cross-chain in flight, and the
+//   detail page already routes participation by the deployed set, not by the governance chain;
+// - the whole requested set landing flips the head readout to "all chains live".
 
 import { useEffect, useMemo, useRef, useState } from 'react'
+import Link from 'next/link'
 import { Check, LoaderCircle } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
 import { Dialog } from '@/components/ui/dialog'
-import type { ChainInfo, Locale } from '@/lib/data/fixture-repository'
+import type { ChainInfo, Locale } from '@/lib/data/site-data'
 import type { ChainRegistrationState } from '@/lib/data/types'
-import type { TxDisplay } from '@/lib/web3/tx-center'
 import { readHubSymbolRegistration, readRegistrationSpread } from '@/lib/data/registration-spread'
-import { retryStuckRegistrationDelivery } from '@/lib/data/registration-retry'
 
 import { ActionDialogShell } from '../global/action-dialogs'
 import { ChainLogoMark } from '../global/chain-icons'
 import { getCopy } from '../global/copy'
-import { TxStatus } from '../global/tx-status'
+import { verseHref } from '../global/routes'
 
 const POLL_MS = 4000
-/** Long cross-chain waits are normal on testnets (delivery may need manual relay); past this
+/** Long cross-chain waits are normal (official DVN delivery can still take minutes); past this
  *  point the dialog explains the wait instead of spinning silently. */
 const STALLED_AFTER_MS = 3 * 60 * 1000
 
@@ -39,11 +42,7 @@ export function RegistrationSpreadDialog({
   chainIds,
   governanceChainId,
   chains,
-  txState,
-  sourceChainId,
-  sourceTxHash,
   onClose,
-  onViewVerse,
 }: {
   locale: Locale
   open: boolean
@@ -55,27 +54,14 @@ export function RegistrationSpreadDialog({
   chainIds: number[]
   governanceChainId: number
   chains: ChainInfo[]
-  txState: TxDisplay
-  /** The chain the wallet signed the registration on, and its transaction hash — the inputs a
-   *  stuck-packet retry needs. Null when the wallet write never reached broadcast. */
-  sourceChainId: number | null
-  sourceTxHash: string | null
   onClose: () => void
-  onViewVerse: (verseId: string) => void
 }) {
   const copy = getCopy(locale)
   const [verseId, setVerseId] = useState<string | null>(null)
   const [spread, setSpread] = useState<ChainRegistrationState[] | null>(null)
   const [stalled, setStalled] = useState(false)
-  // OutrunTODO testnet-only (remove before mainnet): the retry rides the owner-as-DVN relay in
-  // `lib/data/registration-retry.ts`; mainnet DVNs deliver automatically, so neither the button
-  // nor the action has a reason to exist there.
-  const [retrying, setRetrying] = useState(false)
-  const [retryError, setRetryError] = useState<string | null>(null)
   const verseIdRef = useRef<string | null>(null)
 
-  const failed =
-    txState === 'reverted' || txState === 'cancelled' || txState === 'cancelled-after-send'
   // Stable identity: the parent re-renders on every poll of its own, and a fresh array would
   // restart this effect (and the poll clock) each time.
   const chainKey = chainIds.join(',')
@@ -87,11 +73,8 @@ export function RegistrationSpreadDialog({
       setVerseId(null)
       setSpread(null)
       setStalled(false)
-      setRetryError(null)
-      setRetrying(false)
       return
     }
-    if (failed) return
     let cancelled = false
     let timer: ReturnType<typeof setTimeout> | null = null
 
@@ -121,39 +104,22 @@ export function RegistrationSpreadDialog({
       cancelled = true
       if (timer != null) clearTimeout(timer)
     }
-  }, [open, failed, symbol, startedAt, pollChainIds])
+  }, [open, symbol, startedAt, pollChainIds])
 
   const rows = chainIds.map(
     (chainId): ChainRegistrationState =>
       spread?.find((entry) => entry.chainId === chainId) ?? { chainId, registered: false },
   )
   const allRegistered = spread != null && spread.length > 0 && spread.every((entry) => entry.registered)
-  const governanceRegistered =
-    spread?.find((entry) => entry.chainId === governanceChainId)?.registered === true
+  const anyRegistered = rows.some((row) => row.registered)
+  // Signal readout: one status line that holds for the whole run ("registering" covers the hub
+  // confirmation too — no copy swap mid-flight), then a single completion flip. The per-chain
+  // progress lives in the count and the track, not in more words.
+  const liveCount = rows.filter((row) => row.registered).length
+  const progressPct = chainIds.length === 0 ? 0 : Math.round((liveCount / chainIds.length) * 100)
 
   const chainName = (chainId: number) =>
     chains.find((chain) => chain.chainId === chainId)?.name ?? String(chainId)
-
-  // One-shot provenance relay: walks the stuck packet(s) from the source transaction through
-  // verify → commit → lzReceive server-side. Success and failure both leave the poll running —
-  // the spread either turns green or the stalled row keeps offering another attempt.
-  async function retryDelivery() {
-    if (sourceChainId == null || sourceTxHash == null || retrying) return
-    setRetrying(true)
-    setRetryError(null)
-    try {
-      const result = await retryStuckRegistrationDelivery(sourceChainId, sourceTxHash)
-      if (result == null) {
-        setRetryError(copy.create.registrationSpreadRetryUnavailable)
-      } else if (!result.ok) {
-        setRetryError(copy.create.registrationSpreadRetryFailed)
-      }
-    } catch {
-      setRetryError(copy.create.registrationSpreadRetryFailed)
-    } finally {
-      setRetrying(false)
-    }
-  }
 
   return (
     <Dialog
@@ -164,93 +130,90 @@ export function RegistrationSpreadDialog({
     >
       <ActionDialogShell title={copy.create.registrationSpreadTitle} closeLabel={copy.common.close}>
         <div className="registration-spread">
-          <TxStatus locale={locale} state={txState} />
-          {failed ? null : (
-            <>
-              <p className="registration-spread__hint" aria-live="polite">
-                {verseId == null
-                  ? copy.create.registrationSpreadWaiting
-                  : copy.create.registrationSpreadHint}
-              </p>
-              <ul className="registration-spread__list" aria-live="polite">
-                {rows.map((row) => (
-                  <li
-                    key={row.chainId}
-                    className="registration-spread__row"
-                    data-state={row.registered ? 'registered' : 'pending'}
-                  >
-                    <span className="registration-spread__chain">
-                      <ChainLogoMark chainId={row.chainId} size={16} />
-                      {chainName(row.chainId)}
-                    </span>
-                    {row.chainId === governanceChainId ? (
-                      <span className="registration-spread__tag">
-                        {copy.create.registrationSpreadGovernance}
-                      </span>
-                    ) : null}
-                    <span className="registration-spread__state">
-                      {row.registered ? (
-                        <>
-                          <Check aria-hidden="true" size={14} />
-                          {copy.create.registrationSpreadRegistered}
-                        </>
-                      ) : (
-                        <>
-                          <LoaderCircle className="registration-spread__spinner" aria-hidden="true" size={14} />
-                          {copy.create.registrationSpreadPending}
-                        </>
-                      )}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-              {stalled ? (
-                <div className="registration-spread__stalled-row">
-                  <p className="registration-spread__stalled">
-                    {copy.create.registrationSpreadStalled}
-                  </p>
-                  {sourceTxHash != null && sourceChainId != null ? (
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      disabled={retrying}
-                      onClick={() => void retryDelivery()}
-                    >
-                      {retrying
-                        ? copy.create.registrationSpreadRetrying
-                        : copy.create.registrationSpreadRetry}
-                    </Button>
-                  ) : null}
-                </div>
-              ) : null}
-              {retryError ? (
-                <p className="registration-spread__retry-error" role="alert">
-                  {retryError}
-                </p>
-              ) : null}
-            </>
-          )}
-          {allRegistered || (governanceRegistered && verseId != null) || failed ? (
-            <div className="registration-spread__actions">
+          <div className="registration-spread__head">
+            <p className="registration-spread__status" aria-live="polite">
               {allRegistered ? (
-                <Button type="button" className="ax-ghost-cta" size="lg" onClick={onClose}>
-                  {copy.create.registrationSpreadDone}
-                </Button>
-              ) : governanceRegistered && verseId != null ? (
-                <Button
-                  type="button"
-                  className="ax-ghost-cta"
-                  size="lg"
-                  onClick={() => onViewVerse(verseId)}
-                >
-                  {copy.create.registrationSpreadView}
-                </Button>
+                <Check className="registration-spread__status-check" aria-hidden="true" size={16} />
               ) : (
-                <Button type="button" variant="outline" size="lg" onClick={onClose}>
-                  {copy.common.close}
-                </Button>
+                <LoaderCircle className="registration-spread__spinner" aria-hidden="true" size={16} />
               )}
+              {/* key restarts the fade when the status flips, so the swap reads as a step in
+                  one continuous readout instead of two unrelated lines */}
+              <span
+                key={allRegistered ? 'live' : 'registering'}
+                className="registration-spread__status-text"
+                data-state={allRegistered ? 'live' : 'registering'}
+              >
+                {allRegistered
+                  ? copy.create.registrationSpreadAllLive
+                  : copy.create.registrationSpreadRegistering}
+              </span>
+              <span className="registration-spread__count" data-numeric>
+                {liveCount}/{chainIds.length}
+              </span>
+            </p>
+            <div className="registration-spread__track" aria-hidden="true">
+              <span
+                className="registration-spread__fill"
+                style={{ inlineSize: `${progressPct}%` }}
+              />
+            </div>
+          </div>
+          <ul className="registration-spread__list">
+            {rows.map((row) => (
+              <li
+                key={row.chainId}
+                className="registration-spread__row"
+                data-state={row.registered ? 'registered' : 'pending'}
+              >
+                <span className="registration-spread__chain">
+                  <ChainLogoMark chainId={row.chainId} size={16} />
+                  {chainName(row.chainId)}
+                  {row.chainId === governanceChainId ? (
+                    <span className="registration-spread__tag">
+                      {copy.create.registrationSpreadGovernance}
+                    </span>
+                  ) : null}
+                </span>
+                <span className="registration-spread__state">
+                  {row.registered ? (
+                    <>
+                      <Check aria-hidden="true" size={14} />
+                      {copy.create.registrationSpreadRegistered}
+                    </>
+                  ) : (
+                    <>
+                      <LoaderCircle className="registration-spread__spinner" aria-hidden="true" size={14} />
+                      {copy.create.registrationSpreadPending}
+                    </>
+                  )}
+                </span>
+              </li>
+            ))}
+          </ul>
+          {stalled ? (
+            <div className="registration-spread__stalled-row">
+              <p className="registration-spread__stalled">
+                {copy.create.registrationSpreadStalled}
+              </p>
+            </div>
+          ) : null}
+          {anyRegistered && verseId != null ? (
+            <div className="registration-spread__actions">
+              {/* One jump CTA from the moment the first chain lands (partial deployment is a
+                  supported detail-page state: participation routes by the deployed set) — it
+                  stays the same action through full liveness; the head's status text carries
+                  the completion, not the button. A real link (render, not onClick+push):
+                  Ctrl/middle-click open the detail page in a new tab like any link, a plain
+                  click still soft-navigates. */}
+              <Button
+                className="ax-ghost-cta"
+                size="lg"
+                nativeButton={false}
+                render={<Link href={verseHref(locale, verseId)} />}
+              >
+                {copy.create.registrationSpreadView}
+              </Button>
             </div>
           ) : null}
         </div>

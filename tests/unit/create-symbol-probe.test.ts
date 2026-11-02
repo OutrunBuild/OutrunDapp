@@ -10,12 +10,12 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 import { CreateForm } from '../../components/create/create-form';
-import type { Asset, ChainInfo, CreateConfig, Locale } from '../../lib/data/fixture-repository';
+import type { Asset, ChainInfo, CreateConfig, Locale } from '@/lib/data/site-data';
 
-// BSC Testnet is the only deployment carrying a MemeverseRegistrationCenter, so the governance
-// chain resolves to its own testnet twin and the real client chain config stays usable (no ENV
-// dependence, no mocked chain registry).
-const GOV_CHAIN_ID = 97;
+// Ethereum Sepolia is the deployment carrying the MemeverseRegistrationCenter (the
+// registration hub), so the governance chain resolves to its own testnet twin and the real
+// client chain config stays usable (no ENV dependence, no mocked chain registry).
+const GOV_CHAIN_ID = 11155111;
 
 const probeState = vi.hoisted(() => ({
   readSymbolAvailable: vi.fn(async (_symbol: string) => null as boolean | null),
@@ -35,13 +35,6 @@ const hubState = vi.hoisted(() => ({
   availability: vi.fn(async (_symbol: string) => null as boolean | null),
 }));
 
-// Launch status dialog's stuck-packet retry: jsdom never reaches the server action.
-vi.mock('@/lib/data/registration-retry', () => ({
-  retryStuckRegistrationDelivery: vi.fn(
-    async (): Promise<{ ok: boolean; relayed: number; errors: string[] } | null> => null,
-  ),
-}));
-
 // The form navigates to the new Verse from the status dialog; jsdom has no App Router.
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn() }),
@@ -54,7 +47,7 @@ vi.mock('next/navigation', () => ({
 const centerState = vi.hoisted(() => ({
   source: 'real' as 'real' | 'harness',
   connected: true,
-  chainId: 97,
+  chainId: 11155111,
   chainSupported: true,
 }));
 
@@ -114,6 +107,8 @@ vi.mock('@/components/global/use-tx-center', () => ({
     context: { txHash: null, review: null },
     reset: () => undefined,
     executeSession: probeState.executeSession,
+    // External wallet: the shared confirm executes straight through to executeSession.
+    walletKind: 'external',
   }),
 }));
 
@@ -122,6 +117,7 @@ vi.mock('@/components/global/use-tx-center', () => ({
 vi.mock('@/lib/web3/active-provider', () => ({
   getActiveEip1193Provider: () => ({ request: async () => undefined }),
   useActiveEip1193Provider: () => ({ request: async () => undefined }),
+  isWeb3Configured: () => true,
   switchProviderChain: providerState.switchProviderChain,
 }));
 
@@ -129,9 +125,9 @@ const ASSETS: Asset[] = [{ id: 'ueth', sourceRef: 'test', symbol: 'UETH' }];
 const CHAINS: ChainInfo[] = [
   {
     chainId: GOV_CHAIN_ID,
-    name: 'BNB Smart Chain Testnet',
+    name: 'Ethereum Sepolia',
     env: 'testnet',
-    nativeSymbol: 'BNB',
+    nativeSymbol: 'ETH',
     sourceRef: 'test',
   },
 ];
@@ -167,7 +163,7 @@ const SPOKE_CHAINS: ChainInfo[] = [
 // deployments/84532.json MemeverseRegistrarOmnichain — the real spoke table the venue branch reads.
 // Live-tested 2026-10-30: delivery WITH the headroomed drop lands (Registration event on the hub),
 // delivery WITHOUT value reverts InsufficientLzFee — the drop must ride as the lzReceive msg.value.
-const SPOKE_REGISTRAR = '0xE93aaaDE7fA070e87126C2db319C0A20762C9601' as const;
+const SPOKE_REGISTRAR = '0x965a10b7b6e937921a4f0e2acda4c56ab30f3086' as const;
 
 function renderSpokeForm() {
   return render(
@@ -510,7 +506,7 @@ describe('re-launch after a failed round (stale resolve verdict hygiene)', () =>
 });
 
 describe('spoke-origin launch (governance chain without the hub)', () => {
-  // deployments/84532.json carries only MemeverseRegistrarOmnichain, so the gov exec chain
+  // deployments/11155111.json carries only MemeverseRegistrarOmnichain, so the gov exec chain
   // resolves to the spoke venue: the native-drop value comes from the server-side hub quote and
   // the send targets registerAtCenter. The hub-side value rides with 1.1× headroom (underquoting
   // sticks the packet; overage settles as center dust).
@@ -527,7 +523,7 @@ describe('spoke-origin launch (governance chain without the hub)', () => {
 
     // nativeDrop = 1.1 × the server-quoted hub fan-out fee (args: reader, registrar, param, drop)
     const [, registrar, , nativeDrop] = probeState.quoteSpokeRegisterFee.mock.calls[0];
-    expect(registrar).toBe(SPOKE_REGISTRAR);
+    expect(String(registrar).toLowerCase()).toBe(SPOKE_REGISTRAR);
     expect(nativeDrop).toBe(8800000000000000n);
 
     fireEvent.click(screen.getByRole('button', { name: 'Launch' }));
@@ -539,7 +535,7 @@ describe('spoke-origin launch (governance chain without the hub)', () => {
       calls: readonly { callData: string }[];
     };
     expect(spec.review.functionName).toBe('registerAtCenter');
-    expect(spec.review.targetContract).toBe(SPOKE_REGISTRAR);
+    expect(spec.review.targetContract?.toLowerCase()).toBe(SPOKE_REGISTRAR);
     // tx msg.value = the registrar quote (delivery fee + the native drop, one payment)
     expect(spec.value).toBe(9000000000000000n);
     // the uri placeholder rides the payload (InvalidLength guards an empty one on-chain)
@@ -604,7 +600,7 @@ describe('launch gate (disabled state mirrors the handler guard)', () => {
     await fillForm(container, 'MOON');
 
     expect(screen.queryByRole('button', { name: 'Launch' })).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Switch to BNB Smart Chain Testnet' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Switch to Ethereum Sepolia' }));
     await waitFor(() =>
       expect(providerState.switchProviderChain).toHaveBeenCalledWith(GOV_CHAIN_ID),
     );
@@ -625,12 +621,13 @@ describe('launch gate (disabled state mirrors the handler guard)', () => {
 // `registration()` nor `registerAtCenter()` constrains the origin chain, so a wallet on any
 // chain carrying a venue must be able to submit without switching networks.
 describe('cross-chain launch (submit chain independent of governance chain)', () => {
-  const CENTER = '0xA8101c6D52479f9B73A7b806fCeCAD0D07975046' as const;
-  const BSC_TESTNET: ChainInfo = {
+  // deployments/11155111.json MemeverseRegistrationCenter — the real hub table the venue branch reads
+  const CENTER = '0x6887a7d5799609fe6e7719E4441a33826e20e640' as const;
+  const HUB_CHAIN: ChainInfo = {
     chainId: GOV_CHAIN_ID,
-    name: 'BNB Smart Chain Testnet',
+    name: 'Base Sepolia',
     env: 'testnet',
-    nativeSymbol: 'BNB',
+    nativeSymbol: 'ETH',
     sourceRef: 'test',
   };
 
@@ -648,10 +645,10 @@ describe('cross-chain launch (submit chain independent of governance chain)', ()
   }
 
   it('submits through the spoke registrar while the governance chain stays on the hub', async () => {
-    // Governance chain = the first option (BSC Testnet, hub); the wallet sits on Base Sepolia.
+    // Governance chain = the first option (Ethereum Sepolia, hub); the wallet sits on Base Sepolia.
     centerState.chainId = 84532;
     probeState.readSymbolAvailable.mockResolvedValue(true);
-    const { container } = renderTwoChainForm([BSC_TESTNET, SPOKE_CHAINS[0]!]);
+    const { container } = renderTwoChainForm([HUB_CHAIN, SPOKE_CHAINS[0]!]);
 
     await fillForm(container, 'MOON');
     await waitFor(() => expect(hubState.availability).toHaveBeenCalledWith('MOON'));
@@ -667,16 +664,16 @@ describe('cross-chain launch (submit chain independent of governance chain)', ()
       expectedChainId: number;
     };
     expect(spec.review.functionName).toBe('registerAtCenter');
-    expect(spec.review.targetContract).toBe(SPOKE_REGISTRAR);
+    expect(spec.review.targetContract?.toLowerCase()).toBe(SPOKE_REGISTRAR);
     expect(spec.review.chainId).toBe(84532);
     expect(spec.expectedChainId).toBe(84532);
   });
 
   it('submits hub-direct from the hub wallet while the governance chain is a spoke', async () => {
-    // Governance chain = the first option (Base Sepolia); the wallet sits on the hub.
+    // Governance chain = the first option (BSC Testnet); the wallet sits on the hub.
     centerState.chainId = GOV_CHAIN_ID;
     probeState.readSymbolAvailable.mockResolvedValue(true);
-    const { container } = renderTwoChainForm([SPOKE_CHAINS[0]!, BSC_TESTNET]);
+    const { container } = renderTwoChainForm([SPOKE_CHAINS[0]!, HUB_CHAIN]);
 
     await fillForm(container, 'MOON');
     await waitFor(() => expect(probeState.readSymbolAvailable).toHaveBeenCalled());
