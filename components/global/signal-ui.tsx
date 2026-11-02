@@ -1,4 +1,4 @@
-import type { Locale, VerseStage } from '@/lib/data/fixture-repository'
+import type { Locale, VerseStage } from '@/lib/data/site-data'
 
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 
@@ -75,7 +75,7 @@ export function formatDate(value: string, locale: Locale) {
   }).format(new Date(value))
 }
 
-/** Compact timestamp for cards: fixture moments are fixed UTC; display uniformly shifts
+/** Compact timestamp for cards: sample moments are fixed UTC; display uniformly shifts
  * to UTC+8 (YYYY-MM-DD HH:mm) */
 export function formatStamp(value: string) {
   const shifted = new Date(new Date(value).getTime() + 8 * 3_600_000)
@@ -96,7 +96,7 @@ export function formatDay(value: string, locale: Locale) {
 }
 
 export function SourceRef(_: { value: string; id?: string }) {
-  // Provenance stays attached to fixture data for internal review, never in the public interface.
+  // Provenance stays attached to sample data for internal review, never in the public interface.
   return null
 }
 
@@ -130,7 +130,7 @@ export function StageBadge({ stage, locale }: { stage: VerseStage; locale: Local
   )
 }
 
-/** Fast Genesis badge: cyan functional signal; call sites gate on the fixture's
+/** Fast Genesis badge: cyan functional signal; call sites gate on the sample's
     fastGenesis flag (in practice genesis-stage snapshots only);
     when note is passed, the whole badge = hover bubble trigger (button semantics,
     keyboard reachable, same pattern as term-gloss) */

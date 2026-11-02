@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 
-import type { Locale } from '@/lib/data/fixture-repository'
+import type { Locale } from '@/lib/data/site-data'
 
 import { getCopy } from '../global/copy'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'

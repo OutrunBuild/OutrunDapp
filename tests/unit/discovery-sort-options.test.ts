@@ -3,7 +3,7 @@
 // createtime) and illegal values fall back to createtime
 import { describe, expect, it } from 'vitest';
 
-import { getSnapshot } from '../../lib/data/fixture-repository';
+import { sampleVerse } from '../support/verse';
 import {
   SORT_OPTIONS_BY_STAGE,
   legalSortForStage,
@@ -44,69 +44,70 @@ describe('legalSortForStage', () => {
   });
 });
 
-// sortVerses expectations are pinned to the frozen fixture: verse data changes
-// go through the freeze chain re-signing, which requires updating here in sync
 describe('sortVerses', () => {
-  function pick(...ids: string[]) {
-    const verses = getSnapshot().verses;
-    return ids.map((id) => {
-      const verse = verses.find((candidate) => candidate.id === id);
-      if (!verse) throw new Error(`fixture verse missing: ${id}`);
-      return verse;
-    });
-  }
-
   it('nullable numeric keys sink nulls to the end regardless of sort direction', () => {
-    // verse-001 has no livePhase snapshot (volume24h=null); 002/026 are locked with values
-    const verses = pick('verse-002', 'verse-001', 'verse-026');
+    const verses = [
+      sampleVerse({ id: 'v2', stage: 'locked', volume24h: 500 }),
+      sampleVerse({ id: 'v1', stage: 'locked', volume24h: null }),
+      sampleVerse({ id: 'v26', stage: 'locked', volume24h: 900 }),
+    ];
     expect(sortVerses(verses, 'volume', 'asc').map((verse) => verse.id)).toEqual([
-      'verse-002',
-      'verse-026',
-      'verse-001',
+      'v2',
+      'v26',
+      'v1',
     ]);
     expect(sortVerses(verses, 'volume', 'desc').map((verse) => verse.id)).toEqual([
-      'verse-026',
-      'verse-002',
-      'verse-001',
+      'v26',
+      'v2',
+      'v1',
     ]);
   });
 
   it('unknown sort name sorts by size (participationSize) asc/desc', () => {
-    // size: verse-021=27000 < verse-005=182000 < verse-017=562000
-    const verses = pick('verse-005', 'verse-021', 'verse-017');
+    const verses = [
+      sampleVerse({ id: 'v5', participationSize: 182_000 }),
+      sampleVerse({ id: 'v21', participationSize: 27_000 }),
+      sampleVerse({ id: 'v17', participationSize: 562_000 }),
+    ];
     expect(sortVerses(verses, 'bogus', 'asc').map((verse) => verse.id)).toEqual([
-      'verse-021',
-      'verse-005',
-      'verse-017',
+      'v21',
+      'v5',
+      'v17',
     ]);
     expect(sortVerses(verses, 'bogus', 'desc').map((verse) => verse.id)).toEqual([
-      'verse-017',
-      'verse-005',
-      'verse-021',
+      'v17',
+      'v5',
+      'v21',
     ]);
   });
 
   it('progress sorts by the larger of the two thresholds', () => {
-    // max(normal, leverage): verse-008=106.7 > verse-001=82 > verse-022=80
-    const verses = pick('verse-001', 'verse-008', 'verse-022');
+    const verses = [
+      sampleVerse({ id: 'v1', normalProgress: 82, leverageProgress: 40 }),
+      sampleVerse({ id: 'v8', normalProgress: 10, leverageProgress: 106.7 }),
+      sampleVerse({ id: 'v22', normalProgress: 80, leverageProgress: 0 }),
+    ];
     expect(sortVerses(verses, 'progress', 'desc').map((verse) => verse.id)).toEqual([
-      'verse-008',
-      'verse-001',
-      'verse-022',
+      'v8',
+      'v1',
+      'v22',
     ]);
   });
 
   it('sorting returns a new array without mutating input order', () => {
-    const verses = pick('verse-005', 'verse-021', 'verse-017');
+    const verses = [
+      sampleVerse({ id: 'v5', participationSize: 182_000 }),
+      sampleVerse({ id: 'v21', participationSize: 27_000 }),
+    ];
     const before = verses.map((verse) => verse.id);
     sortVerses(verses, 'size', 'asc');
     expect(verses.map((verse) => verse.id)).toEqual(before);
   });
 
   it('an unrepresentable date key sinks to the end instead of poisoning the comparator', () => {
-    const [target, ...rest] = pick('verse-002', 'verse-026', 'verse-001');
-    const verses = [{ ...target!, endsAt: null }, ...rest];
-    expect(sortVerses(verses, 'endtime', 'asc').at(-1)!.id).toBe(target!.id);
-    expect(sortVerses(verses, 'endtime', 'desc').at(-1)!.id).toBe(target!.id);
+    const target = sampleVerse({ id: 'v1', endsAt: null });
+    const verses = [target, sampleVerse({ id: 'v2' }), sampleVerse({ id: 'v3' })];
+    expect(sortVerses(verses, 'endtime', 'asc').at(-1)!.id).toBe(target.id);
+    expect(sortVerses(verses, 'endtime', 'desc').at(-1)!.id).toBe(target.id);
   });
 });

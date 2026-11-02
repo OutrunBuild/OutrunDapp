@@ -6,7 +6,7 @@ import { useExportWallet } from '@privy-io/react-auth'
 
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogClose, DialogContent, DialogTitle } from '@/components/ui/dialog'
-import type { Locale } from '@/lib/data/fixture-repository'
+import type { Locale } from '@/lib/data/site-data'
 import type { LoginIdentity } from '@/lib/web3/login-identity'
 
 import { CopyAddress } from './copy-address'

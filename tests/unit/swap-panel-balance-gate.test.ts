@@ -6,7 +6,7 @@ import { createElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
-import type { Locale } from '../../lib/data/fixture-repository';
+import type { Locale } from '@/lib/data/site-data';
 import { SwapPanel } from '../../components/verse/swap-panel';
 import type { VerseBalances } from '../../components/verse/trade-balances';
 
@@ -17,8 +17,11 @@ const state = vi.hoisted(() => ({
   // null = probe not landed (in flight or retries exhausted) — every sell-leg slot reads '--'
   balances: null as unknown,
   // The quote hook echoes the typed amount so liveUsable holds and the CTA chain runs past
-  // its quotePending branch.
+  // its quotePending branch. 'pending'/'failed' drive the no-quote states (value null).
   amount: '',
+  quote: 'ok' as 'ok' | 'pending' | 'failed',
+  /** Last `active` flag the panel passed to the quote hook (false = no request issued) */
+  quoteActive: true as boolean,
   tx: {
     active: false,
     display: 'idle' as string,
@@ -72,12 +75,14 @@ vi.mock('../../components/verse/swap-live-quote', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../components/verse/swap-live-quote')>();
   return {
     ...actual,
-    useSwapLiveQuote: () => ({
-      ready: state.amount !== '',
-      loading: false,
-      failed: false,
-      value:
-        state.amount === ''
+    useSwapLiveQuote: (input: { active: boolean }) => {
+      state.quoteActive = input.active;
+      const quoted = state.amount !== '' && state.quote === 'ok';
+      return {
+        ready: quoted,
+        loading: state.quote === 'pending',
+        failed: state.quote === 'failed',
+        value: !quoted
           ? null
           : {
               // 1 UUSD in buys 0.01 MEME at the same spot the impact row measures against,
@@ -93,7 +98,8 @@ vi.mock('../../components/verse/swap-live-quote', async (importOriginal) => {
               at: Date.now(),
               out: 10n ** 16n,
             },
-    }),
+      };
+    },
   };
 });
 
@@ -151,6 +157,8 @@ function renderPanel() {
 beforeEach(() => {
   state.balances = null;
   state.amount = '';
+  state.quote = 'ok';
+  state.quoteActive = true;
 });
 
 afterEach(() => {
@@ -189,6 +197,75 @@ describe('SwapPanel sell-leg balance gate', () => {
     fireEvent.change(input, { target: { value: '200' } });
     await waitFor(() => {
       expect(cta()?.disabled).toBe(true);
+      expect(cta()?.textContent).toBe('Insufficient UUSD balance');
+    });
+  });
+
+  it('names the int128 ceiling above the router swap limit instead of quoting', async () => {
+    state.balances = LANDED;
+    // 2e20 UUSD = 2e38 base units > int128 max (1.701e38): the router reverts
+    // AmountNotRepresentable before this quote could ever succeed.
+    state.amount = '200000000000000000000';
+    const { input, cta } = renderPanel();
+
+    fireEvent.change(input, { target: { value: state.amount } });
+    await waitFor(() => {
+      expect(cta()?.disabled).toBe(true);
+      expect(cta()?.textContent).toBe('Amount too large');
+    });
+  });
+
+  it('shows no amount and the fetching state while the quote is in flight', async () => {
+    state.balances = LANDED;
+    state.amount = '1';
+    state.quote = 'pending';
+    const { input, cta } = renderPanel();
+
+    fireEvent.change(input, { target: { value: '1' } });
+    await waitFor(() => {
+      const out = document.querySelector<HTMLElement>('.swap-panel__output');
+      expect(out?.textContent?.trim()).toBe('--');
+      expect(out?.getAttribute('aria-busy')).toBe('true');
+      expect(cta()?.textContent).toBe('Fetching quote');
+    });
+  });
+
+  it('names the failure and shows no amount when the quote errored', async () => {
+    state.balances = LANDED;
+    state.amount = '1';
+    state.quote = 'failed';
+    const { input, cta } = renderPanel();
+
+    fireEvent.change(input, { target: { value: '1' } });
+    await waitFor(() => {
+      const out = document.querySelector<HTMLElement>('.swap-panel__output');
+      expect(out?.textContent?.trim()).toBe('--');
+      expect(out?.getAttribute('aria-busy')).toBeNull();
+      expect(cta()?.textContent).toBe('Unable to quote this trade');
+    });
+  });
+
+  it('does not spend a quote request above the router ceiling', async () => {
+    state.balances = LANDED;
+    state.amount = '200000000000000000000';
+    const { input } = renderPanel();
+
+    fireEvent.change(input, { target: { value: state.amount } });
+    await waitFor(() => {
+      expect(state.quoteActive).toBe(false);
+    });
+  });
+
+  it('keeps an amount at the swap limit out of the too-large branch', async () => {
+    state.balances = LANDED;
+    // 170141183460469231731 tokens = 170141183460469231731000000000000000000 base units,
+    // just under the 2^127-1 ceiling the router still quotes
+    state.amount = '170141183460469231731';
+    const { input, cta } = renderPanel();
+
+    fireEvent.change(input, { target: { value: state.amount } });
+    await waitFor(() => {
+      // Far above the 100 UUSD balance, so the balance gate speaks next — never the ceiling.
       expect(cta()?.textContent).toBe('Insufficient UUSD balance');
     });
   });

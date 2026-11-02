@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 import type { Hex } from 'viem';
 
 import type { ContractReader } from '../../components/global/execution-reads';
+import sepoliaDeploy from '../../deployments/11155111.json';
 import {
   faceOf,
   fetchSwapQuote,
@@ -42,13 +43,13 @@ const baseCtx = (
   reader: ContractReader,
   overrides: Partial<SwapQuoteContext>,
 ): SwapQuoteContext => ({
-  chainId: 97,
+  chainId: 11155111,
   verseId: '7',
   reader,
   router: ROUTER,
   hook: HOOK,
   kernel: KERNEL,
-  manifestVersion: 'v1-rc2',
+  manifestVersion: sepoliaDeploy.abiVersion,
   tokenIn: UASSET,
   tokenOut: MEME,
   key: { currency0: UASSET, currency1: MEME, fee: 3000, tickSpacing: 60, hooks: HOOK },

@@ -13,7 +13,7 @@
 import Link from 'next/link'
 import { useEffect, useRef, useState } from 'react'
 
-import type { PortfolioAction, Locale } from '@/lib/data/fixture-repository'
+import type { PortfolioAction, Locale } from '@/lib/data/site-data'
 import { PROTECTION_WINDOW_MS } from '@/lib/data/types'
 
 import { getCopy } from '../global/copy'
@@ -183,7 +183,7 @@ export function ActionZone({
                     ) : null}
                     {/* Exit button: with a POL position sample = in-page dialog (LP
                         direct conversion / splitting into two tokens on the spot, the two
-                        redeemMemecoinLiquidity overloads); fixture row missing = keep jumping to
+                        redeemMemecoinLiquidity overloads); sample row missing = keep jumping to
                         the verse page */}
                     {protectionExits && exitContext ? (
                       <ProtectionExitDialog

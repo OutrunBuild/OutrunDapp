@@ -2,7 +2,7 @@
 // referralCode/ratePercent null on the onchain build; the page must hide the link panel,
 // the rate stat cell, the split bar's you/protocol share and the {rate}-bearing step —
 // never a fabricated 0% split or an empty-code /ref/ link. user-data-gate.test.ts renders
-// this page only with fixture data (code/rate always present), so these branches had no pin.
+// this page only with sample data (code/rate always present), so these branches had no pin.
 import { createElement, type ReactNode } from 'react';
 import { renderToPipeableStream } from 'react-dom/server';
 import { Writable } from 'node:stream';
@@ -30,8 +30,8 @@ vi.mock('@/components/global/use-account-center', () => ({
 // Controllable onchain-empty referral: ratePercent null (snapshot read failed) vs 0
 // (owner-legal configuration) — the two states the view must never conflate
 const referralState = vi.hoisted(() => ({ ratePercent: null as number | null }));
-vi.mock('@/lib/data/fixture-repository', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@/lib/data/fixture-repository')>();
+vi.mock('@/lib/data/site-data', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/data/site-data')>();
   return {
     ...actual,
     getReferral: async () => ({

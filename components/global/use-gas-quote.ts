@@ -3,10 +3,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPublicClient, custom, formatUnits, parseGwei, type Hex } from 'viem'
 
-import type { Locale } from '@/lib/data/fixture-repository'
+import type { Locale } from '@/lib/data/site-data'
 import { getClientChainConfig } from '@/lib/web3/chains'
 import { useActiveEip1193Provider } from '@/lib/web3/active-provider'
 import { resolveType4GasLimit } from '@/lib/web3/viem-type4-adapter'
+import type { SignedAuthorization } from '@/lib/web3/type4-pipeline'
 import { readNativeUsdPrice } from '@/lib/web3/native-price'
 
 import { getCopy } from './copy'
@@ -92,10 +93,13 @@ export type GasOption = {
 }
 
 export type GasQuote = {
-  /** False until the wallet kind, limit and fee market are known (row hidden). */
+  /** True until the wallet kind, limit and fee market are known (row hidden). */
   ready: boolean
   /** True once a quote has landed at least once (the review waits for it, with a timeout). */
   settled: boolean
+  /** The prepared write could not be sized: the node rejected the estimate or the batch
+   *  reverts. Confirm stays locked (fail closed — never send a write whose fee is unknown). */
+  failed: boolean
   /** The active wallet's kind once known: external wallets price in their own prompt, so a
    *  review window must not wait on `settled` for them. */
   wallet: 'embedded' | 'external' | null
@@ -140,10 +144,12 @@ export function useGasQuote({
   eoa,
   kernel,
   data,
+  direct,
   nonce,
   active = true,
   resetToken,
   nativeUsdPrice,
+  previewAuthorization,
   onResolved,
 }: {
   locale: Locale
@@ -151,6 +157,9 @@ export function useGasQuote({
   eoa: Hex | null
   kernel: Hex | null
   data: Hex | null
+  /** Direct EOA write (no Kernel batch, no authorization): size it against the real call
+   *  target instead of the session's self-call. */
+  direct?: { to: Hex; data: Hex; value?: bigint } | null
   nonce?: number
   /** Poll and quote only while the review window is actually waiting for input. */
   active?: boolean
@@ -158,6 +167,16 @@ export function useGasQuote({
   resetToken?: unknown
   /** Test/preview override; production reads the chain's Chainlink feed. */
   nativeUsdPrice?: number | null
+  /**
+   * Embedded-wallet 7702 signer. A first write on an account that is not delegated yet
+   * carries the delegation itself: without an authorization the node only sees a codeless
+   * EOA and quotes intrinsic gas, so the quote would understate the fee the send will pay.
+   * The signature is for sizing only — the send signs its own with a fresh nonce.
+   * Resolves null when the account already carries a delegation (no preview needed).
+   */
+  previewAuthorization?: (
+    kernel: Hex,
+  ) => Promise<{ authorization: SignedAuthorization; nonce: number } | null>
   onResolved: (value: GasOverride | null) => void
 }): GasQuote {
   const copy = getCopy(locale)
@@ -169,6 +188,7 @@ export function useGasQuote({
   const [baseFee, setBaseFee] = useState<bigint | null>(null)
   const [priority, setPriority] = useState<bigint | null>(null)
   const [usdPrice, setUsdPrice] = useState<number | null>(null)
+  const [failed, setFailed] = useState(false)
   const [mode, setMode] = useState<'slow' | 'market' | 'fast' | 'custom'>('market')
   const [customOpen, setCustomOpen] = useState(false)
   const [baseGwei, setBaseGwei] = useState('')
@@ -182,6 +202,14 @@ export function useGasQuote({
   // The USD reference moves far slower than the fee market and only annotates the row:
   // read it once per window too.
   const usdCache = useRef<{ token: unknown; price: number } | null>(null)
+  // One preview signature per window (chain/account keyed): repeated ticks must not keep
+  // prompting the signer, and a rejected preview is dropped so the next tick retries.
+  const authCache = useRef<{
+    token: unknown
+    chainId: number
+    eoa: Hex
+    promise: Promise<{ authorization: SignedAuthorization; nonce: number } | null>
+  } | null>(null)
 
   useEffect(() => {
     if (!eoa) {
@@ -203,6 +231,7 @@ export function useGasQuote({
       setMode('market')
       setCustomOpen(false)
       edited.current = false
+      setFailed(false)
     }
     wasActive.current = true
     lastToken.current = resetToken
@@ -211,8 +240,11 @@ export function useGasQuote({
   // One quote per poll: gas limit (real delegated batch), the next block's base fee and
   // the priority-fee percentiles from eth_feeHistory, plus the Chainlink USD price.
   useEffect(() => {
-    if (!active || embedded !== true || !provider || !eoa || !kernel || !data || chainId == null)
-      return
+    if (!active || embedded !== true || !provider || !eoa || chainId == null) return
+    // Session batches price the self-call; direct writes price the real call target and
+    // never carry a 7702 preview authorization.
+    const callData = (direct?.data ?? data) ?? null
+    if (!callData) return
     let cancelled = false
     const alive = () => !cancelled
 
@@ -228,18 +260,72 @@ export function useGasQuote({
           limitCache.current && limitCache.current.token === resetToken
             ? limitCache.current.limit
             : null
+        // A first (undelegated) write carries its own delegation: quote it with a preview
+        // authorization attached, or the node prices a codeless EOA (intrinsic only) and the
+        // send later pays for execution the dialog never showed. A preview failure is NOT
+        // downgraded to that bogus number — the tick throws, nothing is published, and the
+        // next tick retries.
+        const sizeLimit = async (): Promise<bigint> => {
+          if (direct) {
+            // Plain EOA send: the node sees the exact call the wallet will sign. A 1.25×
+            // buffer matches the session path's headroom; no intrinsic floor is applied
+            // because there is no authorization to fund.
+            const estimate = await reader.estimateGas({
+              account: eoa,
+              to: direct.to,
+              data: direct.data,
+              value: direct.value ?? 0n,
+            })
+            return (estimate * 125n) / 100n
+          }
+          if (!kernel) throw new Error('outrun: session gas quote needs a kernel')
+          let preview: { authorization: SignedAuthorization; nonce: number } | null = null
+          if (previewAuthorization) {
+            preview = await readPreview()
+          }
+          return resolveType4GasLimit({
+            provider,
+            chain: chain.config.viemChain,
+            eoa,
+            to: eoa,
+            data: callData,
+            ...(nonce != null ? { nonce } : {}),
+            ...(preview
+              ? {
+                  authorizationList: [preview.authorization],
+                  authorizationCount: 1,
+                  nonce: preview.nonce,
+                }
+              : {}),
+          })
+        }
+        // One preview per window (chain/account included): a rejected signature drops the
+        // entry so a later tick retries instead of pinning a failed preview for the window.
+        const readPreview = async (): Promise<{
+          authorization: SignedAuthorization
+          nonce: number
+        } | null> => {
+          if (!kernel) throw new Error('outrun: session gas quote needs a kernel')
+          const cached = authCache.current
+          if (
+            cached != null &&
+            cached.token === resetToken &&
+            cached.chainId === chainId &&
+            cached.eoa === eoa
+          ) {
+            return cached.promise
+          }
+          const promise = previewAuthorization!(kernel)
+          authCache.current = { token: resetToken, chainId, eoa, promise }
+          try {
+            return await promise
+          } catch (error) {
+            if (authCache.current?.promise === promise) authCache.current = null
+            throw error
+          }
+        }
         const [limit, gasPriceHex, history, usd] = await Promise.all([
-          cachedLimit != null
-            ? Promise.resolve(cachedLimit)
-            : resolveType4GasLimit({
-                provider,
-                chain: chain.config.viemChain,
-                eoa,
-                to: eoa,
-                data,
-                kernel,
-                ...(nonce != null ? { nonce } : {}),
-              }),
+          cachedLimit != null ? Promise.resolve(cachedLimit) : sizeLimit(),
           provider.request({ method: 'eth_gasPrice' }) as Promise<string>,
           provider
             .request({
@@ -277,6 +363,7 @@ export function useGasQuote({
         const p50 = meanReward(1)
         const p90 = meanReward(2)
         limitCache.current = { token: resetToken, limit }
+        setFailed(false)
         const built = buildGasTiers({ nextBase, floor, p10, p50, p90, gasLimit: limit })
         setGasLimit(limit)
         // A tick that changes nothing should not re-render the dialog.
@@ -294,6 +381,9 @@ export function useGasQuote({
         }
       } catch {
         // Keep the last good quote; the send path prices itself when there is none.
+        // A window that never produced a limit is a hard failure: the node rejected the
+        // estimate or the prepared batch reverts, so Confirm must stay locked.
+        if (limitCache.current?.token !== resetToken) setFailed(true)
       }
     }
 
@@ -308,7 +398,20 @@ export function useGasQuote({
       cancelled = true
       window.clearInterval(id)
     }
-  }, [active, embedded, provider, chainId, eoa, kernel, data, nonce, nativeUsdPrice, resetToken])
+  }, [
+    active,
+    embedded,
+    provider,
+    chainId,
+    eoa,
+    kernel,
+    data,
+    direct,
+    nonce,
+    nativeUsdPrice,
+    resetToken,
+    previewAuthorization,
+  ])
 
   const presets = useMemo(() => {
     if (!tiers) return null
@@ -360,6 +463,7 @@ export function useGasQuote({
   return {
     ready,
     settled: gasLimit != null && tiers != null,
+    failed,
     wallet: embedded === null ? null : embedded ? 'embedded' : 'external',
     invalid: mode === 'custom' && !customValid,
     options:

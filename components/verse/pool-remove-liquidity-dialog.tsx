@@ -3,13 +3,14 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { ArrowDown, ArrowLeftRight } from 'lucide-react'
 
-import type { Locale, PolPosition, VerseTrade } from '@/lib/data/fixture-repository'
+import type { Locale, PolPosition, VerseTrade } from '@/lib/data/site-data'
 
 import { getCopy } from '../global/copy'
 import { useVerseBalances } from './trade-balances'
 import { useAccountCenter } from '../global/use-account-center'
 import { ActionDialogShell, DialogCta } from '../global/action-dialogs'
 import { useTxCenter, useClearOnConfirmed, type WriteSpec } from '../global/use-tx-center'
+import { useTxConfirm, TxConfirmDialog, type ConfirmReview } from '../global/tx-confirm-dialog'
 import { TxProgressDialog } from '../global/tx-progress-dialog'
 import { TxSuccessDialog, type TxSuccessRow } from '../global/tx-success-dialog'
 import { useTxSuccessGate } from '../global/use-tx-success'
@@ -37,6 +38,7 @@ import { fmtTokenAmount, fmtTokenAmountExact, fmtUsd } from '../global/amount-fo
 import { getSlippageIssue, slippageToNumber } from '../global/slippage-input'
 import { parseVerseIdParam } from '../global/routes'
 import { useVerseExecChain } from '../global/switch-chain-cta'
+import { usePoolRemoveQuote } from './pool-remove-quote'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogTrigger } from '@/components/ui/dialog'
 import { FieldError } from '@/components/ui/field'
@@ -83,6 +85,7 @@ export function PoolRemoveLiquidityDialog({
   const { connected, connectAction: toggle } = center
   const { execChain, wrongChain, switchChain } = useVerseExecChain(governanceChain)
   const tx = useTxCenter()
+  const confirm = useTxConfirm(locale, tx)
   const { successOpen, setSuccessOpen, receipt } = useTxSuccessGate(tx)
   // Receipt legs snapshotted at the click (the amount clears on landing).
   const [removeRows, setRemoveRows] = useState<TxSuccessRow[]>([])
@@ -90,6 +93,7 @@ export function PoolRemoveLiquidityDialog({
   const rawVerseId = params?.verseId
   const verseId = parseVerseIdParam(rawVerseId)
   const [lpAmount, setLpAmount] = useState('')
+  const [open, setOpen] = useState(false)
   const [resolving, setResolving] = useState(false)
   const [resolveFailed, setResolveFailed] = useState(false)
   const receiveLabelId = useId()
@@ -273,7 +277,7 @@ export function PoolRemoveLiquidityDialog({
         crossChain: false,
         writeScope: { kind: 'verse', chainId, verseId },
       }
-      void tx.executeSession(spec)
+      await confirm.request(spec)
     } catch (error) {
       // Dev-only: the UI collapses every prepare failure into one generic line.
       if (process.env.NODE_ENV !== 'production') {
@@ -285,10 +289,21 @@ export function PoolRemoveLiquidityDialog({
     }
   }
   // Withdrawal derivation=reverse of minting: quote = LP ÷ lpPerQuote; base then converted at
-  // the ratio (missing-sample side falls to the slot)
-  const quoteOut =
+  // the ratio (missing-sample side falls to the slot). These are the reference estimates;
+  // the live router quote below replaces them while the dialog is open.
+  const sampleQuoteOut =
     valid && pool.lpPerQuote != null && pool.lpPerQuote > 0 ? lpVal / pool.lpPerQuote : null
-  const baseOut = quoteOut != null && ratio != null && ratio > 0 ? quoteOut / ratio : null
+  const sampleBaseOut =
+    sampleQuoteOut != null && ratio != null && ratio > 0 ? sampleQuoteOut / ratio : null
+  const liveQuote = usePoolRemoveQuote({
+    poolId: pool.pool,
+    verseId,
+    lpAmount,
+    enabled: open && center.source === 'real' && connected && !wrongChain,
+  })
+  const quoteOut = liveQuote.quote?.quote ?? sampleQuoteOut
+  const baseOut = liveQuote.quote?.base ?? sampleBaseOut
+  const displayRatio = liveQuote.quote?.ratio ?? ratio
   // Slippage validation (see getSlippageIssue/slippageToNumber in global/slippage-input):
   // while out of bounds, protected-value derivation falls back to the '--' slot
   const slippage = slippageToNumber(slippageText)
@@ -297,8 +312,8 @@ export function PoolRemoveLiquidityDialog({
     quoteOut != null && slippageIssue == null ? quoteOut * (1 - slippage / 100) : null
   const minBase =
     baseOut != null && slippageIssue == null ? baseOut * (1 - slippage / 100) : null
-  // Display only — the submitted floors are re-derived from the click-time quote inside
-  // startRemoveReview, so a slotted row here cannot widen what the chain accepts.
+  // The displayed figures now come from the same router quote the click re-reads; the
+  // submitted floors remain re-derived at click time so a stale render cannot widen them.
 
   // display formatting goes through global/amount-format (fmtUsd/fmtTokenAmount) — raw float
   // products carry precision noise;
@@ -317,9 +332,53 @@ export function PoolRemoveLiquidityDialog({
       ? null
       : fmtUsd(quoteOut * quoteUsdPrice * uAssetUsd, locale)
 
+  const confirmReview: ConfirmReview = {
+    kind: 'exchange',
+    input: [
+      {
+        label: common.txYouWithdrew,
+        amount: formatAmount(Number(lpAmount), locale),
+        symbol: 'LP',
+      },
+    ],
+    output: [
+      ...(baseOut != null
+        ? [
+            {
+              label: common.txReceived,
+              amount: `≈ ${formatAmount(baseOut, locale)}`,
+              symbol: pool.baseSymbol,
+            },
+          ]
+        : []),
+      ...(quoteOut != null
+        ? [
+            {
+              label: common.txReceived,
+              amount: `≈ ${formatAmount(quoteOut, locale)}`,
+              symbol: pool.quoteSymbol,
+            },
+          ]
+        : []),
+    ],
+    ...(minBase != null || minQuote != null
+      ? {
+          min: {
+            label: copy.minReceived,
+            value: [
+              minBase != null ? `${fmtTokenAmount(minBase, locale)} ${pool.baseSymbol}` : null,
+              minQuote != null ? `${fmtTokenAmount(minQuote, locale)} ${pool.quoteSymbol}` : null,
+            ]
+              .filter(Boolean)
+              .join(' + '),
+          },
+        }
+      : {}),
+  }
+
   return (
     <>
-      <Dialog>
+      <Dialog open={open} onOpenChange={setOpen}>
       {/* data-slot pinned back to button: same as PolMintDialog — the theme bridge matches skins
           on [data-slot='button'];
           .pool-card [data-slot='button'] pool card row styling keeps matching */}
@@ -434,17 +493,17 @@ export function PoolRemoveLiquidityDialog({
                 <dt>{copy.swapRate}</dt>
                 <dd className="swap-panel__rate">
                   <span data-numeric>
-                    {ratio != null && ratio > 0 && pool.quoteSymbol !== ''
+                    {displayRatio != null && displayRatio > 0 && pool.quoteSymbol !== ''
                       ? rateInverted
-                        ? `1 ${pool.quoteSymbol} ≈ ${fmtTokenAmount(1 / ratio, locale)} ${pool.baseSymbol}`
-                        : `1 ${pool.baseSymbol} ≈ ${fmtTokenAmount(ratio, locale)} ${pool.quoteSymbol}`
+                        ? `1 ${pool.quoteSymbol} ≈ ${fmtTokenAmount(1 / displayRatio, locale)} ${pool.baseSymbol}`
+                        : `1 ${pool.baseSymbol} ≈ ${fmtTokenAmount(displayRatio, locale)} ${pool.quoteSymbol}`
                       : '--'}
                   </span>
                   <button
                     type="button"
                     className="swap-panel__rate-flip"
                     onClick={() => setRateInverted((v) => !v)}
-                    disabled={!(ratio != null && ratio > 0)}
+                    disabled={!(displayRatio != null && displayRatio > 0)}
                     aria-label={copy.swapRateFlip}
                   >
                     <ArrowLeftRight aria-hidden="true" size={12} />
@@ -477,7 +536,7 @@ export function PoolRemoveLiquidityDialog({
             onAction={() => void startRemoveReview()}
             label={copy.removeLiquidity}
             connectLabel={copy.swapCta}
-            disabled={!valid || lpOver || lpBalanceUnknown || slippageIssue != null || !executionReady || resolving || tx.running}
+            disabled={!valid || lpOver || lpBalanceUnknown || slippageIssue != null || !executionReady || resolving || tx.running || confirm.preparing || confirm.open}
             switchChainTo={
               wrongChain
                 ? { execChain, chainName: governanceChainName, onSwitch: switchChain }
@@ -487,6 +546,13 @@ export function PoolRemoveLiquidityDialog({
           {resolveFailed ? <FieldError>{common.degrade.errorBody}</FieldError> : null}
       </ActionDialogShell>
       </Dialog>
+      <TxConfirmDialog
+        locale={locale}
+        confirm={confirm}
+        title={copy.removeLiquidityDialogTitle}
+        confirmLabel={copy.removeLiquidity}
+        review={confirmReview}
+      />
       {/* Feedback pair (2026-10-26 弹窗序列纪律): progress = its own button-less dialog
           (second-to-last), confirmed yields to the generic receipt dialog (last). */}
       <TxProgressDialog
@@ -505,7 +571,10 @@ export function PoolRemoveLiquidityDialog({
         txHash={receipt?.hash}
         txChainId={receipt?.chainId}
         open={successOpen}
-        onOpenChange={setSuccessOpen}
+        onOpenChange={(next) => {
+          setSuccessOpen(next)
+          if (!next) confirm.reset()
+        }}
       />
     </>
   )

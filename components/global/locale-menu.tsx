@@ -10,7 +10,7 @@ import {
   DropdownMenuLinkItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
-import type { Locale } from '@/lib/data/fixture-repository'
+import type { Locale } from '@/lib/data/site-data'
 
 import { getCopy } from './copy'
 import { localePath } from './routes'

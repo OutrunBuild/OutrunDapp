@@ -2,27 +2,26 @@
 
 import { useEffect, useId, useRef, useState } from 'react'
 import { useParams } from 'next/navigation'
-import { ArrowDown, ArrowLeftRight, ArrowUpDown, ChevronLeft } from 'lucide-react'
+import { ArrowLeftRight, ArrowUpDown } from 'lucide-react'
 import { formatUnits, type Hex } from 'viem'
 import { toBaseUnits } from '@/lib/web3/base-units'
 
 import type {
   Locale,
   PolPosition,
-} from '@/lib/data/fixture-repository'
+} from '@/lib/data/site-data'
 import { buildSessionWrite } from '@/lib/web3/session-actions'
 
 import { getCopy } from '../global/copy'
 import { useAccountCenter } from '../global/use-account-center'
 import { useTxCenter, useClearOnConfirmed, type WriteSpec } from '../global/use-tx-center'
+import { useTxConfirm, TxConfirmDialog, type ConfirmReview } from '../global/tx-confirm-dialog'
 import { TxProgressDialog } from '../global/tx-progress-dialog'
 import { TxSuccessDialog } from '../global/tx-success-dialog'
 import { useTxSuccessGate } from '../global/use-tx-success'
 import { formatAmount, formatPercent } from '../global/signal-ui'
 import { readAllowances } from '../global/execution-reads'
-import { ActionDialogShell, DialogCta } from '../global/action-dialogs'
-import { GasEditor, GasSummaryRow } from '../global/gas-setting'
-import { useGasQuote, type GasOverride } from '../global/use-gas-quote'
+import { DialogCta } from '../global/action-dialogs'
 import {
   AMOUNT_MAX_CHARS,
   amountToInputString,
@@ -35,13 +34,11 @@ import { useVerseExecChain } from '../global/switch-chain-cta'
 import { fmtTokenAmount, fmtTokenAmountExact, fmtUsd } from '../global/amount-format'
 import { getSlippageIssue, slippageToNumber } from '../global/slippage-input'
 import { SwapSettings } from '../global/swap-settings'
-import { Dialog } from '@/components/ui/dialog'
 import { FieldError } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
-import { Button } from '@/components/ui/button'
 import { SwapTokenSelectDialog, type SwapTokenOption } from './swap-token-select-dialog'
 import { buildSwapPlan, swapApprovalLegs, swapFeeBps } from './swap-plan'
-import { cardAmountValid } from './swap-amount'
+import { cardAmountValid, exceedsSwapLimit } from './swap-amount'
 import {
   cardOutOf,
   impactTone,
@@ -79,10 +76,12 @@ function fillTemplate(template: string, values: Record<string, string>): string 
  * Quote layer: the executable legs (uAsset↔memecoin/POL/PT) quote live through the wallet
  * provider (`quoteSwap`), so output/min-received/price-impact are the values execution will
  * see; while
- * the quote for the current input is pending the output slot shows the pending spinner — the
- * linear reference conversion never stands in for a quote (market convention, Uniswap-style);
- * disconnected/fixture states and failed reads keep the SSR reference conversion (onchain
- * builds render real market prices, fixture builds the e2e samples). CTA is a state machine — the button itself
+ * the quote for the current input is pending the output slot shows the pending spinner. The
+ * output slot carries a quote or nothing: the pair's per-unit spot is never multiplied by the
+ * typed amount to stand in for a fill (that linear extrapolation ignores pool depth and
+ * returns more tokens than the pool holds at large inputs), so a card without a usable quote
+ * shows `--` and a CTA that names the failure. The Rate row keeps the per-unit spot when no
+ * quote is reachable. CTA is a state machine — the button itself
  * states why it cannot fire. Confirm flow mirrors the participation review dialog: click
  * resolves everything the dialog paints (quote freshness, allowance, embedded gas estimate),
  * then one ActionDialogShell walks review → three-step status → swap-complete (the 7702
@@ -114,13 +113,13 @@ export function SwapPanel({
   locale: Locale
   /** The verse's memecoin ticker */
   memecoinSymbol: string
-  /** Token full name (verse.name fixture) — secondary text of the select dialog row */
+  /** Token full name (verse.name sample) — secondary text of the select dialog row */
   memecoinName: string
   /** The verse's raise uAsset; null = unresolved from the deployment tables — the uAsset
    *  option stays listed but unpickable (unavailable) and every symbol-keyed lookup fails
    *  closed instead of borrowing a deployed family's contracts */
   uAssetSymbol: string | null
-  /** Main-pool price: 1 Memecoin = price uAsset (onchain builds: real candles; fixture: sample) */
+  /** Main-pool price: 1 Memecoin = price uAsset (onchain builds: real candles; sample: sample) */
   price: number
   /** uAsset USD price (onchain builds: PSM par / Chainlink feed; null=hide the USD conversion row) */
   uAssetUsd: number | null
@@ -141,7 +140,6 @@ export function SwapPanel({
 }) {
   const copy = getCopy(locale).verseDesk
   const common = getCopy(locale).common
-  const verseCopy = getCopy(locale).verse
   const center = useAccountCenter()
   const { connected, connectAction: toggle } = center
   const { execChain, wrongChain, switchChain } = useVerseExecChain(governanceChain)
@@ -171,16 +169,14 @@ export function SwapPanel({
   const [rateInverted, setRateInverted] = useState(false)
   useClearOnConfirmed(tx.display, () => setAmount(''))
 
-  // Confirm dialog (review → three-step status → swap complete), participation-review shaped
-  const [confirming, setConfirming] = useState(false)
-  const [pendingSpec, setPendingSpec] = useState<WriteSpec | null>(null)
-  const [gasOverride, setGasOverride] = useState<GasOverride | null>(null)
-  const [gasEditing, setGasEditing] = useState(false)
+  // Shared pre-signature confirmation: embedded wallets review here, external wallets
+  // execute straight into their own prompt (the hook routes on the wallet kind).
+  const confirm = useTxConfirm(locale, tx)
   const [snapshot, setSnapshot] = useState<SwapSnapshot | null>(null)
 
   // Wallet-provider balance probe (onchain builds): fills the supply-side Balance rows the SSR
-  // leaves slotted — accountless server payload, personal values client-side only. Fixture
-  // builds keep the SSR samples (probe returns null). Re-reads when a swap confirms here.
+  // leaves slotted — accountless server payload, personal values client-side only. Without a
+  // connected wallet the probe returns null and the SSR samples stay. Re-reads when a swap confirms here.
   const [settleTick, setSettleTick] = useState(0)
   const prevDisplayRef = useRef<string | null>(null)
   useEffect(() => {
@@ -230,7 +226,7 @@ export function SwapPanel({
       exact: walletBalances?.exact.reserve ?? null,
     })),
   ]
-  // uAsset price per 1 token: reserves=par 1; POL=POL/uAsset pool price (fixture sample);
+  // uAsset price per 1 token: reserves=par 1; POL=POL/uAsset pool price (sample);
   // PT=PT/POL pool price×POL pool price
   // (YT not on this card; its implied price lives in pol-flash-swap-dialog)
   const polSymbol = `POL-${memecoinSymbol}`
@@ -279,9 +275,6 @@ export function SwapPanel({
   const sellReserveDecimals = reserves.find(
     (reserve) => reserveId(reserve) === sellToken.id,
   )?.decimals
-  // Reference conversion (linear via both sides' reference prices) — the display fallback for
-  // states without a live quote (disconnected / fixture / probe failure); execution always
-  // quotes on-chain.
   const parsed = Number(amount)
   // Never float-only: sub-unit dust stays invalid, or the quote layer resolves the request to
   // no context and the card strands on its pending spinner.
@@ -296,18 +289,30 @@ export function SwapPanel({
   // error on an amount that is already invalid at its decimals.
   const amountGate = evaluateAmountBalance(amount, sellBalance, sellExact)
   const overBalance = valid && amountGate.overBalance
+  // Hard protocol ceiling: past int128 the router refuses to quote or execute at all
+  // (AmountNotRepresentable), so the card states it instead of spending a doomed round trip.
+  // Measured on the POOL leg (a reserve buy spends the PSM's 18-dec face), never the card leg.
+  const aboveSwapLimit =
+    valid &&
+    exceedsSwapLimit({
+      amount,
+      direction,
+      stableIsReserve: stableOptions.slice(1).some((token) => token.id === stableSide.id),
+      exactDecimals: sellExact?.decimals ?? null,
+      reserveDecimals: sellReserveDecimals,
+    })
   const sellPrice = priceInUAsset.get(sellToken.id) ?? null
   const buyPrice = priceInUAsset.get(buyToken.id) ?? null
+  // Per-unit spot of the pair (sell price ÷ buy price) — the Rate row's no-quote value only.
+  // It is never multiplied by the typed amount: the product is a linear extrapolation that
+  // ignores pool depth, so a large input yields an output the pool could not possibly pay.
   const pairRate =
     sellPrice != null && buyPrice != null && buyPrice > 0 ? sellPrice / buyPrice : null
-  const referenceQuote = valid && pairRate != null ? parsed * pairRate : null
   // While slippage is out of bounds, no (1−s/100) derivation (s>100 yields negative tokens);
   // min received/max slippage rows fall back to slots
   const slippage = slippageToNumber(slippageText)
   const slippageIssue = getSlippageIssue(slippage)
   const slippageBps = Math.round(slippage * 100)
-  const referenceMinReceived =
-    referenceQuote != null && slippageIssue == null ? referenceQuote * (1 - slippage / 100) : null
   // Onchain execution. Every listed pair is routable: uAsset↔meme directly, a reserve↔meme
   // through the PSM in the same batch. Everything resolves through the wallet provider: verse
   // registry → pool key → quote → allowance → session batch. No page prop threading: verseId
@@ -333,7 +338,7 @@ export function SwapPanel({
     // A dust amount has no request to quote (the context resolves to null): disarming keeps
     // the card off its pending spinner and stops the 10s retry loop for a request that can
     // never succeed.
-    active: executionReady && valid,
+    active: executionReady && valid && !aboveSwapLimit,
     eoa: center.address as Hex | null,
     chainId: center.chainId,
     verseId,
@@ -343,19 +348,16 @@ export function SwapPanel({
     stableToken,
     amount,
   })
-  // Live-quote display halves: the values execution will see. A quote only answers its own
-  // request — during the debounce window the latest quote still describes the previous amount.
-  // In the live pipeline that gap is a pending state (spinner slot + fetching CTA), never the
-  // linear reference conversion: spot price × input can sit orders of magnitude off a deep
-  // route's real fill, and echoing it as the output fabricates a quote. The reference
-  // conversion prices only the states the live pipeline cannot reach — fixture/disconnected,
-  // and live reads that failed.
+  // The output is the executable quote or nothing. Spot × input is never echoed as a fill:
+  // it ignores pool depth (a large input extrapolates to orders of magnitude more tokens than
+  // the pool holds), so a card without a usable quote shows the slot empty — pending while the
+  // request is in flight, '--' once the read failed — never a fabricated amount.
   const liveQuote = live.value
   const liveUsable = executionReady && liveQuote != null && liveQuote.amount === amount
-  const quotePending = executionReady && valid && !liveUsable && !live.failed
-  const referenceUsable = !executionReady || live.failed
+  const quotePending = executionReady && valid && !aboveSwapLimit && !liveUsable && !live.failed
+  const quoteUnavailable = executionReady && valid && !liveUsable && live.failed
   const liveOutDisplay = liveUsable && liveQuote ? cardOutOf(liveQuote) : null
-  const displayOut = liveOutDisplay ?? (referenceUsable ? referenceQuote : null)
+  const displayOut = liveOutDisplay
   // The buy side floors on the CARD's output token; a reserve leg's output decimals differ
   // from the pool leg's, so the quote carries both.
   const cardOutDecimals = liveQuote?.cardDecimalsOut ?? liveQuote?.decimalsOut ?? 18
@@ -363,13 +365,7 @@ export function SwapPanel({
     liveUsable && liveQuote && slippageIssue == null
       ? `${fmtTokenAmount(toDisplay(minOutOf(liveQuote.out, slippageBps), cardOutDecimals), locale)} ${buyToken.symbol}`
       : null
-  const minReceivedText =
-    slippageIssue == null
-      ? (liveMinReceived ??
-        (referenceUsable && referenceMinReceived != null
-          ? `${fmtTokenAmount(referenceMinReceived, locale)} ${buyToken.symbol}`
-          : null))
-      : null
+  const minReceivedText = slippageIssue == null ? liveMinReceived : null
   // Impact measures the executable quote against the pool spot captured in the SAME quote
   // pass — never against the page-load reference conversion, whose drift since page load
   // would masquerade as impact. The reference is the spot × input (per-unit spot × total in
@@ -399,7 +395,7 @@ export function SwapPanel({
     feeBpsTotal != null ? `${formatPercent(feeBpsTotal / 100, locale, 2)}%` : null
 
   async function startSwap(): Promise<void> {
-    if (!executionReady || !valid || amountGate.blocked || slippageIssue != null || resolving) return
+    if (!executionReady || !valid || amountGate.blocked || aboveSwapLimit || slippageIssue != null || resolving) return
     const eoa = center.address as Hex | null
     const chainId = center.chainId
     if (!eoa || chainId == null || verseId == null) return
@@ -500,8 +496,10 @@ export function SwapPanel({
         minReceived: legOf(minOut, ctx.cardDecimalsOut, buyToken.symbol),
         feePercent: `${formatPercent(swapFeeBps({ quote, cardInBase: ctx.amountIn }) / 100, locale, 2)}%`,
       })
-      setPendingSpec(spec)
-      // `resolving` stays held until the dialog opens (the open effect below releases it)
+      // Embedded: stages the review (fee quote lands inside it). External: executes straight
+      // into the wallet's own confirmation. `resolving` covers the handoff either way.
+      await confirm.request(spec)
+      setResolving(false)
     } catch (error) {
       // Dev-only: the UI collapses every prepare failure into one generic line.
       if (process.env.NODE_ENV !== 'production') {
@@ -512,61 +510,13 @@ export function SwapPanel({
     }
   }
 
-  const gasQuote = useGasQuote({
-    locale,
-    chainId: pendingSpec?.expectedChainId ?? null,
-    eoa: ((pendingSpec?.account ?? pendingSpec?.review?.account) as Hex | undefined) ?? null,
-    kernel: (pendingSpec?.kernel as Hex | undefined) ?? null,
-    data: pendingSpec?.batchCallData ?? null,
-    active: pendingSpec != null && tx.display === 'idle',
-    resetToken: pendingSpec,
-    onResolved: setGasOverride,
-  })
-
-  // Open only once everything the dialog paints is in hand: the prepared write and, for the
-  // embedded wallet, its fee quote (external wallets price in their own prompt, so they do
-  // not wait). Opening earlier pops the Network Fee row into an already rendered card.
-  useEffect(() => {
-    if (confirming || pendingSpec == null) return
-    const open = () => {
-      setResolving(false)
-      setConfirming(true)
-    }
-    if (gasQuote.wallet === 'external' || gasQuote.settled) {
-      open()
-      return
-    }
-    // A quote that never settles must not strand the click: the wallet prices itself when the
-    // dApp passes no fee, so the row is optional and the dialog still opens.
-    const id = setTimeout(open, 4000)
-    return () => clearTimeout(id)
-  }, [confirming, pendingSpec, gasQuote.wallet, gasQuote.settled])
-
-  function closeConfirm(): void {
-    // While a signature/broadcast is in flight the dialog is the only progress surface —
-    // it stays until the flow settles.
-    if (tx.running) return
-    tx.reset()
-    setConfirming(false)
-    setPendingSpec(null)
-    setSnapshot(null)
-    setGasEditing(false)
-  }
-
-  function leaveGasView(): void {
-    // Leaving the gas view never strands an invalid custom price: fall back to the market
-    // preset so Confirm cannot sit disabled behind the other view.
-    if (gasQuote.invalid) gasQuote.select('market')
-    setGasEditing(false)
-  }
-
-  // USD conversion: each side's uAsset price × uAssetUsd (reserves borrow the PSM
-  // par-equivalent uAsset price). The pool-side price rides the quote's own spot read —
-  // same pass as the output — so pool drift since page load cannot masquerade as gain or
-  // loss in the echo (spotOutPerIn is the pool leg's out-per-in: the meme-side price when
-  // selling, its reciprocal when buying). Reference states (no live quote) keep the page
-  // snapshot on both halves — the reference conversion already prices both sides with it —
-  // and a live output with an unreadable spot echoes no pool-side USD row.
+  // USD conversion: each side's uAsset price × uAssetUsd. The pool-side price rides the
+  // quote's own spot read — same pass as the output — so pool drift since page load cannot
+  // masquerade as gain or loss in the echo (spotOutPerIn is the pool leg's out-per-in: the
+  // meme-side price when selling, its reciprocal when buying). Both echoes need that quote
+  // pass: a snapshot price × typed amount is the same linear extrapolation the output slot
+  // refuses, so without a live quote there is no USD echo at all. The stable side is the PSM
+  // par (1:1 face value), never a pool price.
   // display formatting goes through global/amount-format (fmtUsd/fmtTokenAmount) — raw float
   // products carry precision noise
   const livePoolPrice =
@@ -576,11 +526,11 @@ export function SwapPanel({
         : liveQuote.spotOutPerIn
       : null
   const sellEchoPrice =
-    direction === 'meme-to-stable' ? (liveUsable ? livePoolPrice : sellPrice) : sellPrice
+    direction === 'meme-to-stable' ? livePoolPrice : sellPrice
   const buyEchoPrice =
-    direction === 'stable-to-meme' ? (liveUsable ? livePoolPrice : buyPrice) : buyPrice
+    direction === 'stable-to-meme' ? livePoolPrice : buyPrice
   const sellUsd =
-    uAssetUsd == null || !valid || sellEchoPrice == null
+    uAssetUsd == null || !valid || livePoolPrice == null || sellEchoPrice == null
       ? null
       : fmtUsd(parsed * sellEchoPrice * uAssetUsd, locale)
   const buyUsd =
@@ -593,7 +543,9 @@ export function SwapPanel({
   // buy — follows the direction flip); reversible via the flip button. No route row:
   // execution paths are this verse's own pools.
   const executionRate = liveUsable && liveOutDisplay != null && valid ? liveOutDisplay / parsed : null
-  const rateValue = executionRate ?? (referenceUsable ? pairRate : null)
+  // The per-unit spot prices the Rate row whenever no executable quote is on screen: it is a
+  // unit price, never multiplied by the typed amount.
+  const rateValue = executionRate ?? pairRate
   const rateReady = rateValue != null && rateValue > 0
 
   // CTA state machine: the button itself states why it cannot fire (market convention; the
@@ -601,7 +553,9 @@ export function SwapPanel({
   // DialogCta's own branches.
   const cta: { label: string; disabled: boolean } = !valid
     ? { label: copy.swapEnterAmount, disabled: true }
-    : overBalance
+    : aboveSwapLimit
+      ? { label: copy.swapAmountTooLarge, disabled: true }
+      : overBalance
       ? { label: fillTemplate(copy.swapInsufficientBalance, { symbol: sellToken.symbol }), disabled: true }
       : realMode && amountGate.balanceUnknown
         ? { label: copy.swapBalanceUnavailable, disabled: true }
@@ -611,13 +565,36 @@ export function SwapPanel({
             ? { label: copy.swapPairUnavailable, disabled: true }
             : resolving || quotePending
               ? { label: copy.swapFetchingQuote, disabled: true }
-              : tx.running || confirming
-                ? { label: copy.swapAction, disabled: true }
-                : realMode
-                  ? impactToneNow === 'danger'
-                    ? { label: copy.swapHighImpact, disabled: true }
-                    : { label: copy.swapAction, disabled: false }
-                  : { label: copy.swapAction, disabled: true }
+              : quoteUnavailable
+                ? { label: copy.swapQuoteUnavailable, disabled: true }
+                : tx.running || confirm.open || confirm.preparing
+                  ? { label: copy.swapAction, disabled: true }
+                  : realMode
+                    ? impactToneNow === 'danger'
+                      ? { label: copy.swapHighImpact, disabled: true }
+                      : { label: copy.swapAction, disabled: false }
+                    : { label: copy.swapAction, disabled: true }
+
+  const confirmReview: ConfirmReview = snapshot
+    ? {
+        kind: 'exchange',
+        input: [
+          { label: copy.flashYouPay, amount: snapshot.pay.amount, symbol: snapshot.pay.symbol },
+        ],
+        output: [
+          {
+            label: copy.mintYouReceive,
+            amount: snapshot.receive.amount,
+            symbol: snapshot.receive.symbol,
+          },
+        ],
+        min: {
+          label: copy.minReceived,
+          value: `${snapshot.minReceived.amount} ${snapshot.minReceived.symbol}`,
+        },
+        rows: [{ label: copy.swapFee, value: snapshot.feePercent }],
+      }
+    : { kind: 'custom', content: null }
 
   return (
     <section className="swap-panel ax-glow-card" aria-labelledby="swap-title">
@@ -720,7 +697,9 @@ export function SwapPanel({
             aria-busy={quotePending || undefined}
             aria-label={`${copy.swapBuy} ${buyToken.symbol}`}
           >
-            {displayOut != null ? fmtTokenAmount(displayOut, locale) : '0.00'}
+            {/* Empty input keeps the card's resting 0.00; any typed amount without a usable
+                quote is an unknown output ('--'), never a linear estimate. */}
+            {displayOut != null ? fmtTokenAmount(displayOut, locale) : amount.trim() === '' ? '0.00' : '--'}
             {quotePending ? <span className="swap-panel__pending-spinner" aria-hidden="true" /> : null}
           </output>
           <SwapTokenSelectDialog
@@ -796,115 +775,13 @@ export function SwapPanel({
       {resolveFailed ? (
         <FieldError>{common.degrade.errorBody}</FieldError>
       ) : null}
-      {confirming ? (
-        <Dialog
-          open
-          onOpenChange={(open) => {
-            if (!open) closeConfirm()
-          }}
-        >
-          <ActionDialogShell
-            title={gasEditing ? verseCopy.gasNetworkFee : copy.swapConfirmTitle}
-            closeLabel={common.close}
-            toolbar={
-              gasEditing ? (
-                <button
-                  type="button"
-                  className="pol-mint__back"
-                  aria-label={common.back}
-                  onClick={() => leaveGasView()}
-                >
-                  <ChevronLeft aria-hidden="true" size={16} />
-                </button>
-              ) : undefined
-            }
-          >
-            <div aria-live="polite">
-              {gasEditing && gasQuote.ready ? (
-                <GasEditor quote={gasQuote} title={verseCopy.gasTitle} onDone={() => leaveGasView()} />
-              ) : (
-                <>
-                  {snapshot ? (
-                    <div className="swap-review">
-                      <div className="swap-review__leg">
-                        <span className="swap-review__label">{copy.flashYouPay}</span>
-                        <span className="swap-review__amount">
-                          <span data-numeric className="swap-review__pay">
-                            {snapshot.pay.amount}
-                          </span>{' '}
-                          <span className="ax-ticker">{snapshot.pay.symbol}</span>
-                        </span>
-                      </div>
-                      <span className="pol-mint__arrow" aria-hidden="true">
-                        <ArrowDown size={16} />
-                      </span>
-                      <div className="swap-review__leg">
-                        <span className="swap-review__label">{copy.mintYouReceive}</span>
-                        <span className="swap-review__amount">
-                          <span data-numeric className="swap-review__receive">
-                            {snapshot.receive.amount}
-                          </span>{' '}
-                          <span className="ax-ticker">{snapshot.receive.symbol}</span>
-                        </span>
-                      </div>
-                      <span className="swap-review__min">
-                        {copy.minReceived}
-                        <span data-numeric className="swap-review__min-value">
-                          {snapshot.minReceived.amount} {snapshot.minReceived.symbol}
-                        </span>
-                      </span>
-                      <dl className="swap-review__meta">
-                        <div className="swap-review__meta-row">
-                          <dt>{copy.swapFee}</dt>
-                          <dd data-numeric>{snapshot.feePercent}</dd>
-                        </div>
-                        {gasQuote.ready ? (
-                          <div className="swap-review__meta-row">
-                            <GasSummaryRow
-                              label={verseCopy.gasNetworkFee}
-                              value={gasQuote.rowValue}
-                              usd={gasQuote.rowUsd}
-                              onEdit={() => setGasEditing(true)}
-                            />
-                          </div>
-                        ) : null}
-                      </dl>
-                      {gasQuote.ready && gasQuote.invalid ? (
-                        <FieldError>{verseCopy.gasInvalid}</FieldError>
-                      ) : null}
-                      <div className="swap-review__actions">
-                        <Button variant="outline" onClick={closeConfirm}>
-                          {verseCopy.revise}
-                        </Button>
-                        <Button
-                          className="ax-ghost-cta"
-                          // The review body stays mounted under the progress dialog while the
-                          // write runs, so tx.running must lock the confirm against re-entry.
-                          disabled={
-                            pendingSpec == null ||
-                            tx.running ||
-                            (gasQuote.ready && gasQuote.invalid)
-                          }
-                          onClick={() => {
-                            if (!pendingSpec) return
-                            const spec = gasOverride
-                              ? { ...pendingSpec, ...gasOverride }
-                              : pendingSpec
-                            void tx.executeSession(spec)
-                          }}
-                        >
-                          {copy.swapConfirmTitle}
-                        </Button>
-                      </div>
-                    </div>
-                  ) : null}
-                </>
-              )}
-              {resolveFailed ? <FieldError>{common.degrade.errorBody}</FieldError> : null}
-            </div>
-          </ActionDialogShell>
-        </Dialog>
-      ) : null}
+      <TxConfirmDialog
+        locale={locale}
+        confirm={confirm}
+        title={copy.swapConfirmTitle}
+        confirmLabel={copy.swapConfirmTitle}
+        review={confirmReview}
+      />
       {/* Feedback pair (dialog stacking discipline): progress = its own button-less dialog
           stacked on the confirm dialog (always second-to-last); confirmed yields to the
           generic receipt dialog, the last one. Receipt legs read the click-time snapshot
@@ -937,7 +814,9 @@ export function SwapPanel({
         open={successOpen}
         onOpenChange={(next) => {
           setSuccessOpen(next)
-          if (!next) closeConfirm()
+          // The hook already clears the staged spec on confirmed; this covers a receipt
+          // dismissed without a confirmation transition (defensive).
+          if (!next) confirm.reset()
         }}
       />
     </section>

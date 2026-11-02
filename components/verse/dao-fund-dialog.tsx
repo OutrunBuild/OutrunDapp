@@ -1,4 +1,4 @@
-import type { Locale, GovernanceAsset } from '@/lib/data/fixture-repository'
+import type { Locale, GovernanceAsset } from '@/lib/data/site-data'
 
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogTrigger } from '@/components/ui/dialog'
@@ -34,7 +34,7 @@ export function DaoDots() {
 /**
  * DAO fund breakdown dialog: shows Total Value + multi-asset rows. Trigger = tappable data card
  * with the >>> animated glyph (current/prior
- * treasury, unclaimed rewards). Composition = governance fixture asset samples,
+ * treasury, unclaimed rewards). Composition = governance sample asset samples,
  * totals anchored to treasuryUAsset/remainingRewards. The trigger renders as the original
  * chip div (DialogTrigger render pattern); layout by breakpoint: >640px=KPI chip grid,
  * ≤640px=hairline rows (globals.css).

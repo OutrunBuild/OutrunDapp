@@ -3,39 +3,38 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { ArrowDown, ArrowLeftRight } from 'lucide-react'
 
-import type { Locale, PolPosition, Verse } from '@/lib/data/fixture-repository'
+import type { Locale, Verse } from '@/lib/data/site-data'
 
 import { getCopy } from '../global/copy'
 import { useVerseBalances } from './trade-balances'
 import { useAccountCenter } from '../global/use-account-center'
 import { ActionDialogShell, DialogCta } from '../global/action-dialogs'
 import { useTxCenter, useClearOnConfirmed, type WriteSpec } from '../global/use-tx-center'
+import { useTxConfirm, TxConfirmDialog, type ConfirmReview } from '../global/tx-confirm-dialog'
 import { TxProgressDialog } from '../global/tx-progress-dialog'
 import { TxSuccessDialog, type TxSuccessRow } from '../global/tx-success-dialog'
 import { useTxSuccessGate } from '../global/use-tx-success'
-import {
-  readAllowances,
-  type ContractReader,
-} from '../global/execution-reads'
-import { getTokenDecimals, getVerseSession } from '../global/write-session'
-import { splitterAbi } from '@/lib/web3/abis'
+import { getVerseSession } from '../global/write-session'
 import { getActiveEip1193Provider } from '@/lib/web3/active-provider'
+import { buildSessionWrite } from '@/lib/web3/session-actions'
 import {
-  approvalCall,
-  buildSessionWrite,
-  flashPolToYtCall,
-  flashYtToPolCall,
-  MAX_SQRT_PRICE_X96,
-  MIN_SQRT_PRICE_X96,
-} from '@/lib/web3/session-actions'
+  buildFlashRouteCalls,
+  flashLegs,
+  isQuoteCurrent,
+  type FlashAsset,
+  type FlashLeg,
+  type FlashLegs,
+  type FlashQuote,
+} from '@/lib/web3/flash-route'
+import { useFlashQuote } from './pol-flash-quote'
 import { useParams } from 'next/navigation'
 import { parseVerseIdParam } from '../global/routes'
 import { useVerseExecChain } from '../global/switch-chain-cta'
 import { formatUnits, type Hex } from 'viem'
-import { estimateBaseUnitsCeil, estimateBaseUnitsFloor, toBaseUnits } from '@/lib/web3/base-units'
+import { toBaseUnits } from '@/lib/web3/base-units'
 import { SettingsTip, SwapSettings } from '../global/swap-settings'
-import { formatAmount, formatPercent } from '../global/signal-ui'
-import { AMOUNT_MAX_CHARS, amountToInputString, sanitizeAmount, trimFractionZeros, typedAmountPositive } from '../global/amount-input'
+import { formatPercent } from '../global/signal-ui'
+import { AMOUNT_MAX_CHARS, sanitizeAmount, trimFractionZeros } from '../global/amount-input'
 import { fmtTokenAmount, fmtTokenAmountExact, fmtUsd } from '../global/amount-format'
 import { getSlippageIssue, slippageToNumber } from '../global/slippage-input'
 import { Button } from '@/components/ui/button'
@@ -46,38 +45,33 @@ import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 
 /**
  * Flash Swap action dialog: YT's dedicated tool, living on the Tokenization page's YT well.
- * Mechanism: single POL↔YT channel reusing PT/POL pool liquidity; both buy
- * and sell "specify the YT amount" —
- * buy=receive y YT, pay y−R (R=in-pool realization of y PT, cap=Max paid);
- * sell=receive y−Q (floor=Min received).
- * Counterparty side shown as uAsset instead of POL (lower comprehension
- * cost) — the frontend converts the composite via the POL/uAsset pool price; on-chain it still
- * settles in POL through the Flash Swap.
- * Linear reference price: 1 YT ≈ (1−PT/POL pool price)×POL/uAsset pool price (implied price,
- * 1 POL=1 PT+1 YT); fee=single application of the PT/POL pool dynamic fee.
- * Buy/sell share one layout (no flip): upper block=YT-driven input, lower block=
- * uAsset-derived read-only; the mode bar only changes labels and the protection row's direction.
+ * Mechanism (see docs/superpowers/specs/2026-11-01-flash-swap-dual-asset-design.md):
+ * the flash router reuses PT/POL liquidity and both directions specify the YT amount —
+ * buy=receive y YT and pay y−R POL, sell=pay y YT and receive y−Q POL.
+ *
+ * Quote side is selectable: uAsset (default) or POL. uAsset mode composes a POL/uAsset
+ * wrapper leg with the PT/POL flash leg in one atomic session batch; both legs' bounds come
+ * from live `quoteSwap` reads. The user's slippage is applied ONCE, to the amount they
+ * actually pay (buy) or receive (sell); the other leg's amount is the exact quote at that
+ * slipped size. POL left over between the two legs (the unused part of the tolerance) is
+ * returned to the wallet and shown as an estimate.
+ *
+ * Both legs are auxiliary pools, i.e. static base fee (dynamic fees are enabled on the main
+ * memecoin/uAsset pool only), and both were created in the same bootstrap transaction, so
+ * the two fee rates are identical and the Fee row shows one rate.
+ *
  * Gate is locked only (well-bottom gating; after unlock split/merge closes and Flash Swap
- * becomes unavailable with it, moving to settlement redemption).
- * Settings gear keeps only slippage: the flash router does take a deadline (pinned to
- * now + 600s, enforced on chain via ExpiredPastDeadline) and a sqrt price limit (pinned
- * to the pool bounds) — configurable expiry/limit price are just not exposed as settings.
- * (Split/Merge is different: its splitter takes no deadline parameter at all.)
- * Opens with empty input (amount input defaults to empty 0.00, not prefilled with balance);
- * recalculates as usual after clearing/changing the number; mode switch preserves input.
- * CTA discipline same as the Mint dialog: the CTA arms the real pipeline (disconnected=
- * Connect Wallet clickable to toggle connection; connected=the flash swap runs prepare →
- * review → Type-4 / wallet_sendCalls).
+ * becomes unavailable with it, moving to settlement redemption). Settings keep only
+ * slippage: the flash router's deadline is pinned to now + 600s and its price limit is
+ * derived from the swap direction, both enforced on chain.
  */
 export function PolFlashSwapDialog({
   locale,
   verse,
-  pol,
   uAssetUsd,
 }: {
   locale: Locale
   verse: Verse
-  pol: PolPosition
   /** uAsset USD sample price; null=hide the USD conversion row */
   uAssetUsd: number | null
 }) {
@@ -87,27 +81,34 @@ export function PolFlashSwapDialog({
   const { connected, connectAction: toggle } = center
   const { execChain, wrongChain, switchChain } = useVerseExecChain(verse.governanceChain)
   const tx = useTxCenter()
+  const confirm = useTxConfirm(locale, tx)
   const { successOpen, setSuccessOpen, receipt } = useTxSuccessGate(tx)
-  // Receipt legs snapshotted at the click (the amount clears on landing).
-  const [flashRows, setFlashRows] = useState<TxSuccessRow[]>([])
   const params = useParams()
   const rawVerseId = params?.verseId
   const verseId = parseVerseIdParam(rawVerseId)
+  const [open, setOpen] = useState(false)
   const [mode, setMode] = useState<'buy' | 'sell'>('buy')
+  const [asset, setAsset] = useState<FlashAsset>('uasset')
   const [resolving, setResolving] = useState(false)
   const [resolveFailed, setResolveFailed] = useState(false)
   const legLabelId = useId()
   const balanceErrorId = useId()
-  // Opens with empty input (amount input defaults to empty 0.00)
   const [amount, setAmount] = useState('')
   // The settings-layer controlled value is stored as a string and shown verbatim
-  // (keep the trailing dot instead of swallowing it; numeric derivation goes through
-  // slippageToNumber)
+  // (keep the trailing dot; numeric derivation goes through slippageToNumber)
   const [slippageText, setSlippageText] = useState('0.5')
   const [rateInverted, setRateInverted] = useState(false)
   useClearOnConfirmed(tx.display, () => setAmount(''))
 
-  // Wallet-provider YT/uAsset balances (onchain builds); re-reads when a flash swap confirms.
+  // The click-time snapshot: the confirm window and the receipt both render from it, so the
+  // numbers the user approves are the numbers the batch carries.
+  const [pendingView, setPendingView] = useState<{
+    legs: FlashLegs
+    review: ConfirmReview
+    rows: TxSuccessRow[]
+  } | null>(null)
+
+  // Wallet-provider YT/uAsset/POL balances; re-reads when a flash swap confirms.
   const [settleTick, setSettleTick] = useState(0)
   const prevDisplayRef = useRef<string | null>(null)
   useEffect(() => {
@@ -122,58 +123,22 @@ export function PolFlashSwapDialog({
     governanceChain: verse.governanceChain,
     refreshKey: settleTick,
   })
-  const myYtLive = live?.yt ?? pol.myYt
-  const myUAssetLive = live?.uAsset ?? pol.myUAsset
-  // Exact wallet reads win over the float aliases whenever the probe landed (float64 can
-  // round a real balance upward — a Max prefill re-parsed from it would trip the gate)
+  // Balances are exact chain reads only: the page-data floats are float64 approximations and
+  // the payout gate must never run on a rounded number (a rounded-up balance lets a batch
+  // through that the wrapper's transferFrom then reverts).
   const ytExact = live?.exact.yt ?? null
-  const uExactDisplay = live?.exact.uAsset ?? null
+  const uAssetExact = live?.exact.uAsset ?? null
+  const polExact = live?.exact.pol ?? null
 
   const ytSymbol = `YT-${verse.symbol}`
+  const polSymbol = `POL-${verse.symbol}`
+  const uAssetSymbol = verse.raiseAsset ?? ''
   const clean = (raw: string) => setAmount(sanitizeAmount(raw))
 
-  // uAsset-denominated implied price (counterparty side uses uAsset
-  // directly, lower comprehension cost — two steps internally:
-  // 1 POL=1 PT+1 YT → 1 YT ≈ 1 POL − PT pool market price, then converted to
-  // uAsset via the POL/uAsset pool price;
-  // on-chain it still settles in POL via Flash Swap, the frontend composes the POL/uAsset pool legs)
-  const ytPerUAsset =
-    pol.ptPricePerPol != null && pol.marketPricePerPol != null
-      ? (1 - pol.ptPricePerPol) * pol.marketPricePerPol
-      : null
-  const parsed = Number(amount)
-  const valid = typedAmountPositive(amount, ytExact) && ytPerUAsset != null && ytPerUAsset > 0
-  // Buy and sell both use the linear reference price: paid/received uAsset = YT amount × implied
-  // price (execution price is decided by pool state, see the leverage warning)
-  const uAssetLeg = valid ? parsed * ytPerUAsset : null
-  // Insufficient balance: sell=exceeds YT holdings; buy=derived pay leg exceeds the uAsset
-  // balance (lower block is read-only, the error belongs to the driving input). A null balance
-  // (accountless slot) never triggers the over error row — the chain enforces real holdings at
-  // execution. The submit gate is separately fail-closed on unread legs: sell = both YT reads
-  // missing (probe not landed/failed, no sample), buy = the uAsset pay leg unread; either
-  // leaves the amount unverifiable, and the early-exit/CTA below stay closed — submitting
-  // would only revert on-chain for gas.
-  // Sell compares exact base units when the probe landed (the Max prefill round-trips through
-  // the input string); the buy leg is a reference-price float estimate (execution re-quotes
-  // on-chain with the real balance enforced), so it keeps the float comparison.
-  const overBalance =
-    mode === 'sell'
-      ? ytExact != null
-        ? Number.isFinite(parsed) && toBaseUnits(amount, ytExact.decimals) > ytExact.base
-        : myYtLive != null && parsed > myYtLive
-      : uAssetLeg != null && myUAssetLive != null && uAssetLeg > myUAssetLive
-  const balanceUnknown =
-    mode === 'sell' ? ytExact == null && myYtLive == null : myUAssetLive == null
-  // Slippage validation (see getSlippageIssue/slippageToNumber in global/slippage-input):
-  // while out of bounds, protected-value derivation falls back to the '--' slot
   const slippage = slippageToNumber(slippageText)
   const slippageIssue = getSlippageIssue(slippage)
-  const protectedLeg =
-    uAssetLeg != null && slippageIssue == null
-      ? uAssetLeg * (mode === 'buy' ? 1 + slippage / 100 : 1 - slippage / 100)
-      : null
-  // Execution: buy = POL→exact YT (maxPOLIn bound), sell = exact YT→POL (minPOLOut floor).
-  // POL legs derive from the uAsset-denominated display via the POL/uAsset pool price.
+  const slippageBps = slippageIssue == null ? Math.round(slippage * 100) : 0
+
   const executionReady =
     center.source === 'real' &&
     connected &&
@@ -181,202 +146,367 @@ export function PolFlashSwapDialog({
     !wrongChain &&
     center.chainId != null &&
     center.address != null &&
-    verseId != null &&
-    pol.marketPricePerPol != null &&
-    pol.marketPricePerPol > 0
+    verseId != null
+
+  const flash = useFlashQuote({
+    verseId,
+    mode,
+    asset,
+    ytAmount: amount,
+    slippageBps,
+    enabled: open && executionReady,
+  })
+  const decimals = flash.decimals
+  const tokens = flash.tokens
+
+  const symbolOf = (symbol: FlashLeg['symbol']): string =>
+    symbol === 'yt' ? ytSymbol : symbol === 'uasset' ? uAssetSymbol : polSymbol
+  const decimalsOf = (symbol: FlashLeg['symbol']): number | null =>
+    symbol === 'yt'
+      ? (decimals?.yt ?? null)
+      : symbol === 'uasset'
+        ? (decimals?.uAsset ?? null)
+        : (decimals?.pol ?? null)
+  const formatLeg = (leg: FlashLeg): string => {
+    const d = decimalsOf(leg.symbol)
+    return d == null ? '--' : fmtTokenAmountExact(leg.amount, d, locale)
+  }
+
+  const ytBase = decimals != null ? toBaseUnits(amount, decimals.yt) : null
+  const current =
+    flash.quote != null &&
+    isQuoteCurrent(flash.quote, { mode, asset, ytAmount: ytBase, slippageBps })
+  const quote = current && slippageIssue == null ? flash.quote : null
+  const legs = quote != null ? flashLegs({ mode, asset, quote }) : null
+
+  // The click path re-checks the fresh quote against the inputs that are live at that moment
+  // (the user can edit while the click-time reads are in flight).
+  const liveInputRef = useRef({ mode, asset, ytAmount: ytBase, slippageBps })
+  liveInputRef.current = { mode, asset, ytAmount: ytBase, slippageBps }
+
+  // Balance gates: buy checks the asset being paid, sell checks the YT holdings.
+  const payLimit =
+    quote == null
+      ? null
+      : mode === 'buy'
+        ? asset === 'pol'
+          ? quote.maxPolIn
+          : quote.uAssetMax
+        : ytBase
+  const payExact = mode === 'sell' ? ytExact : asset === 'pol' ? polExact : uAssetExact
+  const overBalance = payLimit != null && payExact != null && payLimit > payExact.base
+  const balanceUnknown = payExact == null
+
+  // Details: rate, bounds, fee, route, residue — all from the same quote.
+  const payLeg = legs?.pay ?? null
+  const receiveLeg = legs?.receive ?? null
+  const payNumber = payLeg != null && decimalsOf(payLeg.symbol) != null
+    ? Number(formatUnits(payLeg.amount, decimalsOf(payLeg.symbol)!))
+    : null
+  const receiveNumber = receiveLeg != null && decimalsOf(receiveLeg.symbol) != null
+    ? Number(formatUnits(receiveLeg.amount, decimalsOf(receiveLeg.symbol)!))
+    : null
+  const perYt =
+    mode === 'buy'
+      ? payNumber != null && receiveNumber != null && receiveNumber > 0
+        ? payNumber / receiveNumber
+        : null
+      : payNumber != null && receiveNumber != null && payNumber > 0
+        ? receiveNumber / payNumber
+        : null
+
+  const boundAmount =
+    quote == null
+      ? null
+      : mode === 'buy'
+        ? asset === 'pol'
+          ? quote.maxPolIn
+          : quote.uAssetMax
+        : asset === 'pol'
+          ? quote.minPolOut
+          : quote.uAssetMin
+  const boundText =
+    boundAmount == null || decimals == null
+      ? '--'
+      : `${fmtTokenAmountExact(
+          boundAmount,
+          asset === 'pol' ? decimals.pol : decimals.uAsset,
+          locale,
+        )} ${asset === 'pol' ? polSymbol : uAssetSymbol}`
+
+  const residue = quote == null ? null : mode === 'buy' ? quote.maxPolIn! - quote.polCost! : quote.polOut! - quote.minPolOut!
+  const residueText =
+    residue == null || residue <= 0n || decimals == null
+      ? null
+      : `${fmtTokenAmountExact(residue, decimals.pol, locale)} ${polSymbol}`
+
+  const feeText = quote == null ? '--' : `${formatPercent(Number(quote.feeBps) / 100, locale)}%`
+  const routeText =
+    asset === 'uasset'
+      ? mode === 'buy'
+        ? `${uAssetSymbol} → ${polSymbol} → ${ytSymbol}`
+        : `${ytSymbol} → ${polSymbol} → ${uAssetSymbol}`
+      : mode === 'buy'
+        ? `${polSymbol} → ${ytSymbol}`
+        : `${ytSymbol} → ${polSymbol}`
+
+  const uAssetUsdText =
+    uAssetUsd == null || asset !== 'uasset' || payNumber == null || receiveNumber == null
+      ? null
+      : fmtUsd((mode === 'buy' ? payNumber : receiveNumber) * uAssetUsd, locale)
+
+  const buildView = (fresh: FlashQuote): {
+    legs: FlashLegs
+    review: ConfirmReview
+    rows: TxSuccessRow[]
+  } => {
+    const freshLegs = flashLegs({ mode: fresh.mode, asset: fresh.asset, quote: fresh })
+    const fmt = (leg: FlashLeg) => {
+      const d =
+        leg.symbol === 'yt'
+          ? (decimals?.yt ?? 0)
+          : leg.symbol === 'uasset'
+            ? (decimals?.uAsset ?? 0)
+            : (decimals?.pol ?? 0)
+      return fmtTokenAmountExact(leg.amount, d, locale)
+    }
+    const freshBound =
+      fresh.mode === 'buy'
+        ? fresh.asset === 'pol'
+          ? fresh.maxPolIn
+          : fresh.uAssetMax
+        : fresh.asset === 'pol'
+          ? fresh.minPolOut
+          : fresh.uAssetMin
+    const boundSymbol = fresh.asset === 'pol' ? polSymbol : uAssetSymbol
+    const boundDecimals =
+      fresh.asset === 'pol' ? (decimals?.pol ?? 0) : (decimals?.uAsset ?? 0)
+    const freshResidue =
+      fresh.mode === 'buy' ? fresh.maxPolIn! - fresh.polCost! : fresh.polOut! - fresh.minPolOut!
+    return {
+      legs: freshLegs,
+      review: {
+        kind: 'exchange',
+        input: [
+          {
+            label: common.txYouPaid,
+            amount: fmt(freshLegs.pay),
+            symbol: symbolOf(freshLegs.pay.symbol),
+          },
+        ],
+        output: [
+          {
+            label: common.txReceived,
+            amount: fmt(freshLegs.receive),
+            symbol: symbolOf(freshLegs.receive.symbol),
+          },
+        ],
+        min: {
+          label: fresh.mode === 'buy' ? copy.maxPaid : copy.minReceived,
+          value:
+            freshBound == null
+              ? '--'
+              : `${fmtTokenAmountExact(freshBound, boundDecimals, locale)} ${boundSymbol}`,
+        },
+        rows: [
+          { label: copy.flashFeeLabel, value: `${formatPercent(Number(fresh.feeBps) / 100, locale)}%` },
+          ...(fresh.asset === 'uasset'
+            ? [
+                {
+                  label: copy.flashResidue,
+                  value: `${fmtTokenAmountExact(freshResidue, decimals?.pol ?? 0, locale)} ${polSymbol}`,
+                },
+              ]
+            : []),
+        ],
+      },
+      rows: [
+        {
+          label: common.txYouPaid,
+          value: fmt(freshLegs.pay),
+          symbol: symbolOf(freshLegs.pay.symbol),
+        },
+        {
+          label: common.txReceived,
+          value: fmt(freshLegs.receive),
+          symbol: symbolOf(freshLegs.receive.symbol),
+        },
+        ...(fresh.asset === 'uasset'
+          ? [
+              {
+                label: copy.flashResidue,
+                value: `${fmtTokenAmountExact(freshResidue, decimals?.pol ?? 0, locale)} ${polSymbol}`,
+              },
+            ]
+          : []),
+      ],
+    }
+  }
 
   async function startFlashReview(): Promise<void> {
-    setFlashRows(
-      mode === 'buy'
-        ? [
-            ...(uAssetLeg != null
-              ? [
-                  {
-                    label: common.txYouPaid,
-                    value: `≈ ${fmtTokenAmount(uAssetLeg, locale)}`,
-                    symbol: verse.raiseAsset ?? undefined,
-                  },
-                ]
-              : []),
-            { label: common.txReceived, value: fmtTokenAmount(parsed, locale), symbol: ytSymbol },
-          ]
-        : [
-            { label: common.txYouPaid, value: fmtTokenAmount(parsed, locale), symbol: ytSymbol },
-            ...(uAssetLeg != null
-              ? [
-                  {
-                    label: common.txReceived,
-                    value: `≈ ${fmtTokenAmount(uAssetLeg, locale)}`,
-                    symbol: verse.raiseAsset ?? undefined,
-                  },
-                ]
-              : []),
-          ],
-    )
-    if (!executionReady || !valid || overBalance || balanceUnknown || slippageIssue != null || resolving) return
+    if (
+      !executionReady ||
+      quote == null ||
+      overBalance ||
+      balanceUnknown ||
+      slippageIssue != null ||
+      resolving
+    ) {
+      return
+    }
     const provider = getActiveEip1193Provider()
-    const eoa = center.address as Hex | null
+    const account = center.address as Hex | null
     const chainId = center.chainId
-    if (!provider || !eoa || chainId == null || verseId == null) return
+    if (!provider || !account || chainId == null || verseId == null) return
     setResolving(true)
     setResolveFailed(false)
     try {
-      // 静态半命中页面预热缓存（0 往返），点击链路只剩一轮并行 allowance 读
-      // One executable chain: a provider answering another chain is refused (VerseChainError),
-      // never silently read — these dialogs' figures are loaded for this chain only.
-      const session = await getVerseSession({
-        provider,
-        chains: [chainId],
-        eoa,
-        verseId: BigInt(verseId),
-      })
-      const contracts = session.contracts
-      const router = contracts.MemeverseYTFlashSwapRouter as Hex | undefined
-      const splitter = contracts.POLSplitter as Hex | undefined
-      if (!router) throw new Error('outrun: MemeverseYTFlashSwapRouter missing')
-      if (!splitter) throw new Error('outrun: POLSplitter missing')
-      const reader: ContractReader = session.reader
-      const yt = (await reader.read({
-        address: splitter,
-        abi: splitterAbi,
-        functionName: 'getYT',
-        args: [BigInt(verseId)],
-      })) as Hex
-      const [ytDecimals, polDecimals] = await Promise.all([
-        getTokenDecimals(reader, chainId, yt),
-        getTokenDecimals(reader, chainId, session.verse.pol),
-      ])
-      const ytAmount = toBaseUnits(amount, ytDecimals)
-      if (ytAmount === 0n) throw new Error('typed amount below one base unit')
-      const protectedPol =
-        protectedLeg != null && pol.marketPricePerPol != null && pol.marketPricePerPol > 0
-          ? protectedLeg / pol.marketPricePerPol
-          : null
-      if (protectedPol == null) {
+      // Click-time re-read: the review, the calls and the receipt all come from this quote.
+      const fresh = await flash.read()
+      if (fresh == null) {
         setResolveFailed(true)
         return
       }
-      const deadlineSecs = BigInt(Math.floor(Date.now() / 1000) + 600)
-      let action
-      let pullToken: Hex
-      let pullAmount: bigint
-      let functionName: string
-      let inputs: string
-      let minOutput: string
-      if (mode === 'buy') {
-        // max-in bound ceils / min-out bound floors (Uniswap rounding convention); the
-        // estimate converts in one total hop (String() would emit scientific notation in
-        // the dust range and viem's parseUnits rejects it outright)
-        const maxPolIn = estimateBaseUnitsCeil(protectedPol, polDecimals)
-        action = flashPolToYtCall(router, {
-          verseId: BigInt(verseId),
-          exactYTOut: ytAmount,
-          maxPOLIn: maxPolIn,
-          sqrtPriceLimitX96: MAX_SQRT_PRICE_X96 - 1n,
-          recipient: eoa,
-          deadline: deadlineSecs,
-        })
-        pullToken = session.verse.pol
-        pullAmount = maxPolIn
-        functionName = 'swapPOLForExactYT'
-        inputs = `${formatUnits(ytAmount, ytDecimals)} ${ytSymbol}`
-        minOutput = `${formatUnits(ytAmount, ytDecimals)} ${ytSymbol}`
-      } else {
-        const minPolOut = estimateBaseUnitsFloor(protectedPol, polDecimals)
-        action = flashYtToPolCall(router, {
-          verseId: BigInt(verseId),
-          exactYTIn: ytAmount,
-          minPOLOut: minPolOut,
-          sqrtPriceLimitX96: MIN_SQRT_PRICE_X96 + 1n,
-          recipient: eoa,
-          deadline: deadlineSecs,
-        })
-        pullToken = yt
-        pullAmount = ytAmount
-        functionName = 'swapExactYTForPOL'
-        inputs = `${formatUnits(ytAmount, ytDecimals)} ${ytSymbol}`
-        minOutput = `${formatUnits(minPolOut, polDecimals)} POL-${verse.symbol}`
+      // The user can edit while the reads are in flight: a quote that no longer matches the
+      // live inputs must never reach the batch.
+      const live = liveInputRef.current
+      if (!isQuoteCurrent(fresh, live)) {
+        setResolveFailed(true)
+        return
       }
-      const [allowance] = await readAllowances(reader, eoa, [{ token: pullToken, spender: router }])
-      const approval =
-        allowance < pullAmount
-          ? approvalCall(pullToken, router, pullAmount)
-          : undefined
-      const { calls, calldata: batch } = buildSessionWrite({ hook: session.hook, action, approval, swapSession: true })
-      const pullDecimals = mode === 'buy' ? polDecimals : ytDecimals
-      const pullSymbol = mode === 'buy' ? `POL-${verse.symbol}` : ytSymbol
+      if (fresh.asset === 'uasset' && flash.wrapperKey == null) {
+        setResolveFailed(true)
+        return
+      }
+      if (tokens == null) {
+        setResolveFailed(true)
+        return
+      }
+      // Balance gate against the SUBMITTED bound, not the rendered one.
+      if (fresh.mode === 'buy') {
+        const bound = fresh.asset === 'pol' ? fresh.maxPolIn : fresh.uAssetMax
+        const balance = fresh.asset === 'pol' ? polExact : uAssetExact
+        if (bound != null && balance != null && bound > balance.base) {
+          setResolveFailed(true)
+          return
+        }
+      } else if (ytBase != null && ytExact != null && ytBase > ytExact.base) {
+        setResolveFailed(true)
+        return
+      }
+      const session = await getVerseSession({
+        provider,
+        chains: [chainId],
+        eoa: account,
+        verseId: BigInt(verseId),
+      })
+      const router = session.contracts.MemeverseSwapRouter as Hex | undefined
+      const flashRouter = session.contracts.MemeverseYTFlashSwapRouter as Hex | undefined
+      if (!router || !flashRouter) throw new Error('outrun: flash routers missing')
+      const deadline = BigInt(Math.floor(Date.now() / 1000) + 600)
+      const routeBase = {
+        router,
+        flashRouter,
+        account,
+        verseId: BigInt(verseId),
+        yt: tokens.yt,
+        pol: tokens.pol,
+        deadline,
+        quote: fresh,
+      }
+      const route =
+        fresh.asset === 'uasset'
+          ? buildFlashRouteCalls({
+              ...routeBase,
+              asset: 'uasset',
+              uAsset: tokens.uAsset,
+              wrapperKey: flash.wrapperKey!,
+            })
+          : buildFlashRouteCalls({ ...routeBase, asset: 'pol' })
+      const { calls, calldata } = buildSessionWrite({
+        hook: session.hook,
+        approvals: route.approvals,
+        sessionActions: route.sessionActions,
+        action: route.action,
+        postSessionActions: route.postSessionActions,
+        postActions: route.postActions,
+        swapSession: true,
+      })
+      const view = buildView(fresh)
+      setPendingView(view)
       const spec: WriteSpec = {
         review: {
           chainId,
-          account: eoa,
-          targetContract: router,
-          functionName,
-          inputs,
-          minOutput,
-          fee: '—',
-          gasPayer: eoa,
-          authorizationChange: approval
-              ? `${formatUnits(pullAmount, pullDecimals)} ${pullSymbol}`
-              : '—',
+          account,
+          targetContract: flashRouter,
+          functionName: fresh.mode === 'buy' ? 'swapPOLForExactYT' : 'swapExactYTForPOL',
+          inputs: `${fmtTokenAmountExact(fresh.input.ytAmount, decimals?.yt ?? 0, locale)} ${ytSymbol}`,
+          minOutput:
+            fresh.mode === 'buy'
+              ? `${fresh.input.ytAmount} ${ytSymbol}`
+              : `${fresh.minPolOut ?? 0n} ${polSymbol}`,
+          fee: feeText,
+          gasPayer: account,
+          authorizationChange: '—',
           estimatedGas: '—',
           nativeBalance: '—',
         },
         kernel: session.kernel,
         expectedChainId: chainId,
-        batchCallData: batch,
+        batchCallData: calldata,
         calls,
-        quoteId: `flash:${verseId}:${mode}:${ytAmount}`,
-        minOutput: mode === 'buy' ? ytAmount.toString() : minOutput,
-        slippageBps: Math.round(slippage * 100),
-        deadline: Number(deadlineSecs),
+        quoteId: `flash:${verseId}:${fresh.mode}:${fresh.asset}:${fresh.input.ytAmount}`,
+        minOutput:
+          fresh.mode === 'buy'
+            ? fresh.input.ytAmount.toString()
+            : (fresh.asset === 'pol' ? fresh.minPolOut! : fresh.uAssetMin!).toString(),
+        slippageBps: fresh.input.slippageBps,
+        deadline: Number(deadline),
         manifestVersion: session.manifestVersion,
         crossChain: false,
         writeScope: { kind: 'verse', chainId, verseId },
       }
-      void tx.executeSession(spec)
+      await confirm.request(spec)
     } catch {
       setResolveFailed(true)
     } finally {
       setResolving(false)
     }
   }
-  // Large-number layering scope=global/amount-format (fmtUsd/fmtTokenAmount; raw products carry
-  // float64 tail noise and must go through the layer);
-  // fee row=user fee rate sample (relative to the paid amount, read directly from fixture with no
-  // derivation — the sample is not a precise value; the too-high rollback scope see the
-  // flashFeeNote tooltip and the fixture comment)
-  // ≈$: both sides denominated in uAsset × uAssetUsd
-  const uAssetUsdText =
-    uAssetUsd == null || uAssetLeg == null ? null : fmtUsd(uAssetLeg * uAssetUsd, locale)
-  const ytUsd =
-    uAssetUsd == null || !valid ? null : fmtUsd(parsed * ytPerUAsset * uAssetUsd, locale)
+
+  const confirmReview: ConfirmReview =
+    pendingView?.review ?? {
+      kind: 'exchange',
+      input: [],
+      output: [],
+      rows: [],
+    }
 
   return (
     <>
-      <Dialog>
-      <DialogTrigger data-slot="button" render={<Button variant="outline" size="sm" />}>
-        {copy.flashSwap}
-      </DialogTrigger>
-      <ActionDialogShell
-        title={copy.flashSwap}
-        closeLabel={common.close}
-        toolbar={
-          /* Slippage only: deadline (fixed now+600s, chain-enforced) and the sqrt price limit
-             (pinned to pool bounds) are hardcoded, not settings (see the component header note) */
-          <SwapSettings
-            locale={locale}
-            settingsLabel={copy.flashSettingsTitle}
-            slippageTip={copy.slippageTip}
-            slippageValue={slippageText}
-            onSlippageValue={setSlippageText}
-          />
-        }
-      >
-
-          {/* Mode bar: tab-style ToggleGroup same as the vault action cards (buy=exact-out pay cap,
-              sell=receive floor) */}
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogTrigger data-slot="button" render={<Button variant="outline" size="sm" />}>
+          {copy.flashSwap}
+        </DialogTrigger>
+        <ActionDialogShell
+          title={copy.flashSwap}
+          closeLabel={common.close}
+          toolbar={
+            /* Slippage only: the deadline (now+600s) is chain-enforced and the sqrt price
+               limit is derived from the swap direction, so neither is a setting. */
+            <SwapSettings
+              locale={locale}
+              settingsLabel={copy.flashSettingsTitle}
+              slippageTip={copy.slippageTip}
+              slippageValue={slippageText}
+              onSlippageValue={setSlippageText}
+            />
+          }
+        >
+          {/* Mode bar: tab-style ToggleGroup same as the vault action cards */}
           <ToggleGroup
             className="vault-actions__bar"
+            disabled={resolving}
             value={[mode]}
             onValueChange={(value) => {
               const next = value[0] as 'buy' | 'sell' | undefined
@@ -388,17 +518,33 @@ export function PolFlashSwapDialog({
             <ToggleGroupItem value="sell">{copy.flashSell}</ToggleGroupItem>
           </ToggleGroup>
 
-          {/* Upper block=YT-driven input: shared by buy/sell (source of truth: both directions
-              specify the YT amount), Sell gets Max, Buy does not */}
+          {/* Quote-side asset: what you pay (buy) or receive (sell). */}
+          <ToggleGroup
+            className="vault-actions__bar"
+            aria-label={mode === 'buy' ? copy.flashYouPay : copy.youReceive}
+            disabled={resolving}
+            value={[asset]}
+            onValueChange={(value) => {
+              const next = value[0] as FlashAsset | undefined
+              if (!next) return
+              setAsset(next)
+            }}
+          >
+            <ToggleGroupItem value="uasset">{uAssetSymbol || 'uAsset'}</ToggleGroupItem>
+            <ToggleGroupItem value="pol">{polSymbol}</ToggleGroupItem>
+          </ToggleGroup>
+
+          {/* Upper block = YT-driven input: shared by buy/sell (both directions specify the
+              YT amount), Sell gets Max, Buy does not */}
           <div className="swap-panel__field">
             <div className="swap-panel__field-head">
               <span>YT</span>
               <span className="swap-panel__balance">
                 {copy.balance}:{' '}
                 {ytExact != null ? (
-                  <span data-numeric>{fmtTokenAmountExact(ytExact.base, ytExact.decimals, locale)}</span>
-                ) : myYtLive != null ? (
-                  <span data-numeric>{formatAmount(myYtLive, locale)}</span>
+                  <span data-numeric>
+                    {fmtTokenAmountExact(ytExact.base, ytExact.decimals, locale)}
+                  </span>
                 ) : (
                   '--'
                 )}
@@ -406,14 +552,11 @@ export function PolFlashSwapDialog({
                   <button
                     type="button"
                     className="swap-panel__max"
-                    disabled={ytExact != null ? ytExact.base === 0n : myYtLive == null || myYtLive <= 0}
-                    onClick={() =>
-                      clean(
-                        ytExact != null
-                          ? trimFractionZeros(formatUnits(ytExact.base, ytExact.decimals))
-                          : amountToInputString(myYtLive ?? 0),
-                      )
-                    }
+                    disabled={ytExact == null || ytExact.base === 0n}
+                    onClick={() => {
+                      if (ytExact == null) return
+                      clean(trimFractionZeros(formatUnits(ytExact.base, ytExact.decimals)))
+                    }}
                   >
                     {copy.max}
                   </button>
@@ -426,6 +569,7 @@ export function PolFlashSwapDialog({
                 inputMode="decimal"
                 placeholder="0.00"
                 value={amount}
+                disabled={resolving}
                 maxLength={AMOUNT_MAX_CHARS}
                 onChange={(event) => clean(event.target.value)}
                 aria-label={`${copy.flashSwap} ${ytSymbol}`}
@@ -439,25 +583,33 @@ export function PolFlashSwapDialog({
             {overBalance ? (
               <FieldError id={balanceErrorId}>{common.insufficientBalance}</FieldError>
             ) : null}
-            {ytUsd != null ? <span className="swap-panel__field-usd">≈ ${ytUsd}</span> : null}
           </div>
 
           <span className="pol-mint__arrow" aria-hidden="true">
             <ArrowDown size={16} />
           </span>
 
-          {/* Lower block=uAsset-derived read-only (counterparty side=uAsset;
-              converted internally via the POL/uAsset pool):
-              Buy=You pay (cap see the Max paid row), Sell=You receive (floor see the Min received row) */}
+          {/* Lower block = the selected asset: Buy=You pay, Sell=You receive. Buy shows the
+              slipped cap (`uAssetMax`/`maxPolIn`), sell the guaranteed floor. */}
           <div className="swap-panel__field" role="group" aria-labelledby={legLabelId}>
             <div className="swap-panel__field-head">
-              <span id={legLabelId}>{mode === 'buy' ? copy.flashYouPay : copy.youReceive}</span>
+              <span id={legLabelId}>
+                {mode === 'buy' ? copy.flashYouPay : copy.youReceive}
+              </span>
               <span className="swap-panel__balance">
                 {copy.balance}:{' '}
-                {uExactDisplay != null ? (
-                  <span data-numeric>{fmtTokenAmountExact(uExactDisplay.base, uExactDisplay.decimals, locale)}</span>
-                ) : myUAssetLive != null ? (
-                  <span data-numeric>{formatAmount(myUAssetLive, locale)}</span>
+                {asset === 'pol' ? (
+                  polExact != null ? (
+                    <span data-numeric>
+                      {fmtTokenAmountExact(polExact.base, polExact.decimals, locale)}
+                    </span>
+                  ) : (
+                    '--'
+                  )
+                ) : uAssetExact != null ? (
+                  <span data-numeric>
+                    {fmtTokenAmountExact(uAssetExact.base, uAssetExact.decimals, locale)}
+                  </span>
                 ) : (
                   '--'
                 )}
@@ -467,12 +619,16 @@ export function PolFlashSwapDialog({
               <output
                 className="swap-panel__output numeric-input"
                 data-numeric
-                aria-label={`${mode === 'buy' ? copy.flashYouPay : copy.youReceive} ${verse.raiseAsset ?? ''}`}
+                aria-label={`${mode === 'buy' ? copy.flashYouPay : copy.youReceive} ${
+                  asset === 'pol' ? polSymbol : uAssetSymbol
+                }`}
               >
-                {uAssetLeg != null ? fmtTokenAmount(uAssetLeg, locale) : '0.00'}
+                {legs != null
+                  ? formatLeg(mode === 'buy' ? legs.pay : legs.receive)
+                  : '--'}
               </output>
               <div className="swap-panel__token">
-                <strong>{verse.raiseAsset}</strong>
+                <strong>{asset === 'pol' ? polSymbol : uAssetSymbol}</strong>
               </div>
             </div>
             {uAssetUsdText != null ? (
@@ -488,17 +644,22 @@ export function PolFlashSwapDialog({
               </dt>
               <dd className="swap-panel__rate">
                 <span data-numeric>
-                  {ytPerUAsset != null && ytPerUAsset > 0
+                  {perYt != null && perYt > 0
                     ? rateInverted
-                      ? `1 ${verse.raiseAsset ?? ''} ≈ ${fmtTokenAmount(1 / ytPerUAsset, locale)} ${ytSymbol}`
-                      : `1 ${ytSymbol} ≈ ${fmtTokenAmount(ytPerUAsset, locale)} ${verse.raiseAsset ?? ''}`
+                      ? `1 ${asset === 'pol' ? polSymbol : uAssetSymbol} ≈ ${fmtTokenAmount(
+                          1 / perYt,
+                          locale,
+                        )} ${ytSymbol}`
+                      : `1 ${ytSymbol} ≈ ${fmtTokenAmount(perYt, locale)} ${
+                          asset === 'pol' ? polSymbol : uAssetSymbol
+                        }`
                     : '--'}
                 </span>
                 <button
                   type="button"
                   className="swap-panel__rate-flip"
                   onClick={() => setRateInverted((v) => !v)}
-                  disabled={!(ytPerUAsset != null && ytPerUAsset > 0)}
+                  disabled={!(perYt != null && perYt > 0)}
                   aria-label={copy.swapRateFlip}
                 >
                   <ArrowLeftRight aria-hidden="true" size={12} />
@@ -507,21 +668,27 @@ export function PolFlashSwapDialog({
             </div>
             <div>
               <dt>{mode === 'buy' ? copy.maxPaid : copy.minReceived}</dt>
-              <dd data-numeric>
-                {protectedLeg != null ? `${fmtTokenAmount(protectedLeg, locale)} ${verse.raiseAsset ?? ''}` : '--'}
-              </dd>
+              <dd data-numeric>{boundText}</dd>
             </div>
             <div>
               <dt>
                 {copy.flashFeeLabel}
                 <SettingsTip text={copy.flashFeeNote} />
               </dt>
-              <dd data-numeric>
-                {pol.flashUserFeeRate != null
-                  ? `${formatPercent(pol.flashUserFeeRate * 100, locale)}%`
-                  : '--'}
-              </dd>
+              <dd data-numeric>{feeText}</dd>
             </div>
+            {asset === 'uasset' ? (
+              <div>
+                <dt>{copy.flashRoute}</dt>
+                <dd>{routeText}</dd>
+              </div>
+            ) : null}
+            {asset === 'uasset' && residueText != null ? (
+              <div>
+                <dt>{copy.flashResidue}</dt>
+                <dd data-numeric>{residueText}</dd>
+              </div>
+            ) : null}
           </dl>
 
           <DialogCta
@@ -531,16 +698,39 @@ export function PolFlashSwapDialog({
             onAction={() => void startFlashReview()}
             label={mode === 'buy' ? copy.flashBuy : copy.flashSell}
             connectLabel={copy.swapCta}
-            disabled={!valid || overBalance || balanceUnknown || slippageIssue != null || !executionReady || resolving || tx.running}
+            disabled={
+              quote == null ||
+              payLimit == null ||
+              flash.pending ||
+              overBalance ||
+              balanceUnknown ||
+              slippageIssue != null ||
+              !executionReady ||
+              resolving ||
+              tx.running ||
+              confirm.preparing ||
+              confirm.open
+            }
             switchChainTo={
               wrongChain
-                ? { execChain, chainName: verse.governanceChainName, onSwitch: switchChain }
+                ? {
+                    execChain,
+                    chainName: verse.governanceChainName,
+                    onSwitch: switchChain,
+                  }
                 : undefined
             }
           />
           {resolveFailed ? <FieldError>{common.degrade.errorBody}</FieldError> : null}
-      </ActionDialogShell>
+        </ActionDialogShell>
       </Dialog>
+      <TxConfirmDialog
+        locale={locale}
+        confirm={confirm}
+        title={copy.flashSwap}
+        confirmLabel={mode === 'buy' ? copy.flashBuy : copy.flashSell}
+        review={confirmReview}
+      />
       {/* Feedback pair (dialog stacking discipline): progress = its own button-less dialog
           (second-to-last), confirmed yields to the generic receipt dialog (last). */}
       <TxProgressDialog
@@ -555,11 +745,14 @@ export function PolFlashSwapDialog({
         title={copy.flashSwapDoneTitle}
         lead={copy.flashSwapDoneLead}
         accent={copy.flashSwapDoneAccent}
-        rows={flashRows}
+        rows={pendingView?.rows ?? []}
         txHash={receipt?.hash}
         txChainId={receipt?.chainId}
         open={successOpen}
-        onOpenChange={setSuccessOpen}
+        onOpenChange={(next) => {
+          setSuccessOpen(next)
+          if (!next) confirm.reset()
+        }}
       />
     </>
   )

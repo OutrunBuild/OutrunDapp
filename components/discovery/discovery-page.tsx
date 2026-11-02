@@ -4,9 +4,8 @@ import {
   getDisplayAccount,
   type Locale,
   type VerseStage,
-} from '@/lib/data/fixture-repository'
+} from '@/lib/data/site-data'
 
-import { applyScenarioToVerses, parseScenarioParam } from '../global/scenario-view'
 
 import { OutrunShell } from '../global/app-shell'
 import { getCopy } from '../global/copy'
@@ -27,10 +26,8 @@ function first(value: QueryValue) {
 }
 
 export async function DiscoveryPage({ locale, searchParams }: DiscoveryPageProps) {
-  const scenario = parseScenarioParam(first(searchParams.scenario))
   const displayAccount = await getDisplayAccount()
-  // Full chain table: onchain cards resolve their registered (testnet) omnichain ids against
-  // it; the fixture-mode card face and the browser skeleton filter to the mainnet trio locally
+  // Full chain table: cards resolve their registered (testnet) omnichain ids against it
   const chains = await getChains()
   const copy = getCopy(locale)
   const stageValue = first(searchParams.stage)
@@ -45,9 +42,9 @@ export async function DiscoveryPage({ locale, searchParams }: DiscoveryPageProps
   // mode, preventing hidden filtering
   const mode = stage === 'genesis' && (modeValue === 'fast' || modeValue === 'normal') ? modeValue : 'all'
   const query = first(searchParams.query)?.slice(0, 80) ?? ''
-  // Server-side page: stage/mode/query filter at the data layer (subgraph where clause onchain,
-  // in-memory slice in fixture), so server memory and the RSC payload stay bounded at any verse
-  // volume. Sort/order stay client-side (existing sortVerses semantics, unchanged).
+  // Server-side page: stage/mode/query filter and sort/order all apply at the data layer
+  // (subgraph where/orderBy, or a full-list sort for derived keys), so server memory and the
+  // RSC payload stay bounded.
   const pageValue = Math.max(1, Math.floor(Number(first(searchParams.page))) || 1)
   const pageFilter = {
     ...(query ? {} : { stage }),
@@ -65,14 +62,16 @@ export async function DiscoveryPage({ locale, searchParams }: DiscoveryPageProps
       : (chainIds[0] ?? 0)
   const page =
     chainId === 0
-      ? { rows: [], total: 0, hasMore: false, chainIds }
+      ? { rows: [], hasMore: false, chainIds }
       : await getChainVersePage(
           chainId,
           pageFilter,
           DISCOVERY_PAGE_SIZE,
           (pageValue - 1) * DISCOVERY_PAGE_SIZE,
+          sort,
+          order,
         )
-  const verses = applyScenarioToVerses(page.rows, scenario)
+  const verses = page.rows
 
   return (
     <OutrunShell
@@ -107,9 +106,7 @@ export async function DiscoveryPage({ locale, searchParams }: DiscoveryPageProps
           chain: String(chainId),
           mode,
           query,
-          scenario,
         })}
-        scenario={scenario}
         locale={locale}
         verses={verses}
         chains={chains}

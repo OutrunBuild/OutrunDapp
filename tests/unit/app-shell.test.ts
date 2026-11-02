@@ -27,8 +27,8 @@ async function renderShell(
     locale?: 'en' | 'zh';
   } = {},
 ) {
-  // OutrunShell is an async server component (stage 5 data-seam conversion): resolve it first,
-  // then SSR the returned element -- same output the fixture build renders
+  // OutrunShell is an async server component: resolve it first,
+  // then SSR the returned element -- same output the server renders
   const element = await OutrunShell({
     locale: 'en',
     accountAddress: '0xabc',

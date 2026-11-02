@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import { createPublicClient, custom, formatUnits, type Hex } from 'viem';
 
-import type { Locale } from '@/lib/data/fixture-repository';
+import type { Locale } from '@/lib/data/site-data';
 import { psmAbi } from '@/lib/web3/abis';
 import { getClientChainConfig } from '@/lib/web3/chains';
 import { getActiveEip1193Provider } from '@/lib/web3/active-provider';
@@ -21,6 +21,7 @@ import {
   type ContractReader,
 } from './execution-reads';
 import { useAccountCenter } from './use-account-center';
+import { useTxConfirm } from './tx-confirm-dialog';
 import { useTxCenter } from './use-tx-center';
 
 /**
@@ -35,6 +36,7 @@ export function usePsmSwap(locale: Locale, uAssetSymbol: string) {
   const center = useAccountCenter();
   const { connected, connectAction: toggle } = center;
   const tx = useTxCenter();
+  const confirm = useTxConfirm(locale, tx);
   const [resolving, setResolving] = useState(false);
   const [resolveFailed, setResolveFailed] = useState(false);
   // Wallet refused/failed the EIP-7702 authorization before any popup: a capability gap
@@ -140,7 +142,7 @@ export function usePsmSwap(locale: Locale, uAssetSymbol: string) {
     mode: 'mint' | 'redeem',
     amount: string,
     labels: { paySymbol: string; outSymbol: string; feeText: string },
-    options?: { skipReview?: boolean },
+    options?: { previewQuote?: boolean },
   ): Promise<void> {
     if (!executionReady || resolving) return;
     const provider = getActiveEip1193Provider();
@@ -245,18 +247,33 @@ export function usePsmSwap(locale: Locale, uAssetSymbol: string) {
       // begin/end adds a revert surface (beginAccountSession rejects callers without code)
       // for no protection. External wallets already send these same legs via 5792.
       const batch = encodeKernelExecute(calls);
-      if (options?.skipReview) {
-        // §29 review-less path: the host dialog already lists the deal facts, so the wallet
-        // popup is the only confirmation. The review object is a state-machine anchor only —
-        // no estimateGas/balance read happens on any click path (see use-gas-quote).
-        const outcome = await tx.executeSession({
+      // The host dialog already lists the deal facts; the quote read only feeds the spec's
+      // minOutput metadata (the faucet host derives its own receive preview at click time,
+      // so it passes previewQuote:false and keeps the click path read-free).
+      let minOutput = '—';
+      if (options?.previewQuote !== false) {
+        const outToken = (mode === 'mint' ? uAsset : reserveToken) as Hex;
+        const [{ decimals: outDecimals }] = await Promise.all([readErc20Meta(reader, outToken)]);
+        const quoted = (await reader.read({
+          address: psm,
+          abi: psmAbi,
+          functionName: mode === 'mint' ? 'quoteMint' : 'quoteRedeem',
+          args: [amountIn],
+        })) as bigint;
+        minOutput = `${formatUnits(quoted, outDecimals)} ${labels.outSymbol}`;
+      }
+      // One spec for both entry points: embedded wallets stage the shared review, external
+      // wallets execute into their own confirmation. Failure mapping rides the outcome
+      // callback so it fires at the same point on both routes.
+      await confirm.request(
+        {
           review: {
             chainId,
             account: eoa,
             targetContract: psm,
             functionName: mode === 'mint' ? 'mint' : 'redeem',
             inputs: `${formatUnits(amountIn, payDecimals)} ${labels.paySymbol}`,
-            minOutput: '—',
+            minOutput,
             fee: labels.feeText,
             gasPayer: eoa,
             authorizationChange: approval
@@ -269,7 +286,7 @@ export function usePsmSwap(locale: Locale, uAssetSymbol: string) {
           expectedChainId: chainId,
           batchCallData: batch,
           quoteId: `psm:${uAssetSymbol}:${mode}:${amountIn}`,
-          minOutput: '—',
+          minOutput,
           slippageBps: 0,
           deadline: Math.floor(Date.now() / 1000) + 3600,
           manifestVersion: resolved.config.contracts.abiVersion,
@@ -277,48 +294,14 @@ export function usePsmSwap(locale: Locale, uAssetSymbol: string) {
           writeScope: { kind: 'portfolio', chainId },
           // 5792 legs for external wallets (embedded wallets use batchCallData instead).
           calls,
-        });
-        if (outcome === 'unsupported') setWalletUnsupported(true);
-        else if (outcome === 'failed') setExecutionFailed(true);
-        return;
-      }
-      // Review path keeps the full deal facts: quote + gas estimate feed the panel.
-      const outToken = (mode === 'mint' ? uAsset : reserveToken) as Hex;
-      const [{ decimals: outDecimals }] = await Promise.all([readErc20Meta(reader, outToken)]);
-      const quoted = (await reader.read({
-        address: psm,
-        abi: psmAbi,
-        functionName: mode === 'mint' ? 'quoteMint' : 'quoteRedeem',
-        args: [amountIn],
-      })) as bigint;
-      void tx.executeSession({
-        review: {
-          chainId,
-          account: eoa,
-          targetContract: psm,
-          functionName: mode === 'mint' ? 'mint' : 'redeem',
-          inputs: `${formatUnits(amountIn, payDecimals)} ${labels.paySymbol}`,
-          minOutput: `${formatUnits(quoted, outDecimals)} ${labels.outSymbol}`,
-          fee: labels.feeText,
-          gasPayer: eoa,
-          authorizationChange: approval
-            ? `${formatUnits(amountIn, payDecimals)} ${labels.paySymbol}`
-            : '—',
-          estimatedGas: '—',
-          nativeBalance: '—',
         },
-        kernel,
-        expectedChainId: chainId,
-        batchCallData: batch,
-        quoteId: `psm:${uAssetSymbol}:${mode}:${amountIn}`,
-        minOutput: quoted.toString(),
-        slippageBps: 0,
-        deadline: Math.floor(Date.now() / 1000) + 3600,
-        manifestVersion: resolved.config.contracts.abiVersion,
-        crossChain: false,
-        // 5792 legs for external wallets (embedded wallets use batchCallData instead).
-        calls,
-      });
+        {
+          onOutcome: (outcome) => {
+            if (outcome === 'unsupported') setWalletUnsupported(true);
+            else if (outcome === 'failed') setExecutionFailed(true);
+          },
+        },
+      );
     } catch {
       setResolveFailed(true);
     } finally {
@@ -331,6 +314,7 @@ export function usePsmSwap(locale: Locale, uAssetSymbol: string) {
     connected,
     toggle,
     tx,
+    confirm,
     executionReady,
     start,
     resolving,

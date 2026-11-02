@@ -2,8 +2,9 @@
 
 // Live swap-quote layer for the trade desk card. The executable pair quotes through the
 // router's `quoteSwap` on the wallet provider (the same reader the write path uses), so the
-// card's displayed output, min-received and price impact are the values execution will see —
-// the SSR reference conversion stays the fallback for disconnected/fixture states.
+// card's displayed output, min-received and price impact are the values execution will see.
+// There is no local fallback: a request that cannot be quoted leaves the card empty and the
+// CTA naming the failure (a spot × amount estimate ignores pool depth).
 //
 // Cadence: amount edits debounce; while a valid quote is on screen a 10s timer refreshes it
 // (per-block polling on the landing set's L2s would spray RPC; 10s ≈ 3–5 blocks) and pauses
@@ -15,6 +16,7 @@ import { formatUnits, type Hex } from 'viem'
 
 import { getClientChainConfig } from '@/lib/web3/chains'
 import { getActiveEip1193Provider } from '@/lib/web3/active-provider'
+import { slipDown } from '@/lib/web3/base-units'
 import { psmAbi } from '@/lib/web3/abis'
 import { limitForDirection, type PoolKey } from '@/lib/web3/session-actions'
 import { toBaseUnits } from '@/lib/web3/base-units'
@@ -281,8 +283,8 @@ export async function resolveSwapQuoteContext(input: {
     getTokenDecimals(session.reader, input.chainId, cardTokenOut),
   ])
   const amountIn = toBaseUnits(input.amount, cardDecimalsIn)
-  // Dust below one base unit parses to 0n: no quote and no executable call — null sends
-  // the live-quote path to its fallback and the click path to resolve-failed.
+  // Dust below one base unit parses to 0n: no quote and no executable call — the click path
+  // treats null as resolve-failed and the live path as an unavailable quote.
   if (amountIn === 0n) return null
   return {
     chainId: input.chainId,
@@ -528,20 +530,37 @@ export function useSwapLiveQuote(input: SwapLiveQuoteInput): SwapLiveQuote {
           stableToken,
           amount: debouncedAmount,
         })
-        // A null context or a superseded run leaves the stored value untouched: it only
-        // renders while the card still asks for its identity, otherwise the card stays pending.
-        if (!ctx || run !== seq.current || cancelled) return
+        if (run !== seq.current || cancelled) return
+        // A resolvable-to-null context (deployment drift: PSM binding, router, token leg) cannot
+        // be quoted at all — surface it as unavailable instead of leaving the spinner running.
+        if (!ctx) {
+          setLoaded(null)
+          setFailed(true)
+          return
+        }
         const next = await fetchSwapQuote(ctx, eoa)
         // Only the winning run may seed the shared cache the click path reads: a superseded
         // fetch landing late must not replace the newer request's quote.
         if (run !== seq.current || cancelled) return
         quoteCache = next
         setLoaded({ identity: identityKey, value: next })
-      } catch {
-        // A failed read for a changed request must not keep showing the old amount's quote.
+      } catch (error) {
+        // Dev-only: the card collapses every quote failure into one state, so the cause
+        // (revert vs provider error vs session walk) must stay visible somewhere.
+        if (process.env.NODE_ENV !== 'production') {
+          console.error('[swap] quote failed', error)
+        }
+        // A same-amount quote already on screen stays: it came from the chain for this exact
+        // request (identity + amount matched) and the click path re-validates key and TTL, so a
+        // transient refresh failure must not blank a usable card. Only a failure for a
+        // different amount drops the stored value.
         if (run === seq.current && !cancelled) {
-          setLoaded(null)
           setFailed(true)
+          setLoaded((prev) =>
+            prev != null && prev.identity === identityKey && prev.value.amount === debouncedAmount
+              ? prev
+              : null,
+          )
         }
       } finally {
         if (run === seq.current && !cancelled) setLoading(false)
@@ -615,9 +634,9 @@ export function impactTone(impact: number | null): 'warning' | 'danger' | null {
 }
 
 /** minOut = out × (1 − slippage), floored to whole units — the same shape the spec's
- *  amountOutMinimum carries. */
+ *  amountOutMinimum carries. Delegates to the shared rounding so no second formula drifts. */
 export function minOutOf(out: bigint, slippageBps: number): bigint {
-  return (out * BigInt(10_000 - Math.round(slippageBps))) / 10_000n
+  return slipDown(out, slippageBps)
 }
 
 /** Display number of raw token units. */

@@ -3,19 +3,15 @@
 // Enforces docs/design-system/copy-and-i18n.md §2 "文案禁用分号". The rule carries no
 // language qualifier and was applied to en and zh copy in the introducing commit, so both
 // branches are scanned.
-// Scope = user-visible copy: components/global/copy.ts string literals, fixtures/data/**/*.json
-// string values, and the `const COPY` label table inside components/design-system/showcase.tsx
-// (the rest of that component is JSX/className/style specimens, not copy).
-// build:cjk-font's corpus is the superset copy.ts + fixtures/**; the invariants/ and scenarios/
-// trees are engineering-facing specs, not copy, so they stay out.
-// Exemptions: comments in .ts/.tsx; fixtures/data/seed.json (deterministic seed metadata);
-// URL values (http(s)://), so a query string is not read as copy. EXEMPT_FIXTURE_KEYS lists
-// metadata keys reachable inside fixtures/data, not a waiver registry: the rule's
-// "具体必要性" exception is a manual ruling (record it in docs/design/decision-log.md), not a
-// switch to flip here.
+// Scope = user-visible copy: components/global/copy.ts string literals and the `const COPY` label
+// table inside components/design-system/showcase.tsx (the rest of that component is
+// JSX/className/style specimens, not copy).
+// Exemptions: comments in .ts/.tsx; URL values (http(s)://), so a query string is not read as
+// copy, and the rule's "具体必要性" exception is a manual ruling (record it in
+// docs/design/decision-log.md), not a switch to flip here.
 // Usage: node scripts/check-copy-punctuation.mjs [--self-test]
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import { dirname, join, relative } from 'node:path';
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { argv, exit } from 'node:process';
 
@@ -27,11 +23,7 @@ const COPY_FILES = [
   { path: 'components/global/copy.ts', rejectTemplates: true, copyTable: false },
   { path: 'components/design-system/showcase.tsx', rejectTemplates: false, copyTable: true },
 ];
-const FIXTURE_DIR = 'fixtures/data';
-const EXEMPT_FIXTURE_FILES = new Set(['fixtures/data/seed.json']);
-const EXEMPT_FIXTURE_KEYS = new Set(['sourceRef', 'generatedFrom']);
 const STRING_RE = /'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"/g;
-const QUOTED_RE = /"(?:[^"\\]|\\.)*"/g;
 const URL_RE = /^https?:\/\//i;
 const SEMI_RE = /[;；]/;
 const SEMI_HINT = 'split into two sentences, or use a comma/dash (copy-and-i18n.md §2)';
@@ -96,54 +88,11 @@ function scanCopySource(rel, raw, { rejectTemplates }) {
   return { found, literals };
 }
 
-// Keys are tracked per quoted token so an inline multi-key object still exempts its metadata
-// keys; a value is judged against the key that immediately precedes it.
-function scanFixture(rel, raw) {
-  if (EXEMPT_FIXTURE_FILES.has(rel)) return { found: [], literals: 0 };
-  const found = [];
-  let literals = 0;
-  const lines = raw.split('\n');
-  for (let i = 0; i < lines.length; i++) {
-    let key = null;
-    for (const match of lines[i].matchAll(QUOTED_RE)) {
-      literals++;
-      const rest = lines[i].slice(match.index + match[0].length);
-      if (/^\s*:/.test(rest)) {
-        key = match[0].slice(1, -1);
-        continue;
-      }
-      if (key !== null && EXEMPT_FIXTURE_KEYS.has(key)) continue;
-      const value = match[0].slice(1, -1);
-      if (SEMI_RE.test(value) && !URL_RE.test(value)) {
-        found.push({
-          file: rel,
-          line: i + 1,
-          snippet: lines[i].trim().slice(0, 110),
-          hint: SEMI_HINT,
-        });
-        break;
-      }
-    }
-  }
-  return { found, literals };
-}
-
-function* walkJson(dir) {
-  if (!existsSync(dir)) return;
-  for (const entry of readdirSync(dir, { withFileTypes: true })) {
-    const path = join(dir, entry.name);
-    if (entry.isDirectory()) yield* walkJson(path);
-    else if (entry.name.endsWith('.json')) yield path;
-  }
-}
-
-function report(violations, files, dictionaryLiterals, fixtureLiterals) {
+function report(violations, files, dictionaryLiterals) {
   if (violations.length === 0) {
-    const total = dictionaryLiterals + fixtureLiterals;
     console.log(
-      `copy-punctuation scan: 0 hits ✓ (scanned ${files} files / ${total} string literals; ` +
-        `dictionary ${dictionaryLiterals} / fixtures ${fixtureLiterals}; ` +
-        `no semicolons in user-visible copy; copy-and-i18n.md §2)`,
+      `copy-punctuation scan: 0 hits ✓ (scanned ${files} files / ${dictionaryLiterals} string ` +
+        `literals; no semicolons in user-visible copy; copy-and-i18n.md §2)`,
     );
     return;
   }
@@ -165,16 +114,8 @@ function selfTest() {
     'const c = `two clauses; joined`;',
     "const d = '两句话；拼接';",
   ].join('\n');
-  const canaryFixture = [
-    '{"description": "two clauses; joined"}',
-    '{"sourceRef": "subgraph:1;2"}',
-    '{"url": "https://example.com/?a=1;b=2"}',
-    '{ "sourceRef": "a;b", "note": "c;d" }',
-    '{ "generatedFrom": "a;b", "note": "c;d" }',
-  ].join('\n');
   const strict = scanCopySource('canary.ts', canaryCopy, { rejectTemplates: true }).found;
   const loose = scanCopySource('canary.ts', canaryCopy, { rejectTemplates: false }).found;
-  const fixture = scanFixture('canary.json', canaryFixture).found;
   const masked = maskOutsideCopyTable('const COPY = {\n  a: "x; y",\n} as const\nconst z = "p; q"');
   const maskOk = masked !== null && masked.includes('"x; y"') && !masked.includes('"p; q"');
   const lines = (hits) =>
@@ -182,13 +123,12 @@ function selfTest() {
       .map((hit) => hit.line)
       .sort((a, b) => a - b)
       .join(',');
-  const pass =
-    lines(strict) === '1,5,6' && lines(loose) === '1,6' && lines(fixture) === '1,4,5' && maskOk;
+  const pass = lines(strict) === '1,5,6' && lines(loose) === '1,6' && maskOk;
   console.log(
-    `self-test: canary hits ${pass ? 'exact ✓' : 'wrong ✗'} (strict=${lines(strict)}, loose=${lines(loose)}, fixture=${lines(fixture)}, mask=${maskOk ? 'ok' : 'bad'})`,
+    `self-test: canary hits ${pass ? 'exact ✓' : 'wrong ✗'} (strict=${lines(strict)}, loose=${lines(loose)}, mask=${maskOk ? 'ok' : 'bad'})`,
   );
   if (!pass) {
-    console.log({ strict, loose, fixture, masked });
+    console.log({ strict, loose, masked });
     exit(1);
   }
 }
@@ -201,7 +141,6 @@ if (argv.includes('--self-test')) {
 const violations = [];
 let files = 0;
 let dictionaryLiterals = 0;
-let fixtureLiterals = 0;
 for (const { path: rel, rejectTemplates, copyTable } of COPY_FILES) {
   const raw = readFileSync(join(REPO_ROOT, rel), 'utf8');
   const text = copyTable ? maskOutsideCopyTable(raw) : raw;
@@ -219,12 +158,4 @@ for (const { path: rel, rejectTemplates, copyTable } of COPY_FILES) {
   dictionaryLiterals += result.literals;
   files++;
 }
-for (const file of walkJson(join(REPO_ROOT, FIXTURE_DIR))) {
-  const rel = relative(REPO_ROOT, file).replaceAll('\\', '/');
-  if (EXEMPT_FIXTURE_FILES.has(rel)) continue;
-  const result = scanFixture(rel, readFileSync(file, 'utf8'));
-  violations.push(...result.found);
-  fixtureLiterals += result.literals;
-  files++;
-}
-report(violations, files, dictionaryLiterals, fixtureLiterals);
+report(violations, files, dictionaryLiterals);

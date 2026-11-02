@@ -5,7 +5,7 @@ import { Check, Copy } from 'lucide-react'
 import { getCopy } from './copy'
 import { formatHex } from './signal-ui'
 import { useCopy } from './use-copy'
-import type { Locale } from '@/lib/data/fixture-repository'
+import type { Locale } from '@/lib/data/site-data'
 
 /** Address copy atom (truncation = formatHex, copy behavior = useCopy,
  * shared site-wide; full = render the whole address, e.g. roomy dialog rows) */

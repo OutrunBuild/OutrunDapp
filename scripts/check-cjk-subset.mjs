@@ -1,6 +1,6 @@
 // CJK font subset reconciliation gate (dual predicates eliminate the shared-predicate blind spot):
-//   Predicate 1: characters extracted from the site-copy corpus (components/global/copy.ts +
-//     fixtures/**/*.json) ⊆ the deployed subset coverage list --
+//   Predicate 1: characters extracted from the site-copy corpus (components/global/copy.ts)
+//     ⊆ the deployed subset coverage list --
 //     catches "copy changed but the subset was not rebuilt";
 //   Predicate 2: all non-ASCII characters of that corpus ⊆ subset ∪ emoji whitelist --
 //     catches characters outside the extraction range that predicate 1 structurally cannot see
@@ -30,14 +30,6 @@ const isEmoji = (c) =>
 
 function collectProjectText() {
   const files = [path.join(ROOT, 'components/global/copy.ts')];
-  const walk = (dir) => {
-    for (const entry of readdirSync(dir, { withFileTypes: true })) {
-      const p = path.join(dir, entry.name);
-      if (entry.isDirectory()) walk(p);
-      else if (entry.name.endsWith('.json')) files.push(p);
-    }
-  };
-  walk(path.join(ROOT, 'fixtures'));
   return files.map((f) => readFileSync(f, 'utf8'));
 }
 

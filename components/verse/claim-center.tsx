@@ -7,7 +7,7 @@
  * Entitlements are wallet-scoped and read through the wallet provider on the wallet's
  * current landed chain (same single-chain execution scope as EndGenesisButton: claims run
  * where the wallet sits; cross-chain aggregation is a later layer, MyParticipationStat
- * family). Fixture builds keep the SSR sample rows (e2e baselines) with inert CTAs — no
+ * family). Unconnected renders keep the SSR sample rows with inert CTAs — no
  * faked execution. Claim interaction = one confirm dialog: the dialog IS the
  * review (amounts in, no inputs), then a §29-style direct write with the shared TxStatus.
  */
@@ -23,7 +23,7 @@ import {
 } from 'react'
 import { formatUnits, toHex, type Hex } from 'viem'
 
-import type { Locale } from '@/lib/data/fixture-repository'
+import type { Locale } from '@/lib/data/site-data'
 import { erc20ReadAbi, launcherAbi, swapRouterAbi } from '@/lib/web3/abis'
 import {
   executionChainId,
@@ -39,9 +39,7 @@ import {
   claimPreorderCall,
 } from '@/lib/web3/session-actions'
 
-import { ActionDialogShell } from '../global/action-dialogs'
 import { Button } from '@/components/ui/button'
-import { Dialog } from '@/components/ui/dialog'
 import { FieldError } from '@/components/ui/field'
 import { readPoolKey, readVerseAddresses, type ContractReader } from '../global/execution-reads'
 import { readVerseLockedAt } from '@/lib/data/verse-reads'
@@ -52,6 +50,7 @@ import { useAccountCenter } from '../global/use-account-center'
 import { useWalletProviderReader } from '../global/wallet-provider-reader'
 import { probeVerseChain } from '../global/write-session'
 import { useTxCenter, type WriteSpec } from '../global/use-tx-center'
+import { useTxConfirm, TxConfirmDialog, type ConfirmReview } from '../global/tx-confirm-dialog'
 import { TxProgressDialog } from '../global/tx-progress-dialog'
 import { TxSuccessDialog, type TxSuccessRow } from '../global/tx-success-dialog'
 import { useTxSuccessGate } from '../global/use-tx-success'
@@ -206,7 +205,7 @@ export function ClaimCenterProvider({
           // settlementTimestamp @ entry +2. Dual-source gate: the
           // slot clock only renders when it agrees with the subgraph's stage-change locked-at
           // (±1h) — a bad slot derivation (or bad read) degrades the progress slot instead of
-          // showing a wrong percentage. Fixture builds carry progress samples directly.
+          // showing a wrong percentage. Unconnected renders carry progress samples directly.
           (async (): Promise<number | undefined> => {
             try {
               const client = providerReader.client
@@ -367,7 +366,7 @@ function useClaimCenter(): ClaimCenterState | null {
 }
 
 /** Tab badge: cyan functional signal with the claimable count; absent when nothing is
- *  actionable (unconnected, reads pending, or zero claimable rows). Fixture builds show
+ *  actionable (unconnected, reads pending, or zero claimable rows). Unconnected renders show
  *  no badge — their rows are samples, not the viewer's own claims. */
 export function ClaimTabBadge({ locale }: { locale: Locale }) {
   const center = useAccountCenter()
@@ -438,7 +437,7 @@ export function ClaimCenterPanel({
   governanceChain: number
   governanceChainName: string
   deployedChainIds: number[] | null
-  /** Fixture-build claim rows (SSR) */
+  /** SSR claim rows */
   harness: ClaimEntitlements | null
 }) {
   const copy = getCopy(locale).verseDesk
@@ -447,6 +446,7 @@ export function ClaimCenterPanel({
   const ctx = useClaimCenter()
   const activeProvider = useActiveEip1193Provider()
   const tx = useTxCenter()
+  const confirm = useTxConfirm(locale, tx)
   const { successOpen, setSuccessOpen, receipt } = useTxSuccessGate(tx)
   // Receipt legs snapshotted at the click (pendingRow closes with the receipt).
   const [claimRows, setClaimRows] = useState<TxSuccessRow[]>([])
@@ -558,7 +558,7 @@ export function ClaimCenterPanel({
         crossChain: false,
         writeScope: { kind: 'verse', chainId, verseId: verseIdParam },
       }
-      await tx.executeDirect(spec)
+      await confirm.request(spec)
     } catch {
       setResolveFailed(true)
     } finally {
@@ -567,10 +567,42 @@ export function ClaimCenterPanel({
   }
 
   function closeDialog(): void {
+    confirm.reset()
     setPendingRow(null)
-    tx.reset()
     ctx?.refresh()
   }
+
+  const confirmReview: ConfirmReview = pendingRow
+    ? {
+        kind: 'ledger',
+        nameplate: {
+          title: copy[rowTitleKey(pendingRow.kind)],
+          groupLabel: copy.claimableLabel,
+        },
+        legs: [pendingRow.main, ...pendingRow.extra].map((leg) => {
+          const parts = amountParts(leg.amount, locale)
+          return {
+            symbol: leg.symbol,
+            amount: (
+              <>
+                <span>{parts.int}</span>
+                {/* the dot gets its own span so CSS can pull the mono cell in on both sides */}
+                {parts.frac ? (
+                  <>
+                    <span className="claim-confirm__amount-dot">.</span>
+                    <span>{parts.frac}</span>
+                  </>
+                ) : null}
+                {parts.tier ? (
+                  <span className="claim-confirm__amount-tier">{parts.tier}</span>
+                ) : null}
+              </>
+            ),
+          }
+        }),
+        note: copy[rowNoteKey(pendingRow.kind)],
+      }
+    : { kind: 'custom', content: null }
 
   return (
     <div className="claim-center">
@@ -678,7 +710,13 @@ export function ClaimCenterPanel({
                   variant="outline"
                   className="claim-card__cta"
                   disabled={harnessMode || !row.claimable || tx.running}
-                  onClick={() => setPendingRow(row)}
+                  onClick={() => {
+                    // Embedded wallets review here (the shared dialog opens with the row and
+                    // enables Confirm once the prepared spec lands); external wallets go
+                    // straight to their own confirmation.
+                    if (tx.walletKind !== 'external') setPendingRow(row)
+                    void startClaim(row)
+                  }}
                 >
                   {copy.claimCta}
                 </Button>
@@ -688,57 +726,15 @@ export function ClaimCenterPanel({
         </ul>
       )}
       {resolveFailed ? <FieldError>{common.degrade.errorBody}</FieldError> : null}
-      <Dialog open={pendingRow != null || tx.active} onOpenChange={(open) => !open && closeDialog()}>
-        {pendingRow != null ? (
-          <ActionDialogShell title={copy.claimDialogTitle} closeLabel={common.close}>
-            {/* Receipt ledger: one claim pays one entitlement in one or more tokens, so the
-                entitlement is named once (nameplate + value-column header) and every row is
-                keyed by its TOKEN — a per-row "Claimable" label made two currencies read as
-                two separate entitlements. */}
-            <div className="claim-confirm">
-              <div className="claim-confirm__ledger">
-                <div className="claim-confirm__nameplate">
-                  <p className="claim-confirm__kind">{copy[rowTitleKey(pendingRow.kind)]}</p>
-                  <p className="claim-confirm__group-label">{copy.claimableLabel}</p>
-                </div>
-                <dl className="claim-confirm__legs">
-                  {[pendingRow.main, ...pendingRow.extra].map((leg) => {
-                    const parts = amountParts(leg.amount, locale)
-                    return (
-                      <div key={leg.symbol} className="claim-confirm__leg">
-                        <dt className="claim-confirm__symbol ax-ticker">{leg.symbol}</dt>
-                        <dd className="claim-confirm__amount" data-numeric>
-                          <span>{parts.int}</span>
-                          {/* the dot gets its own span so CSS can pull the mono cell in on
-                              both sides (see .claim-confirm__amount-dot) */}
-                          {parts.frac ? (
-                            <>
-                              <span className="claim-confirm__amount-dot">.</span>
-                              <span>{parts.frac}</span>
-                            </>
-                          ) : null}
-                          {parts.tier ? (
-                            <span className="claim-confirm__amount-tier">{parts.tier}</span>
-                          ) : null}
-                        </dd>
-                      </div>
-                    )
-                  })}
-                </dl>
-              </div>
-              <p className="claim-confirm__note">{copy[rowNoteKey(pendingRow.kind)]}</p>
-              <Button
-                className="ax-ghost-cta"
-                size="lg"
-                disabled={resolving || tx.running}
-                onClick={() => void startClaim(pendingRow)}
-              >
-                {copy.claimCta}
-              </Button>
-            </div>
-          </ActionDialogShell>
-        ) : null}
-      </Dialog>
+      <TxConfirmDialog
+        locale={locale}
+        confirm={confirm}
+        title={copy.claimDialogTitle}
+        confirmLabel={copy.claimCta}
+        review={confirmReview}
+        onClose={closeDialog}
+        footer={resolveFailed ? <FieldError>{common.degrade.errorBody}</FieldError> : null}
+      />
       {/* Feedback pair (dialog stacking discipline): progress = its own button-less dialog
           stacked on the confirm dialog (always second-to-last); confirmed yields to the
           generic receipt dialog, the last one. */}

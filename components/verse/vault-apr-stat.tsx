@@ -3,7 +3,7 @@
 import { useState } from 'react'
 import { ChevronDown } from 'lucide-react'
 
-import type { Locale, StakingApr, StakingAprWindow } from '@/lib/data/fixture-repository'
+import type { Locale, StakingApr, StakingAprWindow } from '@/lib/data/site-data'
 
 import { getCopy } from '../global/copy'
 import { formatPercent } from '../global/signal-ui'

@@ -8,7 +8,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
   readContract: vi.fn(),
-  onchainBuild: true,
   source: 'real',
   connected: true,
   address: '0xAbC0000000000000000000000000000000000001' as string | null,
@@ -16,13 +15,6 @@ const mocks = vi.hoisted(() => ({
   writeNonce: 0,
 }));
 
-// getter, not a plain value: a plain property is captured at factory time (true for every
-// test) — the ONCHAIN_BUILD=false case below would deterministically fail
-vi.mock('../../lib/data/source-flag', () => ({
-  get ONCHAIN_BUILD() {
-    return mocks.onchainBuild;
-  },
-}));
 vi.mock('../../components/global/use-account-center', () => ({
   useAccountCenter: () => ({
     source: mocks.source,
@@ -76,8 +68,6 @@ function Harness(props: { symbol: string; chainIds: number[]; enabled: boolean }
 // tests collide with view.getByTestId (queries bind to document.body, not the render container)
 afterEach(() => {
   cleanup();
-  // the fixture-build case flips this mid-file; restore for anything appended after it
-  mocks.onchainBuild = true;
 });
 
 describe('useCrossChainBalancesFor', () => {
@@ -152,7 +142,7 @@ describe('useCrossChainBalancesFor', () => {
     expect(state['84532']).toBeNull();
   });
 
-  it('stays inert when disabled or on fixture builds', async () => {
+  it('stays inert when disabled or without an account bridge', async () => {
     const view = render(
       createElement(Harness, { symbol: 'UUSD', chainIds: [84532], enabled: false }),
     );
@@ -174,14 +164,5 @@ describe('useCrossChainBalancesFor', () => {
     expect(state['97']).toBe(1500);
     // the wallet chain itself is skipped — no leg, not null
     expect(state['84532']).toBeUndefined();
-  });
-
-  it('stays inert when ONCHAIN_BUILD is false (fixture/e2e builds — Review Focus 5)', async () => {
-    mocks.onchainBuild = false;
-    const view = render(
-      createElement(Harness, { symbol: 'UUSD', chainIds: [84532], enabled: true }),
-    );
-    expect(view.getByTestId('state').textContent).toBe('{}');
-    expect(mocks.readContract).not.toHaveBeenCalled();
   });
 });

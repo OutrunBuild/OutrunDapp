@@ -11,7 +11,7 @@ import type {
   UTCTimestamp,
 } from 'lightweight-charts'
 
-import type { Locale, Candle, FineCandles } from '@/lib/data/fixture-repository'
+import type { Locale, Candle, FineCandles } from '@/lib/data/site-data'
 
 import { getCopy } from '../global/copy'
 import { formatAmount, formatPercent } from '../global/signal-ui'
@@ -19,7 +19,7 @@ import { fmtPrice } from '../global/amount-format'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 
 /** Granularity set (granularity modeled on Binance; all selectable — fine
- *  granularity uses fixture samples, coarse granularity is aggregated from 1h) */
+ *  granularity uses samples, coarse granularity is aggregated from 1h) */
 const GRANULARITIES = ['1m', '5m', '15m', '1h', '4h', '1d', '1w'] as const
 type Granularity = (typeof GRANULARITIES)[number]
 /** Number of 1h candles absorbed per aggregated coarse-granularity candle */
@@ -120,7 +120,7 @@ export function CandleChart({
   }, [candles, fineCandles, granularity, limit])
 
   /** Total candles loadable at the current granularity (the data layer backfills ~1 year of 1h history;
-   *  fine granularity = fixture sample size) */
+   *  fine granularity = sample size) */
   const totalBars = useMemo(() => {
     if (granularity === '1m' || granularity === '5m' || granularity === '15m') {
       return fineCandles ? fineCandles[granularity].length : 0

@@ -36,17 +36,19 @@
 - `--logo-*`/`--or-cyan`/`--site-black` 品牌锚（只读）
 - `--font-{display,body,data}`、`--text-{xs..xl}`、`--space-{1..9}`、`--row-height*`、`--topbar-height`、`--z-*`
 - `--text-num-lg 22`：数字读数语义档（mono 消费；组合页头净值 hero 读数用 `--text-xl`）
-- `--color-surface-{header,navigation,kpi}`：顶栏（≈90%）/侧栏导航（≈95%）/KPI 卡面（≈88%）三个专用半透明面
+- `--color-surface-{header,navigation,kpi}`：顶栏（≈90%）/侧栏导航（≈95%）/KPI 卡面（≈88%）三个专用半透明面；KPI 卡面的 marketing proof band 消费位（`.home-proof-band`）按用户裁定 2026-10-31 以 48% color-mix 稀释至有效 ≈42% 为定稿观感，其余 KPI 消费位不稀释
 - `--color-warning`：警示语义黄（AA 档，value 见 tokens.css）；消费位=状态点 `data-tone='warning'`、价格冲击警示档、<72h 倒计时、state-matrix A8 错误网络（链选择触发器警示+窗内对照说明）
 - `--cta-hover`：主 CTA hover 亮黄
 - `--grid-cyan-{inner,outer}` / `--grid-size-{inner,outer}`：HUD 网格线颜色与线距（内/外两档）
 - `--scanline-white`：CRT 扫描线叠加色（≈2% 白）
 - `--signal-pulse-duration`：live 青点脉动周期（1.4s steps(2)）
 - `--inset-light-{cyan,yellow}`：KPI 顶缘内衬光（青/黄两变体，同 alpha 档）
+- `--color-border-signal{-strong}`：KPI/表格/卡片青 tinted 描边（≈22%）；strong 档（≈36%）用于 hover 与强分隔
+- `--color-border-accent`：黄 tinted 描边档（≈60%，基色 `--logo-yellow`）；源消费位 lifecycle 卡描边，其余黄 tinted 描边复用此档、不另开 token；非 CTA 黄，不承担主行动色
 - `--font-weight-{regular,medium,semibold,bold}`：字重四档 400/500/600/700（400 正文、500 数字读数等轻强调、600 强调、700 展示/标题）。globals.css 全部裸 `font-weight` 已迁入，新增字重需求先扩此处再用
 - `--display-title` 展示档字号（h1/营销大标题唯一字号源，`clamp(30px, 1em+22px, 44px)`，1em 随使用点继承解析、16px 上下文≈38px；DESIGN.md §3 + foundations.md §2 钉死口径）。角色专用尺寸 token，**不在 `--text-*` 字阶梯内**——展示档不得以 `--text-xl` 等档位 token 替代（2026-10-04 showcase 样张失真裁决后补登）
 - `--text-title` 弹窗/卡片头题字号 17px（`--text-base` 16 与 `--text-md` 18 之间的半档，用户裁定 2026-10-27）。角色专用尺寸 token，与 `--display-title` 同理在字阶梯外补位；消费位=`.pol-mint__title` 弹窗头题与 `.swap-panel__head h2` 交易卡头题（两者同规格基则）
-- `--echo-{duo,cyan,yellow,magenta,magenta-px,success}`：文字错位回声复合 token（Logo 错版背板语言的文字档，构成=偏移+色值整体）。命名按构成+色，同色多档才加后缀：`duo`=青左上+品红右下双向（0.06em，display 档）、`cyan`=单向青（-1px 芯片档）、`yellow`=单向黄（-1px 左上，PT 徽记底板）、`magenta`=单向品红（-0.06em 左上 display 档）、`magenta-px`=单向品红（-1px 左上芯片档，YT 徽记底板）、`success`=单向 success 绿（-1px 左上芯片档，组合页 vault 可赎回读数的 symbol 错位——用户裁定 2026-10-30：vault Redemptions 列可提取读数 symbol 用白字+绿左上错位，区别于全站 symbol 的白青错位；绿语义仍以金额色为主、错位影为辅）。全站单色回声统一左上（`duo` 为唯一双向对）。唯一消费方式=`text-shadow: var(--echo-*)`，禁止手写阴影值（与 `--font-*` 角色同一引用模式）。硬偏移零 blur=错版非辉光；偏移锁 1–2px 回声契约——≤16px 文字用 1px 硬档（0.06em 在该档亚像素），display 档用 0.06em 随字缩放；品红受 README §3.4 分层管辖；数据层文字不适用（零 glow 边界见 §2.1）
+- `--echo-{duo,cyan,yellow,magenta,magenta-px,success}`：文字错位回声复合 token（Logo 错版背板语言的文字档，构成=偏移+色值整体）。命名按构成+色，同色多档才加后缀：`duo`=青左上+品红右下双向，偏移=min(0.08em, 2px) 随字号自适应（≤25px 段随字缩放，display 段钉 2px 契约上限；18px≈1.44px / 22px≈1.76px / 44px=2px）、`cyan`=单向青（-1px 芯片档）、`yellow`=单向黄（-1px 左上，PT 徽记底板）、`magenta`=单向品红（-0.06em 左上 display 档）、`magenta-px`=单向品红（-1px 左上芯片档，YT 徽记底板）、`success`=单向 success 绿（-1px 左上芯片档，组合页 vault 可赎回读数的 symbol 错位——用户裁定 2026-10-30：vault Redemptions 列可提取读数 symbol 用白字+绿左上错位，区别于全站 symbol 的白青错位；绿语义仍以金额色为主、错位影为辅）。全站单色回声统一左上（duo 为唯一双向对，偏移随字号自适应）。唯一消费方式=`text-shadow: var(--echo-*)`，禁止手写阴影值（与 `--font-*` 角色同一引用模式）。硬偏移零 blur=错版非辉光；偏移锁 1–2px 回声契约——≤16px 文字用 1px 硬档（0.06em 在该档亚像素），display 档用 0.06em 随字缩放；品红受 README §3.4 分层管辖；数据层文字不适用（零 glow 边界见 §2.1）
 - 组件只引用上述 token；新需求先扩 token 再用（阶段 2 起 PR 审查项）
 
 ## 4. 字族（010 终选，r10 部署实证）

@@ -3,11 +3,13 @@
 import { describe, expect, it } from 'vitest';
 import {
   amountToInputString,
+  derivedAmountToInputString,
   evaluateAmountBalance,
   sanitizeAmount,
   trimFractionZeros,
   typedAmountPositive,
 } from '../../components/global/amount-input';
+import { toBaseUnits } from '../../lib/web3/base-units';
 
 describe('sanitizeAmount', () => {
   it('strips non-allowlisted characters (pasting 1,000,000 -> 1000000)', () => {
@@ -65,6 +67,57 @@ describe('amountToInputString', () => {
   });
 });
 
+describe('derivedAmountToInputString', () => {
+  // Ratio linkage (Add Liquidity / Mint POL): the linked side is an editable amount, not a Max
+  // prefill, so a value below 1e-6 must still render — the prefill formatter blanks it.
+  // Reported case: TEST max 0.033251648277138499 × main-pool price 0.00001532013819402547.
+  const lowPrice = 0.00001532013819402547;
+
+  it('renders a linked amount below 1e-6 (String() emits scientific notation there)', () => {
+    const linked = 0.033251648277138499 * lowPrice;
+    expect(String(linked)).toContain('e');
+    expect(amountToInputString(linked)).toBe('');
+    expect(derivedAmountToInputString(linked)).toBe('0.000000509419846784');
+  });
+
+  it('floors at the derived token decimals — dust below one base unit reads "0", never empty', () => {
+    expect(derivedAmountToInputString(1e-18)).toBe('0.000000000000000001');
+    expect(derivedAmountToInputString(1e-19)).toBe('0');
+    expect(derivedAmountToInputString(0.033251648277138499 * lowPrice, 6)).toBe('0');
+  });
+
+  it('expands huge magnitudes out of scientific notation (>1e21 only exists as an exponent)', () => {
+    expect(derivedAmountToInputString(1.5e21)).toBe('1500000000000000000000');
+    expect(derivedAmountToInputString(1e21)).toBe('1000000000000000000000');
+  });
+
+  it('keeps the shortest representation for ordinary values — no binary tail, no rounding up', () => {
+    expect(derivedAmountToInputString(1234.5678901)).toBe('1234.5678901');
+    expect(derivedAmountToInputString(0.5)).toBe('0.5');
+    expect(derivedAmountToInputString(12)).toBe('12');
+    expect(derivedAmountToInputString(12.0000005, 6)).toBe('12');
+    expect(derivedAmountToInputString(1234.5)).toBe('1234.5');
+  });
+
+  it('0/negative/non-finite values return empty string', () => {
+    expect(derivedAmountToInputString(0)).toBe('');
+    expect(derivedAmountToInputString(-1)).toBe('');
+    expect(derivedAmountToInputString(Number.NaN)).toBe('');
+    expect(derivedAmountToInputString(Number.POSITIVE_INFINITY)).toBe('');
+  });
+
+  it('stays a parseable typed amount: toBaseUnits round-trip and the input cap', () => {
+    const linked = derivedAmountToInputString(0.033251648277138499 * lowPrice);
+    expect(toBaseUnits(linked, 18)).toBe(509_419_846_784n);
+    expect(derivedAmountToInputString(1e-20, 25)).toBe('0.00000000000000000001');
+    expect(derivedAmountToInputString(1234.56, 0)).toBe('1234');
+    // Beyond the input cap the plain form could never be typed back (maxLength only constrains
+    // typing); the linked field keeps its empty state instead of a card-breaking string.
+    expect(derivedAmountToInputString(1e40)).toBe('');
+    expect(derivedAmountToInputString(1e21)).toBe('1000000000000000000000');
+  });
+});
+
 describe('trimFractionZeros', () => {
   it('trims trailing fraction zeros without touching integers ("1000" stays "1000")', () => {
     expect(trimFractionZeros('1000')).toBe('1000');
@@ -82,7 +135,7 @@ describe('typedAmountPositive', () => {
     expect(typedAmountPositive('0.000001', { decimals: 6 })).toBe(true);
   });
 
-  it('float half decides when no exact read exists (probe failed / fixture sample)', () => {
+  it('float half decides when no exact read exists (probe failed / sample)', () => {
     expect(typedAmountPositive('0.0000005', null)).toBe(true);
     expect(typedAmountPositive('0', null)).toBe(false);
   });

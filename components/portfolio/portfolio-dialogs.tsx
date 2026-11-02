@@ -12,7 +12,7 @@
 import { useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
 import { Info, X } from 'lucide-react'
-import type { Locale } from '@/lib/data/fixture-repository'
+import type { Locale } from '@/lib/data/site-data'
 
 import { getCopy } from '../global/copy'
 import { useAccountCenter } from '../global/use-account-center'
@@ -20,6 +20,7 @@ import { usePsmSwap } from '../global/use-psm-swap'
 import { useTxCenter, useClearOnConfirmed, type WriteSpec } from '../global/use-tx-center'
 import { TxProgressDialog } from '../global/tx-progress-dialog'
 import { TxSuccessDialog, type TxSuccessRow } from '../global/tx-success-dialog'
+import { TxConfirmDialog, useTxConfirm, type ConfirmReview } from '../global/tx-confirm-dialog'
 import { useTxSuccessGate } from '../global/use-tx-success'
 import {
   readAllowances,
@@ -71,7 +72,7 @@ export function modeSwitch(
   return next === current ? { mode: current, clearAmount: false } : { mode: next, clearAmount: true }
 }
 
-/** From-side balance table for the Bridge dialog: fixture/probe legs (balancesByChain) always
+/** From-side balance table for the Bridge dialog: probe legs (balancesByChain) always
  *  win; chains the base table lacks get a leg only when the browser-RPC read landed — a null
  *  read adds no leg (the '--' slot stays), 0 is a real onchain read and renders. */
 export function mergeBridgeBalances(
@@ -145,7 +146,7 @@ export function BridgeDialog({
   chains: Array<{ chainId: number; name: string }>;
   /** This asset's per-chain balances (source for the From-side Max; chains without balance are
    *  selectable but Max is unavailable). Rows carry the same execution ids as the chips — the
-   *  fixture repository re-homes samples onto the twins and the wallet probe reads the wallet
+   *  sample repository re-homes samples onto the twins and the wallet probe reads the wallet
    *  chain directly — so the From pick and Max lookup line up with the chips. */
   balancesByChain: Array<{ chainId: number; name: string; amount: number }>;
 }) {
@@ -163,6 +164,7 @@ export function BridgeDialog({
   const center = useAccountCenter()
   const { connected, connectAction: toggle } = center
   const tx = useTxCenter()
+  const confirm = useTxConfirm(locale, tx)
   const { successOpen, setSuccessOpen, receipt } = useTxSuccessGate(tx)
   // Receipt legs snapshotted at the click (the amount clears on landing); bridge done =
   // source-chain send confirmed, arrival is a separate later event.
@@ -358,12 +360,35 @@ export function BridgeDialog({
         crossChain: true,
         writeScope: { kind: 'portfolio', chainId },
       }
-      void tx.executeSession(spec)
+      await confirm.request(spec)
     } catch {
       setResolveFailed(true)
     } finally {
       setResolving(false)
     }
+  }
+
+  const commonCopy = getCopy(locale).common
+  const confirmReview: ConfirmReview = {
+    kind: 'exchange',
+    input: [
+      { label: commonCopy.txSent, amount: formatAmount(parsed, locale), symbol: assetSymbol },
+    ],
+    output: [
+      { label: commonCopy.txReceived, amount: formatAmount(parsed, locale), symbol: assetSymbol },
+    ],
+    rows: [
+      { label: copy.bridgeFrom, value: chainNameOf(fromChain) ?? '—' },
+      { label: copy.bridgeTo, value: chainNameOf(toChain) ?? '—' },
+      ...(bridgeFee != null
+        ? [
+            {
+              label: copy.bridgeFee,
+              value: `${formatBaseUnits(bridgeFee.nativeFee, 18, locale)} ${bridgeFee.symbol}`,
+            },
+          ]
+        : []),
+    ],
   }
 
   return (
@@ -478,6 +503,7 @@ export function BridgeDialog({
                           width={46}
                           height={12}
                         />
+                        {copy.bridgeFeePoweredSuffix}
                       </span>
                     </div>
                   </TooltipContent>
@@ -495,13 +521,20 @@ export function BridgeDialog({
           onConnect={toggle}
           onAction={() => void startBridgeReview()}
           label={copy.bridgeSend}
-          disabled={!valid || overBalance || !executionReady || resolving || tx.running}
+          disabled={!valid || overBalance || !executionReady || resolving || tx.running || confirm.preparing || confirm.open}
         />
         {resolveFailed ? (
           <p role="alert">{getCopy(locale).common.degrade.errorBody}</p>
         ) : null}
       </ActionDialogShell>
       </Dialog>
+      <TxConfirmDialog
+        locale={locale}
+        confirm={confirm}
+        title={copy.bridgeTitle}
+        confirmLabel={copy.bridgeSend}
+        review={confirmReview}
+      />
       {/* Feedback pair (2026-10-26 弹窗序列纪律): progress = its own button-less dialog
           (second-to-last), confirmed yields to the generic receipt dialog (last). Bridge
           done = source-chain send confirmed; arrival follows separately. */}
@@ -521,7 +554,10 @@ export function BridgeDialog({
         txHash={receipt?.hash}
         txChainId={receipt?.chainId}
         open={successOpen}
-        onOpenChange={setSuccessOpen}
+        onOpenChange={(next) => {
+          setSuccessOpen(next)
+          if (!next) confirm.reset()
+        }}
       />
     </>
   )
@@ -577,6 +613,27 @@ export function ConvertDialog({
   const balanceSymbol = mode === 'mint' ? reserveSymbol : uAssetSymbol
   const { parsed, valid, overBalance } = amountGate(amount, balance)
   const mintBlocked = mintBlockedByHeadroom(mode, headroom)
+
+  const commonCopy = getCopy(locale).common
+  const confirmReview: ConfirmReview = {
+    kind: 'exchange',
+    input: [
+      { label: commonCopy.txYouPaid, amount: formatAmount(parsed, locale), symbol: balanceSymbol },
+    ],
+    output: [
+      {
+        label: commonCopy.txReceived,
+        amount: `≈ ${formatAmount(parsed * (1 - (fee ?? 0)), locale)}`,
+        symbol: mode === 'mint' ? uAssetSymbol : reserveSymbol,
+      },
+    ],
+    rows: [
+      { label: copy.convertRate, value: `1 ${uAssetSymbol} = 1 ${reserveSymbol}` },
+      ...(fee != null
+        ? [{ label: copy.convertFee, value: `${formatPercent(fee * 100, locale)}%` }]
+        : []),
+    ],
+  }
 
   return (
     <>
@@ -675,13 +732,20 @@ export function ConvertDialog({
             })
           }}
           label={copy.convertSubmit}
-          disabled={!valid || mintBlocked || overBalance || !executionReady || resolving || tx.running}
+          disabled={!valid || mintBlocked || overBalance || !executionReady || resolving || tx.running || psm.confirm.preparing || psm.confirm.open}
         />
         {psm.resolveFailed ? (
           <p role="alert">{getCopy(locale).common.degrade.errorBody}</p>
         ) : null}
       </ActionDialogShell>
       </Dialog>
+      <TxConfirmDialog
+        locale={locale}
+        confirm={psm.confirm}
+        title={`${copy.convertTitle} · ${uAssetSymbol}`}
+        confirmLabel={copy.convertSubmit}
+        review={confirmReview}
+      />
       {/* Feedback pair (2026-10-26 弹窗序列纪律): progress = its own button-less dialog
           (second-to-last), confirmed yields to the generic receipt dialog (last). */}
       <TxProgressDialog
@@ -700,7 +764,10 @@ export function ConvertDialog({
         txHash={receipt?.hash}
         txChainId={receipt?.chainId}
         open={successOpen}
-        onOpenChange={setSuccessOpen}
+        onOpenChange={(next) => {
+          setSuccessOpen(next)
+          if (!next) psm.confirm.reset()
+        }}
       />
     </>
   )
@@ -738,6 +805,7 @@ export function CdpRedeemDialog({
   const center = useAccountCenter()
   const { connected, connectAction: toggle } = center
   const tx = useTxCenter()
+  const confirm = useTxConfirm(locale, tx)
   const { successOpen, setSuccessOpen, receipt } = useTxSuccessGate(tx)
   // Receipt leg snapshotted at the click (the amount clears on landing).
   const [redeemRows, setRedeemRows] = useState<TxSuccessRow[]>([])
@@ -866,12 +934,33 @@ export function CdpRedeemDialog({
         crossChain: false,
         writeScope: { kind: 'portfolio', chainId },
       }
-      void tx.executeSession(spec)
+      await confirm.request(spec)
     } catch {
       setResolveFailed(true)
     } finally {
       setResolving(false)
     }
+  }
+
+  const commonCopy = getCopy(locale).common
+  const confirmReview: ConfirmReview = {
+    kind: 'exchange',
+    input: [
+      {
+        label: commonCopy.txYouRepaid,
+        amount: formatAmount(parsed, locale),
+        symbol: uAssetSymbol,
+      },
+    ],
+    output: [],
+    rows: [
+      { label: copy.cdpBorrowed, value: `${formatAmount(debt, locale)} ${uAssetSymbol}` },
+      {
+        label: copy.cdpCollateral,
+        value: `${formatAmount(collateralAmount, locale)} ${collateralSymbol}`,
+      },
+      ...(positionId != null ? [{ label: 'Position', value: `#${positionId}` }] : []),
+    ],
   }
 
   return (
@@ -917,13 +1006,20 @@ export function CdpRedeemDialog({
           onConnect={toggle}
           onAction={() => void startCdpRedeemReview()}
           label={copy.cdpRedeem}
-          disabled={!valid || !executionReady || resolving || tx.running}
+          disabled={!valid || !executionReady || resolving || tx.running || confirm.preparing || confirm.open}
         />
         {resolveFailed ? (
           <p role="alert">{getCopy(locale).common.degrade.errorBody}</p>
         ) : null}
       </ActionDialogShell>
       </Dialog>
+      <TxConfirmDialog
+        locale={locale}
+        confirm={confirm}
+        title={`${copy.cdpRedeem} · ${uAssetSymbol}`}
+        confirmLabel={copy.cdpRedeem}
+        review={confirmReview}
+      />
       {/* Feedback pair (2026-10-26 弹窗序列纪律): progress = its own button-less dialog
           (second-to-last), confirmed yields to the generic receipt dialog (last). */}
       <TxProgressDialog
@@ -942,7 +1038,10 @@ export function CdpRedeemDialog({
         txHash={receipt?.hash}
         txChainId={receipt?.chainId}
         open={successOpen}
-        onOpenChange={setSuccessOpen}
+        onOpenChange={(next) => {
+          setSuccessOpen(next)
+          if (!next) confirm.reset()
+        }}
       />
     </>
   )
@@ -977,6 +1076,7 @@ export function UsrSavingsDialog({
   const center = useAccountCenter()
   const { connected, connectAction: toggle } = center
   const tx = useTxCenter()
+  const confirm = useTxConfirm(locale, tx)
   const { successOpen, setSuccessOpen, receipt } = useTxSuccessGate(tx)
   // Receipt legs snapshotted at the click (the amount clears on landing): the moved amount
   // plus its share-index conversion on the other side.
@@ -1093,12 +1193,31 @@ export function UsrSavingsDialog({
         crossChain: false,
         writeScope: { kind: 'portfolio', chainId },
       }
-      void tx.executeSession(spec)
+      await confirm.request(spec)
     } catch {
       setResolveFailed(true)
     } finally {
       setResolving(false)
     }
+  }
+
+  const commonCopy = getCopy(locale).common
+  const confirmReview: ConfirmReview = {
+    kind: 'exchange',
+    input: [
+      {
+        label: mode === 'deposit' ? commonCopy.txYouDeposited : commonCopy.txYouWithdrew,
+        amount: formatAmount(parsed, locale),
+        symbol: mode === 'deposit' ? vault.uAssetSymbol : vault.shareSymbol,
+      },
+    ],
+    output: [
+      {
+        label: commonCopy.txReceived,
+        amount: `≈ ${formatAmount(shareAmount(parsed, index, mode), locale)}`,
+        symbol: mode === 'deposit' ? vault.shareSymbol : vault.uAssetSymbol,
+      },
+    ],
   }
 
   return (
@@ -1151,13 +1270,20 @@ export function UsrSavingsDialog({
           onConnect={toggle}
           onAction={() => void startUsrReview()}
           label={mode === 'deposit' ? copy.depositCta : copy.withdrawCta}
-          disabled={!valid || !executionReady || resolving || tx.running}
+          disabled={!valid || !executionReady || resolving || tx.running || confirm.preparing || confirm.open}
         />
         {resolveFailed ? (
           <p role="alert">{getCopy(locale).common.degrade.errorBody}</p>
         ) : null}
       </ActionDialogShell>
       </Dialog>
+      <TxConfirmDialog
+        locale={locale}
+        confirm={confirm}
+        title={`${copy.badge} · ${vault.uAssetSymbol}`}
+        confirmLabel={mode === 'deposit' ? copy.depositCta : copy.withdrawCta}
+        review={confirmReview}
+      />
       {/* Feedback pair (2026-10-26 弹窗序列纪律): progress = its own button-less dialog
           (second-to-last), confirmed yields to the generic receipt dialog (last). */}
       <TxProgressDialog
@@ -1176,7 +1302,10 @@ export function UsrSavingsDialog({
         txHash={receipt?.hash}
         txChainId={receipt?.chainId}
         open={successOpen}
-        onOpenChange={setSuccessOpen}
+        onOpenChange={(next) => {
+          setSuccessOpen(next)
+          if (!next) confirm.reset()
+        }}
       />
     </>
   )

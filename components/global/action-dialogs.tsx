@@ -17,7 +17,7 @@ import type { ReactNode } from 'react'
 import { X } from 'lucide-react'
 import { formatUnits } from 'viem'
 import { toBaseUnits } from '@/lib/web3/base-units'
-import type { Locale } from '@/lib/data/fixture-repository'
+import type { Locale } from '@/lib/data/site-data'
 
 import { getCopy } from './copy'
 import { fmtTokenAmountExact } from './amount-format'

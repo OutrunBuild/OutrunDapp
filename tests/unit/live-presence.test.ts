@@ -13,7 +13,7 @@ beforeEach(async () => {
 });
 
 describe('live zone presence aggregate', () => {
-  it('starts empty (SSR keeps the fixture hasZoneData semantics)', () => {
+  it('starts empty (SSR keeps the hasZoneData semantics)', () => {
     expect(store.getLiveZonePresenceSnapshot()).toBe(false);
   });
 

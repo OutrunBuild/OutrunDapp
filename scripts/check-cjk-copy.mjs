@@ -7,7 +7,7 @@
 // Scope: *.ts/*.tsx under components/**, app/**, lib/**, excluding the dictionary itself
 // (components/global/copy.ts), tests, and stories. Enforcement of the copy-and-i18n.md §1
 // contract "all user-visible strings come from the dictionary": CJK outside comments means
-// hardcoded copy, which is invisible to the font-subset corpus (copy.ts + fixtures) -- an
+// hardcoded copy, which is invisible to the font-subset corpus (copy.ts) -- an
 // uncovered glyph would fall back to system fonts with every other gate green.
 // Note: comments (// and /* */) are stripped before scanning; // inside URLs is unaffected.
 import { readdirSync, readFileSync, existsSync, writeFileSync, rmSync, mkdirSync } from 'node:fs';
@@ -21,7 +21,7 @@ const SCAN_DIRS = ['components', 'app', 'lib'];
 const EXCLUDED_FILES = new Set(['components/global/copy.ts']);
 const EXCLUDED_NAME_PARTS = ['.test.', '.stories.', '.d.ts'];
 // design-system/ is the universal layer: the showcase page's zh/en label tables are its own
-// display data, not product copy (same carve-out class as the fixture boundary's ui/ exemption)
+// display data, not product copy (same carve-out class as the generic ui/ layer exemption)
 const EXCLUDED_PREFIXES = ['components/design-system/'];
 const CJK_RE = /[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]/;
 

@@ -2,7 +2,8 @@ import { Fragment } from 'react'
 import Link from 'next/link'
 
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
-import type { Locale, ChainInfo, Verse } from '@/lib/data/fixture-repository'
+import type { Locale, ChainInfo, Verse } from '@/lib/data/site-data'
+import { executionChainId } from '@/lib/web3/chains'
 
 import { getCopy } from '../global/copy'
 import { ChainLogoMark } from '../global/chain-icons'
@@ -31,12 +32,19 @@ function boundedProgress(value: number) {
 
 /** Chain icons show the landed set: only chains whose subgraph actually holds this verse.
  *  The registration request set (omnichainIds) is not evidence — a chain can accept the
- *  request and never receive the LayerZero delivery. */
+ *  request and never receive the LayerZero delivery. The governance chain leads the row
+ *  whenever it landed; the remaining landed chains follow in ascending id order. */
 function deployedChains(verse: Verse, chains: ChainInfo[]) {
   if (verse.deployedChainIds == null) return []
-  return verse.deployedChainIds
+  const landed = verse.deployedChainIds
     .map((id) => chains.find((chain) => chain.chainId === id))
     .filter((chain): chain is ChainInfo => chain != null)
+  // sample rows carry a mainnet governance id; the landed ids are execution (testnet) ids
+  const governanceChainId = executionChainId(verse.governanceChain)
+  return [
+    ...landed.filter((chain) => chain.chainId === governanceChainId),
+    ...landed.filter((chain) => chain.chainId !== governanceChainId),
+  ]
 }
 
 export function EconomyCard({ locale, verse, chains, onOpen }: EconomyCardProps) {
@@ -200,7 +208,7 @@ export function EconomyCard({ locale, verse, chains, onOpen }: EconomyCardProps)
 
       <Link className="economy-card__media" href={verseHref(locale, verse.id)} aria-label={verse.name}>
         <span className="economy-card__media-frame">
-          {/* Onchain-registered verses have no bundled media asset (only fixture rows ship
+          {/* Onchain-registered verses have no bundled media asset (only sample rows ship
               /verses/*.svg); a 404 hides the img — the empty frame is the null-render slot */}
           <img
             src={`/verses/${verse.id}.svg`}

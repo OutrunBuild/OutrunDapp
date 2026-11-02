@@ -46,7 +46,7 @@ describe('registrationInputsOk (symbol occupancy term)', () => {
     config: { minDurationDays: 1, maxDurationDays: 3 },
   };
 
-  it('leaves the fixture-only path unchanged when no probe verdict is supplied', () => {
+  it('leaves the no-probe path unchanged when no verdict is supplied', () => {
     expect(registrationInputsOk(base)).toBe(true);
     expect(registrationInputsOk({ ...base, occupiedSymbols: ['MOON'] })).toBe(false);
   });
@@ -55,9 +55,9 @@ describe('registrationInputsOk (symbol occupancy term)', () => {
     expect(registrationInputsOk({ ...base, symbolAvailable: false })).toBe(false);
   });
 
-  // The two sources OR together, so a free verdict must never cancel a fixture sample hit: the
+  // The two sources OR together, so a free verdict must never cancel a sample hit: the
   // gate is two independent && terms and only an explicit false can block.
-  it('does not let a live "free" verdict override a fixture sample hit', () => {
+  it('does not let a live "free" verdict override a local sample hit', () => {
     expect(
       registrationInputsOk({ ...base, occupiedSymbols: ['MOON'], symbolAvailable: true }),
     ).toBe(false);

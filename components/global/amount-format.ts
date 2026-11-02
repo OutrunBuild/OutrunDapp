@@ -14,7 +14,7 @@
  * fallback lives in globals.css.
  */
 import { formatUnits } from 'viem'
-import type { Locale } from '@/lib/data/fixture-repository'
+import type { Locale } from '@/lib/data/site-data'
 
 export const COMPACT_AMOUNT_THRESHOLD = 1e15
 export const SCIENTIFIC_AMOUNT_THRESHOLD = 1e21

@@ -21,7 +21,7 @@ describe('browser RPC endpoint table', () => {
   it('caches one client per chain', () => {
     // non-null precondition: toBe on two nulls would pass vacuously and hide a
     // deployment-resolution regression (the only guard for it in this file)
-    expect(getBrowserReadClient(97)).not.toBeNull();
-    expect(getBrowserReadClient(97)).toBe(getBrowserReadClient(97));
+    expect(getBrowserReadClient(11155111)).not.toBeNull();
+    expect(getBrowserReadClient(11155111)).toBe(getBrowserReadClient(11155111));
   });
 });

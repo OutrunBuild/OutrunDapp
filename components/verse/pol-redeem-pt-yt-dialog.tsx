@@ -2,13 +2,14 @@
 
 import { useEffect, useId, useRef, useState } from 'react'
 
-import type { Locale, PolPosition, Verse } from '@/lib/data/fixture-repository'
+import type { Locale, PolPosition, Verse } from '@/lib/data/site-data'
 
 import { getCopy } from '../global/copy'
 import { ActionDialogShell } from '../global/action-dialogs'
 import { useVerseBalances } from './trade-balances'
 import { useAccountCenter } from '../global/use-account-center'
 import { useTxCenter, useClearOnConfirmed, type WriteSpec } from '../global/use-tx-center'
+import { useTxConfirm, TxConfirmDialog, type ConfirmReview } from '../global/tx-confirm-dialog'
 import { TxProgressDialog } from '../global/tx-progress-dialog'
 import { TxSuccessDialog, type TxSuccessRow } from '../global/tx-success-dialog'
 import { useTxSuccessGate } from '../global/use-tx-success'
@@ -43,7 +44,7 @@ import { FieldError } from '@/components/ui/field'
  * two Redeem buttons; each triggers this dialog).
  * Mechanism: redeemPT=burn PT and redeem uAsset at the fixed ratio registered once at genesis
  * lock (ratio=mainPoolUAssetUsed/mainPoolPOLRawAmount,
- * i.e. the fixture uAssetPerPol scope, not 1:1); redeemYT=burn YT to claim the settlement's
+ * i.e. the sample uAssetPerPol scope, not 1:1); redeemYT=burn YT to claim the settlement's
  * remaining pool pro rata
  * (uAsset+memecoin, two tokens; per-unit rate=pool×share/circulating YT).
  * Gate is unlocked only (unlockFromLocked settles automatically;
@@ -86,6 +87,7 @@ export function PolRedeemPtYtDialog({
   const { connected, connectAction: toggle } = center
   const { execChain, wrongChain, switchChain } = useVerseExecChain(verse.governanceChain)
   const tx = useTxCenter()
+  const confirm = useTxConfirm(locale, tx)
   const { successOpen, setSuccessOpen, receipt } = useTxSuccessGate(tx)
   // Receipt legs snapshotted at the click (the amount clears on landing).
   const [redeemRows, setRedeemRows] = useState<TxSuccessRow[]>([])
@@ -270,12 +272,46 @@ export function PolRedeemPtYtDialog({
         crossChain: false,
         writeScope: { kind: 'verse', chainId, verseId },
       }
-      void tx.executeSession(spec)
+      await confirm.request(spec)
     } catch {
       setResolveFailed(true)
     } finally {
       setResolving(false)
     }
+  }
+
+  const confirmReview: ConfirmReview = {
+    kind: 'exchange',
+    input: [{ label: copy.burnLabel, amount: formatAmount(parsed, locale), symbol: tokenSymbol }],
+    output:
+      mode === 'pt'
+        ? [
+            {
+              label: copy.receiveLabel,
+              amount: ptOut != null ? formatAmount(ptOut, locale) : '0.00',
+              symbol: verse.raiseAsset ?? '',
+            },
+          ]
+        : [
+            ...(ytMemeOut != null
+              ? [
+                  {
+                    label: copy.receiveLabel,
+                    amount: formatAmount(ytMemeOut, locale),
+                    symbol: verse.symbol,
+                  },
+                ]
+              : []),
+            ...(ytUAssetOut != null
+              ? [
+                  {
+                    label: copy.receiveLabel,
+                    amount: formatAmount(ytUAssetOut, locale),
+                    symbol: verse.raiseAsset ?? '',
+                  },
+                ]
+              : []),
+          ],
   }
 
   return (
@@ -419,7 +455,7 @@ export function PolRedeemPtYtDialog({
             ) : (
               <Button
                 className="swap-panel__cta"
-                disabled={!valid || overBalance || balanceUnknown || !executionReady || resolving || tx.running}
+                disabled={!valid || overBalance || balanceUnknown || !executionReady || resolving || tx.running || confirm.preparing || confirm.open}
                 onClick={() => void startRedeemReview()}
               >
                 {mode === 'pt' ? copy.redeemPt : copy.redeemYt}
@@ -433,6 +469,13 @@ export function PolRedeemPtYtDialog({
           {resolveFailed ? <FieldError>{common.degrade.errorBody}</FieldError> : null}
       </ActionDialogShell>
       </Dialog>
+      <TxConfirmDialog
+        locale={locale}
+        confirm={confirm}
+        title={mode === 'pt' ? copy.redeemPt : copy.redeemYt}
+        confirmLabel={mode === 'pt' ? copy.redeemPt : copy.redeemYt}
+        review={confirmReview}
+      />
       {/* Feedback pair (2026-10-26 弹窗序列纪律): progress = its own button-less dialog
           (second-to-last), confirmed yields to the generic receipt dialog (last). */}
       <TxProgressDialog
@@ -451,7 +494,10 @@ export function PolRedeemPtYtDialog({
         txHash={receipt?.hash}
         txChainId={receipt?.chainId}
         open={successOpen}
-        onOpenChange={setSuccessOpen}
+        onOpenChange={(next) => {
+          setSuccessOpen(next)
+          if (!next) confirm.reset()
+        }}
       />
     </>
   )

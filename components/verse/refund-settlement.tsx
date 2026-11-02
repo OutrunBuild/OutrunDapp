@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react'
 import { useParams } from 'next/navigation'
 import { formatUnits, type Hex } from 'viem'
 
-import type { Locale, Participation } from '@/lib/data/fixture-repository'
+import type { Locale, Participation } from '@/lib/data/site-data'
 import { executionChainId } from '@/lib/web3/chains'
 
 import { Button } from '@/components/ui/button'
@@ -27,7 +27,7 @@ function kindLabel(kind: Participation['kind'], locale: Locale) {
 
 /** Refund settlement body (per-kind legs + total + the sample-anchored claim CTA). Personal
  *  values never ride the server path (same as the 「你的参与」 stat): the SSR legs come from the
- *  participations fixture (empty on onchain builds), so a real wallet reads its own ledger
+ *  SSR participations (empty on onchain builds), so a real wallet reads its own ledger
  *  client-side — normal/preorder legs drop out once their one-shot isRefunded flag flips
  *  (the claim keeps the amounts on chain, MemeverseSettlementImpl.sol:61). The interest leg's
  *  claimed state is not exposed by any view (POLend claimFlags is private) — its recorded
@@ -42,7 +42,7 @@ export function RefundSettlement({
   /** null = raise asset unresolved from the deployment tables; unit slots render empty */
   raiseAsset: string | null
   governanceChain: number
-  /** SSR harness legs (participations fixture; empty on onchain builds) */
+  /** SSR harness legs (SSR participations; empty on onchain builds) */
   harness: RefundLeg[]
 }) {
   const copy = getCopy(locale)

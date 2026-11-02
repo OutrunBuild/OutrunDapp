@@ -1,7 +1,7 @@
 // signal-ui formatting pure-function unit tests. Pins the display standards:
 // compact amounts always show two decimals (min=max=2), formatHex truncates to
 // head-6 + tail-4, formatMarketCap uses fixed B/M/K abbreviations and does not
-// convert per locale, formatStamp/formatDay render in UTC+8 (fixture
+// convert per locale, formatStamp/formatDay render in UTC+8 (sample
 // timestamps are fixed UTC, display converts to UTC+8).
 import { describe, expect, it } from 'vitest';
 

@@ -15,7 +15,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { Separator } from '@/components/ui/separator'
-import type { Locale } from '@/lib/data/fixture-repository'
+import type { Locale } from '@/lib/data/site-data'
 import { isWeb3Configured } from '@/lib/web3/active-provider'
 import { readLastLogin, forgetLastLogin, resolveLoginIdentity } from '@/lib/web3/login-identity'
 import { beginDisconnect, endDisconnect } from '@/lib/web3/disconnect-guard'
@@ -32,7 +32,7 @@ import { formatHex } from './signal-ui'
  * Trigger skin matches the Login button (wallet-control ax-ghost-cta);
  * menu skin follows the locale-menu dropdown anatomy.
  * Mounted only on onchain builds when connected (same gate as the old
- * IdentityButton — useUser must never run in fixture/e2e shells).
+ * IdentityButton — useUser must never run in e2e shells).
  */
 export function AccountMenu({
   locale,

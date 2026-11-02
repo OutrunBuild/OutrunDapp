@@ -4,7 +4,6 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Info, RotateCcw, WalletCards } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
-import { Dialog } from '@/components/ui/dialog'
 import {
   Field,
   FieldDescription,
@@ -25,7 +24,7 @@ import {
 } from '@/components/ui/select'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
-import type { Locale, Asset, YieldSource } from '@/lib/data/fixture-repository'
+import type { Locale, Asset, YieldSource } from '@/lib/data/site-data'
 
 import { getCopy } from '../global/copy'
 import { localePath, parseVerseIdParam } from '../global/routes'
@@ -35,12 +34,9 @@ import { AMOUNT_MAX_CHARS, amountToInputString, sanitizeAmount } from '../global
 import { TxProgressDialog } from '../global/tx-progress-dialog'
 import { TxSuccessDialog, type TxSuccessRow } from '../global/tx-success-dialog'
 import { useTxSuccessGate } from '../global/use-tx-success'
-import { ChevronLeft } from 'lucide-react'
-import { GasEditor, GasSummaryRow } from '../global/gas-setting'
-import { useGasQuote } from '../global/use-gas-quote'
+import { useTxConfirm, TxConfirmDialog } from '../global/tx-confirm-dialog'
 import { useAccountCenter } from '../global/use-account-center'
 import { useTxCenter, type WriteSpec } from '../global/use-tx-center'
-import { ActionDialogShell } from '../global/action-dialogs'
 import {
   deriveVersePreorderUsed,
   readAllowances,
@@ -154,14 +150,14 @@ export function ParticipationPanel({
   /** Chain `previewPreorderCapacity` remaining, uAsset 18-dec base units; null = unread */
   preorderRemainingBase: string | null
   leverageInterestRaised: number
-  /** Sample wallet balances (symbol→cross-chain total, balances fixture; symbols missing from the snapshot are absent from the table → slot state) */
+  /** Sample wallet balances (symbol→cross-chain total, SSR balances; symbols missing from the snapshot are absent from the table → slot state) */
   walletBalances: Record<string, number>
   sourceRef: string
   /** Verse's governance chain (execution chain; lib/web3 executionChainId) */
   governanceChain: number
   governanceChainName: string
   /** Chains whose subgraph actually holds this verse (landed set); null = source carries no
-   *  per-chain presence data (fixture snapshot), so only the governance chain can execute */
+   *  per-chain presence data (source snapshot), so only the governance chain can execute */
   deployedChainIds: number[] | null
 }) {
   const copy = getCopy(locale)
@@ -200,51 +196,11 @@ export function ParticipationPanel({
   // Preparation generation: the dialog opens before the reads return, so a closed/re-submitted
   // window must never be handed the previous window's spec (stale amounts would be signed).
   const prepareSeq = useRef(0)
-  // Prepared write shown by the review dialog; Confirm releases it to the wallet pipeline
-  // (gas settings from the dialog are merged in at that moment).
-  const [pendingSpec, setPendingSpec] = useState<WriteSpec | null>(null)
-  const [gasOverride, setGasOverride] = useState<{
-    gasLimit: bigint
-    maxFeePerGas: bigint
-    maxPriorityFeePerGas: bigint
-  } | null>(null)
-  // The gas editor replaces the dialog body (no stacked overlay); `gasLeaving` drives the
-  // fade-out half of the swap so the two views never cross-fade into a mush.
-  const [gasEditing, setGasEditing] = useState(false)
-  const [gasLeaving, setGasLeaving] = useState(false)
-  const gasTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const gasBackRef = useRef<HTMLButtonElement | null>(null)
-  const gasRowRef = useRef<HTMLButtonElement | null>(null)
-  const gasEditPrev = useRef(false)
-  const gasQuote = useGasQuote({
-    locale,
-    chainId: pendingSpec?.expectedChainId ?? null,
-    eoa: ((pendingSpec?.account ?? pendingSpec?.review?.account) as Hex | undefined) ?? null,
-    kernel: (pendingSpec?.kernel as Hex | undefined) ?? null,
-    data: pendingSpec?.batchCallData ?? null,
-    active: pendingSpec != null && tx.display === 'idle',
-    resetToken: pendingSpec,
-    onResolved: setGasOverride,
-  })
-
-  // Open only once everything the dialog paints is in hand: the prepared write and, for the
-  // embedded wallet, its fee quote. Opening earlier pops the Network Fee row into an already
-  // rendered card, which reads as a layout jitter — the body must paint once, complete.
-  useEffect(() => {
-    if (reviewing || pendingSpec == null) return
-    const open = () => {
-      setResolving(false)
-      setReviewing(true)
-    }
-    if (gasQuote.settled) {
-      open()
-      return
-    }
-    // A quote that never settles must not strand the click: the wallet prices itself when the
-    // dApp passes no fee, so the row is optional and the review still opens.
-    const id = setTimeout(open, 4000)
-    return () => clearTimeout(id)
-  }, [gasQuote.settled, pendingSpec, reviewing])
+  // Shared confirmation: embedded wallets review here (spec staged, gas row, Confirm);
+  // external wallets execute straight into their own prompt.
+  const confirm = useTxConfirm(locale, tx)
+  // Receipt legs are snapshotted at the Confirm click (the form's amounts clear on landing).
+  const receiptSnapshotRef = useRef<TxSuccessRow[]>([])
 
   // A confirmed participation is the only writer to this panel's aggregate numbers: re-read
   // them through the wallet provider (the same RPC that confirmed the receipt) as soon as the
@@ -257,43 +213,11 @@ export function ParticipationPanel({
     if (tx.display === 'confirmed') afterWrite()
   }, [tx.display, afterWrite])
 
-  // Fade-out, swap, fade-in. Reduced motion is handled in CSS (transition off).
-  useEffect(() => {
-    return () => {
-      if (gasTimer.current) clearTimeout(gasTimer.current)
-    }
-  }, [])
-
-  // Hand focus to the back control / summary row after the swap so the dialog card
-  // itself never holds the focus ring.
-  useEffect(() => {
-    if (gasEditing === gasEditPrev.current) return
-    gasEditPrev.current = gasEditing
-    const target = gasEditing ? gasBackRef.current : gasRowRef.current
-    target?.focus({ preventScroll: true })
-  }, [gasEditing])
-
-  // Leaving the gas view never strands an invalid custom price: fall back to the average
-  // preset so Confirm cannot sit disabled with the error hidden behind the other view.
-  function leaveGasView(): void {
-    if (gasQuote.invalid) gasQuote.select('market')
-    switchGasView(false)
-  }
-
-  function switchGasView(next: boolean): void {
-    if (next === gasEditing || gasLeaving) return
-    setGasLeaving(true)
-    gasTimer.current = setTimeout(() => {
-      gasTimer.current = null
-      setGasEditing(next)
-      setGasLeaving(false)
-    }, 110)
-  }
   const [invalid, setInvalid] = useState(false)
 
   // Pay-asset balances read client-side through the wallet provider: personal values never ride
   // SSR — same pattern as the faucet PSM dialog; the SSR sample table below stays the
-  // fixture/e2e source so recorded baselines keep their balances.
+  // e2e source so recorded baselines keep their balances.
   const activeProvider = useActiveEip1193Provider()
   const [liveBalances, setLiveBalances] = useState<
     Record<string, { base: bigint; decimals: number }>
@@ -409,7 +333,7 @@ export function ParticipationPanel({
   const preorderInvalid = invalid && !preorderOnly && preorderEnabled && numericPreorder <= 0
   // The PSM mints at par minus the on-chain mint fee (tin): a reserve payment lands as
   // amount × (1 − tin) uAsset. The rate rides the reserve option (chain read on the onchain
-  // build, PSM pair sample in fixture mode); an unread rate falls back to par and renders no
+  // build, a PSM pair sample otherwise); an unread rate falls back to par and renders no
   // fee row (null 不渲染) instead of inventing one.
   const payIsUAssetSymbol = payAsset === '' || payAsset === raiseAssetSymbol
   const reserveFee =
@@ -465,7 +389,7 @@ export function ParticipationPanel({
       : null
   const leverageExceededFloat =
     leverageQuota != null && leverageHeadroom != null && leverageQuota > leverageHeadroom
-  // Stake path conversion: sy asset converted to uAsset at real-time value (fixture anchorValue sample rate; a missing rate sample does not open a placeholder slot — it falls back to par 1);
+  // Stake path conversion: sy asset converted to uAsset at real-time value (sample anchorValue sample rate; a missing rate sample does not open a placeholder slot — it falls back to par 1);
   // direct=par minus the PSM mint fee (reserveFee), uAsset=par
   const convertedAmount =
     numericAmount *
@@ -568,15 +492,8 @@ export function ParticipationPanel({
       setPreorderAmount('')
     }
     tx.reset()
+    confirm.reset()
     setInvalid(false)
-    setPendingSpec(null)
-    setGasOverride(null)
-    setGasEditing(false)
-    setGasLeaving(false)
-    if (gasTimer.current) {
-      clearTimeout(gasTimer.current)
-      gasTimer.current = null
-    }
   }
 
   // Participation is per chain: every chain whose subgraph actually holds this verse runs
@@ -598,9 +515,9 @@ export function ParticipationPanel({
   // A prepared write belongs to the chain it was read on: a wallet that moves during review
   // would otherwise sign it on another chain. The cached chainId is exactly what goes stale
   // after an in-wallet switch, so ask the provider and reset only on a real move.
-  const preparedChainId = pendingSpec?.expectedChainId ?? null
+  const preparedChainId = confirm.pendingSpec?.expectedChainId ?? null
   useEffect(() => {
-    if (!reviewing || tx.display !== 'idle' || preparedChainId == null) return
+    if (!confirm.open || tx.display !== 'idle' || preparedChainId == null) return
     // The cache agreeing with the spec is the normal case (the review was just prepared on
     // the probed chain): nothing new to verify, so no extra round trip. A disagreement means
     // either the cache went stale or the wallet moved — only the provider can tell them apart.
@@ -619,7 +536,7 @@ export function ParticipationPanel({
     return () => {
       cancelled = true
     }
-  }, [center.chainId, execChains, preparedChainId, reviewing, tx.display])
+  }, [center.chainId, execChains, preparedChainId, confirm.open, tx.display])
 
   // Wired execution matrix (funding truth = IOutrunRouter matrix): uAsset-direct legs hit the
   // launcher (single genesis/preorder) or the router (combined); reserve legs mint through the
@@ -708,7 +625,7 @@ export function ParticipationPanel({
   }
 
   // Preorder tab: Verse-level capacity (on-chain preorderMaxCapacity)=(standard genesis funds+leverage debt principal)×70%×capacity ratio;
-  // debt principal=interest received÷rate; used=on-chain preorder total snapshot (fixture preorderRaised); remaining=capacity−used (first come, first served)
+  // debt principal=interest received÷rate; used=on-chain preorder total snapshot (sample preorderRaised); remaining=capacity−used (first come, first served)
   const versePreorderBase =
     liveAggregates != null
       ? asBaseFloat(liveAggregates.normalBase + liveAggregates.debtBase)
@@ -876,22 +793,17 @@ export function ParticipationPanel({
       versePreorderRemaining,
       mainMintBase != null ? asBaseFloat(mainMintBase) : convertedAmount,
     )
-  // One-click preorder shares the verse-level capacity the preorder tab already gates on: the
-  // per-user cap (preorderCap) can pass while the verse's remaining capacity cannot (the chain
-  // reverts InvalidLength), so the submit gate must honour both. Unknown remaining → no gate
-  // (null renders nothing), matching the tab's snapshot-missing discipline.
-  const oneClickRemainingExceeded =
-    !preorderOnly &&
-    preorderEnabled &&
-    preorderRemainingExceeded(
-      exactRemainingBase,
-      preorderMintBase,
-      versePreorderRemaining,
-      preorderMintBase != null ? asBaseFloat(preorderMintBase) : netPreorderAmount,
-    )
+  // One-click preorder carries NO verse-level capacity gate: its genesis leg runs first inside
+  // the same transaction (OutrunRouter.genesisAndPreorder → _runGenesisLeg then _runPreorderLeg)
+  // and the chain's preorder cap is measured on the funds that leg just added, so the per-user
+  // cap (the same genesis share, preorderExceeded above) always binds no later than the verse
+  // ceiling. Additive gating on the pre-tx remaining was both redundant (it only ever fired
+  // together with the per-user cap) and wrong on an unfunded verse (remaining 0 → a valid combo
+  // read as "超出预购容量——最多可预购 0"). The preorder tab, whose tx has no genesis leg, keeps
+  // the verse-remaining gate above.
 
   // Payment asset wallet balance. The connected build reads exact base units (bigint) — the
-  // balance gate and Max fill use those integers directly; fixture samples stay float and are
+  // balance gate and Max fill use those integers directly; samples stay float and are
   // display-only (never a gate on the real build).
   const exactBalanceOf = (symbol: string) =>
     center.source === 'real' ? (liveBalances[symbol] ?? null) : null
@@ -923,7 +835,7 @@ export function ParticipationPanel({
   const preorderWalletBalanceText = balanceTextOf(effectivePreorderAsset)
   const mainBalanceBase = exactBalanceOf(payAsset)?.base ?? null
   const preorderBalanceBase = exactBalanceOf(effectivePreorderAsset)?.base ?? null
-  // Insufficient balance: exact integer comparison when the wallet read landed; the fixture
+  // Insufficient balance: exact integer comparison when the wallet read landed; the sample
   // sample falls back to the float comparison for demo parity.
   const balanceShort =
     mainBalanceBase != null
@@ -1518,17 +1430,14 @@ export function ParticipationPanel({
   /**
    * Open the review window and prepare its write.
    *
-   * The click path is exactly two wallet round trips: the live chain check (which must pass
-   * before a dialog may open — a wrong chain must never reach it) and then the allowance read,
-   * which runs behind the already-open dialog. Everything else (verse registry, decimals) is
-   * prefetched, and the gas row is quoted inside the dialog.
-   * Confirm stays disabled until the spec lands (`pendingSpec == null`).
+   * The click path is the live chain check plus the spec/allowance read; the shared
+   * confirmation (`useTxConfirm`) then opens after the fee quote lands. Confirm stays
+   * disabled until the spec is staged (`confirm.pendingSpec == null`).
    */
   function startPreparation(): void {
     warmSession()
     const seq = ++prepareSeq.current
-    setPendingSpec(null)
-    setGasOverride(null)
+    setReviewing(false)
     setResolveFailed(false)
     setResolving(true)
     void (async () => {
@@ -1555,9 +1464,12 @@ export function ParticipationPanel({
           setReviewing(true)
           return
         }
-        // The open effect below takes over: it waits for the fee quote so the card renders in
-        // one pass, and only then releases the form CTA.
-        setPendingSpec(spec)
+        // Both wallet kinds go through the shared confirmation: embedded wallets stage a
+        // review (gas row + Confirm); external wallets execute into their own prompt.
+        await confirm.request(spec, {
+          onBeforeExecute: () => setReceiptRows(receiptSnapshotRef.current),
+        })
+        if (seq === prepareSeq.current) setResolving(false)
         handedOff = true
       } catch (error) {
         if (seq !== prepareSeq.current) return
@@ -1803,6 +1715,12 @@ export function ParticipationPanel({
     }
     return [{ ...payReviewRows[0]!, amountText: mainPayText }]
   })()
+  // Receipt legs are snapshotted at the Confirm click (the form's amounts clear on landing);
+  // the shared confirmation calls this ref's reader through onBeforeExecute.
+  receiptSnapshotRef.current = payRowsExact.map((row) => ({
+    label: row.label,
+    value: `${row.amountText} ${row.asset}`,
+  }))
   const paySection = (
     <section
       className="participation-review__group participation-review__group--pay"
@@ -1839,10 +1757,7 @@ export function ParticipationPanel({
           (preorderOnly && (versePreorderRemaining == null || preorderTabExceeded)) ||
           (!preorderOnly &&
             preorderEnabled &&
-            (numericPreorder <= 0 ||
-              preorderExceeded ||
-              oneClickRemainingExceeded ||
-              preorderBalanceShort))
+            (numericPreorder <= 0 || preorderExceeded || preorderBalanceShort))
         ) {
           setInvalid(true)
           return
@@ -2113,9 +2028,7 @@ export function ParticipationPanel({
                     ) : null}
                   </Field>
                   <Field data-invalid={
-                    preorderInvalid || preorderExceeded || oneClickRemainingExceeded || preorderBalanceShort
-                      ? true
-                      : undefined
+                    preorderInvalid || preorderExceeded || preorderBalanceShort ? true : undefined
                   }>
                     <div className="participation-field-head">
                       <FieldLabel htmlFor="preorder-amount">{copy.verse.preorderAmountLabel}</FieldLabel>
@@ -2138,9 +2051,7 @@ export function ParticipationPanel({
                     value={preorderAmount}
                     maxLength={AMOUNT_MAX_CHARS}
                     aria-invalid={
-                      preorderInvalid || preorderExceeded || oneClickRemainingExceeded || preorderBalanceShort
-                        ? true
-                        : undefined
+                      preorderInvalid || preorderExceeded || preorderBalanceShort ? true : undefined
                     }
                     aria-describedby={
                       preorderBalanceShort && !preorderExceeded ? 'preorder-balance-error' : undefined
@@ -2161,14 +2072,6 @@ export function ParticipationPanel({
                       {copy.verse.preorderCapExceeded.replace(
                         '{cap}',
                         `${capText ?? ''} ${raiseAssetSymbol}`,
-                      )}
-                    </FieldError>
-                  ) : null}
-                  {oneClickRemainingExceeded && versePreorderRemaining != null ? (
-                    <FieldError>
-                      {copy.verse.preorderCapacityExceeded.replace(
-                        '{cap}',
-                        `${remainingText ?? ''} ${raiseAssetSymbol}`,
                       )}
                     </FieldError>
                   ) : null}
@@ -2236,6 +2139,9 @@ export function ParticipationPanel({
           // opens): a double submit must not start a second preparation generation.
           disabled={
             resolving ||
+            confirm.preparing ||
+            confirm.open ||
+            reviewing ||
             (mode === 'leverage' && !leverageReady) ||
             (preorderOnly && versePreorderRemaining == null)
           }
@@ -2243,144 +2149,93 @@ export function ParticipationPanel({
           {copy.verse.review}
         </Button>
       )}
-      {reviewing ? (
-        <Dialog
-          open
-          onOpenChange={(open) => {
-            if (!open) resetReview()
-          }}
-        >
-          <ActionDialogShell
-            title={
-              gasEditing
-                ? copy.verse.gasNetworkFee
-                : tx.display === 'confirmed'
-                  ? copy.verse.reviewTitleDone
-                  : copy.verse.reviewTitle
-            }
-            closeLabel={copy.common.close}
-            toolbar={
-              gasEditing ? (
-                <button
-                  ref={gasBackRef}
-                  type="button"
-                  className="pol-mint__back"
-                  aria-label={copy.common.back}
-                  onClick={() => leaveGasView()}
-                >
-                  <ChevronLeft aria-hidden="true" size={16} />
-                </button>
-              ) : undefined
-            }
-          >
+      <TxConfirmDialog
+        locale={locale}
+        confirm={confirm}
+        open={confirm.open || reviewing}
+        title={copy.verse.reviewTitle}
+        confirmLabel={copy.verse.confirm}
+        review={{
+          kind: 'custom',
+          content: (
             <div
               className="participation-review participation-review--dialog"
-              data-leaving={gasLeaving ? 'true' : undefined}
               aria-live="polite"
             >
-              {gasEditing && gasQuote.ready ? (
-                <GasEditor
-                  quote={gasQuote}
-                  title={copy.verse.gasTitle}
-                  onDone={() => leaveGasView()}
-                />
-              ) : (
-              <>
               <p className="participation-review__meta">{reviewMetaParts.join(' · ')}</p>
               {genesisSection}
-                  {paySection}
-                  {gasQuote.ready ? (
-                    <GasSummaryRow
-                      buttonRef={gasRowRef}
-                      label={copy.verse.gasNetworkFee}
-                      value={gasQuote.rowValue}
-                      usd={gasQuote.rowUsd}
-                      onEdit={() => switchGasView(true)}
-                    />
-                  ) : null}
-                  <SourceRef value={sourceRef} />
-                  {gasQuote.ready && gasQuote.invalid ? (
-                    <FieldError>{copy.verse.gasInvalid}</FieldError>
-                  ) : null}
-                  {center.source === 'real' && wiredKind == null ? (
-                    <p className="participation-review__note" role="note">
-                      {fill(copy.verse.reviewUnwired, { asset: payAsset })}
-                    </p>
-                  ) : null}
-                  <div
-                    className={
-                      singleAction
-                        ? 'participation-review__actions participation-review__actions--single'
-                        : 'participation-review__actions'
-                    }
-                  >
-                    <Button variant="outline" onClick={resetReview}>
-                      <RotateCcw data-icon="inline-start" aria-hidden="true" />
-                      {copy.verse.revise}
-                    </Button>
-                    {center.source === 'real' && !connected ? (
-                      <Button className="ax-ghost-cta" onClick={connectAction}>
-                        {copy.common.connect}
-                      </Button>
-                    ) : wrongChain || liveWrongChain ? (
-                      <SwitchChainCta
-                        locale={locale}
-                        execChain={switchChainId}
-                        chainName={switchChainName}
-                        onSwitch={switchChain}
-                        onSwitched={startPreparation}
-                        className="ax-ghost-cta"
-                      />
-                    ) : center.source === 'real' && wiredKind == null ? null : (
-                      <Button
-                        className="ax-ghost-cta"
-                        // The review body stays mounted under the progress dialog while the
-                        // write runs, so tx.running must lock the confirm against re-entry.
-                        disabled={
-                          resolving ||
-                          tx.running ||
-                          pendingSpec == null ||
-                          (gasQuote.ready && gasQuote.invalid)
-                        }
-                        data-blocked={
-                          resolving
-                            ? 'resolving'
-                            : tx.running
-                              ? 'running'
-                              : pendingSpec == null
-                                ? 'unprepared'
-                                : gasQuote.ready && gasQuote.invalid
-                                  ? 'gas-invalid'
-                                  : undefined
-                        }
-                        onClick={() => {
-                          // The dialog opens before the allowance read returns, so Confirm can
-                          // only fire once the spec is in hand (a failed preparation keeps it
-                          // disabled and shows the degrade line instead).
-                          if (!pendingSpec) return
-                          const spec = gasOverride ? { ...pendingSpec, ...gasOverride } : pendingSpec
-                          // Receipt legs snapshot: the form's amount fields clear on landing,
-                          // so the success dialog cannot re-derive them from live state.
-                          setReceiptRows(
-                            payRowsExact.map((row) => ({
-                              label: row.label,
-                              value: `${row.amountText} ${row.asset}`,
-                            })),
-                          )
-                          void tx.executeSession(spec)
-                        }}
-                      >
-                        {copy.verse.confirm}
-                      </Button>
-                    )}
-                  </div>
-              {resolveFailed ? <FieldError>{copy.common.degrade.errorBody}</FieldError> : null}
-              </>
-              )}
+              {paySection}
             </div>
-          </ActionDialogShell>
-        </Dialog>
-      ) : null}
+          ),
+        }}
+        footer={
+          <>
+            <SourceRef value={sourceRef} />
+            {center.source === 'real' && wiredKind == null ? (
+              <p className="participation-review__note" role="note">
+                {fill(copy.verse.reviewUnwired, { asset: payAsset })}
+              </p>
+            ) : null}
+            {resolveFailed ? <FieldError>{copy.common.degrade.errorBody}</FieldError> : null}
+          </>
+        }
+        actions={
+          <div
+            className={
+              singleAction
+                ? 'participation-review__actions participation-review__actions--single'
+                : 'participation-review__actions'
+            }
+          >
+            <Button variant="outline" onClick={resetReview}>
+              <RotateCcw data-icon="inline-start" aria-hidden="true" />
+              {copy.verse.revise}
+            </Button>
+            {center.source === 'real' && !connected ? (
+              <Button className="ax-ghost-cta" onClick={connectAction}>
+                {copy.common.connect}
+              </Button>
+            ) : wrongChain || liveWrongChain ? (
+              <SwitchChainCta
+                locale={locale}
+                execChain={switchChainId}
+                chainName={switchChainName}
+                onSwitch={switchChain}
+                onSwitched={startPreparation}
+                className="ax-ghost-cta"
+              />
+            ) : center.source === 'real' && wiredKind == null ? null : (
+              <Button
+                className="ax-ghost-cta"
+                // The review body stays mounted under the progress dialog while the write
+                // runs, so `running` must lock Confirm against re-entry.
+                disabled={
+                  resolving ||
+                  confirm.running ||
+                  confirm.pendingSpec == null ||
+                  confirm.gasFailed ||
+                  confirm.invalid
+                }
+                data-blocked={
+                  resolving
+                    ? 'resolving'
+                    : confirm.running
+                      ? 'running'
+                      : confirm.pendingSpec == null
+                        ? 'unprepared'
+                        : confirm.gasFailed || confirm.invalid
+                          ? 'gas-invalid'
+                          : undefined
+                }
+                onClick={() => void confirm.execute()}
+              >
+                {copy.verse.confirm}
+              </Button>
+            )}
+          </div>
+        }
+        onClose={resetReview}
+      />
       {/* Feedback pair (dialog stacking discipline): progress = its own button-less dialog
           stacked on the review dialog (always second-to-last); confirmed yields to the
           generic receipt dialog, the last one. */}

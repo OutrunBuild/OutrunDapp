@@ -8,7 +8,7 @@
  * outcomes stay here until dismissed via the shell ✕ (error rows meanwhile render in the
  * underlying action dialog). Harness builds never open it (tx.active is inert).
  */
-import type { Locale } from '@/lib/data/fixture-repository'
+import type { Locale } from '@/lib/data/site-data'
 
 import { getCopy } from './copy'
 import { ActionDialogShell } from './action-dialogs'

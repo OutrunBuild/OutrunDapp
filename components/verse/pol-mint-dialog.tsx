@@ -3,13 +3,14 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { ArrowDown, ArrowLeftRight } from 'lucide-react'
 
-import type { Locale, PolPosition, Verse } from '@/lib/data/fixture-repository'
+import type { Locale, PolPosition, Verse } from '@/lib/data/site-data'
 
 import { getCopy } from '../global/copy'
 import { useVerseBalances } from './trade-balances'
 import { useAccountCenter } from '../global/use-account-center'
 import { ActionDialogShell, DialogCta } from '../global/action-dialogs'
 import { useTxCenter, useClearOnConfirmed, type WriteSpec } from '../global/use-tx-center'
+import { useTxConfirm, TxConfirmDialog, type ConfirmReview } from '../global/tx-confirm-dialog'
 import { TxProgressDialog } from '../global/tx-progress-dialog'
 import { TxSuccessDialog, type TxSuccessRow } from '../global/tx-success-dialog'
 import { useTxSuccessGate } from '../global/use-tx-success'
@@ -27,11 +28,12 @@ import { toBaseUnits } from '@/lib/web3/base-units'
 import { mintPolEstimateFromPrice, mintPolTargetFromQuote } from '@/lib/web3/mint-pol'
 import { SwapSettings } from '../global/swap-settings'
 import { formatAmount } from '../global/signal-ui'
-import { AMOUNT_MAX_CHARS, amountToInputString, sanitizeAmount, trimFractionZeros, typedAmountPositive } from '../global/amount-input'
+import { AMOUNT_MAX_CHARS, amountToInputString, derivedAmountToInputString, sanitizeAmount, trimFractionZeros, typedAmountPositive } from '../global/amount-input'
 import { fmtTokenAmount, fmtTokenAmountExact, fmtUsd } from '../global/amount-format'
 import { getSlippageIssue, slippageToNumber } from '../global/slippage-input'
 import { parseVerseIdParam } from '../global/routes'
 import { useVerseExecChain } from '../global/switch-chain-cta'
+import { usePoolMintQuote } from './pool-mint-quote'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogTrigger } from '@/components/ui/dialog'
 import { FieldError } from '@/components/ui/field'
@@ -62,7 +64,7 @@ export function PolMintDialog({
   locale: Locale
   verse: Verse
   pol: PolPosition
-  /** Main-pool price: 1 memecoin = price uAsset (derived from the fixture candle close); null=no sample */
+  /** Main-pool price: 1 memecoin = price uAsset (derived from the sample candle close); null=no sample */
   price: number | null
   /** uAsset USD sample price; null=hide the USD conversion row */
   uAssetUsd: number | null
@@ -73,6 +75,7 @@ export function PolMintDialog({
   const { connected, connectAction: toggle } = center
   const { execChain, wrongChain, switchChain } = useVerseExecChain(verse.governanceChain)
   const tx = useTxCenter()
+  const confirm = useTxConfirm(locale, tx)
   const { successOpen, setSuccessOpen, receipt } = useTxSuccessGate(tx)
   // Receipt legs snapshotted at the click (both input fields clear on landing).
   const [mintRows, setMintRows] = useState<TxSuccessRow[]>([])
@@ -80,6 +83,7 @@ export function PolMintDialog({
   const rawVerseId = params?.verseId
   const verseId = parseVerseIdParam(rawVerseId)
   const [memeAmount, setMemeAmount] = useState('')
+  const [open, setOpen] = useState(false)
   const receiveLabelId = useId()
   const memeBalanceErrorId = useId()
   const uBalanceErrorId = useId()
@@ -90,6 +94,12 @@ export function PolMintDialog({
   const [slippageText, setSlippageText] = useState('0.5')
   const [deadlineText, setDeadlineText] = useState('10')
   const [rateInverted, setRateInverted] = useState(false)
+  // Which field the user typed last: the live ratio refresh re-derives the OTHER side only.
+  const lastEdited = useRef<'meme' | 'u' | null>(null)
+  const memeRef = useRef(memeAmount)
+  const uRef = useRef(uAmount)
+  memeRef.current = memeAmount
+  uRef.current = uAmount
   const [resolving, setResolving] = useState(false)
   const [resolveFailed, setResolveFailed] = useState(false)
   useClearOnConfirmed(tx.display, () => {
@@ -98,7 +108,7 @@ export function PolMintDialog({
   })
 
   // Wallet-provider balances (onchain builds): fills the supply-side Balance rows the SSR leaves
-  // slotted; re-reads when a mint confirms here. Fixture builds keep the SSR samples.
+  // slotted; re-reads when a mint confirms here. Unconnected renders keep the SSR samples.
   const [settleTick, setSettleTick] = useState(0)
   const prevDisplayRef = useRef<string | null>(null)
   useEffect(() => {
@@ -146,10 +156,43 @@ export function PolMintDialog({
   // not a protocol invariant — uAsset calibration is operational (arbitrary decimals allowed).
   const uAssetDecimals = uExact?.decimals ?? 18
   const memecoinDecimals = memeExact?.decimals ?? 18
-  const polOut =
-    valid && price != null && price > 0
-      ? mintPolEstimateFromPrice({ uAssetAmount: uVal, price, uAssetDecimals, memecoinDecimals })
+  // The page `price` is a snapshot; the launcher quotes the pool's exact composition at
+  // execution. Read it live while the dialog is open so the linked side, the POL estimate
+  // and the confirm all describe the same settlement.
+  const liveMint = usePoolMintQuote({
+    verseId,
+    enabled: open && center.source === 'real' && connected && !wrongChain,
+  })
+  const livePrice = liveMint.quote?.ratio ?? price
+  // The live ratio moves while the dialog sits open; re-derive the side the user did not
+  // type so the displayed pair never drifts from the price execution will use.
+  useEffect(() => {
+    if (livePrice == null || livePrice <= 0) return
+    const meme = Number(memeRef.current)
+    const u = Number(uRef.current)
+    if (lastEdited.current === 'meme' && Number.isFinite(meme) && meme > 0) {
+      setUAmount(derivedAmountToInputString(meme * livePrice, uAssetDecimals))
+    } else if (lastEdited.current === 'u' && Number.isFinite(u) && u > 0) {
+      setMemeAmount(derivedAmountToInputString(u / livePrice, memecoinDecimals))
+    }
+  }, [livePrice, uAssetDecimals, memecoinDecimals])
+  const livePolOut =
+    valid && liveMint.quote != null
+      ? (() => {
+          const uRaw = toBaseUnits(uAmount, uAssetDecimals)
+          const memeRaw = toBaseUnits(memeAmount, memecoinDecimals)
+          const lpFromU = (uRaw * liveMint.quote.reference) / liveMint.quote.quotedUAsset
+          const lpFromMeme =
+            (memeRaw * liveMint.quote.reference) / liveMint.quote.quotedMemecoin
+          const achievable = lpFromU < lpFromMeme ? lpFromU : lpFromMeme
+          return Number(achievable) / 10 ** liveMint.quote.polDecimals
+        })()
       : null
+  const polOut =
+    livePolOut ??
+    (valid && price != null && price > 0
+      ? mintPolEstimateFromPrice({ uAssetAmount: uVal, price, uAssetDecimals, memecoinDecimals })
+      : null)
   // Slippage validation (see getSlippageIssue/slippageToNumber in global/slippage-input):
   // while out of bounds, protected-value derivation falls back to the '--' slot
   const slippage = slippageToNumber(slippageText)
@@ -192,8 +235,6 @@ export function PolMintDialog({
       const uDesired = toBaseUnits(uAmount, uDecimals)
       if (memeDesired === 0n || uDesired === 0n) throw new Error('typed amount below one base unit')
       const slippageBps = Math.round(slippage * 100)
-      const memeMin = (memeDesired * BigInt(10000 - slippageBps)) / 10000n
-      const uMin = (uDesired * BigInt(10000 - slippageBps)) / 10000n
       // Exact-mode target from the pool's current composition (the launcher re-quotes it and
       // rejects any budget shortfall); 1 POL of reference liquidity keeps the quote precise.
       // Runs alongside the allowance legs: both must be fresh at the click.
@@ -221,19 +262,30 @@ export function PolMintDialog({
         quotedMemecoin: quote.amountB,
         slippageBps,
       })
+      // Execute the ratio-matched budgets behind the target, not the typed over-supply:
+      // the launcher pulls `amountIn*Desired`, and a desired-side floor could sit above the
+      // amount the exact quote actually uses (the same TooMuchSlippage class Add fixed).
+      const usedUAsset =
+        (outDesired * quote.amountA + referenceLiquidity - 1n) / referenceLiquidity
+      const usedMemecoin =
+        (outDesired * quote.amountB + referenceLiquidity - 1n) / referenceLiquidity
+      const uMin = (usedUAsset * BigInt(10000 - slippageBps)) / 10000n
+      const memeMin = (usedMemecoin * BigInt(10000 - slippageBps)) / 10000n
+      setUAmount(trimFractionZeros(formatUnits(usedUAsset, uDecimals)))
+      setMemeAmount(trimFractionZeros(formatUnits(usedMemecoin, memeDecimals)))
       const deadlineSecs = BigInt(Math.floor(Date.now() / 1000) + (Number(deadlineText) || 10) * 60)
       const approvals = [
-        ...(memeAllow < memeDesired
-          ? [approvalCall(session.verse.memecoin, launcher, memeDesired)]
+        ...(memeAllow < usedMemecoin
+          ? [approvalCall(session.verse.memecoin, launcher, usedMemecoin)]
           : []),
-        ...(uAllow < uDesired
-          ? [approvalCall(session.verse.uAsset, launcher, uDesired)]
+        ...(uAllow < usedUAsset
+          ? [approvalCall(session.verse.uAsset, launcher, usedUAsset)]
           : []),
       ]
       const action = mintPolCall(launcher, {
         verseId: BigInt(verseId),
-        amountInUAssetDesired: uDesired,
-        amountInMemecoinDesired: memeDesired,
+        amountInUAssetDesired: usedUAsset,
+        amountInMemecoinDesired: usedMemecoin,
         amountInUAssetMin: uMin,
         amountInMemecoinMin: memeMin,
         amountOutDesired: outDesired,
@@ -250,7 +302,7 @@ export function PolMintDialog({
           account: eoa,
           targetContract: launcher,
           functionName: 'mintPOLToken',
-          inputs: `${formatUnits(memeDesired, memeDecimals)} ${verse.symbol} + ${formatUnits(uDesired, uDecimals)} ${verse.raiseAsset ?? ''}`,
+          inputs: `${formatUnits(usedMemecoin, memeDecimals)} ${verse.symbol} + ${formatUnits(usedUAsset, uDecimals)} ${verse.raiseAsset ?? ''}`,
           minOutput: outDesired > 0n ? `${formatUnits(outDesired, polDecimals)} ${polSymbol}` : '—',
           fee: '—',
           gasPayer: eoa,
@@ -266,7 +318,7 @@ export function PolMintDialog({
         expectedChainId: chainId,
         batchCallData: batch,
         calls,
-        quoteId: `mint:${verseId}:${memeDesired}:${uDesired}`,
+        quoteId: `mint:${verseId}:${usedMemecoin}:${usedUAsset}`,
         minOutput: outDesired.toString(),
         slippageBps,
         deadline: Number(deadlineSecs),
@@ -280,12 +332,12 @@ export function PolMintDialog({
       setMintRows([
         {
           label: common.txYouSupplied,
-          value: fmtTokenAmount(Number(memeAmount), locale),
+          value: fmtTokenAmount(Number(formatUnits(usedMemecoin, memeDecimals)), locale),
           symbol: verse.symbol,
         },
         {
           label: common.txYouSupplied,
-          value: fmtTokenAmount(Number(uAmount), locale),
+          value: fmtTokenAmount(Number(formatUnits(usedUAsset, uDecimals)), locale),
           symbol: verse.raiseAsset ?? undefined,
         },
         ...(quotedOut != null
@@ -298,7 +350,7 @@ export function PolMintDialog({
             ]
           : []),
       ])
-      void tx.executeSession(spec)
+      await confirm.request(spec)
     } catch (error) {
       // Dev-only: the UI collapses every prepare failure into one generic line.
       if (process.env.NODE_ENV !== 'production') {
@@ -311,29 +363,67 @@ export function PolMintDialog({
   }
 
   // Two-side linkage: both sides equal in value across the main pool's full range;
-  // the other side is back-computed at the price ratio
+  // the other side is back-computed at the price ratio. Derived side formats at its own token
+  // decimals (derivedAmountToInputString) — a low-priced pair pushes the linked amount below
+  // 1e-6, where the Max-prefill formatter's empty string would blank a real figure.
   const onMemeInput = (raw: string) => {
     setMemeAmount(raw)
+    lastEdited.current = 'meme'
     const value = Number(raw)
-    setUAmount(price != null && price > 0 && value > 0 ? amountToInputString(value * price) : '')
+    setUAmount(
+      livePrice != null && livePrice > 0 && value > 0
+        ? derivedAmountToInputString(value * livePrice, uAssetDecimals)
+        : '',
+    )
   }
   const onUInput = (raw: string) => {
     setUAmount(raw)
+    lastEdited.current = 'u'
     const value = Number(raw)
-    setMemeAmount(price != null && price > 0 && value > 0 ? amountToInputString(value / price) : '')
+    setMemeAmount(
+      livePrice != null && livePrice > 0 && value > 0
+        ? derivedAmountToInputString(value / livePrice, memecoinDecimals)
+        : '',
+    )
   }
 
   // display formatting goes through global/amount-format (fmtUsd/fmtTokenAmount) — raw float
   // products carry precision noise
   const memeUsd =
-    uAssetUsd == null || !valid || price == null || price <= 0
+    uAssetUsd == null || !valid || livePrice == null || livePrice <= 0
       ? null
-      : fmtUsd(memeVal * price * uAssetUsd, locale)
+      : fmtUsd(memeVal * livePrice * uAssetUsd, locale)
   const uUsd = uAssetUsd == null || !valid ? null : fmtUsd(uVal * uAssetUsd, locale)
+
+  const confirmReview: ConfirmReview = {
+    kind: 'exchange',
+    input: [
+      {
+        label: common.txYouSupplied,
+        amount: fmtTokenAmount(Number(memeAmount), locale),
+        symbol: verse.symbol,
+      },
+      {
+        label: common.txYouSupplied,
+        amount: fmtTokenAmount(Number(uAmount), locale),
+        symbol: verse.raiseAsset ?? '',
+      },
+    ],
+    output: [
+      {
+        label: common.txReceived,
+        amount: polOut != null ? `≈ ${fmtTokenAmount(polOut, locale)}` : '—',
+        symbol: polSymbol,
+      },
+    ],
+    ...(minPol != null
+      ? { min: { label: copy.minReceived, value: `${fmtTokenAmount(minPol, locale)} ${polSymbol}` } }
+      : {}),
+  }
 
   return (
     <>
-      <Dialog>
+      <Dialog open={open} onOpenChange={setOpen}>
       {/* data-slot pinned back to button: base-ui Trigger's render merge overwrites the rendered
           element's data-slot, while the theme bridge (skins like the tab area's "cyan console")
           matches on [data-slot='button'] — without pinning it back the skin diverges from the
@@ -494,17 +584,17 @@ export function PolMintDialog({
                 <dt>{copy.swapRate}</dt>
                 <dd className="swap-panel__rate">
                   <span data-numeric>
-                    {price != null && price > 0
+                    {livePrice != null && livePrice > 0
                       ? rateInverted
-                        ? `1 ${verse.raiseAsset ?? ''} ≈ ${fmtTokenAmount(1 / price, locale)} ${verse.symbol}`
-                        : `1 ${verse.symbol} ≈ ${fmtTokenAmount(price, locale)} ${verse.raiseAsset ?? ''}`
+                        ? `1 ${verse.raiseAsset ?? ''} ≈ ${fmtTokenAmount(1 / livePrice, locale)} ${verse.symbol}`
+                        : `1 ${verse.symbol} ≈ ${fmtTokenAmount(livePrice, locale)} ${verse.raiseAsset ?? ''}`
                       : '--'}
                   </span>
                   <button
                     type="button"
                     className="swap-panel__rate-flip"
                     onClick={() => setRateInverted((v) => !v)}
-                    disabled={!(price != null && price > 0)}
+                    disabled={!(livePrice != null && livePrice > 0)}
                     aria-label={copy.swapRateFlip}
                   >
                     <ArrowLeftRight aria-hidden="true" size={12} />
@@ -530,7 +620,7 @@ export function PolMintDialog({
             onAction={() => void startMintReview()}
             label={copy.mintPol}
             connectLabel={copy.swapCta}
-            disabled={!valid || memeOver || uOver || memeUnknown || uUnknown || slippageIssue != null || !executionReady || resolving || tx.running}
+            disabled={!valid || memeOver || uOver || memeUnknown || uUnknown || slippageIssue != null || !executionReady || resolving || tx.running || confirm.preparing || confirm.open}
             switchChainTo={
               wrongChain
                 ? { execChain, chainName: verse.governanceChainName, onSwitch: switchChain }
@@ -540,6 +630,13 @@ export function PolMintDialog({
           {resolveFailed ? <FieldError>{common.degrade.errorBody}</FieldError> : null}
       </ActionDialogShell>
       </Dialog>
+      <TxConfirmDialog
+        locale={locale}
+        confirm={confirm}
+        title={copy.mintDialogTitle}
+        confirmLabel={copy.mintPol}
+        review={confirmReview}
+      />
       {/* Feedback pair (2026-10-26 弹窗序列纪律): progress = its own button-less dialog
           (second-to-last), confirmed yields to the generic receipt dialog (last). */}
       <TxProgressDialog
@@ -558,7 +655,10 @@ export function PolMintDialog({
         txHash={receipt?.hash}
         txChainId={receipt?.chainId}
         open={successOpen}
-        onOpenChange={setSuccessOpen}
+        onOpenChange={(next) => {
+          setSuccessOpen(next)
+          if (!next) confirm.reset()
+        }}
       />
     </>
   )

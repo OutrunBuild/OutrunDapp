@@ -1,6 +1,6 @@
 // Route scheme unit tests: en has no prefix / zh carries
 // the /zh prefix, detail pages use numeric ids (= on-chain uint256 verseId
-// standard), fixture row ids stay at the data layer
+// standard), sample row ids stay at the data layer
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -11,7 +11,6 @@ import {
   verseHref,
   versePathSegment,
 } from '../../components/global/routes';
-import { getVerse } from '../../lib/data/fixture-repository';
 
 describe('localePath', () => {
   it('en has no prefix, home is /', () => {
@@ -43,7 +42,7 @@ describe('localeFromPathname (client fallback read side)', () => {
 });
 
 describe('versePathSegment / verseHref', () => {
-  it('fixture row id strips prefix and leading zeros into a numeric segment', () => {
+  it('legacy row id strips prefix and leading zeros into a numeric segment', () => {
     expect(versePathSegment('verse-021')).toBe('21');
     expect(versePathSegment('verse-001')).toBe('1');
     expect(versePathSegment('verse-100')).toBe('100');
@@ -126,18 +125,5 @@ describe('narrowVerseQuery', () => {
 
   it('missing (undefined) values pass through', () => {
     expect(narrowVerseQuery({})).toEqual({ tab: undefined, action: undefined });
-  });
-});
-
-describe('getVerse numeric parsing', () => {
-  it('numeric segments (with leading zeros) and legacy verse-xxx forms resolve to the same fixture row', () => {
-    expect(getVerse('21')?.id).toBe('verse-021');
-    expect(getVerse('021')?.id).toBe('verse-021');
-    expect(getVerse('verse-021')?.id).toBe('verse-021');
-  });
-
-  it('unknown numbers and invalid segments return null', () => {
-    expect(getVerse('999')).toBeNull();
-    expect(getVerse('abc')).toBeNull();
   });
 });

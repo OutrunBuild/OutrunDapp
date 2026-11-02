@@ -1,4 +1,4 @@
-import { getDisplayAccount, getFaucet, type Locale } from '@/lib/data/fixture-repository'
+import { getDisplayAccount, getFaucet, type Locale } from '@/lib/data/site-data'
 
 import { OutrunShell } from '../global/app-shell'
 import { getCopy } from '../global/copy'
@@ -12,7 +12,7 @@ import { FaucetClaims } from './faucet-claims'
  * fee/headroom details live in the dialog). Yield-bearing assets (sUSDS/aUSDC) skip UUSD and go
  * straight into genesis via stakeForGenesis. Numeric semantics: mock tokens each have a
  * daily limit of 1,000,000×1e18 and a 24h cooldown; fee/balance/cooldown remaining/
- * headroom are fixture samples.
+ * headroom are samples.
  */
 export async function FaucetPage({ locale }: { locale: Locale }) {
   const copy = getCopy(locale).faucet

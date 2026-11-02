@@ -4,7 +4,7 @@ import Link from 'next/link'
 import { WalletCards } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
-import type { Locale } from '@/lib/data/fixture-repository'
+import type { Locale } from '@/lib/data/site-data'
 
 import { getCopy } from './copy'
 import { useLiveZonePresence } from './live-presence'
@@ -17,7 +17,7 @@ import { useAccountCenter } from './use-account-center'
  * data cards once connected — the dual face of the gate semantics). Styling = same
  * ax-ghost-cta as the header wallet button (transparent body + yellow border and
  * yellow text, powered up on hover), horizontally centered;
- * clicking = the account-center connect action (harness toggle in fixture/e2e builds,
+ * clicking = the account-center connect action (harness toggle in e2e builds,
  * wallet selector onchain), not an on-chain write.
  * Slot rhythm differences go through `className` modifier tiers (portfolio page
  * defaults to space-7; the referral page passes connect-cta--ref to sit in-card at

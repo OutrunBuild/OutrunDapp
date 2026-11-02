@@ -3,11 +3,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Info, Zap } from 'lucide-react'
 
-import type { Locale, Staking } from '@/lib/data/fixture-repository'
+import type { Locale, Staking } from '@/lib/data/site-data'
 
 import { getCopy } from '../global/copy'
 import { useAccountCenter } from '../global/use-account-center'
 import { useTxCenter, useClearOnConfirmed, type WriteSpec } from '../global/use-tx-center'
+import { useTxConfirm, TxConfirmDialog, type ConfirmReview } from '../global/tx-confirm-dialog'
 import { TxProgressDialog } from '../global/tx-progress-dialog'
 import { TxSuccessDialog, type TxSuccessRow } from '../global/tx-success-dialog'
 import { useTxSuccessGate } from '../global/use-tx-success'
@@ -115,6 +116,7 @@ export function VaultActions({
   const center = useAccountCenter()
   const { connected, chainId, connectAction: toggle, switchChainAction: switchChain } = center
   const tx = useTxCenter()
+  const confirm = useTxConfirm(locale, tx)
   const { successOpen, setSuccessOpen, receipt } = useTxSuccessGate(tx)
   // Receipt legs snapshotted at the click (the amount fields clear on landing).
   const [vaultRows, setVaultRows] = useState<TxSuccessRow[]>([])
@@ -138,7 +140,7 @@ export function VaultActions({
 
   // Wallet-provider account probe (onchain builds): fills the vault's account half — shares,
   // redeem queue, delegate, stake-side memecoin balance. Re-reads when a vault write confirms
-  // here. Fixture builds keep the SSR samples (probe returns null).
+  // here. Unconnected renders keep the SSR samples (probe returns null).
   const [settleTick, setSettleTick] = useState(0)
   const prevDisplayRef = useRef<string | null>(null)
   useEffect(() => {
@@ -177,7 +179,7 @@ export function VaultActions({
   // settled on-chain.
   const vaultRate = live?.vault?.assetsPerShare ?? assetsPerShare
 
-  // Fixture governance ids are mainnet but the header chain selector only exposes
+  // Governance ids can be mainnet but the header chain selector only exposes
   // testnets: the wrong-chain check and the execution gate both compare the wallet
   // against the governance chain's testnet twin (same-name mainnet/testnet family,
   // executionChainId).
@@ -272,7 +274,7 @@ export function VaultActions({
         approval = undefined
       } else {
         // The exact claimable base wins when the probe landed; the float alias is the
-        // fixture-fallback only, floored — a withdraw amount above the real claimable
+        // sample-fallback only, floored — a withdraw amount above the real claimable
         // would revert on-chain
         const assets =
           withdrawExact != null
@@ -284,6 +286,7 @@ export function VaultActions({
       }
       const { calls, calldata: batch } = buildSessionWrite({ hook: session.hook, action, approval })
       const spec: WriteSpec = {
+        account: eoa,
         kernel: session.kernel,
         expectedChainId: chainId,
         batchCallData: batch,
@@ -296,7 +299,7 @@ export function VaultActions({
         crossChain: false,
         writeScope: { kind: 'verse', chainId, verseId },
       }
-      void tx.executeSession(spec)
+      await confirm.request(spec)
     } catch {
       setResolveFailed(true)
     } finally {
@@ -309,7 +312,7 @@ export function VaultActions({
   const redeemValid = Number.isFinite(redeemParsed) && redeemParsed > 0
   // Money-path conversion is bigint-only (base-units doctrine: no floats on money) —
   // floorDiv×WAD mirrors the vault's mulDiv-floor convertToShares/convertToAssets. The
-  // float branch is the probe-less fallback (fixture samples, or the rate read failed).
+  // float branch is the probe-less fallback (samples, or the rate read failed).
   const rateRaw = live?.exact.vault?.assetsPerShare ?? null
   const liveShareDecimals = live?.exact.vault?.shares.decimals ?? 18
   const stakeBase =
@@ -388,6 +391,59 @@ export function VaultActions({
       accent: copy.withdrawDoneAccent,
     },
   }[doneKind]
+
+  const commonCopy = getCopy(locale).common
+  const confirmTitle =
+    doneKind === 'stake'
+      ? copy.stakeCta.replace('{symbol}', symbol)
+      : doneKind === 'redeem'
+        ? copy.redeemCta.replace('{share}', shareSymbol)
+        : copy.withdrawAll.replace('{symbol}', symbol)
+  const confirmReview: ConfirmReview = {
+    kind: 'exchange',
+    input:
+      doneKind === 'stake'
+        ? [
+            {
+              label: commonCopy.txYouStaked,
+              amount: formatAmount(Number(stakeAmount), locale),
+              symbol,
+            },
+          ]
+        : doneKind === 'redeem'
+          ? [
+              {
+                label: commonCopy.txYouRedeemed,
+                amount: formatAmount(Number(redeemAmount), locale),
+                symbol: shareSymbol,
+              },
+            ]
+          : [],
+    output:
+      doneKind === 'stake'
+        ? [
+            {
+              label: commonCopy.txReceived,
+              amount: `≈ ${stakeOutAmount}`,
+              symbol: shareSymbol,
+            },
+          ]
+        : doneKind === 'redeem'
+          ? [
+              {
+                label: copy.youReceiveAfter24h,
+                amount: redeemOutAmount,
+                symbol,
+              },
+            ]
+          : [
+              {
+                label: commonCopy.txReceived,
+                amount: claimableLive != null ? formatAmount(claimableLive, locale) : '—',
+                symbol,
+              },
+            ],
+  }
 
   return (
     <div className="vault-actions">
@@ -554,7 +610,7 @@ export function VaultActions({
         ) : (
           <Button
             className="swap-panel__cta"
-            disabled={!stakeValid || stakeOver || customDelegate || !executionReady || resolving || tx.running}
+            disabled={!stakeValid || stakeOver || customDelegate || !executionReady || resolving || tx.running || confirm.preparing || confirm.open}
             onClick={() => void startVaultReview('stake')}
           >
             {copy.stakeCta.replace('{symbol}', symbol)}
@@ -654,7 +710,7 @@ export function VaultActions({
               <Button
                 variant="outline"
                 className="swap-panel__cta"
-                disabled={!redeemValid || redeemOver || !executionReady || resolving || tx.running}
+                disabled={!redeemValid || redeemOver || !executionReady || resolving || tx.running || confirm.preparing || confirm.open}
                 onClick={() => void startVaultReview('redeem')}
               >
                 {copy.redeemCta.replace('{share}', shareSymbol)}
@@ -737,7 +793,7 @@ export function VaultActions({
               <Button
                 variant="outline"
                 className="swap-panel__cta"
-                disabled={(claimableLive ?? 0) <= 0 || !executionReady || resolving || tx.running}
+                disabled={(claimableLive ?? 0) <= 0 || !executionReady || resolving || tx.running || confirm.preparing || confirm.open}
                 onClick={() => void startVaultReview('withdraw')}
               >
                 {copy.withdrawAll.replace('{symbol}', symbol)}
@@ -746,6 +802,13 @@ export function VaultActions({
           </>
         )}
       </div>
+      <TxConfirmDialog
+        locale={locale}
+        confirm={confirm}
+        title={confirmTitle}
+        confirmLabel={confirmTitle}
+        review={confirmReview}
+      />
       {/* Feedback pair (2026-10-26 弹窗序列纪律): progress = its own button-less dialog
           (second-to-last), confirmed yields to the generic receipt dialog (last). */}
       <TxProgressDialog
@@ -764,7 +827,10 @@ export function VaultActions({
         txHash={receipt?.hash}
         txChainId={receipt?.chainId}
         open={successOpen}
-        onOpenChange={setSuccessOpen}
+        onOpenChange={(next) => {
+          setSuccessOpen(next)
+          if (!next) confirm.reset()
+        }}
       />
     </div>
   )

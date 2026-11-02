@@ -38,6 +38,38 @@ export function amountToInputString(value: number) {
   return cut.replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '')
 }
 
+/** Derived-side (ratio-linked) amount -> editable decimal string. `amountToInputString` is the
+ * Max-prefill convention (floor at 6 decimals, empty below 1e-6); a derived amount is not a
+ * balance prefill — 5.09e-7 UUSD is a real figure at an 18-decimal asset, and blanking it reads
+ * as "the linkage stopped working". String() emits scientific notation below 1e-6 and above
+ * 1e21, so expand that text into plain decimal (string shift — the shortest round-trip form, no
+ * binary tail) and truncate — never round up, the display rule everywhere else — at the asset's
+ * own decimals. A value below one base unit of the asset returns "0" (the honest floor), not an
+ * empty field; a value whose plain form exceeds the input cap returns empty (it could not be
+ * typed back — maxLength only constrains typing — and no real pool price reaches it). */
+export function derivedAmountToInputString(value: number, decimals = 18) {
+  if (!Number.isFinite(value) || value <= 0) return ''
+  const places = Math.min(Math.max(decimals, 0), 30)
+  const [whole, frac = ''] = expandPlainDecimal(String(value)).split('.')
+  const cut = frac.slice(0, places).replace(/0+$/, '')
+  const text = cut ? `${whole}.${cut}` : whole
+  return text.length > AMOUNT_MAX_CHARS ? '' : text
+}
+
+/** "5.09e-7" -> "0.000000509" without passing through float math again: the mantissa's digits
+ * are shifted by the exponent, so the result keeps String()'s shortest round-trip precision. */
+function expandPlainDecimal(text: string) {
+  const [mantissa, exponentText] = text.split(/[eE]/)
+  if (exponentText == null) return text
+  const exponent = Number(exponentText)
+  const [intPart, fracPart = ''] = mantissa.split('.')
+  const digits = intPart + fracPart
+  const point = intPart.length + exponent
+  if (point <= 0) return `0.${'0'.repeat(-point)}${digits}`
+  if (point >= digits.length) return digits + '0'.repeat(point - digits.length)
+  return `${digits.slice(0, point)}.${digits.slice(point)}`
+}
+
 /** Full-precision decimal string with trailing fraction zeros trimmed ("1000" stays
  * "1000", never "1"); the exact base-units prefill convention (formatUnits → here). */
 export function trimFractionZeros(value: string): string {
@@ -48,7 +80,7 @@ export function trimFractionZeros(value: string): string {
  * coarse half of the gate: once the on-chain decimals are known (exact probe landed) the
  * typed string must also parse to a nonzero base-units integer — dust below one base
  * unit (0.0000005 on a 6-dec token) parses to 0n and must not arm the CTA (the call
- * could only revert on-chain). A missing exact read (probe failed, fixture sample)
+ * could only revert on-chain). A missing exact read (probe failed, sample)
  * leaves the float half deciding; execution re-checks against the freshly resolved
  * decimals. */
 export function typedAmountPositive(amount: string, exact: { decimals: number } | null): boolean {

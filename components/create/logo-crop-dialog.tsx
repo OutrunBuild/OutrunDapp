@@ -5,7 +5,7 @@ import { useRef, useState } from 'react'
 
 import { Button } from '@/components/ui/button'
 import { Dialog } from '@/components/ui/dialog'
-import type { Locale } from '@/lib/data/fixture-repository'
+import type { Locale } from '@/lib/data/site-data'
 
 import { ActionDialogShell } from '../global/action-dialogs'
 import { getCopy } from '../global/copy'

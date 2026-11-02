@@ -3,7 +3,7 @@ import {
   getDisplayAccount,
   type Referral,
   type Locale,
-} from '@/lib/data/fixture-repository'
+} from '@/lib/data/site-data'
 
 import { OutrunShell } from '../global/app-shell'
 import { ChainLogoMark } from '../global/chain-icons'
@@ -29,7 +29,7 @@ import { RelativeTime } from './relative-time'
  * each independent, no grouping, always space-6 between cards. Mechanism = the
  * Memeverse hook swap rebate; the referral relationship is bound when the
  * referee registers (application layer); friend details and the shortcode
- * are fixture samples. No-user-participation state: when disconnected, the stats
+ * are samples. No-user-participation state: when disconnected, the stats
  * cluster / invite link / pending / history hide entirely (UserDataGate, cards without data
  * do not show); the mechanism intro (how it works + split bar) stays always visible; when
  * disconnected, a yellow connect-wallet CTA appears below the mechanism card
@@ -85,14 +85,14 @@ export async function ReferralPage({ locale, host }: { locale: Locale; host: str
         </div>
       </header>
 
-      {/* Stats cluster (industry consensus: key metrics grouped in the first screen; the first
-          cell = primary reading at the 28px step); hidden when there is no user participation */}
+      {/* Stats cluster (industry consensus: key metrics grouped in the first screen); hidden
+          when there is no user participation */}
       <UserDataGate>
         <section className="pf-panel ref-stats" aria-label={copy.statsLabel}>
           <div className="pf-panel__body ref-stats__grid" data-numeric>
             <div>
               <span className="ref-stats__label">{copy.stats.earned}</span>
-              <strong className="ref-stats__value ref-stats__value--hero">
+              <strong className="ref-stats__value">
                 <span className="ref-stats__approx">≈ </span>${formatAmount(referral.totalEarnedUsd, locale)}
               </strong>
             </div>

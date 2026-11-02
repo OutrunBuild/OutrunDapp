@@ -4,12 +4,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 
 import { ChainSelectorDialog } from '../../components/global/chain-selector-dialog';
-import type { ChainInfo } from '@/lib/data/fixture-repository';
+import type { ChainInfo } from '@/lib/data/site-data';
 
 const center = vi.hoisted(() => ({
   source: 'real' as 'real' | 'harness',
   connected: false,
   sessionRestoring: false,
+  chainRestoring: false,
   chainId: null as number | null,
   connectAction: vi.fn(),
   switchChainAction: vi.fn().mockResolvedValue(true),
@@ -50,6 +51,7 @@ beforeEach(() => {
   center.source = 'real';
   center.connected = false;
   center.sessionRestoring = false;
+  center.chainRestoring = false;
   center.chainId = null;
   center.connectAction.mockClear();
   center.switchChainAction.mockClear().mockResolvedValue(true);
@@ -96,6 +98,35 @@ describe('ChainSelectorDialog disconnected gate', () => {
   });
 });
 
+describe('ChainSelectorDialog restore window', () => {
+  it('holds a placeholder instead of naming the fallback chain while the session restores', () => {
+    center.sessionRestoring = true;
+    center.chainId = null;
+    render(createElement(ChainSelectorDialog, { locale: 'en', chains }));
+
+    const trigger = screen.getByRole('button', { name: 'Switch chain' });
+    expect((trigger as HTMLButtonElement).disabled).toBe(true);
+    expect(trigger.getAttribute('aria-busy')).toBe('true');
+    expect(trigger.querySelector('.chain-dialog__trigger-placeholder')).not.toBeNull();
+    // The fallback (chains[0]) must not read as the live chain.
+    expect(trigger.textContent).toBe('');
+    // ...and no list row pretends to be the active chain either.
+    expect(document.querySelector('.chain-dialog__option[data-active]')).toBeNull();
+  });
+
+  it('keeps the placeholder while the embedded wallet is put back on the stored chain', () => {
+    center.connected = true;
+    center.chainRestoring = true;
+    center.chainId = 97;
+    render(createElement(ChainSelectorDialog, { locale: 'en', chains }));
+
+    const trigger = screen.getByRole('button', { name: 'Switch chain' });
+    expect((trigger as HTMLButtonElement).disabled).toBe(true);
+    expect(trigger.querySelector('.chain-dialog__trigger-placeholder')).not.toBeNull();
+    expect(trigger.textContent).not.toContain('BNB Smart Chain Testnet');
+  });
+});
+
 describe('ChainSelectorDialog wrong-network state (state-matrix A8)', () => {
   it('warns and names the real chain when the wallet sits outside the offered set', () => {
     // Ethereum mainnet: in the six-chain registry, off the testnet list.
@@ -130,7 +161,7 @@ describe('ChainSelectorDialog wrong-network state (state-matrix A8)', () => {
     expect(screen.queryByText('Unsupported Network')).toBeNull();
   });
 
-  it('keeps the fixture pixel contract: the harness id never warns', () => {
+  it('keeps the legacy pixel contract: the harness id never warns', () => {
     // The harness default (11155111) sits outside the set on purpose — the shell
     // falls back to chains[0] for display so e2e baselines stay byte-identical.
     center.source = 'harness';

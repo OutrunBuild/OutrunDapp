@@ -2,13 +2,14 @@
 
 import { useEffect, useId, useRef, useState } from 'react'
 
-import type { Locale, PolPosition, Verse } from '@/lib/data/fixture-repository'
+import type { Locale, PolPosition, Verse } from '@/lib/data/site-data'
 
 import { getCopy } from '../global/copy'
 import { ActionDialogShell } from '../global/action-dialogs'
 import { useVerseBalances } from './trade-balances'
 import { useAccountCenter } from '../global/use-account-center'
 import { useTxCenter, useClearOnConfirmed, type WriteSpec } from '../global/use-tx-center'
+import { useTxConfirm, TxConfirmDialog, type ConfirmReview } from '../global/tx-confirm-dialog'
 import { TxProgressDialog } from '../global/tx-progress-dialog'
 import { TxSuccessDialog, type TxSuccessRow } from '../global/tx-success-dialog'
 import { useTxSuccessGate } from '../global/use-tx-success'
@@ -75,6 +76,7 @@ export function PolSplitMergeDialog({
   const { connected, connectAction: toggle } = center
   const { execChain, wrongChain, switchChain } = useVerseExecChain(verse.governanceChain)
   const tx = useTxCenter()
+  const confirm = useTxConfirm(locale, tx)
   const { successOpen, setSuccessOpen, receipt } = useTxSuccessGate(tx)
   // Receipt leg snapshotted at the click (the amount clears on landing); split and merge
   // are both 1:1:1 identities of the same amount.
@@ -265,12 +267,30 @@ export function PolSplitMergeDialog({
         crossChain: false,
         writeScope: { kind: 'verse', chainId, verseId },
       }
-      void tx.executeSession(spec)
+      await confirm.request(spec)
     } catch {
       setResolveFailed(true)
     } finally {
       setResolving(false)
     }
+  }
+
+  const confirmReview: ConfirmReview = {
+    kind: 'exchange',
+    input: [
+      {
+        label: mode === 'split' ? common.txYouSplit : common.txYouSupplied,
+        amount: formatAmount(parsed, locale),
+        symbol: mode === 'split' ? polSymbol : `${ptSymbol} + ${ytSymbol}`,
+      },
+    ],
+    output: [
+      {
+        label: common.txReceived,
+        amount: formatAmount(parsed, locale),
+        symbol: mode === 'split' ? `${ptSymbol} + ${ytSymbol}` : polSymbol,
+      },
+    ],
   }
 
   return (
@@ -446,7 +466,7 @@ export function PolSplitMergeDialog({
             ) : (
               <Button
                 className="swap-panel__cta"
-                disabled={!valid || overBalance || balanceUnknown || !executionReady || resolving || tx.running}
+                disabled={!valid || overBalance || balanceUnknown || !executionReady || resolving || tx.running || confirm.preparing || confirm.open}
                 onClick={() => void startSplitMergeReview()}
               >
                 {mode === 'split' ? copy.splitPol : copy.mergePol}
@@ -460,6 +480,13 @@ export function PolSplitMergeDialog({
           {resolveFailed ? <FieldError>{common.degrade.errorBody}</FieldError> : null}
       </ActionDialogShell>
       </Dialog>
+      <TxConfirmDialog
+        locale={locale}
+        confirm={confirm}
+        title={mode === 'split' ? copy.splitDialogTitle : copy.mergeDialogTitle}
+        confirmLabel={mode === 'split' ? copy.splitPol : copy.mergePol}
+        review={confirmReview}
+      />
       {/* Feedback pair (2026-10-26 弹窗序列纪律): progress = its own button-less dialog
           (second-to-last), confirmed yields to the generic receipt dialog (last). */}
       <TxProgressDialog
@@ -478,7 +505,10 @@ export function PolSplitMergeDialog({
         txHash={receipt?.hash}
         txChainId={receipt?.chainId}
         open={successOpen}
-        onOpenChange={setSuccessOpen}
+        onOpenChange={(next) => {
+          setSuccessOpen(next)
+          if (!next) confirm.reset()
+        }}
       />
     </>
   )

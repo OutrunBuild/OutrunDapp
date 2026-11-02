@@ -6,16 +6,19 @@ import type {
   PolPosition,
   Verse,
   Locale,
-} from '@/lib/data/fixture-repository'
+} from '@/lib/data/site-data'
 
 import { getCopy } from '../global/copy'
 import { useAccountCenter } from '../global/use-account-center'
 import { useTxCenter, useClearOnConfirmed, type WriteSpec } from '../global/use-tx-center'
+import { useTxConfirm, TxConfirmDialog, type ConfirmReview } from '../global/tx-confirm-dialog'
 import { TxProgressDialog } from '../global/tx-progress-dialog'
 import { TxSuccessDialog, type TxSuccessRow } from '../global/tx-success-dialog'
 import { useTxSuccessGate } from '../global/use-tx-success'
 import {
   readAllowances,
+  readLiquidityQuote,
+  resolvePoolTokens,
 } from '../global/execution-reads'
 import { getTokenDecimals, getVerseSession } from '../global/write-session'
 import { parseVerseIdParam } from '../global/routes'
@@ -28,7 +31,7 @@ import {
 } from '@/lib/web3/session-actions'
 import { useParams } from 'next/navigation'
 import { formatUnits, type Hex } from 'viem'
-import { estimateBaseUnitsFloor, toBaseUnits } from '@/lib/web3/base-units'
+import { toBaseUnits } from '@/lib/web3/base-units'
 import { ActionDialogShell, AmountField, DetailRows, DialogCta } from '../global/action-dialogs'
 import { slippageToNumber, getSlippageIssue } from '../global/slippage-input'
 import { formatAmount } from '../global/signal-ui'
@@ -36,6 +39,7 @@ import { SwapSettings } from '../global/swap-settings'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogTrigger } from '@/components/ui/dialog'
 import { FieldError } from '@/components/ui/field'
+import { usePoolRemoveQuote } from '../verse/pool-remove-quote'
 
 /** Protection-window card Exit context (portfolio-page prefetches per protection row; missing
  *  row = the card falls back to jumping to the verse page) */
@@ -83,6 +87,7 @@ export function ProtectionExitDialog({
   const center = useAccountCenter()
   const { connected, connectAction: toggle } = center
   const tx = useTxCenter()
+  const confirm = useTxConfirm(locale, tx)
   const { successOpen, setSuccessOpen, receipt } = useTxSuccessGate(tx)
   // Receipt legs snapshotted at the click (the amount clears on landing).
   const [exitRows, setExitRows] = useState<TxSuccessRow[]>([])
@@ -90,13 +95,14 @@ export function ProtectionExitDialog({
   const rawVerseId = params?.verseId
   // Numeric verse id: route segment on verse pages, legacy verse-NNN row id on /portfolio.
   const legacy = /^verse-(\d+)$/i.exec(context.verse.id)
-  // Legacy fixture ids carry leading zeros (verse-021 → 021); strip before BigInt use.
+  // Legacy sample ids carry leading zeros (verse-021 → 021); strip before BigInt use.
   const legacyId = legacy ? legacy[1].replace(/^0+(?=\d)/, '') : null
   const verseId = parseVerseIdParam(rawVerseId) ?? legacyId
   const { verse, pol, price, uAssetUsd } = context
 
   const [mode, setMode] = useState<'lp' | 'split'>('lp')
   const [amount, setAmount] = useState('')
+  const [open, setOpen] = useState(false)
   const [resolving, setResolving] = useState(false)
   const [resolveFailed, setResolveFailed] = useState(false)
   const [slippageText, setSlippageText] = useState('0.5')
@@ -117,6 +123,20 @@ export function ProtectionExitDialog({
     center.chainId != null &&
     center.address != null &&
     verseId != null
+
+  // Split mode is a main-pool burn + unwrap: the router's current base/quote quote is the
+  // same one execution will settle. LP mode is the 1:1 identity and needs no quote.
+  const liveExit = usePoolRemoveQuote({
+    poolId: 'main',
+    verseId,
+    lpAmount: amount,
+    enabled:
+      open &&
+      mode === 'split' &&
+      center.source === 'real' &&
+      connected &&
+      executionReady,
+  })
 
   async function startExitReview(): Promise<void> {
     if (!executionReady || !valid || resolving) return
@@ -170,35 +190,38 @@ export function ProtectionExitDialog({
         functionName = 'redeemMemecoinLiquidity'
         minOutput = `${formatUnits(amountBase, decimals)} ${lpSymbol}`
       } else {
+        // Floors come from the router's live quote of this POL/LP burn, not from the page
+        // samples: the pool's current composition decides the settled amounts.
+        const router = session.contracts.MemeverseSwapRouter as Hex | undefined
+        if (!router) throw new Error('outrun: MemeverseSwapRouter missing')
+        const { base: poolBase, quote: poolQuote } = await resolvePoolTokens(
+          session.reader,
+          session,
+          'main',
+          BigInt(verseId),
+        )
+        const [{ amountA: quotedMeme, amountB: quotedUAsset }, uDecimals, memeDecimals] =
+          await Promise.all([
+            readLiquidityQuote(session.reader, router, poolBase, poolQuote, amountBase),
+            getTokenDecimals(session.reader, chainId, session.verse.uAsset),
+            getTokenDecimals(session.reader, chainId, session.verse.memecoin),
+          ])
+        const slippageBps = Math.round(slippage * 100)
+        const uMinBase = (quotedUAsset * BigInt(10000 - slippageBps)) / 10000n
+        const mMinBase = (quotedMeme * BigInt(10000 - slippageBps)) / 10000n
         // currency0/1 order follows the sorted main-pool pair.
         const sorted =
           session.verse.memecoin.toLowerCase() < session.verse.uAsset.toLowerCase()
-        // min-out bounds floor — never a hair above the estimate (Uniswap rounding
-        // convention); String() would emit scientific notation in the dust range and
-        // viem's parseUnits rejects it outright
-        const uMin =
-          minU != null
-            ? estimateBaseUnitsFloor(minU, await getTokenDecimals(session.reader, chainId, session.verse.uAsset))
-            : 0n
-        const mMin =
-          minM != null
-            ? estimateBaseUnitsFloor(minM, await getTokenDecimals(session.reader, chainId, session.verse.memecoin))
-            : 0n
         const deadlineSecs = BigInt(Math.floor(Date.now() / 1000) + (Number(deadlineText) || 10) * 60)
         action = redeemMemecoinLiquidityUnwrapCall(launcher, {
           verseId: BigInt(verseId),
           amountInPOL: amountBase,
-          amount0Min: sorted ? mMin : uMin,
-          amount1Min: sorted ? uMin : mMin,
+          amount0Min: sorted ? mMinBase : uMinBase,
+          amount1Min: sorted ? uMinBase : mMinBase,
           deadline: deadlineSecs,
         })
         functionName = 'redeemMemecoinLiquidity(unwrap)'
-        minOutput = [
-          minM != null ? `${minM} ${verse.symbol}` : null,
-          minU != null ? `${minU} ${verse.raiseAsset ?? ''}` : null,
-        ]
-          .filter(Boolean)
-          .join(' + ')
+        minOutput = `${formatUnits(mMinBase, memeDecimals)} ${verse.symbol} + ${formatUnits(uMinBase, uDecimals)} ${verse.raiseAsset ?? ''}`
       }
       const { calls, calldata: batch } = buildSessionWrite({ hook: session.hook, action, approval })
       const spec: WriteSpec = {
@@ -228,7 +251,7 @@ export function ProtectionExitDialog({
         manifestVersion: session.manifestVersion,
         crossChain: false,
       }
-      void tx.executeSession(spec)
+      await confirm.request(spec)
     } catch {
       setResolveFailed(true)
     } finally {
@@ -239,11 +262,13 @@ export function ProtectionExitDialog({
   // LP mode: the 1:1 main-pool construction identity — no missing-sample slot: 1:1 is exact,
   // no placeholder state
   const lpOut = valid ? parsed : null
-  // Split mode: the uAsset leg = uAssetPerPol; the memecoin leg = derived from the main pool
-  // price ratio (missing sample → 0.00 slot)
-  const uOut = valid ? parsed * pol.uAssetPerPol : null
-  const mOut =
+  // Split mode: the reference legs from the anchor rate + main-pool price; the live router
+  // quote replaces them while the dialog is open (base=memecoin, quote=uAsset).
+  const sampleUOut = valid ? parsed * pol.uAssetPerPol : null
+  const sampleMOut =
     valid && price != null && price > 0 ? (parsed * pol.uAssetPerPol) / price : null
+  const uOut = liveExit.quote?.quote ?? sampleUOut
+  const mOut = liveExit.quote?.base ?? sampleMOut
 
   const slippage = slippageToNumber(slippageText)
   const slippageIssue = getSlippageIssue(slippage)
@@ -256,9 +281,56 @@ export function ProtectionExitDialog({
   const mUsd =
     mOut != null && price != null && uAssetUsd != null ? mOut * price * uAssetUsd : null
 
+  const confirmReview: ConfirmReview = {
+    kind: 'exchange',
+    input: [{ label: common.txYouPaid, amount: formatAmount(parsed, locale), symbol: polSymbol }],
+    output:
+      mode === 'lp'
+        ? [
+            {
+              label: common.txReceived,
+              amount: lpOut != null ? formatAmount(lpOut, locale) : '0.00',
+              symbol: lpSymbol,
+            },
+          ]
+        : [
+            ...(mOut != null
+              ? [
+                  {
+                    label: common.txReceived,
+                    amount: formatAmount(mOut, locale),
+                    symbol: verse.symbol,
+                  },
+                ]
+              : []),
+            ...(uOut != null
+              ? [
+                  {
+                    label: common.txReceived,
+                    amount: formatAmount(uOut, locale),
+                    symbol: verse.raiseAsset ?? '',
+                  },
+                ]
+              : []),
+          ],
+    ...(mode === 'split' && (minM != null || minU != null)
+      ? {
+          min: {
+            label: action.exitMinReceived,
+            value: [
+              minM != null ? `${formatAmount(minM, locale)} ${verse.symbol}` : null,
+              minU != null ? `${formatAmount(minU, locale)} ${verse.raiseAsset ?? ''}` : null,
+            ]
+              .filter(Boolean)
+              .join(' + '),
+          },
+        }
+      : {}),
+  }
+
   return (
     <>
-      <Dialog>
+      <Dialog open={open} onOpenChange={setOpen}>
       {/* data-slot pinned back to button: the theme bridge matches the skin by
           [data-slot='button']; the card-bottom CTA uses the same style */}
       <DialogTrigger data-slot="button" render={<Button variant="outline" />}>
@@ -406,11 +478,18 @@ export function ProtectionExitDialog({
           onConnect={toggle}
           onAction={() => void startExitReview()}
           label={action.exitCta}
-          disabled={!valid || !executionReady || resolving || tx.running}
+          disabled={!valid || !executionReady || resolving || tx.running || confirm.preparing || confirm.open}
         />
         {resolveFailed ? <FieldError>{common.degrade.errorBody}</FieldError> : null}
       </ActionDialogShell>
       </Dialog>
+      <TxConfirmDialog
+        locale={locale}
+        confirm={confirm}
+        title={action.exitTitle}
+        confirmLabel={action.exitCta}
+        review={confirmReview}
+      />
       {/* Feedback pair (2026-10-26 弹窗序列纪律): progress = its own button-less dialog
           (second-to-last), confirmed yields to the generic receipt dialog (last). */}
       <TxProgressDialog
@@ -429,7 +508,10 @@ export function ProtectionExitDialog({
         txHash={receipt?.hash}
         txChainId={receipt?.chainId}
         open={successOpen}
-        onOpenChange={setSuccessOpen}
+        onOpenChange={(next) => {
+          setSuccessOpen(next)
+          if (!next) confirm.reset()
+        }}
       />
     </>
   )

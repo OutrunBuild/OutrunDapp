@@ -6,7 +6,7 @@
 // participations scan (personal values never ride the server path; the SSR getters stay
 // accountless). Cross-chain totals are therefore current-chain scoped: the wallet provider
 // serves exactly one chain, and the row's chain badge reflects that chain until the wallet
-// switches. Fixture builds never probe — the hook returns null and the SSR samples keep
+// switches. Without a connected wallet the hook returns null and the SSR samples keep
 // rendering.
 //
 // Transport discipline mirrors trade-balances/participations-scan: every read rides
@@ -28,8 +28,7 @@ import type {
   UsrSavings,
   VaultRow,
   WalletAsset,
-} from '@/lib/data/fixture-repository'
-import { ONCHAIN_BUILD } from '@/lib/data/source-flag'
+} from '@/lib/data/site-data'
 import {
   erc20ReadAbi,
   incentivizerAbi,
@@ -1039,7 +1038,7 @@ function sharedLedgerProbe(
   return run
 }
 
-/** Live portfolio ledger for the connected wallet on its current chain. Null = fixture build,
+/** Live portfolio ledger for the connected wallet on its current chain. Null = no connected wallet,
  *  wallet not connected, or the probe not landed yet (zones keep their SSR faces). One probe
  *  instance serves every zone wrapper through the shared-run dedup; a confirmed write anywhere
  *  on the page (Convert/Bridge/CDP/USR dialogs ride the tx-center chokepoint) re-reads the
@@ -1053,7 +1052,6 @@ export function usePortfolioLedger(
 ): PortfolioLedger | null {
   const center = useAccountCenter()
   const active =
-    ONCHAIN_BUILD &&
     center.source === 'real' &&
     center.connected &&
     center.chainSupported &&
@@ -1121,9 +1119,8 @@ export function usePortfolioLedger(
   // Zone presence for the page-level all-zones-empty gate: the landed rows decide "not empty"
   // exactly like the SSR hasZoneData face. A scope reset or a failed run holds null → publishes
   // false; the state also resets on disconnect (account → null), so a stale "present" never
-  // survives a wallet switch. Fixture builds never publish.
+  // survives a wallet switch. No connected wallet, nothing to publish.
   useEffect(() => {
-    if (!ONCHAIN_BUILD) return
     publishLiveLedgerZones(ledger != null && ledgerZonesPresent(ledger))
   }, [ledger])
 

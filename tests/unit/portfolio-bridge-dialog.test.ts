@@ -8,13 +8,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { decodeFunctionData, encodeFunctionResult, type Abi, type Hex } from 'viem';
 
-import type { Locale } from '../../lib/data/fixture-repository';
+import type { Locale } from '@/lib/data/site-data';
 import { erc20ReadAbi, uAssetOftAbi } from '../../lib/web3/abis';
 import { oftExecutorReceiveOptions } from '../../lib/web3/session-actions';
 import { getCopy } from '../../components/global/copy';
 import { BridgeDialog, bridgeExecutionReady } from '../../components/portfolio/portfolio-dialogs';
 
-// Controlled fixtures shared by the mock factories below (vi.hoisted stays ahead of the
+// Controlled samples shared by the mock factories below (vi.hoisted stays ahead of the
 // import hoisting): `undeployedIds` simulates the registry/twin-map change that strips a
 // deployed target's contracts shape (the B5-ADJ-P3-004 ruling's trigger), and
 // `providerRequest` stands in for the wallet provider so the quote flow answers without a
@@ -63,7 +63,7 @@ vi.mock('@/lib/web3/active-provider', () => ({
   useActiveEip1193Provider: () => bridgeState.provider,
 }));
 // BridgeDialog's balance hook reads the browser RPC table once the dialog opens (source:'real'):
-// a null client drops every cross-chain leg, so the suite keeps its fixture leg and never
+// a null client drops every cross-chain leg, so the suite keeps its sample leg and never
 // touches the public network.
 vi.mock('@/lib/web3/browser-rpc', () => ({ getBrowserReadClient: () => null }));
 // Partial chains mock: only `getClientChainConfig` is replaceable — `executionChainId`
@@ -95,13 +95,12 @@ describe('bridgeExecutionReady', () => {
   it('unlocks when the wallet sits on the selected testnet chain (execution family)', () => {
     expect(bridgeExecutionReady({ ...READY, chainId: 421614 }, 421614)).toBe(true);
     expect(bridgeExecutionReady({ ...READY, chainId: 84532 }, 84532)).toBe(true);
-    expect(bridgeExecutionReady({ ...READY, chainId: 97 }, 97)).toBe(true);
+    expect(bridgeExecutionReady({ ...READY, chainId: 11155111 }, 11155111)).toBe(true);
   });
 
   it('unlocks when the wallet sits on the selected chain testnet twin (governance ids)', () => {
-    expect(bridgeExecutionReady({ ...READY, chainId: 421614 }, 1)).toBe(true);
+    expect(bridgeExecutionReady({ ...READY, chainId: 11155111 }, 1)).toBe(true);
     expect(bridgeExecutionReady({ ...READY, chainId: 84532 }, 8453)).toBe(true);
-    expect(bridgeExecutionReady({ ...READY, chainId: 97 }, 56)).toBe(true);
   });
 
   it('stays locked on an undeployed mainnet id or a mismatched twin', () => {
@@ -109,7 +108,7 @@ describe('bridgeExecutionReady', () => {
     expect(bridgeExecutionReady({ ...READY, chainId: 8453 }, 1)).toBe(false);
     expect(bridgeExecutionReady({ ...READY, chainId: 421614 }, 8453)).toBe(false);
     expect(bridgeExecutionReady({ ...READY, chainId: 421614 }, 84532)).toBe(false);
-    expect(bridgeExecutionReady({ ...READY, chainId: 97 }, 1)).toBe(false);
+    expect(bridgeExecutionReady({ ...READY, chainId: 11155111 }, 56)).toBe(false);
   });
 
   it('requires a real connected session on a supported chain', () => {
@@ -136,7 +135,7 @@ const COPY = getCopy('en').portfolio.assets;
 const CHAINS = [
   { chainId: 421614, name: 'Arbitrum Sepolia' },
   { chainId: 84532, name: 'Base Sepolia' },
-  { chainId: 97, name: 'BNB Chain Testnet' },
+  { chainId: 11155111, name: 'Ethereum Sepolia' },
 ];
 const FROM_BALANCES = [{ chainId: 421614, name: 'Arbitrum Sepolia', amount: 5 }];
 
@@ -230,11 +229,11 @@ describe('BridgeDialog dst-leg guards (component level)', () => {
     expect(bridgeState.quoteArgs![0].extraOptions).toBe(oftExecutorReceiveOptions());
     const callsAfterQuote = bridgeState.providerRequest.mock.calls.length;
     expect(callsAfterQuote).toBeGreaterThan(0);
-    // 97 loses its contracts shape: the dst guard must hide the row and spend
+    // 11155111 loses its contracts shape: the dst guard must hide the row and spend
     // no further RPC. A weakened guard (contracts predicate dropped — compiles, since
     // layerZeroEid is a top-level field) would re-quote here and go red on both asserts.
-    bridgeState.undeployedIds.add(97);
-    fireEvent.click(screen.getByRole('button', { name: `${COPY.bridgeTo} BNB Chain Testnet` }));
+    bridgeState.undeployedIds.add(11155111);
+    fireEvent.click(screen.getByRole('button', { name: `${COPY.bridgeTo} Ethereum Sepolia` }));
     await waitFor(() => expect(screen.queryByText(COPY.bridgeFee)).toBeNull(), { timeout: 4000 });
     expect(bridgeState.providerRequest.mock.calls.length).toBe(callsAfterQuote);
   });

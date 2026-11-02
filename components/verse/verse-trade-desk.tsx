@@ -2,8 +2,8 @@ import type {
   Locale,
   Verse,
   VerseTrade,
-} from '@/lib/data/fixture-repository'
-import { getAssetUsdPrice, getParticipationOptions, getPolPosition } from '@/lib/data/fixture-repository'
+} from '@/lib/data/site-data'
+import { getAssetUsdPrice, getParticipationOptions, getPolPosition } from '@/lib/data/site-data'
 import { fmtPrice } from '../global/amount-format'
 
 import { CandleChart } from './candle-chart'
@@ -69,7 +69,7 @@ function SplitPrice({ price }: { price: number }) {
  * main-pool candlestick + standard Swap.
  * Stat scopes: Liq/Vol = main-pool TVL / 24h volume (stats-bar convention; four-pool totals
  * live in the Liquidity tab's overview);
- * market cap=current price×total supply (derived); CA=fixture sample. Missing fields → that
+ * market cap=current price×total supply (derived); CA=sample. Missing fields → that
  * stat chip is not rendered (null renders nothing).
  */
 export async function VerseTradeDesk({
@@ -83,7 +83,7 @@ export async function VerseTradeDesk({
 }) {
   const copy = getCopy(locale).verseDesk
   const stats = trade.tokenStats
-  // Swap/Mint POL supply-side balances share the same source (pol-positions fixture; null=slot)
+  // Swap/Mint POL supply-side balances share the same source (pol-positions sample; null=slot)
   const pol = await getPolPosition(verse.id)
 
   return (

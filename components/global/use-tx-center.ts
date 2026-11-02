@@ -31,7 +31,12 @@ import {
   type WriteSpec,
 } from '@/lib/web3/tx-executor';
 import { routeWrite, type WalletKind } from '@/lib/web3/write-route';
-import { ONCHAIN_BUILD } from '@/lib/data/source-flag';
+import {
+  buildAuthorizationRequest,
+  type AuthorizationRequest,
+  type SignedAuthorization,
+} from '@/lib/web3/type4-pipeline';
+import { detectCodeCapability } from '@/lib/web3/account';
 
 import { useAccountCenter } from './use-account-center';
 import { notifyVerseWrite } from './verse-write-signal';
@@ -52,24 +57,22 @@ export type WriteFlow = {
    * legs in their own prompt (no authorization signing, no review UI).
    */
   executeSession: (spec: WriteSpec) => Promise<WriteOutcome>;
+  /**
+   * Fee-preview sizing input: when the active account is a plain EOA, sign the authorization
+   * this write will carry so the node can price the delegated batch. The send re-signs at its
+   * own nonce; an authorization is inert until a transaction carries it. null = the account
+   * already carries a delegation, so no preview is needed. Throws when signing fails.
+   */
+  previewAuthorization: (
+    kernel: Hex,
+  ) => Promise<{ authorization: SignedAuthorization; nonce: number } | null>;
   reset: () => void;
   running: boolean;
+  /** Execution wallet kind: embedded (Privy) signs straight into the Kernel pipeline;
+   *  external wallets carry their own confirmation UI. `unknown` = address known but the
+   *  wallet list has not resolved it yet (treated as embedded, the pre-refactor default). */
+  walletKind: WalletKind;
 };
-
-function useHarnessTxCenter(): WriteFlow {
-  const noop = useCallback(() => undefined, []);
-  const noopAsync = useCallback(async (): Promise<WriteOutcome> => 'cancelled', []);
-  return {
-    context: INITIAL_TX_CONTEXT,
-    display: 'idle',
-    reviewing: false,
-    active: false,
-    executeDirect: noopAsync,
-    executeSession: noopAsync,
-    reset: noop,
-    running: false,
-  };
-}
 
 /**
  * Transaction-center hook: state machine, re-entrancy lock, run generation and the one
@@ -140,6 +143,30 @@ function useRealTxCenter(): WriteFlow {
     }
   }, [context.state]);
 
+  const signType4Authorization = useCallback(
+    async (request: AuthorizationRequest, walletAddress: Hex): Promise<SignedAuthorization> => {
+      const signed = await signAuthorization(
+        {
+          contractAddress: request.contractAddress,
+          chainId: request.chainId,
+          nonce: request.nonce,
+          executor: 'self',
+        },
+        { address: walletAddress },
+      );
+      return {
+        chainId: signed.chainId,
+        address: signed.address,
+        nonce: signed.nonce,
+        r: signed.r,
+        s: signed.s,
+        yParity: signed.yParity,
+        v: (signed as { v?: bigint }).v,
+      };
+    },
+    [signAuthorization],
+  );
+
   const begin = useCallback(
     (spec: WriteSpec) => {
       runSeqRef.current += 1;
@@ -184,26 +211,8 @@ function useRealTxCenter(): WriteFlow {
         dispatch,
         dispatchAccount: center.dispatchAccount,
         reportProviderLimitation: center.reportProviderLimitation,
-        signAuthorization: async (request, walletAddress) => {
-          const signed = await signAuthorization(
-            {
-              contractAddress: request.contractAddress,
-              chainId: request.chainId,
-              nonce: request.nonce,
-              executor: 'self',
-            },
-            { address: walletAddress },
-          );
-          return {
-            chainId: signed.chainId,
-            address: signed.address,
-            nonce: signed.nonce,
-            r: signed.r,
-            s: signed.s,
-            yParity: signed.yParity,
-            v: (signed as { v?: bigint }).v,
-          };
-        },
+        signAuthorization: (request, walletAddress) =>
+          signType4Authorization(request, walletAddress),
         isStale: () => seq !== runSeqRef.current,
       };
       let outcome: WriteOutcome;
@@ -256,7 +265,7 @@ function useRealTxCenter(): WriteFlow {
       }
       return outcome;
     },
-    [center, dispatch, router, signAuthorization],
+    [center, dispatch, router, signType4Authorization],
   );
 
   // The wallet's own confirm screen is the only review — executeSession/executeDirect go
@@ -294,6 +303,31 @@ function useRealTxCenter(): WriteFlow {
     [begin, run, walletKind],
   );
 
+  const previewAuthorization = useCallback(
+    async (kernel: Hex): Promise<{ authorization: SignedAuthorization; nonce: number } | null> => {
+      const address = center.address as Hex | null;
+      const chainId = center.chainId;
+      const provider = getActiveEip1193Provider();
+      if (!address || chainId == null || !provider) return null;
+      const code = (await provider.request({
+        method: 'eth_getCode',
+        params: [address, 'latest'],
+      })) as Hex;
+      if (detectCodeCapability(code, kernel) !== 'plain-eoa') return null;
+      const pending = Number(
+        await provider.request({ method: 'eth_getTransactionCount', params: [address, 'pending'] }),
+      );
+      return {
+        authorization: await signType4Authorization(
+          buildAuthorizationRequest({ kernel, chainId, authNonce: pending + 1 }),
+          address,
+        ),
+        nonce: pending,
+      };
+    },
+    [center.address, center.chainId, signType4Authorization],
+  );
+
   return {
     context,
     display: txDisplayOf(active ? context.state : null, context.txHash),
@@ -301,12 +335,14 @@ function useRealTxCenter(): WriteFlow {
     active,
     executeDirect,
     executeSession,
+    previewAuthorization,
     reset,
     running,
+    walletKind,
   };
 }
 
-const useTxCenterImpl = ONCHAIN_BUILD ? useRealTxCenter : useHarnessTxCenter;
+const useTxCenterImpl = useRealTxCenter;
 
 /** Unified write flow: real pipeline onchain, silent no-op otherwise (never fakes sends). */
 export function useTxCenter(): WriteFlow {

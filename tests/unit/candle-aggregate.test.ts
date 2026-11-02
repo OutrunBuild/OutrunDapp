@@ -1,10 +1,10 @@
 // Candle aggregation boundary: buckets are built backwards from the newest candle, so the
 // OLDEST bucket carries the remainder (partial) and must still open at its own first candle and
-// close at its own last one. candle-order.test.ts only locks the fixture time order — this file
+// close at its own last one. candle-order.test.ts only locks the sample time order — this file
 // locks the bucket algebra itself (open/close/high/low/volume and the partial head bucket).
 import { describe, expect, it } from 'vitest';
 
-import type { Candle } from '@/lib/data/fixture-repository';
+import type { Candle } from '@/lib/data/site-data';
 import { aggregate } from '../../components/verse/candle-chart';
 
 const candle = (t: string, o: number, h: number, l: number, c: number, v: number): Candle => ({

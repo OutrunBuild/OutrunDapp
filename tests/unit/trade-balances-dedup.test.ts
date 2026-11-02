@@ -55,7 +55,7 @@ const stubRejectingSession = () => {
 
 const depsOf = (overrides?: Partial<Parameters<typeof sharedVerseProbe>[0]>) => ({
   provider: { request: vi.fn() },
-  execChain: 97,
+  execChain: 11155111,
   account: ACCOUNT,
   verseId: '42',
   ...overrides,

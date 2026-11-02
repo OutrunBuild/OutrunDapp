@@ -1,12 +1,10 @@
-// Contract gate unit tests: the contract-gate checkers wrapped in vitest (same
-// standard as the fixture-boundary gate in boundary.test.ts), so a single
+// Contract gate unit tests: the contract-gate checkers wrapped in vitest, so a single
 // `pnpm test` covers every gate and pre-push/CI reuse this suite. All
 // checkers are read-only and exit non-zero on failure.
 import { describe, expect, it } from 'vitest';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 
@@ -35,7 +33,7 @@ const failureStderr = (cwd: string, script: string) => {
   }
 };
 
-describe('contract gates (design bare values / contrast / design docs / architecture compliance / CJK font subset / CJK copy literals / copy punctuation / fixture manifest)', () => {
+describe('contract gates (design bare values / contrast / design docs / architecture compliance / CJK font subset / CJK copy literals / copy punctuation / contract gates)', () => {
   it('check-design-bare-values: zero bare values in product code', () => {
     expect(run('check-design-bare-values.mjs')).toContain('0 hits');
   });
@@ -84,75 +82,19 @@ describe('contract gates (design bare values / contrast / design docs / architec
   });
   it('check-cjk-copy: no hardcoded CJK literals outside the copy dictionary', () => {
     // Component-level hardcoded Chinese is invisible to the font-subset corpus
-    // (copy.ts + fixtures) → an uncovered glyph falls back to system fonts with
+    // (copy.ts + samples) → an uncovered glyph falls back to system fonts with
     // every other gate green → this gate owns the dictionary contract
     expect(run('check-cjk-copy.mjs')).toContain('0 hits');
   });
   it('check-copy-punctuation: no semicolons in user-visible copy', () => {
     // copy-and-i18n.md §2 bans semicolons in en and zh copy; the gate scans the
-    // dictionary, showcase labels and fixtures/data so the rule cannot drift back
-    // through a new string. The scanned-count floor keeps a broken walk from
-    // passing vacuously.
+    // dictionary and the showcase label table so the rule cannot drift back through a
+    // new string. The scanned-count floor keeps a broken walk from passing vacuously.
     const output = run('check-copy-punctuation.mjs');
     expect(output).toContain('0 hits');
-    const scanned =
-      /scanned (\d+) files \/ (\d+) string literals; dictionary (\d+) \/ fixtures (\d+)/.exec(
-        output,
-      );
+    const scanned = /scanned (\d+) files \/ (\d+) string literals/.exec(output);
     expect(scanned).not.toBeNull();
-    // Expected file count comes from the source directory, so a walk that skips a
-    // fixture (or stops recursing) fails instead of passing on a frozen snapshot.
-    const fixtureFiles =
-      readdirSync(join(repo, 'fixtures/data'), { recursive: true }).filter((name) =>
-        String(name).endsWith('.json'),
-      ).length - 1; // seed.json is the exempt metadata file
-    expect(Number(scanned?.[1])).toBe(fixtureFiles + 2);
-    expect(Number(scanned?.[3])).toBeGreaterThan(1000);
-    expect(Number(scanned?.[4])).toBeGreaterThan(1000);
-  });
-  it('check-fixture-manifest: fixtures match the frozen sha256 manifest', () => {
-    // Fixture edited without re-running `node scripts/write-fixture-manifest.mjs`
-    // → listed sha256/bytes drift from disk → this gate goes red
-    expect(run('check-fixture-manifest.mjs')).toContain('fixture manifest OK');
-  });
-  it('check-fixture-manifest: drift, unlisted, and missing entries fail the gate', () => {
-    const dir = mkdtempSync(join(tmpdir(), 'fixture-manifest-gate-'));
-    const dataDir = join(dir, 'fixtures/data');
-    const dataFile = join(dataDir, 'a.json');
-    const manifestFile = join(dir, 'fixtures/manifest.json');
-    const body = '{"a":1}\n';
-    const entry = (content: string) => ({
-      bytes: Buffer.byteLength(content),
-      sha256: createHash('sha256').update(content).digest('hex'),
-    });
-    const writeManifest = (items: Record<string, { bytes: number; sha256: string }>) =>
-      writeFileSync(
-        manifestFile,
-        JSON.stringify({
-          items: { ...items, 'fixtures/manifest.json': { bytes: 0, sha256: 'self' } },
-        }),
-      );
-    try {
-      mkdirSync(dataDir, { recursive: true });
-      writeFileSync(dataFile, body);
-      writeManifest({ 'fixtures/data/a.json': entry(body) });
-      expect(runIn(dir, 'check-fixture-manifest.mjs')).toContain('fixture manifest OK');
-
-      writeFileSync(dataFile, '{"a":2}\n');
-      expect(failureStderr(dir, 'check-fixture-manifest.mjs')).toContain('DRIFT');
-
-      writeFileSync(dataFile, body);
-      writeFileSync(join(dataDir, 'b.json'), '{}\n');
-      expect(failureStderr(dir, 'check-fixture-manifest.mjs')).toContain('UNLISTED');
-
-      rmSync(join(dataDir, 'b.json'));
-      writeManifest({
-        'fixtures/data/a.json': entry(body),
-        'fixtures/data/b.json': entry('{}\n'),
-      });
-      expect(failureStderr(dir, 'check-fixture-manifest.mjs')).toContain('MISSING');
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
+    expect(Number(scanned?.[1])).toBe(2);
+    expect(Number(scanned?.[2])).toBeGreaterThan(1000);
   });
 });

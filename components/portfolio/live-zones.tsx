@@ -3,8 +3,8 @@
 /**
  * Live overlays for the portfolio page's personal zones (onchain builds): each wrapper mounts
  * the shared ledger probe (live-balances.ts — one network run per account+chain) and swaps the
- * zone's SSR props for the landed rows; before the probe lands (or on fixture builds, where the
- * probe is inert) the SSR props render unchanged, so fixture baselines keep their samples and
+ * zone's SSR props for the landed rows; before the probe lands (or without a connected wallet, where the
+ * probe is inert) the SSR props render unchanged, so sample baselines keep their samples and
  * onchain SSR keeps its accountless empty faces. Every wrapper stays inside UserDataGate on the
  * page — a disconnected wallet never mounts a probe.
  *
@@ -19,7 +19,7 @@ import type {
   PortfolioAction,
   UsrSavings,
   VaultRow,
-} from '@/lib/data/fixture-repository'
+} from '@/lib/data/site-data'
 
 import { getCopy } from '../global/copy'
 import { formatAmount } from '../global/signal-ui'

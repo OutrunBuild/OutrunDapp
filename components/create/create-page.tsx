@@ -9,7 +9,7 @@ import {
   getAssets,
   getDisplayAccount,
   type Locale,
-} from '@/lib/data/fixture-repository'
+} from '@/lib/data/site-data'
 
 export async function CreatePage({ locale }: { locale: Locale }) {
   const [displayAccount, assets] = await Promise.all([getDisplayAccount(), getAssets()])

@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { useParams } from 'next/navigation'
 import { formatUnits, type Hex } from 'viem'
 
-import type { Locale } from '@/lib/data/fixture-repository'
+import type { Locale } from '@/lib/data/site-data'
 import { executionChainId } from '@/lib/web3/chains'
 import { readGenesisFundsByChain } from '@/lib/data/verse-reads'
 
@@ -22,7 +22,7 @@ import { useVerseLive } from './genesis-live'
  *  chain reads through the wallet provider (same RPC that confirmed any receipt, refreshed by
  *  the live layer's writeNonce), sibling chains via the on-demand server action (the wallet
  *  provider cannot serve other chains). A missing leg renders '--', never a partial sum and
- *  never a fabricated 「未参与」; a true all-chain zero is 「未参与」. Fixture/harness builds
+ *  never a fabricated 「未参与」; a true all-chain zero is 「未参与」. Harness builds
  *  keep the SSR sample so recorded baselines hold. */
 export function MyParticipationStat({
   locale,
@@ -37,7 +37,7 @@ export function MyParticipationStat({
   governanceChain: number
   /** Verse's landed set; null = the source carries no per-chain presence (governance chain alone) */
   landedChains: number[] | null
-  /** SSR harness sum, equivalent-genesis-funds basis (participations fixture; 0 on onchain builds) */
+  /** SSR harness sum, equivalent-genesis-funds basis (SSR participations; 0 on onchain builds) */
   harness: number
 }) {
   const copy = getCopy(locale)

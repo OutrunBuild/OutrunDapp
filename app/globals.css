@@ -377,6 +377,27 @@ svg {
   color: var(--color-text);
 }
 
+/* Session restore / embedded-wallet chain restore: no wallet chain has landed yet, so
+   the trigger holds a neutral bar instead of naming the display fallback (`chains[0]`)
+   as if it were the real chain. The trigger is disabled through the same window. */
+.chain-dialog__trigger[data-restoring] {
+  cursor: default;
+}
+
+.chain-dialog__trigger[data-restoring]:hover,
+.chain-dialog__trigger[data-restoring][aria-expanded='true'] {
+  border-color: var(--color-border);
+  color: var(--color-text-secondary);
+}
+
+.chain-dialog__trigger-placeholder {
+  display: inline-block;
+  inline-size: calc(var(--space-8) * 2 + var(--space-2));
+  block-size: var(--space-2);
+  background: var(--color-border-strong);
+  animation: ui-pulse 1.2s ease-in-out infinite;
+}
+
 /* Backdrop/background blur goes through the global [data-slot='dialog-backdrop'] (shared with
    ui/dialog) */
 
@@ -528,150 +549,7 @@ div > .wallet-select__note:last-child {
   color: var(--or-cyan);
 }
 
-/* Scenario degrade banner and skeleton */
-.degrade-banner {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--space-3);
-  padding: var(--space-3) var(--space-4);
-  margin-block-end: var(--space-4);
-  border: 1px solid var(--color-border-signal-strong);
-  background: var(--color-surface-inset);
-}
-
-.degrade-banner strong {
-  display: block;
-  color: var(--color-text);
-  font-size: var(--text-sm);
-}
-
-.degrade-banner p {
-  color: var(--color-text-secondary);
-  font-size: var(--text-sm);
-}
-
-.degrade-banner[data-tone='error'] {
-  border-color: var(--color-danger);
-}
-
-.degrade-banner[data-tone='error'] strong {
-  color: var(--color-danger);
-}
-
-.degrade-banner[data-tone='lag'] {
-  border-color: var(--color-warning);
-}
-
-.degrade-banner[data-tone='lag'] strong {
-  color: var(--color-warning);
-}
-
-.degrade-banner__spinner {
-  inline-size: var(--space-3);
-  block-size: var(--space-3);
-  margin-block-start: 2px;
-  border: 2px solid var(--or-cyan);
-  border-inline-end-color: transparent;
-  border-radius: 50%;
-  animation: scenario-spin 0.8s linear infinite;
-}
-
-@keyframes scenario-spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-
-/* Loading skeleton ("skeleton keeps structure"): cards reuse the economy-card*
-   classes, geometry has zero drift from the real Locked card; the container sits on .economy-grid
-   to share the same grid. data-skeleton kills interaction and hover, and pins the stage
-   variables/card border to gray tokens — the skeleton carries no stage color, same gray-black
-   degraded look as the error mask; __line/__badge/__chain/__media-fill
-   are pure shape placeholders (scenario-pulse breathing), all sizes via tokens */
-.economy-card[data-skeleton] {
-  --stage-color: var(--color-border-strong);
-  --stage-next: var(--color-border);
-  pointer-events: none;
-  cursor: default;
-  border-color: var(--color-border);
-}
-
-.degrade-skeleton__line {
-  display: inline-block;
-  block-size: var(--space-2);
-  background: var(--color-border);
-  animation: scenario-pulse 1.2s ease-in-out infinite;
-}
-
-.degrade-skeleton__line--ticker {
-  inline-size: calc(var(--space-6) + var(--space-5));
-  block-size: var(--space-3);
-}
-
-.degrade-skeleton__line--name {
-  inline-size: calc(var(--space-5) * 3);
-  margin-inline-start: var(--space-2);
-}
-
-.degrade-skeleton__line--cap-label {
-  inline-size: var(--space-8);
-}
-
-.degrade-skeleton__line--cap-value {
-  inline-size: calc(var(--space-8) + var(--space-6));
-  block-size: var(--space-3);
-}
-
-.degrade-skeleton__line--chains-label {
-  inline-size: calc(var(--space-4) * 5);
-}
-
-.degrade-skeleton__line--stat-label {
-  inline-size: calc(var(--space-5) * 4);
-}
-
-.degrade-skeleton__line--stat-value {
-  inline-size: var(--space-8);
-}
-
-.degrade-skeleton__line--fact-label {
-  inline-size: calc(var(--space-5) * 3);
-}
-
-.degrade-skeleton__line--fact-value {
-  inline-size: calc(var(--space-8) + var(--space-5));
-}
-
-/* StageBadge shape placeholder: same min height and chamfer */
-.degrade-skeleton__badge {
-  display: inline-block;
-  inline-size: calc(var(--space-8) + var(--space-3));
-  block-size: calc(var(--space-4) + var(--space-2));
-  clip-path: polygon(0 0, calc(100% - var(--chamfer)) 0, 100% var(--chamfer), 100% 100%, 0 100%);
-  background: var(--color-border);
-  animation: scenario-pulse 1.2s ease-in-out infinite;
-}
-
-/* Chain icon placeholder: 16px square (same size as ChainLogoMark) */
-.degrade-skeleton__chain {
-  display: inline-block;
-  inline-size: var(--space-4);
-  block-size: var(--space-4);
-  background: var(--color-border);
-  animation: scenario-pulse 1.2s ease-in-out infinite;
-}
-
-/* Viewfinder content placeholder (HUD corner brackets still rendered by the media-frame
-   pseudo-elements) */
-.degrade-skeleton__media-fill {
-  position: absolute;
-  inset: 0;
-  display: block;
-  background: var(--color-border);
-  animation: scenario-pulse 1.2s ease-in-out infinite;
-}
-
-@keyframes scenario-pulse {
+@keyframes ui-pulse {
   0%,
   100% {
     opacity: 1;
@@ -682,13 +560,9 @@ div > .wallet-select__note:last-child {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .degrade-banner__spinner,
-  .degrade-skeleton__line,
-  .degrade-skeleton__badge,
-  .degrade-skeleton__chain,
-  .degrade-skeleton__media-fill,
   .wallet-control[data-restoring] [data-icon='inline-start'],
-  .wallet-control__placeholder-bar {
+  .wallet-control__placeholder-bar,
+  .chain-dialog__trigger-placeholder {
     animation: none;
   }
 }
@@ -874,7 +748,8 @@ div > .wallet-select__note:last-child {
 /* Title = the site's bidirectional misregistration echo (cyan upper-left +
    magenta lower-right, same pair as .ax-glitch-text) on readable sans type:
    sentence case, normal tracking — the old readability offenders were the
-   mono face, uppercase and 0.08em tracking, not the echo pair */
+   mono face, uppercase and 0.08em tracking, not the echo pair. The duo token
+   self-scales: 0.08em ≈ 1.44px at this 18px size */
 .account-dialog__title {
   font-size: var(--text-md);
   font-weight: var(--font-weight-semibold);
@@ -1266,8 +1141,8 @@ div > .wallet-select__note:last-child {
    address, 16px tier), so 72px reads as a word for either landing; 8px = the 16px
    label's x-height tier; sharp ends, same gray as the icon (in the real
    states icon and label share one color). Icon and bar breathe as one cluster
-   (same pulse as the degrade-skeleton atoms; own class because
-   degrade-skeleton names double as the scenario-boundary sentinel) */
+   (same breathing pulse as the other loading placeholders; own class because
+   */
 .wallet-control__placeholder-bar {
   display: inline-block;
   inline-size: calc(var(--space-8) * 2 + var(--space-2));
@@ -1277,7 +1152,7 @@ div > .wallet-select__note:last-child {
 
 .wallet-control[data-restoring] [data-icon='inline-start'],
 .wallet-control__placeholder-bar {
-  animation: scenario-pulse 1.2s ease-in-out infinite;
+  animation: ui-pulse 1.2s ease-in-out infinite;
 }
 
 /* Page-level connect CTA for no-user-participation states:
@@ -1540,6 +1415,8 @@ div > .wallet-select__note:last-child {
   margin-block-start: var(--space-8);
   grid-template-columns: repeat(3, minmax(0, 1fr));
   border-block: 1px solid var(--color-border-signal);
+  /* Quieter marketing face by design: 48% mix of the 88% surface-kpi token = ~42% effective
+     alpha (ruling 2026-10-31, keep-current). Do not "fix" this toward the token's bare 88%. */
   background: color-mix(in srgb, var(--color-surface-kpi) 48%, transparent);
 }
 
@@ -3427,7 +3304,10 @@ div > .wallet-select__note:last-child {
   text-align: center;
 }
 
-.empty-state h3 {
+.empty-state h3,
+/* Page-level gate sections sit directly under the page h1, so their empty-state title is an
+   h2 (no skipped heading level) and inherits the same display+echo treatment */
+.verse-chain-gate .empty-state h2 {
   font-family: var(--font-display);
   font-size: var(--text-xl);
   font-weight: var(--font-weight-bold);
@@ -3439,6 +3319,11 @@ div > .wallet-select__note:last-child {
 
 .empty-state p {
   color: var(--color-text-secondary);
+}
+
+/* Gate copy is body text: one sentence must not stretch the full panel width */
+.verse-chain-gate .empty-state p {
+  max-inline-size: 66ch;
 }
 
 /* Route-level fallback pages (app/not-found.tsx / error.tsx / global-error.tsx):
@@ -4099,6 +3984,22 @@ div > .wallet-select__note:last-child {
   grid-column: 1 / -1;
 }
 
+/* Page-level execution gate (verse detail): the community is not live on the wallet's
+   connected network, so the whole workbench/trade area collapses into this slot — the inner
+   .empty-state carries the copy and the network-switch CTA */
+.verse-chain-gate {
+  margin-block-start: var(--space-4);
+  border: 1px solid var(--color-border-signal);
+  background: var(--color-surface);
+  clip-path: polygon(
+    0 0,
+    calc(100% - var(--chamfer-panel)) 0,
+    100% var(--chamfer-panel),
+    100% 100%,
+    0 100%
+  );
+}
+
 /* Header: symbol graphic absolutely positioned left; text
    column = name row (ticker first) → description → chains + socials on one row
    (chains bottom-left, socials bottom-right, both ends of the same flex row so they align
@@ -4168,12 +4069,16 @@ div > .wallet-select__note:last-child {
   gap: var(--space-2);
 }
 
+/* align-self end: the container's min-height reserves the symbol block, and the default
+   stretch would distribute the leftover across rows and float this row mid-hero — pin it
+   to the container bottom so chains/socials sit flush with the symbol's bottom edge */
 .verse-identity__footrow {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: var(--space-4);
   flex-wrap: wrap;
+  align-self: end;
 }
 
 .verse-identity__chains img {
@@ -4185,17 +4090,21 @@ div > .wallet-select__note:last-child {
   display: inline-flex;
 }
 
-/* Chain still landing: a small ring on the icon's top-right corner (same spin as the tx
-   three-step strip). Disappears the moment that chain reports live. */
+/* Chain still landing: spinner badge pinned ON the logo's top-right corner (Material badge
+   convention: anchored inside the anchor's bounding box, overlapping it — not floating
+   outside) with a 2px page-background cutout ring so the arc reads as sitting on top of the
+   logo instead of colliding with it. Same spin as the tx three-step strip; disappears the
+   moment that chain reports live. */
 .verse-identity__chain-pulse {
   position: absolute;
-  inset-block-start: -2px;
-  inset-inline-end: -2px;
-  inline-size: 7px;
-  block-size: 7px;
+  inset-block-start: -1px;
+  inset-inline-end: -1px;
+  inline-size: 8px;
+  block-size: 8px;
   border: 1.5px solid var(--or-cyan);
   border-block-start-color: transparent;
   border-radius: 50%;
+  box-shadow: 0 0 0 2px var(--color-bg);
   animation: tx-spin 0.9s linear infinite;
 }
 
@@ -4213,9 +4122,12 @@ button.verse-identity__spoke-label:hover {
   color: var(--color-text);
 }
 
-/* Description follows the name row closely (desc ≤255 bytes, at most ~4 lines at 68ch) */
+/* Description follows the name row closely. Measure pinned to the space scale (512px ≈ 70
+   Latin / 32 CJK chars per line) instead of ch — ch counts the "0" glyph, which underestimates
+   real lowercase runs (~90+ chars at 68ch) and strains the 45–75-char comfortable range.
+   desc ≤255 bytes stays within 4 lines at this width. */
 .verse-identity__desc {
-  max-inline-size: 68ch;
+  max-inline-size: calc(var(--space-8) * 8);
   color: var(--color-text-secondary);
 }
 
@@ -5480,7 +5392,7 @@ button.verse-identity__spoke-label:hover {
 
 /* Quote-pending marker: while the executable quote for the current input is in flight the
    live pipeline shows this ring instead of a locally computed estimate (the value slot stays
-   at its dim placeholder). Same cyan-ring anatomy as .degrade-banner__spinner, sized to the
+   at its dim placeholder). Same cyan-ring anatomy as the other pending markers, sized to the
    value line */
 .swap-panel__pending-spinner {
   display: inline-block;
@@ -5490,7 +5402,7 @@ button.verse-identity__spoke-label:hover {
   border: 2px solid var(--or-cyan);
   border-inline-end-color: transparent;
   border-radius: 50%;
-  animation: scenario-spin 0.8s linear infinite;
+  animation: ui-spin 0.8s linear infinite;
   /* 12px ≈ the 1rem mono digit height, so baseline-sitting centers it on the digit block;
     negative offsets or middle (x-half-height) sink it below the digit centerline */
 }
@@ -5696,7 +5608,7 @@ button.verse-identity__spoke-label:hover {
    one top hairline) */
 .swap-review {
   display: grid;
-  gap: var(--space-2);
+  gap: var(--space-3);
 }
 
 /* Leg row = label left / money column right-anchored: the review's values share one right
@@ -5715,6 +5627,8 @@ button.verse-identity__spoke-label:hover {
 }
 
 /* Leg amount: data-face key readout at the lg tier; number + ticker ride as one unit */
+/* Leg amount: the review is a summary, not the page's hero readout — 18px keeps the figure
+   and its ticker (same inherited size) legible without crowding the two-leg card. */
 .swap-review__amount {
   display: inline-flex;
   align-items: baseline;
@@ -5723,15 +5637,18 @@ button.verse-identity__spoke-label:hover {
   white-space: nowrap;
   font-family: var(--font-data);
   font-variant-numeric: tabular-nums;
-  font-size: var(--text-lg);
+  font-size: var(--text-md);
   font-weight: var(--font-weight-semibold);
   min-inline-size: 0;
 }
 
-/* Pay → receive conversion mark: the mint dialog's arrow divider riding the review grid's
-   own gap (no negative pull — the legs breathe around it) */
+/* Pay → receive mark: the form's arrow chip (bordered square on the dialog surface) keeps
+   the two plates reading as one conversion, not two unrelated tables. */
 .swap-review .pol-mint__arrow {
   margin-block: 0;
+  padding: var(--space-2);
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
 }
 
 /* Min received = the receive leg's protective sub-line on the same right rail, one tier
@@ -5760,11 +5677,12 @@ button.verse-identity__spoke-label:hover {
   font-variant-numeric: tabular-nums;
 }
 
+/* Meta rows (execution rate / fee) follow the amount legs; spacing alone separates them.
+   No top hairline: each flow's first meta row differs (Rate for the pool dialogs, Fee for
+   swap), so a rule there marked a boundary that had no fixed meaning. */
 .swap-review__meta {
   display: grid;
   margin-block-start: var(--space-2);
-  padding-block-start: var(--space-1);
-  border-block-start: 1px solid var(--color-border);
 }
 
 .swap-review__meta-row {
@@ -5786,8 +5704,7 @@ button.verse-identity__spoke-label:hover {
   font-size: var(--text-sm);
 }
 
-/* The gas row sheds its ledger bottom border inside the band — the band's top hairline is
-   the only rule */
+/* The gas row sheds its ledger bottom border inside the band — the band draws no rules. */
 .swap-review__meta .gas-row {
   border-block-end: 0;
 }
@@ -5805,6 +5722,114 @@ button.verse-identity__spoke-label:hover {
    otherwise sit flush under it */
 .swap-review__meta + [data-slot='field-error'] {
   margin-block-end: var(--space-2);
+}
+
+/* Shared confirmation (TxConfirmDialog): the meta band keeps a real gap under the amount
+   legs and a real gap before the action row instead of the swap card's pulled-up band. */
+/* Terms strip (rate / network fee): aligned to the plate's inline gutter but unframed, so
+   it reads as a footnote rather than a third table. */
+.tx-confirm__meta {
+  margin-block-start: var(--space-1);
+  padding-inline: var(--space-3);
+}
+
+/* Fee row is the last readout before the CTAs: compact tier so the plate does not float
+   above a 44px band of dead air. */
+.tx-confirm__meta .swap-review__meta-row,
+.tx-confirm__meta .gas-row {
+  min-block-size: calc(var(--row-height) - var(--space-2));
+}
+
+.tx-confirm__actions {
+  margin-block-start: var(--space-1);
+}
+
+.tx-confirm__actions > .swap-review__actions {
+  margin-block-start: 0;
+}
+
+/* Confirm summary: pay and receive are peer plates (dark inset, uniform --row-height rows,
+   one hairline per boundary) framed separately, with the conversion arrow between them —
+   the dialog echoes the form's two-field anatomy instead of flattening it into one table.
+   Ledger reviews reuse the plate as a single receipt block. Terms (rate/fee) stay a quiet
+   unframed strip aligned to the plate gutter. */
+.swap-review__group,
+.tx-confirm__plate {
+  border: 1px solid var(--color-border);
+  background: var(--color-surface-inset);
+}
+
+.swap-review__group .swap-review__leg,
+.swap-review__group .swap-review__min,
+.swap-review__group .swap-review__meta-row,
+.tx-confirm__plate .claim-confirm__leg,
+.tx-confirm__plate .swap-review__meta-row {
+  min-block-size: var(--row-height);
+  align-items: center;
+  margin-block-start: 0;
+  padding-inline: var(--space-3);
+  border-block-start: 1px solid var(--color-border);
+  border-block-end: 0;
+}
+
+/* Business rows carried inside the receipt plate (rate / fee rate): a plain dl whose rows
+   continue the plate's row rhythm. */
+.swap-review__extra {
+  display: grid;
+  margin: 0;
+}
+
+.swap-review__group > .swap-review__leg:first-child,
+.tx-confirm__plate .claim-confirm__legs > .claim-confirm__leg:first-child {
+  border-block-start: 0;
+}
+
+/* Ledger plate: the nameplate and fine print are inside the same receipt block. */
+.tx-confirm__plate.claim-confirm {
+  gap: 0;
+}
+
+.tx-confirm__plate .claim-confirm__nameplate,
+.tx-confirm__plate .claim-confirm__note {
+  padding-inline: var(--space-3);
+}
+
+.tx-confirm__plate .claim-confirm__note {
+  padding-block: var(--space-2);
+  border-block-start: 1px solid var(--color-border);
+}
+
+/* Narrow plates: 16px amounts + tighter gutters keep every row on one line instead of
+   letting the receive leg fold and break the uniform row rhythm. */
+@media (max-width: 30rem) {
+  .swap-review__group .swap-review__leg,
+  .swap-review__group .swap-review__min,
+  .swap-review__group .swap-review__meta-row,
+  .tx-confirm__plate .claim-confirm__leg,
+  .tx-confirm__plate .swap-review__meta-row {
+    padding-inline: var(--space-2);
+  }
+
+  .swap-review__group .swap-review__leg {
+    column-gap: var(--space-2);
+  }
+
+  .swap-review__group .swap-review__amount {
+    font-size: var(--text-base);
+  }
+
+  .tx-confirm__meta {
+    padding-inline: var(--space-2);
+  }
+
+  .tx-confirm__meta .gas-row {
+    gap: var(--space-2);
+  }
+
+  .tx-confirm__meta .gas-row__label,
+  .tx-confirm__meta .gas-row__value {
+    white-space: nowrap;
+  }
 }
 
 /* CTA full-width slot (.swap-panel__cta is full width within the card;
@@ -6765,7 +6790,8 @@ button.verse-identity__spoke-label:hover {
 
 /* Pair symbol misregistration echo (the letter plates are NOT symbols — they
    keep their own rules above): per-pool identity hue, hard 1px chip tier —
-   main pool has no hue so it takes the only three-color echo (--echo-duo) */
+   main pool has no hue so it takes the only three-color echo; the duo token
+   self-scales with the text (0.08em ≈ 1.44px at this 18px tier) */
 .pool-card[data-pool='main'] .pool-card__pair {
   text-shadow: var(--echo-duo);
 }
@@ -9623,9 +9649,12 @@ button.verse-identity__spoke-label:hover {
   }
 }
 
-/* Launch deployment status (registration-spread-dialog): the wallet write is only the source
-   leg — this list follows each requested chain's own Verse deployment. Row = chain identity +
-   optional governance tag + delivery state. */
+/* Launch deployment status (registration-spread-dialog): a signal readout over a channel
+   rail. Head = one status line that holds for the whole run + mono count + the progress
+   slot (4px well, the ProgressMeter language — a gauge, not a rule). Rows are separated
+   by their 44px row height alone: no rules anywhere in the dialog, so nothing competes
+   with the slot.
+   __hint stays for the verse detail panel (verse-chains-row.tsx). */
 .registration-spread {
   display: grid;
   gap: var(--space-3);
@@ -9637,9 +9666,66 @@ button.verse-identity__spoke-label:hover {
   font-size: var(--text-sm);
 }
 
+.registration-spread__head {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.registration-spread__status {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+  color: var(--color-text);
+  font-size: var(--text-sm);
+}
+
+.registration-spread__status svg {
+  flex: none;
+}
+
+.registration-spread__status-check {
+  color: var(--accent-link);
+}
+
+.registration-spread__status-text[data-state='live'] {
+  color: var(--accent-link);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .registration-spread__status-text {
+    animation: reg-status-fade 160ms var(--ease-out);
+  }
+}
+
+@keyframes reg-status-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+.registration-spread__count {
+  margin-inline-start: auto;
+  color: var(--color-text-secondary);
+  font-family: var(--font-data);
+  font-variant-numeric: tabular-nums;
+  font-size: var(--text-xs);
+}
+
+.registration-spread__track {
+  block-size: 2px;
+  background: var(--color-disabled-bg);
+}
+
+.registration-spread__fill {
+  display: block;
+  block-size: 100%;
+  background: var(--accent-link);
+  transition: inline-size var(--motion-base) var(--ease-out);
+}
+
 .registration-spread__list {
   display: grid;
-  gap: var(--space-1);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -9650,23 +9736,24 @@ button.verse-identity__spoke-label:hover {
   align-items: center;
   gap: var(--space-2);
   min-block-size: var(--row-height);
-  padding-inline: var(--space-2);
-  border: 1px solid var(--color-border-strong);
-  background: var(--color-surface-inset);
 }
 
 .registration-spread__chain {
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);
-  color: var(--color-text);
+  color: var(--color-text-secondary);
   font-size: var(--text-sm);
+}
+
+.registration-spread__row[data-state='registered'] .registration-spread__chain {
+  color: var(--color-text);
 }
 
 .registration-spread__tag {
   padding-inline: var(--space-1);
-  border: 1px solid var(--color-border-signal-strong);
-  color: var(--color-text-secondary);
+  border: 1px solid var(--color-border);
+  color: var(--color-text-tertiary);
   font-size: var(--text-xs);
 }
 
@@ -9697,20 +9784,19 @@ button.verse-identity__spoke-label:hover {
   align-items: center;
   justify-content: space-between;
   gap: var(--space-3);
+  /* restore the --space-4 rhythm the tightened grid gap gave back */
+  margin-block-start: var(--space-1);
 }
 
 .registration-spread__stalled-row .registration-spread__stalled {
   margin: 0;
 }
 
-.registration-spread__retry-error {
-  color: var(--color-danger);
-  font-size: var(--text-xs);
-}
-
+/* Completion CTA (View verse / Done): one full-width primary action — the receipt-dialog
+   language, not a corner island. */
 .registration-spread__actions {
-  display: flex;
-  justify-content: flex-end;
+  display: grid;
+  margin-block-start: var(--space-1);
 }
 
 /* T6 confirmed = the receipt's closing stamp: centered check+title
@@ -10452,12 +10538,6 @@ button.verse-identity__spoke-label:hover {
   inline-size: auto;
   opacity: 0.8;
   filter: invert(1);
-}
-
-.create-launch-foot .create-fee__empty {
-  margin: 0;
-  color: var(--color-text-tertiary);
-  font-size: var(--text-xs);
 }
 
 /* Optional corner tag (Fast Genesis/Communities/Spoke chains are the three
@@ -12316,7 +12396,7 @@ button.pf-action__link {
    share an edge with and left-anchoring it strands a dead void before the panel edge.
    User ruling (follow-up): the header-to-action stretch reads as part of the same rhythm — the
    solve equalizes ALL five gaps (four header gaps + last-header→action) at the 1280 tier
-   (table 1040px, uniform ≈174px), with lower bounds keeping worst fixture content inside every
+   (table 1040px, uniform ≈174px), with lower bounds keeping the widest real content inside every
    column at min-inline-size 760px */
 .pf-positions .pf-table {
   table-layout: fixed;
@@ -12393,7 +12473,7 @@ button.pf-action__link {
    left-aligned content; the __num relative-shift spans are retired — they painted text outside
    the cell box, the exact defect the registration forbids). Same solve basis: all five gaps
    (four header gaps + last-header→action) equalized at the 1280 tier, floors sized to worst
-   fixture content at min-inline-size 760px */
+   real content at min-inline-size 760px */
 .pf-vault .pf-table {
   table-layout: fixed;
   min-inline-size: 760px;
@@ -14284,19 +14364,26 @@ button.pf-action__link {
   content: none;
 }
 
-/* Stats cluster: 4 cells inside the panel divided by hairlines; first cell = primary readout (the
-   --text-xl 28px tier), the rest 16px same tier */
+/* Stats cluster: 4 cells inside the panel divided by hairlines; all values on one --text-base
+   tier, the label+value pair centered in the 64px cell */
 .ref-stats__grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 
+/* Label↔value gap at space-2: the value reads a step below the label instead of hugging it */
 .ref-stats__grid > div {
   display: grid;
-  gap: var(--space-1);
+  gap: var(--space-2);
   align-content: center;
   min-block-size: var(--space-8);
   padding: var(--space-2) var(--space-4);
+}
+
+/* Body block padding evened to space-2: the base __body is 8 top / 12 bottom, and its extra 4px
+   bottom pushed the centered pair upward inside the 64px cells */
+.ref-stats .pf-panel__body {
+  padding-block: var(--space-2);
 }
 
 .ref-stats__grid > div + div {
@@ -14318,13 +14405,9 @@ button.pf-action__link {
   font-variant-numeric: tabular-nums;
   font-size: var(--text-base);
   font-weight: var(--font-weight-semibold);
-  /* 1.05 aligns the .pf-hero__value readout tier; the default inherited 1.55 would stretch the
-    hero's first cell ~10px taller */
+  /* 1.05 keeps the readout compact; the default inherited 1.55 would stretch the cell
+    toward its 64px min-height */
   line-height: 1.05;
-}
-
-.ref-stats__value--hero {
-  font-size: var(--text-xl);
 }
 
 /* Link panel: the action group's primary element — title and link well on one row, link well 40px,
@@ -14914,7 +14997,7 @@ button.pf-action__link {
 
 /* Rows read-only: base-class hover neutralized on all builds (static, decoupled from
    Claim availability — on onchain the Claim button is gated by canClaim; only the
-   harness/fixture build keeps the inert-disabled look) */
+   harness build keeps the inert-disabled look) */
 .fc-claims .pf-claim-row:hover {
   background: transparent;
   box-shadow: none;
@@ -15154,11 +15237,13 @@ button.pf-action__link {
 
 .gas-option {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  /* Slightly heavier right track pulls the gwei column a hair left of center; label and
+     fee keep the row's 20px gutter. */
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1.6fr);
   align-items: center;
   gap: var(--space-3);
   min-block-size: var(--row-height-relaxed);
-  padding-inline: var(--space-2);
+  padding-inline: calc(var(--space-4) + var(--space-1));
   border: 0;
   background: transparent;
   text-align: start;
@@ -15225,7 +15310,7 @@ button.pf-action__link {
   justify-content: space-between;
   inline-size: 100%;
   min-block-size: var(--row-height);
-  padding: 0 var(--space-2);
+  padding: 0 calc(var(--space-4) + var(--space-1));
   border: 0;
   border-block-start: 1px solid var(--color-border);
   background: transparent;
@@ -15252,7 +15337,7 @@ button.pf-action__link {
 .gas-custom {
   display: grid;
   gap: var(--space-3);
-  padding: var(--space-1) var(--space-2) var(--space-2);
+  padding: var(--space-1) calc(var(--space-4) + var(--space-1)) var(--space-2);
 }
 
 .gas-custom__fields {

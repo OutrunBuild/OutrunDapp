@@ -4,7 +4,7 @@
 // carries the accountless slot and the market/nominal figures; the connected wallet's POL
 // balance lands here through the shared wallet-provider probe. The ≈ valuation rides the same
 // probe value through the passed market price and uAsset USD sample.
-import type { Locale } from '@/lib/data/fixture-repository'
+import type { Locale } from '@/lib/data/site-data'
 
 import { fmtTokenAmountExact } from '../global/amount-format'
 import { formatMarketCap, formatAmount } from '../global/signal-ui'
@@ -22,7 +22,7 @@ export function PolBalanceLive({
   locale: Locale
   verseId: string
   governanceChain: number
-  /** SSR slot value (fixture sample; null on onchain builds) */
+  /** SSR slot value (sample; null on onchain builds) */
   fallback: number | null
   /** POL/uAsset pool market price; 0=empty pool, null=read failed (unknown — hides the ≈ valuation) */
   market: number | null

@@ -4,7 +4,7 @@ import { useState } from 'react'
 import Image from 'next/image'
 import { Check, Gift, Link2 } from 'lucide-react'
 
-import type { Verse, Locale } from '@/lib/data/fixture-repository'
+import type { Verse, Locale } from '@/lib/data/site-data'
 
 import { XIcon } from '../global/brand-icons'
 import { getCopy } from '../global/copy'

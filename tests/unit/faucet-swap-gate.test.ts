@@ -7,7 +7,7 @@ import { createElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
-import type { Faucet, Locale } from '../../lib/data/fixture-repository';
+import type { Faucet, Locale } from '@/lib/data/site-data';
 import { FaucetSwapDialog } from '../../components/faucet/faucet-swap-dialog';
 
 const E18 = 10n ** 18n;
@@ -67,7 +67,13 @@ vi.mock('viem', async (importOriginal) => {
 
 vi.mock('@/components/global/use-psm-swap', () => ({
   usePsmSwap: () => ({
-    center: { source: 'real', connected: true, address: EOA, chainId: 97, chainSupported: true },
+    center: {
+      source: 'real',
+      connected: true,
+      address: EOA,
+      chainId: 11155111,
+      chainSupported: true,
+    },
     connected: true,
     toggle: () => undefined,
     tx: state.tx,
@@ -77,6 +83,27 @@ vi.mock('@/components/global/use-psm-swap', () => ({
     resolveFailed: false,
     walletUnsupported: false,
     executionFailed: false,
+    confirm: {
+      open: false,
+      preparing: false,
+      pendingSpec: null,
+      running: false,
+      invalid: false,
+      gasEditing: false,
+      gasQuote: {
+        ready: false,
+        settled: false,
+        wallet: null,
+        invalid: false,
+        rowValue: '—',
+        rowUsd: null,
+      },
+      enterGas: () => undefined,
+      leaveGas: () => undefined,
+      request: async () => undefined,
+      execute: async () => undefined,
+      reset: () => undefined,
+    },
   }),
 }));
 
@@ -85,7 +112,7 @@ vi.mock('@/components/global/use-account-center', () => ({
     source: 'real',
     connected: true,
     address: EOA,
-    chainId: 97,
+    chainId: 11155111,
     chainSupported: true,
     connectAction: () => undefined,
   }),

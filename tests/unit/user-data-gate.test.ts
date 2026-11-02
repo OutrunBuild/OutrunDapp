@@ -40,9 +40,9 @@ vi.mock('@/components/global/live-presence', async (importOriginal) => ({
 // UserDataGate must keep data cards entirely out of the SSR HTML — e2e visual
 // baselines are sensitive to "what got rendered extra" but insensitive to a
 // single attribute, so assert card class-name absence/presence here directly.
-// Async server components (stage 5 data-seam conversion): the page tree embeds async children
+// Async server components: the page tree embeds async children
 // (OutrunShell), so legacy renderToString throws on suspension — render through the streaming
-// API and wait for allReady, exactly what the fixture build's server does
+// API and wait for allReady, exactly what the server render does
 function renderAsync(node: ReactNode): Promise<string> {
   return new Promise<string>((resolve, reject) => {
     let html = '';

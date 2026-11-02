@@ -5,7 +5,7 @@ import { ArrowRight, ExternalLink } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
 import { DiscordIcon, GitHubIcon, TelegramIcon, XIcon } from '../global/brand-icons'
-import { getDisplayAccount, getHomeMetrics, type Locale } from '@/lib/data/fixture-repository'
+import { getDisplayAccount, getHomeMetrics, type Locale } from '@/lib/data/site-data'
 
 import { OutrunShell } from '../global/app-shell'
 import { getCopy } from '../global/copy'

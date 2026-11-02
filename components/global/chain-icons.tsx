@@ -10,7 +10,6 @@ const CHAIN_LOGO: Record<number, string> = {
   8453: '/chains/base.png',
   84532: '/chains/base.png',
   56: '/chains/bnb.png',
-  97: '/chains/bnb.png',
 }
 
 export function ChainLogoMark({ chainId, size = 16, ...props }: SVGProps<HTMLElement> & { chainId: number; size?: number }) {

@@ -15,7 +15,6 @@ describe('discoveryBrowserKey', () => {
     chain: '1',
     mode: 'all',
     query: '',
-    scenario: null,
   };
 
   it('ignores the page: the key input type admits no page axis', () => {
@@ -27,7 +26,7 @@ describe('discoveryBrowserKey', () => {
     expect(discoveryBrowserKey(base)).toBe(discoveryBrowserKey({ ...base }));
   });
 
-  it('changes on every filter axis (query, stage, chain, mode, sort, order, scenario)', () => {
+  it('changes on every filter axis (query, stage, chain, mode, sort, order)', () => {
     const variants = [
       { ...base, query: 'doge' },
       { ...base, stage: 'locked' as const },
@@ -35,7 +34,6 @@ describe('discoveryBrowserKey', () => {
       { ...base, mode: 'fast' },
       { ...base, sort: 'endtime' },
       { ...base, order: 'asc' as const },
-      { ...base, scenario: 'loading' },
     ];
     for (const variant of variants) {
       expect(discoveryBrowserKey(variant)).not.toBe(discoveryBrowserKey(base));

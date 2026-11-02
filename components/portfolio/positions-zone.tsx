@@ -18,7 +18,7 @@ import type {
   UsrSavings,
   VaultRow,
   Locale,
-} from '@/lib/data/fixture-repository'
+} from '@/lib/data/site-data'
 
 import { getCopy } from '../global/copy'
 import { ChainLogoMark } from '../global/chain-icons'

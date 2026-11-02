@@ -6,7 +6,7 @@ import { createElement } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 
-import type { Locale } from '../../lib/data/fixture-repository';
+import type { Locale } from '@/lib/data/site-data';
 import { getCopy } from '../../components/global/copy';
 import { CdpRedeemDialog } from '../../components/portfolio/portfolio-dialogs';
 

@@ -1,7 +1,7 @@
 // CJK font subset build (widened extraction range, pinned source, hash verification)
 //
-// What it does: extracts all Chinese copy characters used site-wide (components/global/copy.ts +
-// fixtures/**), subsets the Noto Sans SC variable font (wght 100-900) into a single woff2 named by
+// What it does: extracts all Chinese copy characters used site-wide (components/global/copy.ts),
+// subsets the Noto Sans SC variable font (wght 100-900) into a single woff2 named by
 // content hash under public/fonts/, and also regenerates:
 //   - public/fonts/noto-sc-subset-chars.json -- covered character list + source pin registry
 //     (the reconciliation baseline for the check script)
@@ -33,7 +33,6 @@ import { pathToFileURL } from 'node:url';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const COPY_FILE = path.join(ROOT, 'components/global/copy.ts');
-const FIXTURES_DIR = path.join(ROOT, 'fixtures');
 const OUT_DIR = path.join(ROOT, 'public/fonts');
 const CHARS_JSON = path.join(OUT_DIR, 'noto-sc-subset-chars.json');
 const TS_OUT = path.join(ROOT, 'components/design-system/cjk-subset.ts');
@@ -75,14 +74,6 @@ export function extractCharset(text) {
 
 function collectProjectCharset() {
   const files = [COPY_FILE];
-  const walk = (dir) => {
-    for (const entry of readdirSync(dir, { withFileTypes: true })) {
-      const p = path.join(dir, entry.name);
-      if (entry.isDirectory()) walk(p);
-      else if (entry.name.endsWith('.json')) files.push(p);
-    }
-  };
-  walk(FIXTURES_DIR);
 
   const chars = new Set();
   for (const file of files) {

@@ -10,10 +10,10 @@ import { createElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
-import type { Locale } from '../../lib/data/fixture-repository';
+import type { Locale } from '@/lib/data/site-data';
 import { ClaimCenterPanel, ClaimCenterProvider } from '../../components/verse/claim-center';
 
-const CHAIN_ID = 97;
+const CHAIN_ID = 11155111;
 const LAUNCHER = '0x00000000000000000000000000000000000000a1';
 const EOA = '0x00000000000000000000000000000000000000cc';
 const U_ASSET = '0x00000000000000000000000000000000000000b2';

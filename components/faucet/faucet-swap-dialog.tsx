@@ -12,7 +12,7 @@
  * the SSR payload carries accountless values only — the connected wallet reads its own
  * PSM-pair balances through its provider when the dialog opens. Signed-out
  * gate: on onchain builds the yellow trigger keeps its look
- * but opens the login selector instead of the dialog; the harness (e2e/fixture)
+ * but opens the login selector instead of the dialog; the harness (e2e/sample)
  * path keeps opening the dialog so baselines stay meaningful.
  */
 import { useEffect, useRef, useState } from 'react'
@@ -21,7 +21,7 @@ import { createPublicClient, custom, formatUnits, type Hex } from 'viem'
 import { formatBaseUnits, formatWadPercent, toBaseUnits } from '@/lib/web3/base-units'
 import { psmMintQuote, psmRedeemQuote } from '@/lib/web3/contract-formulas'
 
-import type { Faucet, Locale } from '@/lib/data/fixture-repository'
+import type { Faucet, Locale } from '@/lib/data/site-data'
 import { erc20ReadAbi, psmAbi } from '@/lib/web3/abis'
 import { getClientChainConfig } from '@/lib/web3/chains'
 import { getActiveEip1193Provider } from '@/lib/web3/active-provider'
@@ -30,6 +30,7 @@ import { ActionDialogShell, AmountField, DetailRows, DialogCta } from '../global
 import { evaluateAmountBalance, typedAmountPositive } from '../global/amount-input'
 import { TxProgressDialog } from '../global/tx-progress-dialog'
 import { TxSuccessDialog } from '../global/tx-success-dialog'
+import { TxConfirmDialog, type ConfirmReview } from '../global/tx-confirm-dialog'
 import { useTxSuccessGate } from '../global/use-tx-success'
 import { getCopy } from '../global/copy'
 import { readErc20Meta, type ContractReader } from '../global/execution-reads'
@@ -94,7 +95,7 @@ export function FaucetSwapDialog({ locale, swap }: { locale: Locale; swap: Fauce
   // Connected balances are read client-side through the wallet provider when the dialog opens
   // (personal values never ride the SSR path — the server carries accountless
   // values only). In flight / failed → null → AmountField '--' (null-不渲染); disconnected → the
-  // server-passed value (fixture sample in fixture mode, 0 in onchain mode).
+  // server-passed value (a sample rate, 0 when unread).
   const [balances, setBalances] = useState<{ uAsset: number; reserve: number } | null>(null)
   // Token decimals resolved with the balances read: the exact receive quote needs them.
   const [tokenDecimals, setTokenDecimals] = useState<{ uAsset: number; reserve: number } | null>(
@@ -111,7 +112,7 @@ export function FaucetSwapDialog({ locale, swap }: { locale: Locale; swap: Fauce
   // gate on that chain's own PSM — never on the config chain's number.
   const [chainHeadroom, setChainHeadroom] = useState<bigint | null>(null)
   // Exact quote when the chain wads + decimals landed (Get = mint, Back = redeem); the
-  // fixture sample keeps the ratio math so recorded baselines stay byte-identical.
+  // sample keeps the ratio math so recorded baselines stay byte-identical.
   const feeWad = mode === 'get' ? swap.feeInWad : swap.feeOutWad
   const payDecimals = tokenDecimals == null ? null : mode === 'get' ? tokenDecimals.reserve : tokenDecimals.uAsset
   const outDecimals = tokenDecimals == null ? null : mode === 'get' ? tokenDecimals.uAsset : tokenDecimals.reserve
@@ -256,6 +257,35 @@ export function FaucetSwapDialog({ locale, swap }: { locale: Locale; swap: Fauce
   const amountGate = evaluateAmountBalance(amount, balance, exactBalance)
   const overMintCap = chainHeadroom != null && mintOutBase != null && mintOutBase > chainHeadroom
 
+  const commonCopy = getCopy(locale).common
+  const confirmReview: ConfirmReview = {
+    kind: 'exchange',
+    input: [
+      {
+        label: commonCopy.txYouPaid,
+        amount: deal?.pay ?? formatAmount(parsed, locale),
+        symbol: paySymbol,
+      },
+    ],
+    output: [
+      {
+        label: commonCopy.txReceived,
+        amount: deal?.receive ?? '—',
+        symbol: outSymbol,
+      },
+    ],
+    rows: [
+      {
+        label: copy.rate,
+        value:
+          mode === 'get'
+            ? `1 ${swap.reserveSymbol} = 1 ${uAssetLabel}`
+            : `1 ${uAssetLabel} = 1 ${swap.reserveSymbol}`,
+      },
+      ...(feePercentText != null ? [{ label: copy.fee, value: `${feePercentText}%` }] : []),
+    ],
+  }
+
   return (
     <>
       <Dialog open={open} onOpenChange={setOpen}>
@@ -358,9 +388,9 @@ export function FaucetSwapDialog({ locale, swap }: { locale: Locale; swap: Fauce
                 outSymbol,
                 feeText: fee != null ? `${formatPercent(fee * 100, locale)}%` : '—',
               },
-              // No review panel (§29): the dialog's four detail rows already carry the deal
-              // facts, so the wallet popup is the only confirmation.
-              { skipReview: true },
+              // The host already derived the receive preview at click time, so the shared
+              // review keeps the click path read-free.
+              { previewQuote: false },
             )
           }}
           label={mode === 'get' ? copy.ctaGet : copy.ctaBack}
@@ -372,7 +402,9 @@ export function FaucetSwapDialog({ locale, swap }: { locale: Locale; swap: Fauce
             resolving ||
             tx.running ||
             tx.display === 'confirming' ||
-            walletUnsupported
+            walletUnsupported ||
+            psm.confirm.preparing ||
+            psm.confirm.open
           }
         />
         {walletUnsupported ? (
@@ -384,6 +416,13 @@ export function FaucetSwapDialog({ locale, swap }: { locale: Locale; swap: Fauce
         {resolveFailed ? <FieldError>{getCopy(locale).common.degrade.errorBody}</FieldError> : null}
       </ActionDialogShell>
     </Dialog>
+    <TxConfirmDialog
+      locale={locale}
+      confirm={psm.confirm}
+      title={copy.swapTitle}
+      confirmLabel={mode === 'get' ? copy.ctaGet : copy.ctaBack}
+      review={confirmReview}
+    />
     {/* Feedback pair (2026-10-26 用户裁定): progress = its own button-less dialog stacked on
         this one (always second-to-last); confirmed yields to the success dialog, the last
         one. Failure rows stay in this dialog underneath. */}
@@ -418,7 +457,10 @@ export function FaucetSwapDialog({ locale, swap }: { locale: Locale; swap: Fauce
       txHash={receipt?.hash}
       txChainId={receipt?.chainId}
       open={successOpen}
-      onOpenChange={setSuccessOpen}
+      onOpenChange={(next) => {
+        setSuccessOpen(next)
+        if (!next) psm.confirm.reset()
+      }}
     />
     </>
   )

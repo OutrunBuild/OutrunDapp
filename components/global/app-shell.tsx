@@ -5,7 +5,7 @@ import { Compass, Droplets, Home, Users } from 'lucide-react'
 
 import { ChainSelectorDialog } from './chain-selector-dialog'
 
-import { getChains, type Locale, type ChainInfo } from '@/lib/data/fixture-repository'
+import { getChains, type Locale, type ChainInfo } from '@/lib/data/site-data'
 
 import { getCopy } from './copy'
 import { LocaleMenu } from './locale-menu'

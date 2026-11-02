@@ -24,15 +24,20 @@ class StubObserver {
 vi.stubGlobal('IntersectionObserver', StubObserver);
 
 import { DiscoveryBrowser } from '../../components/discovery/discovery-browser';
-import { getChains, getSnapshot } from '../../lib/data/fixture-repository';
+import { sampleChains, sampleVerse } from '../support/verse';
+import type { Verse } from '@/lib/data/site-data';
+
+const ALL_VERSES: Verse[] = ['AAA', 'BBB', 'CCC', 'DDD'].map((symbol, index) =>
+  sampleVerse({ id: String(index + 1), symbol, name: `Verse ${symbol}` }),
+);
 
 afterEach(() => {
   cleanup();
 });
 
 async function renderBrowser(overrides: Partial<Parameters<typeof DiscoveryBrowser>[0]> = {}) {
-  const verses = getSnapshot().verses.slice(0, 3);
-  const chains = await getChains();
+  const verses = ALL_VERSES.slice(0, 3);
+  const chains = sampleChains;
   const props: Parameters<typeof DiscoveryBrowser>[0] = {
     locale: 'en',
     verses,
@@ -59,7 +64,7 @@ function cardTickers(container: HTMLElement) {
 
 describe('DiscoveryBrowser cross-page accumulation', () => {
   it('keeps page-1 rows mounted after rerender with page-2 window (no whole-blood swap)', async () => {
-    const all = getSnapshot().verses;
+    const all = ALL_VERSES;
     const page1 = all.slice(0, 2);
     const page2 = all.slice(2, 4);
     expect(new Set([...page1, ...page2].map((verse) => verse.id)).size).toBe(4);
@@ -68,7 +73,7 @@ describe('DiscoveryBrowser cross-page accumulation', () => {
     const before = cardTickers(container);
     expect(before).toHaveLength(2);
 
-    const chains = await getChains();
+    const chains = sampleChains;
     rerender(
       createElement(DiscoveryBrowser, {
         locale: 'en',

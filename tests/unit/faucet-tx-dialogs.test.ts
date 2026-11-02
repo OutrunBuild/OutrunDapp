@@ -7,7 +7,7 @@ import { createElement } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 
-import type { Faucet, Locale } from '../../lib/data/fixture-repository';
+import type { Faucet, Locale } from '@/lib/data/site-data';
 import { FaucetSwapDialog } from '../../components/faucet/faucet-swap-dialog';
 import { TxProgressDialog } from '../../components/global/tx-progress-dialog';
 import { TxSuccessDialog } from '../../components/global/tx-success-dialog';
@@ -43,6 +43,27 @@ vi.mock('@/components/global/use-psm-swap', () => ({
     resolveFailed: false,
     walletUnsupported: false,
     executionFailed: false,
+    confirm: {
+      open: false,
+      preparing: false,
+      pendingSpec: null,
+      running: false,
+      invalid: false,
+      gasEditing: false,
+      gasQuote: {
+        ready: false,
+        settled: false,
+        wallet: null,
+        invalid: false,
+        rowValue: '—',
+        rowUsd: null,
+      },
+      enterGas: () => undefined,
+      leaveGas: () => undefined,
+      request: async () => undefined,
+      execute: async () => undefined,
+      reset: () => undefined,
+    },
   }),
 }));
 
@@ -120,7 +141,7 @@ describe('TxSuccessDialog (site-generic receipt)', () => {
           { label: 'UUSD', value: '999 UUSD' },
         ],
         txHash: '0x1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef',
-        txChainId: 97,
+        txChainId: 11155111,
         open: true,
         onOpenChange: () => undefined,
       }),
@@ -134,6 +155,38 @@ describe('TxSuccessDialog (site-generic receipt)', () => {
     expect(hashLink?.href).toContain('/tx/0x123456');
     // The close CTA sits in the receipt body (the shell ✕ carries the same label).
     expect(document.querySelector('.tx-success button')?.textContent).toBe('Close');
+  });
+
+  it('keeps receipt rows unique when legs echo identical label+value (batch faucet claim)', () => {
+    const errors: unknown[][] = [];
+    const spy = vi.spyOn(console, 'error').mockImplementation((...args) => {
+      errors.push(args);
+    });
+    try {
+      render(
+        createElement(TxSuccessDialog, {
+          locale: 'en',
+          title: 'Claim successful',
+          lead: 'Claim ',
+          accent: 'Success',
+          // Batch claim echoes one row per token; equal daily limits make the
+          // label+value pairs collide, which must not collide on React keys.
+          rows: [
+            { label: 'Received', value: '1,000,000', symbol: 'CUBNB' },
+            { label: 'Received', value: '1,000,000', symbol: 'cUETH' },
+            { label: 'Received', value: '1,000,000', symbol: 'cUUSD' },
+          ],
+          open: true,
+          onOpenChange: () => undefined,
+        }),
+      );
+      expect(document.querySelectorAll('.tx-success__row')).toHaveLength(3);
+      // Fixed dialog renders cleanly: nothing may reach console.error, not just the
+      // duplicate-key warning (an unrelated render error must not hide behind this spy).
+      expect(errors).toEqual([]);
+    } finally {
+      spy.mockRestore();
+    }
   });
 });
 

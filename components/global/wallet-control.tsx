@@ -5,7 +5,7 @@ import { useAccount } from 'wagmi'
 import { usePrivy } from '@privy-io/react-auth'
 
 import { Button } from '@/components/ui/button'
-import type { Locale } from '@/lib/data/fixture-repository'
+import type { Locale } from '@/lib/data/site-data'
 import { isWeb3Configured } from '@/lib/web3/active-provider'
 import { readLastLogin, resolveLoginIdentity } from '@/lib/web3/login-identity'
 
@@ -18,7 +18,7 @@ import { formatHex } from './signal-ui'
 /**
  * Connected onchain identity label: Google name (else email), X @username
  * (else name), MetaMask falls back to the address. Mounted only on onchain
- * builds (fixture/e2e shells have no PrivyProvider, so useUser must never run
+ * builds (e2e shells have no PrivyProvider, so useUser must never run
  * there) and only when connected. The aria-label carries the same string as
  * the visible text (WCAG 2.5.3: accessible name contains visible label).
  */

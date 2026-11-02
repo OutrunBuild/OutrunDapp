@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react'
 
-import type { Referral, Locale } from '@/lib/data/fixture-repository'
+import type { Referral, Locale } from '@/lib/data/site-data'
 
 import { getCopy } from '../global/copy'
 

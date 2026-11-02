@@ -14,14 +14,14 @@ import {
 } from '@/lib/web3/account';
 import {
   getActiveEip1193Provider,
+  isWeb3Configured,
   setActiveEip1193Provider,
   type Eip1193ProviderLike,
 } from '@/lib/web3/active-provider';
 import { readWalletLink, rememberWalletLink } from '@/lib/web3/session-hint';
+import { readChainPreference, rememberChainPreference } from '@/lib/web3/chain-preference';
 import { rememberLastLogin } from '@/lib/web3/login-identity';
-import { ONCHAIN_BUILD } from '@/lib/data/source-flag';
 
-import { useHarnessWallet } from './web3-harness';
 import { openWalletSelector } from './wallet-selector-dialog';
 
 // The wagmi connector settles its switch only when a chainChanged event (or its own
@@ -30,13 +30,22 @@ import { openWalletSelector } from './wallet-selector-dialog';
 // only seam around the connector, generous enough for slow user approval.
 const SWITCH_CHAIN_DEADLINE_MS = 15_000;
 
+// Embedded (Privy) wallet connectors are registered as `io.privy.wallet.<address>`;
+// external wallets keep their own connector id (`io.metamask`, …).
+const EMBEDDED_WALLET_CONNECTOR_PREFIX = 'io.privy.wallet.';
+
+// Chain restoration after a reload: Privy's connect settle can land after an early
+// switch, so the stored chain is re-asserted a few times before accepting the live one.
+const RESTORE_CHAIN_MAX_ATTEMPTS = 4;
+const RESTORE_CHAIN_RETRY_MS = 700;
+
 export type AccountCenter = {
   source: 'real' | 'harness';
   connected: boolean;
   address: string | null;
   /** Wallet chain id (view chain stays independent, §5). */
   chainId: number | null;
-  /** False for off-chainset networks (AC-2: writes disabled + switch guidance, never a popup). */
+  /** False for off-chainset networks (writes disabled + switch guidance, never a popup). */
   chainSupported: boolean;
   /** Session write path reports a provider refusing an authorization/type-4 RPC (§16 fallback). */
   reportProviderLimitation: () => void;
@@ -65,6 +74,12 @@ export type AccountCenter = {
    * alone flashes Login between the skeleton and the restored label. Bounded by the
    * 7s link budget; false in the harness. */
   sessionRestoring: boolean;
+  /** True while no authoritative wallet chain exists yet: Privy has not booted
+   * (`ready` false), or the embedded wallet is being put back on the chain the user
+   * picked last session (`outrun:wallet-chain`). The selector holds its placeholder
+   * through this window so the configured default never flashes. False in the harness,
+   * for external wallets, and in builds without an app id. */
+  chainRestoring: boolean;
 };
 
 /** True while the URL still carries Privy OAuth callback params (`?privy_oauth_*`):
@@ -113,7 +128,7 @@ export function resolveSessionRestoring(signals: SessionRestoreSignals): boolean
 
 function useRealAccountCenter(): AccountCenter {
   const { address, chainId: walletChainId, connector, isConnected, status } = useAccount();
-  const { authenticated } = usePrivy();
+  const { ready: privyReady, authenticated } = usePrivy();
   const { switchChainAsync } = useSwitchChain();
   const { data: code } = useBytecode({
     address,
@@ -202,12 +217,14 @@ function useRealAccountCenter(): AccountCenter {
                 .catch(() => null)
             : null;
           if (live === chainId) {
+            rememberChainPreference(chainId);
             setSwitchChainError(null);
             return true;
           }
           setSwitchChainError('switch-failed');
           return false;
         }
+        rememberChainPreference(chainId);
         setSwitchChainError(null);
         return true;
       } catch {
@@ -255,6 +272,71 @@ function useRealAccountCenter(): AccountCenter {
     rememberWalletLink('metamask');
     rememberLastLogin('metamask');
   }, [isConnected, address, connector]);
+
+  // Put the embedded wallet back on the chain the user picked last session. Privy
+  // starts every rebuilt session on its configured `defaultChain` (BSC Testnet), and
+  // its late connect settle can overwrite an early switch — so this is a bounded
+  // reconciliation, not a one-shot: re-assert until the wallet reports the stored
+  // chain, then stop. Only the embedded wallet is app-owned state; an external wallet
+  // already held its chain and must never be switched behind the user's back.
+  const restoreSwitchRef = useRef(switchChainAsync);
+  restoreSwitchRef.current = switchChainAsync;
+  const restoreAttempts = useRef(0);
+  const restoreTarget = useRef<number | null>(null);
+  const [restoringChain, setRestoringChain] = useState(false);
+  const [restoreTick, setRestoreTick] = useState(0);
+  useEffect(() => {
+    if (!isConnected || !connector || walletChainId === undefined) {
+      setRestoringChain(false);
+      restoreAttempts.current = 0;
+      restoreTarget.current = null;
+      return;
+    }
+    if (sessionRestoring) return;
+    if (!connector.id.startsWith(EMBEDDED_WALLET_CONNECTOR_PREFIX)) {
+      setRestoringChain(false);
+      return;
+    }
+    const preferred = readChainPreference();
+    if (preferred === null || preferred === walletChainId) {
+      setRestoringChain(false);
+      restoreAttempts.current = 0;
+      restoreTarget.current = null;
+      return;
+    }
+    if (restoreTarget.current !== preferred) {
+      // A new target (the user picked another chain) gets its own retry budget.
+      restoreTarget.current = preferred;
+      restoreAttempts.current = 0;
+    }
+    if (restoreAttempts.current >= RESTORE_CHAIN_MAX_ATTEMPTS) {
+      // Never wedge the header on a wallet that keeps refusing: show the live chain.
+      // The warn is the only record of a restoration that lost — it names the two
+      // chain ids so a repeat can be diagnosed without instrumenting the browser.
+      console.warn('[chain-restore] giving up on the stored chain', {
+        preferred,
+        walletChainId,
+        connector: connector.id,
+      });
+      setRestoringChain(false);
+      return;
+    }
+    restoreAttempts.current += 1;
+    setRestoringChain(true);
+    void restoreSwitchRef
+      .current({ chainId: preferred })
+      .catch((error: unknown) =>
+        console.warn('[chain-restore] switch attempt failed', { chainId: preferred, error }),
+      );
+    // A switch that never reports a chain change still gets retried (and a late
+    // Privy default re-application gets corrected) instead of leaving the wrong chain.
+    const retry = window.setTimeout(() => setRestoreTick((tick) => tick + 1), RESTORE_CHAIN_RETRY_MS);
+    return () => window.clearTimeout(retry);
+  }, [isConnected, connector, walletChainId, sessionRestoring, restoreTick]);
+  // Privy boot is part of the same window: before `ready` the wallet chain is not
+  // knowable, so the header must not name the display fallback. Builds without an
+  // app id never mount Privy and keep the plain fallback.
+  const chainRestoring = isWeb3Configured() && (!privyReady || restoringChain);
 
   const wasConnected = useRef(false);
   useEffect(() => {
@@ -312,35 +394,7 @@ function useRealAccountCenter(): AccountCenter {
     switchChainError,
     clearSwitchChainError,
     sessionRestoring,
-  };
-}
-
-function useHarnessAccountCenter(): AccountCenter {
-  const harness = useHarnessWallet();
-  const dispatchAccount = useCallback(() => undefined, []);
-  const switchChainAction = useCallback(
-    async (chainId: number): Promise<boolean> => {
-      harness.switchChain(chainId);
-      return true;
-    },
-    [harness],
-  );
-  const clearSwitchChainError = useCallback(() => undefined, []);
-  return {
-    source: 'harness',
-    connected: harness.connected,
-    address: null,
-    chainId: harness.chainId,
-    chainSupported: true,
-    reportProviderLimitation: () => undefined,
-    dispatchAccount,
-    toggleHarness: harness.toggle,
-    switchHarnessChain: harness.switchChain,
-    connectAction: harness.toggle,
-    switchChainAction,
-    switchChainError: null,
-    clearSwitchChainError,
-    sessionRestoring: false,
+    chainRestoring,
   };
 }
 
@@ -351,9 +405,9 @@ export const AccountCenterContext = createContext<AccountCenter | null>(null);
  * Provider-only instance runner: consumer code goes through useAccountCenter (context
  * read), never calls this directly.
  */
-export const useAccountCenterImpl = ONCHAIN_BUILD ? useRealAccountCenter : useHarnessAccountCenter;
+export const useAccountCenterImpl = useRealAccountCenter;
 
-/** Unified account view: real hooks on onchain builds, the test harness otherwise. */
+/** Unified account view: the real wallet hooks. */
 export function useAccountCenter(): AccountCenter {
   const shared = useContext(AccountCenterContext);
   if (shared === null) {

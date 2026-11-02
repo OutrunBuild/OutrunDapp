@@ -15,7 +15,7 @@ import {
   getVerse,
   getWalletAssets,
   type Locale,
-} from '@/lib/data/fixture-repository'
+} from '@/lib/data/site-data'
 import { executionChainId, getChainConfig } from '@/lib/web3/chains'
 
 import { OutrunShell } from '../global/app-shell'
@@ -83,7 +83,7 @@ export async function PortfolioPage({ locale }: { locale: Locale }) {
   }
   const reserveBalances = await getReserveBalances()
   // uAsset price table for the live zones (wallet-provider probes price their rows through it;
-  // onchain = PSM par / Chainlink feeds, fixture = assets.json samples — null hides the USD row)
+  // onchain = PSM par / Chainlink feeds, sample = assets.json samples — null hides the USD row)
   const usdPrices = {
     UETH: await getAssetUsdPrice('UETH'),
     UUSD: await getAssetUsdPrice('UUSD'),
@@ -110,7 +110,7 @@ export async function PortfolioPage({ locale }: { locale: Locale }) {
     }
   }
 
-  // Net-worth hero: wallet + savings + vault ready, converted at fixture sample prices
+  // Net-worth hero: wallet + savings + vault ready, converted at sample prices
   // (snapshot semantics)
   const walletUsd = assets.reduce(
     (sum, asset) => sum + (asset.usdPrice != null ? asset.total * asset.usdPrice : 0),
@@ -174,7 +174,7 @@ export async function PortfolioPage({ locale }: { locale: Locale }) {
           <p>{copy.sub}</p>
           <UserDataGate>
             {/* Live strip: the counts swap to the probe's derived to-do rows once landed;
-                fixture builds keep the SSR counts (the probe is inert there) */}
+                the server render keeps the SSR counts (the probe only adds connected-wallet rows) */}
             <LiveSignalStrip
               locale={locale}
               ssrSignals={signals}
@@ -186,7 +186,7 @@ export async function PortfolioPage({ locale }: { locale: Locale }) {
         </div>
         <UserDataGate>
           {/* Live hero: wallet/savings legs swap to the ledger probe's rows once they land;
-              fixture builds keep the SSR samples (the probe is inert there) */}
+              the server render keeps the SSR samples (the probe only adds connected-wallet rows) */}
           <LiveNetWorthHero
             locale={locale}
             ssrWalletUsd={walletUsd}
@@ -210,7 +210,7 @@ export async function PortfolioPage({ locale }: { locale: Locale }) {
           time, zero change on desktop; hides along with the four sections when there is no user
           participation — including when every zone's data is empty */}
       <UserDataGate>
-        {/* hasZoneData keeps the fixture semantics (ExploreCta's !hasZoneData face unchanged);
+        {/* hasZoneData keeps the sample semantics (ExploreCta's !hasZoneData face unchanged);
             onchain builds carry no server account data, so the deck also renders for the
             client-side participation scan — every zone self-hides when empty */}
         {hasZoneData || participationCandidates.length > 0 ? (

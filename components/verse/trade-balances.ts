@@ -4,7 +4,7 @@
 // and the yield vault's account state). Personal values never ride the SSR path — the server
 // renders accountless slots and this probe fills them through the wallet provider once
 // connected on the verse's execution chain (the same provider/reader seam every write dialog
-// uses, so the session tuple is shared and cached). Fixture/harness builds return null and the
+// uses, so the session tuple is shared and cached). Harness builds return null and the
 // SSR samples keep rendering.
 //
 // Transport: every read rides Multicall3 batches (same discipline as the server data layer,
@@ -132,7 +132,7 @@ export type VerseBalances = {
     }>
   } | null
   /** Exact wallet reads (raw base units + decimals). The number fields above are the
-   * fixture-sample fallback's shape: a gate/prefill must prefer the exact leg whenever its
+   * sample-sample fallback's shape: a gate/prefill must prefer the exact leg whenever its
    * consumer's probe landed and the leg resolved. */
   exact: VerseBalancesExact
 }

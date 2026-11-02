@@ -4,14 +4,14 @@
 // treats that as "no legs" and leaves the chain uncached for retry).
 import { describe, expect, it } from 'vitest';
 
-import type { WalletAsset } from '@/lib/data/fixture-repository';
+import type { WalletAsset } from '@/lib/data/site-data';
 import {
   fetchCrossChainLegs,
   mergeAssetRows,
   type CrossChainReader,
 } from '../../components/portfolio/cross-chain-balances';
 
-const CHAIN_A = { chainId: 97, chainName: 'BNB Smart Chain Testnet' };
+const CHAIN_A = { chainId: 11155111, chainName: 'Ethereum Sepolia' };
 const CHAIN_B = { chainId: 84532, chainName: 'Base Sepolia' };
 const ACCOUNT = '0xAbC0000000000000000000000000000000000001';
 
@@ -39,8 +39,8 @@ describe('mergeAssetRows', () => {
     expect(merged).toHaveLength(1);
     expect(merged[0].total).toBe(12.5);
     expect(merged[0].chains).toEqual([
-      { chainId: 97, chainName: CHAIN_A.chainName, amount: 10 },
       { chainId: 84532, chainName: CHAIN_B.chainName, amount: 2.5 },
+      { chainId: 11155111, chainName: CHAIN_A.chainName, amount: 10 },
     ]);
     expect(merged[0].assetId).toBe('live:uasset:UUSD');
   });
@@ -55,9 +55,9 @@ describe('mergeAssetRows', () => {
       'uasset:UETH',
     ]);
     expect(merged[1].total).toBe(0.75);
-    expect(merged[1].chains.map((leg) => leg.chainId)).toEqual([97, 84532]);
+    expect(merged[1].chains.map((leg) => leg.chainId)).toEqual([84532, 11155111]);
     // untouched base rows keep their identity
-    expect(merged[0].assetId).toBe('live:97:UUSD');
+    expect(merged[0].assetId).toBe('live:11155111:UUSD');
   });
 
   it('empty cross legs leave the base rows untouched', () => {
@@ -84,7 +84,7 @@ describe('fetchCrossChainLegs', () => {
 
   it('reads every deployed uAsset + GenesisCredit token for the account and returns raw legs', async () => {
     const { reader, seen } = fullReader(10n ** 18n);
-    const legs = await fetchCrossChainLegs(97, ACCOUNT, reader);
+    const legs = await fetchCrossChainLegs(11155111, ACCOUNT, reader);
     expect(seen.length).toBeGreaterThan(0);
     expect(seen.every((token) => token.account === ACCOUNT)).toBe(true);
     expect(legs!.length).toBe(seen.length);
@@ -100,7 +100,7 @@ describe('fetchCrossChainLegs', () => {
         );
       },
     };
-    const legs = await fetchCrossChainLegs(97, ACCOUNT, reader);
+    const legs = await fetchCrossChainLegs(11155111, ACCOUNT, reader);
     expect(legs).toEqual([]);
   });
 
@@ -110,7 +110,7 @@ describe('fetchCrossChainLegs', () => {
         throw new Error('rate limited');
       },
     };
-    await expect(fetchCrossChainLegs(97, ACCOUNT, reader)).resolves.toBeNull();
+    await expect(fetchCrossChainLegs(11155111, ACCOUNT, reader)).resolves.toBeNull();
   });
 
   it('an unknown chain id contributes nothing without touching the reader', async () => {

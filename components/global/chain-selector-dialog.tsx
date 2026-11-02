@@ -5,7 +5,7 @@ import { Check, ChevronDown } from 'lucide-react'
 
 import { ChainLogoMark } from './chain-icons'
 
-import type { Locale, ChainInfo } from '@/lib/data/fixture-repository'
+import type { Locale, ChainInfo } from '@/lib/data/site-data'
 
 import { getCopy } from './copy'
 import { useAccountCenter } from './use-account-center'
@@ -32,6 +32,7 @@ export function ChainSelectorDialog({ locale, chains }: { locale: Locale; chains
     connected,
     connectAction,
     sessionRestoring,
+    chainRestoring,
     chainId: centerChainId,
     switchChainAction,
     switchChainError,
@@ -44,10 +45,15 @@ export function ChainSelectorDialog({ locale, chains }: { locale: Locale; chains
   }, [open, clearSwitchChainError])
 
   const activeId = centerChainId ?? chains[0]?.chainId
+  // No wallet chain has landed yet (session restore, or the embedded wallet being put
+  // back on the user's last pick): the fallback below is a display default, not a fact,
+  // so the trigger shows a placeholder instead of naming the wrong chain. The harness
+  // keeps the fallback for its byte-identical e2e baselines.
+  const chainPending = source === 'real' && (sessionRestoring || chainRestoring)
   const listed = chains.find((c) => c.chainId === activeId)
   // A8 wrong network: only a REAL wallet parked outside the offered set (undeployed
   // mainnets, unknown chains) warns. The harness id sits outside the set on purpose
-  // (fixture pixel contract: the shell falls back to chains[0] for display), so the
+  // (sample pixel contract: the shell falls back to chains[0] for display), so the
   // warning must be gated on the real source.
   const clientChain =
     source === 'real' && centerChainId !== null && !listed
@@ -71,7 +77,7 @@ export function ChainSelectorDialog({ locale, chains }: { locale: Locale; chains
   // a login dialog over it, so the click stays in the list instead. The harness
   // is excluded because its switch really does move the chain.
   const select = (chainId: number) => {
-    if (switching) return
+    if (switching || chainPending) return
     if (source === 'real' && !connected) {
       if (sessionRestoring) return
       setOpen(false)
@@ -91,10 +97,20 @@ export function ChainSelectorDialog({ locale, chains }: { locale: Locale; chains
       <DialogTrigger
         className="chain-dialog__trigger"
         data-warning={wrongNetwork ? 'true' : undefined}
+        data-restoring={chainPending ? 'true' : undefined}
+        disabled={chainPending}
+        aria-busy={chainPending || undefined}
+        aria-label={chainPending ? copy.common.switchChain : undefined}
         render={<button type="button" />}
       >
-        <ChainLogoMark chainId={activeId} />
-        <span className="chain-dialog__trigger-current">{activeName}</span>
+        {chainPending ? (
+          <span className="chain-dialog__trigger-placeholder" aria-hidden="true" />
+        ) : (
+          <>
+            <ChainLogoMark chainId={activeId} />
+            <span className="chain-dialog__trigger-current">{activeName}</span>
+          </>
+        )}
         <ChevronDown aria-hidden="true" className="size-3.5" />
       </DialogTrigger>
       <DialogContent className="chain-dialog__panel">
@@ -116,14 +132,16 @@ export function ChainSelectorDialog({ locale, chains }: { locale: Locale; chains
               <button
                 type="button"
                 className="chain-dialog__option"
-                data-active={c.chainId === activeId ? 'true' : undefined}
+                data-active={!chainPending && c.chainId === activeId ? 'true' : undefined}
                 onClick={() => select(c.chainId)}
               >
                 <span className="chain-dialog__option-name">
                   <ChainLogoMark chainId={c.chainId} size={18} />
                   {c.name}
                 </span>
-                {c.chainId === activeId ? <Check aria-hidden="true" className="size-3.5" /> : null}
+                {!chainPending && c.chainId === activeId ? (
+                  <Check aria-hidden="true" className="size-3.5" />
+                ) : null}
               </button>
             </li>
           ))}

@@ -1,6 +1,6 @@
 'use client'
 
-import type { Locale } from '@/lib/data/fixture-repository'
+import type { Locale } from '@/lib/data/site-data'
 
 import { getCopy } from '../global/copy'
 import { fmtTokenAmount } from '../global/amount-format'
@@ -10,7 +10,7 @@ import { useVerseBalances } from './trade-balances'
  * Exchange-rate stat of the vault overview as a client shell: renders the server snapshot and
  * overrides it with the probe's live vault-wide rate once a connected wallet reads it. The
  * mount joins the shared probe run (no extra network round next to VaultActions) and re-reads
- * on any confirmed verse write; unconnected and fixture visitors keep the SSR value.
+ * on any confirmed verse write; unconnected and sample visitors keep the SSR value.
  */
 export function VaultRateStat({
   locale,

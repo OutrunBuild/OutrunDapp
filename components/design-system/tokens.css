@@ -120,14 +120,16 @@
 
   /* ---------- Text misregistration echo (the Logo backing-plate language at text scale) ----------
      Composition + colors pinned here once; surfaces consume via text-shadow: var(--echo-*).
-     All single-echo offsets cast to the top-left (one direction site-wide); --echo-duo is
-     the only two-channel split. Contract: hard offset, zero blur = a registration fault,
-     not a glow; offsets stay inside
+     All single-echo offsets cast to the top-left (one direction site-wide); the duo pair is
+     the only two-channel split and self-scales with the text: min(0.08em, 2px) — proportional
+     on small text (stays clear of the sub-pixel floor), pegged at the 2px band ceiling on
+     display sizes. Contract: hard offset, zero blur = a registration fault, not a glow;
+     offsets stay inside
      the 1–2px echo band — 1px hard below the display sizes (0.06em goes sub-pixel there),
      0.06em on display sizes so the echo scales with the face. Headings/badges/tickers only:
      data-layer text stays at zero text-shadow (the zero-glow boundary). Magenta is governed
      by the tiered rules in README §3.4. */
-  --echo-duo: -0.06em -0.06em 0 var(--or-cyan), 0.06em 0.06em 0 var(--accent-echo);
+  --echo-duo: calc(-1 * min(0.08em, 2px)) calc(-1 * min(0.08em, 2px)) 0 var(--or-cyan), min(0.08em, 2px) min(0.08em, 2px) 0 var(--accent-echo);
   --echo-cyan: -1px -1px 0 var(--or-cyan);
   --echo-yellow: -1px -1px 0 var(--accent-primary);
   --echo-magenta: -0.06em -0.06em 0 var(--accent-echo);

@@ -17,12 +17,11 @@ import {
   getWalletBalances,
   type Locale,
   type Verse,
-} from '@/lib/data/fixture-repository'
+} from '@/lib/data/site-data'
 import { executionChainId } from '@/lib/web3/chains'
 import { readRegistrationSpread } from '@/lib/data/registration-spread'
 
 import { OutrunShell } from '../global/app-shell'
-import { ChainLogoMark } from '../global/chain-icons'
 import { getCopy } from '../global/copy'
 import { VERSE_TAB_KEYS } from '../global/routes'
 import { EndGenesisButton } from './end-genesis-button'
@@ -41,7 +40,8 @@ import {
   SectionHeading,
   SourceRef,
 } from '../global/signal-ui'
-import { VerseSpokeChains } from './verse-spoke-chains'
+import { VerseChainGate } from './verse-chain-gate'
+import { VerseChainsRow } from './verse-chains-row'
 import { VerseTabs } from './verse-tabs'
 import { VerseShare } from './verse-share'
 import { VerseTradeDesk } from './verse-trade-desk'
@@ -153,7 +153,7 @@ export async function VersePage({
   const vaultInitialView = initialTab === 'vault' && action === 'withdraw' ? 'withdraw' : undefined
   const copy = getCopy(locale)
   // Execution chain scopes the stake-source registry (SP instances differ per chain); the
-  // fixture twin is chain-agnostic and ignores the id.
+  // sample twin is chain-agnostic and ignores the id.
   // Independent reads start together: awaited one by one they serialize their cold-cache
   // network legs into the first screen (this RSC path blocks the route HTML until it returns).
   const [
@@ -177,9 +177,10 @@ export async function VersePage({
     getStaking(verse.id),
     getPolPosition(verse.id),
     getGovernanceState(verse.id),
-    // Multi-chain Verses only: a single-chain registration has nothing to spread. Reading here
-    // (not in the client) keeps the notice from flashing on an already-complete Verse.
-    verse.omnichainIds != null && verse.omnichainIds.length > 1
+    // Deployment-face read for the identity row: one entry per requested chain, governance
+    // included — its badge carries the same landing state as the spokes. Reading here (not in
+    // the client) keeps the notice from flashing on an already-complete Verse.
+    verse.omnichainIds != null && verse.omnichainIds.length > 0
       ? readRegistrationSpread(verse.id, verse.omnichainIds)
       : null,
   ])
@@ -196,7 +197,7 @@ export async function VersePage({
   // Deployment-face scope consistent with the Explore cards: mainnet chains other than the
   // governance chain are Spoke chains (omnichain deployment face)
   // Identity-row spokes: the verse's registered omnichainIds (minus governance) are the truth
-  // on the onchain build; a null field (fixture snapshot) keeps the chains-fixture sample face
+  // on the onchain build; a null field (source snapshot) keeps the chains-sample face
   const spokeChains =
     verse.omnichainIds == null
       ? chains.filter((chain) => chain.env === 'mainnet' && chain.chainId !== verse.governanceChain)
@@ -206,7 +207,7 @@ export async function VersePage({
             chainId: id,
             name: chains.find((chain) => chain.chainId === id)?.name ?? String(id),
           }))
-  // Sample account's equivalent genesis funds in this Verse (participations fixture): normal
+  // Sample account's equivalent genesis funds in this Verse (SSR participations): normal
   // funds plus leveraged interest converted at the verse's snapshot rate (a rate-null snapshot
   // counts the interest as itself), preorder excluded — same basis as the on-chain stat
   // (readGenesisParticipation: normal + getUserLeveragedDebt). Onchain builds carry no server
@@ -255,28 +256,15 @@ export async function VersePage({
           {verse.description ? <p className="verse-identity__desc">{verse.description}</p> : null}
           <div className="verse-identity__footrow">
             <div className="verse-identity__chains">
-              <span>
-                {copy.verse.governanceChain}
-                <Tooltip>
-                  <TooltipTrigger
-                    className="verse-identity__chain"
-                    aria-label={verse.governanceChainName}
-                  >
-                    <ChainLogoMark chainId={verse.governanceChain} size={16} />
-                  </TooltipTrigger>
-                  <TooltipContent>{verse.governanceChainName}</TooltipContent>
-                </Tooltip>
-              </span>
-              {spokeChains.length > 0 ? (
-                <VerseSpokeChains
-                  locale={locale}
-                  verseId={verse.id}
-                  governanceChainId={verse.governanceChain}
-                  chains={chains}
-                  spokeChains={spokeChains}
-                  initialSpread={registrationSpread}
-                />
-              ) : null}
+              <VerseChainsRow
+                locale={locale}
+                verseId={verse.id}
+                governanceChainId={verse.governanceChain}
+                governanceChainName={verse.governanceChainName}
+                chains={chains}
+                spokeChains={spokeChains}
+                initialSpread={registrationSpread}
+              />
             </div>
             {verse.socials.length > 0 ? (
               <div className="verse-identity__socials" aria-label={copy.verse.socialLinks}>
@@ -304,6 +292,14 @@ export async function VersePage({
         <SourceRef value={verse.sourceRef} id={verse.id} />
       </header>
 
+      {/* A wallet on a chain where this community did not land gets the network switch: the
+          panels below read per-chain state, and off-chain-set reads revert InvalidVerseId */}
+      <VerseChainGate
+        locale={locale}
+        governanceChain={verse.governanceChain}
+        governanceChainName={verse.governanceChainName}
+        deployedChainIds={verse.deployedChainIds}
+      >
       {/* The genesis stage keeps the dual-threshold card (rendered inside the live provider
           below: its meters read the post-write probe); locked/unlocked switch to trade desk +
           four tabs (the success check/what you can do now/metrics card blocks are covered by the
@@ -311,7 +307,7 @@ export async function VersePage({
       {isRefund ? (
         <section className="refund-settle ax-glow-card" aria-labelledby="refund-settle-title">
           <h2 id="refund-settle-title">{copy.verse.refundSettleTitle}</h2>
-          {/* Refund legs: SSR sample (fixture) overridden by the connected wallet's client-side
+          {/* Refund legs: SSR sample overridden by the connected wallet's client-side
               ledger read on onchain builds (isRefunded flags drop claimed legs) */}
           <RefundSettlement
             locale={locale}
@@ -502,6 +498,7 @@ export async function VersePage({
           </ClaimCenterProvider>
         </>
       )}
+      </VerseChainGate>
 
 
     </OutrunShell>

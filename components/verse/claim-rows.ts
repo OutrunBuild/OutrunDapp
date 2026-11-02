@@ -1,10 +1,10 @@
 // Claim-center card derivation — pure, display-denominated (base units are converted by the
-// read layer before they get here; fixture samples arrive in the same shape). Card render
+// read layer before they get here; samples arrive in the same shape). Card render
 // rules follow the ledger: a card exists while the position has something to show (a zero
 // claimable with an open vesting position stays — the rest is still locked in), one-shot
 // cards drop out once claimed, and multi-currency claims split into a hero leg plus
 // equal-basis extra legs (the POL twin-well ledger language, never one crammed line).
-import type { PolPosition } from '@/lib/data/fixture-repository'
+import type { PolPosition } from '@/lib/data/site-data'
 
 export type ClaimRowKind = 'preorder' | 'yt' | 'fees' | 'lp'
 
@@ -21,7 +21,7 @@ export type ClaimRow = {
   total: number | null
   /** Linear-unlock progress 0–1 (time-based: elapsed ÷ duration); the schedule lives in
    *  namespaced storage with no public view, so live mode reads it via raw storage slots
-   *  and a failed read just leaves the slot absent (fixture samples carry it) */
+   *  and a failed read just leaves the slot absent (samples carry it) */
   progress: number | null
   /** Claim executable now (drives the card CTA) */
   claimable: boolean

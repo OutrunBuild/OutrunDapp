@@ -2,7 +2,7 @@
 // time has actually passed AND is representable — a dirty index row (cycleEndsAt=null) keeps
 // it down, and an unreadable subgraph (finalized=null) degrades the cycle chip to "--"
 // instead of masquerading as "not finalized" (GovernanceState field notes in
-// fixture-repository). The passed-representable contrast case proves the banner path is alive.
+// sample-repository). The passed-representable contrast case proves the banner path is alive.
 // The future-date leg (finalized=false, cycleEndsAt ahead — B2-ADJ-P3-042) pins the
 // "Ends on" chip branch the contrast cases alone leave unpinned.
 import { createElement } from 'react';
@@ -10,10 +10,10 @@ import { describe, expect, it } from 'vitest';
 import { renderToString } from 'react-dom/server';
 
 import { DaoPanel } from '../../components/verse/verse-tab-panels';
-import type { GovernanceState } from '../../lib/data/fixture-repository';
-import { getSnapshot } from '../../lib/data/fixture-repository';
+import type { GovernanceState } from '@/lib/data/site-data';
+import { sampleVerse } from '../support/verse';
 
-const verse = getSnapshot().verses[0]!;
+const verse = sampleVerse({ stage: 'locked' });
 
 // Null-state base: every optional slot unreadable, so the render carries the heading, the
 // tally card and the cycle card skeleton only — exactly the scaffold the null slots sit in.

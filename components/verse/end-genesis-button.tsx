@@ -15,7 +15,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { Hex } from 'viem'
 
-import type { Locale } from '@/lib/data/fixture-repository'
+import type { Locale } from '@/lib/data/site-data'
 import {
   executionChainId,
   getClientChainConfig,
@@ -31,6 +31,7 @@ import { SwitchChainCta } from '../global/switch-chain-cta'
 import { useAccountCenter } from '../global/use-account-center'
 import { probeVerseChain } from '../global/write-session'
 import { useTxCenter, type WriteSpec } from '../global/use-tx-center'
+import { useTxConfirm, TxConfirmDialog, type ConfirmReview } from '../global/tx-confirm-dialog'
 import { TxProgressDialog } from '../global/tx-progress-dialog'
 import { TxSuccessDialog } from '../global/tx-success-dialog'
 import { useTxSuccessGate } from '../global/use-tx-success'
@@ -70,6 +71,7 @@ export function EndGenesisButton({
   const center = useAccountCenter()
   const { connected, connectAction: toggle } = center
   const tx = useTxCenter()
+  const confirm = useTxConfirm(locale, tx)
   const { successOpen, setSuccessOpen, receipt } = useTxSuccessGate(tx)
   const activeProvider = useActiveEip1193Provider()
   const [resolving, setResolving] = useState(false)
@@ -181,12 +183,17 @@ export function EndGenesisButton({
         crossChain: false,
         writeScope: { kind: 'verse', chainId, verseId: verseIdParam },
       }
-      await tx.executeDirect(spec)
+      await confirm.request(spec)
     } catch {
       setResolveFailed(true)
     } finally {
       setResolving(false)
     }
+  }
+
+  const confirmReview: ConfirmReview = {
+    kind: 'custom',
+    content: <p className="claim-confirm__note">{actionLabel}</p>,
   }
 
   return (
@@ -205,7 +212,7 @@ export function EndGenesisButton({
             variant="outline"
             className="advance-countdown"
             data-tone={deadlineTone ?? undefined}
-            disabled={!canTrigger || resolving || tx.running}
+            disabled={!canTrigger || resolving || tx.running || confirm.preparing || confirm.open}
             onClick={() => void startAdvance()}
             title={actionLabel}
           >
@@ -237,6 +244,13 @@ export function EndGenesisButton({
         </Button>
       )}
       {resolveFailed ? <FieldError>{common.degrade.errorBody}</FieldError> : null}
+      <TxConfirmDialog
+        locale={locale}
+        confirm={confirm}
+        title={actionLabel}
+        confirmLabel={actionLabel}
+        review={confirmReview}
+      />
       {/* Feedback pair (2026-10-26 弹窗序列纪律): progress = its own button-less dialog
           (always second-to-last); confirmed yields to the generic receipt dialog, the last
           one. A stage advance has no receipt legs — the receipt carries the ✓ and hash. */}

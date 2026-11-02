@@ -14,8 +14,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { formatUnits, type Hex } from 'viem'
 
-import type { WalletAsset } from '@/lib/data/fixture-repository'
-import { ONCHAIN_BUILD } from '@/lib/data/source-flag'
+import type { WalletAsset } from '@/lib/data/site-data'
 import { erc20ReadAbi } from '@/lib/web3/abis'
 import { getBrowserReadClient } from '@/lib/web3/browser-rpc'
 import { getClientChainConfig } from '@/lib/web3/chains'
@@ -187,7 +186,7 @@ export function mergeAssetRows<T extends WalletAsset>(base: T[], cross: T[]): T[
 }
 
 /** Cross-chain asset legs for the connected wallet (chain list minus the current one, onchain
- *  real-wallet builds only — fixture/e2e builds stay inert like the ledger probe). TTL-cached
+ *  real-wallet builds only — e2e builds stay inert like the ledger probe). TTL-cached
  *  raw balances; rows rebuild against the live price table. Publishes the cross-chain presence
  *  channel (live-presence.ts third source) for the all-zones-empty gate. */
 export function useCrossChainAssetLegs(
@@ -197,7 +196,6 @@ export function useCrossChainAssetLegs(
   const center = useAccountCenter()
   const writeNonce = useVerseWriteNonce()
   const active =
-    ONCHAIN_BUILD &&
     center.source === 'real' &&
     center.connected &&
     center.address != null &&
@@ -289,7 +287,6 @@ export function useCrossChainBalancesFor(input: {
   }, [account, currentChainId])
 
   const active =
-    ONCHAIN_BUILD &&
     center.source === 'real' &&
     center.connected &&
     account != null &&

@@ -70,4 +70,14 @@ describe('CSP origin registry scope', () => {
       expect(csp).toContain(origin);
     }
   });
+
+  // Client-side subgraph origin: the live-portfolio probe's CDP hint discovery (and any page
+  // context graph query) fetches the SSR-resolved studio endpoints from the browser — an
+  // unregistered origin fails every such fetch with a CSP violation before the network.
+  it('carries the client-side subgraph origin', () => {
+    const res = proxy(new NextRequest(new URL('http://localhost/')));
+    const csp = res.headers.get('content-security-policy') ?? '';
+    expect(csp).not.toBe('');
+    expect(csp).toContain('https://api.studio.thegraph.com');
+  });
 });

@@ -3,7 +3,7 @@
 import { useState } from 'react'
 import { ChevronDown, Search } from 'lucide-react'
 
-import type { Locale } from '@/lib/data/fixture-repository'
+import type { Locale } from '@/lib/data/site-data'
 
 import { fmtTokenAmountExact } from '../global/amount-format'
 import { getCopy } from '../global/copy'
@@ -18,10 +18,10 @@ export type SwapTokenOption = {
   id: string
   symbol: string
   name: string
-  /** Row balance sample; null=fixture missing → '--' slot */
+  /** Row balance sample; null=source missing → '--' slot */
   balance: number | null
   /** Exact wallet read (raw base units + decimals) when the probe landed; wins over
-   * `balance` for the row display — the float sample stays the fixture fallback */
+   * `balance` for the row display — the float sample stays the sample fallback */
   exact?: { base: bigint; decimals: number } | null
   /** True when this pair has no executable route yet (onchain builds): the row stays listed
    *  but cannot be picked — the reason rides the row, not a toast */

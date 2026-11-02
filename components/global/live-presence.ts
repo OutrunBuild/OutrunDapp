@@ -8,7 +8,7 @@ import { useSyncExternalStore } from 'react'
  * subscribes to the aggregate — client-only zone data decides the empty-state card. Three
  * publish sources feed one gate: the participations scan (participations-zone.tsx), the shared
  * ledger probe (live-balances.ts — assets/savings/CDP/vault/actions rows) and the cross-chain
- * balance prefilter (cross-chain-balances.ts — other chains' asset legs). Fixture builds never
+ * balance prefilter (cross-chain-balances.ts — other chains' asset legs). Without a connected wallet the prefilter never
  * publish (their rows ride SSR hasZoneData; all probes are inert there); values persist across
  * mobile tab switches (which unmount the zones) and every scan completion overwrites them.
  */
@@ -63,7 +63,7 @@ export function useLiveZonePresence(): boolean {
   return useSyncExternalStore(
     subscribeLiveZonePresence,
     getLiveZonePresenceSnapshot,
-    // Server snapshot stays false: SSR keeps the fixture semantics of hasZoneData
+    // Server snapshot stays false: SSR keeps the sample semantics of hasZoneData
     () => false,
   )
 }

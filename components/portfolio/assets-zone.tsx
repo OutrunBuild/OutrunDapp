@@ -5,7 +5,7 @@
  * Sent in-transit items need no action and take no layout here; stranded items are not shown
  * anywhere (they never enter the to-do zone either).
  */
-import type { PsmPair, WalletAsset, Locale } from '@/lib/data/fixture-repository'
+import type { PsmPair, WalletAsset, Locale } from '@/lib/data/site-data'
 
 import { getCopy } from '../global/copy'
 import { ChainLogoMark } from '../global/chain-icons'

@@ -12,7 +12,7 @@ import {
 } from 'react'
 import { createPublicClient, custom, type Hex } from 'viem'
 
-import type { Locale, VerseChainAggregates } from '@/lib/data/fixture-repository'
+import type { Locale, VerseChainAggregates } from '@/lib/data/site-data'
 import { getClientChainConfig } from '@/lib/web3/chains'
 import { getActiveEip1193Provider } from '@/lib/web3/active-provider'
 
@@ -176,7 +176,7 @@ export function VerseLiveProvider({
 
 /** Threshold-panel meters over the wallet-chain aggregates: the SSR row for the view chain is
  *  the baseline, the probe overrides it once it lands, and the canonical SSR props stand when
- *  the source carries no per-chain rows (fixture build). Percent mirrors the server formula
+ *  the source carries no per-chain rows. Percent mirrors the server formula
  *  (raised / threshold × 100, unclamped). */
 export function GenesisLiveMeters({
   locale,

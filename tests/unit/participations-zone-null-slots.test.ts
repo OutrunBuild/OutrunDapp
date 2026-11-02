@@ -8,7 +8,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { renderToString } from 'react-dom/server';
 
 import { ParticipationsZone } from '../../components/portfolio/participations-zone';
-import type { ParticipationRow } from '../../lib/data/fixture-repository';
+import type { ParticipationRow } from '@/lib/data/site-data';
 
 // harness source keeps the zone on the SSR sample rows (no live scan on the server)
 vi.mock('@/components/global/use-account-center', () => ({

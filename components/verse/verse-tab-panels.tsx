@@ -4,10 +4,10 @@ import type {
   PolPosition,
   Verse,
   VerseTrade,
-} from '@/lib/data/fixture-repository'
+} from '@/lib/data/site-data'
 
 import { useId } from 'react'
-import { getAssetUsdPrice } from '@/lib/data/fixture-repository'
+import { getAssetUsdPrice } from '@/lib/data/site-data'
 
 import { Info } from 'lucide-react'
 
@@ -392,7 +392,7 @@ export async function PolPanel({
                     (PolRedeemLpDialog — burn POL
                     for main-pool LP tokens 1:1, mechanism see that component's header note);
                     unlocked only (contract NotUnlockedStage
-                    gate; the fixture-domain pol position only has locked/unlocked);
+                    gate; the sample pol position only has locked/unlocked);
                     locked skips rendering a disabled button and Mint spans the row;
                     no note row, no title hover */}
                 {unlocked ? (
@@ -631,7 +631,7 @@ export async function PolPanel({
                 </>
               ) : (
                 <>
-                  <PolFlashSwapDialog locale={locale} verse={verse} pol={pol} uAssetUsd={uAssetUsd} />
+                  <PolFlashSwapDialog locale={locale} verse={verse} uAssetUsd={uAssetUsd} />
                   <PolSplitMergeDialog locale={locale} verse={verse} pol={pol} mode="split" />
                   <PolSplitMergeDialog locale={locale} verse={verse} pol={pol} mode="merge" />
                 </>

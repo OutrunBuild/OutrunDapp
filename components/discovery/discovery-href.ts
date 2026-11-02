@@ -1,4 +1,4 @@
-import type { VerseStage } from '@/lib/data/fixture-repository'
+import type { VerseStage } from '@/lib/data/site-data'
 
 import { legalSortForStage } from './sort-options'
 
@@ -72,7 +72,6 @@ export function discoveryBrowserKey(input: {
   chain: string;
   mode: string;
   query: string;
-  scenario?: string | null;
 }) {
-  return `${input.stage}-${input.sort}-${input.order}-${input.chain}-${input.mode}-${input.query}-${input.scenario ?? ''}`;
+  return `${input.stage}-${input.sort}-${input.order}-${input.chain}-${input.mode}-${input.query}`;
 }

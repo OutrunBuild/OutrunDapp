@@ -13,7 +13,7 @@ import {
 } from '@privy-io/react-auth';
 import { useSetActiveWallet } from '@privy-io/wagmi';
 
-import type { Locale } from '@/lib/data/fixture-repository';
+import type { Locale } from '@/lib/data/site-data';
 import { isWeb3Configured } from '@/lib/web3/active-provider';
 import {
   forgetLastLogin,
@@ -106,7 +106,7 @@ function metamaskMissingTarget(): { href: string; labelKey: 'mmOpenApp' | 'mmIns
 
 /**
  * Product Login dialog (architecture.md §7 — never a third-party default modal).
- * The guard runs before any wallet hook: fixture/e2e builds return null without touching
+ * The guard runs before any wallet hook: e2e builds return null without touching
  * Privy/wagmi hooks (no QueryClient dependency at SSR), keeping the harness toggle path
  * and the recorded baselines untouched.
  */

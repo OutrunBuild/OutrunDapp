@@ -11,7 +11,7 @@
 import { Check, ExternalLink } from 'lucide-react'
 import Link from 'next/link'
 
-import type { Locale } from '@/lib/data/fixture-repository'
+import type { Locale } from '@/lib/data/site-data'
 import { getClientChainConfig } from '@/lib/web3/chains'
 
 import { getCopy } from './copy'
@@ -68,8 +68,10 @@ export function TxSuccessDialog({
           </div>
           {rows.length > 0 ? (
             <div className="tx-success__rows">
-              {rows.map((row) => (
-                <div key={`${row.label}·${row.value}`} className="tx-success__row">
+              {rows.map((row, index) => (
+                // Receipt legs are static once captured, and label+value can legitimately
+                // repeat across legs (batch faucet claim echoes equal amounts per token).
+                <div key={index} className="tx-success__row">
                   <span>{row.label}</span>
                   <span data-numeric>
                     {row.value}

@@ -3,7 +3,7 @@ import {
   type Locale,
   type Staking,
   type Verse,
-} from '@/lib/data/fixture-repository'
+} from '@/lib/data/site-data'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 
 import { CopyAddress } from '../global/copy-address'

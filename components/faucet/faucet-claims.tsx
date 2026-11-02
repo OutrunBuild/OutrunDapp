@@ -4,7 +4,7 @@
  * /faucet faucet panel: three testnet-token ledger rows (icon/badge + daily limit + cooldown
  * status + Claim) + a hairline-separated batch claim row (all tokens + one-transaction
  * semantics) + footer UUSD swap entry (brand mark + Swap from USDC + the Get UUSD yellow dialog
- * trigger — the only yellow on the page). Cooldown = the fixture remainingMs snapshot decremented
+ * trigger — the only yellow on the page). Cooldown = the sample remainingMs snapshot decremented
  * every second by wall clock (same semantics as the vault RedeemCountdown: a display-only tick,
  * not an on-chain write), flips to Ready at 0; mechanism = once per 24h per token.
  * In-row Claim and the connected Batch Claim are real writes on onchain
@@ -19,7 +19,7 @@
  */
 import { useEffect, useRef, useState } from 'react'
 
-import type { Faucet, Locale } from '@/lib/data/fixture-repository'
+import type { Faucet, Locale } from '@/lib/data/site-data'
 
 import { getCopy } from '../global/copy'
 import { useAccountCenter } from '../global/use-account-center'
@@ -37,6 +37,7 @@ import { Button } from '@/components/ui/button'
 import { FaucetSwapDialog } from './faucet-swap-dialog'
 import { TxProgressDialog } from '../global/tx-progress-dialog'
 import { TxSuccessDialog } from '../global/tx-success-dialog'
+import { useTxConfirm, TxConfirmDialog, type ConfirmReview } from '../global/tx-confirm-dialog'
 import { useTxSuccessGate } from '../global/use-tx-success'
 
 /** Cooldown remaining (domain ≤24h): en compact hour/minute form, zh CJK unit words with
@@ -77,6 +78,7 @@ export function FaucetClaims({ locale, faucet }: { locale: Locale; faucet: Fauce
   const center = useAccountCenter()
   const { connected, connectAction: toggle } = center
   const tx = useTxCenter()
+  const confirm = useTxConfirm(locale, tx)
   const [elapsedMs, setElapsedMs] = useState(0)
   const [resolving, setResolving] = useState(false)
   const [resolveFailed, setResolveFailed] = useState(false)
@@ -101,7 +103,7 @@ export function FaucetClaims({ locale, faucet }: { locale: Locale; faucet: Fauce
   // captured for the current account/chain.
   const probeRef = useRef<((symbols: readonly string[]) => Promise<void>) | null>(null)
 
-  // Fixture symbols → test-token deployment keys (faucet rows carry fixtureOnly addresses).
+  // Sample symbols → test-token deployment keys (faucet rows carry sampleOnly addresses).
   const tokenKey = (symbol: string): string | null => {
     if (symbol === 'USDC') return 'MockUSDC'
     if (symbol === 'sUSDS') return 'MockSUSDS'
@@ -313,7 +315,7 @@ export function FaucetClaims({ locale, faucet }: { locale: Locale; faucet: Fauce
         manifestVersion: resolved.config.contracts.abiVersion,
         crossChain: false,
       }
-      await tx.executeDirect(spec)
+      await confirm.request(spec)
     } catch {
       setResolveFailed(true)
     } finally {
@@ -335,6 +337,17 @@ export function FaucetClaims({ locale, faucet }: { locale: Locale; faucet: Fauce
       if (probe) void probe(symbols).catch(() => undefined).finally(releaseRefresh)
       else releaseRefresh()
     }
+  }
+
+  const confirmReview: ConfirmReview = {
+    kind: 'ledger',
+    legs: (lastClaim ?? []).map((symbol) => {
+      const token = faucet.tokens.find((entry) => entry.symbol === symbol)
+      return {
+        symbol,
+        amount: token != null ? formatAmount(token.dailyLimit, locale) : '—',
+      }
+    }),
   }
 
   return (
@@ -413,6 +426,8 @@ export function FaucetClaims({ locale, faucet }: { locale: Locale; faucet: Fauce
                       !canClaim(token.symbol) ||
                       resolving ||
                       tx.running ||
+                      confirm.preparing ||
+                      confirm.open ||
                       refreshing.has(token.symbol)
                     }
                     onClick={() => void startClaim([token.symbol])}
@@ -448,7 +463,9 @@ export function FaucetClaims({ locale, faucet }: { locale: Locale; faucet: Fauce
               disabled={
                 !faucet.tokens.some((token) => canClaim(token.symbol)) ||
                 resolving ||
-                tx.running
+                tx.running ||
+                confirm.preparing ||
+                confirm.open
               }
               onClick={() =>
                 void startClaim(
@@ -478,6 +495,13 @@ export function FaucetClaims({ locale, faucet }: { locale: Locale; faucet: Fauce
         </div>
       ) : null}
       {resolveFailed ? <FieldError>{common.degrade.errorBody}</FieldError> : null}
+      <TxConfirmDialog
+        locale={locale}
+        confirm={confirm}
+        title={copy.claim}
+        confirmLabel={copy.claim}
+        review={confirmReview}
+      />
       {/* Feedback pair (2026-10-26 用户裁定): progress = its own button-less dialog (always
           second-to-last); confirmed yields to the claim-success dialog, the last one.
           Cancelled/reverted outcomes stay in the progress dialog until dismissed via the
@@ -509,7 +533,10 @@ export function FaucetClaims({ locale, faucet }: { locale: Locale; faucet: Fauce
         txHash={claimReceipt?.hash}
         txChainId={claimReceipt?.chainId}
         open={claimSuccessOpen}
-        onOpenChange={setClaimSuccessOpen}
+        onOpenChange={(next) => {
+          setClaimSuccessOpen(next)
+          if (!next) confirm.reset()
+        }}
       />
       <footer className="fc-claims__foot">
         {/* UUSD swap entry (footer primary action): identity + the Get UUSD yellow dialog trigger,

@@ -4,7 +4,7 @@ import { Check, Copy } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
 
-import type { Locale } from '@/lib/data/fixture-repository'
+import type { Locale } from '@/lib/data/site-data'
 
 import { getCopy } from '../global/copy'
 import { useCopy } from '../global/use-copy'

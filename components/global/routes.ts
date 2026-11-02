@@ -1,6 +1,6 @@
 // URL scheme: language state lives in the URL — en has no prefix (the proxy
 // internally rewrites to /en/**), zh carries the /zh prefix; the memeverse detail page
-// uses a numeric segment (= the on-chain uint256 verseId convention), fixture row ids
+// uses a numeric segment (= the on-chain uint256 verseId convention), sample row ids
 // (verse-021) stay in the data layer. The create and discovery pages live under the
 // /memeverse/* domain — /memeverse/launch and /memeverse/explore.
 // Zero-side-effect language switching: /zh/** is likewise rewritten to /en/** inside
@@ -8,7 +8,7 @@
 // remount, component state fully preserved);
 // the display language is written by the proxy into the x-locale request header and
 // read by pages via lib/locale.ts getDisplayLocale().
-import type { Locale } from '@/lib/data/fixture-repository'
+import type { Locale } from '@/lib/data/site-data'
 
 /** Build a path per locale: en has no prefix (home='/'), zh adds the /zh prefix
  * (home='/zh') */
@@ -27,7 +27,7 @@ export function localeFromPathname(pathname: string): Locale {
   return pathname === '/zh' || pathname.startsWith('/zh/') ? 'zh' : 'en'
 }
 
-/** Fixture row id (verse-021) → numeric URL segment (21); returns the input unchanged
+/** Legacy row id (verse-021) → numeric URL segment (21); returns the input unchanged
  * if parsing fails */
 export function versePathSegment(verseId: string): string {
   const match = /^verse-0*(\d+)$/i.exec(verseId)

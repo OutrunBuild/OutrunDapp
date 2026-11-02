@@ -16,7 +16,7 @@ import Link from 'next/link'
 import { useEffect, useState } from 'react'
 import { formatUnits, type Hex } from 'viem'
 
-import type { ParticipationRow, Locale, VerseStage } from '@/lib/data/fixture-repository'
+import type { ParticipationRow, Locale, VerseStage } from '@/lib/data/site-data'
 import { erc20ReadAbi, launcherAbi, polendAbi, splitterAbi } from '@/lib/web3/abis'
 import { resolveOutrunChain } from '@/lib/web3/chains'
 
@@ -251,7 +251,7 @@ export function ParticipationsZone({
   candidates,
 }: {
   locale: Locale
-  /** SSR sample rows (participations fixture; empty on onchain builds) */
+  /** SSR sample rows (SSR participations; empty on onchain builds) */
   rows: ParticipationRow[]
   /** Genesis-stage verse heads eligible for the live scan (empty legs never render rows) */
   candidates: ParticipationCandidate[]
@@ -465,7 +465,7 @@ export function ParticipationsZone({
           next.push({
             verse,
             // stakeRoute is not derivable on-chain (the ledger records uAsset regardless of the
-            // pay route) — the stake badge stays a fixture-sample marker
+            // pay route) — the stake badge stays a sample-sample marker
             genesis: {
               total: totals.total,
               normal: totals.normal,
