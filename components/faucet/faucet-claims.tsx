@@ -315,27 +315,36 @@ export function FaucetClaims({ locale, faucet }: { locale: Locale; faucet: Fauce
         manifestVersion: resolved.config.contracts.abiVersion,
         crossChain: false,
       }
-      await confirm.request(spec)
+      // The touched-row re-read must wait for the receipt: for embedded wallets request()
+      // resolves at staging (before the signature — tx-confirm-dialog's embedded route),
+      // so a finally-side probe would read pre-claim storage and the row would stay Ready
+      // forever. onOutcome fires after the run settles on both wallet routes; only a
+      // confirmed claim changed lastClaimed.
+      await confirm.request(spec, {
+        onOutcome: (outcome) => {
+          if (outcome !== 'confirmed') return
+          // Re-read ONLY the rows this attempt touched: untouched rows keep their countdown,
+          // and the touched rows stay locked while their read is in flight (no double-tap).
+          setRefreshing((prev) => {
+            const next = new Set(prev)
+            for (const symbol of symbols) next.add(symbol)
+            return next
+          })
+          const releaseRefresh = () =>
+            setRefreshing((prev) => {
+              const next = new Set(prev)
+              for (const symbol of symbols) next.delete(symbol)
+              return next
+            })
+          const probe = probeRef.current
+          if (probe) void probe(symbols).catch(() => undefined).finally(releaseRefresh)
+          else releaseRefresh()
+        },
+      })
     } catch {
       setResolveFailed(true)
     } finally {
       setResolving(false)
-      // Re-read ONLY the rows this attempt touched: untouched rows keep their countdown,
-      // and the touched rows stay locked while their read is in flight (no double-tap).
-      setRefreshing((prev) => {
-        const next = new Set(prev)
-        for (const symbol of symbols) next.add(symbol)
-        return next
-      })
-      const releaseRefresh = () =>
-        setRefreshing((prev) => {
-          const next = new Set(prev)
-          for (const symbol of symbols) next.delete(symbol)
-          return next
-        })
-      const probe = probeRef.current
-      if (probe) void probe(symbols).catch(() => undefined).finally(releaseRefresh)
-      else releaseRefresh()
     }
   }
 

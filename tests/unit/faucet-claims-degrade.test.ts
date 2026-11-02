@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 // FaucetClaims probe-failure degrade branches (component level): the degraded cooldown slot
 // + retry render only when a probe failed AND no value ever landed; a retry after the
-// provider recovers falls back to the normal slot; and a failed re-probe never overwrites a
-// landed value — the flag must stay invisible while a value exists ("Unreadable row keeps
-// its previous value").
+// provider recovers falls back to the normal slot. (The failed re-probe over a landed
+// value lives in faucet-claims-reprobe.test.ts — since the re-probe moved to
+// onOutcome('confirmed'), that case needs the controlled confirm mock there.)
 import { createElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
@@ -175,18 +175,5 @@ describe('FaucetClaims probe-failure degrade', () => {
     // stay degraded.
     await waitFor(() => expect(screen.getByText('Ready')).toBeDefined());
     expect(degradeRows()).toHaveLength(2);
-  });
-
-  it('a failed re-probe never overwrites a landed value (flag stays invisible)', async () => {
-    renderClaims(); // never claimed → every row lands on the Ready slot
-    await waitFor(() => expect(screen.getAllByText('Ready')).toHaveLength(3));
-
-    state.storageFails = true;
-    fireEvent.click(claimButtons()[0]!);
-    // The post-claim re-probe fails: the row keeps its landed value and the degrade flag
-    // must not surface over it.
-    await waitFor(() => expect(state.probeReads).toBeGreaterThan(3));
-    expect(screen.getAllByText('Ready')).toHaveLength(3);
-    expect(screen.queryByText('Failed to read claim status.')).toBeNull();
   });
 });
