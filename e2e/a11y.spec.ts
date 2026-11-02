@@ -30,7 +30,7 @@ function readBaseline(): Baseline {
   }
 }
 
-// Full-page sweep (19 routes × axe scan): needs more than the 60s default.
+// Full-page sweep (route table × axe scan): needs more than the 60s default.
 test('axe: no new WCAG A/AA violations (baseline comparison)', async ({ page }, testInfo) => {
   test.setTimeout(240_000);
   test.skip(testInfo.project.name !== 'desktop-1280', 'axe scan runs on the desktop tier only');
@@ -43,19 +43,10 @@ test('axe: no new WCAG A/AA violations (baseline comparison)', async ({ page }, 
   // a different DOM — copy/layout variants can introduce violations invisible to
   // the en scan; the "mobile same DOM" tier-skipping rationale covers viewport
   // only, not language variants.
-  for (const { name, path, connectWallet } of [...PAGES, ...ZH_PAGES, ...FALLBACK_PAGES]) {
+  // Disconnected default state only: the suite runs against the live testnet server with no
+  // injected wallet, so the scan sees exactly what a first-time visitor gets.
+  for (const { name, path } of [...PAGES, ...ZH_PAGES, ...FALLBACK_PAGES]) {
     await page.goto(path, { waitUntil: 'networkidle' });
-    // connectWallet entries scan the connected-state full DOM (same standard as the
-    // visual baseline); *-disconnected scans the default state
-    if (connectWallet) {
-      const control = page.locator('.wallet-control');
-      // Fixture builds toggle the harness on the Login button: the click swaps the
-      // button for the account-menu trigger. Connected = the swap happened.
-      // (Opening the menu itself is covered by unit tests; e2e keeps the menu
-      // closed for scans, matching the old baseline.)
-      await control.click();
-      await expect(control).toHaveAttribute('aria-haspopup', 'menu');
-    }
     const results = await new AxeBuilder({ page }).withTags(TAGS).analyze();
     const found: Entry[] = results.violations.map((v) => ({
       id: v.id,

@@ -6,7 +6,7 @@
 // while scoped (from = the account) > 0, whenever a live position exists.
 //
 // Run: RUN_NET_REPRO=1 pnpm exec vitest run tests/unit/data/claim-center-net.test.ts
-// Optional env overrides (default = the seeded BSC-testnet fixture address/verse):
+// Optional env overrides (default = the seeded BSC-testnet sample address/verse):
 //   CLAIM_NET_RPC, CLAIM_NET_LAUNCHER, CLAIM_NET_ACCOUNT, CLAIM_NET_VERSE
 import { describe, expect, it } from 'vitest';
 import { createPublicClient, http, type PublicClient } from 'viem';

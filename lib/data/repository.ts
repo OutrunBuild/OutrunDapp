@@ -1,9 +1,8 @@
 // Onchain data repository (contract read layer, §9.1 direct-RPC list) -- the real-data side of the
-// OUTRUN_DATA_SOURCE=onchain mode; serves testnets now and mainnets after their deployment round.
+// The site's only repository; serves testnets now and mainnets after their deployment round.
 // Only returns real data sources or structured unavailable states; never falls back to prototype
 // data. Raw contract returns map to domain ViewModels before anything downstream sees them
-// (architecture.md §4); the forbidden-word list is enforced literally by the onchain-resolver
-// token rule in scripts/check-fixture-boundary.mjs (none of the listed words may appear here).
+// (architecture.md §4).
 //
 // RPC facts come from the frozen ABI set (contracts/abi/<abiVersion>) + deployments/{chainId}.json
 // addresses via lib/web3; the RpcPort seam is the interface-level mock point for unit tests
@@ -157,6 +156,9 @@ export type VerseRuntimeView = {
   uAsset: string;
 };
 
+/** Stage union alone, for the single-field head read */
+export type VerseStage = VerseRuntimeView['stage'];
+
 /** Genesis financial params (R-04): registration-time constraints the participation UI needs —
  * preorder capacity ratio (launcher parameters, bps), min success threshold (per-uAsset fund
  * metadata), leverage lend-market rate + debt cap (POLend). Raw units; scaling is the
@@ -262,6 +264,17 @@ export interface OnchainRepository {
     address: string,
     tokens: readonly string[],
   ): Promise<DataResult<TokenBalanceView[]>>;
+  /** ERC20 decimals + totalSupply for a batch of tokens (one multicall). */
+  getTokenStats(
+    chainId: number,
+    tokens: readonly string[],
+  ): Promise<DataResult<Map<string, { decimals: number; totalSupply: bigint }>>>;
+  /** balanceOf(owner) for many owners of one token (one multicall). */
+  getBalancesOf(
+    chainId: number,
+    token: string,
+    owners: readonly string[],
+  ): Promise<DataResult<Map<string, bigint>>>;
   getAllowances(
     chainId: number,
     owner: string,
@@ -294,6 +307,12 @@ export interface OnchainRepository {
   ): Promise<DataResult<bigint>>;
   /** R-04 verse: stage/pause/capacity runtime state */
   getVerseRuntime(chainId: number, verseId: bigint): Promise<DataResult<VerseRuntimeView>>;
+  /** R-04 verse: authoritative stage off the launcher at head — the subgraph entity trails
+   *  re-indexing, and stage gates whole page sections (degrade rules live on the caller) */
+  getVerseStage(chainId: number, verseId: bigint): Promise<DataResult<VerseStage>>;
+  /** R-04 verse: settlement (Locked) timestamp off the launcher's ChangeStage event log at
+   *  head; null = the verse never locked. A provider log-range cap degrades to rpc-error. */
+  getVerseLockedAt(chainId: number, verseId: bigint): Promise<DataResult<number | null>>;
   /** R-04 verse: genesis financial params (preorder ratio / min success / leverage rate+cap) */
   getVerseFinancials(
     chainId: number,
@@ -488,6 +507,49 @@ class RpcOnchainRepository implements OnchainRepository {
         });
       }
       return out;
+    });
+  }
+
+  async getTokenStats(
+    chainId: number,
+    tokens: readonly string[],
+  ): Promise<DataResult<Map<string, { decimals: number; totalSupply: bigint }>>> {
+    const c = this.chain(chainId);
+    if (c.status !== 'ok') return c;
+    const { port } = c.data;
+    if (tokens.length === 0) return ok(new Map());
+    return this.guard(async () => {
+      const raw = await port.multicall(
+        tokens.flatMap((token) => [
+          spec(token, erc20ReadAbi, 'decimals'),
+          spec(token, erc20ReadAbi, 'totalSupply'),
+        ]),
+      );
+      const out = new Map<string, { decimals: number; totalSupply: bigint }>();
+      for (let i = 0; i < tokens.length; i++) {
+        out.set(tokens[i]!.toLowerCase(), {
+          decimals: raw[i * 2] as number,
+          totalSupply: raw[i * 2 + 1] as bigint,
+        });
+      }
+      return out;
+    });
+  }
+
+  async getBalancesOf(
+    chainId: number,
+    token: string,
+    owners: readonly string[],
+  ): Promise<DataResult<Map<string, bigint>>> {
+    const c = this.chain(chainId);
+    if (c.status !== 'ok') return c;
+    const { port } = c.data;
+    if (owners.length === 0) return ok(new Map());
+    return this.guard(async () => {
+      const raw = await port.multicall(
+        owners.map((owner) => spec(token, erc20ReadAbi, 'balanceOf', [owner])),
+      );
+      return new Map(owners.map((owner, i) => [owner.toLowerCase(), raw[i] as bigint]));
     });
   }
 
@@ -762,6 +824,47 @@ class RpcOnchainRepository implements OnchainRepository {
       remainingGenesisCapacity: genesisCapacity,
       remainingPreorderCapacity: preorderCapacity,
       uAsset,
+    });
+  }
+
+  async getVerseStage(chainId: number, verseId: bigint): Promise<DataResult<VerseStage>> {
+    const c = this.chain(chainId);
+    if (c.status !== 'ok') return c;
+    const launcher = this.requireContract(c.data.config, 'MemeverseLauncher');
+    if (launcher.status !== 'ok') return launcher;
+    const raw = await this.guard(() =>
+      c.data.port.call(spec(launcher.data, launcherAbi, 'getStageByVerseId', [verseId])),
+    );
+    if (raw.status !== 'ok') return raw;
+    const stage = STAGE_NAMES[raw.data as number];
+    // An out-of-range ordinal is a decode-shape drift, not a stage — degrade, never guess
+    return stage
+      ? ok(stage)
+      : unavailable('rpc-error', `unknown stage ordinal ${String(raw.data)}`);
+  }
+
+  async getVerseLockedAt(chainId: number, verseId: bigint): Promise<DataResult<number | null>> {
+    const c = this.chain(chainId);
+    if (c.status !== 'ok') return c;
+    const launcher = this.requireContract(c.data.config, 'MemeverseLauncher');
+    if (launcher.status !== 'ok') return launcher;
+    const { port } = c.data;
+    return this.guard(async () => {
+      const logs = await port.getLogs({
+        address: launcher.data,
+        abi: launcherAbi,
+        eventName: 'ChangeStage',
+        args: { verseId },
+      });
+      // The Locked transition is the last emission whose data word decodes to enum 2 — the
+      // later Unlocked advance re-emits ChangeStage and must not shadow the settlement time
+      let lockedBlock: number | null = null;
+      for (const log of logs) {
+        if (Number(log.args.currentStage) === 2) lockedBlock = log.blockNumber;
+      }
+      if (lockedBlock == null) return null;
+      const ts = await port.getBlockTimestamp(lockedBlock);
+      return ts > 0n ? Number(ts) : null;
     });
   }
 

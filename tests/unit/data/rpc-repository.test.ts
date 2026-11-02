@@ -1,26 +1,32 @@
-// RPC onchain-repository tests (stage 5 step 3): every method's raw-contract → ViewModel
+// RPC onchain-repository tests: every method's raw-contract → ViewModel
 // mapping is verified against a stub RpcPort (interface-level mock, §11.1 — the RPC edge is
 // mocked, the domain mapping rules on top of it are what these tests lock). Configs come from the
 // real resolveOutrunChain with stubbed ENV, so the deployment-JSON key conventions (Faucet/
 // OutrunPSM.UUSD/UAsset.* /Mock* token names) are exercised against real data.
 import { describe, expect, it } from 'vitest';
 import { buildRpcRepository } from '../../../lib/data/repository';
-import { resolveOutrunChain } from '../../../lib/web3/chains';
-import type { ContractCallSpec, ReceiptView, RpcPort } from '../../../lib/web3/rpc-port';
+import { REGISTRATION_HUB_CHAIN_ID, resolveOutrunChain } from '../../../lib/web3/chains';
+import type {
+  ContractCallSpec,
+  ContractLogSpec,
+  ReceiptView,
+  RpcPort,
+} from '../../../lib/web3/rpc-port';
 
 const RPC_ENV = {
   ALCHEMY_KEY_ARB_SEPOLIA: 'k',
   INFURA_KEY_ARB_SEPOLIA: 'k',
   ALCHEMY_KEY_BASE_SEPOLIA: 'k',
   INFURA_KEY_BASE_SEPOLIA: 'k',
-  ALCHEMY_KEY_BSC_TESTNET: 'k',
-  INFURA_KEY_BSC_TESTNET: 'k',
+  ALCHEMY_KEY_ETHEREUM_SEPOLIA: 'k',
+  INFURA_KEY_ETHEREUM_SEPOLIA: 'k',
 };
 
 /** Order-preserving stub port: enqueue per-functionName responses; Error values throw (call) or
  *  become probe failures */
 class StubPort implements RpcPort {
   received: ContractCallSpec[] = [];
+  logSpecs: ContractLogSpec[] = [];
   private queue = new Map<string, unknown[]>();
   state = {
     balance: 0n,
@@ -28,11 +34,20 @@ class StubPort implements RpcPort {
     nonce: 0,
     blockNumber: 0,
     receipt: null as ReceiptView | null,
+    /** eventName → queued log lists (each entry answers one getLogs call in order) */
+    logs: new Map<string, unknown[][]>(),
+    /** blockNumber → timestamp */
+    blockTimestamps: new Map<number, bigint>(),
   };
   enqueue(fn: string, ...values: unknown[]) {
     const q = this.queue.get(fn) ?? [];
     q.push(...values);
     this.queue.set(fn, q);
+  }
+  enqueueLogs(eventName: string, ...calls: unknown[][]) {
+    const q = this.state.logs.get(eventName) ?? [];
+    q.push(...calls);
+    this.state.logs.set(eventName, q);
   }
   private next(fn: string): unknown {
     const q = this.queue.get(fn);
@@ -70,6 +85,17 @@ class StubPort implements RpcPort {
   async getTransactionReceipt() {
     return this.state.receipt;
   }
+  async getLogs(spec: ContractLogSpec) {
+    this.logSpecs.push(spec);
+    const q = this.state.logs.get(spec.eventName);
+    if (!q || q.length === 0) throw new Error(`stub port: no queued logs for ${spec.eventName}`);
+    return q.shift() as Array<{ blockNumber: number; args: Record<string, unknown> }>;
+  }
+  async getBlockTimestamp(blockNumber: number) {
+    const ts = this.state.blockTimestamps.get(blockNumber);
+    if (ts === undefined) throw new Error(`stub port: no timestamp for block ${blockNumber}`);
+    return ts;
+  }
 }
 
 const USER = '0x1111111111111111111111111111111111111111';
@@ -92,9 +118,9 @@ const setup = () => {
 describe('getAccountState (§9.1 balance/nonce/EIP-7702 code)', () => {
   it('maps empty code to eoa', async () => {
     const { repo, port } = setup();
-    const p = port(97);
+    const p = port(11155111);
     p.state = { ...p.state, balance: 10n ** 18n, nonce: 5, code: '0x' };
-    const r = await repo.getAccountState(97, USER);
+    const r = await repo.getAccountState(11155111, USER);
     expect(r).toMatchObject({
       status: 'ok',
       data: { address: USER, nativeBalance: 10n ** 18n, nonce: 5, delegation: 'eoa' },
@@ -103,21 +129,21 @@ describe('getAccountState (§9.1 balance/nonce/EIP-7702 code)', () => {
 
   it('maps 0xef0100+manifest address to kernel-delegated, mismatched to unsupported', async () => {
     const { repo, port } = setup();
-    const p = port(97);
+    const p = port(11155111);
     const kernel = 'd6cedde84be40893d153be9d467cd6ad37875b28';
     p.state.code = '0xef0100' + kernel;
-    const delegated = await repo.getAccountState(97, USER);
+    const delegated = await repo.getAccountState(11155111, USER);
     expect(delegated).toMatchObject({ status: 'ok', data: { delegation: 'kernel-delegated' } });
 
     p.state.code = '0xef0100' + 'ab'.repeat(20);
-    const unsupported = await repo.getAccountState(97, USER);
+    const unsupported = await repo.getAccountState(11155111, USER);
     expect(unsupported).toMatchObject({
       status: 'ok',
       data: { delegation: 'unsupported-delegation' },
     });
 
     p.state.code = '0xdeadbeef';
-    const contract = await repo.getAccountState(97, USER);
+    const contract = await repo.getAccountState(11155111, USER);
     expect(contract).toMatchObject({ status: 'ok', data: { delegation: 'contract' } });
   });
 });
@@ -125,13 +151,13 @@ describe('getAccountState (§9.1 balance/nonce/EIP-7702 code)', () => {
 describe('token balances / allowances (bounded multicall)', () => {
   it('maps balanceOf/symbol/decimals triples per token', async () => {
     const { repo, port } = setup();
-    const p = port(97);
+    const p = port(11155111);
     const t1 = '0xaaaa000000000000000000000000000000000001';
     const t2 = '0xbbbb000000000000000000000000000000000002';
     p.enqueue('balanceOf', 100n, 0n);
     p.enqueue('symbol', 'UUSD', 'USDC');
     p.enqueue('decimals', 18, 18);
-    const r = await repo.getTokenBalances(97, USER, [t1, t2]);
+    const r = await repo.getTokenBalances(11155111, USER, [t1, t2]);
     expect(r.status).toBe('ok');
     if (r.status !== 'ok') return;
     expect(r.data).toEqual([
@@ -143,10 +169,10 @@ describe('token balances / allowances (bounded multicall)', () => {
 
   it('maps allowances per token', async () => {
     const { repo, port } = setup();
-    const p = port(97);
+    const p = port(11155111);
     const spender = '0xcccc000000000000000000000000000000000003';
     p.enqueue('allowance', 50n, 0n);
-    const r = await repo.getAllowances(97, USER, spender, ['0x1', '0x2']);
+    const r = await repo.getAllowances(11155111, USER, spender, ['0x1', '0x2']);
     expect(r.status).toBe('ok');
     if (r.status !== 'ok') return;
     expect(r.data).toEqual([
@@ -157,17 +183,17 @@ describe('token balances / allowances (bounded multicall)', () => {
 });
 
 describe('finality / receipts', () => {
-  it('subtracts safeBlockLag from the head block (97: lag 15)', async () => {
+  it('subtracts safeBlockLag from the head block (11155111: lag 12)', async () => {
     const { repo, port } = setup();
-    const p = port(97);
+    const p = port(11155111);
     p.state.blockNumber = 1000;
-    const r = await repo.getSafeBlockNumber(97);
-    expect(r).toEqual({ status: 'ok', data: 985 });
+    const r = await repo.getSafeBlockNumber(11155111);
+    expect(r).toEqual({ status: 'ok', data: 988 });
   });
 
   it('maps receipt status and null', async () => {
     const { repo, port } = setup();
-    const p = port(97);
+    const p = port(11155111);
     p.state.receipt = {
       status: 'success',
       blockNumber: 42,
@@ -175,13 +201,13 @@ describe('finality / receipts', () => {
       from: USER,
       to: '0x2',
     };
-    const okR = await repo.getTransactionReceipt(97, '0xabc');
+    const okR = await repo.getTransactionReceipt(11155111, '0xabc');
     expect(okR).toEqual({
       status: 'ok',
       data: { status: 'success', blockNumber: 42, gasUsed: 21000n, from: USER, to: '0x2' },
     });
     p.state.receipt = null;
-    const nullR = await repo.getTransactionReceipt(97, '0xabc');
+    const nullR = await repo.getTransactionReceipt(11155111, '0xabc');
     expect(nullR).toEqual({ status: 'ok', data: null });
   });
 });
@@ -189,8 +215,8 @@ describe('finality / receipts', () => {
 describe('R-07 faucet status', () => {
   it('serves only tokens with dailyLimit>0, probes claim, reads the UUSD PSM pair', async () => {
     const { repo, port } = setup();
-    const p = port(97);
-    // three mock tokens registered in deployments/97; the second is not served by the faucet
+    const p = port(11155111);
+    // three mock tokens registered in deployments/11155111; the second is not served by the faucet
     p.enqueue('tokenInfos', LIMIT, 0n, LIMIT);
     p.enqueue('symbol', 'USDC', 'aUSDC');
     p.enqueue('name', 'Mock USDC', 'Mock Aave USDC');
@@ -203,7 +229,7 @@ describe('R-07 faucet status', () => {
     p.enqueue('uAsset', '0xuusd');
     p.enqueue('reserveToken', '0xusdc');
     p.enqueue('balanceOf', 7n, 8n);
-    const r = await repo.getFaucetStatus(97, USER);
+    const r = await repo.getFaucetStatus(11155111, USER);
     expect(r.status).toBe('ok');
     if (r.status !== 'ok') return;
     expect(r.data.tokens).toHaveLength(2);
@@ -223,7 +249,7 @@ describe('R-07 faucet status', () => {
 
   it('clamps negative PSM headroom to 0 and skips account reads without an account', async () => {
     const { repo, port } = setup();
-    const p = port(97);
+    const p = port(11155111);
     p.enqueue('tokenInfos', LIMIT, 0n, 0n);
     p.enqueue('symbol', 'USDC');
     p.enqueue('name', 'Mock USDC');
@@ -233,7 +259,7 @@ describe('R-07 faucet status', () => {
     p.enqueue('netUAssetMinted', 25n);
     p.enqueue('uAsset', '0xuusd');
     p.enqueue('reserveToken', '0xusdc');
-    const r = await repo.getFaucetStatus(97);
+    const r = await repo.getFaucetStatus(11155111);
     expect(r.status).toBe('ok');
     if (r.status !== 'ok') return;
     expect(r.data.swap.headroom).toBe(0n);
@@ -246,10 +272,10 @@ describe('R-07 faucet status', () => {
 describe('R-06 referral snapshot', () => {
   it('reads the rate and per-uAsset pending rebates', async () => {
     const { repo, port } = setup();
-    const p = port(97);
+    const p = port(11155111);
     p.enqueue('referrerRebateBps', 1000n);
     p.enqueue('pendingRebateOf', 1n, 2n, 3n);
-    const r = await repo.getReferralSnapshot(97, USER);
+    const r = await repo.getReferralSnapshot(11155111, USER);
     expect(r.status).toBe('ok');
     if (r.status !== 'ok') return;
     expect(r.data.ratePercent).toBe(10);
@@ -263,7 +289,7 @@ describe('R-06 referral snapshot', () => {
 describe('R-03 registration preview', () => {
   it('routes the symbol gate to the registration hub chain', async () => {
     const { repo, port } = setup();
-    const p = port(97); // 97 is the only testnet carrying MemeverseRegistrationCenter
+    const p = port(REGISTRATION_HUB_CHAIN_ID); // the hub testnet carrying MemeverseRegistrationCenter
     p.enqueue('previewRegistration', true);
     p.enqueue('minDurationDays', 3n);
     p.enqueue('maxDurationDays', 30n);
@@ -271,7 +297,7 @@ describe('R-03 registration preview', () => {
     expect(r).toEqual({
       status: 'ok',
       data: {
-        hubChainId: 97,
+        hubChainId: REGISTRATION_HUB_CHAIN_ID,
         symbolAvailable: true,
         minDurationDays: 3,
         maxDurationDays: 30,
@@ -286,13 +312,13 @@ describe('R-03 registration preview', () => {
 describe('R-04 verse entitlements and runtime', () => {
   it('maps userGenesis/userPreorder/claim state (msg.sender read carries the account)', async () => {
     const { repo, port } = setup();
-    const p = port(97);
+    const p = port(11155111);
     p.enqueue('userGenesisData', [100n, false, false]);
     p.enqueue('userPreorderData', [50n, 0n, false]);
     p.enqueue('normalYTClaimed', true);
     p.enqueue('claimablePreorderMemecoin', 25n);
     p.enqueue('pendingAuxiliaryGovFeeStates', [1n, 2n]);
-    const r = await repo.getGenesisEntitlements(97, 21n, USER);
+    const r = await repo.getGenesisEntitlements(11155111, 21n, USER);
     expect(r).toEqual({
       status: 'ok',
       data: {
@@ -314,10 +340,10 @@ describe('R-04 verse entitlements and runtime', () => {
 
   it('getAccountGenesisFunds sums the normal leg and the on-chain leveraged conversion', async () => {
     const { repo, port } = setup();
-    const p = port(97);
+    const p = port(11155111);
     p.enqueue('userGenesisData', [100n, false, false]);
     p.enqueue('getUserLeveragedDebt', 40n);
-    const r = await repo.getAccountGenesisFunds(97, 21n, USER);
+    const r = await repo.getAccountGenesisFunds(11155111, 21n, USER);
     expect(r).toEqual({ status: 'ok', data: 140n });
     const genesis = p.received.find((s) => s.functionName === 'userGenesisData')!;
     expect(genesis.args).toEqual([21n, USER]);
@@ -325,13 +351,13 @@ describe('R-04 verse entitlements and runtime', () => {
 
   it('maps the launcher stage enum and capacity state', async () => {
     const { repo, port } = setup();
-    const p = port(97);
+    const p = port(11155111);
     p.enqueue('getStageByVerseId', 2);
     p.enqueue('paused', false);
     p.enqueue('remainingGenesisCapacity', 900n);
     p.enqueue('previewPreorderCapacity', 90n);
     p.enqueue('getUAssetByVerseId', '0xuusd');
-    const r = await repo.getVerseRuntime(97, 21n);
+    const r = await repo.getVerseRuntime(11155111, 21n);
     expect(r).toEqual({
       status: 'ok',
       data: {
@@ -346,7 +372,7 @@ describe('R-04 verse entitlements and runtime', () => {
 
   it('quotes a swap through the hook lens', async () => {
     const { repo, port } = setup();
-    const p = port(97);
+    const p = port(11155111);
     p.enqueue('quoteSwap', [50n, 1000n, 940n, 5n, 5n, true]);
     const pool = {
       currency0: '0x0',
@@ -355,7 +381,7 @@ describe('R-04 verse entitlements and runtime', () => {
       tickSpacing: 60,
       hooks: '0xhook',
     };
-    const r = await repo.getSwapQuote(97, pool, true, 1000n, USER);
+    const r = await repo.getSwapQuote(11155111, pool, true, 1000n, USER);
     expect(r).toEqual({
       status: 'ok',
       data: {
@@ -375,7 +401,7 @@ describe('R-04 verse entitlements and runtime', () => {
 describe('R-04 verse financials (preorder ratio / min success / leverage market)', () => {
   it('maps launcher parameters + fund metadata + POLend lend market (viem struct shapes)', async () => {
     const { repo, port } = setup();
-    const p = port(97);
+    const p = port(11155111);
     // Named structs decode as objects (viem decodeTuple), unnamed outputs as arrays —
     // the mock returns post-decode values exactly as the port contract receives them
     // (enqueue: each argument is one call's response)
@@ -394,7 +420,7 @@ describe('R-04 verse financials (preorder ratio / min success / leverage market)
       debtCap: 2000000n * 10n ** 18n,
       remainingAdditionalInterest: 0n,
     });
-    const r = await repo.getVerseFinancials(97, 21n, '0xuusd');
+    const r = await repo.getVerseFinancials(11155111, 21n, '0xuusd');
     expect(r).toEqual({
       status: 'ok',
       data: {
@@ -410,7 +436,7 @@ describe('R-04 verse financials (preorder ratio / min success / leverage market)
 describe('PSM / USR vault / CDP reads (rates & capacity)', () => {
   it('maps PSM tin/tout/stockCap/netMinted', async () => {
     const { repo, port } = setup();
-    const p = port(97);
+    const p = port(11155111);
     // PSM tin/tout are 18-dec point values (1e18 = 100%): 1e15 = 0.1%
     p.enqueue('tin', 1_000_000_000_000_000n);
     p.enqueue('tout', 1_000_000_000_000_000n);
@@ -418,7 +444,7 @@ describe('PSM / USR vault / CDP reads (rates & capacity)', () => {
     p.enqueue('netUAssetMinted', 1n);
     p.enqueue('uAsset', '0xuusd');
     p.enqueue('reserveToken', '0xusdc');
-    const r = await repo.getPsmState(97, '0xpsm');
+    const r = await repo.getPsmState(11155111, '0xpsm');
     expect(r.status).toBe('ok');
     if (r.status !== 'ok') return;
     expect(r.data).toMatchObject({
@@ -433,14 +459,14 @@ describe('PSM / USR vault / CDP reads (rates & capacity)', () => {
 
   it('maps USR vault state with optional account holdings', async () => {
     const { repo, port } = setup();
-    const p = port(97);
+    const p = port(11155111);
     p.enqueue('usrRate', 0n);
     p.enqueue('accrualIndex', 1n * 10n ** 18n);
     p.enqueue('totalAssets', 500n);
     p.enqueue('asset', '0xuusd');
     p.enqueue('balanceOf', 12n);
     p.enqueue('convertToAssets', 24n);
-    const r = await repo.getUsrVaultState(97, '0xvault', USER);
+    const r = await repo.getUsrVaultState(11155111, '0xvault', USER);
     expect(r).toEqual({
       status: 'ok',
       data: {
@@ -456,9 +482,9 @@ describe('PSM / USR vault / CDP reads (rates & capacity)', () => {
 
   it('maps a CDP position tuple', async () => {
     const { repo, port } = setup();
-    const p = port(97);
+    const p = port(11155111);
     p.enqueue('positions', [USER, 100n, 80n, 2n, 0n]);
-    const r = await repo.getCdpPosition(97, '0xsp', 7n);
+    const r = await repo.getCdpPosition(11155111, '0xsp', 7n);
     expect(r).toEqual({
       status: 'ok',
       data: {
@@ -476,7 +502,7 @@ describe('PSM / USR vault / CDP reads (rates & capacity)', () => {
 describe('structured unavailable states (never throws, never falls back)', () => {
   it('not-configured when the chain has no provisioned port', async () => {
     const { repo } = setup();
-    const r = await repo.getAccountState(97, USER);
+    const r = await repo.getAccountState(11155111, USER);
     expect(r).toMatchObject({ status: 'unavailable', reason: 'not-configured' });
   });
 
@@ -489,9 +515,9 @@ describe('structured unavailable states (never throws, never falls back)', () =>
 
   it('rpc-error when the transport fails', async () => {
     const { repo, port } = setup();
-    const p = port(97);
+    const p = port(11155111);
     p.enqueue('tokenInfos', new Error('transport down'));
-    const r = await repo.getFaucetStatus(97, USER);
+    const r = await repo.getFaucetStatus(11155111, USER);
     expect(r).toMatchObject({
       status: 'unavailable',
       reason: 'rpc-error',
@@ -511,7 +537,7 @@ describe('getGovernanceSnapshot (hasPrevious row indexing)', () => {
 
   it('maps a genesis cycle (cycleId 0) with the previous-less layout', async () => {
     const { repo, port } = setup();
-    const p = port(97);
+    const p = port(11155111);
     p.enqueue('currentCycleId', 0n);
     p.enqueue('CYCLE_DURATION', 86_400n);
     // body = [cycleInfo(0), getTreasuryBalances(0), getRemainingClaimableRewards]
@@ -519,7 +545,7 @@ describe('getGovernanceSnapshot (hasPrevious row indexing)', () => {
     p.enqueue('getTreasuryBalances', [['0xt0'], [7n]]);
     p.enqueue('getRemainingClaimableRewards', [['0xr0'], [9n]]);
 
-    const r = await repo.getGovernanceSnapshot(97, INCENTIVIZER);
+    const r = await repo.getGovernanceSnapshot(11155111, INCENTIVIZER);
     expect(r).toMatchObject({
       status: 'ok',
       data: {
@@ -536,7 +562,7 @@ describe('getGovernanceSnapshot (hasPrevious row indexing)', () => {
 
   it('shifts treasury/rewards indices when a previous cycle exists', async () => {
     const { repo, port } = setup();
-    const p = port(97);
+    const p = port(11155111);
     p.enqueue('currentCycleId', 2n);
     p.enqueue('CYCLE_DURATION', 86_400n);
     // body = [cycleInfo(2), cycleInfo(1), treasury(2), treasury(1), rewards]
@@ -546,7 +572,7 @@ describe('getGovernanceSnapshot (hasPrevious row indexing)', () => {
     p.enqueue('getTreasuryBalances', [['0xprev'], [6n]]);
     p.enqueue('getRemainingClaimableRewards', [['0xrw'], [7n]]);
 
-    const r = await repo.getGovernanceSnapshot(97, INCENTIVIZER);
+    const r = await repo.getGovernanceSnapshot(11155111, INCENTIVIZER);
     expect(r).toMatchObject({
       status: 'ok',
       data: {
@@ -570,30 +596,31 @@ describe('getStakeSources (family binding + preview degradation)', () => {
   const UETH = '0x00000000000000000000000000000000000000bb';
   const SY_USDS = '0x00000000000000000000000000000000000000c1';
   const SY_AUSDC = '0x00000000000000000000000000000000000000c2';
-  const SY_LISBNB = '0x00000000000000000000000000000000000000c3';
+  const SY_SUSDE = '0x00000000000000000000000000000000000000c3';
+  const SY_WSTETH = '0x00000000000000000000000000000000000000c4';
   const TOKEN_A = '0x00000000000000000000000000000000000000d1';
   const TOKEN_B = '0x00000000000000000000000000000000000000d2';
   const ZERO = '0x0000000000000000000000000000000000000000';
 
   it('keeps only the requested family and nulls a failed preview leg', async () => {
     const { repo, port } = setup();
-    const p = port(97);
-    // deployment order in deployments/97.json: sUSDS, aUSDC, slisBNB
-    p.enqueue('uAsset', UUSD, UETH, UUSD);
-    p.enqueue('SY', SY_USDS, SY_AUSDC, SY_LISBNB);
-    // kept sources in deployment order: sUSDS then slisBNB (one zero placeholder dropped)
+    const p = port(11155111);
+    // deployment order in deployments/11155111.json: sUSDS, sUSDe, wstETH, aUSDC
+    p.enqueue('uAsset', UUSD, UUSD, UETH, UETH, UETH);
+    p.enqueue('SY', SY_USDS, SY_SUSDE, SY_WSTETH, SY_AUSDC);
+    // kept sources in deployment order: sUSDS then sUSDe (UETH-family rows filtered out)
     p.enqueue('getTokensIn', [TOKEN_A, ZERO]);
     p.enqueue('getTokensIn', [TOKEN_B]);
-    p.enqueue('symbol', 'USDS', 'LISBNB');
+    p.enqueue('symbol', 'USDS', 'SUSDE');
     p.enqueue('decimals', 18, 18);
     p.enqueue('previewStakeFromToken', 2n * 10n ** 18n, new Error('preview reverted'));
 
-    const r = await repo.getStakeSources(97, UUSD);
+    const r = await repo.getStakeSources(11155111, UUSD);
     expect(r.status).toBe('ok');
     const rows = r.status === 'ok' ? r.data : [];
     expect(rows.map((row) => row.name)).toEqual([
       'OutrunStakingPosition.sUSDS',
-      'OutrunStakingPosition.slisBNB',
+      'OutrunStakingPosition.sUSDe',
     ]);
     expect(rows[0].tokens).toEqual([
       {
@@ -605,7 +632,83 @@ describe('getStakeSources (family binding + preview degradation)', () => {
       },
     ]);
     expect(rows[1].tokens).toEqual([
-      { address: TOKEN_B, symbol: 'LISBNB', decimals: 18, anchorValue: null, previewBase: null },
+      { address: TOKEN_B, symbol: 'SUSDE', decimals: 18, anchorValue: null, previewBase: null },
     ]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Verse head reads: the stage getter and the ChangeStage-log settlement timestamp are the
+// RPC-authoritative overlays the detail page rides while a lagging subgraph re-indexes.
+// ---------------------------------------------------------------------------
+
+describe('getVerseStage (launcher head truth)', () => {
+  it('maps the stage ordinal through the enum table', async () => {
+    const { repo, port } = setup();
+    const p = port(11155111);
+    p.enqueue('getStageByVerseId', 2);
+    await expect(repo.getVerseStage(11155111, 9001n)).resolves.toMatchObject({
+      status: 'ok',
+      data: 'locked',
+    });
+  });
+
+  it('an out-of-range ordinal degrades instead of guessing a stage', async () => {
+    const { repo, port } = setup();
+    const p = port(11155111);
+    p.enqueue('getStageByVerseId', 9);
+    await expect(repo.getVerseStage(11155111, 9001n)).resolves.toMatchObject({
+      status: 'unavailable',
+      reason: 'rpc-error',
+    });
+  });
+
+  it('a reverted read surfaces as rpc-error (caller keeps the subgraph stage)', async () => {
+    const { repo, port } = setup();
+    const p = port(11155111);
+    p.enqueue('getStageByVerseId', new Error('InvalidVerseId'));
+    await expect(repo.getVerseStage(11155111, 9001n)).resolves.toMatchObject({
+      status: 'unavailable',
+      reason: 'rpc-error',
+    });
+  });
+});
+
+describe('getVerseLockedAt (ChangeStage event log)', () => {
+  const LOG = (blockNumber: number, currentStage: number) => ({
+    blockNumber,
+    args: { verseId: 9001n, currentStage },
+  });
+
+  it('returns the header timestamp of the last Locked emission', async () => {
+    const { repo, port } = setup();
+    const p = port(11155111);
+    // genesis→locked then locked→unlocked: the Unlocked re-emission must not shadow settlement
+    p.enqueueLogs('ChangeStage', [LOG(100, 0), LOG(140, 2), LOG(200, 3)]);
+    p.state.blockTimestamps.set(140, 1_770_000_000n);
+    await expect(repo.getVerseLockedAt(11155111, 9001n)).resolves.toMatchObject({
+      status: 'ok',
+      data: 1_770_000_000,
+    });
+    expect(p.logSpecs[0]).toMatchObject({ eventName: 'ChangeStage', args: { verseId: 9001n } });
+  });
+
+  it('null data when the verse never locked (head truth, not a failure)', async () => {
+    const { repo, port } = setup();
+    const p = port(11155111);
+    p.enqueueLogs('ChangeStage', []);
+    await expect(repo.getVerseLockedAt(11155111, 9001n)).resolves.toMatchObject({
+      status: 'ok',
+      data: null,
+    });
+  });
+
+  it('a provider log-range cap degrades to rpc-error (caller falls back to the graph)', async () => {
+    const { repo, port } = setup();
+    port(11155111); // no queued logs → the stub throws on getLogs
+    await expect(repo.getVerseLockedAt(11155111, 9001n)).resolves.toMatchObject({
+      status: 'unavailable',
+      reason: 'rpc-error',
+    });
   });
 });

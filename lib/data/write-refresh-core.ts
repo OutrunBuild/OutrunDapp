@@ -29,6 +29,9 @@ export type WriteRefreshDeps = {
   getIndexedBlock: (chainId: number) => Promise<number | null>;
   /** Drop the graph-tier verse-scoped cache entries (all chains). */
   invalidateVerse: (verseId: bigint) => void;
+  /** Drop the chain's list/aggregate entries (paged rows, totals, sidecars) so the writer's own
+   *  discovery list reads post-write state instead of sitting out the list TTL. */
+  invalidateLists: (chainId: number) => void;
   /** Drop the config-tier per-verse entries (fin/trade/split/gov/vault groups + supply sum). */
   invalidateVerseConfig: (verseId: string) => void;
   /** Re-read the verse detail so the fresh values are warm in every cache the page reads. */
@@ -49,6 +52,7 @@ export async function orchestrateVerseRefresh(
     }
   }
   deps.invalidateVerse(BigInt(input.verseId));
+  deps.invalidateLists(input.chainId);
   deps.invalidateVerseConfig(input.verseId);
   try {
     await deps.primeVerse(input.verseId);

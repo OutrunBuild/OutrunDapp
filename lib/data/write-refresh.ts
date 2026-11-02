@@ -5,12 +5,15 @@
 // renders server data for that verse — progress meters, participant count, thresholds, and
 // any field added later — converges in the caller's router.refresh() that follows.
 //
-// Fixture/harness builds never invoke this (no write ever confirms there); importing it stays
-// side-effect-free (the onchain adapter's boot warm-up is env-gated).
+// Importing it stays side-effect-free.
 
 import { getGraphRepository } from '@/lib/data/graph/graph-repository';
 import { getOnchainRepository } from '@/lib/data/repository';
-import { getVerse, invalidateVerseConfig } from '@/lib/data/onchain-source';
+import {
+  clearDiscoveryListCache,
+  getVerse,
+  invalidateVerseConfig,
+} from '@/lib/data/onchain-source';
 
 import { orchestrateVerseRefresh } from './write-refresh-core';
 
@@ -33,6 +36,10 @@ export async function refreshVerseAfterWrite(input: {
       },
       getIndexedBlock: (chainId) => getGraphRepository().getIndexedBlock(chainId),
       invalidateVerse: (verseId) => getGraphRepository().invalidateVerse(verseId),
+      invalidateLists: (chainId) => {
+        getGraphRepository().invalidateLists(chainId);
+        clearDiscoveryListCache();
+      },
       invalidateVerseConfig,
       primeVerse: (verseId) => getVerse(verseId),
       sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),

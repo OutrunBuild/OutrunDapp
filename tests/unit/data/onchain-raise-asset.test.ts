@@ -12,9 +12,9 @@ import { dirname, join } from 'node:path';
 
 const repo = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 
-process.env.ALCHEMY_KEY_BSC_TESTNET ??= 'test-key';
-process.env.INFURA_KEY_BSC_TESTNET ??= 'test-key';
-process.env.SUBGRAPH_ENDPOINT_BSC_TESTNET ??= 'http://subgraph.test';
+process.env.ALCHEMY_KEY_ETHEREUM_SEPOLIA ??= 'test-key';
+process.env.INFURA_KEY_ETHEREUM_SEPOLIA ??= 'test-key';
+process.env.SUBGRAPH_ENDPOINT_ETHEREUM_SEPOLIA ??= 'http://subgraph.test';
 
 const graphMock = vi.hoisted(() => ({
   getVerseSummaries: vi.fn(),
@@ -52,7 +52,7 @@ describe('unknown raise-asset degradation', () => {
 
   function view(verseId: bigint, uAsset: string) {
     return {
-      chainId: 97,
+      chainId: 11155111,
       verseId,
       name: 'Omnichain Verse',
       symbol: 'OCV',
@@ -78,11 +78,11 @@ describe('unknown raise-asset degradation', () => {
 
   it('out-of-table uAsset: raiseAsset null and genesis market cap null; in-table UUSD keeps par pricing', async () => {
     const adapter = await import('../../../lib/data/onchain-source');
-    const deployment = JSON.parse(readFileSync(join(repo, 'deployments/97.json'), 'utf8'));
+    const deployment = JSON.parse(readFileSync(join(repo, 'deployments/11155111.json'), 'utf8'));
     const uusd = deployment.contracts['UAsset.UUSD'] as string;
     graphMock.getVerseSummaries.mockImplementation((chainId: number) =>
       Promise.resolve(
-        chainId === 97 ? okList([view(1n, UNKNOWN_UASSET), view(2n, uusd)]) : okList([]),
+        chainId === 11155111 ? okList([view(1n, UNKNOWN_UASSET), view(2n, uusd)]) : okList([]),
       ),
     );
     const rows = await adapter.getChainVerses();
@@ -105,10 +105,8 @@ describe('unknown raise-asset degradation', () => {
     });
   });
 
-  it('null symbol has no USD sample on either build (rows hide)', async () => {
+  it('null symbol has no USD sample (rows hide)', async () => {
     const adapter = await import('../../../lib/data/onchain-source');
-    const fixtures = await import('../../../lib/data/fixture-repository');
     expect(await adapter.getAssetUsdPrice(null)).toBeNull();
-    expect(fixtures.getAssetUsdPrice(null)).toBeNull();
   });
 });

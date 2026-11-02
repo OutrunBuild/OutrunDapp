@@ -15,6 +15,7 @@ type DepState = {
   indexed: number[]; // per-poll answers (last one repeats)
   sleeps: number;
   invalidatedVerse: bigint | null;
+  invalidatedLists: number | null;
   invalidatedConfig: string | null;
   primed: string | null;
   primeFails: boolean;
@@ -28,6 +29,9 @@ const depsOf = (state: DepState): WriteRefreshDeps => ({
   },
   invalidateVerse: (verseId) => {
     state.invalidatedVerse = verseId;
+  },
+  invalidateLists: (chainId) => {
+    state.invalidatedLists = chainId;
   },
   invalidateVerseConfig: (verseId) => {
     state.invalidatedConfig = verseId;
@@ -48,6 +52,7 @@ describe('orchestrateVerseRefresh', () => {
       indexed: [105],
       sleeps: 0,
       invalidatedVerse: null,
+      invalidatedLists: null,
       invalidatedConfig: null,
       primed: null,
       primeFails: false,
@@ -55,6 +60,7 @@ describe('orchestrateVerseRefresh', () => {
     await orchestrateVerseRefresh(depsOf(state), { chainId: 97, verseId: '21' });
     expect(state.sleeps).toBe(0);
     expect(state.invalidatedVerse).toBe(21n);
+    expect(state.invalidatedLists).toBe(97);
     expect(state.invalidatedConfig).toBe('21');
     expect(state.primed).toBe('21');
   });
@@ -65,6 +71,7 @@ describe('orchestrateVerseRefresh', () => {
       indexed: [98, 99, 100],
       sleeps: 0,
       invalidatedVerse: null,
+      invalidatedLists: null,
       invalidatedConfig: null,
       primed: null,
       primeFails: false,
@@ -82,6 +89,7 @@ describe('orchestrateVerseRefresh', () => {
       indexed: [50],
       sleeps: 0,
       invalidatedVerse: null,
+      invalidatedLists: null,
       invalidatedConfig: null,
       primed: null,
       primeFails: false,
@@ -98,6 +106,7 @@ describe('orchestrateVerseRefresh', () => {
       indexed: [0],
       sleeps: 0,
       invalidatedVerse: null,
+      invalidatedLists: null,
       invalidatedConfig: null,
       primed: null,
       primeFails: false,
@@ -114,6 +123,7 @@ describe('orchestrateVerseRefresh', () => {
       indexed: [105],
       sleeps: 0,
       invalidatedVerse: null,
+      invalidatedLists: null,
       invalidatedConfig: null,
       primed: null,
       primeFails: false,
@@ -138,6 +148,7 @@ describe('orchestrateVerseRefresh', () => {
       indexed: [105],
       sleeps: 0,
       invalidatedVerse: null,
+      invalidatedLists: null,
       invalidatedConfig: null,
       primed: null,
       primeFails: true,

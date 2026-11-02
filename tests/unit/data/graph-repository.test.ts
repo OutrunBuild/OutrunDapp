@@ -1,4 +1,4 @@
-// Graph onchain-repository tests (stage 5 step 6). These lock the three runbook guarantees:
+// Graph onchain-repository tests. These lock the three onchain-source guarantees:
 //  ① a lagging `_meta` block still returns aggregates unchanged, with NO degraded/stale marker
 //    injected anywhere (silent degrade, §9/§24)
 //  ② RPC-authoritative fields (balances/allowances/account code/tx outcomes) never appear in
@@ -19,11 +19,11 @@ const ENV = {
   INFURA_KEY_ARB_SEPOLIA: 'k',
   ALCHEMY_KEY_BASE_SEPOLIA: 'k',
   INFURA_KEY_BASE_SEPOLIA: 'k',
-  ALCHEMY_KEY_BSC_TESTNET: 'k',
-  INFURA_KEY_BSC_TESTNET: 'k',
+  ALCHEMY_KEY_ETHEREUM_SEPOLIA: 'k',
+  INFURA_KEY_ETHEREUM_SEPOLIA: 'k',
   SUBGRAPH_ENDPOINT_ARB_SEPOLIA: 'https://api.thegraph.com/deployments/id/arb',
   SUBGRAPH_ENDPOINT_BASE_SEPOLIA: 'https://api.thegraph.com/deployments/id/base',
-  SUBGRAPH_ENDPOINT_BSC_TESTNET: 'https://api.thegraph.com/deployments/id/bnb',
+  SUBGRAPH_ENDPOINT_ETHEREUM_SEPOLIA: 'https://api.thegraph.com/deployments/id/sep',
 };
 
 const AGGREGATE_DATA = {
@@ -106,12 +106,17 @@ class StubGraphPort implements GraphPort {
   calls = 0;
   metaBlock = 1_000;
   failNext = false;
+  /** every request the repository issued (cache misses only) */
+  requests: Array<{ document: string; variables: Record<string, unknown> }> = [];
+  /** stored genesis total the aggregate query answers with (tests move it to model a write) */
+  genesis = AGGREGATE_DATA.verses[0]!.totalGenesisFunds;
   async query<T>(
     _endpoint: string,
     document: string,
     variables?: Record<string, unknown>,
   ): Promise<GraphResponse<T>> {
     this.calls += 1;
+    this.requests.push({ document, variables: variables ?? {} });
     if (this.failNext) {
       this.failNext = false;
       throw new Error('graph endpoint HTTP 502');
@@ -130,7 +135,13 @@ class StubGraphPort implements GraphPort {
       ? HISTORY_DATA
       : document.includes('ReferralHistory')
         ? REFERRAL_DATA
-        : AGGREGATE_DATA;
+        : {
+            ...AGGREGATE_DATA,
+            verses: AGGREGATE_DATA.verses.map((verse) => ({
+              ...verse,
+              totalGenesisFunds: this.genesis,
+            })),
+          };
     return {
       data: data as unknown as T,
       meta: { block: { number: this.metaBlock, hasIndexingErrors: false } },
@@ -222,11 +233,11 @@ describe('③ failures collapse to structured unavailable', () => {
       const repo = buildGraphRepository(new StubGraphPort(), () => {
         throw new Error('config resolver down');
       });
-      expect(await repo.getVerseLockedAt(97, 1n)).toBeNull();
+      expect(await repo.getVerseLockedAt(11155111, 1n)).toBeNull();
       expect(warn).toHaveBeenCalledTimes(1);
       const line = String(warn.mock.calls[0]![0]);
       expect(line).toContain('locked-at read failed');
-      expect(line).toContain('chain=97');
+      expect(line).toContain('chain=11155111');
       expect(line).toContain('detail=config resolver down');
     } finally {
       warn.mockRestore();
@@ -372,16 +383,17 @@ describe('mapping correctness (interface-mocked port)', () => {
         participationTotal: 5n * E,
       },
     });
-    // Detail on the same null-totals endpoint: point read + its own scoped legs (VerseDetailLegs)
+    // Detail on the same null-totals endpoint: point read; its scoped legs share one document
+    // with the aggregate fallback, so the identical ids are a cache hit.
     const detail = await repo.getVerseDetail(421614, 1n);
     expect(detail.status).toBe('ok');
     if (detail.status !== 'ok') return;
     expect(detail.data).not.toBeNull();
     expect(detail.data!.raised).toEqual({ genesis: 3n * E, leveraged: 1n * E, preorder: 1n * E });
     expect(detail.data!.participantCount).toBe(3);
-    // aggregate + legs (cached above) + home-metrics probe + detail point read + detail legs
-    expect(calls).toHaveLength(5);
-    expect(calls[4]!.document).toContain('VerseDetailLegs');
+    // aggregate + legs + home-metrics probe + detail point read (legs reused from cache)
+    expect(calls).toHaveLength(4);
+    expect(calls[3]!.document).toContain('query VerseDetail(');
   });
 });
 
@@ -435,6 +447,64 @@ describe('short cache + in-flight dedup (§9)', () => {
     await new Promise((resolve) => setImmediate(resolve));
     expect(port.calls).toBe(2);
   });
+
+  it('blocks on the refresh once the last value leaves the bounded stale window', async () => {
+    const port = new StubGraphPort();
+    let clock = 1_000_000;
+    const repo = buildGraphRepository(
+      port,
+      (chainId) => resolveOutrunChain(chainId, ENV),
+      60_000,
+      () => clock,
+    );
+    const first = await repo.getVerseSummaries(421614);
+    expect(first.status === 'ok' && first.data[0]!.raised.genesis).toBe(
+      BigInt(AGGREGATE_DATA.verses[0]!.totalGenesisFunds),
+    );
+    // A write lands while the process sits idle for 12 h; the next render must read the new
+    // total, not replay the pre-idle value (the "discovery page shows zeros" report).
+    port.genesis = String(22_000n * 10n ** 18n);
+    clock += 12 * 60 * 60 * 1000;
+    const second = await repo.getVerseSummaries(421614);
+    expect(second.status === 'ok' && second.data[0]!.raised.genesis).toBe(22_000n * 10n ** 18n);
+  });
+
+  it('does not serve an hours-old disk seed on a cold start', async () => {
+    const ns = `test-graph-stale-seed-${process.pid}`;
+    const port = new StubGraphPort();
+    let clock = 1_000_000;
+    const build = () =>
+      buildGraphRepository(
+        port,
+        (chainId) => resolveOutrunChain(chainId, ENV),
+        60_000,
+        () => clock,
+        ns,
+      );
+    await build().getVerseSummaries(421614); // process A settles the seed
+    port.genesis = String(22_000n * 10n ** 18n);
+    clock += 12 * 60 * 60 * 1000;
+    const second = await build().getVerseSummaries(421614); // process B boots 12 h later
+    expect(second.status === 'ok' && second.data[0]!.raised.genesis).toBe(22_000n * 10n ** 18n);
+    rmSync(join(tmpdir(), 'outrun-dapp-swr', `${ns}.json`), { force: true });
+  });
+
+  it('falls back to the last ok value when the forced refresh fails', async () => {
+    const port = new StubGraphPort();
+    let clock = 1_000_000;
+    const repo = buildGraphRepository(
+      port,
+      (chainId) => resolveOutrunChain(chainId, ENV),
+      60_000,
+      () => clock,
+    );
+    const first = await repo.getVerseSummaries(421614);
+    port.failNext = true;
+    clock += 12 * 60 * 60 * 1000;
+    const second = await repo.getVerseSummaries(421614);
+    // An unreachable source never blanks a warm page: the old totals still render.
+    expect(second).toEqual(first);
+  });
 });
 
 describe('④ paged verse listing (no full pulls at any volume)', () => {
@@ -458,7 +528,7 @@ describe('④ paged verse listing (no full pulls at any volume)', () => {
     incentivizer: null,
     endTime: '1800000000',
     unlockTime: '1831536000',
-    omnichainIds: ['97'],
+    omnichainIds: ['11155111'],
     communities: [],
     registeredAtTimestamp: '1790000000',
     ...(totals
@@ -519,7 +589,7 @@ describe('④ paged verse listing (no full pulls at any volume)', () => {
       row('1', { genesis: 5n * E, leveraged: 1n * E, preorder: 2n * E, participants: 7 }),
       row('2', { genesis: 10n * E, leveraged: 0n, preorder: 0n, participants: 3 }),
     ]);
-    const page = await repo.getVersePage(97, { stage: 'genesis' }, 2, 0);
+    const page = await repo.getVersePage(11155111, { stage: 'genesis' }, 2, 0);
     expect(page.status).toBe('ok');
     if (page.status !== 'ok') return;
     expect(page.data.verses[0]!.raised).toEqual({
@@ -534,7 +604,7 @@ describe('④ paged verse listing (no full pulls at any volume)', () => {
 
   it('falls back to scoped legs only for pre-totals rows', async () => {
     const { repo, port } = paged([row('1'), row('2'), row('3')]);
-    const page = await repo.getVersePage(97, { stage: 'genesis' }, 2, 0);
+    const page = await repo.getVersePage(11155111, { stage: 'genesis' }, 2, 0);
     expect(page.status).toBe('ok');
     if (page.status !== 'ok') return;
     expect(page.data.verses.map((v) => String(v.verseId))).toEqual(['1', '2']);
@@ -553,30 +623,30 @@ describe('④ paged verse listing (no full pulls at any volume)', () => {
 
   it('empty window returns an empty page without touching the legs', async () => {
     const { repo, port } = paged([row('1'), row('2')]);
-    const page = await repo.getVersePage(97, {}, 10, 99);
+    const page = await repo.getVersePage(11155111, {}, 10, 99);
     expect(page.status).toBe('ok');
     if (page.status !== 'ok') return;
-    expect(page.data).toEqual({ chainId: 97, verses: [], hasMore: false });
+    expect(page.data).toEqual({ chainId: 11155111, verses: [], hasMore: false });
     expect(port.calls).toHaveLength(1);
   });
 
   it('getRaisedSums answers the omni sidecar and landed presence for an explicit verse set', async () => {
     const { repo } = paged([row('1'), row('2')]);
-    const sidecar = await repo.getRaisedSums(97, [1n, 2n]);
+    const sidecar = await repo.getRaisedSums(11155111, [1n, 2n]);
     expect(sidecar.status).toBe('ok');
     if (sidecar.status !== 'ok') return;
     expect(sidecar.data.sums.get('1')).toEqual({ genesis: 2n * E, leveraged: 0n, preorder: 0n });
     expect(sidecar.data.sums.get('2')).toEqual({ genesis: 1n * E, leveraged: 0n, preorder: 0n });
-    expect([...sidecar.data.present].sort()).toEqual(['1', '2']);
+    expect([...sidecar.data.present.keys()].sort()).toEqual(['1', '2']);
   });
 });
 
 describe('post-write refresh support (invalidateVerse / getIndexedBlock)', () => {
   it('getIndexedBlock reads the live index head off the port (uncached)', async () => {
     const { repo, port } = setup();
-    expect(await repo.getIndexedBlock(97)).toBe(1_000);
+    expect(await repo.getIndexedBlock(11155111)).toBe(1_000);
     expect(port.calls).toBe(1);
-    await repo.getIndexedBlock(97);
+    await repo.getIndexedBlock(11155111);
     expect(port.calls).toBe(2); // never served from the query cache
   });
 
@@ -585,7 +655,7 @@ describe('post-write refresh support (invalidateVerse / getIndexedBlock)', () =>
     try {
       const { repo, port } = setup();
       port.failNext = true;
-      expect(await repo.getIndexedBlock(97)).toBeNull();
+      expect(await repo.getIndexedBlock(11155111)).toBeNull();
       expect(warn).toHaveBeenCalledTimes(1);
       expect(String(warn.mock.calls[0]![0])).toContain('meta read failed');
     } finally {
@@ -595,23 +665,23 @@ describe('post-write refresh support (invalidateVerse / getIndexedBlock)', () =>
 
   it('invalidateVerse drops that verse’s detail entries — the next read is a cold fetch', async () => {
     const { repo, port } = setup();
-    await repo.getVerseDetail(97, 1n);
-    await repo.getVerseDetail(97, 1n);
+    await repo.getVerseDetail(11155111, 1n);
+    await repo.getVerseDetail(11155111, 1n);
     const warmCalls = port.calls;
     expect(warmCalls).toBeGreaterThan(0);
     repo.invalidateVerse(1n);
-    await repo.getVerseDetail(97, 1n);
+    await repo.getVerseDetail(11155111, 1n);
     expect(port.calls).toBeGreaterThan(warmCalls); // cache miss → fresh port round trip
   });
 
   it('other verses and list aggregates survive the invalidation', async () => {
     const { repo, port } = setup();
-    await repo.getVerseDetail(97, 2n); // miss (no such verse) still caches ok(null)
-    await repo.getVerseSummaries(97);
+    await repo.getVerseDetail(11155111, 2n); // miss (no such verse) still caches ok(null)
+    await repo.getVerseSummaries(11155111);
     const before = port.calls;
     repo.invalidateVerse(1n); // different verse
-    await repo.getVerseDetail(97, 2n);
-    await repo.getVerseSummaries(97);
+    await repo.getVerseDetail(11155111, 2n);
+    await repo.getVerseSummaries(11155111);
     expect(port.calls).toBe(before); // both still served from cache
   });
 
@@ -620,9 +690,9 @@ describe('post-write refresh support (invalidateVerse / getIndexedBlock)', () =>
     const seedFile = join(tmpdir(), 'outrun-dapp-swr', `${ns}.json`);
     rmSync(seedFile, { force: true });
     const key = (document: string, variables: string) =>
-      `${ENV.SUBGRAPH_ENDPOINT_BSC_TESTNET}|${document}|${variables}`;
+      `${ENV.SUBGRAPH_ENDPOINT_ETHEREUM_SEPOLIA}|${document}|${variables}`;
     const detail1 = key('query VerseDetail($id: BigInt!)', '{"id":"1"}');
-    const legs1 = key('query VerseDetailLegs($ids: [BigInt!])', '{"ids":["1"]}');
+    const legs1 = key('query VerseParticipationLegs($ids: [BigInt!])', '{"ids":["1"]}');
     const detail2 = key('query VerseDetail($id: BigInt!)', '{"id":"2"}');
     const sums2 = key('query VerseRaisedSums($ids: [BigInt!])', '{"ids":["2"]}');
     const listAgg = key('query VerseAggregates', '{}');
@@ -648,7 +718,7 @@ describe('post-write refresh support (invalidateVerse / getIndexedBlock)', () =>
     rmSync(seedFile, { force: true });
   });
 
-  it('invalidateVerse drops the pre-totals VerseDetailLegs entry too (next read refetches legs)', async () => {
+  it('invalidateVerse drops the pre-totals VerseParticipationLegs entry too (next read refetches legs)', async () => {
     const calls: Array<{ document: string; variables?: Record<string, unknown> }> = [];
     const nullTotalsRow = {
       verseId: '1',
@@ -676,7 +746,7 @@ describe('post-write refresh support (invalidateVerse / getIndexedBlock)', () =>
       async query<T>(_endpoint: string, document: string, variables?: Record<string, unknown>) {
         void variables;
         calls.push({ document, variables });
-        const data = document.includes('VerseDetailLegs')
+        const data = document.includes('VerseParticipationLegs')
           ? {
               genesisParticipations: [
                 { verseId: '1', payer: '0xa', depositer: '0xa', amount: '1000000000000000000' },
@@ -692,14 +762,116 @@ describe('post-write refresh support (invalidateVerse / getIndexedBlock)', () =>
       },
     };
     const repo = buildGraphRepository(port, (chainId) => resolveOutrunChain(chainId, ENV));
-    await repo.getVerseDetail(97, 1n); // detail point read + VerseDetailLegs follow-up
-    await repo.getVerseDetail(97, 1n); // both warm: no new calls
+    await repo.getVerseDetail(11155111, 1n); // detail point read + VerseParticipationLegs follow-up
+    await repo.getVerseDetail(11155111, 1n); // both warm: no new calls
     const warm = calls.length;
     repo.invalidateVerse(1n);
-    await repo.getVerseDetail(97, 1n);
+    await repo.getVerseDetail(11155111, 1n);
     // Both the detail key and the legs key must be cold again — a surviving legs key would
     // answer the post-write read from pre-write participation rows for one TTL window
     expect(calls.length).toBe(warm + 2);
-    expect(calls[calls.length - 1]!.document).toContain('VerseDetailLegs');
+    expect(calls[calls.length - 1]!.document).toContain('VerseParticipationLegs');
+  });
+});
+
+describe('⑤ list-path query shapes', () => {
+  const build = (port: GraphPort, clock: () => number = () => 0) =>
+    buildGraphRepository(port, (chainId) => resolveOutrunChain(chainId, ENV), 60_000, clock);
+
+  it('a full CA query adds the Bytes address filter; a name query does not', async () => {
+    const ca = new StubGraphPort();
+    await build(ca).getVersePage(
+      421614,
+      { query: '0xAbC0000000000000000000000000000000000001' },
+      24,
+      0,
+    );
+    const caWhere = ca.requests[0]!.variables.where as { or: Array<Record<string, unknown>> };
+    expect(
+      caWhere.or.some((entry) => entry.memecoin === '0xabc0000000000000000000000000000000000001'),
+    ).toBe(true);
+
+    const name = new StubGraphPort();
+    await build(name).getVersePage(421614, { query: 'moon' }, 24, 0);
+    const nameWhere = name.requests[0]!.variables.where as { or: Array<Record<string, unknown>> };
+    expect(nameWhere.or.some((entry) => 'memecoin' in entry)).toBe(false);
+  });
+
+  it('stored totals: the sibling read is one round trip without participation legs', async () => {
+    const port = new StubGraphPort();
+    const sums = await build(port).getRaisedSums(421614, [1n]);
+    expect(sums.status).toBe('ok');
+    expect(port.requests).toHaveLength(1);
+    expect(port.requests[0]!.document).toContain('VerseRaisedSums(');
+    expect(port.requests[0]!.document).not.toContain('genesisParticipations');
+  });
+
+  it('pre-totals rows: participation legs are fetched only for the missing ids', async () => {
+    const port = {
+      calls: 0,
+      async query<T>(_endpoint: string, document: string): Promise<GraphResponse<T>> {
+        (this as unknown as { calls: number }).calls += 1;
+        if (document.includes('VerseRaisedSums(')) {
+          return {
+            data: {
+              verses: [
+                {
+                  verseId: '1',
+                  totalGenesisFunds: null,
+                  totalLeveragedInterest: null,
+                  totalPreorderFunds: null,
+                },
+                {
+                  verseId: '2',
+                  totalGenesisFunds: '5',
+                  totalLeveragedInterest: '0',
+                  totalPreorderFunds: '0',
+                },
+              ],
+            } as unknown as T,
+            meta: { block: { number: 1, hasIndexingErrors: false } },
+          };
+        }
+        return {
+          data: {
+            genesisParticipations: [{ verseId: '1', payer: '0xa', depositer: '0xa', amount: '7' }],
+            preorderParticipations: [],
+            leveragedGenesisParticipations: [],
+          } as unknown as T,
+          meta: { block: { number: 1, hasIndexingErrors: false } },
+        };
+      },
+    } as GraphPort & { calls: number };
+    const result = await build(port).getRaisedSums(421614, [1n, 2n]);
+    expect(result.status).toBe('ok');
+    expect(port.calls).toBe(2);
+    if (result.status === 'ok') {
+      expect(result.data.sums.get('1')!.genesis).toBe(7n);
+      expect(result.data.sums.get('2')!.genesis).toBe(5n);
+    }
+  });
+
+  it('presence read asks for ids only', async () => {
+    const port = new StubGraphPort();
+    const present = await build(port).getVersePresence(421614, [1n]);
+    expect(present.status).toBe('ok');
+    expect(port.requests[0]!.document).toContain('VersePresence');
+    expect(port.requests[0]!.document).not.toContain('totalGenesisFunds');
+  });
+
+  it('invalidateLists drops the chain list cache so the next read refetches', async () => {
+    const port = new StubGraphPort();
+    let clock = 1_000_000;
+    const repo = build(port, () => clock);
+    clock += 1;
+    await repo.getVersePage(421614, { stage: 'genesis' }, 24, 0);
+    await repo.getVersePage(421614, { stage: 'genesis' }, 24, 0);
+    expect(port.calls).toBe(1);
+    await repo.getVersePoolPrices(421614, [1n]);
+    const before = port.calls;
+    repo.invalidateLists(421614);
+    await repo.getVersePage(421614, { stage: 'genesis' }, 24, 0);
+    await repo.getVersePoolPrices(421614, [1n]);
+    expect(port.calls).toBe(before + 2);
   });
 });

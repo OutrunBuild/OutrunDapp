@@ -27,7 +27,7 @@ const ENV = {
   SUBGRAPH_ENDPOINT_BSC_TESTNET: 'https://api.thegraph.com/deployments/id/bnb',
 };
 
-// Stored totals present, so the detail read is a single round trip (no VerseDetailLegs follow-up).
+// Stored totals present, so the detail read is a single round trip (no VerseParticipationLegs follow-up).
 const DETAIL_DATA = {
   verses: [
     {

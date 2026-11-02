@@ -5,6 +5,7 @@ __v0_jsx-dev-runtime.tsx
 
 # Compiler files
 output/
+/build/
 *.tsbuildinfo
 
 node_modules
@@ -72,10 +73,9 @@ next-env.d.ts
 .next-shots/
 
 docs/review
-docs/runbooks
 docs/prototype
 
-# Playwright e2e（.next-e2e 独立构建产物与运行报告；快照基线 e2e/*-snapshots/ 需入库）
+# Playwright e2e（.next-e2e 独立构建产物与运行报告；无像素基线，套件只做冒烟 + axe）
 .next-e2e/
 .next-dev/
 test-results/

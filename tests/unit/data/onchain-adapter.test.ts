@@ -1,22 +1,17 @@
-// Onchain adapter contract tests (stage 5 step 7): the adapter is the build-time alias target of
-// the fixture repository in OUTRUN_DATA_SOURCE=onchain builds — these tests lock the seam rules:
-//  (1) runtime-value isolation: the adapter NEVER imports runtime values from the fixture
-//      repository (type-only; a stray value import would drag fixtures into the onchain graph)
-//  (2) export-surface parity: every fixture-repository getter/constant consumed by components is
-//      re-provided by the adapter (the onchain build must not resolve to a missing export)
-//  (3) the async page-consumer pattern is sound: awaiting the fixture (sync) values equals the
-//      values themselves, so fixture-mode rendering is unchanged by the async conversion
+// Onchain adapter contract tests: the adapter is the site's only data source, reached by pages
+// through the `site-data` facade. These tests lock the seam rules:
+//  (1) export-surface parity: every getter/constant consumed by pages is provided by the adapter
+//  (2) the async page-consumer pattern is sound (getters are awaited, never assumed sync)
+//  (3) shared constants come from the neutral type leaves, not from a data module
 import { describe, expect, it, vi, beforeEach } from 'vitest';
-import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
-import { dirname, join } from 'node:path';
-
-const repo = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
-
 const graphMock = vi.hoisted(() => ({
   getVerseSummaries: vi.fn(),
   getVersePage: vi.fn(),
   getRaisedSums: vi.fn(),
+  getVerseList: vi.fn(),
+  getVersePresence: vi.fn(),
+  getVersePoolPrices: vi.fn(),
+  getVerseVolumes: vi.fn(),
   getVerseDetail: vi.fn(),
 }));
 vi.mock('@/lib/data/graph/graph-repository', () => ({
@@ -24,17 +19,6 @@ vi.mock('@/lib/data/graph/graph-repository', () => ({
 }));
 
 describe('onchain adapter seam', () => {
-  it('imports fixture-repository types only — never runtime values', () => {
-    const src = readFileSync(join(repo, 'lib/data/onchain-source.ts'), 'utf8');
-    const imports = [
-      ...src.matchAll(/import\s+(type\s+)?\{[^{}]+\}\s+from\s+['"][^'"]*fixture-repository['"]/g),
-    ];
-    expect(imports.length).toBeGreaterThan(0);
-    for (const m of imports) {
-      expect((m[1] ?? '').trim(), 'fixture-repository imports must be type-only').toBe('type');
-    }
-  });
-
   it('re-exports the full runtime surface consumed by components', async () => {
     const adapter = await import('../../../lib/data/onchain-source');
     const surface = [
@@ -73,10 +57,10 @@ describe('onchain adapter seam', () => {
     expect(adapter.PROTECTION_WINDOW_MS).toBe(24 * 60 * 60 * 1000);
   });
 
-  it('PROTECTION_WINDOW_MS equals the fixture repository constant', async () => {
-    const fixtures = await import('../../../lib/data/fixture-repository');
+  it('PROTECTION_WINDOW_MS comes from the shared type leaf', async () => {
+    const types = await import('../../../lib/data/types');
     const adapter = await import('../../../lib/data/onchain-source');
-    expect(adapter.PROTECTION_WINDOW_MS).toBe(fixtures.PROTECTION_WINDOW_MS);
+    expect(adapter.PROTECTION_WINDOW_MS).toBe(types.PROTECTION_WINDOW_MS);
   });
 
   it('exposes the chain-scoped row getters alongside the snapshot surface', async () => {
@@ -118,7 +102,7 @@ describe('getChainVerses chain-scoped rows', () => {
       incentivizer: null,
       endTime,
       unlockTime: endTime + 86_400n,
-      omnichainIds: [97n, 421614n, 84532n],
+      omnichainIds: [11155111n, 421614n, 84532n],
       communities: [],
       registeredAt: 1790000000n,
       raised,
@@ -139,7 +123,9 @@ describe('getChainVerses chain-scoped rows', () => {
     perChain({
       421614: [view(421614, 123456789n, { genesis: 2n * E, leveraged: 1n * E, preorder: 0n }, 3)],
       84532: [view(84532, 123456789n, { genesis: 4n * E, leveraged: 0n, preorder: 5n * E }, 5)],
-      97: [view(97, 123456789n, { genesis: 1n * E, leveraged: 0n, preorder: 2n * E }, 2)],
+      11155111: [
+        view(11155111, 123456789n, { genesis: 1n * E, leveraged: 0n, preorder: 2n * E }, 2),
+      ],
     });
     const rows = await adapter.getChainVerses();
     expect(graphMock.getVerseSummaries).toHaveBeenCalledTimes(3);
@@ -151,11 +137,11 @@ describe('getChainVerses chain-scoped rows', () => {
     expect(byChain.get(421614)!.preorderRaised).toBe(0);
     expect(byChain.get(421614)!.participantCount).toBe(3);
     expect(byChain.get(84532)!.normalRaised).toBe(4);
-    expect(byChain.get(97)!.normalRaised).toBe(1);
+    expect(byChain.get(11155111)!.normalRaised).toBe(1);
     // omni sidecars carry the cross-chain totals on every row (2+4+1 / 1+0+0 / 0+5+2 / 3+5+2)
     for (const row of rows) {
       expect(row.id).toBe('123456789');
-      expect(row.governanceChain).toBe(97);
+      expect(row.governanceChain).toBe(11155111);
       expect(row.omniRaised).toBe(15);
       expect(row.omniParticipantCount).toBe(10);
     }
@@ -166,7 +152,7 @@ describe('getChainVerses chain-scoped rows', () => {
     perChain({
       421614: [view(421614, 1n, { genesis: 1n * E, leveraged: 0n, preorder: 0n }, 1)],
       84532: null,
-      97: [view(97, 1n, { genesis: 3n * E, leveraged: 0n, preorder: 0n }, 1)],
+      11155111: [view(11155111, 1n, { genesis: 3n * E, leveraged: 0n, preorder: 0n }, 1)],
     });
     const rows = await adapter.getChainVerses();
     expect(rows[0]!.omniRaised).toBeNull();
@@ -178,19 +164,19 @@ describe('getChainVerses chain-scoped rows', () => {
     perChain({
       421614: [view(421614, 1n, { genesis: 1n * E, leveraged: 0n, preorder: 0n }, 1)],
       84532: null,
-      97: [
-        view(97, 1n, { genesis: 3n * E, leveraged: 0n, preorder: 0n }, 1),
-        view(97, 2n, { genesis: 0n, leveraged: 0n, preorder: 2n * E }, 4),
+      11155111: [
+        view(11155111, 1n, { genesis: 3n * E, leveraged: 0n, preorder: 0n }, 1),
+        view(11155111, 2n, { genesis: 0n, leveraged: 0n, preorder: 2n * E }, 4),
       ],
     });
     const snapshot = await adapter.getSnapshot();
     expect(snapshot.verses.map((verse) => verse.id)).toEqual(['1', '2']);
-    // verse 1: governance-chain (97) canonical row — local 97 state, not the 1+3 sum
-    expect(snapshot.verses[0]!.chainId).toBe(97);
+    // verse 1: governance-chain (11155111) canonical row — local 11155111 state, not the 1+3 sum
+    expect(snapshot.verses[0]!.chainId).toBe(11155111);
     expect(snapshot.verses[0]!.normalRaised).toBe(3);
     expect(snapshot.verses[0]!.participantCount).toBe(1);
     expect(snapshot.verses[1]!.preorderRaised).toBe(2);
-    expect(await adapter.getVerseChainIds()).toEqual([97, 421614]);
+    expect(await adapter.getVerseChainIds()).toEqual([421614, 11155111]);
   });
 
   it('an unrepresentable timestamp degrades its own slot instead of failing the list', async () => {
@@ -200,7 +186,9 @@ describe('getChainVerses chain-scoped rows', () => {
     perChain({
       421614: null,
       84532: null,
-      97: [view(97, 7n, { genesis: 1n * E, leveraged: 0n, preorder: 0n }, 1, 8_640_000_000_001n)],
+      11155111: [
+        view(11155111, 7n, { genesis: 1n * E, leveraged: 0n, preorder: 0n }, 1, 8_640_000_000_001n),
+      ],
     });
     const rows = await adapter.getChainVerses();
     expect(rows).toHaveLength(1);
@@ -231,7 +219,7 @@ describe('getChainVersePage server page', () => {
       incentivizer: null,
       endTime: 1800000000n,
       unlockTime: 1800086400n,
-      omnichainIds: [97n, 421614n],
+      omnichainIds: [11155111n, 421614n],
       communities: [],
       registeredAt: 1790000000n,
       raised: { genesis, leveraged: 0n, preorder: 0n },
@@ -243,12 +231,13 @@ describe('getChainVersePage server page', () => {
     graphMock.getVerseSummaries.mockReset();
     graphMock.getVersePage.mockReset();
     graphMock.getRaisedSums.mockReset();
+    graphMock.getVerseList.mockReset();
   });
 
   it('serves one chain window with local raised and page-scoped omni sidecar', async () => {
     const adapter = await import('../../../lib/data/onchain-source');
     graphMock.getVersePage.mockResolvedValue(
-      ok({ chainId: 97, verses: [summary(97, 7n, 3n * E, 2)], hasMore: true }),
+      ok({ chainId: 11155111, verses: [summary(11155111, 7n, 3n * E, 2)], hasMore: true }),
     );
     graphMock.getRaisedSums.mockImplementation((chainId: number) =>
       Promise.resolve(
@@ -260,22 +249,25 @@ describe('getChainVersePage server page', () => {
           : ok({ sums: new Map(), present: new Set() }),
       ),
     );
-    const page = await adapter.getChainVersePage(97, { stage: 'genesis' }, 24, 0);
-    expect(graphMock.getVersePage).toHaveBeenCalledWith(97, { stage: 'genesis' }, 24, 0);
+    const page = await adapter.getChainVersePage(11155111, { stage: 'genesis' }, 24, 0);
+    expect(graphMock.getVersePage).toHaveBeenCalledWith(11155111, { stage: 'genesis' }, 24, 0, {
+      field: 'registeredAtTimestamp',
+      direction: 'desc',
+    });
     expect(page.rows).toHaveLength(1);
-    expect(page.rows[0]!.chainId).toBe(97);
+    expect(page.rows[0]!.chainId).toBe(11155111);
     expect(page.rows[0]!.normalRaised).toBe(3);
     expect(page.rows[0]!.omniRaised).toBe(4);
     // Landed set = the selected chain plus the sibling whose subgraph returned the verse row
-    expect(page.rows[0]!.deployedChainIds).toEqual([421614, 97]);
+    expect(page.rows[0]!.deployedChainIds).toEqual([421614, 11155111]);
     expect(page.hasMore).toBe(true);
-    expect(page.chainIds).toEqual([421614, 84532, 97]);
+    expect(page.chainIds).toEqual([421614, 84532, 11155111]);
   });
 
   it('any sibling leg unread → omniRaised null, never a partial sum', async () => {
     const adapter = await import('../../../lib/data/onchain-source');
     graphMock.getVersePage.mockResolvedValue(
-      ok({ chainId: 97, verses: [summary(97, 7n, 3n * E, 2)], hasMore: false }),
+      ok({ chainId: 11155111, verses: [summary(11155111, 7n, 3n * E, 2)], hasMore: false }),
     );
     graphMock.getRaisedSums.mockImplementation((chainId: number) =>
       Promise.resolve(
@@ -284,16 +276,49 @@ describe('getChainVersePage server page', () => {
           : ok({ sums: new Map(), present: new Set() }),
       ),
     );
-    const page = await adapter.getChainVersePage(97, { stage: 'genesis' }, 24, 0);
+    const page = await adapter.getChainVersePage(11155111, { stage: 'genesis' }, 24, 0);
     expect(page.rows[0]!.omniRaised).toBeNull();
     expect(page.rows[0]!.marketCapUsd).toBeNull();
     // The paged row keeps its chain-local count by design; only the cross-chain total degrades.
   });
 
+  it('derived sort reads the full list and slices the global order', async () => {
+    const adapter = await import('../../../lib/data/onchain-source');
+    graphMock.getVerseList.mockResolvedValue(
+      ok([
+        summary(11155111, 1n, 10n * E, 1),
+        summary(11155111, 2n, 30n * E, 1),
+        summary(11155111, 3n, 20n * E, 1),
+      ]),
+    );
+    graphMock.getRaisedSums.mockResolvedValue(ok({ sums: new Map(), present: new Set() }));
+    const first = await adapter.getChainVersePage(
+      11155111,
+      { stage: 'genesis' },
+      2,
+      0,
+      'size',
+      'desc',
+    );
+    expect(graphMock.getVerseList).toHaveBeenCalled();
+    expect(first.rows.map((row) => row.id)).toEqual(['2', '3']);
+    expect(first.hasMore).toBe(true);
+    const second = await adapter.getChainVersePage(
+      11155111,
+      { stage: 'genesis' },
+      2,
+      2,
+      'size',
+      'desc',
+    );
+    expect(second.rows.map((row) => row.id)).toEqual(['1']);
+    expect(second.hasMore).toBe(false);
+  });
+
   it('chain-0 probe returns the static option set with zero reads', async () => {
     const adapter = await import('../../../lib/data/onchain-source');
     const probe = await adapter.getChainVersePage(0, {}, 1, 0);
-    expect(probe).toEqual({ rows: [], total: 0, hasMore: false, chainIds: [421614, 84532, 97] });
+    expect(probe).toEqual({ rows: [], hasMore: false, chainIds: [421614, 84532, 11155111] });
     expect(graphMock.getVersePage).not.toHaveBeenCalled();
   });
 });
@@ -321,7 +346,7 @@ describe('getVerse wallet-chain rows + omni participant count', () => {
       incentivizer: null,
       endTime: 1800000000n,
       unlockTime: 1800000000n + 86_400n,
-      omnichainIds: [97n, 84532n, 421614n],
+      omnichainIds: [11155111n, 84532n, 421614n],
       communities: [],
       registeredAt: 1790000000n,
       raised,
@@ -331,15 +356,15 @@ describe('getVerse wallet-chain rows + omni participant count', () => {
 
   beforeEach(() => {
     graphMock.getVerseDetail.mockReset();
-    // Point reads: 97 and 84532 landed the verse, 421614 did not. The RPC overlay fails
+    // Point reads: 11155111 and 84532 landed the verse, 421614 did not. The RPC overlay fails
     // (unstubbed env) → the verse returns before the financial overlay, exercising the map.
     graphMock.getVerseDetail.mockImplementation((chainId: number, id: bigint) =>
       Promise.resolve({
         status: 'ok' as const,
         data:
           String(id) === '77' && chainId !== 421614
-            ? chainId === 97
-              ? detailView(97, { genesis: 1n * E, leveraged: 0n, preorder: 0n }, 2)
+            ? chainId === 11155111
+              ? detailView(11155111, { genesis: 1n * E, leveraged: 0n, preorder: 0n }, 2)
               : detailView(84532, { genesis: 4n * E, leveraged: 2n * E, preorder: 0n }, 5)
             : null,
       }),
@@ -350,7 +375,7 @@ describe('getVerse wallet-chain rows + omni participant count', () => {
     const adapter = await import('../../../lib/data/onchain-source');
     const verse = await adapter.getVerse('77');
     expect(verse).not.toBeNull();
-    expect(verse!.chainAggregates!['97']).toEqual({
+    expect(verse!.chainAggregates!['11155111']).toEqual({
       normalRaised: 1,
       leverageInterest: 0,
       preorderRaised: 0,
@@ -363,7 +388,7 @@ describe('getVerse wallet-chain rows + omni participant count', () => {
       participantCount: 5,
     });
     expect(verse!.chainAggregates!['421614']).toBeUndefined();
-    expect(verse!.deployedChainIds).toEqual([97, 84532]);
+    expect(verse!.deployedChainIds).toEqual([84532, 11155111]);
   });
 
   it('sums the per-chain distinct participant counts across the landed set', async () => {
@@ -385,8 +410,8 @@ describe('getVerse wallet-chain rows + omni participant count', () => {
               status: 'ok' as const,
               data:
                 String(id) === '77' && chainId !== 421614
-                  ? chainId === 97
-                    ? detailView(97, { genesis: 1n * E, leveraged: 0n, preorder: 0n }, 2)
+                  ? chainId === 11155111
+                    ? detailView(11155111, { genesis: 1n * E, leveraged: 0n, preorder: 0n }, 2)
                     : detailView(84532, { genesis: 4n * E, leveraged: 2n * E, preorder: 0n }, 5)
                   : null,
             },

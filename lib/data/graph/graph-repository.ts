@@ -30,6 +30,8 @@ export type VerseSummaryView = {
   verseId: bigint;
   name: string;
   symbol: string;
+  /** One-line description (registration-phase metadata); absent on old endpoint rows -> null */
+  description: string | null;
   stage: 'genesis' | 'refund' | 'locked' | 'unlocked';
   flashGenesis: boolean;
   uAsset: string;
@@ -54,7 +56,8 @@ export type VerseSummaryView = {
  * only truthful source for "which chains hold this verse". */
 export type VerseRaisedSums = {
   sums: Map<string, VerseSummaryView['raised']>;
-  present: Set<string>;
+  /** verseId → that chain's memecoin (null when the row carries none) */
+  present: Map<string, string | null>;
 };
 
 /** One mapping-maintained `Vault` row: raw window samples for the realized staking APR. Rates
@@ -98,6 +101,7 @@ type VerseRow = {
   verseId: string;
   name: string;
   symbol: string;
+  description: string | null;
   stage: string;
   flashGenesis: boolean;
   uAsset: string;
@@ -120,10 +124,10 @@ type LeveragedRow = { verseId: string; payer: string; user: string; amount: stri
  * riding the verses rows — O(verse) and immune to participation volume. Row-summing the full
  * participation tables here would silently truncate at the first:1000 window once a chain
  * passes it, with no signal; null-totals rows fall back to verse-scoped legs instead
- * (VERSE_AGGREGATE_LEGS_QUERY). */
+ * (PARTICIPATION_LEGS_QUERY). */
 const VERSE_AGGREGATE_QUERY = `query VerseAggregates {
   verses(first: 1000, orderBy: verseId) {
-    verseId name symbol stage flashGenesis uAsset memecoin pol yieldVault governor incentivizer
+    verseId name symbol description stage flashGenesis uAsset memecoin pol yieldVault governor incentivizer
     endTime unlockTime omnichainIds communities registeredAtTimestamp
     totalGenesisFunds totalLeveragedInterest totalPreorderFunds participantCount
   }
@@ -135,7 +139,7 @@ const VERSE_AGGREGATE_QUERY = `query VerseAggregates {
  * fails validation on the totals fields outright and the chain degrades to unavailable, same
  * as detail/page/sums. Legs are scoped verseId_in, so the row window is bounded by the verse
  * set, not the chain. */
-const VERSE_AGGREGATE_LEGS_QUERY = `query VerseAggregateLegs($ids: [BigInt!]) {
+const PARTICIPATION_LEGS_QUERY = `query VerseParticipationLegs($ids: [BigInt!]) {
   genesisParticipations(first: 1000, where: { verseId_in: $ids }) { verseId payer depositer amount }
   preorderParticipations(first: 1000, where: { verseId_in: $ids }) { verseId caller user amountInUAsset }
   leveragedGenesisParticipations(first: 1000, where: { verseId_in: $ids }) { verseId payer user amount }
@@ -170,7 +174,17 @@ function versePageWhere(filter: VerseListFilter): Record<string, unknown> {
   if (filter.stage) and.push({ stage: filter.stage });
   if (filter.flashGenesis !== undefined) and.push({ flashGenesis: filter.flashGenesis });
   const q = filter.query?.trim();
-  if (q) and.push({ or: [{ name_contains_nocase: q }, { symbol_contains_nocase: q }] });
+  if (q) {
+    const or: Record<string, unknown>[] = [
+      { name_contains_nocase: q },
+      { symbol_contains_nocase: q },
+    ];
+    // Full CA pasted from a wallet/explorer: the subgraph stores the memecoin address as Bytes,
+    // so exact equality is the only filter shape that can answer it (a partial address has no
+    // string field to substring-match). Compare lowercased — Bytes values are hex.
+    if (/^0x[0-9a-f]{40}$/i.test(q)) or.push({ memecoin: q.toLowerCase() });
+    and.push({ or });
+  }
   if (and.length === 0) return {};
   if (and.length === 1) return and[0] as Record<string, unknown>;
   return { and };
@@ -186,6 +200,7 @@ function toSummaryView(
     verseId: BigInt(verse.verseId),
     name: verse.name,
     symbol: verse.symbol,
+    description: verse.description ?? null,
     stage: verse.stage as VerseSummaryView['stage'],
     flashGenesis: verse.flashGenesis,
     uAsset: verse.uAsset,
@@ -289,6 +304,9 @@ type CacheEntry = {
   settled: DataResult<never> | null;
   /** in-flight fetch; null when idle. Non-null also dedups concurrent readers */
   inflight: Promise<DataResult<never>> | null;
+  /** last failed attempt: while it is recent, a warm entry serves immediately instead of
+   *  making every render wait out the bounded stale window during an outage */
+  lastFailedAt: number | null;
 };
 
 export type VerseListFilter = {
@@ -308,6 +326,12 @@ export type VersePageView = {
   hasMore: boolean;
 };
 
+/** Subgraph-orderable list keys (the page query pushes these down; derived keys sort in memory). */
+export type VerseListOrder = {
+  field: 'registeredAtTimestamp' | 'endTime' | 'unlockTime' | 'participantCount';
+  direction: 'asc' | 'desc';
+};
+
 export interface GraphOnchainRepository {
   getVerseSummaries(chainId: number): Promise<DataResult<VerseSummaryView[]>>;
   getVerseDetail(chainId: number, verseId: bigint): Promise<DataResult<VerseSummaryView | null>>;
@@ -316,10 +340,31 @@ export interface GraphOnchainRepository {
     filter: VerseListFilter,
     first: number,
     skip: number,
+    order?: VerseListOrder,
   ): Promise<DataResult<VersePageView>>;
+  /** Whole filtered chain list (bounded 1000) for sorts the subgraph cannot express. */
+  getVerseList(chainId: number, filter: VerseListFilter): Promise<DataResult<VerseSummaryView[]>>;
   /** Raised sums + landed presence for an explicit verse set (powers the omni sidecar
    * without full pulls) */
   getRaisedSums(chainId: number, verseIds: readonly bigint[]): Promise<DataResult<VerseRaisedSums>>;
+  /** Landed presence only (no sums): locked/unlocked cards never show the cross-chain total, so
+   *  their sibling reads stop at "does this chain hold the verse" (value = that chain's
+   *  memecoin, needed to sum the OFT supply for the deployed-stage market cap). */
+  getVersePresence(
+    chainId: number,
+    verseIds: readonly bigint[],
+  ): Promise<DataResult<Map<string, string | null>>>;
+  /** Latest main-pool swap price per verse (sqrtPriceX96 + token ordering) — one query. */
+  getVersePoolPrices(
+    chainId: number,
+    verseIds: readonly bigint[],
+  ): Promise<DataResult<Map<string, { token0: string; token1: string; sqrtPriceX96: bigint }>>>;
+  /** Hourly main-pool volume buckets since `sinceSec`, summed per verse — one query. */
+  getVerseVolumes(
+    chainId: number,
+    verseIds: readonly bigint[],
+    sinceSec: number,
+  ): Promise<DataResult<Map<string, bigint>>>;
   getHomeMetrics(chainId: number): Promise<DataResult<HomeMetricsView>>;
   getParticipationHistory(
     chainId: number,
@@ -367,18 +412,35 @@ export interface GraphOnchainRepository {
    * chains) so the next read blocks on a fresh fetch. List/aggregate queries stay on their
    * TTL — a single verse's write must not flush whole-chain lists. */
   invalidateVerse(verseId: bigint): void;
+  /** Drop one chain's list/aggregate entries (paged rows, aggregates, sibling sums/presence,
+   *  home metrics). Used by the post-write refresh so the writer's own discovery list converges
+   *  immediately instead of waiting out the list TTL. */
+  invalidateLists(chainId: number): void;
 }
 
 type ConfigResolver = (chainId: number) => ResolvedChain;
 
 /** Verse-scoped documents with the variables shape each is queried with at its only
  *  construction site — the single match table for post-write invalidation. List/aggregate
- *  documents (VerseAggregates / VersePageRows / page & aggregate legs) deliberately stay out:
- *  one verse's write must not flush whole-chain list caches (§ invalidateVerse contract). */
+ *  documents stay out of the verse-scoped pass (one verse's write does not flush whole-chain
+ *  lists); they are dropped by the explicit chain-scoped `invalidateLists` instead. */
 const VERSE_DOC_VARIABLE_SHAPES: ReadonlyArray<readonly [prefix: string, shape: 'id' | 'ids']> = [
   ['query VerseDetail(', 'id'],
-  ['query VerseDetailLegs(', 'ids'],
+  ['query VerseParticipationLegs(', 'ids'],
   ['query VerseRaisedSums(', 'ids'],
+];
+
+/** List/aggregate document prefixes dropped by `invalidateLists` for one chain. */
+const LIST_DOC_PREFIXES: readonly string[] = [
+  'query VerseAggregates(',
+  'query VersePageRows(',
+  'query VerseRaisedSums(',
+  'query VerseParticipationLegs(',
+  'query VersePresence(',
+  'query VerseListAll(',
+  'query VersePoolPrices(',
+  'query VerseVolumes(',
+  'query HomeMetrics(',
 ];
 
 /** Match a `endpoint|document|variables` cache/seed key against one verse id. Shared by the
@@ -419,6 +481,11 @@ function graphQueryName(document: string): string {
   return /^query ([A-Za-z0-9_]+)/.exec(document)?.[1] ?? 'unnamed';
 }
 
+/** Bounded wait before an over-age cache entry falls back to its last ok value: SSR latency
+ *  stays bounded when the graph hangs (the port itself times out at 15 s), while a healthy
+ *  refresh answers well under this. */
+const STALE_WAIT_MAX_MS = 2_000;
+
 class GraphRepository implements GraphOnchainRepository {
   private cache = new Map<string, CacheEntry>();
 
@@ -436,9 +503,11 @@ class GraphRepository implements GraphOnchainRepository {
    * Short-TTL cache + in-flight dedup + stale-while-revalidate (§9): keyed by
    * endpoint+document+variables. Within TTL the settled value returns as-is; past TTL the last
    * ok value is served IMMEDIATELY while the refresh runs in background — a lagging or slow
-   * graph never blocks page render, and the staleness never becomes user-visible (§24). A
-   * failed refresh expires the entry but keeps the settled value, so the next call retries and
-   * readers keep seeing the last good data instead of a cached failure.
+   * graph never blocks page render. The stale window is bounded (two TTL windows): a value
+   * older than that (idle process, hours-old disk seed) is not served blind, the request waits
+   * for the refresh instead, so a page render never shows pre-idle figures. A failed refresh
+   * expires the entry but keeps the settled value, so the next call retries and readers keep
+   * seeing the last good data instead of a cached failure.
    */
   private cached<T>(
     endpoint: string,
@@ -449,12 +518,16 @@ class GraphRepository implements GraphOnchainRepository {
     const key = endpoint + '|' + document + '|' + JSON.stringify(variables);
     let created = this.cache.get(key);
     if (created === undefined) {
-      created = { at: 0, settled: null, inflight: null };
+      created = { at: 0, settled: null, inflight: null, lastFailedAt: null };
       // cold process: seed from the disk seed store so the first hit serves the last ok
-      // value instantly (stale) instead of paying the network round trip
+      // value instantly (stale) instead of paying the network round trip. The seed's settle
+      // time rides into `at` — its age decides whether that shortcut is still allowed below.
       if (this.persistNs) {
         const seed = readSeed<DataResult<never>>(this.persistNs, key);
-        if (seed?.value && seed.value.status === 'ok') created.settled = seed.value;
+        if (seed?.value && seed.value.status === 'ok') {
+          created.settled = seed.value;
+          created.at = seed.at;
+        }
       }
       this.cache.set(key, created);
     }
@@ -480,10 +553,12 @@ class GraphRepository implements GraphOnchainRepository {
           entry.inflight = null;
           if (value.status === 'ok') {
             entry.at = this.now();
+            entry.lastFailedAt = null;
             entry.settled = value as DataResult<never>;
             if (this.persistNs) writeSeed(this.persistNs, key, entry.at, value);
           } else {
             entry.at = 0;
+            entry.lastFailedAt = this.now();
           }
           return value;
         });
@@ -491,8 +566,33 @@ class GraphRepository implements GraphOnchainRepository {
       if (entry.settled === null) return refreshing; // cold key: the first fetch blocks
     }
 
-    if (!fresh && entry.settled !== null)
-      return Promise.resolve(entry.settled) as Promise<DataResult<T>>;
+    if (!fresh && entry.settled !== null) {
+      // Stale-while-revalidate is bounded: the last ok value returns without blocking only
+      // while it is at most two TTL windows old. Past that (an idle dev server, a seed from
+      // another process hours old) the request waits for the refresh instead — serving the
+      // pre-idle figures once leaves the fresh value invisible until the next navigation,
+      // which reads as "the page shows nothing" right after a write.
+      const age = this.now() - entry.at;
+      const failedRecently =
+        entry.lastFailedAt != null && this.now() - entry.lastFailedAt < this.ttlMs;
+      const staleOk = entry.at !== 0 && age <= this.ttlMs * 2;
+      if (staleOk || failedRecently || entry.inflight === null)
+        return Promise.resolve(entry.settled) as Promise<DataResult<T>>;
+      // A failed refresh must not blank a page that already has data, and a hanging source must
+      // not turn every render into a 15 s block: wait up to STALE_WAIT_MAX_MS for the refresh,
+      // then fall back to the last ok value.
+      const settled = entry.settled;
+      const wait = entry.inflight.then((value) =>
+        value.status === 'ok' ? value : (settled as DataResult<never>),
+      ) as Promise<DataResult<T>>;
+      return new Promise<DataResult<T>>((resolve) => {
+        const timer = setTimeout(() => resolve(settled as DataResult<T>), STALE_WAIT_MAX_MS);
+        void wait.then((value) => {
+          clearTimeout(timer);
+          resolve(value);
+        });
+      });
+    }
     return (entry.inflight ?? entry.settled) as Promise<DataResult<T>>;
   }
 
@@ -528,7 +628,7 @@ class GraphRepository implements GraphOnchainRepository {
     if (missing.length > 0) {
       const legs = await this.querySilently<Omit<VersePageData, 'verses'>>(
         chainId,
-        VERSE_AGGREGATE_LEGS_QUERY,
+        PARTICIPATION_LEGS_QUERY,
         { ids: missing.map((verse) => verse.verseId) },
       );
       if (legs.status !== 'ok') return legs;
@@ -547,7 +647,7 @@ class GraphRepository implements GraphOnchainRepository {
       chainId,
       `query VerseDetail($id: BigInt!) {
         verses(first: 1, where: { verseId: $id }) {
-          verseId name symbol stage flashGenesis uAsset memecoin pol yieldVault governor incentivizer
+          verseId name symbol description stage flashGenesis uAsset memecoin pol yieldVault governor incentivizer
           endTime unlockTime omnichainIds communities registeredAtTimestamp
           totalGenesisFunds totalLeveragedInterest totalPreorderFunds participantCount
         }
@@ -561,12 +661,7 @@ class GraphRepository implements GraphOnchainRepository {
     if (hasStoredTotals(verse)) return ok(toSummaryView(chainId, verse));
     const legs = await this.querySilently<Omit<VersePageData, 'verses'>>(
       chainId,
-      `query VerseDetailLegs($ids: [BigInt!]) {
-        genesisParticipations(first: 1000, where: { verseId_in: $ids }) { verseId payer depositer amount }
-        preorderParticipations(first: 1000, where: { verseId_in: $ids }) { verseId caller user amountInUAsset }
-        leveragedGenesisParticipations(first: 1000, where: { verseId_in: $ids }) { verseId payer user amount }
-        ${META_FRAGMENT}
-      }`,
+      PARTICIPATION_LEGS_QUERY,
       { ids: [verse.verseId] },
     );
     if (legs.status !== 'ok') return legs;
@@ -579,6 +674,7 @@ class GraphRepository implements GraphOnchainRepository {
     filter: VerseListFilter,
     first: number,
     skip: number,
+    order?: VerseListOrder,
   ): Promise<DataResult<VersePageView>> {
     const size = Math.max(
       1,
@@ -592,8 +688,8 @@ class GraphRepository implements GraphOnchainRepository {
     const rows = await this.querySilently<{ verses: VersePageRow[] }>(
       chainId,
       `query VersePageRows($where: Verse_filter, $first: Int!, $skip: Int!) {
-        verses(first: $first, skip: $skip, orderBy: verseId, orderDirection: asc, where: $where) {
-          verseId name symbol stage flashGenesis uAsset memecoin pol yieldVault governor incentivizer
+        verses(first: $first, skip: $skip, orderBy: ${order?.field ?? 'verseId'}, orderDirection: ${order?.direction ?? 'asc'}, where: $where) {
+          verseId name symbol description stage flashGenesis uAsset memecoin pol yieldVault governor incentivizer
           endTime unlockTime omnichainIds communities registeredAtTimestamp
           totalGenesisFunds totalLeveragedInterest totalPreorderFunds participantCount
         }
@@ -612,12 +708,7 @@ class GraphRepository implements GraphOnchainRepository {
       const ids = missing.map((verse) => verse.verseId);
       const legs = await this.querySilently<Omit<VersePageData, 'verses'>>(
         chainId,
-        `query VersePageLegs($ids: [BigInt!]) {
-          genesisParticipations(first: 1000, where: { verseId_in: $ids }) { verseId payer depositer amount }
-          preorderParticipations(first: 1000, where: { verseId_in: $ids }) { verseId caller user amountInUAsset }
-          leveragedGenesisParticipations(first: 1000, where: { verseId_in: $ids }) { verseId payer user amount }
-          ${META_FRAGMENT}
-        }`,
+        PARTICIPATION_LEGS_QUERY,
         { ids },
       );
       if (legs.status !== 'ok') return legs;
@@ -627,33 +718,68 @@ class GraphRepository implements GraphOnchainRepository {
     return ok({ chainId, verses, hasMore });
   }
 
+  async getVerseList(
+    chainId: number,
+    filter: VerseListFilter,
+  ): Promise<DataResult<VerseSummaryView[]>> {
+    // Full filtered list for derived sorts (progress/size/marketcap/...). Bounded at 1000 rows —
+    // the subgraph's per-request cap; past that a derived sort needs an indexed rollup.
+    const where = versePageWhere(filter);
+    const rows = await this.querySilently<{ verses: VersePageRow[] }>(
+      chainId,
+      `query VerseListAll($where: Verse_filter) {
+        verses(first: 1000, orderBy: verseId, orderDirection: asc, where: $where) {
+          verseId name symbol description stage flashGenesis uAsset memecoin pol yieldVault governor incentivizer
+          endTime unlockTime omnichainIds communities registeredAtTimestamp
+          totalGenesisFunds totalLeveragedInterest totalPreorderFunds participantCount
+        }
+        ${META_FRAGMENT}
+      }`,
+      { where },
+    );
+    if (rows.status !== 'ok') return rows;
+    const list = rows.data.verses;
+    const missing = list.filter((verse) => !hasStoredTotals(verse));
+    let sums = new Map<string, { raised: VerseSummaryView['raised']; participantCount: number }>();
+    if (missing.length > 0) {
+      const legs = await this.querySilently<Omit<VersePageData, 'verses'>>(
+        chainId,
+        PARTICIPATION_LEGS_QUERY,
+        { ids: missing.map((verse) => verse.verseId) },
+      );
+      if (legs.status !== 'ok') return legs;
+      sums = sumPageRows(missing, { verses: missing, ...legs.data });
+    }
+    return ok(list.map((verse) => toSummaryView(chainId, verse, sums.get(verse.verseId))));
+  }
+
   async getRaisedSums(
     chainId: number,
     verseIds: readonly bigint[],
   ): Promise<DataResult<VerseRaisedSums>> {
-    if (verseIds.length === 0) return ok({ sums: new Map(), present: new Set() });
+    if (verseIds.length === 0) return ok({ sums: new Map(), present: new Map() });
     const ids = [...new Set(verseIds.map(String))];
-    // Stored totals ride the verses selection (presence + sums in one round trip); rows from a
-    // pre-totals version fall back to the verseId_in-scoped legs below.
+    // Stored totals + presence in one round trip. The participation legs are a separate,
+    // conditional read: only rows whose totals are null (a pre-totals endpoint) need them, and
+    // pulling up to 3×1000 participation rows for every sibling on every page is pure payload
+    // waste once the totals exist (same discipline as the detail read).
     const r = await this.querySilently<{
       verses: Array<
         Pick<
           VersePageRow,
-          'verseId' | 'totalGenesisFunds' | 'totalLeveragedInterest' | 'totalPreorderFunds'
+          | 'verseId'
+          | 'memecoin'
+          | 'totalGenesisFunds'
+          | 'totalLeveragedInterest'
+          | 'totalPreorderFunds'
         >
       >;
-      genesisParticipations: GenesisRow[];
-      preorderParticipations: PreorderRow[];
-      leveragedGenesisParticipations: LeveragedRow[];
     }>(
       chainId,
       `query VerseRaisedSums($ids: [BigInt!]) {
         verses(first: 1000, where: { verseId_in: $ids }) {
-          verseId totalGenesisFunds totalLeveragedInterest totalPreorderFunds
+          verseId memecoin totalGenesisFunds totalLeveragedInterest totalPreorderFunds
         }
-        genesisParticipations(first: 1000, where: { verseId_in: $ids }) { verseId payer depositer amount }
-        preorderParticipations(first: 1000, where: { verseId_in: $ids }) { verseId caller user amountInUAsset }
-        leveragedGenesisParticipations(first: 1000, where: { verseId_in: $ids }) { verseId payer user amount }
         ${META_FRAGMENT}
       }`,
       { ids },
@@ -678,21 +804,116 @@ class GraphRepository implements GraphOnchainRepository {
     );
     const missing = r.data.verses.filter((verse) => !sums.has(verse.verseId));
     if (missing.length > 0) {
+      const missingIds = missing.map((verse) => verse.verseId);
+      const legs = await this.querySilently<Omit<VersePageData, 'verses'>>(
+        chainId,
+        PARTICIPATION_LEGS_QUERY,
+        { ids: missingIds },
+      );
+      if (legs.status !== 'ok') return legs;
       const sumsByLegs = sumPageRows(
         missing.map((verse) => ({ verseId: verse.verseId }) as VersePageRow),
-        {
-          verses: [],
-          genesisParticipations: r.data.genesisParticipations,
-          preorderParticipations: r.data.preorderParticipations,
-          leveragedGenesisParticipations: r.data.leveragedGenesisParticipations,
-        },
+        { verses: [], ...legs.data },
       );
       for (const [id, entry] of sumsByLegs) sums.set(id, entry.raised);
     }
     return ok({
       sums,
-      present: new Set(r.data.verses.map((verse) => verse.verseId)),
+      present: new Map(r.data.verses.map((verse) => [verse.verseId, verse.memecoin])),
     });
+  }
+
+  /** Presence-only sibling read: which of these verse ids this chain's subgraph holds. Used by
+   *  pages whose cards never display the cross-chain total (locked/unlocked), where fetching
+   *  the raised sums too would be wasted work. */
+  async getVersePresence(
+    chainId: number,
+    verseIds: readonly bigint[],
+  ): Promise<DataResult<Map<string, string | null>>> {
+    if (verseIds.length === 0) return ok(new Map());
+    const ids = [...new Set(verseIds.map(String))];
+    const r = await this.querySilently<{
+      verses: Array<{ verseId: string; memecoin: string | null }>;
+    }>(
+      chainId,
+      `query VersePresence($ids: [BigInt!]) {
+        verses(first: 1000, where: { verseId_in: $ids }) { verseId memecoin }
+        ${META_FRAGMENT}
+      }`,
+      { ids },
+    );
+    if (r.status !== 'ok') return r;
+    return ok(new Map(r.data.verses.map((verse) => [verse.verseId, verse.memecoin])));
+  }
+
+  async getVersePoolPrices(
+    chainId: number,
+    verseIds: readonly bigint[],
+  ): Promise<DataResult<Map<string, { token0: string; token1: string; sqrtPriceX96: bigint }>>> {
+    if (verseIds.length === 0) return ok(new Map());
+    const ids = [...new Set(verseIds.map(String))];
+    // `Pool.verseId` is set only on the main (memecoin/uAsset) pool, so this stays one row per
+    // verse; `lastSqrtPriceX96` rides the same row (no swap-history aggregation).
+    const r = await this.querySilently<{
+      pools: Array<{
+        verseId: string;
+        currency0: string;
+        currency1: string;
+        lastSqrtPriceX96: string | null;
+      }>;
+    }>(
+      chainId,
+      `query VersePoolPrices($ids: [BigInt!]) {
+        pools(first: 1000, where: { verseId_in: $ids }) {
+          verseId currency0 currency1 lastSqrtPriceX96
+        }
+        ${META_FRAGMENT}
+      }`,
+      { ids },
+    );
+    if (r.status !== 'ok') return r;
+    const out = new Map<string, { token0: string; token1: string; sqrtPriceX96: bigint }>();
+    for (const pool of r.data.pools ?? []) {
+      if (pool.lastSqrtPriceX96 == null) continue;
+      out.set(pool.verseId, {
+        token0: pool.currency0,
+        token1: pool.currency1,
+        sqrtPriceX96: BigInt(pool.lastSqrtPriceX96),
+      });
+    }
+    return ok(out);
+  }
+
+  async getVerseVolumes(
+    chainId: number,
+    verseIds: readonly bigint[],
+    sinceSec: number,
+  ): Promise<DataResult<Map<string, bigint>>> {
+    if (verseIds.length === 0) return ok(new Map());
+    const ids = [...new Set(verseIds.map(String))];
+    const out = new Map<string, bigint>();
+    // The rollup is one row per verse-hour, so a full filtered list can exceed the 1000-row
+    // window; paginate rather than silently under-reporting the 24h total.
+    for (let page = 0; page < 25; page++) {
+      const r = await this.querySilently<{
+        verseHourDatas: Array<{ verseId: string; volumeUAsset: string }>;
+      }>(
+        chainId,
+        `query VerseVolumes($ids: [BigInt!], $since: BigInt!, $skip: Int!) {
+          verseHourDatas(first: 1000, skip: $skip, where: { verseId_in: $ids, hourStart_gte: $since }) {
+            verseId volumeUAsset
+          }
+          ${META_FRAGMENT}
+        }`,
+        { ids, since: String(sinceSec), skip: page * 1000 },
+      );
+      if (r.status !== 'ok') return r;
+      for (const row of r.data.verseHourDatas ?? []) {
+        out.set(row.verseId, (out.get(row.verseId) ?? 0n) + BigInt(row.volumeUAsset));
+      }
+      if ((r.data.verseHourDatas ?? []).length < 1000) break;
+    }
+    return ok(out);
   }
 
   async getHomeMetrics(chainId: number): Promise<DataResult<HomeMetricsView>> {
@@ -738,7 +959,7 @@ class GraphRepository implements GraphOnchainRepository {
     if (missing.length > 0) {
       const legs = await this.querySilently<Omit<VersePageData, 'verses'>>(
         chainId,
-        VERSE_AGGREGATE_LEGS_QUERY,
+        PARTICIPATION_LEGS_QUERY,
         { ids: missing.map((verse) => verse.verseId) },
       );
       if (legs.status !== 'ok') return legs;
@@ -1023,6 +1244,19 @@ class GraphRepository implements GraphOnchainRepository {
     // never materialized (nothing read here since the last boot). Enumerate the disk
     // keyspace with the same predicate — Map-borrowed deletion would leave those seeds in
     // place and the next cold start would serve the pre-write value.
+    if (this.persistNs) deleteSeedsMatching(this.persistNs, matches);
+  }
+
+  invalidateLists(chainId: number): void {
+    const resolved = this.configFor(chainId);
+    if (resolved.status !== 'ok' || !resolved.config.subgraphEndpoint) return;
+    const prefix = `${resolved.config.subgraphEndpoint}|`;
+    const matches = (key: string) =>
+      key.startsWith(prefix) && LIST_DOC_PREFIXES.some((doc) => key.startsWith(prefix + doc));
+    for (const key of this.cache.keys()) {
+      if (matches(key)) this.cache.delete(key);
+    }
+    // Seeds survive restarts; the disk keyspace pass covers every matching key in one rewrite.
     if (this.persistNs) deleteSeedsMatching(this.persistNs, matches);
   }
 }

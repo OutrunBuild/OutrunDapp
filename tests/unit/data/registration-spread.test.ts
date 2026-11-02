@@ -3,11 +3,13 @@
 // registered, and an unreadable chain must degrade to "not yet" rather than a fabricated true.
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import sepoliaDeploy from '../../../deployments/11155111.json';
+
 const chainState = vi.hoisted(() => ({
   read: vi.fn(async (_args: unknown): Promise<unknown> => 0n),
 }));
 
-const DEPLOYED = new Set([97, 84532]);
+const DEPLOYED = new Set([11155111, 84532]);
 
 vi.mock('@/lib/web3/public-client', () => ({
   getPublicClient: (chainId: number) =>
@@ -29,7 +31,7 @@ vi.mock('@/lib/web3/chains', async (importOriginal) => {
                   MemeverseLauncher: '0x00000000000000000000000000000000000000a1',
                   MemeverseRegistrationCenter: '0x00000000000000000000000000000000000000c1',
                 },
-                abiVersion: 'v1-rc2',
+                abiVersion: sepoliaDeploy.abiVersion,
               },
             },
           }
@@ -51,31 +53,31 @@ describe('readRegistrationSpread', () => {
       throw new Error('InvalidVerseId');
     });
 
-    const spread = await readRegistrationSpread('42', [97, 84532]);
+    const spread = await readRegistrationSpread('42', [11155111, 84532]);
     expect(spread).toEqual([
-      { chainId: 97, registered: false },
+      { chainId: 11155111, registered: false },
       { chainId: 84532, registered: false },
     ]);
 
     chainState.read.mockResolvedValue(0);
-    const landed = await readRegistrationSpread('42', [97, 84532]);
+    const landed = await readRegistrationSpread('42', [11155111, 84532]);
     expect(landed).toEqual([
-      { chainId: 97, registered: true },
+      { chainId: 11155111, registered: true },
       { chainId: 84532, registered: true },
     ]);
   });
 
   it('reads an unconfigured chain as not registered instead of throwing', async () => {
-    const spread = await readRegistrationSpread('7', [97, 1]);
+    const spread = await readRegistrationSpread('7', [11155111, 1]);
     expect(spread).toEqual([
-      { chainId: 97, registered: true },
+      { chainId: 11155111, registered: true },
       { chainId: 1, registered: false },
     ]);
   });
 
   it('treats a malformed verse id as not registered everywhere', async () => {
-    const spread = await readRegistrationSpread('not-a-number', [97]);
-    expect(spread).toEqual([{ chainId: 97, registered: false }]);
+    const spread = await readRegistrationSpread('not-a-number', [11155111]);
+    expect(spread).toEqual([{ chainId: 11155111, registered: false }]);
     expect(chainState.read).not.toHaveBeenCalled();
   });
 });

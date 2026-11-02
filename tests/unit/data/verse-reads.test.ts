@@ -12,8 +12,8 @@ const mocks = vi.hoisted(() => ({
 vi.mock('@/lib/data/repository', () => ({
   getOnchainRepository: () => ({ getAccountGenesisFunds: mocks.getAccountGenesisFunds }),
 }));
-vi.mock('@/lib/data/graph/graph-repository', () => ({
-  getGraphRepository: () => ({ getVerseLockedAt: mocks.getVerseLockedAt }),
+vi.mock('@/lib/data/onchain-source', () => ({
+  getVerseLockedAt: mocks.getVerseLockedAt,
 }));
 
 import { readGenesisFundsByChain, readVerseLockedAt } from '../../../lib/data/verse-reads';
@@ -62,12 +62,12 @@ describe('readGenesisFundsByChain', () => {
 });
 
 describe('readVerseLockedAt', () => {
-  it('rejects a non-numeric verse id without touching the graph', async () => {
+  it('rejects a non-numeric verse id without any read', async () => {
     expect(await readVerseLockedAt({ chainId: 97, verseId: 'x' })).toBeNull();
     expect(mocks.getVerseLockedAt).not.toHaveBeenCalled();
   });
 
-  it('passes a numeric verse id through as a bigint', async () => {
+  it('delegates the numeric verse id as a bigint (RPC-primary source lives in onchain-source)', async () => {
     mocks.getVerseLockedAt.mockResolvedValue(1_770_000_000);
     expect(await readVerseLockedAt({ chainId: 97, verseId: '12' })).toBe(1_770_000_000);
     expect(mocks.getVerseLockedAt).toHaveBeenCalledWith(97, 12n);

@@ -32,7 +32,7 @@ describe('getReferral degradation', () => {
   beforeEach(() => {
     // The config cache and its disk seed outlive the module across resetModules — clear
     // both so each test starts from a cold cache regardless of execution order
-    deleteSeed(CONFIG_SEED_NS, 'referral-97');
+    deleteSeed(CONFIG_SEED_NS, 'referral-hub');
     rpcMock.getReferralSnapshot.mockReset();
     vi.resetModules();
   });

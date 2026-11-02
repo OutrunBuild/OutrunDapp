@@ -1,0 +1,47 @@
+// List ordering for the discovery page. One comparator serves the server (page assembly) and
+// any client-side use, so the two can never disagree. Nullable keys sink to the end in both
+// directions; an unrepresentable date is treated exactly like a missing value.
+import type { Verse } from './domain';
+
+export type VerseSortOrder = 'asc' | 'desc';
+
+/** progress sort key takes the larger of the two thresholds (reaching either one counts) */
+function progressValue(verse: Verse) {
+  return Math.max(verse.normalProgress, verse.leverageProgress);
+}
+
+/** Nullable numeric field sort: null always sinks, never flipping with asc/desc */
+function nullableNumberOrder(direction: 1 | -1, a: number | null, b: number | null) {
+  if (a === null || b === null) return a === b ? 0 : a === null ? 1 : -1;
+  return direction * (a - b);
+}
+
+/** Date key: absent/out-of-range timestamps sink like the nullable numeric keys */
+function dateValue(value: string | null) {
+  if (value == null) return null;
+  const ms = Date.parse(value);
+  return Number.isNaN(ms) ? null : ms;
+}
+
+/** Comparator for the ten list sort keys (`size` and unknown keys share participationSize). */
+export function compareVerses(a: Verse, b: Verse, sort: string, order: VerseSortOrder) {
+  const direction = order === 'asc' ? 1 : -1;
+  if (sort === 'endtime')
+    return nullableNumberOrder(direction, dateValue(a.endsAt), dateValue(b.endsAt));
+  if (sort === 'unlocktime')
+    return nullableNumberOrder(direction, dateValue(a.unlockTimeAt), dateValue(b.unlockTimeAt));
+  if (sort === 'volume') return nullableNumberOrder(direction, a.volume24h, b.volume24h);
+  if (sort === 'marketcap') return nullableNumberOrder(direction, a.marketCapUsd, b.marketCapUsd);
+  if (sort === 'stakingapr') return nullableNumberOrder(direction, a.stakingApr, b.stakingApr);
+  if (sort === 'treasury')
+    return nullableNumberOrder(direction, a.treasuryFundUsd, b.treasuryFundUsd);
+  if (sort === 'participants') return direction * (a.participantCount - b.participantCount);
+  if (sort === 'progress') return direction * (progressValue(a) - progressValue(b));
+  if (sort === 'createtime')
+    return nullableNumberOrder(direction, dateValue(a.createdAt), dateValue(b.createdAt));
+  return direction * (a.participationSize - b.participationSize);
+}
+
+export function sortVerses(verses: Verse[], sort: string, order: VerseSortOrder) {
+  return verses.toSorted((a, b) => compareVerses(a, b, sort, order));
+}

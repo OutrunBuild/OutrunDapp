@@ -1,7 +1,6 @@
-// Neutral ViewModel types shared by the fixture mode (fixture-repository) and onchain mode (RPC/Graph)
-// data paths. Zero-dependency leaf: importing fixtures/** or fixture-repository here is forbidden
-// (fixture-boundary-contract); both sides re-export or implement these shapes so pages never see
-// raw ABI tuples (architecture.md §4).
+// Neutral ViewModel types shared by the data adapter and the presentation layer. Zero-dependency
+// leaf: both sides re-export or implement these shapes so pages never see raw ABI tuples
+// (architecture.md §4).
 export type SourceRecord = { id: string; sourceRef: string };
 
 export type CreateConfig = {
@@ -42,7 +41,7 @@ export type ReferralFriend = {
 export type Referral = {
   /** Link owner=sample account (owner is not in referral.json, derived from accounts to prevent drift between the two) */
   owner: string;
-  /** Invite short code (fixture sample slot; on-chain has no code→address registry yet).
+  /** Invite short code (sample slot; on-chain has no code→address registry yet).
    *  null=onchain mode → the whole link panel renders nothing (never an empty-code link) */
   referralCode: string | null;
   /** Rebate rate (percentage of total fees; onchain mode reads hook referrerRebateBps()).

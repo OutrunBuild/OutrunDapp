@@ -1,18 +1,14 @@
-// Onchain data adapter — the OUTRUN_DATA_SOURCE=onchain build-time alias target of
-// '@/lib/data/fixture-repository' (next.config.ts resolveAlias; fixture-boundary-contract
-// OUTRUN_DATA_SOURCE section). It references the fixture repository TYPE-ONLY — never runtime
-// values — so the shared ViewModel shapes stay single-sourced while the onchain build statically
-// swaps every runtime getter to real RPC/Graph data. Two-build rule: the fixture build resolves the real
-// fixture repository and renders the stage-3 baseline byte-identically.
+// Onchain data adapter — the site's only data source. Every page reads through it (directly or
+// via the `site-data` facade); there is no second source and no build-time switch. Domain shapes
+// come from the type leaves (`./domain`, `./view-models`, `./types`), so display contracts are
+// shared while this module supplies the real RPC/Graph reads.
 //
 // Degrade discipline: fields without an on-chain source render nothing (null/empty), never
-// fixture samples and never zero-addresses; sections with zero rows collapse by their existing
+// samples and never zero-addresses; sections with zero rows collapse by their existing
 // contracts (e.g. pending-referral area unmounts on zero rows). The faucet cooldown slot is null
 // for want of an on-chain source (claimable set comes from claim() probes).
 import type {
   Asset,
-  CreateConfig,
-  Faucet,
   GovernanceState,
   Participation,
   ParticipationOptions,
@@ -20,7 +16,6 @@ import type {
   PolPosition,
   PortfolioAction,
   PsmPair,
-  Referral,
   Staking,
   UsrSavings,
   VaultRow,
@@ -29,7 +24,8 @@ import type {
   VerseTrade,
   WalletAsset,
   YieldSource,
-} from '@/lib/data/fixture-repository';
+} from './domain';
+import type { CreateConfig, Faucet, Referral } from './view-models';
 import type { DataResult } from '@/lib/data/repository';
 import { getOnchainRepository } from '@/lib/data/repository';
 import {
@@ -50,6 +46,7 @@ import { getPublicClient } from '@/lib/web3/public-client';
 import { readNativeUsdPrice } from '@/lib/web3/native-price';
 import { hookPoolKey, lpPerQuoteUnit, poolIdOf, priceQuotePerBase } from '@/lib/web3/pool-quote';
 import { cache } from 'react';
+import { sortVerses } from './verse-sort';
 import type { Hex } from 'viem';
 import type { ChainInfo } from '@/lib/data/types';
 
@@ -78,8 +75,8 @@ function unwrap<T>(r: DataResult<T>): T | null {
 
 // --- connected account ---------------------------------------------------------------------
 // The client writes this cookie on wallet connect/disconnect (use-account-center) and calls
-// router.refresh(); account-scoped reads below follow it. Fixture mode's demo-account data
-// becomes real-wallet data — never samples, and never persisted (no disk seed on these paths).
+// router.refresh(); account-scoped reads below follow it, so a demo account's data becomes
+// real-wallet data — never persisted (no disk seed on these paths).
 
 const ACCOUNT_COOKIE = 'outrun_account';
 
@@ -104,10 +101,11 @@ type ConfigEntry = { at: number; value: unknown; inflight: Promise<unknown> | nu
 const configCache = new Map<string, ConfigEntry>();
 
 /** Post-write invalidation: drop every verse-scoped config-cache group for one verse across
- *  every chain — `verse-fin|trade|split|gov|vault-<chain>-<id>` (runtime overlay, trade-desk
- *  composition, splitter info, governance snapshot, vault state) plus the omnichain supply
- *  sum — in memory and on the seed disk. Paired with the graph-tier `invalidateVerse` —
- *  together they force the next detail render onto fresh blocking reads. */
+ *  every chain — `verse-fin|trade|split|gov|vault|stage|lockedat-<chain>-<id>` (runtime
+ *  overlay, trade-desk composition, splitter info, governance snapshot, vault state, stage
+ *  head read, settlement timestamp) plus the omnichain supply sum — in memory and on the
+ *  seed disk. Paired with the graph-tier `invalidateVerse` — together they force the next
+ *  detail render onto fresh blocking reads. */
 export function invalidateVerseConfig(verseId: string): void {
   // The id arrives in whatever surface spelling the write flow carried (hand-typed URLs can
   // be zero-padded or verse-prefixed); the keys hold loadVerse's canonical decimal, so fold
@@ -115,10 +113,12 @@ export function invalidateVerseConfig(verseId: string): void {
   const match = /^(?:verse-)?(\d+)$/i.exec(verseId);
   if (!match) return;
   const id = match[1].replace(/^0+(?=\d)/, '');
-  // All five per-verse cachedConfig groups rerun after a confirmed verse write: swaps/LP
-  // move the trade composition, stakes move vault totals, POL moves the split legs
+  // All seven per-verse cachedConfig groups rerun after a confirmed verse write: swaps/LP
+  // move the trade composition, stakes move vault totals, POL moves the split legs, and a
+  // stage advance moves both the stage head read and the settlement timestamp
   dropConfigKeys(
-    (key) => /^verse-(fin|trade|split|gov|vault)-\d+-/.test(key) && key.endsWith(`-${id}`),
+    (key) =>
+      /^verse-(fin|trade|split|gov|vault|stage|lockedat)-\d+-/.test(key) && key.endsWith(`-${id}`),
   );
   dropConfigKeys((key) => key === `verse-meme-supply-${id}`);
 }
@@ -257,7 +257,6 @@ function toVerse(view: VerseSummaryView): Verse {
   return {
     id: String(view.verseId),
     sourceRef: `subgraph:${view.chainId}`,
-    scenario: [],
     name: view.name,
     symbol: view.symbol,
     stage: view.stage,
@@ -271,7 +270,7 @@ function toVerse(view: VerseSummaryView): Verse {
     deployedChainIds: null,
     createdAt: iso(view.registeredAt),
     participantCount: view.participantCount,
-    description: null,
+    description: view.description ?? null,
     socials: [],
     // Filled by the callers that know the cross-chain group (derived: raised × 2 × USD sample)
     marketCapUsd: null,
@@ -310,7 +309,7 @@ function toVerse(view: VerseSummaryView): Verse {
 /** List-path threshold overlay: the subgraph carries raised sums but no min-success threshold
  * (fundMetaDatas is per-uAsset RPC). Group views by chain+uAsset, fetch one threshold per
  * distinct asset (cached per chain+asset, degraded to null on any failure), then fill each
- * row's threshold + progress with the fixture semantics (raised / threshold * 100, unclamped).
+ * row's threshold + progress with the sample semantics (raised / threshold * 100, unclamped).
  * Detail pages keep their full per-verse financial overlay; this is the list-card equivalent so
  * cards with real raised funds never sit at 0%. */
 async function thresholdByAsset(views: VerseSummaryView[]): Promise<Map<string, number>> {
@@ -399,8 +398,6 @@ function canonicalViewOf(group: VerseSummaryView[]): VerseSummaryView {
 
 export type ChainVersePage = {
   rows: Verse[];
-  /** verses on the selected chain (page-scoped count for the pager) */
-  total: number;
   hasMore: boolean;
   /** all indexed chain ids (filter options; derived from the same fetch, never a second pull) */
   chainIds: number[];
@@ -533,8 +530,192 @@ export async function getVerseChainIds(): Promise<number[]> {
   return (await buildChainRows()).chainIds;
 }
 
+/** Derived-sort list cache: the full filtered list must be enriched (prices, supply, volume,
+ *  treasury) before it can be ordered, which is far more work than a page read. A short-lived
+ *  in-process cache keeps paging and tab re-renders from repeating it; a confirmed write clears
+ *  it through `clearDiscoveryListCache`. */
+const LIST_CACHE_TTL_MS = 30_000;
+const derivedListCache = new Map<string, { at: number; rows: Verse[] }>();
+
+export function clearDiscoveryListCache(): void {
+  derivedListCache.clear();
+}
+
+/** Sort keys the subgraph can orderBy directly; every other key sorts the full filtered list
+ *  in memory (bounded 1000) so page 2+ keeps global order. */
+const SUBGRAPH_ORDER_FIELDS: Record<
+  string,
+  'registeredAtTimestamp' | 'endTime' | 'unlockTime' | 'participantCount'
+> = {
+  createtime: 'registeredAtTimestamp',
+  endtime: 'endTime',
+  unlocktime: 'unlockTime',
+  participants: 'participantCount',
+};
+
+/** Deployed-stage card metrics (market cap / 24h volume / treasury).
+ *  - price + 24h volume: one graph read each (main-pool latest swap; hourly rollup buckets)
+ *  - supply: one batched RPC per landed chain (ERC20 totalSupply)
+ *  - treasury: one batched balanceOf per uAsset (governor holdings)
+ *  Every leg is all-or-nothing per field: an unread leg leaves the field null (the card renders
+ *  its unavailable slot) instead of a partial or fabricated number. */
+async function fillDeployedStageMetrics(
+  chainId: number,
+  views: VerseSummaryView[],
+  rows: Verse[],
+  siblings: Array<{ chainId: number; present: Map<string, string | null> | null }>,
+  siblingsComplete: boolean,
+): Promise<void> {
+  const deployedViews = views.filter(
+    (view) => view.stage === 'locked' || view.stage === 'unlocked',
+  );
+  if (deployedViews.length === 0) return;
+  const ids = deployedViews.map((view) => view.verseId);
+  const nowSec = Math.floor(Date.now() / 1000);
+  const [prices, volumes, ownStats] = await Promise.all([
+    graph().getVersePoolPrices(chainId, ids).then(unwrap),
+    graph()
+      .getVerseVolumes(chainId, ids, nowSec - 24 * 60 * 60)
+      .then(unwrap),
+    rpc()
+      .getTokenStats(chainId, [
+        ...new Set(
+          deployedViews
+            .map((view) => view.memecoin?.toLowerCase())
+            .filter((token): token is string => token != null),
+        ),
+      ])
+      .then(unwrap),
+  ]);
+  // Sibling supplies for the omnichain OFT total: each landed chain's local totalSupply.
+  const supplyByChain = new Map<number, Map<string, bigint>>();
+  if (ownStats) {
+    supplyByChain.set(
+      chainId,
+      new Map([...ownStats].map(([token, stat]) => [token, stat.totalSupply])),
+    );
+  }
+  await Promise.all(
+    siblings.map(async (sibling) => {
+      if (!sibling.present) return;
+      const tokens = [
+        ...new Set(
+          [...sibling.present.values()]
+            .filter((token): token is string => token != null)
+            .map((token) => token.toLowerCase()),
+        ),
+      ];
+      if (tokens.length === 0) return;
+      const stats = unwrap(await rpc().getTokenStats(sibling.chainId, tokens));
+      if (stats) {
+        supplyByChain.set(
+          sibling.chainId,
+          new Map([...stats].map(([token, stat]) => [token, stat.totalSupply])),
+        );
+      }
+    }),
+  );
+  // Governor uAsset holdings, grouped by token so each group is one multicall.
+  const treasuryGroups = new Map<string, string[]>();
+  for (const view of deployedViews) {
+    if (!view.governor || view.governor === ZERO_ADDRESS) continue;
+    const token = view.uAsset.toLowerCase();
+    const list = treasuryGroups.get(token) ?? [];
+    list.push(view.governor.toLowerCase());
+    treasuryGroups.set(token, list);
+  }
+  const treasuries = new Map<string, Map<string, bigint>>();
+  await Promise.all(
+    [...treasuryGroups].map(async ([token, owners]) => {
+      const balances = unwrap(await rpc().getBalancesOf(chainId, token, owners));
+      if (balances) treasuries.set(token, balances);
+    }),
+  );
+  const usdByAsset = new Map<string | null, number | null>();
+  for (const view of deployedViews) {
+    const symbol = uAssetSymbol(view.uAsset);
+    if (!usdByAsset.has(symbol)) usdByAsset.set(symbol, await getAssetUsdPrice(symbol));
+  }
+  const rowById = new Map(rows.map((row) => [row.id, row]));
+  for (const view of deployedViews) {
+    const row = rowById.get(String(view.verseId));
+    if (!row) continue;
+    const memecoin = view.memecoin?.toLowerCase() ?? null;
+    const ownSupply = memecoin ? (supplyByChain.get(chainId)?.get(memecoin) ?? null) : null;
+    const landed = row.deployedChainIds ?? [chainId];
+    let omniSupply: bigint | null = ownSupply;
+    for (const landedChain of landed) {
+      if (landedChain === chainId) continue;
+      const sibling = siblings.find((entry) => entry.chainId === landedChain);
+      const siblingToken = sibling?.present?.get(String(view.verseId));
+      const supply = siblingToken
+        ? (supplyByChain.get(landedChain)?.get(siblingToken.toLowerCase()) ?? null)
+        : null;
+      omniSupply = omniSupply != null && supply != null ? omniSupply + supply : null;
+    }
+    const decimals = memecoin ? (ownStats?.get(memecoin)?.decimals ?? null) : null;
+    const uAssetDecimals = ownStats?.get(view.uAsset.toLowerCase())?.decimals ?? 18;
+    const uAssetUsd = usdByAsset.get(row.raiseAsset) ?? null;
+    const price = mainPoolPrice(
+      prices?.get(String(view.verseId)) ?? null,
+      memecoin,
+      view.uAsset,
+      decimals,
+      uAssetDecimals,
+    );
+    // Partial cross-chain supply is never rendered as a market cap: one unread sibling chain
+    // leaves the total unknown (the card shows its unavailable slot instead).
+    if (
+      siblingsComplete &&
+      price != null &&
+      omniSupply != null &&
+      decimals != null &&
+      uAssetUsd != null
+    ) {
+      row.currentPrice = price;
+      row.marketCapUsd = price * (Number(omniSupply) / 10 ** decimals) * uAssetUsd;
+    }
+    const volume = volumes?.get(String(view.verseId));
+    if (volume != null && uAssetUsd != null) {
+      row.volume24h = (Number(volume) / 10 ** uAssetDecimals) * uAssetUsd;
+    }
+    const governor = view.governor?.toLowerCase() ?? null;
+    const balance = governor ? treasuries.get(view.uAsset.toLowerCase())?.get(governor) : null;
+    if (balance != null && uAssetUsd != null) {
+      row.treasuryFundUsd = (Number(balance) / 10 ** uAssetDecimals) * uAssetUsd;
+    }
+  }
+}
+
+/** Main-pool price in uAsset per memecoin from the latest sqrtPriceX96. Returns null when the
+ *  pool row is missing, the token roles cannot be resolved, or decimals are unread. */
+export function mainPoolPrice(
+  price: { token0: string; token1: string; sqrtPriceX96: bigint } | null,
+  memecoin: string | null,
+  uAsset: string,
+  memecoinDecimals: number | null,
+  uAssetDecimals: number,
+): number | null {
+  if (!price || !memecoin || memecoinDecimals == null) return null;
+  const token0 = price.token0.toLowerCase();
+  const token1 = price.token1.toLowerCase();
+  const quote = uAsset.toLowerCase();
+  const memecoinIs0 = token0 === memecoin;
+  const memecoinIs1 = token1 === memecoin;
+  const quoteIs0 = token0 === quote;
+  const quoteIs1 = token1 === quote;
+  if (!((memecoinIs0 && quoteIs1) || (memecoinIs1 && quoteIs0))) return null;
+  const sqrt = Number(price.sqrtPriceX96) / 2 ** 96;
+  const raw = sqrt * sqrt; // token1 per token0, raw units
+  const dec0 = memecoinIs0 ? memecoinDecimals : uAssetDecimals;
+  const dec1 = memecoinIs0 ? uAssetDecimals : memecoinDecimals;
+  const humanToken1PerToken0 = raw * 10 ** (dec0 - dec1);
+  if (!Number.isFinite(humanToken1PerToken0) || humanToken1PerToken0 <= 0) return null;
+  return memecoinIs0 ? humanToken1PerToken0 : 1 / humanToken1PerToken0;
+}
+
 /** One discovery page on one chain: the paged subgraph read keeps server memory and the RSC
- * payload bounded at any verse volume; the omni sidecar sums only the page's verses. */
+ *  payload bounded at any verse volume; the sidecar covers only the page's verses. */
 export async function getChainVersePage(
   chainId: number,
   filter: {
@@ -544,47 +725,88 @@ export async function getChainVersePage(
   },
   first: number,
   skip: number,
+  sort = 'createtime',
+  order: 'asc' | 'desc' = 'desc',
 ): Promise<ChainVersePage> {
   // Chain-0 probe (option-set discovery before chain resolution): static config, zero reads
-  if (chainId === 0) return { rows: [], total: 0, hasMore: false, chainIds: [...TESTNETS] };
-  const page = await graph().getVersePage(chainId, filter, first, skip);
+  if (chainId === 0) return { rows: [], hasMore: false, chainIds: [...TESTNETS] };
+  const subgraphField = SUBGRAPH_ORDER_FIELDS[sort];
+  const page = subgraphField
+    ? await graph().getVersePage(chainId, filter, first, skip, {
+        field: subgraphField,
+        direction: order,
+      })
+    : await graph()
+        .getVerseList(chainId, filter)
+        .then((all) =>
+          all.status === 'ok'
+            ? { status: 'ok' as const, data: { chainId, verses: all.data, hasMore: false } }
+            : all,
+        );
   const list = unwrap(page);
-  // A failed chain subgraph degrades to an empty page (never fixture samples, never a throw);
+  // A failed chain subgraph degrades to an empty page (never samples, never a throw);
   // the chain option set comes from the caller's own chainIds read (no second pull here)
   if (!list) {
-    return { rows: [], total: 0, hasMore: false, chainIds: [] };
+    return { rows: [], hasMore: false, chainIds: [] };
   }
   const verseIds = list.verses.map((view) => view.verseId);
-  // Omni sidecar: the page verses' sums and landed presence on every sibling chain (bounded:
-  // one verseId_in query per sibling, only for the page's ids)
-  const siblings = await Promise.all(
-    TESTNETS.filter((id) => id !== chainId).map(async (sibling) => ({
-      chainId: sibling,
-      sidecar: unwrap(await graph().getRaisedSums(sibling, verseIds)),
-    })),
+  // The cross-chain total is a genesis-card field. Pages whose cards never render it
+  // (locked/unlocked) only need the landed set, so their sibling read stops at presence and
+  // skips the sums entirely.
+  const needSums = list.verses.some((view) => view.stage === 'genesis');
+  const aprVaults = list.verses.filter(
+    (view) => view.yieldVault !== null && (view.stage === 'locked' || view.stage === 'unlocked'),
   );
-  const thresholds = await thresholdByAsset(list.verses);
+  // Sibling reads, the per-asset threshold RPC and the APR batch are independent once the page
+  // window is known — fan all three out together instead of paying three serial round trips.
+  const [siblings, thresholds, aprStates] = await Promise.all([
+    Promise.all(
+      TESTNETS.filter((id) => id !== chainId).map(async (sibling) => {
+        if (needSums) {
+          const sidecar = unwrap(await graph().getRaisedSums(sibling, verseIds));
+          return {
+            chainId: sibling,
+            sums: sidecar?.sums ?? null,
+            present: sidecar?.present ?? null,
+          };
+        }
+        const present = unwrap(await graph().getVersePresence(sibling, verseIds));
+        return { chainId: sibling, sums: null, present };
+      }),
+    ),
+    thresholdByAsset(list.verses),
+    aprVaults.length > 0
+      ? graph()
+          .getVaultAprStates(
+            chainId,
+            aprVaults.map((view) => view.yieldVault!.toLowerCase()),
+          )
+          .then(unwrap)
+      : Promise.resolve(null),
+  ]);
   const rows = await Promise.all(
     list.verses.map(async (view) => {
       const own = Number(view.raised.genesis + view.raised.leveraged + view.raised.preorder) / E18;
       // A null sidecar is a failed sibling read, not an absent verse (an absent verse answers ok
       // with no sum) — the all-chain total is unknown, never a partial sum.
-      const omniRaised = siblings.some(({ sidecar }) => sidecar == null)
-        ? null
-        : own +
-          siblings.reduce((sum, { sidecar }) => {
-            const raised = sidecar?.sums.get(String(view.verseId));
-            return (
-              sum + (raised ? Number(raised.genesis + raised.leveraged + raised.preorder) / E18 : 0)
-            );
-          }, 0);
+      const omniRaised =
+        !needSums || siblings.some(({ present }) => present == null)
+          ? null
+          : own +
+            siblings.reduce((sum, { sums }) => {
+              const raised = sums?.get(String(view.verseId));
+              return (
+                sum +
+                (raised ? Number(raised.genesis + raised.leveraged + raised.preorder) / E18 : 0)
+              );
+            }, 0);
       // Landed set = this chain plus every sibling whose subgraph returned a Verse row for the id.
       const deployedChainIds = TESTNETS.filter(
         (id) =>
           id === chainId ||
           siblings.some(
             (sibling) =>
-              sibling.chainId === id && sibling.sidecar?.present.has(String(view.verseId)) === true,
+              sibling.chainId === id && sibling.present?.has(String(view.verseId)) === true,
           ),
       );
       return withListProgress(
@@ -603,45 +825,53 @@ export async function getChainVersePage(
   // mapping-maintained Vault rows, and the discovery card takes the 7D window value. Anything
   // the indexer can't answer (feature not deployed / vault unindexed / window not full yet)
   // stays null — an unavailable slot, never a partial or fabricated number.
-  const aprVaults = list.verses.filter(
-    (view) => view.yieldVault !== null && (view.stage === 'locked' || view.stage === 'unlocked'),
-  );
-  if (aprVaults.length > 0) {
-    const states = unwrap(
-      await graph().getVaultAprStates(
-        chainId,
-        aprVaults.map((view) => view.yieldVault!.toLowerCase()),
-      ),
-    );
-    if (states) {
-      const nowSec = Math.floor(Date.now() / 1000);
-      for (const view of aprVaults) {
-        const state = states.get(`${chainId}-${view.yieldVault!.toLowerCase()}`);
-        if (!state) continue;
-        const apr = buildStakingAprFromVaultState({
-          nowSec,
-          deployedAtSec: state.deployedAtSec,
-          lastRateAtSec: state.lastRateAtSec,
-          lastRate: Number(state.lastRate) / 1e18,
-          startRates: {
-            '7d': Number(state.startRate7d) / 1e18,
-            '14d': Number(state.startRate14d) / 1e18,
-            '30d': Number(state.startRate30d) / 1e18,
-          },
-        });
-        const window = apr.windows.find((entry) => entry.key === '7d');
-        if (window == null) continue;
-        const row = rows.find((entry) => entry.id === String(view.verseId));
-        if (row) row.stakingApr = window.value * 100;
-      }
+  if (aprStates) {
+    const nowSec = Math.floor(Date.now() / 1000);
+    for (const view of aprVaults) {
+      const state = aprStates.get(`${chainId}-${view.yieldVault!.toLowerCase()}`);
+      if (!state) continue;
+      const apr = buildStakingAprFromVaultState({
+        nowSec,
+        deployedAtSec: state.deployedAtSec,
+        lastRateAtSec: state.lastRateAtSec,
+        lastRate: Number(state.lastRate) / 1e18,
+        startRates: {
+          '7d': Number(state.startRate7d) / 1e18,
+          '14d': Number(state.startRate14d) / 1e18,
+          '30d': Number(state.startRate30d) / 1e18,
+        },
+      });
+      const window = apr.windows.find((entry) => entry.key === '7d');
+      if (window == null) continue;
+      const row = rows.find((entry) => entry.id === String(view.verseId));
+      if (row) row.stakingApr = window.value * 100;
     }
   }
+  const cacheKey = subgraphField ? null : JSON.stringify({ chainId, filter, sort, order });
+  const cached = cacheKey ? derivedListCache.get(cacheKey) : undefined;
+  let ordered: Verse[];
+  if (cached && Date.now() - cached.at < LIST_CACHE_TTL_MS) {
+    ordered = cached.rows;
+  } else {
+    await fillDeployedStageMetrics(
+      chainId,
+      list.verses,
+      rows,
+      siblings,
+      siblings.every((sibling) => sibling.present != null),
+    );
+    // Derived keys (progress/size/marketcap/volume/treasury/APR) are not subgraph-orderable, so
+    // the full filtered list (bounded 1000 by the subgraph) is read and sorted here; the page is
+    // a slice of that global order. Past 1000 verses a derived sort needs an indexed rollup.
+    ordered = subgraphField ? rows : sortVerses(rows, sort, order);
+    if (cacheKey) derivedListCache.set(cacheKey, { at: Date.now(), rows: ordered });
+  }
+  const window = subgraphField ? ordered : ordered.slice(skip, skip + Math.max(1, first));
   // TESTNETS membership is static config: the option set is the deployed testnets, not a second
   // subgraph pull. A verse-less chain still offers its filter (empty page, not a missing option).
   return {
-    rows,
-    total: skip + rows.length + (list.hasMore ? 1 : 0),
-    hasMore: list.hasMore,
+    rows: window,
+    hasMore: subgraphField ? list.hasMore : ordered.length > skip + window.length,
     chainIds: [...TESTNETS],
   };
 }
@@ -671,6 +901,15 @@ async function loadVerse(verseId: string): Promise<Verse | null> {
   const governanceChain = Number(found[0]!.view.omnichainIds[0] ?? REGISTRATION_HUB);
   const canonical = found.find((entry) => entry.chainId === governanceChain) ?? found[0]!;
   const view = canonical.view;
+  // Stage overlay (RPC head truth, started here to overlap the sibling/fin rounds): the
+  // subgraph entity trails re-indexing and re-deploys by minutes-plus, and this page's four
+  // tab gates (trade/staking/claim/governance) all read the stage. One cached eth_call; a
+  // failed read keeps the subgraph stage (degrade, never fabricate). Awaiting must happen
+  // BEFORE the verse literal — toVerse and the market-cap stage branch both consume it.
+  const stagePromise = cachedConfig(`verse-stage-${view.chainId}-${view.verseId}`, async () => {
+    const result = await rpc().getVerseStage(view.chainId, view.verseId);
+    return unwrap(result);
+  });
   // Omni sidecar for the detail facts row (the same id on the sibling chains)
   const siblings = await Promise.all(
     found
@@ -699,10 +938,9 @@ async function loadVerse(verseId: string): Promise<Verse | null> {
     };
   }
   // Genesis financial params (preorder ratio / leverage rate+cap / min success) have on-chain
-  // getters but no subgraph field — detail-only RPC overlay so the fixture-mode constraint UI
-  // (preorder capacity meter, real-time preorder cap, leverage preview, success threshold)
-  // survives the onchain build; config-like reads ride the SWR cache (§9); a failed read
-  // leaves the null slots null (never fixture samples).
+  // getters but no subgraph field — detail-only RPC overlay feeding the constraint UI
+  // (preorder capacity meter, real-time preorder cap, leverage preview, success threshold);
+  // config-like reads ride the SWR cache (§9); a failed read leaves the null slots null.
   // Started before the verse literal: the USD market-cap sample inside that literal is an
   // independent round, so awaiting the literal first would serialize two RPC rounds.
   const finPromise = cachedConfig(`verse-fin-${view.chainId}-${view.verseId}`, async () => {
@@ -717,7 +955,7 @@ async function loadVerse(verseId: string): Promise<Verse | null> {
     const remaining = unwrap(runtime);
     const numeric = {
       minSuccessThreshold: Number(fin.minTotalFund) / E18,
-      // interest rate is 1e18-scaled ratio, cap ratio is bps — fixture units are plain ratios
+      // interest rate is 1e18-scaled ratio, cap ratio is bps — sample units are plain ratios
       leverageInterestRate: Number(fin.interestRate) / E18,
       leverageDebtCap: Number(fin.debtCap) / E18,
       preorderCapacityRatio: Number(fin.preorderCapRatioBps) / 1e4,
@@ -735,17 +973,24 @@ async function loadVerse(verseId: string): Promise<Verse | null> {
         remaining != null ? remaining.remainingPreorderCapacity.toString() : null,
     };
   });
+  const rpcStage = await stagePromise;
+  const stageView =
+    rpcStage != null && rpcStage !== view.stage ? { ...view, stage: rpcStage } : view;
   const verse: Verse = {
-    ...toVerse(view),
+    ...toVerse(stageView),
     omniRaised,
     omniParticipantCount: allChainsRead
       ? found.reduce((sum, entry) => sum + entry.view.participantCount, 0)
       : null,
     deployedChainIds: found.map((entry) => entry.chainId).sort((a, b) => a - b),
     chainAggregates,
-    marketCapUsd: await verseMarketCapUsd(view.stage, uAssetSymbol(view.uAsset), omniRaised),
+    marketCapUsd: await verseMarketCapUsd(
+      stageView.stage,
+      uAssetSymbol(stageView.uAsset),
+      omniRaised,
+    ),
   };
-  snapshotViews.set(verse.id, view);
+  snapshotViews.set(verse.id, stageView);
   landedMemecoins.set(
     verse.id,
     found.flatMap((entry) =>
@@ -754,7 +999,7 @@ async function loadVerse(verseId: string): Promise<Verse | null> {
   );
   const fin = await finPromise;
   if (!fin) return verse;
-  // Progress bars share the fixture semantics (fixture-repository progress()): each raised
+  // Progress bars share the sample semantics (sample-repository progress()): each raised
   // pool vs the min success threshold, percent, unclamped — the meter bounds display
   const pct = (raised: number) =>
     fin.minSuccessThreshold > 0 ? (raised / fin.minSuccessThreshold) * 100 : 0;
@@ -847,7 +1092,7 @@ export async function getCreateConfig(): Promise<CreateConfig | null> {
  *  the symbol the user is typing. The create form probes it on the client — debounced while
  *  typing and again at submit, where a false verdict fails the send closed instead of letting
  *  registration() revert with SymbolNotUnlock.
- *  This getter exists to keep the repository contract's shape, which the fixture build fills from
+ *  This getter exists to keep the repository contract's shape; a local build fills it from
  *  its verses snapshot. It returns the empty set here and MUST NOT be read as "no symbol is
  *  occupied" — the authoritative answer is the client probe, never this list. */
 export async function getOccupiedSymbols(): Promise<string[]> {
@@ -871,7 +1116,7 @@ export async function getParticipationOptions(
     async (): Promise<ParticipationOptions> => {
       // Deployment-table wired: the raise uAsset's paired GenesisCredit (leverage-credit direct
       // pay) and its PSM pair reserve (face-value direct swap). Stake sources resolve per
-      // execution chain (SP instances differ per chain — slisBNB lives only on BSC Testnet) and
+      // execution chain (SP instances differ per chain — slisBNB is BSC-only) and
       // stay hidden on a chain without them; the registry is chain-read, never faked.
       const creditAsset = contractAsset(`GenesisCredit.${raiseAssetSymbol}`);
       const reserve = await psmReserveAsset(raiseAssetSymbol);
@@ -921,7 +1166,7 @@ function contractAsset(key: string): Asset | null {
     const addr = deployedContracts(chainId)[key];
     if (addr) {
       const family = key.split('.').pop() ?? key;
-      // Credit carries its own ERC20 symbol on-chain, but the UI vocabulary is the fixture
+      // Credit carries its own ERC20 symbol on-chain, but the UI vocabulary is the sample
       // term "SYM(Credit)" — a bare family symbol would collide with the uAsset in the
       // credit route's balance lookups (walletBalances is keyed by symbol)
       const symbol = key.startsWith('GenesisCredit.') ? `${family}(Credit)` : family;
@@ -968,7 +1213,7 @@ async function psmReserveAsset(uAssetSymbol: string): Promise<Asset | null> {
 // wallet provider; FaucetClaims already probes claim()). The server keeps only the accountless
 // config read (limits/fees/headroom), fully SWR-cached (§9).
 export async function getFaucet(): Promise<Faucet | null> {
-  return cachedConfig('faucet-97', async () => {
+  return cachedConfig('faucet-hub', async () => {
     const status = unwrap(await rpc().getFaucetStatus(REGISTRATION_HUB));
     if (!status) return null;
     const resolved = resolveOutrunChain(REGISTRATION_HUB);
@@ -1006,7 +1251,7 @@ export async function getFaucet(): Promise<Faucet | null> {
 // (identical for the zero address), so the cached config read serves the rate; per-referrer
 // pending/history stay client/graph-driven (empty until wired).
 export async function getReferral(): Promise<Referral | null> {
-  const snapshot = await cachedConfig('referral-97', async () =>
+  const snapshot = await cachedConfig('referral-hub', async () =>
     unwrap(
       await rpc().getReferralSnapshot(
         REGISTRATION_HUB,
@@ -1320,6 +1565,18 @@ async function readStakingApr(
   return readStakingAprFromActivity(chainId, verseId, vault, currentRate);
 }
 
+/** Verse settlement (Locked) timestamp: the launcher's ChangeStage event log at head first
+ *  (the subgraph stage-change entity trails re-indexing/re-deploys the same way the verse
+ *  stage does), the subgraph log as fallback — an unreachable RPC must not take the timestamp
+ *  down with it. Null = never locked on the queried chain, or both sources failed. */
+export async function getVerseLockedAt(chainId: number, verseId: bigint): Promise<number | null> {
+  return cachedConfig(`verse-lockedat-${chainId}-${verseId}`, async () => {
+    const fromChain = await rpc().getVerseLockedAt(chainId, verseId);
+    if (fromChain.status === 'ok') return fromChain.data;
+    return graph().getVerseLockedAt(chainId, verseId);
+  });
+}
+
 /** Pre-entity fallback: settlement age + the share price at each window cutoff, read off the
  *  `VaultActivity` log. Same fail-closed discipline as the primary path. */
 async function readStakingAprFromActivity(
@@ -1329,7 +1586,7 @@ async function readStakingAprFromActivity(
   currentRate: number,
 ): Promise<StakingApr> {
   const nowSec = Math.floor(Date.now() / 1000);
-  const inceptionSec = await getGraphRepository().getVerseLockedAt(chainId, verseId);
+  const inceptionSec = await getVerseLockedAt(chainId, verseId);
   if (inceptionSec == null) return { windows: [], degraded: true };
   const ageSec = nowSec - inceptionSec;
   // A vault younger than 7 days still owes the inception window, so an empty `needed` skips the
@@ -1587,9 +1844,9 @@ export async function getGovernanceState(verseId: string): Promise<GovernanceSta
 /** uAsset → USD sample for the ≈$ rows. UUSD is PSM face-value par against its USD reserve
  *  (1:1 — the same contract fact the faucet swap UI shows); UETH/UBNB ride the underlying's
  *  native Chainlink feed on the chain whose NATIVE asset is that family's underlying
- *  (ETH→Arbitrum Sepolia, BNB→BSC Testnet; each manifest carries exactly one native feed).
- *  A stale or failed feed reads as null → the USD rows simply hide. */
-const NATIVE_USD_FEED_CHAIN: Record<string, number> = { UETH: 421614, UBNB: 97 };
+ *  (ETH→Ethereum Sepolia; UBNB has no feed in this chain set — no BSC testnet — so its
+ *  USD row hides). A stale or failed feed reads as null → the USD rows simply hide. */
+const NATIVE_USD_FEED_CHAIN: Record<string, number> = { UETH: 11155111 };
 
 export async function getAssetUsdPrice(symbol: string | null): Promise<number | null> {
   if (symbol == null) return null;
@@ -1605,7 +1862,7 @@ export async function getAssetUsdPrice(symbol: string | null): Promise<number | 
   });
 }
 
-// --- portfolio sections (aggregates; empty until per-account wiring in stage 6+) ------------
+// --- portfolio sections (aggregates; empty until per-account wiring lands) ------------
 
 export async function getWalletAssets(): Promise<WalletAsset[]> {
   return [];
@@ -1615,7 +1872,7 @@ export async function getReserveBalances(): Promise<Record<string, number>> {
   const account = await connectedAccount();
   if (!account) return {};
   // Per-request reads (account-scoped, no disk seed); symbols summed cross-chain like the
-  // fixture map (balances.json 按符号跨链合计). Chains fan out; within a chain the PSM states
+  // sample map (balances.json 按符号跨链合计). Chains fan out; within a chain the PSM states
   // fan out and the deduped reserves read as ONE batched multicall (6 round trips, not 18).
   const totals: Record<string, number> = {};
   await Promise.all(
@@ -1638,8 +1895,7 @@ export async function getReserveBalances(): Promise<Record<string, number>> {
 }
 
 // Personal values never ride the server path: the verse participation panel reads pay-asset
-// balances client-side through the wallet provider. Accountless on onchain; fixture-mode
-// samples live in the fixture repository (baselines keep them).
+// balances client-side through the wallet provider, so the server-side shape stays empty.
 export async function getWalletBalances(): Promise<Record<string, number>> {
   return {};
 }
@@ -1674,15 +1930,4 @@ export async function getPortfolioSignals() {
 
 export async function getParticipations(): Promise<Participation[]> {
   return [];
-}
-
-// Warm the cold caches at server boot so the first navigation doesn't pay the network round
-// trips (fire-and-forget; failures degrade silently per §9/§24). Only in the onchain runtime
-// (the default — fixture test processes set OUTRUN_DATA_SOURCE=fixture) and never during
-// `next build` (NEXT_PHASE).
-if (
-  process.env.OUTRUN_DATA_SOURCE !== 'fixture' &&
-  process.env.NEXT_PHASE !== 'phase-production-build'
-) {
-  void Promise.allSettled([getSnapshot(), getFaucet(), getReferral(), getCreateConfig()]);
 }
