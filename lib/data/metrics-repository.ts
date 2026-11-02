@@ -638,10 +638,14 @@ export function createMetricsRepository(deps: MetricsRepositoryDeps): MetricsRep
     params: NormalizedRankedParams,
     column: string,
     asset: string,
-  ): Promise<boolean> {
+  ): Promise<{ present: boolean; queried: boolean }> {
     const key = `${params.chainId}|${params.stage}|${asset}|${column}`;
     const cached = probeCache.get(key);
-    if (cached && now() - cached.at < probeTtlMs) return cached.present;
+    // A cached answer is not database evidence, so it must never consume a half-open probe:
+    // only a closed breaker may use the cache.
+    if (breaker.state === 'closed' && cached && now() - cached.at < probeTtlMs) {
+      return { present: cached.present, queried: false };
+    }
     const result = await pool.query(
       `SELECT 1 FROM verse_metrics
        WHERE chain_id = $1::int AND stage = $2::text AND raise_asset = $3::text
@@ -655,7 +659,7 @@ export function createMetricsRepository(deps: MetricsRepositoryDeps): MetricsRep
       const oldest = probeCache.keys().next().value;
       if (oldest !== undefined) probeCache.delete(oldest);
     }
-    return present;
+    return { present, queried: true };
   }
 
   async function priceLookup(): Promise<Map<string, number | null>> {
@@ -849,15 +853,18 @@ export function createMetricsRepository(deps: MetricsRepositoryDeps): MetricsRep
       const unpriced = CROSS_ASSETS.filter((asset) => priced.get(asset) == null);
       try {
         let presentAsset: string | null = null;
+        let probed = false;
         for (const asset of unpriced) {
-          if (await assetHasRows(pool, params, definition.column, asset)) {
+          const probe = await assetHasRows(pool, params, definition.column, asset);
+          probed = probed || probe.queried;
+          if (probe.present) {
             presentAsset = asset;
             break;
           }
         }
-        // A successful probe proves the connection even when it forces a degradation; keep the
-        // half-open probe state from sticking (that would pin the breaker open forever).
-        noteDbSuccess();
+        // Only an executed probe is database evidence. A cached answer must not consume a
+        // half-open probe, and a probe that forces a degradation still proves the connection.
+        if (probed) noteDbSuccess();
         if (presentAsset != null) {
           console.warn('[metrics] cross-asset ranking degraded: unpriced asset has rows', {
             sort: params.sort,
@@ -866,13 +873,15 @@ export function createMetricsRepository(deps: MetricsRepositoryDeps): MetricsRep
           return live(params, key, firstPage);
         }
       } catch (error) {
-        if (!isDataException(error)) noteDbFailure();
+        // 22xxx means the database answered (bad input, not connectivity): close a half-open
+        // probe instead of leaving it stuck, and never open the breaker for it.
+        if (isDataException(error)) noteDbSuccess();
+        else noteDbFailure();
         return live(params, key, firstPage);
       }
       rankedAssets = new Set(CROSS_ASSETS.filter((asset) => !unpriced.includes(asset)));
       if (rankedAssets.size === 0) {
         // Every asset is unpriced and every probe found nothing to rank: a genuinely empty page.
-        noteDbSuccess();
         return { rows: [], nextCursor: null, source: 'db' };
       }
     }
@@ -884,8 +893,9 @@ export function createMetricsRepository(deps: MetricsRepositoryDeps): MetricsRep
       return result;
     } catch (error) {
       if (isDataException(error)) {
-        // 22xxx is bad input (a boundary value), not connectivity: it must never open the
-        // breaker. Retry once from the first page, which is the cursor contract's fallback.
+        // 22xxx is bad input (a boundary value), not connectivity, but the database DID answer:
+        // close a half-open probe (never leave `probing` stuck) and never open the breaker.
+        // Retry once from the first page, which is the cursor contract's fallback.
         if (cursor) {
           try {
             const result = await queryDb(pool, params, definition, null, prices, rankedAssets);
@@ -893,8 +903,11 @@ export function createMetricsRepository(deps: MetricsRepositoryDeps): MetricsRep
             lastGood.set(key, result, now());
             return result;
           } catch (retryError) {
-            if (!isDataException(retryError)) noteDbFailure();
+            if (isDataException(retryError)) noteDbSuccess();
+            else noteDbFailure();
           }
+        } else {
+          noteDbSuccess();
         }
         return live(params, key, firstPage);
       }

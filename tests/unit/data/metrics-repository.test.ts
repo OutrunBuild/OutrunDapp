@@ -787,4 +787,92 @@ describe('ranked repository', () => {
     const recovered = await repo.getRankedVerseRows({ ...baseParams, sort: 'marketcap' });
     expect(recovered.source).toBe('db');
   });
+
+  it('closes a half-open probe when the ranking query answers with a data exception', async () => {
+    let now = 1_000;
+    let mode: 'connection' | 'data' | 'ok' = 'connection';
+    const { repo } = repository(
+      (call) => {
+        if (call.text.includes('FROM verse_metrics')) {
+          if (mode === 'connection') throw new Error('down');
+          if (mode === 'data') {
+            const error = new Error('invalid input syntax') as Error & { code?: string };
+            error.code = '22P02';
+            throw error;
+          }
+        }
+        return { rows: [metricsRow({ verse_id: '7' })] };
+      },
+      { sourceMode: 'db', pageCacheTtlMs: 0, now: () => now },
+    );
+    const cursor = encodeCursor({
+      v: CURSOR_VERSION,
+      fp: fingerprintFor({ sort: 'createtime' }),
+      seg: { '*': { v: '2026-10-01T00:00:00.000000Z', id: '9' } },
+    });
+
+    const failed = await repo.getRankedVerseRows({ ...baseParams, sort: 'createtime' });
+    expect(failed.source).toBe('live');
+
+    // half-open: boundary query and its first-page retry both raise 22P02
+    now += 30_000;
+    mode = 'data';
+    const dataFail = await repo.getRankedVerseRows({
+      ...baseParams,
+      sort: 'createtime',
+      cursor,
+    });
+    // a cursor page cannot be served by live: explicit degradation, not page one
+    expect(dataFail.source).toBe('none');
+
+    // the database answered, so the probe must be closed, not stuck
+    mode = 'ok';
+    const recovered = await repo.getRankedVerseRows({
+      ...baseParams,
+      sort: 'createtime',
+      cursor,
+    });
+    expect(recovered.source).toBe('db');
+    expect(recovered.rows.map((row) => row.id)).toEqual(['7']);
+  });
+
+  it('closes a half-open probe when the existence probe answers with a data exception', async () => {
+    let now = 1_000;
+    let mode: 'connection' | 'data' | 'ok' = 'connection';
+    let ubnbPriced = false;
+    const { repo } = repository(
+      (call) => {
+        if (call.text.includes('SELECT 1 FROM verse_metrics') && mode === 'data') {
+          const error = new Error('invalid input syntax') as Error & { code?: string };
+          error.code = '22P02';
+          throw error;
+        }
+        if (call.text.includes('FROM verse_metrics') && mode === 'connection') {
+          throw new Error('down');
+        }
+        return { rows: [metricsRow()] };
+      },
+      {
+        sourceMode: 'db',
+        pageCacheTtlMs: 0,
+        now: () => now,
+        priceOf: async (symbol) =>
+          symbol === 'UBNB' ? (ubnbPriced ? 600 : null) : symbol === 'UETH' ? 3000 : 1,
+      },
+    );
+
+    const failed = await repo.getRankedVerseRows({ ...baseParams, sort: 'createtime' });
+    expect(failed.source).toBe('live');
+
+    // half-open: the unpriced-asset probe raises 22P02
+    now += 30_000;
+    mode = 'data';
+    const probeFail = await repo.getRankedVerseRows({ ...baseParams, sort: 'marketcap' });
+    expect(probeFail.source).toBe('live');
+
+    mode = 'ok';
+    ubnbPriced = true;
+    const recovered = await repo.getRankedVerseRows({ ...baseParams, sort: 'marketcap' });
+    expect(recovered.source).toBe('db');
+  });
 });
