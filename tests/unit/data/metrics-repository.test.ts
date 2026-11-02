@@ -550,23 +550,7 @@ describe('ranked repository', () => {
     expect(loads).toBe(1);
   });
 
-  it('degrades instead of dropping a leg when one asset has no USD price', async () => {
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    const { repo, calls } = repository(() => ({ rows: [metricsRow({ verse_id: '1' })] }), {
-      sourceMode: 'db',
-      priceOf: async (symbol) => (symbol === 'UBNB' ? null : symbol === 'UETH' ? 3000 : 1),
-      pageCacheTtlMs: 0,
-    });
-
-    const result = await repo.getRankedVerseRows({ ...baseParams, sort: 'marketcap' });
-
-    expect(result.source).toBe('live');
-    expect(calls.some((call) => call.text.includes('FROM verse_metrics'))).toBe(false);
-    expect(warn).toHaveBeenCalled();
-    warn.mockRestore();
-  });
-
-  it('never serves an authoritative db page when no asset can be priced', async () => {
+  it('never serves an authoritative db page when every unpriced asset has rows', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const { repo, calls } = repository(() => ({ rows: [metricsRow()] }), {
       sourceMode: 'db',
@@ -578,7 +562,12 @@ describe('ranked repository', () => {
       const result = await repo.getRankedVerseRows({ ...baseParams, sort: 'size' });
       expect(result.source).toBe('live');
     }
-    expect(calls.some((call) => call.text.includes('FROM verse_metrics'))).toBe(false);
+    const ranked = calls.filter(
+      (call) =>
+        call.text.includes('FROM verse_metrics') &&
+        !call.text.includes('SELECT 1 FROM verse_metrics'),
+    );
+    expect(ranked).toHaveLength(0);
     warn.mockRestore();
   });
 
@@ -652,5 +641,150 @@ describe('ranked repository', () => {
     const ranking = calls.find((call) => call.text.includes('FROM verse_metrics'))!;
     expect(ranking.text).not.toContain('UNION ALL');
     expect(ranking.text).toContain('created_at IS NOT NULL');
+  });
+
+  it('keeps an unpriced asset out of the merge when it has no rows', async () => {
+    const { repo, calls } = repository(
+      (call) => {
+        if (call.text.includes('SELECT 1 FROM verse_metrics')) return { rows: [] };
+        return {
+          rows: [
+            metricsRow({ verse_id: '1', raise_asset: 'UUSD' }),
+            metricsRow({ verse_id: '2', raise_asset: 'UETH' }),
+          ],
+        };
+      },
+      {
+        sourceMode: 'db',
+        pageCacheTtlMs: 0,
+        priceOf: async (symbol) => (symbol === 'UBNB' ? null : symbol === 'UETH' ? 3000 : 1),
+      },
+    );
+
+    for (const sort of ['size', 'marketcap', 'volume']) {
+      calls.length = 0;
+      const result = await repo.getRankedVerseRows({ ...baseParams, sort });
+      expect(result.source).toBe('db');
+      expect(calls.some((call) => call.text.includes('SELECT 1 FROM verse_metrics'))).toBe(true);
+      const ranking = calls.find((call) => call.text.includes('UNION ALL'))!;
+      expect(ranking.text.match(/UNION ALL/g)).toHaveLength(1);
+      expect(ranking.values).not.toContain('UBNB');
+      expect(ranking.values).toContain('UUSD');
+      expect(ranking.values).toContain('UETH');
+    }
+  });
+
+  it('degrades when an unpriced asset actually has rows competing in the sort', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { repo, calls } = repository(
+      (call) =>
+        call.text.includes('SELECT 1 FROM verse_metrics')
+          ? { rows: [{ '?column?': 1 }] }
+          : { rows: [metricsRow()] },
+      {
+        sourceMode: 'db',
+        pageCacheTtlMs: 0,
+        priceOf: async (symbol) => (symbol === 'UBNB' ? null : symbol === 'UETH' ? 3000 : 1),
+      },
+    );
+
+    const result = await repo.getRankedVerseRows({ ...baseParams, sort: 'marketcap' });
+
+    expect(result.source).toBe('live');
+    expect(calls.some((call) => call.text.includes('UNION ALL'))).toBe(false);
+    expect(warn.mock.calls.some((args) => JSON.stringify(args).includes('UBNB'))).toBe(true);
+    warn.mockRestore();
+  });
+
+  it('caches the unpriced-asset existence probe for 60 seconds', async () => {
+    let now = 1_000;
+    const { repo, calls } = repository(
+      (call) =>
+        call.text.includes('SELECT 1 FROM verse_metrics')
+          ? { rows: [] }
+          : { rows: [metricsRow({ verse_id: '1' })] },
+      {
+        sourceMode: 'db',
+        pageCacheTtlMs: 0,
+        now: () => now,
+        priceOf: async (symbol) => (symbol === 'UBNB' ? null : symbol === 'UETH' ? 3000 : 1),
+      },
+    );
+
+    await repo.getRankedVerseRows({ ...baseParams, sort: 'marketcap' });
+    await repo.getRankedVerseRows({ ...baseParams, sort: 'marketcap' });
+    const probes = () => calls.filter((call) => call.text.includes('SELECT 1 FROM verse_metrics'));
+    expect(probes()).toHaveLength(1);
+
+    now += 60_001;
+    await repo.getRankedVerseRows({ ...baseParams, sort: 'marketcap' });
+    expect(probes()).toHaveLength(2);
+  });
+
+  it('recovers the three-legged db path once the unpriced asset is priced', async () => {
+    let now = 1_000;
+    let ubnbPriced = false;
+    const { repo, calls } = repository(
+      (call) =>
+        call.text.includes('SELECT 1 FROM verse_metrics')
+          ? { rows: [metricsRow()] }
+          : { rows: [metricsRow()] },
+      {
+        sourceMode: 'db',
+        pageCacheTtlMs: 0,
+        now: () => now,
+        priceOf: async (symbol) =>
+          symbol === 'UBNB' ? (ubnbPriced ? 600 : null) : symbol === 'UETH' ? 3000 : 1,
+      },
+    );
+
+    const degraded = await repo.getRankedVerseRows({ ...baseParams, sort: 'marketcap' });
+    expect(degraded.source).toBe('live');
+
+    ubnbPriced = true;
+    now += 60_001;
+    const recovered = await repo.getRankedVerseRows({ ...baseParams, sort: 'marketcap' });
+    expect(recovered.source).toBe('db');
+    const ranking = calls.filter((call) => call.text.includes('UNION ALL')).at(-1)!;
+    expect(ranking.text.match(/UNION ALL/g)).toHaveLength(2);
+    expect(ranking.values).toContain('UBNB');
+  });
+
+  it('closes a half-open probe after a successful existence probe that degrades', async () => {
+    let now = 1_000;
+    let failRanking = true;
+    let ubnbPriced = true;
+    const { repo } = repository(
+      (call) => {
+        if (call.text.includes('SELECT 1 FROM verse_metrics')) return { rows: [metricsRow()] };
+        if (failRanking) {
+          failRanking = false;
+          throw new Error('down');
+        }
+        return { rows: [metricsRow()] };
+      },
+      {
+        sourceMode: 'db',
+        pageCacheTtlMs: 0,
+        now: () => now,
+        priceOf: async (symbol) =>
+          symbol === 'UBNB' ? (ubnbPriced ? 600 : null) : symbol === 'UETH' ? 3000 : 1,
+      },
+    );
+
+    const failed = await repo.getRankedVerseRows({ ...baseParams, sort: 'marketcap' });
+    expect(failed.source).toBe('live');
+
+    // half-open probe: the asset lost its price, the existence probe succeeds (and hits) so the
+    // request degrades — but the probe success must close the breaker.
+    ubnbPriced = false;
+    now += 30_000;
+    const degraded = await repo.getRankedVerseRows({ ...baseParams, sort: 'marketcap' });
+    expect(degraded.source).toBe('live');
+
+    // next request must reach db again (a stuck half-open probe would keep it on live)
+    ubnbPriced = true;
+    const recovered = await repo.getRankedVerseRows({ ...baseParams, sort: 'marketcap' });
+    expect(recovered.source).toBe('db');
   });
 });

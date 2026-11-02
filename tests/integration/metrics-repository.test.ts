@@ -145,7 +145,14 @@ async function insertSeed(rows: readonly Seed[]) {
   }
 }
 
-const rankingCall = () => calls.filter((call) => call.text.includes('FROM verse_metrics')).at(-1);
+const rankingCall = () =>
+  calls
+    .filter(
+      (call) =>
+        call.text.includes('FROM verse_metrics') &&
+        !call.text.includes('SELECT 1 FROM verse_metrics'),
+    )
+    .at(-1);
 
 type PlanNode = {
   'Node Type': string;
@@ -352,6 +359,36 @@ describe.skipIf(!DATABASE_URL_TEST)('metrics repository (real Postgres)', () => 
     // mc desc = id asc; the blip consumed no rows, so the resume has no gap or duplicate
     expect(seen).toEqual(Array.from({ length: 20 }, (_, index) => String(index + 1)));
     expect(new Set(seen).size).toBe(seen.length);
+  });
+
+  it('degrades only when an unpriced asset has rows to compare', async () => {
+    await insertSeed([
+      { id: 1, asset: 'UUSD', marketCap: '100000000000000000000' },
+      { id: 2, asset: 'UETH', marketCap: '1000000000000000000' },
+    ]);
+    const priceOf = async (symbol: string) =>
+      symbol === 'UBNB' ? null : symbol === 'UETH' ? 3000 : 1;
+    const params = {
+      chainId: 421614,
+      stage: 'genesis',
+      mode: 'all' as const,
+      sort: 'marketcap',
+      order: 'desc' as const,
+      limit: 24,
+    };
+
+    const withoutRows = makeRepository({ priceOf });
+    const ranked = await withoutRows.getRankedVerseRows(params);
+    expect(ranked.source).toBe('db');
+    expect(ranked.rows.map((row) => row.id)).toEqual(['2', '1']);
+    const merged = rankingCall()!;
+    expect(merged.text.match(/UNION ALL/g)).toHaveLength(1);
+    expect(merged.values).not.toContain('UBNB');
+
+    await insertSeed([{ id: 3, asset: 'UBNB', marketCap: '1000000000000000000' }]);
+    const withRows = makeRepository({ priceOf });
+    const degraded = await withRows.getRankedVerseRows(params);
+    expect(degraded.source).not.toBe('db');
   });
 
   it('round-trips a 2^200 verse id through the cursor', async () => {

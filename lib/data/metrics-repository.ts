@@ -74,6 +74,8 @@ export type MetricsRepositoryDeps = {
   pageCacheTtlMs?: number;
   breakerCooldownMs?: number;
   gateTtlMs?: number;
+  /** Existence-probe cache for unpriced assets (default 60 s) */
+  probeTtlMs?: number;
 };
 
 export type MetricsRepository = {
@@ -120,6 +122,7 @@ const MAX_LIMIT = 100;
 const DEFAULT_PAGE_CACHE_TTL_MS = 10_000;
 const DEFAULT_BREAKER_COOLDOWN_MS = 30_000;
 const DEFAULT_GATE_TTL_MS = 30_000;
+const DEFAULT_PROBE_TTL_MS = 60_000;
 const PAGE_CACHE_LIMIT = 200;
 const LAST_GOOD_LIMIT = 128;
 
@@ -426,6 +429,7 @@ function buildCrossAssetQuery(
   definition: SortDefinition,
   cursor: VerseCursor | null,
   prices: ReadonlyMap<string, number | null>,
+  rankedAssets: ReadonlySet<string>,
 ): BuiltQuery {
   const builder = createBuilder();
   const chainId = builder.param(params.chainId, 'int');
@@ -436,9 +440,10 @@ function buildCrossAssetQuery(
   const legLimit = outputLimit * 2;
   const legs: string[] = [];
   for (const asset of CROSS_ASSETS) {
+    // An unpriced asset participates only when its existence probe found no rows at all;
+    // otherwise load() has already degraded (there would be something to compare but no unit).
+    if (!rankedAssets.has(asset)) continue;
     const usd = prices.get(asset);
-    // load() degrades before calling this builder unless all three assets are priced, so a
-    // missing leg here is a programming error — never a silently dropped asset.
     if (usd == null) throw new Error(`cross-asset sort requires a price for ${asset}`);
     const assetParam = builder.param(asset, 'text');
     const usdParam = builder.param(String(usd), 'numeric');
@@ -566,8 +571,10 @@ export function createMetricsRepository(deps: MetricsRepositoryDeps): MetricsRep
   const lastGood = new LruCache<RankedVerseResult>(LAST_GOOD_LIMIT, Number.POSITIVE_INFINITY);
   const breakerCooldownMs = deps.breakerCooldownMs ?? DEFAULT_BREAKER_COOLDOWN_MS;
   const gateTtlMs = deps.gateTtlMs ?? DEFAULT_GATE_TTL_MS;
+  const probeTtlMs = deps.probeTtlMs ?? DEFAULT_PROBE_TTL_MS;
   const breaker: Breaker = { state: 'closed', openedAt: 0, probing: false };
   let gate: { at: number; value: boolean } | null = null;
+  const probeCache = new Map<string, { at: number; present: boolean }>();
 
   function canAttemptDb(): boolean {
     if (breaker.state === 'closed') return true;
@@ -621,6 +628,34 @@ export function createMetricsRepository(deps: MetricsRepositoryDeps): MetricsRep
       noteDbFailure();
       return false;
     }
+  }
+
+  /** Does this chain/stage hold any row for `asset` that can take part in this sort? Index
+   *  prefix `(chain_id, stage, raise_asset, <col> DESC)` answers it with `LIMIT 1`. Cached per
+   *  asset + sort column so paging does not re-probe a structural gap (e.g. no BNB feed). */
+  async function assetHasRows(
+    pool: MetricsPool,
+    params: NormalizedRankedParams,
+    column: string,
+    asset: string,
+  ): Promise<boolean> {
+    const key = `${params.chainId}|${params.stage}|${asset}|${column}`;
+    const cached = probeCache.get(key);
+    if (cached && now() - cached.at < probeTtlMs) return cached.present;
+    const result = await pool.query(
+      `SELECT 1 FROM verse_metrics
+       WHERE chain_id = $1::int AND stage = $2::text AND raise_asset = $3::text
+         AND ${column} IS NOT NULL
+       LIMIT 1`,
+      [params.chainId, params.stage, asset],
+    );
+    const present = result.rows.length > 0;
+    probeCache.set(key, { at: now(), present });
+    if (probeCache.size > 64) {
+      const oldest = probeCache.keys().next().value;
+      if (oldest !== undefined) probeCache.delete(oldest);
+    }
+    return present;
   }
 
   async function priceLookup(): Promise<Map<string, number | null>> {
@@ -678,6 +713,7 @@ export function createMetricsRepository(deps: MetricsRepositoryDeps): MetricsRep
     rows: readonly Record<string, unknown>[],
     selected: readonly Record<string, unknown>[],
     previous: VerseCursor | null,
+    rankedAssets: ReadonlySet<string>,
   ): string | null {
     const outputLimit = params.limit + CARD_OVERFETCH;
     const lastSelected = selected.at(-1);
@@ -688,9 +724,9 @@ export function createMetricsRepository(deps: MetricsRepositoryDeps): MetricsRep
     if (cutIndex < 0) return null;
     const seg: Record<string, VerseCursorSegment | null> = {};
     for (const asset of CROSS_ASSETS) {
-      // A null segment means "this asset has no more rows"; never overwrite it just because a
-      // price read failed transiently (that would re-scan the leg and repeat rows).
-      seg[asset] = previous?.seg[asset] ?? null;
+      // A null segment means "this asset has no more rows". Excluded (unpriced, provably empty)
+      // assets keep a null segment; a price blip must never rewrite an existing boundary.
+      seg[asset] = rankedAssets.has(asset) ? (previous?.seg[asset] ?? null) : null;
     }
     for (let index = 0; index <= cutIndex; index += 1) {
       const row = rows[index]!;
@@ -732,10 +768,12 @@ export function createMetricsRepository(deps: MetricsRepositoryDeps): MetricsRep
     definition: SortDefinition,
     cursor: VerseCursor | null,
     crossAssetPrices: ReadonlyMap<string, number | null> | null,
+    rankedAssets: ReadonlySet<string> | null,
   ): Promise<RankedVerseResult> {
     const prices = crossAssetPrices ?? (await priceLookup());
+    const legs = rankedAssets ?? new Set<string>(CROSS_ASSETS);
     const query = definition.crossAsset
-      ? buildCrossAssetQuery(params, definition, cursor, prices)
+      ? buildCrossAssetQuery(params, definition, cursor, prices, legs)
       : buildSingleKeyQuery(params, definition, cursor);
     const result = await pool.query(query.text, query.values);
     const rows = result.rows;
@@ -745,7 +783,7 @@ export function createMetricsRepository(deps: MetricsRepositoryDeps): MetricsRep
       hydrateRow(row, cards.get(rowId(row)), prices.get(asText(row.raise_asset) ?? '') ?? null),
     );
     const nextCursor = definition.crossAsset
-      ? crossAssetCursor(params, rows, selected, cursor)
+      ? crossAssetCursor(params, rows, selected, cursor, legs)
       : singleKeyCursor(params, rows, selected, cursor);
     return { rows: verses, nextCursor, source: 'db' };
   }
@@ -799,24 +837,48 @@ export function createMetricsRepository(deps: MetricsRepositoryDeps): MetricsRep
       if (!canAttemptDb()) return live(params, key, firstPage);
     }
 
-    // Cross-asset ranks exist only in the common USD unit. If any configured asset has no
-    // current price, the db ranking is unavailable (never silently drop a leg or serve an
-    // authoritative empty page): degrade down the ladder instead.
+    // Cross-asset ranks exist only in the common USD unit. An unpriced asset matters only when
+    // it actually has rows competing in this sort: probe existence (cached 60 s). No rows →
+    // the asset simply does not join the merge and the priced legs still serve from db; rows
+    // present → there is something to compare but no unit, so degrade down the ladder.
     let prices: Map<string, number | null> | null = null;
+    let rankedAssets: ReadonlySet<string> | null = null;
     if (definition.crossAsset) {
-      prices = await priceLookup();
-      const missing = CROSS_ASSETS.filter((asset) => prices!.get(asset) == null);
-      if (missing.length > 0) {
-        console.warn('[metrics] cross-asset ranking degraded: missing uAsset USD price', {
-          sort: params.sort,
-          missing,
-        });
+      const priced = await priceLookup();
+      prices = priced;
+      const unpriced = CROSS_ASSETS.filter((asset) => priced.get(asset) == null);
+      try {
+        let presentAsset: string | null = null;
+        for (const asset of unpriced) {
+          if (await assetHasRows(pool, params, definition.column, asset)) {
+            presentAsset = asset;
+            break;
+          }
+        }
+        // A successful probe proves the connection even when it forces a degradation; keep the
+        // half-open probe state from sticking (that would pin the breaker open forever).
+        noteDbSuccess();
+        if (presentAsset != null) {
+          console.warn('[metrics] cross-asset ranking degraded: unpriced asset has rows', {
+            sort: params.sort,
+            asset: presentAsset,
+          });
+          return live(params, key, firstPage);
+        }
+      } catch (error) {
+        if (!isDataException(error)) noteDbFailure();
         return live(params, key, firstPage);
+      }
+      rankedAssets = new Set(CROSS_ASSETS.filter((asset) => !unpriced.includes(asset)));
+      if (rankedAssets.size === 0) {
+        // Every asset is unpriced and every probe found nothing to rank: a genuinely empty page.
+        noteDbSuccess();
+        return { rows: [], nextCursor: null, source: 'db' };
       }
     }
 
     try {
-      const result = await queryDb(pool, params, definition, cursor, prices);
+      const result = await queryDb(pool, params, definition, cursor, prices, rankedAssets);
       noteDbSuccess();
       lastGood.set(key, result, now());
       return result;
@@ -826,7 +888,7 @@ export function createMetricsRepository(deps: MetricsRepositoryDeps): MetricsRep
         // breaker. Retry once from the first page, which is the cursor contract's fallback.
         if (cursor) {
           try {
-            const result = await queryDb(pool, params, definition, null, prices);
+            const result = await queryDb(pool, params, definition, null, prices, rankedAssets);
             noteDbSuccess();
             lastGood.set(key, result, now());
             return result;
