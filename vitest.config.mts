@@ -9,6 +9,10 @@ export default defineConfig({
     // Mirrors tsconfig paths (@/* → ./*): required when component-level tests import product modules containing @/ imports
     alias: {
       '@': fileURLToPath(new URL('./', import.meta.url)),
+      // `server-only` throws under its default export condition; Next's server runtime resolves
+      // the react-server build (empty.js) instead. Vitest does not set that condition, so point
+      // the marker at the same no-op module for unit tests.
+      'server-only': fileURLToPath(new URL('./node_modules/server-only/empty.js', import.meta.url)),
     },
   },
   test: {

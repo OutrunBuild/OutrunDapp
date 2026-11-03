@@ -8,6 +8,7 @@
 // per-click verse-tuple read came from, so it is rejected here instead of found by hand later.
 import { readFileSync, existsSync, readdirSync } from 'node:fs';
 import { exit } from 'node:process';
+import { scanServerBundle } from './check-server-bundle.mjs';
 
 const problems = [];
 const deferred = [];
@@ -66,6 +67,8 @@ const ALLOWLIST = {
     '@sentry/nextjs': '10.76.2',
     // ranked-verse read path (spec §7): read-only Postgres pool, no ORM
     pg: '8.23.1',
+    // server-only marker: hard-fails a client-bundle import of the DB/metrics read path
+    'server-only': '0.0.1',
   },
 };
 if (existsSync('package.json')) {
@@ -144,7 +147,7 @@ if (!existsSync('app')) {
   );
 } else {
   deferred.push(
-    'app/ exists: this checker does not scan the RSC/Client boundary (extension point); no automated RSC/Client gate is wired up',
+    'app/ exists: this checker does not statically scan the RSC/Client import boundary; check 5 only scans the built client bundle for leaked server env names',
   );
 }
 deferred.push();
@@ -170,6 +173,22 @@ if (existsSync('components')) {
         `${file}: resolves a verse session directly — use getVerseSession/prefetchVerseSession from components/global/write-session.ts (click-path budget)`,
       );
     }
+  }
+}
+
+// 5) client-bundle leak gate: server-only env names / connection strings must never be shipped.
+// A missing build tree is NOT a pass: CI runs `pnpm test` without building, so the gate has to
+// say out loud that it did not run instead of printing OK over an empty scan.
+const STATIC_DIR = '.next/static';
+if (!existsSync(STATIC_DIR)) {
+  deferred.push(
+    `client bundle leak scan skipped: ${STATIC_DIR} not built (run pnpm build before the delivery gate)`,
+  );
+} else {
+  for (const issue of scanServerBundle(STATIC_DIR)) {
+    problems.push(
+      `client bundle leak: ${issue.file} contains ${issue.marker} (server module imported into the client graph)`,
+    );
   }
 }
 

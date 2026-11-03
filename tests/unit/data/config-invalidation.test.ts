@@ -58,6 +58,7 @@ function view(verseId: bigint) {
 
 const graphMock = vi.hoisted(() => ({
   getVerseDetail: vi.fn(),
+  getVersePoolPrices: vi.fn(),
   getGovernanceStatus: vi.fn(),
   getVerseLockedAt: vi.fn(),
   getVaultAccrualBefore: vi.fn(),
@@ -74,6 +75,7 @@ const rpcMock = vi.hoisted(() => ({
   getVerseLockedAt: vi.fn(),
   getVersePtAddress: vi.fn(),
   getTokenBalances: vi.fn(),
+  getTokenStats: vi.fn(),
   getTokenTotalSupply: vi.fn(),
   getPoolLpSupply: vi.fn(),
   getPoolReserveAmounts: vi.fn(),
@@ -180,6 +182,10 @@ beforeEach(() => {
     fn.mockReset();
   }
   seedMock.readSeed.mockReset().mockReturnValue(null);
+  // The detail cap derives each deployed chain's local value; an empty price/supply answer
+  // leaves the cap null (these suites assert the trade/staking/gov surfaces, not the cap).
+  graphMock.getVersePoolPrices.mockResolvedValue(ok(new Map()));
+  rpcMock.getTokenStats.mockResolvedValue(ok(new Map()));
 });
 
 describe('invalidateVerseConfig', () => {
@@ -387,5 +393,15 @@ describe('loadVerse stage overlay (RPC head truth over the subgraph entity)', ()
     });
     await adapter.getStaking('9004');
     expect(graphMock.getVerseLockedAt).toHaveBeenCalledWith(11155111, 9004n);
+  });
+
+  it('never persists per-verse config keys to the seed disk', async () => {
+    await wireAllReadsOk(9005n);
+    const adapter = await import('../../../lib/data/onchain-source');
+    await adapter.getVerse('9005');
+    await adapter.getVerseTrade('9005');
+
+    const persisted = seedMock.writeSeed.mock.calls.map((call) => String(call[1]));
+    expect(persisted.filter((key) => key.startsWith('verse-'))).toEqual([]);
   });
 });

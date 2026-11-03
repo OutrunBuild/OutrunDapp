@@ -217,7 +217,7 @@ describe('③ failures collapse to structured unavailable', () => {
       const line = String(warn.mock.calls[0]![0]);
       expect(line).toContain('class=http-502');
       expect(line).toContain('query=VerseAggregates');
-      expect(line).toContain('endpoint=https://api.thegraph.com/deployments/id/arb');
+      expect(line).toContain('endpoint=api.thegraph.com');
       expect(line).toContain('detail=graph endpoint HTTP 502');
     } finally {
       warn.mockRestore();

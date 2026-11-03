@@ -8,6 +8,7 @@
 // Importing it stays side-effect-free.
 
 import { getGraphRepository } from '@/lib/data/graph/graph-repository';
+import { invalidateRankedPages } from '@/lib/data/metrics-repository';
 import { getOnchainRepository } from '@/lib/data/repository';
 import {
   clearDiscoveryListCache,
@@ -16,6 +17,7 @@ import {
 } from '@/lib/data/onchain-source';
 
 import { orchestrateVerseRefresh } from './write-refresh-core';
+import { recomputeVerse } from './recompute';
 
 export async function refreshVerseAfterWrite(input: {
   chainId: number;
@@ -39,9 +41,16 @@ export async function refreshVerseAfterWrite(input: {
       invalidateLists: (chainId) => {
         getGraphRepository().invalidateLists(chainId);
         clearDiscoveryListCache();
+        // the ranked discovery page has its own 10 s LRU; without this the recomputed row
+        // stays invisible until the TTL expires
+        invalidateRankedPages();
       },
       invalidateVerseConfig,
-      primeVerse: (verseId) => getVerse(verseId),
+      // Prime the write chain's view as well as the governance canonical: the detail page
+      // renders the ?chain= view chain, so a spoke write must warm that chain's row too.
+      primeVerse: (verseId) => Promise.all([getVerse(verseId), getVerse(verseId, input.chainId)]),
+      // Spec §7.4: materialise the derived-index row now instead of waiting for the lanes.
+      recompute: (chainId, verseId) => recomputeVerse({ chainId, verseId }),
       sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
     },
     input,

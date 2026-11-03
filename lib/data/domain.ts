@@ -43,7 +43,8 @@ export type Verse = SourceRecord & {
   /** Viewing chain id: the chain whose local genesis state this row shows (equals governanceChain
    * in single-row sources; in the onchain build each omnichain verse expands to one row per
    * registered chain, each row carrying that chain's own raised/progress/participants). Detail
-   * links keep the verse id only — the detail page scopes to the governance chain. */
+   * links keep the verse id only — the detail page scopes to the ?chain= view chain, falling
+   * back to the governance chain when absent or unlanded. */
   chainId: number;
   chainName: string;
   /** Cross-chain totals for the fact row (same uAsset denomination on every chain): the verse's
@@ -75,15 +76,18 @@ export type Verse = SourceRecord & {
   description: string | null;
   /** Social links (registration-phase metadata); source missing=empty array -> UI does not render */
   socials: Social[];
-  /** Market cap in USD, per stage: genesis = cross-chain raised × 2 (POL match doubles
-   *  the primary pool's uAsset side) × uAsset USD sample; deployed (locked/unlocked) =
-   *  current price × omnichain memecoin supply (the trade-desk MC convention); refund = null
-   *  (no memecoin was ever deployed). Any missing input → null -> cap slots do not render */
+  /** Verse-wide cap in USD, per-chain contribution summed (the discovery card's rank-table
+   *  derivation): genesis chain = (normal + leverage) × 7 / 10 + preorder; locked/unlocked
+   *  chain = local memecoin supply × local main-pool price; refund chain = 0 (an all-refund
+   *  verse is 0, not null). Contributions are summed in uAsset, then priced by the uAsset USD sample. Any
+   *  missing input → null (never a partial sum) -> cap slots do not render */
   marketCapUsd: number | null;
   minSuccessThreshold: number;
   normalRaised: number;
   leverageInterest: number;
   preorderRaised: number;
+  /** Ranked size key = normal + leverage only; preorder is its own capacity slot and never
+   *  counted as raised size (matches the rank table's `size_uasset`) */
   participationSize: number;
   /** Raise uAsset symbol resolved from the on-chain address via the deployment tables
    *  (onchain build); null = address outside the tables — every raise-asset slot degrades
@@ -92,7 +96,9 @@ export type Verse = SourceRecord & {
   raiseAsset: string | null;
   normalProgress: number;
   leverageProgress: number;
-  preorderProgress: number;
+  /** null = the min success threshold needed to compute the ratio is unavailable; the card
+   *  renders its unavailable slot instead of an invented 0% */
+  preorderProgress: number | null;
   /** null = the source timestamp is outside the representable date range (dirty index row) */
   endsAt: string | null;
   /** Preorder capacity ratio snapshot (capacity=(normal funds + leverage debt principal)×70%×capacity ratio); source missing=null -> UI does not render */
@@ -154,13 +160,13 @@ export type Snapshot = {
   timeAnchor: string;
   verses: Verse[];
   assets: Asset[];
+  /** Mirrors the live getHomeMetrics() shape: TVL is protocol-absorbed uAsset supply, the
+   *  economy count comes from the derived index (Graph fallback), and participants are the
+   *  sum of per-chain distinct counts (null when any chain is unreadable). */
   homeMetrics: {
-    totalLocked: number;
-    verseCount: number;
-    /** Deployed Memecoin count (locked + unlocked; genesis/refund not counted) */
-    deployedVerseCount: number;
-    participantCount: number;
-    sourceRefs: string[];
+    tvlUsd: number | null;
+    deployedVerseCount: number | null;
+    participantCount: number | null;
   };
   displayAccount: {
     address: string;

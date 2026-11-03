@@ -90,9 +90,9 @@ describe('unknown raise-asset degradation', () => {
     // unknown address: label and USD cap slots degrade (null 不渲染), no borrowed symbol
     expect(byId.get('1')!.raiseAsset).toBeNull();
     expect(byId.get('1')!.marketCapUsd).toBeNull();
-    // genuine UUSD verse: unchanged — par 1, cap = raised × 2 (POL match) × 1
+    // genuine UUSD verse: unchanged — par 1, cap = 5 × 7 / 10 × 1 = 3.5
     expect(byId.get('2')!.raiseAsset).toBe('UUSD');
-    expect(byId.get('2')!.marketCapUsd).toBe(10);
+    expect(byId.get('2')!.marketCapUsd).toBeCloseTo(3.5, 10);
   });
 
   it('participation options fail closed for a null raise asset (no borrowed contracts)', async () => {

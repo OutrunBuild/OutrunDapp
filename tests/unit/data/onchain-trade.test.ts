@@ -58,6 +58,7 @@ function view(verseId: bigint, uAsset: string = UUSD) {
 
 const graphMock = vi.hoisted(() => ({
   getVerseDetail: vi.fn(),
+  getVersePoolPrices: vi.fn(),
   getGovernanceStatus: vi.fn(),
   getVerseLockedAt: vi.fn(),
   getVaultAccrualBefore: vi.fn(),
@@ -74,6 +75,7 @@ const rpcMock = vi.hoisted(() => ({
   getVerseLockedAt: vi.fn(),
   getVersePtAddress: vi.fn(),
   getTokenBalances: vi.fn(),
+  getTokenStats: vi.fn(),
   getTokenTotalSupply: vi.fn(),
   getPoolLpSupply: vi.fn(),
   getPoolReserveAmounts: vi.fn(),
@@ -175,6 +177,10 @@ beforeEach(() => {
   rpcMock.getPreviewRedeemYtUAsset.mockReset();
   rpcMock.getVaultState.mockReset();
   rpcMock.getGovernanceSnapshot.mockReset();
+  // The detail cap derives each deployed chain's local value; an empty price/supply answer
+  // leaves the cap null (this suite asserts the trade/POL composition, not the cap).
+  graphMock.getVersePoolPrices.mockReset().mockResolvedValue(ok(new Map()));
+  rpcMock.getTokenStats.mockReset().mockResolvedValue(ok(new Map()));
 });
 
 describe('getVerseTrade onchain composition', () => {

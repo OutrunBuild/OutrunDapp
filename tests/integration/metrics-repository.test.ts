@@ -1,7 +1,9 @@
-// Real-Postgres contract for the ranked verse repository: the three-way merge order really
-// equals native value × current USD price, keyset pagination has no gaps or duplicates (ties
-// included), null rows stay out while real zeros stay in, 2^200 verse ids round-trip, and the
-// intended indexes serve both ascending and descending scans.
+// Real-Postgres contract for the ranked verse repository. Verse-level scalars live in
+// verse_totals and per-chain values in verse_metrics, so these tests seed both tables and check
+// the split: the three-way merge order really equals native value × current USD price, keyset
+// pagination has no gaps or duplicates (ties included), null rows stay out while real zeros stay
+// in, 2^200 verse ids round-trip, a verse-level sort is driven by the totals index, and verse
+// fields prefer totals while per-chain fields prefer metrics.
 //
 //   DATABASE_URL_TEST=postgres:///outrun_test?host=/var/run/postgresql pnpm exec vitest run tests/integration/metrics-repository.test.ts
 //
@@ -20,14 +22,40 @@ const EXPECTED_CHAINS = [421614, 84532, 11155111] as const;
 
 const DDL = `
 DROP TABLE IF EXISTS verse_metrics;
+DROP TABLE IF EXISTS verse_totals;
 DROP TABLE IF EXISTS sync_state;
+CREATE TABLE verse_totals (
+  verse_id            numeric(78,0) PRIMARY KEY,
+  raise_asset         text          NOT NULL,
+  flash_genesis       boolean       NOT NULL DEFAULT false,
+  landed_chain_ids    integer[]     NOT NULL DEFAULT '{}',
+  market_cap_uasset   numeric(78,0),
+  size_uasset         numeric(78,0) NOT NULL DEFAULT 0,
+  omni_raised         numeric(78,0),
+  omni_holders        integer,
+  omni_supply         numeric(78,0),
+  volume_uasset_24h   numeric(78,0),
+  staking_apr         numeric(20,6),
+  treasury_assets     jsonb NOT NULL DEFAULT '{}'::jsonb,
+  treasury_usd        numeric(38,6),
+  omni_complete       boolean NOT NULL DEFAULT false,
+  omni_as_of          timestamptz,
+  updated_at          timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX verse_totals_market_cap ON verse_totals (raise_asset, market_cap_uasset DESC, verse_id DESC)
+  WHERE market_cap_uasset IS NOT NULL;
+CREATE INDEX verse_totals_size ON verse_totals (raise_asset, size_uasset DESC, verse_id DESC);
+CREATE INDEX verse_totals_volume ON verse_totals (raise_asset, volume_uasset_24h DESC, verse_id DESC)
+  WHERE volume_uasset_24h IS NOT NULL;
+CREATE INDEX verse_totals_holders ON verse_totals (omni_holders DESC, verse_id DESC);
+CREATE INDEX verse_totals_apr ON verse_totals (staking_apr DESC, verse_id DESC);
+CREATE INDEX verse_totals_treasury ON verse_totals (treasury_usd DESC, verse_id DESC)
+  WHERE treasury_usd IS NOT NULL;
+
 CREATE TABLE verse_metrics (
   verse_id            numeric(78,0) NOT NULL,
   chain_id            integer       NOT NULL,
   stage               text          NOT NULL,
-  raise_asset         text          NOT NULL,
-  flash_genesis       boolean       NOT NULL,
-  landed_chain_ids    integer[]     NOT NULL,
   created_at          timestamptz,
   genesis_raised      numeric(78,0) NOT NULL DEFAULT 0,
   leverage_interest   numeric(78,0) NOT NULL DEFAULT 0,
@@ -35,35 +63,18 @@ CREATE TABLE verse_metrics (
   local_supply        numeric(78,0),
   local_holders       integer,
   local_market_value_uasset  numeric(78,0),
-  size_uasset         numeric(78,0) NOT NULL DEFAULT 0,
-  progress_sort       numeric(18,6),
   chain_market_cap_uasset numeric(78,0),
-  market_cap_uasset   numeric(78,0),
-  omni_raised         numeric(78,0),
-  omni_holders        integer,
-  omni_supply         numeric(78,0),
-  volume_uasset_24h   numeric(78,0),
+  progress_sort       numeric(18,6),
   ends_at             timestamptz,
   unlocks_at          timestamptz,
-  staking_apr         numeric(20,6),
-  treasury_assets     jsonb NOT NULL DEFAULT '{}'::jsonb,
-  treasury_usd        numeric(38,6),
-  omni_complete       boolean NOT NULL DEFAULT false,
-  omni_as_of          timestamptz,
   updated_at          timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (verse_id, chain_id)
 );
-CREATE INDEX verse_rank_size    ON verse_metrics (chain_id, stage, raise_asset, size_uasset DESC, verse_id DESC);
-CREATE INDEX verse_rank_mc      ON verse_metrics (chain_id, stage, raise_asset, market_cap_uasset DESC, verse_id DESC);
-CREATE INDEX verse_rank_vol     ON verse_metrics (chain_id, stage, raise_asset, volume_uasset_24h DESC, verse_id DESC);
 CREATE INDEX verse_rank_prog    ON verse_metrics (chain_id, stage, progress_sort DESC, verse_id DESC);
-CREATE INDEX verse_rank_hold    ON verse_metrics (chain_id, stage, omni_holders DESC, verse_id DESC);
-CREATE INDEX verse_rank_treas   ON verse_metrics (chain_id, stage, treasury_usd DESC, verse_id DESC);
-CREATE INDEX verse_rank_apr     ON verse_metrics (chain_id, stage, staking_apr DESC, verse_id DESC);
 CREATE INDEX verse_rank_created ON verse_metrics (chain_id, stage, created_at DESC, verse_id DESC);
 CREATE INDEX verse_rank_end     ON verse_metrics (chain_id, stage, ends_at DESC, verse_id DESC);
 CREATE INDEX verse_rank_unlock  ON verse_metrics (chain_id, stage, unlocks_at DESC, verse_id DESC);
-CREATE INDEX verse_chain_asset  ON verse_metrics (chain_id, raise_asset, stage);
+CREATE INDEX verse_metrics_stage_verse ON verse_metrics (verse_id) WHERE stage IN ('locked', 'unlocked');
 CREATE TABLE sync_state (
   chain_id              integer PRIMARY KEY,
   backfill_done         boolean NOT NULL DEFAULT false,
@@ -114,50 +125,57 @@ function makeRepository(overrides: Partial<Parameters<typeof createMetricsReposi
 
 async function insertSeed(rows: readonly Seed[]) {
   for (const row of rows) {
+    const id = String(row.id);
+    const chain = row.chain ?? 421614;
+    // Verse-level scalars are one row per verse; per-chain values are the (verse, chain) row.
     await pgPool.query(
-      `INSERT INTO verse_metrics
-        (verse_id, chain_id, stage, raise_asset, flash_genesis, landed_chain_ids, created_at,
-         genesis_raised, leverage_interest, preorder_raised, local_holders,
-         size_uasset, progress_sort, market_cap_uasset, omni_raised, omni_holders,
-         volume_uasset_24h, staking_apr, treasury_usd, ends_at, unlocks_at)
+      `INSERT INTO verse_totals
+        (verse_id, raise_asset, flash_genesis, landed_chain_ids, market_cap_uasset,
+         size_uasset, omni_raised, omni_holders, volume_uasset_24h, staking_apr, treasury_usd)
        VALUES
-        ($1::numeric, $2::int, $3, $4, false, ARRAY[$2::int], $5::timestamptz,
-         $6::numeric, '0', '0', $7::int,
-         $8::numeric, $9::numeric, $10::numeric, $8::numeric, $7::int,
-         $11::numeric, $12::numeric, $13::numeric,
-         '2026-11-01T00:00:00Z', '2027-11-01T00:00:00Z')`,
+        ($1::numeric, $2, false, ARRAY[$3::int], $4::numeric, $5::numeric, $5::numeric,
+         $6::int, $7::numeric, $8::numeric, $9::numeric)
+       ON CONFLICT (verse_id) DO NOTHING`,
       [
-        String(row.id),
-        row.chain ?? 421614,
-        row.stage ?? 'genesis',
+        id,
         row.asset,
-        row.createdAt === undefined ? '2026-10-01T00:00:00Z' : row.createdAt,
+        chain,
+        row.marketCap ?? null,
         row.size ?? '0',
         row.holders ?? 0,
-        row.size ?? '0',
-        row.progress ?? null,
-        row.marketCap ?? null,
         row.volume ?? null,
         row.apr ?? null,
         row.treasury ?? null,
       ],
     );
+    await pgPool.query(
+      `INSERT INTO verse_metrics
+        (verse_id, chain_id, stage, created_at, genesis_raised, leverage_interest,
+         preorder_raised, local_holders, progress_sort, ends_at, unlocks_at)
+       VALUES
+        ($1::numeric, $2::int, $3, $4::timestamptz, '0', '0', '0', $5::int, $6::numeric,
+         '2026-11-01T00:00:00Z', '2027-11-01T00:00:00Z')
+       ON CONFLICT (verse_id, chain_id) DO NOTHING`,
+      [
+        id,
+        chain,
+        row.stage ?? 'genesis',
+        row.createdAt === undefined ? '2026-10-01T00:00:00Z' : row.createdAt,
+        row.holders ?? 0,
+        row.progress ?? null,
+      ],
+    );
   }
 }
 
-const rankingCall = () =>
-  calls
-    .filter(
-      (call) =>
-        call.text.includes('FROM verse_metrics') &&
-        !call.text.includes('SELECT 1 FROM verse_metrics'),
-    )
-    .at(-1);
+const rankingCall = () => calls.filter((call) => call.text.includes('AS sort_text')).at(-1);
 
 type PlanNode = {
   'Node Type': string;
   'Index Name'?: string;
   'Scan Direction'?: string;
+  'Actual Rows'?: number;
+  'Relation Name'?: string;
   Plans?: PlanNode[];
 };
 
@@ -168,6 +186,15 @@ function planNodes(node: PlanNode): PlanNode[] {
 async function explain(call: Call): Promise<PlanNode[]> {
   const result = await pgPool.query<{ 'QUERY PLAN': Array<{ Plan: PlanNode }> }>(
     `EXPLAIN (FORMAT JSON) ${call.text}`,
+    call.values as unknown[],
+  );
+  return planNodes(result.rows[0]!['QUERY PLAN'][0]!.Plan);
+}
+
+/** ANALYZE variant: same plan shape plus the rows each node actually touched. */
+async function explainAnalyze(call: Call): Promise<PlanNode[]> {
+  const result = await pgPool.query<{ 'QUERY PLAN': Array<{ Plan: PlanNode }> }>(
+    `EXPLAIN (ANALYZE, FORMAT JSON) ${call.text}`,
     call.values as unknown[],
   );
   return planNodes(result.rows[0]!['QUERY PLAN'][0]!.Plan);
@@ -188,7 +215,7 @@ describe.skipIf(!DATABASE_URL_TEST)('metrics repository (real Postgres)', () => 
   });
 
   beforeEach(async () => {
-    await pgPool.query('TRUNCATE verse_metrics, sync_state');
+    await pgPool.query('TRUNCATE verse_metrics, verse_totals, sync_state');
     calls.length = 0;
   });
 
@@ -227,7 +254,7 @@ describe.skipIf(!DATABASE_URL_TEST)('metrics repository (real Postgres)', () => 
     const sql = rankingCall()!.text;
     expect(sql.match(/UNION ALL/g)).toHaveLength(2);
     expect(sql).toContain('* u.usd');
-    expect(sql).toContain('m.market_cap_uasset IS NOT NULL');
+    expect(sql).toContain('t.market_cap_uasset IS NOT NULL');
   });
 
   it('pages through equal sort values without gaps or duplicates', async () => {
@@ -506,32 +533,180 @@ describe.skipIf(!DATABASE_URL_TEST)('metrics repository (real Postgres)', () => 
     const indexNames = nodes
       .filter((node) => node['Node Type'].includes('Index'))
       .map((node) => node['Index Name']);
-    expect(indexNames.filter((name) => name === 'verse_rank_mc')).toHaveLength(3);
+    expect(indexNames.filter((name) => name === 'verse_totals_market_cap')).toHaveLength(3);
   }, 120_000);
+
+  it('drives a verse-level sort from the totals index at 1% and 30% selectivity', async () => {
+    await seedSelectivity(100_000);
+    const repo = makeRepository({ loadCards: async () => new Map() });
+
+    const examined: Record<string, number> = {};
+    for (const [band, stage] of [
+      ['1%', 'locked'],
+      ['30%', 'unlocked'],
+    ] as const) {
+      await repo.getRankedVerseRows({
+        chainId: 421614,
+        stage,
+        mode: 'all',
+        sort: 'marketcap',
+        order: 'desc',
+        limit: 24,
+      });
+      const nodes = await explainAnalyze(rankingCall()!);
+      expect(nodes.some((node) => node['Node Type'] === 'Seq Scan')).toBe(false);
+      const totalsScans = nodes.filter(
+        (node) =>
+          (node['Node Type'] === 'Index Scan' || node['Node Type'] === 'Index Only Scan') &&
+          node['Index Name'] === 'verse_totals_market_cap',
+      );
+      // One scan per asset leg; only the UUSD leg has seeded rows.
+      expect(totalsScans).toHaveLength(3);
+      examined[band] = Math.max(...totalsScans.map((node) => node['Actual Rows'] ?? 0));
+    }
+    console.info(
+      `[plan] verse_totals_market_cap examined rows: 1%=${examined['1%']} 30%=${examined['30%']}`,
+    );
+    // The ordered index yields the page after a small slicing of the index.
+    expect(examined['1%']).toBeGreaterThan(0);
+    expect(examined['1%']).toBeLessThanOrEqual(10_000);
+    expect(examined['30%']).toBeGreaterThan(0);
+    expect(examined['30%']).toBeLessThanOrEqual(1_000);
+  }, 120_000);
+
+  it('prefers totals for verse-level fields and metrics for per-chain fields', async () => {
+    await pgPool.query(
+      `INSERT INTO verse_totals
+         (verse_id, raise_asset, landed_chain_ids, market_cap_uasset, size_uasset,
+          omni_raised, omni_holders, volume_uasset_24h, staking_apr, treasury_usd)
+       VALUES ($1::numeric, 'UUSD', ARRAY[421614, 84532], $2::numeric, $3::numeric,
+               $4::numeric, 9, $5::numeric, '12.500000', '999.000000')`,
+      [
+        '77',
+        '100000000000000000000',
+        '700000000000000000000',
+        '500000000000000000000',
+        '50000000000000000000',
+      ],
+    );
+    await pgPool.query(
+      `INSERT INTO verse_metrics
+         (verse_id, chain_id, stage, created_at, genesis_raised, leverage_interest,
+          preorder_raised, local_holders, progress_sort, ends_at, unlocks_at)
+       VALUES ($1::numeric, 421614, 'genesis', '2026-10-01T00:00:00Z',
+               '100000000000000000000', '0', '0', 3, '50.000000',
+               '2026-11-01T00:00:00Z', '2027-11-01T00:00:00Z')`,
+      ['77'],
+    );
+
+    const result = await makeRepository({ priceOf: async () => 1 }).getRankedVerseRows({
+      chainId: 421614,
+      stage: 'genesis',
+      mode: 'all',
+      sort: 'marketcap',
+      order: 'desc',
+      limit: 24,
+    });
+
+    const row = result.rows[0]!;
+    // Verse-level slots come from verse_totals (one row per verse).
+    expect(row.marketCapUsd).toBe(100);
+    expect(row.volume24h).toBe(50);
+    expect(row.omniRaised).toBe(500);
+    expect(row.omniParticipantCount).toBe(9);
+    expect(row.participationSize).toBe(700);
+    expect(row.stakingApr).toBeCloseTo(1250, 9);
+    expect(row.treasuryFundUsd).toBeCloseTo(999, 9);
+    expect(row.deployedChainIds).toEqual([421614, 84532]);
+    // Per-chain slots come from verse_metrics (the viewed chain's own row).
+    expect(row.participantCount).toBe(3);
+    expect(row.normalRaised).toBe(100);
+  });
+
+  it('counts distinct deployed verse ids in the index, not the 1000-row Graph window', async () => {
+    await seedDeployed(5000, 'locked');
+    await seedDeployed(200, 'genesis', 10_001);
+
+    expect(await makeRepository().getMetricTotals()).toEqual({
+      deployedVerseCount: 5000,
+      source: 'db',
+    });
+  });
+
+  it('does not read the index while a chain is still backfilling', async () => {
+    await seedDeployed(10, 'locked');
+    await pgPool.query(
+      `INSERT INTO sync_state (chain_id, backfill_done)
+       VALUES (421614, false), (84532, true), (11155111, true)`,
+    );
+    calls.length = 0;
+
+    expect(await makeRepository({ sourceMode: 'auto' }).getMetricTotals()).toBeNull();
+    expect(calls.some((call) => call.text.includes('count(DISTINCT verse_id)'))).toBe(false);
+  });
 });
+
+async function seedDeployed(count: number, stage: string, offset = 0) {
+  await pgPool.query(
+    `INSERT INTO verse_metrics (verse_id, chain_id, stage)
+     SELECT g + $2::int,
+            421614,
+            CASE WHEN $3::text = 'locked' AND g % 4 = 0 THEN 'unlocked' ELSE $3::text END
+     FROM generate_series(1, $1::int) AS g`,
+    [count, offset, stage],
+  );
+}
 
 async function seedLarge(count: number) {
   await pgPool.query(
     `INSERT INTO verse_metrics
-      (verse_id, chain_id, stage, raise_asset, flash_genesis, landed_chain_ids, created_at,
-       size_uasset, market_cap_uasset, volume_uasset_24h, omni_holders, progress_sort,
-       staking_apr, treasury_usd)
+      (verse_id, chain_id, stage, created_at, progress_sort)
      SELECT g,
             84532,
             'genesis',
+            now() - (g || ' seconds')::interval,
+            (g::numeric * 1.5)
+     FROM generate_series(1, $1::int) AS g`,
+    [count],
+  );
+  await pgPool.query(
+    `INSERT INTO verse_totals
+      (verse_id, raise_asset, flash_genesis, landed_chain_ids,
+       size_uasset, market_cap_uasset, volume_uasset_24h, omni_holders,
+       staking_apr, treasury_usd)
+     SELECT g,
             CASE g % 3 WHEN 0 THEN 'UUSD' WHEN 1 THEN 'UETH' ELSE 'UBNB' END,
             false,
             ARRAY[84532],
-            now() - (g || ' seconds')::interval,
             (g::numeric * 1000000000000000000),
             (g::numeric * 1000000000000000000),
             (g::numeric * 1000000000000000000),
             (g % 10000)::int,
-            (g::numeric * 1.5),
             (g::numeric / 1000000),
             (g::numeric / 1000000)
      FROM generate_series(1, $1::int) AS g`,
     [count],
   );
   await pgPool.query('ANALYZE verse_metrics');
+  await pgPool.query('ANALYZE verse_totals');
+}
+
+/** 100k verses on one chain with a ~1% and a ~30% (chain, stage) band. */
+async function seedSelectivity(count: number) {
+  await pgPool.query(
+    `INSERT INTO verse_metrics (verse_id, chain_id, stage)
+     SELECT g, 421614,
+            CASE WHEN g % 100 = 0 THEN 'locked'
+                 WHEN g % 100 BETWEEN 1 AND 30 THEN 'unlocked'
+                 ELSE 'genesis' END
+     FROM generate_series(1, $1::int) AS g`,
+    [count],
+  );
+  await pgPool.query(
+    `INSERT INTO verse_totals (verse_id, raise_asset, size_uasset, market_cap_uasset)
+     SELECT g, 'UUSD', g, g FROM generate_series(1, $1::int) AS g`,
+    [count],
+  );
+  await pgPool.query('ANALYZE verse_metrics');
+  await pgPool.query('ANALYZE verse_totals');
 }

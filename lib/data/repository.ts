@@ -15,6 +15,7 @@ import {
   type ResolvedChain,
 } from '../web3/chains';
 import { getPublicClient } from '../web3/public-client';
+import { redactRpcSecrets } from '../web3/redact';
 import { createViemRpcPort } from '../web3/viem-rpc-port';
 import type { ContractCallSpec, ReceiptView, RpcPort } from '../web3/rpc-port';
 import {
@@ -451,7 +452,8 @@ class RpcOnchainRepository implements OnchainRepository {
     try {
       return ok(await fn());
     } catch (e) {
-      return unavailable('rpc-error', e instanceof Error ? e.message : String(e));
+      const detail = e instanceof Error ? e.message : String(e);
+      return unavailable('rpc-error', redactRpcSecrets(detail));
     }
   }
 

@@ -97,19 +97,25 @@ export function EconomyCard({ locale, verse, chains, onOpen }: EconomyCardProps)
             <div className="economy-progress__item">
               <div>
                 <span>{copy.discovery.preorderCapacity}</span>
-                <b data-numeric>{formatPercent(verse.preorderProgress, locale)}%</b>
+                {verse.preorderProgress == null ? (
+                  <b>{copy.discovery.unavailable}</b>
+                ) : (
+                  <b data-numeric>{formatPercent(verse.preorderProgress, locale)}%</b>
+                )}
               </div>
-              <span
-                className="economy-progress__track"
-                role="progressbar"
-                aria-label={copy.discovery.preorderCapacity}
-                aria-valuemin={0}
-                aria-valuemax={100}
-                aria-valuenow={Math.round(boundedProgress(verse.preorderProgress))}
-                aria-valuetext={`${formatPercent(verse.preorderProgress, locale)}%`}
-              >
-                <span style={{ inlineSize: `${boundedProgress(verse.preorderProgress)}%` }} />
-              </span>
+              {verse.preorderProgress == null ? null : (
+                <span
+                  className="economy-progress__track"
+                  role="progressbar"
+                  aria-label={copy.discovery.preorderCapacity}
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-valuenow={Math.round(boundedProgress(verse.preorderProgress))}
+                  aria-valuetext={`${formatPercent(verse.preorderProgress, locale)}%`}
+                >
+                  <span style={{ inlineSize: `${boundedProgress(verse.preorderProgress)}%` }} />
+                </span>
+              )}
             </div>
           </div>
         </>
@@ -145,7 +151,11 @@ export function EconomyCard({ locale, verse, chains, onOpen }: EconomyCardProps)
             <div className="economy-progress__item">
               <div>
                 <span>{copy.discovery.participants}</span>
-                <b data-numeric>{formatAmount(verse.participantCount, locale)}</b>
+                {verse.omniParticipantCount === null ? (
+                  <b>{copy.discovery.unavailable}</b>
+                ) : (
+                  <b data-numeric>{formatAmount(verse.omniParticipantCount, locale)}</b>
+                )}
               </div>
             </div>
           </div>

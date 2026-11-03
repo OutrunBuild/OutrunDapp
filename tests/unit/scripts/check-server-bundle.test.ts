@@ -1,0 +1,88 @@
+// Delivery gate for the server/client boundary: a server module accidentally pulled into the
+// client graph would surface its env-var names or a connection string in `.next/static`. The
+// scanner must fail on those markers and pass a clean tree; the CLI is exercised as the gate
+// invokes it.
+import { spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+
+const SCRIPT = join(process.cwd(), 'scripts/check-server-bundle.mjs');
+
+let roots: string[] = [];
+
+function fixture(files: Record<string, string>): string {
+  const root = mkdtempSync(join(tmpdir(), 'server-bundle-'));
+  roots.push(root);
+  mkdirSync(join(root, 'chunks'), { recursive: true });
+  for (const [name, content] of Object.entries(files)) {
+    writeFileSync(join(root, 'chunks', name), content);
+  }
+  return root;
+}
+
+function run(root: string) {
+  return spawnSync(process.execPath, [SCRIPT, root], { encoding: 'utf8' });
+}
+
+afterEach(() => {
+  for (const root of roots) rmSync(root, { recursive: true, force: true });
+  roots = [];
+});
+
+describe('check-server-bundle', () => {
+  it('fails when a client chunk carries a Postgres connection string', () => {
+    const root = fixture({
+      'app.js': 'const db = "postgres://user:pass@db.internal:5432/outrun";',
+      'pg.js': 'const indexed = "postgresql://user:pass@db.internal:5432/outrun";',
+    });
+    const result = run(root);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain('postgres://');
+    expect(result.stderr).toContain('postgresql://');
+  });
+
+  it('fails on server env names and provider key env names', () => {
+    const root = fixture({
+      'app.js': 'process.env.DATABASE_URL; process.env.PGPASSWORD; process.env.PGDATABASE;',
+      'page.js': 'const key = process.env.ALCHEMY_KEY_ARB_SEPOLIA;',
+      'graph.js': 'const endpoint = process.env.SUBGRAPH_ENDPOINT_ARB_SEPOLIA;',
+    });
+    const result = run(root);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain('DATABASE_URL');
+    expect(result.stderr).toContain('PGPASSWORD');
+    expect(result.stderr).toContain('PGDATABASE');
+    expect(result.stderr).toContain('ALCHEMY_KEY_');
+    expect(result.stderr).toContain('SUBGRAPH_ENDPOINT_');
+  });
+
+  it('fails on a template literal that evaluates a server env var', () => {
+    // The broad `\$\{[^}]*\}` placeholder matcher used to erase this expression entirely.
+    const root = fixture({ 'app.js': 'const db = `${process.env.PGDATABASE}`;' });
+    const result = run(root);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain('PGDATABASE');
+  });
+
+  it('passes a clean client tree', () => {
+    const root = fixture({ 'app.js': 'console.log("hello");' });
+    const result = run(root);
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain('server bundle check OK');
+  });
+
+  it('ignores an unresolved deployment template (no client-readable value)', () => {
+    const root = fixture({
+      'app.js': 'const rpc = "https://host/v2/${ALCHEMY_KEY_ARB_SEPOLIA}";',
+    });
+    const result = run(root);
+    expect(result.status).toBe(0);
+  });
+
+  it('skips a missing build tree instead of failing an unbuilt checkout', () => {
+    const result = run(join(tmpdir(), 'definitely-missing-static-tree'));
+    expect(result.status).toBe(0);
+  });
+});

@@ -18,7 +18,7 @@
 |---|---|---|
 | SiteFooter | 品牌字标+一句话陈述；Protocol 组（发现页链接、#engines、#lifecycle 锚点）；Resources 组（OutrunBook 文档、GitHub 外链）；社交位（X/Discord/Telegram 根域名占位——官方账号链接待定，GitHub 真链）；© 2026+tagline | `home-page.tsx` SiteFooter |
 | Hero 定位区 | 标题（lead+accent 两段式，accent 多行折行渲染、句号单独着色）+副文案+主 CTA（→`/memeverse/explore`） | `.home-hero` |
-| 证据带（proof band） | 3 个数字：总锁定（$ 缩写格式）、已部署 Verse 数、累计参与地址数；`data-numeric` 数字语义 | `.home-proof-band` + `formatMarketCap` |
+| 证据带（proof band） | 3 个数字：协议内 uAsset 供给（TVL=各链各 uAsset totalSupply×当前美元价求和，含钱包余额、不含池内库存；$ 缩写格式）、已部署经济体数（派生索引 `COUNT(DISTINCT verse_id)`，Graph 回退）、累计参与地址数（各链 ProtocolStats distinct 计数相加）；`data-numeric` 数字语义 | `.home-proof-band` + `formatMarketCap` |
 | 引擎卡带（#engines） | 三引擎卡（title/description/note 三层：断言句+好处+机制注脚）；公平发射口径=供应全部在池内、无池外份额、三种参与同一套规则、未达标全额退款 | `.home-engine-strip`/`.home-engine` |
 | 机制入门段 | 营销文案分层（note=提炼钩子、desc=好处背后的 why）；POL 与权益注解（glosses） | `MechanismPrimer`（`mechanism-primer.tsx`） |
 | 生命周期教育段（#lifecycle） | 四阶段教育叙事+术语注解（复用机制段 POL/权益 gloss） | `VerseLifecycle`（`verse-lifecycle.tsx`、`term-gloss.tsx`） |
@@ -30,7 +30,7 @@
 
 | 数据 | 当前来源 | 生产来源 | 降级行为 |
 |---|---|---|---|
-| 总锁定 / Verse 数 / 参与地址 | `getHomeMetrics()`（`lib/data/site-data.ts` → Graph ProtocolStats 逐链聚合，RSC） | 同左 | 数值带骨架或「—」+重试；不阻塞首屏 |
+| uAsset 供给 / 经济体数 / 参与地址 | `getHomeMetrics()`（`lib/data/site-data.ts`：供给=逐链 uAsset totalSupply×价；经济体数=派生索引 COUNT(DISTINCT verse_id)（Graph 回退）；参与地址=Graph ProtocolStats 逐链聚合，RSC） | 同左 | 任一腿不可读→该 KPI 为 null，渲染「—」；不阻塞首屏 |
 
 渲染边界：整页 RSC；CTA 为链接（Link/`<a>`）无客户端数据交互；OutrunShell 导航内含全局钱包按钮（Client 岛）。
 

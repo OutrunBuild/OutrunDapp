@@ -14,6 +14,7 @@ import { getChainConfig, type ResolvedChain } from '../../web3/chains';
 import type { DataResult } from '../repository';
 import { createHttpGraphPort, type GraphPort } from './graph-port';
 import { readSeed, writeSeed, deleteSeed, deleteSeedsMatching } from '../persisted-swr';
+import { LruMap } from '../lru-map';
 
 const unavailable = <T>(
   reason: 'rpc-error' | 'not-configured' | 'undeployed',
@@ -75,6 +76,11 @@ export type VerseCardView = {
  * only truthful source for "which chains hold this verse". */
 export type VerseRaisedSums = {
   sums: Map<string, VerseSummaryView['raised']>;
+  /** verseId → that chain's own distinct participant count; missing = the row carries no
+   *  count (unknown, never zero) */
+  participants: Map<string, number>;
+  /** verseId → that chain's own lifecycle stage (the card cap is stage-per-chain) */
+  stages: Map<string, VerseSummaryView['stage']>;
   /** verseId → that chain's memecoin (null when the row carries none) */
   present: Map<string, string | null>;
 };
@@ -406,6 +412,12 @@ export interface GraphOnchainRepository {
     sinceSec: number,
   ): Promise<DataResult<Map<string, bigint>>>;
   getHomeMetrics(chainId: number): Promise<DataResult<HomeMetricsView>>;
+  /** Verse ids currently deployed (locked/unlocked) on one chain. The home metric dedupes
+   *  these across chains; `complete` is false at the subgraph's 1000-row window so the caller
+   *  can degrade instead of under-reporting. */
+  getDeployedVerseIds(
+    chainId: number,
+  ): Promise<DataResult<{ verseIds: string[]; complete: boolean }>>;
   getParticipationHistory(
     chainId: number,
     address: string,
@@ -504,6 +516,15 @@ function isVerseScopedKey(key: string, id: string): boolean {
   }
 }
 
+/** Studio gateway URLs embed the API key in their path; a log line carries only the host. */
+function endpointHost(endpoint: string): string {
+  try {
+    return new URL(endpoint).host;
+  } catch {
+    return '<invalid-endpoint>';
+  }
+}
+
 /** Failure class for the one-line monitoring record (architecture.md §13), derived from the
  *  port's error-message prefixes (graph-port throws HTTP-status, GraphQL-errors and no-data;
  *  fetch aborts surface as timeout/abort messages). */
@@ -527,8 +548,12 @@ function graphQueryName(document: string): string {
  *  refresh answers well under this. */
 const STALE_WAIT_MAX_MS = 2_000;
 
+/** Bound for the query-result cache: one entry per distinct endpoint/document/variables. A
+ *  million-verse scan would otherwise retain every page it ever read for the process lifetime. */
+const GRAPH_CACHE_LIMIT = 500;
+
 class GraphRepository implements GraphOnchainRepository {
-  private cache = new Map<string, CacheEntry>();
+  private cache = new LruMap<string, CacheEntry>(GRAPH_CACHE_LIMIT);
 
   constructor(
     private readonly port: GraphPort,
@@ -583,7 +608,7 @@ class GraphRepository implements GraphOnchainRepository {
           // the failure's only retrievable trace.
           const detail = e instanceof Error ? e.message : String(e);
           console.warn(
-            `[graph] query failed class=${graphFailureClass(detail)} query=${graphQueryName(document)} endpoint=${endpoint} detail=${detail}`,
+            `[graph] query failed class=${graphFailureClass(detail)} query=${graphQueryName(document)} endpoint=${endpointHost(endpoint)} detail=${detail}`,
           );
           return unavailable<T>('rpc-error', detail);
         })
@@ -837,7 +862,14 @@ class GraphRepository implements GraphOnchainRepository {
     chainId: number,
     verseIds: readonly bigint[],
   ): Promise<DataResult<VerseRaisedSums>> {
-    if (verseIds.length === 0) return ok({ sums: new Map(), present: new Map() });
+    if (verseIds.length === 0) {
+      return ok({
+        sums: new Map(),
+        participants: new Map(),
+        stages: new Map(),
+        present: new Map(),
+      });
+    }
     const ids = [...new Set(verseIds.map(String))];
     // Stored totals + presence in one round trip. The participation legs are a separate,
     // conditional read: only rows whose totals are null (a pre-totals endpoint) need them, and
@@ -849,6 +881,8 @@ class GraphRepository implements GraphOnchainRepository {
           VersePageRow,
           | 'verseId'
           | 'memecoin'
+          | 'stage'
+          | 'participantCount'
           | 'totalGenesisFunds'
           | 'totalLeveragedInterest'
           | 'totalPreorderFunds'
@@ -858,7 +892,7 @@ class GraphRepository implements GraphOnchainRepository {
       chainId,
       `query VerseRaisedSums($ids: [BigInt!]) {
         verses(first: 1000, where: { verseId_in: $ids }) {
-          verseId memecoin totalGenesisFunds totalLeveragedInterest totalPreorderFunds
+          verseId memecoin stage participantCount totalGenesisFunds totalLeveragedInterest totalPreorderFunds
         }
         ${META_FRAGMENT}
       }`,
@@ -882,6 +916,11 @@ class GraphRepository implements GraphOnchainRepository {
           } satisfies VerseSummaryView['raised'],
         ]),
     );
+    const participants = new Map(
+      r.data.verses
+        .filter((verse) => typeof verse.participantCount === 'number')
+        .map((verse) => [verse.verseId, verse.participantCount as number]),
+    );
     const missing = r.data.verses.filter((verse) => !sums.has(verse.verseId));
     if (missing.length > 0) {
       const missingIds = missing.map((verse) => verse.verseId);
@@ -895,10 +934,17 @@ class GraphRepository implements GraphOnchainRepository {
         missing.map((verse) => ({ verseId: verse.verseId }) as VersePageRow),
         { verses: [], ...legs.data },
       );
-      for (const [id, entry] of sumsByLegs) sums.set(id, entry.raised);
+      for (const [id, entry] of sumsByLegs) {
+        sums.set(id, entry.raised);
+        participants.set(id, entry.participantCount);
+      }
     }
     return ok({
       sums,
+      participants,
+      stages: new Map(
+        r.data.verses.map((verse) => [verse.verseId, verse.stage as VerseSummaryView['stage']]),
+      ),
       present: new Map(r.data.verses.map((verse) => [verse.verseId, verse.memecoin])),
     });
   }
@@ -1058,6 +1104,29 @@ class GraphRepository implements GraphOnchainRepository {
         (sum, view) => sum + view.raised.genesis + view.raised.leveraged + view.raised.preorder,
         0n,
       ),
+    });
+  }
+
+  async getDeployedVerseIds(
+    chainId: number,
+  ): Promise<DataResult<{ verseIds: string[]; complete: boolean }>> {
+    // Minimal projection: the home page only needs the ids to dedupe economies across chains.
+    // At the 1000-row window an exactly-full page cannot be distinguished from truncation, so
+    // it reports incomplete and the caller degrades to null instead of under-reporting.
+    const r = await this.querySilently<{ verses: Array<{ verseId: string }> }>(
+      chainId,
+      `query DeployedVerseIds {
+        verses(first: 1000, orderBy: verseId, orderDirection: asc, where: { stage_in: ["locked", "unlocked"] }) {
+          verseId
+        }
+        ${META_FRAGMENT}
+      }`,
+      {},
+    );
+    if (r.status !== 'ok') return r;
+    return ok({
+      verseIds: r.data.verses.map((verse) => verse.verseId),
+      complete: r.data.verses.length < 1000,
     });
   }
 

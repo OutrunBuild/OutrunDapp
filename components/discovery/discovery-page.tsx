@@ -2,7 +2,9 @@ import {
   getChainVersePage,
   getChains,
   getDisplayAccount,
+  getRankedVerseRows,
   type Locale,
+  type RankedVerseSource,
   type VerseStage,
 } from '@/lib/data/site-data'
 
@@ -10,7 +12,7 @@ import {
 import { OutrunShell } from '../global/app-shell'
 import { getCopy } from '../global/copy'
 import { DiscoveryBrowser } from './discovery-browser'
-import { DISCOVERY_PAGE_SIZE, discoveryBrowserKey } from './discovery-href'
+import { DISCOVERY_PAGE_SIZE, SEARCH_MAX_PAGES, discoveryBrowserKey } from './discovery-href'
 import { legalSortForStage } from './sort-options'
 import { SourceRef } from '../global/signal-ui'
 
@@ -19,6 +21,13 @@ type QueryValue = string | string[] | undefined
 type DiscoveryPageProps = {
   locale: Locale
   searchParams: Record<string, QueryValue>
+}
+
+type DiscoveryPageData = {
+  verses: Awaited<ReturnType<typeof getRankedVerseRows>>['rows']
+  nextCursor: string | null
+  source: RankedVerseSource
+  hasMore: boolean
 }
 
 function first(value: QueryValue) {
@@ -42,10 +51,14 @@ export async function DiscoveryPage({ locale, searchParams }: DiscoveryPageProps
   // mode, preventing hidden filtering
   const mode = stage === 'genesis' && (modeValue === 'fast' || modeValue === 'normal') ? modeValue : 'all'
   const query = first(searchParams.query)?.slice(0, 80) ?? ''
-  // Server-side page: stage/mode/query filter and sort/order all apply at the data layer
-  // (subgraph where/orderBy, or a full-list sort for derived keys), so server memory and the
-  // RSC payload stay bounded.
-  const pageValue = Math.max(1, Math.floor(Number(first(searchParams.page))) || 1)
+  // Position axis (spec §7): keyword search keeps ?page=; ranked lists use ?cursor= only.
+  // The axes are mutually exclusive — a query ignores any cursor, and the ranked path ignores
+  // an old ?page= link (it is page one by definition).
+  const searchPage = Math.min(
+    SEARCH_MAX_PAGES,
+    Math.max(1, Math.floor(Number(first(searchParams.page))) || 1),
+  )
+  const cursor = query ? null : (first(searchParams.cursor) ?? null)
   const pageFilter = {
     ...(query ? {} : { stage }),
     ...(mode === 'all' ? {} : { fastGenesis: mode === 'fast' }),
@@ -60,18 +73,38 @@ export async function DiscoveryPage({ locale, searchParams }: DiscoveryPageProps
     chainValue && chainIds.includes(Number(chainValue))
       ? Number(chainValue)
       : (chainIds[0] ?? 0)
-  const page =
+  const page: DiscoveryPageData =
     chainId === 0
-      ? { rows: [], hasMore: false, chainIds }
-      : await getChainVersePage(
-          chainId,
-          pageFilter,
-          DISCOVERY_PAGE_SIZE,
-          (pageValue - 1) * DISCOVERY_PAGE_SIZE,
-          sort,
-          order,
-        )
-  const verses = page.rows
+      ? { verses: [], nextCursor: null, source: 'none', hasMore: false }
+      : query
+        ? await getChainVersePage(
+            chainId,
+            pageFilter,
+            DISCOVERY_PAGE_SIZE,
+            (searchPage - 1) * DISCOVERY_PAGE_SIZE,
+            sort,
+            order,
+          ).then((result) => ({
+            verses: result.rows,
+            nextCursor: null,
+            source: 'graph' as const,
+            hasMore: result.hasMore && searchPage < SEARCH_MAX_PAGES,
+          }))
+        : await getRankedVerseRows({
+            chainId,
+            stage,
+            mode,
+            query: '',
+            sort,
+            order,
+            cursor,
+            limit: DISCOVERY_PAGE_SIZE,
+          }).then((result) => ({
+            verses: result.rows,
+            nextCursor: result.nextCursor,
+            source: result.source,
+            hasMore: result.nextCursor != null,
+          }))
 
   return (
     <OutrunShell
@@ -108,11 +141,14 @@ export async function DiscoveryPage({ locale, searchParams }: DiscoveryPageProps
           query,
         })}
         locale={locale}
-        verses={verses}
+        verses={page.verses}
         chains={chains}
         chainIds={chainIds}
         hasMore={page.hasMore}
-        initialPage={pageValue}
+        nextCursor={page.nextCursor}
+        source={page.source}
+        initialPage={query ? searchPage : 1}
+        initialCursor={cursor}
         initialStage={stage}
         initialSort={sort}
         initialOrder={order}

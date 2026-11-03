@@ -19,6 +19,7 @@ import {
 import type {
   Locale,
   ChainInfo,
+  RankedVerseSource,
   Verse,
   VerseStage,
 } from '@/lib/data/site-data'
@@ -26,7 +27,14 @@ import type {
 import { getCopy } from '../global/copy'
 import { ChainLogoMark } from '../global/chain-icons'
 import { verseHref } from '../global/routes'
-import { clearFiltersHref, discoveryHref, nextPageHref, stageTabHref } from './discovery-href'
+import {
+  clearFiltersHref,
+  discoveryHref,
+  nextCursorHref,
+  nextPageHref,
+  SEARCH_MAX_PAGES,
+  stageTabHref,
+} from './discovery-href'
 import { EconomyCard } from './economy-card'
 import { SORT_OPTIONS_BY_STAGE } from './sort-options'
 
@@ -38,8 +46,16 @@ type DiscoveryBrowserProps = {
   chains: ChainInfo[]
   /** all indexed chain ids (filter options; from the page result, never a second pull) */
   chainIds: number[]
+  /** keyword-search page axis: another Graph page exists under the 20-page cap */
   hasMore: boolean
+  /** rank table continuation token (null in search mode / on the last page) */
+  nextCursor: string | null
+  /** degradation ladder rung that served this window (db / graph / live / none) */
+  source: RankedVerseSource
+  /** keyword-search page index (1 in the cursor axis) */
   initialPage: number
+  /** this window's cursor (null on a ranked first page / in search mode) */
+  initialCursor: string | null
   initialStage: VerseStage
   initialSort: string
   initialOrder: 'asc' | 'desc'
@@ -58,7 +74,9 @@ export function DiscoveryBrowser({
   chains,
   chainIds,
   hasMore,
+  nextCursor,
   initialPage,
+  initialCursor,
   initialStage,
   initialSort,
   initialOrder,
@@ -71,23 +89,32 @@ export function DiscoveryBrowser({
   const pathname = usePathname()
   const [queryInput, setQueryInput] = useState(initialQuery)
   const [pending, startTransition] = useTransition()
-  // Accumulated rows across ?page=+1 navigations: the remount key stays stable while
-  // only the page advances, so prior windows survive instead of being replaced.
+  // Accumulated rows across continuation navigations: the remount key stays stable while
+  // only the position advances, so prior windows survive instead of being replaced.
+  // Search advances by page; ranked lists advance by cursor.
   const [prevPage, setPrevPage] = useState(initialPage)
+  const [prevCursor, setPrevCursor] = useState(initialCursor)
+  const [prevNextCursor, setPrevNextCursor] = useState(nextCursor)
   const [prevVerses, setPrevVerses] = useState(verses)
   const [keptVerses, setKeptVerses] = useState<Verse[]>([])
   const [visibleCount, setVisibleCount] = useState(GRID_BATCH_SIZE)
   const [showBackToTop, setShowBackToTop] = useState(false)
   const scrollAnchorRef = useRef<HTMLDivElement | null>(null)
 
-  // Fold the outgoing window into the kept rows when a new page arrives (render-phase
-  // state update, so the commit never flashes the replacement). Only the contiguous
-  // next page continues the accumulation; a gap (e.g. a manually edited ?page=) or a
-  // move back resets to the served window so the content still matches the URL.
-  if (initialPage !== prevPage) {
+  // Fold the outgoing window into the kept rows when the next window arrives (render-phase
+  // state update, so the commit never flashes the replacement). A cursor continues only when
+  // it is exactly the previous window's nextCursor; any other position (e.g. a shared URL,
+  // a back/forward jump) resets to the served window so the content still matches the URL.
+  if (initialPage !== prevPage || initialCursor !== prevCursor) {
+    const continued =
+      initialPage !== prevPage
+        ? initialPage === prevPage + 1
+        : initialCursor != null && initialCursor === prevNextCursor
     setPrevPage(initialPage)
+    setPrevCursor(initialCursor)
+    setPrevNextCursor(nextCursor)
     setPrevVerses(verses)
-    if (initialPage === prevPage + 1) {
+    if (continued) {
       const incomingIds = new Set(verses.map((verse) => verse.id))
       setKeptVerses((kept) =>
         [...kept, ...prevVerses].filter(
@@ -102,6 +129,7 @@ export function DiscoveryBrowser({
     }
   } else if (verses !== prevVerses) {
     setPrevVerses(verses)
+    setPrevNextCursor(nextCursor)
     setKeptVerses([])
   }
   const accumulatedVerses = [...keptVerses, ...verses]
@@ -114,6 +142,7 @@ export function DiscoveryBrowser({
     mode: initialMode,
     query: initialQuery,
     page: initialPage,
+    cursor: initialCursor,
   }
 
   function makeHref(changes: Partial<typeof currentParams>) {
@@ -136,7 +165,16 @@ export function DiscoveryBrowser({
   // the page boundary navigates to ?page=+1 (server renders the next window, scroll preserved)
   const shownVerses = visibleVerses.slice(0, visibleCount)
   const pageExhausted = shownVerses.length >= visibleVerses.length
-  const nextHref = hasMore && pageExhausted ? nextPageHref(pathname, currentParams) : null
+  // Continuation axis: keyword search walks ?page=, ranked lists walk ?cursor=. Exactly one
+  // is serialized, and only inside the filter fingerprint that produced it.
+  const nextHref =
+    hasMore && pageExhausted
+      ? initialQuery
+        ? nextPageHref(pathname, currentParams)
+        : nextCursor != null
+          ? nextCursorHref(pathname, currentParams, nextCursor)
+          : null
+      : null
 
   useEffect(() => {
     const node = scrollAnchorRef.current
@@ -382,6 +420,10 @@ export function DiscoveryBrowser({
           ) : null}
         </div>
       </section>
+
+      {initialQuery && initialPage >= SEARCH_MAX_PAGES ? (
+        <p className="economy-card__signal-note">{copy.discovery.searchExhausted}</p>
+      ) : null}
 
       <section className="discovery-results">
         {visibleVerses.length > 0 ? (

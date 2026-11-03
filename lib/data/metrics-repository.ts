@@ -1,6 +1,8 @@
-// Site read path for the million-verse ranking table (spec §7). Postgres answers the ordering
-// question (one index scan per sort, three parallel legs for the uAsset keys, merged at query
-// time by the *current* uAsset USD price); Graph only fills the card's display fields.
+// Site read path for the million-verse ranking tables (spec §7). Verse-level scalars live in
+// `verse_totals` (one row per verse, including the cross-chain sums); `verse_metrics` keeps only
+// per-chain values, so every ranking statement joins the two and drives from the index of the
+// sort column. Cross-asset sorts run three legs (one per raise asset) merged at query time by the
+// *current* uAsset USD price; Graph only fills the card's display fields.
 //
 // Cursor discipline: every boundary value stays a string. verse ids are uint256 and numeric
 // columns arrive from `pg` as strings — neither is ever parsed as a JS number on this path.
@@ -10,6 +12,8 @@
 // Degradation ladder (spec §10): db → graph (search) → live (first page only) → none. The
 // breaker opens on the first database failure, waits 30 s, then lets exactly one probe through.
 // A 10 s page cache (LRU 200) and a last-good page LRU (128) sit in front of the ladder.
+import 'server-only';
+
 import type { Verse } from './domain';
 import type { VerseCardView } from './graph/graph-repository';
 import type { VerseStage } from './types';
@@ -61,6 +65,17 @@ export type RankedVerseResult = {
   source: RankedVerseSource;
 };
 
+/** Home-page totals from the derived index (spec §3.4). Only the economy count is exposed:
+ *  participants are never derived here. `local_holders` is a per-verse distinct-marker count on
+ *  one chain, so summing it across verses counts one address once per verse — that is an upper
+ *  bound on unique users, NOT chain-wide address dedupe. The home participants KPI comes from
+ *  the Graph `ProtocolStats` row instead (see graph-repository.getHomeMetrics). */
+export type MetricTotals = {
+  /** COUNT(DISTINCT verse_id) over rows whose stage is locked/unlocked (spec §3.4). */
+  deployedVerseCount: number;
+  source: 'db';
+};
+
 export type MetricsRepositoryDeps = {
   pool?: MetricsPool | null;
   sourceMode?: 'auto' | 'db' | 'live';
@@ -74,36 +89,51 @@ export type MetricsRepositoryDeps = {
   pageCacheTtlMs?: number;
   breakerCooldownMs?: number;
   gateTtlMs?: number;
+  /** In-process cache for the home economy aggregate (default 60 s) */
+  metricTotalsTtlMs?: number;
   /** Existence-probe cache for unpriced assets (default 60 s) */
   probeTtlMs?: number;
+  /** Worker-heartbeat hard-stale window (default 1 h; `METRICS_STALE_MS`) */
+  staleMs?: number;
 };
 
 export type MetricsRepository = {
   getRankedVerseRows(params: RankedVerseParams): Promise<RankedVerseResult>;
+  /** Aggregates that cannot be derived from a page: null means "use the Graph fallback"
+   *  (live mode, no pool, breaker open, or a chain whose backfill is not done yet). */
+  getMetricTotals(): Promise<MetricTotals | null>;
+  /** Post-write: drop cached ranked pages so a recomputed row is visible immediately. The
+   *  last-good pages survive — they are the outage fallback, not a freshness cache. */
+  invalidatePages(): void;
 };
 
 // --- sort vocabulary ------------------------------------------------------------------------
 
 type SortKind = 'numeric' | 'timestamp';
 
+/** Which table owns the sort column. Verse-level scalars (all-chain sums) are on `verse_totals`;
+ *  timestamps and per-chain progress stay on `verse_metrics`. */
+type SortTable = 'metrics' | 'totals';
+
 type SortDefinition = {
   column: string;
   kind: SortKind;
   /** uAsset-denominated: needs the three-leg merge multiplied by the current asset USD price */
   crossAsset: boolean;
+  table: SortTable;
 };
 
 const SORT_DEFINITIONS: Record<string, SortDefinition> = {
-  createtime: { column: 'created_at', kind: 'timestamp', crossAsset: false },
-  endtime: { column: 'ends_at', kind: 'timestamp', crossAsset: false },
-  unlocktime: { column: 'unlocks_at', kind: 'timestamp', crossAsset: false },
-  participants: { column: 'omni_holders', kind: 'numeric', crossAsset: false },
-  progress: { column: 'progress_sort', kind: 'numeric', crossAsset: false },
-  stakingapr: { column: 'staking_apr', kind: 'numeric', crossAsset: false },
-  treasury: { column: 'treasury_usd', kind: 'numeric', crossAsset: false },
-  size: { column: 'size_uasset', kind: 'numeric', crossAsset: true },
-  marketcap: { column: 'market_cap_uasset', kind: 'numeric', crossAsset: true },
-  volume: { column: 'volume_uasset_24h', kind: 'numeric', crossAsset: true },
+  createtime: { column: 'created_at', kind: 'timestamp', crossAsset: false, table: 'metrics' },
+  endtime: { column: 'ends_at', kind: 'timestamp', crossAsset: false, table: 'metrics' },
+  unlocktime: { column: 'unlocks_at', kind: 'timestamp', crossAsset: false, table: 'metrics' },
+  participants: { column: 'omni_holders', kind: 'numeric', crossAsset: false, table: 'totals' },
+  progress: { column: 'progress_sort', kind: 'numeric', crossAsset: false, table: 'metrics' },
+  stakingapr: { column: 'staking_apr', kind: 'numeric', crossAsset: false, table: 'totals' },
+  treasury: { column: 'treasury_usd', kind: 'numeric', crossAsset: false, table: 'totals' },
+  size: { column: 'size_uasset', kind: 'numeric', crossAsset: true, table: 'totals' },
+  marketcap: { column: 'market_cap_uasset', kind: 'numeric', crossAsset: true, table: 'totals' },
+  volume: { column: 'volume_uasset_24h', kind: 'numeric', crossAsset: true, table: 'totals' },
 };
 
 /** Unknown keys share the spec's default order (registration time; spec §6 created_at). */
@@ -122,6 +152,7 @@ const MAX_LIMIT = 100;
 const DEFAULT_PAGE_CACHE_TTL_MS = 10_000;
 const DEFAULT_BREAKER_COOLDOWN_MS = 30_000;
 const DEFAULT_GATE_TTL_MS = 30_000;
+const DEFAULT_METRIC_TOTALS_TTL_MS = 60_000;
 const DEFAULT_PROBE_TTL_MS = 60_000;
 const PAGE_CACHE_LIMIT = 200;
 const LAST_GOOD_LIMIT = 128;
@@ -238,11 +269,36 @@ function asIso(value: unknown): string | null {
 }
 
 /**
- * Display-only conversion of a database numeric (string) to a human number by moving the
- * decimal point in string space. Ordering, keyset boundaries and the cursor never come through
- * here — those stay exact strings/BigInt in SQL.
+ * Display-only conversion of a database base-unit integer to a human number by moving the
+ * decimal point in string space. The backend stores E18-denominated money columns as
+ * `numeric(78,0)` base units, so `decimals` is the token's scale — not a fraction to append.
+ * Ordering, keyset boundaries and the cursor never come through here.
  */
 function displayDecimal(value: string | null, decimals: number): number | null {
+  if (value == null) return null;
+  let text = value.trim();
+  const negative = text.startsWith('-');
+  if (negative || text.startsWith('+')) text = text.slice(1);
+  if (!/^\d+(?:\.\d+)?$/.test(text)) return null;
+  const [whole] = text.split('.');
+  const sign = negative ? '-' : '';
+  if (decimals === 0) {
+    const parsed = Number(`${sign}${whole}`);
+    return Number.isFinite(parsed) ? parsed : null;
+  }
+  // Left-pad so the point always lands inside the padded digits ("1" with 18 decimals is
+  // 1e-18, not 1e18); a fractional part is truncated at the column's own scale.
+  const padded = whole.padStart(decimals + 1, '0');
+  const cut = padded.length - decimals;
+  const human = `${sign}${padded.slice(0, cut)}.${padded.slice(cut)}`;
+  const parsed = Number(human);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+/** Display-only conversion for a column that already carries a fractional part at
+ *  `decimals` scale (`numeric(18,6)` percentages, `numeric(20,6)` ratios, `numeric(38,6)`
+ *  USD). Appends zeros to reach the declared scale; no decimal-point shift. */
+function displayScaledDecimal(value: string | null, decimals: number): number | null {
   if (value == null) return null;
   let text = value.trim();
   const negative = text.startsWith('-');
@@ -289,7 +345,7 @@ function blankVerse(id: string, chainId: number, stage: VerseStage): Verse {
     raiseAsset: null,
     normalProgress: 0,
     leverageProgress: 0,
-    preorderProgress: 0,
+    preorderProgress: null,
     endsAt: null,
     preorderCapacityRatio: null,
     leverageInterestRate: null,
@@ -335,14 +391,14 @@ function hydrateRow(
   const base = card ?? blankVerse(id, chainId, stage);
   const marketCapBase = displayDecimal(asText(row.market_cap_uasset), E18_DECIMALS);
   const volumeBase = displayDecimal(asText(row.volume_uasset_24h), E18_DECIMALS);
-  const aprRatio = displayDecimal(asText(row.staking_apr), USD_DECIMALS);
+  const aprRatio = displayScaledDecimal(asText(row.staking_apr), USD_DECIMALS);
   const normal = displayDecimal(asText(row.genesis_raised), E18_DECIMALS) ?? 0;
   const leverage = displayDecimal(asText(row.leverage_interest), E18_DECIMALS) ?? 0;
   const preorder = displayDecimal(asText(row.preorder_raised), E18_DECIMALS) ?? 0;
   // progress_sort is max(normal, leverage) / threshold × 100 (six decimals). The threshold is a
   // card slot the rank table does not store, so recover it for display only; ordering and the
   // cursor never use this value.
-  const progressPercent = displayDecimal(asText(row.progress_sort), USD_DECIMALS);
+  const progressPercent = displayScaledDecimal(asText(row.progress_sort), USD_DECIMALS);
   const peak = Math.max(normal, leverage);
   const threshold =
     progressPercent != null && progressPercent > 0 && peak > 0
@@ -370,10 +426,14 @@ function hydrateRow(
     minSuccessThreshold: threshold ?? base.minSuccessThreshold,
     normalProgress: threshold != null ? (normal / threshold) * 100 : base.normalProgress,
     leverageProgress: threshold != null ? (leverage / threshold) * 100 : base.leverageProgress,
+    // Same threshold formula as the live list path (withListProgress): preorder over the
+    // verse's minimum success threshold. Without a derivable threshold the slot stays null —
+    // a seeded 0 would be a fabricated "0% preorder capacity".
+    preorderProgress: threshold != null ? (preorder / threshold) * 100 : null,
     marketCapUsd: marketCapBase != null && usdPrice != null ? marketCapBase * usdPrice : null,
     volume24h: volumeBase != null && usdPrice != null ? volumeBase * usdPrice : null,
     stakingApr: aprRatio != null ? aprRatio * APR_RATIO_TO_PERCENT : null,
-    treasuryFundUsd: displayDecimal(asText(row.treasury_usd), USD_DECIMALS),
+    treasuryFundUsd: displayScaledDecimal(asText(row.treasury_usd), USD_DECIMALS),
   };
 }
 
@@ -398,16 +458,76 @@ function createBuilder(): QueryBuilder {
   };
 }
 
-function sortTextExpression(column: string, kind: SortKind): string {
+/** `verse_totals` columns the card needs (verse-level slots; all-chain sums). */
+const TOTALS_CARD_COLUMNS = [
+  'verse_id',
+  'raise_asset',
+  'flash_genesis',
+  'landed_chain_ids',
+  'market_cap_uasset',
+  'size_uasset',
+  'omni_raised',
+  'omni_holders',
+  'volume_uasset_24h',
+  'staking_apr',
+  'treasury_usd',
+] as const;
+
+/** Same list without the id, for statements already taking `verse_id` from `verse_metrics`. */
+const TOTALS_JOIN_COLUMNS = TOTALS_CARD_COLUMNS.filter((column) => column !== 'verse_id');
+
+/** Per-chain columns the card needs (the metrics row of the viewed chain). */
+const METRICS_CARD_COLUMNS = [
+  'chain_id',
+  'stage',
+  'created_at',
+  'ends_at',
+  'unlocks_at',
+  'genesis_raised',
+  'leverage_interest',
+  'preorder_raised',
+  'local_holders',
+  'progress_sort',
+] as const;
+
+function selectColumns(alias: string, columns: readonly string[]): string {
+  return columns.map((column) => `${alias}.${column}`).join(', ');
+}
+
+/**
+ * Card columns ordered by the table that drives the scan: the driving table's columns first
+ * (including `verse_id`), the joined table's columns after it. No column name repeats, so the
+ * merged row keeps one value per slot and a totals value can never be overwritten by a stale
+ * per-chain copy.
+ */
+function cardColumns(driver: SortTable): string {
+  return driver === 'totals'
+    ? `${selectColumns('t', TOTALS_CARD_COLUMNS)}, ${selectColumns('m', METRICS_CARD_COLUMNS)}`
+    : `m.verse_id, ${selectColumns('m', METRICS_CARD_COLUMNS)}, ${selectColumns('t', TOTALS_JOIN_COLUMNS)}`;
+}
+
+/** The join, written so the sort owner is the leading (driving) relation. */
+function rankingFrom(driver: SortTable): string {
+  return driver === 'totals'
+    ? 'verse_totals t JOIN verse_metrics m ON m.verse_id = t.verse_id'
+    : 'verse_metrics m JOIN verse_totals t ON t.verse_id = m.verse_id';
+}
+
+function sortAlias(table: SortTable): 'm' | 't' {
+  return table === 'totals' ? 't' : 'm';
+}
+
+function sortTextExpression(alias: string, column: string, kind: SortKind): string {
   return kind === 'timestamp'
-    ? `to_char(m.${column} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`
-    : `m.${column}::text`;
+    ? `to_char(${alias}.${column} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`
+    : `${alias}.${column}::text`;
 }
 
 function modeClause(params: NormalizedRankedParams, builder: QueryBuilder): string {
   if (params.stage !== 'genesis' || params.mode === 'all') return '';
   const value = builder.param(params.mode === 'fast', 'boolean');
-  return ` AND m.flash_genesis = ${value}`;
+  // Genesis mode is a verse-level flag (identical on every chain), so it lives on totals.
+  return ` AND t.flash_genesis = ${value}`;
 }
 
 function boundaryClause(
@@ -421,7 +541,8 @@ function boundaryClause(
   const value = builder.param(segment.v, cast);
   const id = builder.param(segment.id, 'numeric');
   const operator = direction === 'asc' ? '>' : '<';
-  return ` AND (m.${definition.column}, m.verse_id) ${operator} (${value}, ${id})`;
+  const alias = sortAlias(definition.table);
+  return ` AND (${alias}.${definition.column}, ${alias}.verse_id) ${operator} (${value}, ${id})`;
 }
 
 function buildCrossAssetQuery(
@@ -438,6 +559,7 @@ function buildCrossAssetQuery(
   const directionSql = params.order === 'asc' ? 'ASC' : 'DESC';
   const outputLimit = params.limit + CARD_OVERFETCH;
   const legLimit = outputLimit * 2;
+  const alias = sortAlias(definition.table);
   const legs: string[] = [];
   for (const asset of CROSS_ASSETS) {
     // An unpriced asset participates only when its existence probe found no rows at all;
@@ -449,11 +571,12 @@ function buildCrossAssetQuery(
     const usdParam = builder.param(String(usd), 'numeric');
     const boundary = boundaryClause(definition, cursor?.seg[asset] ?? null, params.order, builder);
     legs.push(
-      `(SELECT m.*, ${sortTextExpression(definition.column, definition.kind)} AS sort_text,` +
-        ` ${usdParam} AS usd FROM verse_metrics m` +
-        ` WHERE m.chain_id = ${chainId} AND m.stage = ${stage} AND m.raise_asset = ${assetParam}` +
-        ` AND m.${definition.column} IS NOT NULL${mode}${boundary}` +
-        ` ORDER BY m.${definition.column} ${directionSql}, m.verse_id ${directionSql}` +
+      `(SELECT ${cardColumns(definition.table)},` +
+        ` ${sortTextExpression(alias, definition.column, definition.kind)} AS sort_text,` +
+        ` ${usdParam} AS usd FROM ${rankingFrom(definition.table)}` +
+        ` WHERE m.chain_id = ${chainId} AND m.stage = ${stage} AND t.raise_asset = ${assetParam}` +
+        ` AND ${alias}.${definition.column} IS NOT NULL${mode}${boundary}` +
+        ` ORDER BY ${alias}.${definition.column} ${directionSql}, ${alias}.verse_id ${directionSql}` +
         ` LIMIT ${legLimit})`,
     );
   }
@@ -480,12 +603,14 @@ function buildSingleKeyQuery(
     builder,
   );
   const directionSql = params.order === 'asc' ? 'ASC' : 'DESC';
+  const alias = sortAlias(definition.table);
   const text =
-    `SELECT m.*, ${sortTextExpression(definition.column, definition.kind)} AS sort_text` +
-    ` FROM verse_metrics m` +
+    `SELECT ${cardColumns(definition.table)},` +
+    ` ${sortTextExpression(alias, definition.column, definition.kind)} AS sort_text` +
+    ` FROM ${rankingFrom(definition.table)}` +
     ` WHERE m.chain_id = ${chainId} AND m.stage = ${stage}` +
-    ` AND m.${definition.column} IS NOT NULL${mode}${boundary}` +
-    ` ORDER BY m.${definition.column} ${directionSql}, m.verse_id ${directionSql}` +
+    ` AND ${alias}.${definition.column} IS NOT NULL${mode}${boundary}` +
+    ` ORDER BY ${alias}.${definition.column} ${directionSql}, ${alias}.verse_id ${directionSql}` +
     ` LIMIT ${fetchLimit}`;
   return { text, values: builder.values };
 }
@@ -527,13 +652,43 @@ class LruCache<T> {
       this.entries.delete(oldest);
     }
   }
+
+  clear(): void {
+    this.entries.clear();
+  }
 }
 
+type BreakerState = 'closed' | 'open' | 'half-open';
+
 type Breaker = {
-  state: 'closed' | 'open' | 'half-open';
+  state: BreakerState;
   openedAt: number;
   probing: boolean;
+  changedAt: number;
 };
+
+const DEFAULT_STALE_MS = 60 * 60_000;
+
+/** Transition logging (spec §10.2): one classified line per state change, never the raw
+ *  database error text. `ageMs` is the time spent in the state being left. */
+function logBreakerTransition(
+  source: string,
+  from: BreakerState,
+  to: BreakerState,
+  reason: string,
+  ageMs: number,
+): void {
+  if (from === to) return;
+  console.warn(
+    `[metrics] breaker ${from}->${to} source=${source} reason=${reason} ageMs=${Math.max(0, Math.round(ageMs))}`,
+  );
+}
+
+export function readMetricsStaleMs(): number {
+  const raw = process.env.METRICS_STALE_MS;
+  const parsed = raw == null ? Number.NaN : Number(raw);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : DEFAULT_STALE_MS;
+}
 
 function pageKey(sourceMode: string, params: NormalizedRankedParams): string {
   return JSON.stringify([
@@ -571,34 +726,59 @@ export function createMetricsRepository(deps: MetricsRepositoryDeps): MetricsRep
   const lastGood = new LruCache<RankedVerseResult>(LAST_GOOD_LIMIT, Number.POSITIVE_INFINITY);
   const breakerCooldownMs = deps.breakerCooldownMs ?? DEFAULT_BREAKER_COOLDOWN_MS;
   const gateTtlMs = deps.gateTtlMs ?? DEFAULT_GATE_TTL_MS;
+  const metricTotalsTtlMs = deps.metricTotalsTtlMs ?? DEFAULT_METRIC_TOTALS_TTL_MS;
   const probeTtlMs = deps.probeTtlMs ?? DEFAULT_PROBE_TTL_MS;
-  const breaker: Breaker = { state: 'closed', openedAt: 0, probing: false };
+  const staleMs = deps.staleMs ?? readMetricsStaleMs();
+  // Two breakers: one slow COUNT for the home KPI band must never degrade the ranked list,
+  // and a failing ranked page must not block the home aggregate (item: shared-breaker defect).
+  const rankedBreaker: Breaker = { state: 'closed', openedAt: 0, probing: false, changedAt: 0 };
+  const totalsBreaker: Breaker = { state: 'closed', openedAt: 0, probing: false, changedAt: 0 };
   let gate: { at: number; value: boolean } | null = null;
+  /** Last successful home aggregate, tagged with the backfill-gate state it was read under.
+   *  A gate transition (observed by backfillComplete) clears it, so a stale "ready" total can
+   *  never survive a backfill reset. Expired entries are retried, never served. */
+  let metricTotalsCache: { at: number; gateReady: boolean; value: MetricTotals } | null = null;
   const probeCache = new Map<string, { at: number; present: boolean }>();
 
-  function canAttemptDb(): boolean {
+  function canAttemptDb(breaker: Breaker, source: string): boolean {
     if (breaker.state === 'closed') return true;
     if (
       breaker.state === 'open' &&
       now() - breaker.openedAt >= breakerCooldownMs &&
       !breaker.probing
     ) {
+      const ageMs = now() - breaker.changedAt;
       breaker.state = 'half-open';
       breaker.probing = true;
+      breaker.changedAt = now();
+      logBreakerTransition(source, 'open', 'half-open', 'cooldown-elapsed', ageMs);
       return true;
     }
     return false;
   }
 
-  function noteDbSuccess(): void {
+  function noteDbSuccess(breaker: Breaker, source: string): void {
+    const from = breaker.state;
     breaker.state = 'closed';
     breaker.probing = false;
+    if (from !== 'closed') {
+      const ageMs = now() - breaker.changedAt;
+      breaker.changedAt = now();
+      logBreakerTransition(source, from, 'closed', 'probe-ok', ageMs);
+    }
   }
 
-  function noteDbFailure(): void {
+  /** `reason` is a classified label ('db-failure' | 'data-exception'), never the error text. */
+  function noteDbFailure(breaker: Breaker, source: string, reason: string): void {
+    const from = breaker.state;
     breaker.state = 'open';
     breaker.openedAt = now();
     breaker.probing = false;
+    if (from !== 'open') {
+      const ageMs = now() - breaker.changedAt;
+      breaker.changedAt = now();
+      logBreakerTransition(source, from, 'open', reason, ageMs);
+    }
   }
 
   async function expectedChains(): Promise<readonly number[]> {
@@ -607,8 +787,25 @@ export function createMetricsRepository(deps: MetricsRepositoryDeps): MetricsRep
     return TESTNET_CHAIN_IDS;
   }
 
-  /** auto-mode gate: every configured chain must have finished its backfill. */
-  async function backfillComplete(pool: MetricsPool): Promise<boolean> {
+  /** Worker liveness: a stopped heartbeat past the hard-stale window means the derived index is
+   *  frozen, so the site degrades to live rather than serving hours-old DB values forever. */
+  async function heartbeatFresh(pool: MetricsPool, current: number): Promise<boolean> {
+    const result = await pool.query(
+      'SELECT beat_at FROM service_heartbeat ORDER BY beat_at DESC LIMIT 1',
+    );
+    const beatAt = asIso(result.rows[0]?.beat_at);
+    if (beatAt == null) return false;
+    const ageMs = current - Date.parse(beatAt);
+    return Number.isFinite(ageMs) && ageMs <= staleMs;
+  }
+
+  /** auto-mode gate: every configured chain must have finished its backfill and the worker
+   *  heartbeat must be inside the stale window. Breaker must be the caller's own. */
+  async function backfillComplete(
+    pool: MetricsPool,
+    breaker: Breaker,
+    source: string,
+  ): Promise<boolean> {
     const current = now();
     // A cached gate answer is not database evidence, so it must not consume a half-open probe.
     if (breaker.state === 'closed' && gate && current - gate.at < gateTtlMs) return gate.value;
@@ -620,19 +817,23 @@ export function createMetricsRepository(deps: MetricsRepositoryDeps): MetricsRep
         if (chainId != null) done.set(chainId, asBoolean(row.backfill_done) === true);
       }
       const chains = await expectedChains();
-      const value = chains.every((chainId) => done.get(chainId) === true);
+      const backfilled = chains.every((chainId) => done.get(chainId) === true);
+      const value = backfilled ? await heartbeatFresh(pool, current) : false;
+      // A gate transition invalidates the aggregate read under the previous state immediately.
+      if (gate != null && gate.value !== value) metricTotalsCache = null;
       gate = { at: current, value };
-      noteDbSuccess();
+      noteDbSuccess(breaker, source);
       return value;
     } catch {
-      noteDbFailure();
+      noteDbFailure(breaker, source, 'gate-read-failed');
       return false;
     }
   }
 
   /** Does this chain/stage hold any row for `asset` that can take part in this sort? Index
-   *  prefix `(chain_id, stage, raise_asset, <col> DESC)` answers it with `LIMIT 1`. Cached per
-   *  asset + sort column so paging does not re-probe a structural gap (e.g. no BNB feed). */
+   *  prefix `(raise_asset, <col> DESC)` on totals answers the asset part and the join answers the
+   *  per-chain filter, with `LIMIT 1`. Cached per asset + sort column so paging does not re-probe
+   *  a structural gap (e.g. no BNB feed). */
   async function assetHasRows(
     pool: MetricsPool,
     params: NormalizedRankedParams,
@@ -643,13 +844,14 @@ export function createMetricsRepository(deps: MetricsRepositoryDeps): MetricsRep
     const cached = probeCache.get(key);
     // A cached answer is not database evidence, so it must never consume a half-open probe:
     // only a closed breaker may use the cache.
-    if (breaker.state === 'closed' && cached && now() - cached.at < probeTtlMs) {
+    if (rankedBreaker.state === 'closed' && cached && now() - cached.at < probeTtlMs) {
       return { present: cached.present, queried: false };
     }
     const result = await pool.query(
-      `SELECT 1 FROM verse_metrics
-       WHERE chain_id = $1::int AND stage = $2::text AND raise_asset = $3::text
-         AND ${column} IS NOT NULL
+      `SELECT 1 FROM verse_totals t
+       JOIN verse_metrics m ON m.verse_id = t.verse_id
+       WHERE m.chain_id = $1::int AND m.stage = $2::text AND t.raise_asset = $3::text
+         AND t.${column} IS NOT NULL
        LIMIT 1`,
       [params.chainId, params.stage, asset],
     );
@@ -833,12 +1035,12 @@ export function createMetricsRepository(deps: MetricsRepositoryDeps): MetricsRep
     if (sourceMode === 'live') return live(params, key, firstPage);
     const pool = deps.pool;
     if (!pool) return live(params, key, firstPage);
-    if (!canAttemptDb()) return live(params, key, firstPage);
+    if (!canAttemptDb(rankedBreaker, 'ranked-page')) return live(params, key, firstPage);
     if (sourceMode === 'auto') {
-      const ready = await backfillComplete(pool);
+      const ready = await backfillComplete(pool, rankedBreaker, 'ranked-page');
       if (!ready) return live(params, key, firstPage);
       // the gate read itself may have tripped the breaker
-      if (!canAttemptDb()) return live(params, key, firstPage);
+      if (!canAttemptDb(rankedBreaker, 'ranked-page')) return live(params, key, firstPage);
     }
 
     // Cross-asset ranks exist only in the common USD unit. An unpriced asset matters only when
@@ -864,7 +1066,7 @@ export function createMetricsRepository(deps: MetricsRepositoryDeps): MetricsRep
         }
         // Only an executed probe is database evidence. A cached answer must not consume a
         // half-open probe, and a probe that forces a degradation still proves the connection.
-        if (probed) noteDbSuccess();
+        if (probed) noteDbSuccess(rankedBreaker, 'ranked-page');
         if (presentAsset != null) {
           console.warn('[metrics] cross-asset ranking degraded: unpriced asset has rows', {
             sort: params.sort,
@@ -875,8 +1077,8 @@ export function createMetricsRepository(deps: MetricsRepositoryDeps): MetricsRep
       } catch (error) {
         // 22xxx means the database answered (bad input, not connectivity): close a half-open
         // probe instead of leaving it stuck, and never open the breaker for it.
-        if (isDataException(error)) noteDbSuccess();
-        else noteDbFailure();
+        if (isDataException(error)) noteDbSuccess(rankedBreaker, 'ranked-page');
+        else noteDbFailure(rankedBreaker, 'ranked-page', 'probe-failed');
         return live(params, key, firstPage);
       }
       rankedAssets = new Set(CROSS_ASSETS.filter((asset) => !unpriced.includes(asset)));
@@ -888,7 +1090,7 @@ export function createMetricsRepository(deps: MetricsRepositoryDeps): MetricsRep
 
     try {
       const result = await queryDb(pool, params, definition, cursor, prices, rankedAssets);
-      noteDbSuccess();
+      noteDbSuccess(rankedBreaker, 'ranked-page');
       lastGood.set(key, result, now());
       return result;
     } catch (error) {
@@ -899,19 +1101,19 @@ export function createMetricsRepository(deps: MetricsRepositoryDeps): MetricsRep
         if (cursor) {
           try {
             const result = await queryDb(pool, params, definition, null, prices, rankedAssets);
-            noteDbSuccess();
+            noteDbSuccess(rankedBreaker, 'ranked-page');
             lastGood.set(key, result, now());
             return result;
           } catch (retryError) {
-            if (isDataException(retryError)) noteDbSuccess();
-            else noteDbFailure();
+            if (isDataException(retryError)) noteDbSuccess(rankedBreaker, 'ranked-page');
+            else noteDbFailure(rankedBreaker, 'ranked-page', 'query-failed');
           }
         } else {
-          noteDbSuccess();
+          noteDbSuccess(rankedBreaker, 'ranked-page');
         }
         return live(params, key, firstPage);
       }
-      noteDbFailure();
+      noteDbFailure(rankedBreaker, 'ranked-page', 'query-failed');
       return live(params, key, firstPage);
     }
   }
@@ -926,6 +1128,65 @@ export function createMetricsRepository(deps: MetricsRepositoryDeps): MetricsRep
       // a `none` page is not cached: the next request should retry instead of pinning failure
       if (result.source !== 'none') pageCache.set(key, result, now());
       return result;
+    },
+
+    invalidatePages(): void {
+      pageCache.clear();
+    },
+
+    async getMetricTotals(): Promise<MetricTotals | null> {
+      // Explicit live mode never consults the index, matching getRankedVerseRows.
+      if (sourceMode === 'live') return null;
+      const pool = deps.pool;
+      if (!pool) return null;
+
+      // Auto mode resolves the backfill gate first. Its own 30 s cache makes the steady-state
+      // gate check SQL-free, and backfillComplete clears the aggregate on a gate transition.
+      let gateReady = true;
+      if (sourceMode === 'auto') {
+        if (!canAttemptDb(totalsBreaker, 'home-totals')) return null;
+        gateReady = await backfillComplete(pool, totalsBreaker, 'home-totals');
+        if (!gateReady) {
+          metricTotalsCache = null;
+          return null;
+        }
+        // the gate read itself may have tripped the breaker
+        if (!canAttemptDb(totalsBreaker, 'home-totals')) return null;
+      }
+
+      const cached = metricTotalsCache;
+      if (cached && cached.gateReady === gateReady && now() - cached.at < metricTotalsTtlMs) {
+        return cached.value;
+      }
+      // In db mode the cache check above runs before the breaker, so only a miss consumes a
+      // half-open probe; in auto mode backfillComplete already closed or left it untouched.
+      if (!canAttemptDb(totalsBreaker, 'home-totals')) return null;
+
+      try {
+        // COUNT(DISTINCT verse_id) is the spec's exact definition of "deployed economies";
+        // unlike the Graph fallback it has no 1000-row window. Rows are one per (verse, chain),
+        // so the DISTINCT is what folds a verse deployed on several chains into one economy.
+        // Participant totals are intentionally not derived here: `local_holders` is a per-verse
+        // distinct-marker count on one chain, so summing it is only an upper bound on unique
+        // users (one address counts once per verse), never chain-wide address dedupe. The home
+        // participants KPI keeps the Graph `ProtocolStats` source instead.
+        const result = await pool.query(
+          `SELECT count(DISTINCT verse_id)::int AS deployed_verse_count
+           FROM verse_metrics
+           WHERE stage IN ('locked', 'unlocked')`,
+        );
+        const count = asInteger(result.rows[0]?.deployed_verse_count);
+        noteDbSuccess(totalsBreaker, 'home-totals');
+        if (count == null) return null;
+        const value: MetricTotals = { deployedVerseCount: count, source: 'db' };
+        metricTotalsCache = { at: now(), gateReady, value };
+        return value;
+      } catch {
+        // A failed refresh never falls back to the cached value: an expired total is not new.
+        noteDbFailure(totalsBreaker, 'home-totals', 'aggregate-failed');
+        metricTotalsCache = null;
+        return null;
+      }
     },
   };
 }
@@ -1084,4 +1345,23 @@ async function getDefaultRepository(): Promise<MetricsRepository> {
  */
 export async function getRankedVerseRows(params: RankedVerseParams): Promise<RankedVerseResult> {
   return (await getDefaultRepository()).getRankedVerseRows(params);
+}
+
+/**
+ * Home-page economy total from the derived index. Null means the caller must use its Graph
+ * fallback: explicit live mode, no DATABASE_URL, breaker open, or auto-mode backfill not done.
+ */
+export async function getMetricTotals(): Promise<MetricTotals | null> {
+  return (await getDefaultRepository()).getMetricTotals();
+}
+
+/** Post-write ranked-page invalidation. A no-op when the repository (and its pool) was never
+ *  built — there is then nothing cached to drop. */
+export function invalidateRankedPages(): void {
+  if (!defaultRepository) return;
+  void defaultRepository
+    .then((repo) => repo.invalidatePages())
+    .catch(() => {
+      // a failed repository build has no cache; the next read re-attempts the build
+    });
 }

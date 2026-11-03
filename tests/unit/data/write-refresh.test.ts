@@ -40,6 +40,7 @@ const depsOf = (state: DepState): WriteRefreshDeps => ({
     if (state.primeFails) throw new Error('prime rpc down');
     state.primed = verseId;
   },
+  recompute: async () => true,
   sleep: async () => {
     state.sleeps += 1;
   },

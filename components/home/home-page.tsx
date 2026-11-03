@@ -125,15 +125,25 @@ export async function HomePage({ locale }: { locale: Locale }) {
         <section className="home-proof-band" aria-label={kpi.label}>
           <div className="home-proof-band__item">
             <span>{kpi.tvl}</span>
-            <strong data-numeric="true">{`$${formatMarketCap(homeMetrics.totalLocked)}`}</strong>
+            <strong data-numeric={homeMetrics.tvlUsd != null ? 'true' : undefined}>
+              {homeMetrics.tvlUsd != null
+                ? `$${formatMarketCap(homeMetrics.tvlUsd)}`
+                : copy.discovery.unavailable}
+            </strong>
           </div>
           <div className="home-proof-band__item">
             <span>{kpi.memecoins}</span>
-            <strong data-numeric="true">{homeMetrics.deployedVerseCount}</strong>
+            <strong data-numeric={homeMetrics.deployedVerseCount != null ? 'true' : undefined}>
+              {homeMetrics.deployedVerseCount ?? copy.discovery.unavailable}
+            </strong>
           </div>
           <div className="home-proof-band__item">
             <span>{kpi.users}</span>
-            <strong data-numeric="true">{formatMarketCap(homeMetrics.participantCount)}</strong>
+            <strong data-numeric={homeMetrics.participantCount != null ? 'true' : undefined}>
+              {homeMetrics.participantCount != null
+                ? formatMarketCap(homeMetrics.participantCount)
+                : copy.discovery.unavailable}
+            </strong>
           </div>
         </section>
       </section>

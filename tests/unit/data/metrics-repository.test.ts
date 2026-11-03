@@ -64,6 +64,9 @@ class CountingGraphPort implements GraphPort {
 type Call = { text: string; values: readonly unknown[] };
 type Result = { rows: readonly Record<string, unknown>[] };
 
+/** Only ranking statements alias their sort value; the unpriced-asset probe does not. */
+const isRanking = (call: Call) => call.text.includes('AS sort_text');
+
 function fakePool(handler: (call: Call) => Result | Promise<Result>) {
   const calls: Call[] = [];
   const pool: MetricsPool = {
@@ -217,11 +220,11 @@ describe('ranked repository', () => {
 
     expect(result.source).toBe('db');
     expect(result.rows.map((row) => row.id)).toEqual(['3', '2', '1']);
-    const ranking = calls.filter((call) => call.text.includes('FROM verse_metrics'));
+    const ranking = calls.filter((call) => isRanking(call));
     expect(ranking).toHaveLength(1);
     expect(ranking[0]!.text.match(/UNION ALL/g)).toHaveLength(2);
     expect(ranking[0]!.text).toContain('* u.usd');
-    expect(ranking[0]!.text).toContain('m.market_cap_uasset IS NOT NULL');
+    expect(ranking[0]!.text).toContain('t.market_cap_uasset IS NOT NULL');
     // one USD price parameter per priced asset
     expect(ranking[0]!.values).toContain('3000');
     expect(ranking[0]!.values).toContain('600');
@@ -239,8 +242,8 @@ describe('ranked repository', () => {
 
     await repo.getRankedVerseRows({ ...baseParams, cursor: mismatched });
 
-    const ranking = calls.find((call) => call.text.includes('FROM verse_metrics'))!;
-    expect(ranking.text).not.toContain('m.verse_id) < (');
+    const ranking = calls.find((call) => isRanking(call))!;
+    expect(ranking.text).not.toContain('t.verse_id) < (');
   });
 
   it('applies the per-asset keyset boundary when the fingerprint matches', async () => {
@@ -255,8 +258,8 @@ describe('ranked repository', () => {
 
     await repo.getRankedVerseRows({ ...baseParams, cursor });
 
-    const ranking = calls.find((call) => call.text.includes('FROM verse_metrics'))!;
-    expect(ranking.text).toContain('m.verse_id) < (');
+    const ranking = calls.find((call) => isRanking(call))!;
+    expect(ranking.text).toContain('t.verse_id) < (');
     expect(ranking.values).toContain('100');
     expect(ranking.values).toContain('9');
     // a null segment means "no more rows for this asset": that leg is not queried
@@ -264,21 +267,25 @@ describe('ranked repository', () => {
   });
 
   it('uses a single index path with IS NOT NULL for every single-key sort', async () => {
-    const columns: Record<string, string> = {
-      createtime: 'created_at',
-      endtime: 'ends_at',
-      unlocktime: 'unlocks_at',
-      participants: 'omni_holders',
-      progress: 'progress_sort',
-      stakingapr: 'staking_apr',
-      treasury: 'treasury_usd',
+    const columns: Record<string, { column: string; alias: 'm' | 't' }> = {
+      createtime: { column: 'created_at', alias: 'm' },
+      endtime: { column: 'ends_at', alias: 'm' },
+      unlocktime: { column: 'unlocks_at', alias: 'm' },
+      participants: { column: 'omni_holders', alias: 't' },
+      progress: { column: 'progress_sort', alias: 'm' },
+      stakingapr: { column: 'staking_apr', alias: 't' },
+      treasury: { column: 'treasury_usd', alias: 't' },
     };
-    for (const [sort, column] of Object.entries(columns)) {
+    for (const [sort, { column, alias }] of Object.entries(columns)) {
       const { repo, calls } = repository(() => ({ rows: [metricsRow()] }));
       await repo.getRankedVerseRows({ ...baseParams, sort });
-      const ranking = calls.find((call) => call.text.includes('FROM verse_metrics'))!;
+      const ranking = calls.find((call) => isRanking(call))!;
       expect(ranking.text).not.toContain('UNION ALL');
-      expect(ranking.text).toContain(`${column} IS NOT NULL`);
+      expect(ranking.text).toContain(`${alias}.${column} IS NOT NULL`);
+      expect(ranking.text).toContain(
+        alias === 't' ? 'FROM verse_totals t' : 'FROM verse_metrics m',
+      );
+      expect(ranking.text).toContain('JOIN');
     }
   });
 
@@ -290,7 +297,7 @@ describe('ranked repository', () => {
       seg: { '*': { v: '2026-10-01T00:00:00.000000Z', id: '7' } },
     });
     await repo.getRankedVerseRows({ ...baseParams, sort: 'createtime', order: 'asc', cursor });
-    const ranking = calls.find((call) => call.text.includes('FROM verse_metrics'))!;
+    const ranking = calls.find((call) => isRanking(call))!;
     expect(ranking.text).toContain('m.verse_id) > (');
     expect(ranking.text).toContain('ASC');
   });
@@ -298,8 +305,8 @@ describe('ranked repository', () => {
   it('filters fast/normal genesis modes and never applies the mode filter to other stages', async () => {
     const fast = repository(() => ({ rows: [metricsRow()] }));
     await fast.repo.getRankedVerseRows({ ...baseParams, sort: 'createtime', mode: 'fast' });
-    const fastQuery = fast.calls.find((call) => call.text.includes('FROM verse_metrics'))!;
-    expect(fastQuery.text).toContain('m.flash_genesis = $');
+    const fastQuery = fast.calls.find((call) => isRanking(call))!;
+    expect(fastQuery.text).toContain('t.flash_genesis = $');
     expect(fastQuery.values).toContain(true);
 
     const locked = repository(() => ({ rows: [metricsRow({ stage: 'locked' })] }));
@@ -309,9 +316,7 @@ describe('ranked repository', () => {
       mode: 'fast',
       sort: 'createtime',
     });
-    expect(
-      locked.calls.find((call) => call.text.includes('FROM verse_metrics'))!.text,
-    ).not.toContain('flash_genesis');
+    expect(locked.calls.find((call) => isRanking(call))!.text).not.toContain('flash_genesis = $');
   });
 
   it('opens the breaker on the first database failure and recovers after a half-open probe', async () => {
@@ -319,7 +324,7 @@ describe('ranked repository', () => {
     let fail = true;
     const { repo, calls } = repository(
       (call) => {
-        if (call.text.includes('FROM verse_metrics')) {
+        if (isRanking(call)) {
           if (fail) throw new Error('connection refused');
           return { rows: [metricsRow({ verse_id: '42' })] };
         }
@@ -333,13 +338,54 @@ describe('ranked repository', () => {
       expect(result.source).toBe('live');
     }
     // open after the first failure: the next two calls never touch the ranking table
-    expect(calls.filter((call) => call.text.includes('FROM verse_metrics'))).toHaveLength(1);
+    expect(calls.filter((call) => isRanking(call))).toHaveLength(1);
 
     now += 30_000;
     fail = false;
     const recovered = await repo.getRankedVerseRows(baseParams);
     expect(recovered.source).toBe('db');
     expect(recovered.rows.map((row) => row.id)).toEqual(['42']);
+  });
+
+  it('logs one classified line per breaker transition and never the raw database error', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      let now = 1_000;
+      let fail = true;
+      const { repo } = repository(
+        (call) => {
+          if (isRanking(call) && fail) {
+            throw new Error('connection refused to db-host-1:5432');
+          }
+          return { rows: [metricsRow()] };
+        },
+        { sourceMode: 'db', now: () => now, pageCacheTtlMs: 0 },
+      );
+
+      await repo.getRankedVerseRows(baseParams);
+      now += 30_000;
+      fail = false;
+      await repo.getRankedVerseRows(baseParams);
+
+      const lines = warn.mock.calls
+        .map((call) => String(call[0]))
+        .filter((line) => line.includes('breaker'));
+      expect(lines).toHaveLength(3);
+      expect(lines.map((line) => /source=(\S+)/.exec(line)?.[1])).toEqual([
+        'ranked-page',
+        'ranked-page',
+        'ranked-page',
+      ]);
+      expect(lines.map((line) => /reason=(\S+)/.exec(line)?.[1])).toEqual([
+        'query-failed',
+        'cooldown-elapsed',
+        'probe-ok',
+      ]);
+      expect(lines.every((line) => /ageMs=\d+/.test(line))).toBe(true);
+      expect(JSON.stringify(warn.mock.calls)).not.toContain('db-host-1');
+    } finally {
+      warn.mockRestore();
+    }
   });
 
   it('auto mode does not read the ranking table while any chain is still backfilling', async () => {
@@ -360,7 +406,7 @@ describe('ranked repository', () => {
     const result = await repo.getRankedVerseRows(baseParams);
 
     expect(result.source).toBe('live');
-    expect(calls.some((call) => call.text.includes('FROM verse_metrics'))).toBe(false);
+    expect(calls.some((call) => isRanking(call))).toBe(false);
   });
 
   it('auto mode treats a missing sync_state row as not backfilled', async () => {
@@ -373,7 +419,7 @@ describe('ranked repository', () => {
     );
     const result = await repo.getRankedVerseRows(baseParams);
     expect(result.source).toBe('live');
-    expect(calls.some((call) => call.text.includes('FROM verse_metrics'))).toBe(false);
+    expect(calls.some((call) => isRanking(call))).toBe(false);
   });
 
   it('serves the db page from the 10s page cache and refreshes after the TTL', async () => {
@@ -383,11 +429,11 @@ describe('ranked repository', () => {
     });
     await repo.getRankedVerseRows(baseParams);
     await repo.getRankedVerseRows(baseParams);
-    expect(calls.filter((call) => call.text.includes('FROM verse_metrics'))).toHaveLength(1);
+    expect(calls.filter((call) => isRanking(call))).toHaveLength(1);
 
     now += 10_001;
     await repo.getRankedVerseRows(baseParams);
-    expect(calls.filter((call) => call.text.includes('FROM verse_metrics'))).toHaveLength(2);
+    expect(calls.filter((call) => isRanking(call))).toHaveLength(2);
   });
 
   it('falls back to the last-good page when live also fails, otherwise to none', async () => {
@@ -396,7 +442,7 @@ describe('ranked repository', () => {
     let liveFails = false;
     const { repo } = repository(
       (call) => {
-        if (call.text.includes('FROM verse_metrics') && dbFails) throw new Error('down');
+        if (isRanking(call) && dbFails) throw new Error('down');
         return { rows: [metricsRow({ verse_id: '11' })] };
       },
       {
@@ -466,9 +512,9 @@ describe('ranked repository', () => {
       const result = await repo.getRankedVerseRows({ ...baseParams, cursor: forged });
       expect(result.source).toBe('db');
     }
-    const ranking = calls.filter((call) => call.text.includes('FROM verse_metrics'));
+    const ranking = calls.filter((call) => isRanking(call));
     expect(ranking).toHaveLength(3);
-    expect(ranking.every((call) => !call.text.includes('m.verse_id) < ('))).toBe(true);
+    expect(ranking.every((call) => !call.text.includes('t.verse_id) < ('))).toBe(true);
   });
 
   it('treats a malformed timestamp boundary as the first page', async () => {
@@ -484,14 +530,14 @@ describe('ranked repository', () => {
       cursor: forged,
     });
     expect(result.source).toBe('db');
-    const ranking = calls.find((call) => call.text.includes('FROM verse_metrics'))!;
+    const ranking = calls.find((call) => isRanking(call))!;
     expect(ranking.text).not.toContain('m.verse_id) < (');
   });
 
   it('retries from the first page on a SQLSTATE 22 data exception without tripping the breaker', async () => {
     const { repo, calls } = repository(
       (call) => {
-        if (call.text.includes('m.verse_id) < (')) {
+        if (call.text.includes('t.verse_id) < (')) {
           const error = new Error('invalid input syntax') as Error & { code?: string };
           error.code = '22P02';
           throw error;
@@ -513,7 +559,7 @@ describe('ranked repository', () => {
     // still closed: a data exception is input, not a connection failure
     const second = await repo.getRankedVerseRows({ ...baseParams, cursor });
     expect(second.source).toBe('db');
-    expect(calls.filter((call) => call.text.includes('FROM verse_metrics'))).toHaveLength(4);
+    expect(calls.filter((call) => isRanking(call))).toHaveLength(4);
   });
 
   it('hydrates a card set with one verseId_in read instead of per-id point reads', async () => {
@@ -533,6 +579,156 @@ describe('ranked repository', () => {
     expect(port.requests[0]!.document).toContain('verseId_in');
     expect(port.requests[0]!.variables.ids).toEqual(ids);
     expect(cards.data[0]!.verseId).toBe(1n);
+  });
+
+  it('converts spec §6 base units to human amounts at the display boundary', async () => {
+    const { repo } = repository(
+      () => ({
+        rows: [
+          metricsRow({
+            genesis_raised: '100000000000000000000', // 100 uAsset
+            leverage_interest: '0',
+            preorder_raised: '50000000000000000000', // 50 uAsset
+            size_uasset: '100000000000000000000',
+            omni_raised: '100000000000000000000',
+            progress_sort: '50.000000',
+            market_cap_uasset: '220000000000000000000', // 220 uAsset
+            volume_uasset_24h: '7000000000000000000', // 7 uAsset
+            staking_apr: '5.688000',
+            treasury_usd: '1234.500000',
+            sort_text: '220000000000000000000',
+          }),
+        ],
+      }),
+      { sourceMode: 'db', priceOf: async () => 1 },
+    );
+
+    const result = await repo.getRankedVerseRows(baseParams);
+    const row = result.rows[0]!;
+    expect(row.marketCapUsd).toBe(220);
+    expect(row.volume24h).toBe(7);
+    expect(row.omniRaised).toBe(100);
+    expect(row.normalRaised).toBe(100);
+    expect(row.preorderRaised).toBe(50);
+    expect(row.participationSize).toBe(100);
+    expect(row.minSuccessThreshold).toBe(200);
+    expect(row.normalProgress).toBeCloseTo(50, 9);
+    // same threshold formula as withListProgress: 50 / 200 × 100
+    expect(row.preorderProgress).toBeCloseTo(25, 9);
+    expect(row.stakingApr).toBeCloseTo(568.8, 9);
+    expect(row.treasuryFundUsd).toBeCloseTo(1234.5, 9);
+  });
+
+  it('never fabricates a 0% preorder progress when the threshold is not derivable', async () => {
+    const { repo } = repository(
+      () => ({
+        rows: [
+          metricsRow({
+            verse_id: '1',
+            genesis_raised: '0',
+            leverage_interest: '0',
+            preorder_raised: '50000000000000000000',
+            progress_sort: '0.000000',
+          }),
+          metricsRow({
+            verse_id: '2',
+            genesis_raised: '0',
+            leverage_interest: '0',
+            preorder_raised: '0',
+            progress_sort: null,
+          }),
+        ],
+      }),
+      { sourceMode: 'db', pageCacheTtlMs: 0 },
+    );
+
+    const result = await repo.getRankedVerseRows(baseParams);
+    expect(result.rows.map((row) => row.preorderProgress)).toEqual([null, null]);
+  });
+
+  it('clears the page cache after a write but keeps the last-good page', async () => {
+    let now = 1_000;
+    let marketCap = '220000000000000000000';
+    const { repo, calls } = repository(
+      () => ({ rows: [metricsRow({ market_cap_uasset: marketCap })] }),
+      { sourceMode: 'db', now: () => now, priceOf: async () => 1 },
+    );
+
+    expect((await repo.getRankedVerseRows(baseParams)).rows[0]!.marketCapUsd).toBe(220);
+    marketCap = '330000000000000000000';
+    // still the cached page
+    expect((await repo.getRankedVerseRows(baseParams)).rows[0]!.marketCapUsd).toBe(220);
+
+    repo.invalidatePages();
+    expect((await repo.getRankedVerseRows(baseParams)).rows[0]!.marketCapUsd).toBe(330);
+    expect(calls.filter((call) => isRanking(call))).toHaveLength(2);
+
+    // the last-good page (served during an outage) survives the page-cache clear
+    let down = false;
+    const outage = repository(
+      (call) => {
+        if (down && isRanking(call)) throw new Error('down');
+        return { rows: [metricsRow()] };
+      },
+      { sourceMode: 'db', now: () => now, livePage: async () => Promise.reject(new Error('x')) },
+    );
+    expect((await outage.repo.getRankedVerseRows(baseParams)).source).toBe('db');
+    now += 10_001;
+    down = true;
+    outage.repo.invalidatePages();
+    expect((await outage.repo.getRankedVerseRows(baseParams)).source).toBe('db');
+  });
+
+  it('degrades to live once the worker heartbeat is older than the stale window', async () => {
+    let now = Date.UTC(2026, 10, 3, 12, 0, 0);
+    let beatAt = new Date(now - 10_000).toISOString();
+    const ready = STAGES.map((chain_id) => ({ chain_id, backfill_done: true }));
+    const { repo, calls } = repository(
+      (call) => {
+        if (call.text.includes('sync_state')) return { rows: ready };
+        if (call.text.includes('service_heartbeat')) return { rows: [{ beat_at: beatAt }] };
+        return { rows: [metricsRow({ verse_id: '99' })] };
+      },
+      { sourceMode: 'auto', now: () => now, staleMs: 60 * 60_000 },
+    );
+
+    expect((await repo.getRankedVerseRows(baseParams)).source).toBe('db');
+
+    // the gate cadence re-reads the heartbeat after 30 s and observes a stopped worker
+    now += 2 * 60 * 60_000;
+    beatAt = new Date(now - 2 * 60 * 60_000).toISOString();
+    const stale = await repo.getRankedVerseRows({ ...baseParams, sort: 'createtime' });
+    expect(stale.source).toBe('live');
+    expect(calls.some((call) => call.text.includes('service_heartbeat'))).toBe(true);
+  });
+
+  it('honours a configurable METRICS_STALE_MS window', async () => {
+    const now = Date.UTC(2026, 10, 3, 12, 0, 0);
+    const ready = STAGES.map((chain_id) => ({ chain_id, backfill_done: true }));
+    const { repo } = repository(
+      (call) => {
+        if (call.text.includes('sync_state')) return { rows: ready };
+        if (call.text.includes('service_heartbeat')) {
+          return { rows: [{ beat_at: new Date(now - 90_000).toISOString() }] };
+        }
+        return { rows: [metricsRow()] };
+      },
+      { sourceMode: 'auto', now: () => now, staleMs: 60_000 },
+    );
+    expect((await repo.getRankedVerseRows(baseParams)).source).toBe('live');
+  });
+
+  it('treats a missing heartbeat row as a stopped worker', async () => {
+    const { repo } = repository(
+      (call) =>
+        call.text.includes('sync_state')
+          ? { rows: STAGES.map((chain_id) => ({ chain_id, backfill_done: true })) }
+          : call.text.includes('service_heartbeat')
+            ? { rows: [] }
+            : { rows: [metricsRow()] },
+      { sourceMode: 'auto' },
+    );
+    expect((await repo.getRankedVerseRows(baseParams)).source).toBe('live');
   });
 
   it('asks the card loader exactly once for a whole page', async () => {
@@ -562,11 +758,7 @@ describe('ranked repository', () => {
       const result = await repo.getRankedVerseRows({ ...baseParams, sort: 'size' });
       expect(result.source).toBe('live');
     }
-    const ranked = calls.filter(
-      (call) =>
-        call.text.includes('FROM verse_metrics') &&
-        !call.text.includes('SELECT 1 FROM verse_metrics'),
-    );
+    const ranked = calls.filter(isRanking);
     expect(ranked).toHaveLength(0);
     warn.mockRestore();
   });
@@ -603,14 +795,14 @@ describe('ranked repository', () => {
       cursor: first.nextCursor,
     });
     expect(resumed.source).toBe('db');
-    const ranking = calls.filter((call) => call.text.includes('FROM verse_metrics')).at(-1)!;
-    expect(ranking.text).toContain('m.verse_id) < (');
+    const ranking = calls.filter((call) => isRanking(call)).at(-1)!;
+    expect(ranking.text).toContain('t.verse_id) < (');
   });
 
   it('serves the live first page for a stale cursor when the database is down', async () => {
     const { repo } = repository(
       (call) => {
-        if (call.text.includes('FROM verse_metrics')) throw new Error('down');
+        if (isRanking(call)) throw new Error('down');
         return { rows: [] };
       },
       { sourceMode: 'db', pageCacheTtlMs: 0 },
@@ -638,7 +830,7 @@ describe('ranked repository', () => {
   it('defaults to the registration-time axis when no sort is given', async () => {
     const { repo, calls } = repository(() => ({ rows: [metricsRow()] }));
     await repo.getRankedVerseRows({ chainId: CHAIN, stage: 'genesis', mode: 'all', limit: 24 });
-    const ranking = calls.find((call) => call.text.includes('FROM verse_metrics'))!;
+    const ranking = calls.find((call) => isRanking(call))!;
     expect(ranking.text).not.toContain('UNION ALL');
     expect(ranking.text).toContain('created_at IS NOT NULL');
   });
@@ -646,7 +838,7 @@ describe('ranked repository', () => {
   it('keeps an unpriced asset out of the merge when it has no rows', async () => {
     const { repo, calls } = repository(
       (call) => {
-        if (call.text.includes('SELECT 1 FROM verse_metrics')) return { rows: [] };
+        if (call.text.includes('SELECT 1 FROM verse_totals')) return { rows: [] };
         return {
           rows: [
             metricsRow({ verse_id: '1', raise_asset: 'UUSD' }),
@@ -665,7 +857,7 @@ describe('ranked repository', () => {
       calls.length = 0;
       const result = await repo.getRankedVerseRows({ ...baseParams, sort });
       expect(result.source).toBe('db');
-      expect(calls.some((call) => call.text.includes('SELECT 1 FROM verse_metrics'))).toBe(true);
+      expect(calls.some((call) => call.text.includes('SELECT 1 FROM verse_totals'))).toBe(true);
       const ranking = calls.find((call) => call.text.includes('UNION ALL'))!;
       expect(ranking.text.match(/UNION ALL/g)).toHaveLength(1);
       expect(ranking.values).not.toContain('UBNB');
@@ -678,7 +870,7 @@ describe('ranked repository', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const { repo, calls } = repository(
       (call) =>
-        call.text.includes('SELECT 1 FROM verse_metrics')
+        call.text.includes('SELECT 1 FROM verse_totals')
           ? { rows: [{ '?column?': 1 }] }
           : { rows: [metricsRow()] },
       {
@@ -700,7 +892,7 @@ describe('ranked repository', () => {
     let now = 1_000;
     const { repo, calls } = repository(
       (call) =>
-        call.text.includes('SELECT 1 FROM verse_metrics')
+        call.text.includes('SELECT 1 FROM verse_totals')
           ? { rows: [] }
           : { rows: [metricsRow({ verse_id: '1' })] },
       {
@@ -713,7 +905,7 @@ describe('ranked repository', () => {
 
     await repo.getRankedVerseRows({ ...baseParams, sort: 'marketcap' });
     await repo.getRankedVerseRows({ ...baseParams, sort: 'marketcap' });
-    const probes = () => calls.filter((call) => call.text.includes('SELECT 1 FROM verse_metrics'));
+    const probes = () => calls.filter((call) => call.text.includes('SELECT 1 FROM verse_totals'));
     expect(probes()).toHaveLength(1);
 
     now += 60_001;
@@ -726,7 +918,7 @@ describe('ranked repository', () => {
     let ubnbPriced = false;
     const { repo, calls } = repository(
       (call) =>
-        call.text.includes('SELECT 1 FROM verse_metrics')
+        call.text.includes('SELECT 1 FROM verse_totals')
           ? { rows: [metricsRow()] }
           : { rows: [metricsRow()] },
       {
@@ -756,7 +948,7 @@ describe('ranked repository', () => {
     let ubnbPriced = true;
     const { repo } = repository(
       (call) => {
-        if (call.text.includes('SELECT 1 FROM verse_metrics')) return { rows: [metricsRow()] };
+        if (call.text.includes('SELECT 1 FROM verse_totals')) return { rows: [metricsRow()] };
         if (failRanking) {
           failRanking = false;
           throw new Error('down');
@@ -793,7 +985,7 @@ describe('ranked repository', () => {
     let mode: 'connection' | 'data' | 'ok' = 'connection';
     const { repo } = repository(
       (call) => {
-        if (call.text.includes('FROM verse_metrics')) {
+        if (isRanking(call)) {
           if (mode === 'connection') throw new Error('down');
           if (mode === 'data') {
             const error = new Error('invalid input syntax') as Error & { code?: string };
@@ -842,12 +1034,12 @@ describe('ranked repository', () => {
     let ubnbPriced = false;
     const { repo } = repository(
       (call) => {
-        if (call.text.includes('SELECT 1 FROM verse_metrics') && mode === 'data') {
+        if (call.text.includes('SELECT 1 FROM verse_totals') && mode === 'data') {
           const error = new Error('invalid input syntax') as Error & { code?: string };
           error.code = '22P02';
           throw error;
         }
-        if (call.text.includes('FROM verse_metrics') && mode === 'connection') {
+        if (isRanking(call) && mode === 'connection') {
           throw new Error('down');
         }
         return { rows: [metricsRow()] };
@@ -874,5 +1066,195 @@ describe('ranked repository', () => {
     ubnbPriced = true;
     const recovered = await repo.getRankedVerseRows({ ...baseParams, sort: 'marketcap' });
     expect(recovered.source).toBe('db');
+  });
+});
+
+describe('getMetricTotals', () => {
+  const readyRows = STAGES.map((chain_id) => ({ chain_id, backfill_done: true }));
+  // far-future beat: fresh under every test clock, so the gate decisions below stay about
+  // backfill state rather than heartbeat age
+  const heartbeatRow = { beat_at: '9999-12-31T00:00:00.000Z' };
+
+  it('counts DISTINCT deployed verse ids from the index, not the Graph 1000-row window', async () => {
+    const { repo, calls } = repository(
+      (call) => {
+        if (call.text.includes('sync_state')) return { rows: readyRows };
+        if (call.text.includes('service_heartbeat')) return { rows: [heartbeatRow] };
+        return { rows: [{ deployed_verse_count: 5000 }] };
+      },
+      { sourceMode: 'auto' },
+    );
+
+    expect(await repo.getMetricTotals()).toEqual({
+      deployedVerseCount: 5000,
+      source: 'db',
+    });
+    const count = calls.find((call) => call.text.includes('count(DISTINCT verse_id)'));
+    expect(count?.text).toContain("stage IN ('locked', 'unlocked')");
+  });
+
+  it('returns null while any chain has not finished backfilling', async () => {
+    const { repo, calls } = repository(
+      (call) =>
+        call.text.includes('sync_state')
+          ? {
+              rows: [
+                { chain_id: 421614, backfill_done: true },
+                { chain_id: 84532, backfill_done: false },
+                { chain_id: 11155111, backfill_done: true },
+              ],
+            }
+          : { rows: [{ deployed_verse_count: 5000 }] },
+      { sourceMode: 'auto' },
+    );
+
+    expect(await repo.getMetricTotals()).toBeNull();
+    expect(calls.some((call) => call.text.includes('count(DISTINCT verse_id)'))).toBe(false);
+  });
+
+  it('returns null on a database failure without throwing', async () => {
+    const { repo } = repository(
+      () => {
+        throw new Error('down');
+      },
+      { sourceMode: 'db' },
+    );
+    await expect(repo.getMetricTotals()).resolves.toBeNull();
+  });
+
+  it('does not read the index in explicit live mode', async () => {
+    const { repo, calls } = repository(() => ({ rows: [{ deployed_verse_count: 5000 }] }), {
+      sourceMode: 'live',
+    });
+    expect(await repo.getMetricTotals()).toBeNull();
+    expect(calls).toHaveLength(0);
+  });
+
+  it('serves a cache hit without issuing SQL for 60 s', async () => {
+    let now = 1_000;
+    let count = 5000;
+    const { repo, calls } = repository(
+      (call) => {
+        if (call.text.includes('sync_state')) return { rows: readyRows };
+        if (call.text.includes('service_heartbeat')) return { rows: [heartbeatRow] };
+        return { rows: [{ deployed_verse_count: count }] };
+      },
+      { sourceMode: 'auto', now: () => now },
+    );
+
+    expect(await repo.getMetricTotals()).toEqual({ deployedVerseCount: 5000, source: 'db' });
+    expect(calls).toHaveLength(3); // sync gate + heartbeat + aggregate
+
+    now += 29_000; // inside both the 30 s gate cache and the 60 s aggregate cache
+    count = 5001;
+    expect(await repo.getMetricTotals()).toEqual({ deployedVerseCount: 5000, source: 'db' });
+    expect(calls).toHaveLength(3);
+  });
+
+  it('retries after the 60 s TTL instead of serving the expired total', async () => {
+    let now = 1_000;
+    let count = 5000;
+    const { repo, calls } = repository(
+      (call) => {
+        if (call.text.includes('sync_state')) return { rows: readyRows };
+        if (call.text.includes('service_heartbeat')) return { rows: [heartbeatRow] };
+        return { rows: [{ deployed_verse_count: count }] };
+      },
+      { sourceMode: 'auto', now: () => now },
+    );
+
+    await repo.getMetricTotals();
+    now += 61_000;
+    count = 5001;
+
+    expect(await repo.getMetricTotals()).toEqual({ deployedVerseCount: 5001, source: 'db' });
+    expect(calls.filter((call) => call.text.includes('count(DISTINCT verse_id)'))).toHaveLength(2);
+  });
+
+  it('invalidates the cached total immediately when the backfill gate flips', async () => {
+    let now = 1_000;
+    let backfillDone = true;
+    const { repo, calls } = repository(
+      (call) => {
+        if (call.text.includes('sync_state')) {
+          return { rows: STAGES.map((chain_id) => ({ chain_id, backfill_done: backfillDone })) };
+        }
+        if (call.text.includes('service_heartbeat')) return { rows: [heartbeatRow] };
+        return { rows: [{ deployed_verse_count: 5000 }] };
+      },
+      { sourceMode: 'auto', now: () => now },
+    );
+
+    expect(await repo.getMetricTotals()).toEqual({ deployedVerseCount: 5000, source: 'db' });
+
+    now += 30_000; // gate cache expires and observes the reset
+    backfillDone = false;
+    expect(await repo.getMetricTotals()).toBeNull();
+
+    backfillDone = true;
+    now += 30_000;
+    expect(await repo.getMetricTotals()).toEqual({ deployedVerseCount: 5000, source: 'db' });
+    expect(calls.filter((call) => call.text.includes('count(DISTINCT verse_id)'))).toHaveLength(2);
+  });
+
+  it('never serves an expired total when the refresh fails', async () => {
+    let now = 1_000;
+    let fail = false;
+    const { repo } = repository(
+      (call) => {
+        if (call.text.includes('sync_state')) return { rows: readyRows };
+        if (call.text.includes('service_heartbeat')) return { rows: [heartbeatRow] };
+        if (fail) throw new Error('down');
+        return { rows: [{ deployed_verse_count: 5000 }] };
+      },
+      { sourceMode: 'auto', now: () => now },
+    );
+
+    expect(await repo.getMetricTotals()).toEqual({ deployedVerseCount: 5000, source: 'db' });
+    now += 61_000;
+    fail = true;
+    expect(await repo.getMetricTotals()).toBeNull();
+    expect(await repo.getMetricTotals()).toBeNull();
+  });
+
+  it('a failed home aggregate does not open the ranked-list breaker', async () => {
+    let now = 1_000;
+    let fail = true;
+    const { repo } = repository(
+      (call) => {
+        if (call.text.includes('count(DISTINCT verse_id)')) {
+          if (fail) throw new Error('slow count');
+          return { rows: [{ deployed_verse_count: 5000 }] };
+        }
+        return { rows: [metricsRow({ verse_id: '3' })] };
+      },
+      { sourceMode: 'db', pageCacheTtlMs: 0, now: () => now },
+    );
+
+    expect(await repo.getMetricTotals()).toBeNull();
+    // the totals breaker is open, the ranked breaker is not
+    const ranked = await repo.getRankedVerseRows({ ...baseParams, sort: 'createtime' });
+    expect(ranked.source).toBe('db');
+
+    fail = false;
+    now += 30_000;
+    expect(await repo.getMetricTotals()).toEqual({ deployedVerseCount: 5000, source: 'db' });
+  });
+
+  it('an open ranked breaker does not block the home aggregate', async () => {
+    const { repo } = repository(
+      (call) => {
+        if (call.text.includes('count(DISTINCT verse_id)')) {
+          return { rows: [{ deployed_verse_count: 5000 }] };
+        }
+        throw new Error('ranked down');
+      },
+      { sourceMode: 'db', pageCacheTtlMs: 0 },
+    );
+
+    expect((await repo.getRankedVerseRows({ ...baseParams, sort: 'createtime' })).source).toBe(
+      'live',
+    );
+    expect(await repo.getMetricTotals()).toEqual({ deployedVerseCount: 5000, source: 'db' });
   });
 });

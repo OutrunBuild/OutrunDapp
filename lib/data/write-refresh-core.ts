@@ -36,6 +36,9 @@ export type WriteRefreshDeps = {
   invalidateVerseConfig: (verseId: string) => void;
   /** Re-read the verse detail so the fresh values are warm in every cache the page reads. */
   primeVerse: (verseId: string) => Promise<unknown>;
+  /** Ask the worker to materialise this verse's derived row now (POST /recompute). Failures are
+   *  expected and silent: the lanes converge on their own cadence. */
+  recompute: (chainId: number, verseId: string) => Promise<boolean>;
   sleep: (ms: number) => Promise<void>;
 };
 
@@ -54,10 +57,21 @@ export async function orchestrateVerseRefresh(
   deps.invalidateVerse(BigInt(input.verseId));
   deps.invalidateLists(input.chainId);
   deps.invalidateVerseConfig(input.verseId);
+  // Recompute runs beside the prime: the index is known to hold the row, so the worker's lanes
+  // can materialise it while the page caches warm. A dead endpoint or a throwing dependency is
+  // folded to false — the refresh itself must complete either way.
+  const recompute = (async () => {
+    try {
+      return await deps.recompute(input.chainId, input.verseId);
+    } catch {
+      return false;
+    }
+  })();
   try {
     await deps.primeVerse(input.verseId);
   } catch {
     // A failed prime leaves the caches cold — the next render's own blocking read fetches
     // fresh data, so the refresh still lands, one render later.
   }
+  await recompute;
 }
