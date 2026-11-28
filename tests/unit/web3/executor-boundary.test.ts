@@ -107,8 +107,8 @@ describe('runCalls × frozen 5792 wallet: happy path', () => {
     expect(sent!.from.toLowerCase()).toBe(EOA.toLowerCase());
     expect(sent!.chainId).toBe('0x61');
     expect(sent!.calls).toEqual([
-      { to: TOKEN, data: '0x095ea7b3ff' },
-      { to: ROUTER, data: '0x759439b0000' },
+      { to: TOKEN, data: '0x095ea7b3ff', value: '0x0' },
+      { to: ROUTER, data: '0x759439b0000', value: '0x0' },
     ]);
     // One visible terminal state; the batch id was announced before polling.
     expect(events.map((e) => e.type)).toEqual([
@@ -174,7 +174,7 @@ describe('runCalls × frozen 5792 wallet: wallet-side failures', () => {
     expect(events.map((e) => e.type)).toEqual(['preflight-ok', 'tx-reverted']);
   });
 
-  it('a batch that lands and reverts on-chain (500 + reverted receipt) is batch-reverted', async () => {
+  it('a batch that lands and reverts on-chain is reported from the replay, not guessed', async () => {
     const events: TxEvent[] = [];
     const wallet = new Fake5792Wallet({
       atomic: true,
@@ -185,7 +185,8 @@ describe('runCalls × frozen 5792 wallet: wallet-side failures', () => {
     expect(events.map((e) => e.type)).toEqual(['preflight-ok', 'calls-submitted', 'tx-reverted']);
     expect(events.find((e) => e.type === 'tx-reverted')).toEqual({
       type: 'tx-reverted',
-      kind: 'batch-reverted',
+      kind: 'reverted',
+      hash: HASH,
     });
   });
 
@@ -216,7 +217,8 @@ describe('runCalls × frozen 5792 wallet: wallet-side failures', () => {
     expect(events.map((e) => e.type)).toEqual(['preflight-ok', 'calls-submitted', 'tx-reverted']);
     expect(events.find((e) => e.type === 'tx-reverted')).toEqual({
       type: 'tx-reverted',
-      kind: 'batch-reverted',
+      kind: 'reverted',
+      hash: HASH,
     });
     expect(events.some((e) => e.type === 'receipt-success')).toBe(false);
   });
@@ -390,6 +392,55 @@ describe('runDirect × frozen 5792 wallet', () => {
     ]);
   });
 
+  it('names an unfunded gas balance instead of an unknown error', async () => {
+    const events: TxEvent[] = [];
+    const wallet = new Fake5792Wallet();
+    wallet.requests.length = 0;
+    (
+      wallet as unknown as {
+        request: (a: { method: string; params?: unknown }) => Promise<unknown>;
+      }
+    ).request = async (args) => {
+      wallet.requests.push({ method: args.method, params: args.params });
+      if (args.method === 'eth_chainId') return '0x61';
+      if (args.method === 'eth_sendTransaction') {
+        throw Object.assign(new Error('insufficient funds for gas * price + value'), {
+          code: -32000,
+        });
+      }
+      throw Object.assign(new Error('The method does not exist.'), { code: -32601 });
+    };
+    const spec = {
+      review: {
+        chainId: 97,
+        account: EOA,
+        targetContract: ROUTER,
+        functionName: 'claim',
+        inputs: '1',
+        minOutput: '—',
+        fee: '—',
+        gasPayer: EOA,
+        authorizationChange: '—',
+        estimatedGas: '—',
+        nativeBalance: '—',
+      },
+      expectedChainId: 97,
+      batchCallData: '0xdeadbeef' as Hex,
+      quoteId: 'q',
+      minOutput: '—',
+      slippageBps: 0,
+      deadline: 0,
+      manifestVersion: 'v1-rc',
+      direct: { to: ROUTER, data: '0xcafef00d' as Hex },
+    } as unknown as WriteSpec;
+    const outcome = await runDirect(
+      spec as WriteSpec & { direct: { to: Hex; data: Hex } },
+      depsFor(wallet, events),
+    );
+    expect(outcome).toBe('failed');
+    expect(events).toContainEqual({ type: 'tx-reverted', kind: 'gas' });
+  });
+
   it('reports pending when the receipt wait fails (unknown is not failure)', async () => {
     // The injected receipt rejection surfaces through the executor's [tx] console.error
     // observability; substitute the sink for this case only so the viem stack trace does
@@ -480,5 +531,85 @@ describe('runDirect × frozen 5792 wallet', () => {
       'receipt-pending',
     ]);
     txLogSink.mockRestore();
+  });
+});
+
+// EIP-5792 receipts carry a status only: the failure class comes from replaying the
+// same calls and decoding the contract's own revert data, never from a guess.
+describe('runCalls failed-batch explanation', () => {
+  const failWallet = () =>
+    new Fake5792Wallet({
+      atomic: true,
+      getCallsStatus: { kind: 'on-chain-failure', transactionHash: HASH },
+    });
+
+  it('decodes the contract revert the replay returns', async () => {
+    const events: TxEvent[] = [];
+    const wallet = failWallet();
+    const provider: Eip1193ProviderLike = {
+      request: async (args) => {
+        if (args.method === 'eth_call') {
+          throw Object.assign(new Error('execution reverted'), { data: '0xbf632b20' });
+        }
+        return wallet.request(args);
+      },
+    };
+    await runCalls(
+      sessionSpec(),
+      depsFor(wallet, events, () => false, provider),
+    );
+    expect(events.find((e) => e.type === 'tx-reverted')).toMatchObject({
+      kind: 'psm-cap-exceeded',
+      hash: HASH,
+    });
+  });
+
+  it('a replay that executes reports a plain on-chain revert, not a business cause', async () => {
+    const events: TxEvent[] = [];
+    const wallet = failWallet();
+    const provider: Eip1193ProviderLike = {
+      request: async (args) => {
+        if (args.method === 'eth_call') return '0x';
+        return wallet.request(args);
+      },
+    };
+    await runCalls(
+      sessionSpec(),
+      depsFor(wallet, events, () => false, provider),
+    );
+    expect(events.find((e) => e.type === 'tx-reverted')).toMatchObject({ kind: 'reverted' });
+  });
+});
+
+// The replay tells a gas shortfall apart from a contract revert: the batch executes
+// uncapped, but still fails at the gas the reverted transaction actually burnt.
+describe('runCalls out-of-gas classification', () => {
+  const DELEGATED = '0xef010063c0c19a282a1B52b07dD5a65b58948A07DAE32B';
+
+  it('reports out-of-gas when the replay needs more than the burnt gas', async () => {
+    const events: TxEvent[] = [];
+    const wallet = new Fake5792Wallet({ atomic: true });
+    const provider: Eip1193ProviderLike = {
+      request: async (args) => {
+        if (args.method === 'eth_getCode') return DELEGATED;
+        if (args.method === 'wallet_getCallsStatus') {
+          return {
+            status: 500,
+            receipts: [{ status: '0x0', transactionHash: HASH, gasUsed: '0x20000' }],
+          };
+        }
+        if (args.method === 'eth_call') {
+          const call = (args.params as [{ gas?: string }])[0];
+          if (call.gas != null) throw Object.assign(new Error('out of gas'), {});
+          return '0x';
+        }
+        return wallet.request(args);
+      },
+    };
+    await runCalls(
+      sessionSpec(),
+      depsFor(wallet, events, () => false, provider),
+    );
+    expect(events.find((e) => e.type === 'tx-reverted')).toMatchObject({ kind: 'out-of-gas' });
   });
 });

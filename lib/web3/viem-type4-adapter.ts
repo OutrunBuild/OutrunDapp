@@ -4,12 +4,12 @@
 // - Simulation is a raw eth_call carrying the identical authorizationList (viem 2.55.10
 //   types CallParameters without it, so the params object is built by hand — never let a
 //   formatter silently drop the list).
-// - Broadcast is the 7702 direct-send shape: build the type-4 locally, sign its raw hash
-//   via eth_sign (Privy's eth_sendTransaction/eth_signTransaction pipelines drop the
-//   authorizationList — 2026-10-25, SDK 3.38–3.51), broadcast via eth_sendRawTransaction.
+// - Broadcast is the raw type-4 shape: assemble and sign locally (secp256k1_sign over the
+//   unsigned tx hash) and send via eth_sendRawTransaction. The wallet's own
+//   sendTransaction drops the authorizationList and broadcasts an empty type-2 self-send
+//   instead (verified on-chain 2026-11-02).
 import {
   createPublicClient,
-  createWalletClient,
   custom,
   keccak256,
   numberToHex,
@@ -69,20 +69,13 @@ export function extractRevertData(error: unknown): Hex | undefined {
   return undefined;
 }
 
-/** RPC method missing / not exposed by this provider (mirrors tx-executor's classifier). */
-function isMethodUnavailable(error: unknown): boolean {
-  if (typeof error !== 'object' || error === null) return false;
-  const code = (error as { code?: unknown }).code;
-  if (code === -32601 || code === -32604) return true;
-  const message = String((error as { message?: unknown }).message ?? '');
-  return /not supported|not implemented|method not found|does not exist|not available|unsupported/i.test(
-    message,
-  );
-}
-
 /** Search bound for the execution measurement. A session batch above this is not a write
  *  this client can pay for; the flow fails closed rather than guess. */
 const MEASURE_GAS_CEILING = 5_000_000n;
+
+/** Buffer on top of the measured/estimated size. The authorization verification and the
+ *  cold delegated-code load drift between quote and mine, so never send the raw number. */
+const GAS_BUFFER_PERCENT = 120n;
 
 /**
  * Whether a failed call failed for lack of gas. Anything else (transport, rate limit, a
@@ -97,6 +90,19 @@ function isGasShortfall(error: unknown): boolean {
   );
 }
 
+/**
+ * Dateless execution failure. An inner frame that runs out of gas surfaces as a bare
+ * "execution reverted" (EIP-150 63/64: the outer frame keeps its gas and reverts with
+ * empty returndata), never as "out of gas". A revert that names its cause carries data
+ * and is not bare. Verified against Privy's Sepolia RPC: the same batch reverts bare at
+ * 113k/200k and executes at 300k.
+ */
+function isBareRevert(error: unknown): boolean {
+  const message = String((error as { message?: unknown })?.message ?? error);
+  const details = String((error as { details?: unknown })?.details ?? '');
+  return /revert/i.test(`${message} ${details}`);
+}
+
 /** One-line cause for a fail-closed error message (the original error object keeps the rest). */
 function describeError(error: unknown): string {
   const message = String((error as { message?: unknown })?.message ?? error ?? 'unknown');
@@ -104,11 +110,15 @@ function describeError(error: unknown): string {
 }
 
 /**
- * Size a delegated batch by EXECUTING it. eth_call carries the authorizationList where
- * eth_estimateGas may accept and silently ignore it, so when an estimate proves it never
- * ran the batch (intrinsic answer), bisect the real call instead of inventing a limit.
- * Null = the call executes nothing even at intrinsic gas (the list is ignored there too),
- * i.e. the size is unknowable and the caller must fail closed.
+ * Measure a delegated batch by EXECUTING it, the way `eth_estimateGas` does internally.
+ *
+ * Needed because the embedded-wallet provider strips `authorizationList` from
+ * `eth_estimateGas` (returns intrinsic only) while passing it on `eth_call` — so on this
+ * transport the estimate is unusable and the call is the only honest measurement.
+ * Bisecting up is local simulation, not a retry of the user's transaction.
+ *
+ * `null` = the call executes nothing even at intrinsic gas (the list is ignored there
+ * too), i.e. the size is unknowable and the caller must fail closed.
  */
 async function measureDelegatedGas(
   input: {
@@ -141,6 +151,11 @@ async function measureDelegatedGas(
       return true;
     } catch (error) {
       if (isGasShortfall(error)) return false;
+      // A revert that carries data means the batch itself is broken: throw, never
+      // silently outgrow it. A dateless revert is the EIP-150 shape of an inner frame
+      // running dry — the batch needs more gas, so keep bisecting up.
+      if (extractRevertData(error) != null) throw error;
+      if (isBareRevert(error)) return false;
       throw error;
     }
   };
@@ -165,12 +180,14 @@ async function measureDelegatedGas(
 
 /**
  * Gas limit for a self-executed type-4 batch, shared by the send path and the in-app gas
- * preview so both quote the same number. An EOA without code answers eth_estimateGas with
- * its intrinsic cost only, so the authorization must ride along with the estimate: viem
- * accepts the signed `authorizationList` on estimateGas and the node then executes the
- * delegated batch exactly as it will at send time. The intrinsic floor keeps a probe that
- * ran before signing (no list yet) from going out below what the pool accepts
- * (EIP-7702: 25,000 gas per entry).
+ * preview so both quote the same number.
+ *
+ * Prefers the node estimate carrying the signed `authorizationList`. An intrinsic-only
+ * answer with a list attached means the transport dropped the list (the embedded-wallet
+ * provider does this on `eth_estimateGas`) or the authorization was skipped (EIP-7702
+ * ignores invalid tuples silently): both leave the estimate describing a different
+ * transaction, so the batch is measured by executing it instead. The intrinsic floor
+ * keeps a probe taken before signing from going out below what the pool accepts.
  */
 export async function resolveType4GasLimit(input: {
   provider: { request: Eip1193RequestFn };
@@ -195,6 +212,9 @@ export async function resolveType4GasLimit(input: {
     value: input.value ?? 0n,
     ...(input.nonce != null ? { nonce: input.nonce } : {}),
   };
+  const count = BigInt(input.authorizationCount ?? 0);
+  const intrinsic = 21_000n + 25_000n * count + 16n * BigInt((input.data.length - 2) / 2);
+  const floor = intrinsic + 20_000n;
   let estimate: bigint | null = null;
   let estimateFailure: unknown = null;
   try {
@@ -211,24 +231,13 @@ export async function resolveType4GasLimit(input: {
         : {}),
     });
   } catch (error) {
-    // null: the branch below decides (a list-carrying estimate must be measured, not guessed).
-    // The node's rejection reason is the only diagnosis for the fail-closed error below.
     estimateFailure = error;
-    if (process.env.NODE_ENV !== 'production') {
-      console.error('[tx] gas estimate rejected', error);
-    }
   }
-  const count = BigInt(input.authorizationCount ?? 0);
-  const intrinsic = 21_000n + 25_000n * count + 16n * BigInt((input.data.length - 2) / 2);
-  const floor = intrinsic + 20_000n;
   const signedAuthorizations = input.authorizationList;
-  // A list-carrying estimate is the only trustworthy size: an intrinsic-only answer means
-  // the node never ran the delegated batch, and a rejected request tells us nothing at all.
-  // Both are measured by executing the real call; an unmeasurable batch fails closed.
   if (signedAuthorizations?.length && (estimate == null || estimate <= intrinsic)) {
-    if (process.env.NODE_ENV !== 'production') {
-      console.error('[tx] gas estimate ignored the authorizationList; measuring the batch');
-    }
+    // Expected on the embedded-wallet transport: eth_estimateGas does not carry the
+    // authorizationList there, so its answer describes a codeless EOA. Measure the
+    // batch itself instead of reporting the useless number.
     const measured = await measureDelegatedGas(
       {
         provider: input.provider,
@@ -242,10 +251,10 @@ export async function resolveType4GasLimit(input: {
     );
     if (measured == null) {
       throw new Error(
-        'outrun: the endpoint executed nothing at intrinsic gas (authorizationList ignored)',
+        'outrun: the batch could not be measured (no gas value executes it) — check the authorization and the batch',
       );
     }
-    return (measured * 125n) / 100n;
+    return (measured * GAS_BUFFER_PERCENT) / 100n;
   }
   // Without an estimate there is no size: never substitute a constant for a measurement.
   if (estimate == null) {
@@ -253,7 +262,7 @@ export async function resolveType4GasLimit(input: {
       cause: estimateFailure,
     });
   }
-  const buffered = (estimate * 125n) / 100n;
+  const buffered = (estimate * GAS_BUFFER_PERCENT) / 100n;
   return buffered > floor ? buffered : floor;
 }
 
@@ -264,7 +273,6 @@ export function buildType4Ports(input: {
 }): Type4Ports {
   const transport = custom({ request: input.provider.request });
   const publicClient = createPublicClient({ chain: input.chain, transport });
-  const walletClient = createWalletClient({ chain: input.chain, transport });
 
   return {
     getPendingNonce: (eoa: Hex) =>
@@ -310,7 +318,7 @@ export function buildType4Ports(input: {
         return { ok: false as const, revertData: extractRevertData(error) };
       }
     },
-    sendType4: async (tx: UnsignedType4) => {
+    sendType4: async (tx) => {
       const list = tx.authorizationList?.length ? tx.authorizationList : undefined;
       const gasLimit =
         tx.gasLimit ??
@@ -348,40 +356,18 @@ export function buildType4Ports(input: {
             authorizationList: list.map((a) => ({ ...a, yParity: toYParity(a) })),
           }
         : { ...base, type: 'eip1559' as const };
-      let signature: Hex;
-      try {
-        // 7702 direct-send: sign the raw transaction hash (keccak of the 0x04-prefixed
-        // unsigned serialization, no EIP-191 wrapper) and broadcast ourselves — see the
-        // file header for why the wallet-owned send cannot carry the authorizationList.
-        // secp256k1_sign is Privy's own raw-signing primitive (their toViemAccount's
-        // sign() uses exactly this); eth_sign is not exposed on embedded providers.
-        signature = (await input.provider.request({
-          method: 'secp256k1_sign',
-          params: [keccak256(serializeTransaction(request))],
-        })) as Hex;
-      } catch (error) {
-        // Wallets that own the full type-4 lifecycle keep their own send; on Privy a
-        // fallback broadcasts the authorization-less type-2 no-op, so make the detour
-        // visible instead of silent (observed on-chain 2026-10-25).
-        if (isMethodUnavailable(error)) {
-          if (process.env.NODE_ENV !== 'production') {
-            console.error('[tx] raw-hash signing unavailable, falling back to wallet send', error);
-          }
-          return walletClient.sendTransaction({
-            account: tx.eoa,
-            chain: input.chain,
-            to: tx.to,
-            data: tx.data,
-            value: tx.value,
-            nonce: tx.nonce,
-            // Absent list serializes as a plain type-2 (the delegated-account form).
-            ...(list ? { authorizationList: list } : {}),
-          });
-        }
-        throw error;
-      }
+      // The embedded provider's own sendTransaction DROPS the authorizationList: it
+      // broadcasts a plain type-2 self-send carrying the batch calldata, which a codeless
+      // EOA ignores — a successful, empty transaction (verified on-chain 2026-11-02:
+      // type 2, no logs, gas 55,264 for 0xfad4273d…7a02). So the type-4 is assembled and
+      // signed here: secp256k1_sign is Privy's own raw-hash primitive (no EIP-191), and
+      // the signed transaction is broadcast directly.
+      const signature = (await input.provider.request({
+        method: 'secp256k1_sign',
+        params: [keccak256(serializeTransaction(request))],
+      })) as Hex;
       if (typeof signature !== 'string' || signature.length !== 132) {
-        throw new Error('outrun: eth_sign returned a malformed signature');
+        throw new Error('outrun: secp256k1_sign returned a malformed signature');
       }
       const v = BigInt('0x' + signature.slice(130));
       const yParity = v === 28n || v === 1n ? 1 : 0;

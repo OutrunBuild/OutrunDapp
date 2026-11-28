@@ -6,21 +6,58 @@
  * (participation-panel confirmed state, components.md 交易签名状态 row): green ✓ plate +
  * two-tone title head, receipt ledger rows, explorer hash link, one full-width CTA. The
  * shell header carries the flow's own done-title. Echo rows must be captured by the caller
- * at click time — live flow state is usually cleared by the time the receipt opens.
+ * at click time — live flow state is usually cleared by the time the receipt opens. Rows
+ * that declare an `echo` stream get their value replaced by the receipt's real ERC20
+ * movement once it resolves; unresolvable legs keep the click-time quote.
  */
-import { Check, ExternalLink } from 'lucide-react'
+import { Check } from 'lucide-react'
 import Link from 'next/link'
+import type { Hex } from 'viem'
 
 import type { Locale } from '@/lib/data/site-data'
-import { getClientChainConfig } from '@/lib/web3/chains'
+import type { ReceiptLogView, TransferSide } from '@/lib/web3/transfer-receipt'
 
+import { fmtTokenAmountExact } from './amount-format'
 import { getCopy } from './copy'
-import { formatHex } from './signal-ui'
 import { ActionDialogShell } from './action-dialogs'
+import { TxHashLink } from './tx-hash-link'
+import { useReceiptEcho } from './use-receipt-echo'
 import { Button } from '@/components/ui/button'
 import { Dialog } from '@/components/ui/dialog'
 
-export type TxSuccessRow = { label: string; value: string; symbol?: string }
+/** One parseable ERC20 stream behind a row: the receipt's Transfers on `token` touching
+ *  `eoa` in `side` direction are the row's real amount. */
+export type TxSuccessEcho = {
+  eoa: Hex
+  token: Hex
+  side: TransferSide
+  decimals: number
+}
+
+export type TxSuccessRow = {
+  label: string
+  value: string
+  symbol?: string
+  echo?: TxSuccessEcho
+}
+
+/**
+ * Replace quoted row values with receipt actuals where the parser found the stream. Pure,
+ * unit-tested; `totals` aligns with `rows` by index (undefined = leg not on the receipt =
+ * keep the quote).
+ */
+export function mergeEchoRows(
+  rows: readonly TxSuccessRow[],
+  totals: readonly (bigint | undefined)[] | null,
+  locale: Locale,
+): TxSuccessRow[] {
+  if (totals == null) return [...rows]
+  return rows.map((row, index) => {
+    const total = totals[index]
+    if (row.echo == null || total == null) return row
+    return { ...row, value: fmtTokenAmountExact(total, row.echo.decimals, locale) }
+  })
+}
 
 export function TxSuccessDialog({
   locale,
@@ -32,6 +69,7 @@ export function TxSuccessDialog({
   rows,
   txHash,
   txChainId,
+  receiptLogs,
   cta,
 }: {
   locale: Locale
@@ -47,12 +85,23 @@ export function TxSuccessDialog({
   /** Optional receipt link: rendered only when the chain resolves an explorer URL. */
   txHash?: string | null
   txChainId?: number | null
+  /** The settled receipt's logs (from useTxSuccessGate): echo rows decode their real
+   *  amounts from these; absent/failed paths keep the click-time quotes. */
+  receiptLogs?: readonly ReceiptLogView[] | null
   /** Primary nav CTA; absent = a full-width Close that dismisses the dialog. */
   cta?: { label: string; href: string }
 }) {
   const copy = getCopy(locale)
-  const chain = txChainId != null ? getClientChainConfig(txChainId) : null
-  const explorer = chain?.status === 'ok' ? chain.config.explorer : null
+  // Echo backfill: rows carrying an echo stream get the receipt's real movement, decoded
+  // in place from the logs the pipeline handed up — no fetch, quotes stay on any gap.
+  const echoEoa = rows.find((row) => row.echo != null)?.echo?.eoa ?? null
+  const totals = useReceiptEcho({
+    logs: receiptLogs ?? null,
+    eoa: echoEoa,
+    legs: rows.map((row) => (row.echo ? { token: row.echo.token, side: row.echo.side } : null)),
+    enabled: open,
+  })
+  const mergedRows = mergeEchoRows(rows, totals, locale)
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <ActionDialogShell title={title} closeLabel={copy.common.close} compactTop>
@@ -66,9 +115,9 @@ export function TxSuccessDialog({
               {accent ? <span className="create-success-pop__title-accent">{accent}</span> : null}
             </p>
           </div>
-          {rows.length > 0 ? (
+          {mergedRows.length > 0 ? (
             <div className="tx-success__rows">
-              {rows.map((row, index) => (
+              {mergedRows.map((row, index) => (
                 // Receipt legs are static once captured, and label+value can legitimately
                 // repeat across legs (batch faucet claim echoes equal amounts per token).
                 <div key={index} className="tx-success__row">
@@ -81,20 +130,7 @@ export function TxSuccessDialog({
               ))}
             </div>
           ) : null}
-          {txHash && explorer ? (
-            <a
-              className="tx-success__hash"
-              href={`${explorer}/tx/${txHash}`}
-              target="_blank"
-              rel="noreferrer"
-            >
-              <span className="tx-success__hash-label">{copy.verse.txHash}</span>
-              <span className="tx-success__hash-value">
-                <span data-numeric>{formatHex(txHash)}</span>
-                <ExternalLink aria-hidden="true" className="size-3.5" />
-              </span>
-            </a>
-          ) : null}
+          <TxHashLink locale={locale} txHash={txHash} txChainId={txChainId} />
           {cta ? (
             <Button className="ax-ghost-cta" nativeButton={false} render={<Link href={cta.href} />}>
               {cta.label}

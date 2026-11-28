@@ -7,10 +7,11 @@
 import { z } from 'zod';
 import type { Chain } from 'viem';
 import { getAddress } from 'viem';
-import { arbitrumSepolia, base, baseSepolia, bsc, mainnet, sepolia } from 'viem/chains';
+import { arbitrumSepolia, base, baseSepolia, bsc, mainnet } from 'viem/chains';
 import deployment421614 from '../../deployments/421614.json';
 import deployment84532 from '../../deployments/84532.json';
 import deployment11155111 from '../../deployments/11155111.json';
+import { ETH_SEPOLIA } from './wallet-chains';
 
 export type EnvLookup = Record<string, string | undefined>;
 
@@ -148,7 +149,7 @@ const REGISTRY = new Map<number, RegistryEntry>([
   [56, mainnetEntry(56, bsc, 'https://bscscan.com', 30102)],
   [421614, { kind: 'deployed', viemChain: arbitrumSepolia, deployment: deployment421614 }],
   [84532, { kind: 'deployed', viemChain: baseSepolia, deployment: deployment84532 }],
-  [11155111, { kind: 'deployed', viemChain: sepolia, deployment: deployment11155111 }],
+  [11155111, { kind: 'deployed', viemChain: ETH_SEPOLIA, deployment: deployment11155111 }],
 ]);
 
 export type DeployedContracts = {

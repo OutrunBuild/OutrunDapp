@@ -9,9 +9,9 @@ import { useSyncExternalStore } from 'react';
 import { PrivyProvider } from '@privy-io/react-auth';
 import { createConfig } from '@privy-io/wagmi';
 import { custom, type Transport } from 'viem';
-import { arbitrumSepolia, baseSepolia, sepolia } from 'viem/chains';
+import { arbitrumSepolia, baseSepolia } from 'viem/chains';
 
-import { WALLET_CHAINS } from './wallet-chains';
+import { ETH_SEPOLIA, WALLET_CHAINS } from './wallet-chains';
 
 // Re-exported here because this module is the provider registry's public seam; the
 // canonical list lives in wallet-chains.ts so light validators can import it alone.
@@ -43,60 +43,6 @@ export function setActiveEip1193Provider(provider: Eip1193ProviderLike | null): 
 
 export function getActiveEip1193Provider(): Eip1193ProviderLike | null {
   return activeProvider;
-}
-
-/** Outcome of a provider-direct switch: `rejected` means the user said no (switch or
- * add-chain prompt declined) — retrying through the connector path would just re-prompt
- * them; `unsupported`/`no-provider` mean the direct route cannot complete (no wallet
- * provider, chain outside the app chainset, wallet-side failure) and the wagmi fallback
- * is the remaining route. */
-export type ProviderSwitchResult = 'switched' | 'rejected' | 'unsupported' | 'no-provider';
-
-/**
- * Provider-direct network switch: wallet_switchEthereumChain straight to the active
- * provider, wallet_addEthereumChain on 4902 (chain not added). The resolve is taken as
- * the answer here (no chainChanged wait, no re-read — the connector path has both);
- * execution gates re-read the live provider chainId themselves, so nothing rides on
- * wagmi's cached chainId.
- */
-export async function switchProviderChain(chainId: number): Promise<ProviderSwitchResult> {
-  const provider = activeProvider;
-  if (!provider) return 'no-provider';
-  const hex = `0x${chainId.toString(16)}`;
-  const chain = WALLET_CHAINS.find((entry) => entry.id === chainId);
-  try {
-    await provider.request({
-      method: 'wallet_switchEthereumChain',
-      params: [{ chainId: hex }],
-    });
-    return 'switched';
-  } catch (error) {
-    const code = (error as { code?: number }).code;
-    if (code === 4001) return 'rejected';
-    if (code !== 4902 || !chain) return 'unsupported';
-    try {
-      await provider.request({
-        method: 'wallet_addEthereumChain',
-        params: [
-          {
-            chainId: hex,
-            chainName: chain.name,
-            nativeCurrency: chain.nativeCurrency,
-            rpcUrls: [...chain.rpcUrls.default.http],
-            ...(chain.blockExplorers?.default.url
-              ? { blockExplorerUrls: [chain.blockExplorers.default.url] }
-              : {}),
-          },
-        ],
-      });
-      return 'switched';
-    } catch (addError) {
-      // A declined add prompt is the user saying no; any other failure is wallet-side
-      // (transient RPC errors land here) and the connector retry may still get past it.
-      const addCode = (addError as { code?: number }).code;
-      return addCode === 4001 ? 'rejected' : 'unsupported';
-    }
-  }
 }
 
 function subscribeProvider(listener: () => void): () => void {
@@ -138,7 +84,7 @@ export function buildChainTransports(): Record<(typeof WALLET_CHAINS)[number]['i
   return {
     [arbitrumSepolia.id]: transport(),
     [baseSepolia.id]: transport(),
-    [sepolia.id]: transport(),
+    [ETH_SEPOLIA.id]: transport(),
   };
 }
 
@@ -187,7 +133,7 @@ export function buildPrivyConfig(defaultChainId?: number | null): PrivyConfig {
     supportedChains: [...WALLET_CHAINS],
     // First session: Sepolia (the registration hub — launch reads and quotes live there).
     // Later loads: the stored pick, so the wallet comes up where the user left it.
-    defaultChain: preferred ?? sepolia,
+    defaultChain: preferred ?? ETH_SEPOLIA,
     embeddedWallets: {
       // Privy's own wallet popup is off site-wide: embedded signing is
       // silent and every write reports through the product's own surfaces instead.

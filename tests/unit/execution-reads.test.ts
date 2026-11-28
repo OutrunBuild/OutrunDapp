@@ -4,13 +4,16 @@ import type { Hex } from 'viem';
 
 import {
   deriveVersePreorderUsed,
+  invalidateStaticReads,
   poolSideKinds,
   quoteRegistrationFanOut,
   readAllowances,
   readErc20Meta,
   readGenesisLedger,
   readGenesisParticipation,
+  readMemecoinStakingFee,
   readPoolKey,
+  readStaticCall,
   readSwapQuote,
   readSwapSpotOutPerIn,
   readVerseAddresses,
@@ -277,6 +280,7 @@ describe('resolvePoolTokens', () => {
       governor: TOKEN_B,
     },
     contracts: { POLSplitter: ROUTER },
+    chainId: 97,
   };
 
   it('resolves registry sides without reads', async () => {
@@ -433,5 +437,145 @@ describe('quoteRegistrationFanOut', () => {
   it('a failed quote degrades to null instead of a fabricated 0', async () => {
     const reader = stubReader({});
     await expect(quoteRegistrationFanOut(reader, ROUTER, shape)).resolves.toBeNull();
+  });
+});
+
+describe('readMemecoinStakingFee', () => {
+  it('reads quoteMemecoinStaking and returns the base-unit fee', async () => {
+    let seen: { functionName: string; args?: readonly unknown[] } | null = null;
+    const reader: ContractReader = {
+      read: async (params) => {
+        seen = params;
+        return 1_234n;
+      },
+    };
+    await expect(
+      readMemecoinStakingFee(reader, ROUTER, {
+        memecoin: TOKEN_A,
+        receiver: TOKEN_B,
+        amount: 100n,
+      }),
+    ).resolves.toBe(1_234n);
+    const call = seen as unknown as { functionName: string; args?: readonly unknown[] };
+    expect(call.functionName).toBe('quoteMemecoinStaking');
+    expect(call.args).toEqual([TOKEN_A, TOKEN_B, 100n]);
+  });
+});
+
+const GET_PT_ABI = [
+  {
+    type: 'function',
+    name: 'getPT',
+    stateMutability: 'view',
+    inputs: [{ type: 'uint256' }],
+    outputs: [{ type: 'address' }],
+  },
+] as const;
+
+describe('readStaticCall: deployment-constant reads resolve once per chain', () => {
+  const call = (verseId: bigint) => ({
+    address: ROUTER,
+    abi: GET_PT_ABI,
+    functionName: 'getPT',
+    args: [verseId],
+  });
+  const countingReader = (answer: () => unknown): ContractReader & { calls: number } => {
+    const reader = {
+      calls: 0,
+      read: async () => {
+        reader.calls += 1;
+        return answer();
+      },
+    };
+    return reader;
+  };
+
+  it('reads the chain once for the same call and serves later callers from the cache', async () => {
+    const reader = countingReader(() => TOKEN_A);
+    await expect(readStaticCall<Hex>(reader, 97, call(511n))).resolves.toBe(TOKEN_A);
+    await expect(readStaticCall<Hex>(reader, 97, call(511n))).resolves.toBe(TOKEN_A);
+    expect(reader.calls).toBe(1);
+  });
+
+  it('keys the entry by chain and calldata: another chain or another verse reads again', async () => {
+    const reader = countingReader(() => TOKEN_A);
+    await readStaticCall(reader, 97, call(512n));
+    await readStaticCall(reader, 84532, call(512n));
+    await readStaticCall(reader, 97, call(513n));
+    expect(reader.calls).toBe(3);
+  });
+
+  it('retries after a failed read instead of caching the failure', async () => {
+    let failing = true;
+    const reader = countingReader(() => {
+      if (failing) throw new Error('node hiccup');
+      return TOKEN_A;
+    });
+    await expect(readStaticCall<Hex>(reader, 97, call(514n))).rejects.toThrow('node hiccup');
+    failing = false;
+    await expect(readStaticCall<Hex>(reader, 97, call(514n))).resolves.toBe(TOKEN_A);
+    expect(reader.calls).toBe(2);
+  });
+
+  it('resolvePoolTokens serves a pool PT side from the cache across dialogs', async () => {
+    const reader = countingReader(() => TOKEN_A);
+    const session = {
+      verse: {
+        uAsset: TOKEN_A,
+        memecoin: TOKEN_B,
+        pol: TOKEN_A,
+        yieldVault: TOKEN_B,
+        governor: TOKEN_A,
+      },
+      contracts: { POLSplitter: ROUTER },
+      chainId: 97,
+    };
+    await resolvePoolTokens(reader, session, 'pt-uasset', 515n);
+    await resolvePoolTokens(reader, session, 'pt-uasset', 515n);
+    expect(reader.calls).toBe(1);
+  });
+
+  it('stays bounded: past the cap the oldest entry is read again', async () => {
+    const reader = countingReader(() => TOKEN_A);
+    for (let verse = 1_000n; verse < 1_129n; verse++) await readStaticCall(reader, 97, call(verse));
+    const before = reader.calls;
+    await readStaticCall(reader, 97, call(1_000n));
+    await readStaticCall(reader, 97, call(1_128n));
+    // 129 distinct calls fill the 128-slot cache: the first key was evicted, the last kept.
+    expect(reader.calls - before).toBe(1);
+  });
+
+  it('does not keep the zero address: a token that was not deployed yet is read again', async () => {
+    // getPT answers the zero address until launch; caching that would pin "no PT leg" for the
+    // whole page lifetime.
+    const ZERO = '0x0000000000000000000000000000000000000000';
+    let deployed = false;
+    const reader = countingReader(() => (deployed ? TOKEN_A : ZERO));
+    await expect(readStaticCall<Hex>(reader, 97, call(516n))).resolves.toBe(ZERO);
+    deployed = true;
+    await expect(readStaticCall<Hex>(reader, 97, call(516n))).resolves.toBe(TOKEN_A);
+    expect(reader.calls).toBe(2);
+  });
+
+  it('drops cached constants when explicitly invalidated (a stage advance deployed them)', async () => {
+    // The one-shot deploy paths run inside changeStage; a caller that knows a deployment may
+    // have landed must be able to retire the old answer even though this cache never expires.
+    let answer: Hex = TOKEN_A;
+    const reader = countingReader(() => answer);
+    await expect(readStaticCall<Hex>(reader, 97, call(517n))).resolves.toBe(TOKEN_A);
+    answer = TOKEN_B;
+    invalidateStaticReads(97);
+    await expect(readStaticCall<Hex>(reader, 97, call(517n))).resolves.toBe(TOKEN_B);
+    expect(reader.calls).toBe(2);
+  });
+
+  it('scopes the drop to the chain that advanced', async () => {
+    const reader = countingReader(() => TOKEN_A);
+    await readStaticCall(reader, 97, call(518n));
+    await readStaticCall(reader, 84532, call(518n));
+    invalidateStaticReads(97);
+    await readStaticCall(reader, 97, call(518n));
+    await readStaticCall(reader, 84532, call(518n));
+    expect(reader.calls).toBe(3);
   });
 });

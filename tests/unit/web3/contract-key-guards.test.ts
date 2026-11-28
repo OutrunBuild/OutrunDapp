@@ -17,6 +17,7 @@ const session = {
     governor: '0x0000000000000000000000000000000000000005' as Hex,
   },
   contracts: {} as Record<string, string>,
+  chainId: 97,
 };
 
 describe('resolvePoolTokens deployment-key guard', () => {

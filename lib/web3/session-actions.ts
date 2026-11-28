@@ -11,6 +11,7 @@ import {
   faucetAbi,
   governorAbi,
   hookAbi,
+  interoperationAbi,
   launcherAbi,
   outrunRouterAbi,
   polendAbi,
@@ -408,6 +409,21 @@ export function refundPreorderCall(launcher: Hex, verseId: bigint): BatchExecuti
   };
 }
 
+/** Refund-stage leverage-interest leg (IPOLend.claimRefund): refunds the caller's real
+ * uAsset interest and GenesisCredit interest (POLendUpgradeable.sol:531 — pays `to`,
+ * judges on either ledger being non-zero). Lives beside the launcher legs it batches with. */
+export function claimRefundCall(polend: Hex, input: { verseId: bigint; to: Hex }): BatchExecution {
+  return {
+    target: polend,
+    value: 0n,
+    callData: encodeFunctionData({
+      abi: polendAbi,
+      functionName: 'claimRefund',
+      args: [input.verseId, input.to],
+    }),
+  };
+}
+
 export function claimPreorderCall(launcher: Hex, verseId: bigint): BatchExecution {
   return {
     target: launcher,
@@ -442,6 +458,28 @@ export function claimNormalFeesCall(launcher: Hex, verseId: bigint): BatchExecut
       abi: launcherAbi,
       functionName: 'claimNormalFees',
       args: [verseId],
+    }),
+  };
+}
+
+/** Protocol fee settle (DAO panel): anyone may sweep the launcher-held pool fees and
+ *  distribute them (treasury / yield vault / genesis participants' share into the claim
+ *  pool / POL burn); the caller pockets the executor reward (rewardReceiver = caller).
+ *  `value` is the cross-chain distribution quote (FeePreviewReader.quoteDistributionLzFee;
+ *  zero on the local-treasury path). */
+export function redeemFeesCall(
+  launcher: Hex,
+  verseId: bigint,
+  receiver: Hex,
+  value = 0n,
+): BatchExecution {
+  return {
+    target: launcher,
+    value,
+    callData: encodeFunctionData({
+      abi: launcherAbi,
+      functionName: 'redeemAndDistributeFees',
+      args: [verseId, receiver],
     }),
   };
 }
@@ -507,13 +545,16 @@ export function redeemMemecoinLiquidityCall(
   launcher: Hex,
   input: { verseId: bigint; amountInPOL: bigint },
 ): BatchExecution {
+  // LP-transfer overload (MemeverseLauncherUpgradeable.sol:584): it takes `unwrap` and requires
+  // it false — the zero-slippage 1:1 path. The launcher ABI also carries the 6-param unwrap
+  // overload, so a 2-arg call matches neither and never encodes.
   return {
     target: launcher,
     value: 0n,
     callData: encodeFunctionData({
       abi: launcherAbi,
       functionName: 'redeemMemecoinLiquidity',
-      args: [input.verseId, input.amountInPOL],
+      args: [input.verseId, input.amountInPOL, false],
     }),
   };
 }
@@ -1021,9 +1062,14 @@ export type OftSendParam = {
   oftCmd: Hex;
 };
 
-/** lzReceive gas budget for OFT receives: the stack's own value for token transfers (deployed
- *  MemeverseOmnichainInteroperation.oftReceiveGasLimit). */
-export const OFT_LZRECEIVE_GAS = 115_000n;
+/** lzReceive gas budget for OFT receives. The executor adds its own overhead on top (the old
+ *  115,000 arrived as a 155,825 budget), and a destination like Ethereum Sepolia needs ~170k once
+ *  the endpoint's lane bookkeeping and the token's mint are counted: a tighter budget dies inside
+ *  the token's storage write, and the empty revert leaves the verified message stuck at the
+ *  endpoint instead of failing the send. Matches the stack's own budget for this route — the
+ *  launcher's deployed `oftReceiveGasLimit` and `DISPATCH_LZ_RECEIVE_GAS_LIMIT` in the deployment
+ *  script are both 500,000 — so the site and the contracts cannot disagree again. */
+export const OFT_LZRECEIVE_GAS = 500_000n;
 
 /** Executor options every OFT send/quote must carry. The deployed OFTs have no enforced
  *  options and this messaging stack rejects empty options in ULN decoding
@@ -1084,6 +1130,27 @@ export function stakingRedeemCall(
       abi: stakingPositionAbi,
       functionName: 'redeem',
       args: [input.positionId, input.syRedeemed, input.receiver, input.tokenOut, input.minTokenOut],
+    }),
+  };
+}
+
+/**
+ * Cross-chain stake on the source chain: the interoperation contract pulls the memecoin,
+ * sends it through the OFT to the governance chain's staker, and the destination stakes on
+ * arrival (MemeverseOmnichainInteroperation.sol::memecoinStaking). `nativeFee` must be the
+ * exact quote — the contract reverts on over/under payment.
+ */
+export function memecoinStakingCall(
+  interoperation: Hex,
+  input: { memecoin: Hex; receiver: Hex; amount: bigint; nativeFee: bigint },
+): BatchExecution {
+  return {
+    target: interoperation,
+    value: input.nativeFee,
+    callData: encodeFunctionData({
+      abi: interoperationAbi,
+      functionName: 'memecoinStaking',
+      args: [input.memecoin, input.receiver, input.amount],
     }),
   };
 }

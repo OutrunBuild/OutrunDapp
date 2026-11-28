@@ -1,6 +1,6 @@
 // Adapter simulation param tests: the authorizationList field is present if and only if
 // non-empty (present-but-empty is rejected as malformed).
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { parseTransaction } from 'viem';
 import { arbitrumSepolia } from 'viem/chains';
 import type { Hex } from 'viem';
@@ -96,12 +96,21 @@ describe('simulateType4 params', () => {
 });
 
 describe('sendType4 broadcast', () => {
-  it('signs the raw type-4 hash via eth_sign and self-broadcasts the assembled tx', async () => {
+  const AUTH = {
+    chainId: 421614,
+    address: EOA,
+    nonce: 8,
+    r: ('0x0' + 'ab'.repeat(31)) as Hex,
+    s: ('0x0' + 'cd'.repeat(31)) as Hex,
+    yParity: 1,
+  };
+
+  it('assembles a type-4, signs its hash, and broadcasts the raw transaction', async () => {
     const requests: { method: string; params?: unknown }[] = [];
     const provider = {
       request: async (args: { method: string; params?: unknown }) => {
         requests.push(args);
-        if (args.method === 'eth_chainId') return '0x66aee'; // 421614
+        if (args.method === 'eth_chainId') return '0x66eee'; // 421614
         if (args.method === 'eth_estimateGas') return '0x100000';
         if (args.method === 'eth_gasPrice') return '0x77359400';
         if (args.method === 'secp256k1_sign') return '0x' + 'ab'.repeat(64) + '1c'; // v = 28
@@ -125,25 +134,13 @@ describe('sendType4 broadcast', () => {
       nonce: 7,
       value: 0n,
       data: '0x1234',
-      authorizationList: [
-        {
-          chainId: 421614,
-          address: EOA,
-          nonce: 8,
-          r: ('0x0' + 'ab'.repeat(31)) as Hex,
-          s: ('0x0' + 'cd'.repeat(31)) as Hex,
-          yParity: 1,
-        },
-      ],
+      authorizationList: [AUTH],
     });
     expect(hash).toBe('0xabc0000000000000000000000000000000000000000000000000000000000def');
-    // Signing asks the wallet for the raw tx hash only (secp256k1_sign = Privy's own
-    // unprefixed-signing primitive; no EIP-191 wrapper at hand-off).
-    const sign = requests.find((r) => r.method === 'secp256k1_sign');
-    expect(sign).toBeDefined();
-    const [signedHash] = sign!.params as [string];
+    // Signing asks for the raw tx hash only (no EIP-191 wrapper).
+    const [signedHash] = requests.find((r) => r.method === 'secp256k1_sign')!.params as [string];
     expect(signedHash).toMatch(/^0x[0-9a-fA-F]{64}$/);
-    // The broadcast is a locally-assembled type-4 carrying the (trimmed) authorization.
+    // The broadcast carries the type-4 WITH its authorization: this is the whole point.
     const raw = (
       requests.find((r) => r.method === 'eth_sendRawTransaction')!.params as unknown[]
     )[0] as string;
@@ -152,13 +149,11 @@ describe('sendType4 broadcast', () => {
     expect(parsed.nonce).toBe(7);
     expect(parsed.authorizationList?.[0]?.address?.toLowerCase()).toBe(EOA.toLowerCase());
     expect(parsed.authorizationList?.[0]?.nonce).toBe(8);
-    // The wallet-owned send is what dropped the authorizationList on-chain; it must not
-    // be used when raw-hash signing is available.
+    // The wallet's own send drops the list and broadcasts an empty type-2 — never use it.
     expect(requests.some((r) => r.method === 'eth_sendTransaction')).toBe(false);
-    expect(requests.some((r) => r.method === 'eth_signTransaction')).toBe(false);
   });
 
-  it('honours caller gas overrides without estimating or reading the price', async () => {
+  it('honours caller fee overrides without reading the market price', async () => {
     const requests: { method: string; params?: unknown }[] = [];
     const provider = {
       request: async (args: { method: string; params?: unknown }) => {
@@ -187,16 +182,7 @@ describe('sendType4 broadcast', () => {
       gasLimit: 400_000n,
       maxFeePerGas: 2_000_000_000n,
       maxPriorityFeePerGas: 1_000_000_000n,
-      authorizationList: [
-        {
-          chainId: 421614,
-          address: EOA,
-          nonce: 8,
-          r: ('0x' + 'ab'.repeat(32)) as Hex,
-          s: ('0x' + 'cd'.repeat(32)) as Hex,
-          yParity: 1,
-        },
-      ],
+      authorizationList: [AUTH],
     });
     const raw = (
       requests.find((r) => r.method === 'eth_sendRawTransaction')!.params as unknown[]
@@ -205,7 +191,6 @@ describe('sendType4 broadcast', () => {
     expect(parsed.gas).toBe(400_000n);
     expect(parsed.maxFeePerGas).toBe(2_000_000_000n);
     expect(parsed.maxPriorityFeePerGas).toBe(1_000_000_000n);
-    // The in-app gas control owns both numbers: no estimation, no price read.
     expect(requests.some((r) => r.method === 'eth_estimateGas')).toBe(false);
     expect(requests.some((r) => r.method === 'eth_gasPrice')).toBe(false);
   });
@@ -244,28 +229,52 @@ describe('resolveType4GasLimit', () => {
       authorizationList: [AUTH],
       authorizationCount: 1,
     });
-    expect(limit).toBe(207_365n); // 165,892 x 1.25
+    expect(limit).toBe(199_070n); // 165,892 x 1.2
     const tx = (seen[0] as unknown[])[0] as { authorizationList?: unknown[] };
     expect(tx.authorizationList).toHaveLength(1);
   });
 
-  /** estimateGas answers intrinsic-only; eth_call executes for real from `threshold` up. */
-  const providerMeasuring = (threshold: bigint | null) => ({
+  /** The node is the estimator when it honors the list: trust it and buffer. */
+  const providerAnswering = (estimate: string) => ({
     request: async (args: { method: string; params?: unknown }) => {
-      if (args.method === 'eth_estimateGas') return '0x7a9a';
+      if (args.method === 'eth_estimateGas') return estimate;
+      throw new Error(`unexpected ${args.method}`);
+    },
+  });
+
+  it('sizes from the node estimate carrying the authorizationList, plus the buffer', async () => {
+    const limit = await resolveType4GasLimit({
+      provider: providerAnswering('0x470f0'), // 291,056: the node executes the delegated batch
+      chain: arbitrumSepolia,
+      eoa: EOA,
+      to: EOA,
+      data: BATCH,
+      authorizationList: [AUTH],
+      authorizationCount: 1,
+    });
+    expect(limit).toBe(349_267n); // 291,056 x 1.2
+  });
+
+  /** Embedded-wallet transport: estimateGas drops the list (intrinsic only), eth_call
+   *  keeps it. The call is the only honest measurement there. */
+  const providerStrippingEstimate = (threshold: bigint) => ({
+    request: async (args: { method: string; params?: unknown }) => {
+      if (args.method === 'eth_estimateGas') return '0xdb02'; // 56,066 = intrinsic only
       if (args.method === 'eth_call') {
-        if (threshold == null) return '0x'; // executes nothing at any gas
         const gas = BigInt((args.params as [{ gas: string }])[0].gas);
         if (gas >= threshold) return '0x';
-        throw new Error('out of gas');
+        // Dateless revert = inner frame ran dry (EIP-150 63/64).
+        throw new Error('execution reverted');
       }
       throw new Error(`unexpected ${args.method}`);
     },
   });
 
-  it('measures the batch by execution when the endpoint ignores the authorizationList', async () => {
+  it('measures by execution when the transport drops the list (dateless reverts = gas short)', async () => {
+    // The exact production failure: estimateGas answers intrinsic, and a mid-bisection
+    // dateless revert used to be thrown instead of treated as "this bound is too small".
     const limit = await resolveType4GasLimit({
-      provider: providerMeasuring(150_000n),
+      provider: providerStrippingEstimate(250_000n),
       chain: arbitrumSepolia,
       eoa: EOA,
       to: EOA,
@@ -273,42 +282,25 @@ describe('resolveType4GasLimit', () => {
       authorizationList: [AUTH],
       authorizationCount: 1,
     });
-    // The measured bound is ~152k (+25% drift); neither the intrinsic floor nor a
-    // hard-coded ceiling may stand in for it.
-    expect(limit).toBeGreaterThanOrEqual(150_000n);
-    expect(limit).toBeLessThanOrEqual(200_000n);
-    expect(limit).not.toBe(76_816n);
+    // ~250k measured, then buffered: never the intrinsic answer it was handed.
+    expect(limit).toBeGreaterThanOrEqual(250_000n);
+    expect(limit).toBeLessThan(350_000n);
   });
 
-  it('measures when the endpoint rejects the estimate outright', async () => {
-    const provider = {
-      request: async (args: { method: string; params?: unknown }) => {
-        if (args.method === 'eth_estimateGas') throw new Error('invalid params');
-        if (args.method === 'eth_call') {
-          const gas = BigInt((args.params as [{ gas: string }])[0].gas);
-          if (gas >= 150_000n) return '0x';
-          throw new Error('out of gas');
-        }
-        throw new Error(`unexpected ${args.method}`);
-      },
-    };
-    const limit = await resolveType4GasLimit({
-      provider,
-      chain: arbitrumSepolia,
-      eoa: EOA,
-      to: EOA,
-      data: BATCH,
-      authorizationList: [AUTH],
-      authorizationCount: 1,
-    });
-    expect(limit).toBeGreaterThanOrEqual(150_000n);
-    expect(limit).not.toBe(1_500_000n);
-  });
-
-  it('fails closed when no gas value executes the batch', async () => {
+  it('never outgrows a revert that carries data (the batch itself is broken)', async () => {
     await expect(
       resolveType4GasLimit({
-        provider: providerMeasuring(null),
+        provider: {
+          request: async (args: { method: string; params?: unknown }) => {
+            if (args.method === 'eth_estimateGas') return '0xdb02';
+            if (args.method === 'eth_call') {
+              throw Object.assign(new Error('execution reverted'), {
+                data: '0x1234567812345678',
+              });
+            }
+            throw new Error(`unexpected ${args.method}`);
+          },
+        },
         chain: arbitrumSepolia,
         eoa: EOA,
         to: EOA,
@@ -316,7 +308,51 @@ describe('resolveType4GasLimit', () => {
         authorizationList: [AUTH],
         authorizationCount: 1,
       }),
-    ).rejects.toThrow(/executed nothing at intrinsic gas/);
+    ).rejects.toThrow(/execution reverted/);
+  });
+
+  it('fails closed when no gas value executes the batch', async () => {
+    await expect(
+      resolveType4GasLimit({
+        provider: {
+          request: async (args: { method: string; params?: unknown }) => {
+            if (args.method === 'eth_estimateGas') return '0xdb02';
+            if (args.method === 'eth_call') return '0x'; // executes nothing at any gas
+            throw new Error(`unexpected ${args.method}`);
+          },
+        },
+        chain: arbitrumSepolia,
+        eoa: EOA,
+        to: EOA,
+        data: BATCH,
+        authorizationList: [AUTH],
+        authorizationCount: 1,
+      }),
+    ).rejects.toThrow(/could not be measured/);
+  });
+
+  it('fails closed when the estimate fails and no list is available to measure with', async () => {
+    // The adapter's dev-only diagnostic dumps the raw error; sink it for this case only.
+    const sink = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      await expect(
+        resolveType4GasLimit({
+          provider: {
+            request: async (args: { method: string; params?: unknown }) => {
+              if (args.method === 'eth_estimateGas') throw new Error('invalid params');
+              throw new Error(`unexpected ${args.method}`);
+            },
+          },
+          chain: arbitrumSepolia,
+          eoa: EOA,
+          to: EOA,
+          data: BATCH,
+          authorizationCount: 1,
+        }),
+      ).rejects.toThrow(/gas estimate unavailable/);
+    } finally {
+      sink.mockRestore();
+    }
   });
 
   it('keeps the intrinsic floor when no authorization rides along (pre-sign gate)', async () => {

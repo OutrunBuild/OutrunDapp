@@ -85,14 +85,6 @@ function connectMetamask(): void {
   wagmiState.status = 'connected';
 }
 
-function connectEmbedded(chainId: number): void {
-  wagmiState.address = ADDRESS;
-  wagmiState.chainId = chainId;
-  wagmiState.connectorId = `io.privy.wallet.${ADDRESS}`;
-  wagmiState.isConnected = true;
-  wagmiState.status = 'connected';
-}
-
 beforeEach(() => {
   wagmiState.address = undefined;
   wagmiState.chainId = undefined;
@@ -164,71 +156,13 @@ describe('useAccountCenter chain preference', () => {
     connectMetamask();
     render(withProvider(createElement(Capture)));
     await act(async () => {});
+    // Success is gated on the live provider chain confirming the target.
+    setActiveEip1193Provider(providerReportingChain(84532));
     await act(async () => {
       expect(await latest!.switchChainAction(84532)).toBe(true);
     });
+    setActiveEip1193Provider(null);
     expect(window.localStorage.getItem(CHAIN_KEY)).toBe('84532');
-  });
-
-  it('restores the stored chain onto the embedded wallet once the session lands', async () => {
-    window.localStorage.setItem(CHAIN_KEY, '84532');
-    const calls: number[] = [];
-    switchControl.impl = (chainId) => {
-      calls.push(chainId);
-      return Promise.resolve(undefined);
-    };
-    connectEmbedded(11155111);
-    render(withProvider(createElement(Capture)));
-    await act(async () => {});
-    expect(calls).toEqual([84532]);
-  });
-
-  it('re-asserts the chain when the connect settle puts the wallet back on the default', async () => {
-    window.localStorage.setItem(CHAIN_KEY, '84532');
-    const calls: number[] = [];
-    switchControl.impl = (chainId) => {
-      calls.push(chainId);
-      wagmiState.chainId = chainId; // the wallet accepted the switch
-      return Promise.resolve(undefined);
-    };
-    connectEmbedded(11155111);
-    const view = render(withProvider(createElement(Probe)));
-    await act(async () => {});
-    view.rerender(withProvider(createElement(Probe)));
-    await act(async () => {});
-    expect(calls).toEqual([84532]);
-
-    // Privy's late connect settle re-applies its configured default after our switch.
-    wagmiState.chainId = 11155111;
-    view.rerender(withProvider(createElement(Probe)));
-    await act(async () => {});
-    expect(calls).toEqual([84532, 84532]);
-  });
-
-  it('stops re-asserting after the retry budget', async () => {
-    vi.useFakeTimers();
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    window.localStorage.setItem(CHAIN_KEY, '84532');
-    const calls: number[] = [];
-    switchControl.impl = (chainId) => {
-      calls.push(chainId);
-      return Promise.resolve(undefined);
-    };
-    connectEmbedded(11155111);
-    render(withProvider(createElement(Probe)));
-    for (let tick = 0; tick < 6; tick += 1) {
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(700);
-      });
-    }
-    expect(calls).toHaveLength(4);
-    // The give-up is the only diagnostic trail for a restoration that lost.
-    expect(warn).toHaveBeenCalledWith(
-      '[chain-restore] giving up on the stored chain',
-      expect.objectContaining({ preferred: 84532, walletChainId: 11155111 }),
-    );
-    warn.mockRestore();
-    vi.useRealTimers();
   });
 
   it('never moves an external wallet on load', async () => {
@@ -245,8 +179,10 @@ describe('useAccountCenter chain preference', () => {
   });
 });
 
-describe('useAccountCenter switchChainAction deadline race', () => {
+describe('useAccountCenter switchChainAction live confirmation', () => {
   const DEADLINE_MS = 15_000;
+  const POLL_MS = 300;
+  const POLL_BUDGET_MS = 12 * POLL_MS;
 
   beforeEach(() => {
     switchControl.impl = (_chainId: number) => Promise.resolve(undefined);
@@ -258,11 +194,116 @@ describe('useAccountCenter switchChainAction deadline race', () => {
     setActiveEip1193Provider(null);
   });
 
-  it('resolves true when the deadline readback confirms the target chain', async () => {
+  it('confirms via the live provider chain before reporting success and re-aligns the wagmi cache', async () => {
+    const calls: number[] = [];
+    switchControl.impl = (chainId) => {
+      calls.push(chainId);
+      return Promise.resolve(undefined);
+    };
+    connectMetamask(); // wagmi cache reports 11155111 while the wallet moved to 84532
+    render(withProvider(createElement(Capture)));
+    await act(async () => {}); // flush the provider-registry effect before injecting
+    setActiveEip1193Provider(providerReportingChain(84532));
+    let outcome: boolean | undefined;
+    await act(async () => {
+      outcome = await latest!.switchChainAction(84532);
+    });
+    expect(outcome).toBe(true);
+    expect(latest!.switchChainError).toBeNull();
+    // Initial switch + the convergence switch that makes the wedged wagmi cache emit.
+    expect(calls).toEqual([84532, 84532]);
+    expect(window.localStorage.getItem('outrun:wallet-chain')).toBe('84532');
+  });
+
+  it('maps a 4001 rejection to false immediately without consulting the provider', async () => {
+    const rejection = Object.assign(new Error('user refused'), { code: 4001 });
+    switchControl.impl = () => Promise.reject(rejection);
+    const provider = providerReportingChain(84532);
+    const readSpy = vi.spyOn(provider, 'request');
+    setActiveEip1193Provider(provider);
+    connectMetamask();
+    render(withProvider(createElement(Capture)));
+    await act(async () => {});
+    let outcome: boolean | undefined;
+    await act(async () => {
+      outcome = await latest!.switchChainAction(84532);
+    });
+    expect(outcome).toBe(false);
+    expect(latest!.switchChainError).toBe('switch-failed');
+    expect(readSpy).not.toHaveBeenCalled();
+    expect(window.localStorage.getItem('outrun:wallet-chain')).toBeNull();
+  });
+
+  it('keeps polling until a lagging embedded wallet reflects the new chain', async () => {
     vi.useFakeTimers();
     connectMetamask();
     render(withProvider(createElement(Capture)));
-    await act(async () => {}); // flush the provider-registry effect before injecting
+    await act(async () => {});
+    // The Privy embedded track resolves the switch while its eth_chainId reflection
+    // still lags; the provider flips to the target after three polls.
+    let polls = 0;
+    setActiveEip1193Provider({
+      request: async ({ method }) => {
+        if (method !== 'eth_chainId') throw new Error(`unexpected ${method}`);
+        polls += 1;
+        return `0x${(polls < 4 ? 11155111 : 84532).toString(16)}`;
+      },
+    });
+    let outcome: boolean | undefined;
+    await act(async () => {
+      const settled = latest!.switchChainAction(84532).then((value) => {
+        outcome = value;
+      });
+      await vi.advanceTimersByTimeAsync(3 * POLL_MS);
+      await settled;
+    });
+    expect(outcome).toBe(true);
+    expect(latest!.switchChainError).toBeNull();
+    expect(window.localStorage.getItem('outrun:wallet-chain')).toBe('84532');
+  });
+
+  it('resolves false with switch-failed when the live chain never reaches the target', async () => {
+    vi.useFakeTimers();
+    connectMetamask();
+    render(withProvider(createElement(Capture)));
+    await act(async () => {});
+    setActiveEip1193Provider(providerReportingChain(11155111)); // the wallet never moved
+    let outcome: boolean | undefined;
+    await act(async () => {
+      const settled = latest!.switchChainAction(84532).then((value) => {
+        outcome = value;
+      });
+      await vi.advanceTimersByTimeAsync(POLL_BUDGET_MS + POLL_MS);
+      await settled;
+    });
+    expect(outcome).toBe(false);
+    expect(latest!.switchChainError).toBe('switch-failed');
+    expect(window.localStorage.getItem('outrun:wallet-chain')).toBeNull();
+  });
+
+  it('treats an unreadable live readback as a failure, not a success', async () => {
+    vi.useFakeTimers();
+    connectMetamask();
+    render(withProvider(createElement(Capture)));
+    await act(async () => {});
+    setActiveEip1193Provider(providerReportingChain(null));
+    let outcome: boolean | undefined;
+    await act(async () => {
+      const settled = latest!.switchChainAction(84532).then((value) => {
+        outcome = value;
+      });
+      await vi.advanceTimersByTimeAsync(POLL_BUDGET_MS + POLL_MS);
+      await settled;
+    });
+    expect(outcome).toBe(false);
+    expect(latest!.switchChainError).toBe('switch-failed');
+  });
+
+  it('classifies a never-settling connector by the live chain, not by the timeout', async () => {
+    vi.useFakeTimers();
+    connectMetamask();
+    render(withProvider(createElement(Capture)));
+    await act(async () => {});
     setActiveEip1193Provider(providerReportingChain(84532));
     switchControl.impl = () => new Promise(() => {}); // the connector never settles
     let outcome: boolean | undefined;
@@ -284,83 +325,6 @@ describe('useAccountCenter switchChainAction deadline race', () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
-  it('resolves false with switch-failed when the deadline readback sees another chain', async () => {
-    vi.useFakeTimers();
-    connectMetamask();
-    render(withProvider(createElement(Capture)));
-    await act(async () => {});
-    setActiveEip1193Provider(providerReportingChain(11155111)); // the wallet never moved
-    switchControl.impl = () => new Promise(() => {});
-    let outcome: boolean | undefined;
-    await act(async () => {
-      const settled = latest!.switchChainAction(84532).then((value) => {
-        outcome = value;
-      });
-      await vi.advanceTimersByTimeAsync(DEADLINE_MS);
-      await settled;
-    });
-    expect(outcome).toBe(false);
-    expect(latest!.switchChainError).toBe('switch-failed');
-  });
-
-  it('treats an unreadable readback as a failure, not a success', async () => {
-    vi.useFakeTimers();
-    connectMetamask();
-    render(withProvider(createElement(Capture)));
-    await act(async () => {});
-    setActiveEip1193Provider(providerReportingChain(null));
-    switchControl.impl = () => new Promise(() => {});
-    let outcome: boolean | undefined;
-    await act(async () => {
-      const settled = latest!.switchChainAction(84532).then((value) => {
-        outcome = value;
-      });
-      await vi.advanceTimersByTimeAsync(DEADLINE_MS);
-      await settled;
-    });
-    expect(outcome).toBe(false);
-    expect(latest!.switchChainError).toBe('switch-failed');
-  });
-
-  it('clears the deadline timer when the switch settles on its own', async () => {
-    vi.useFakeTimers();
-    connectMetamask();
-    render(withProvider(createElement(Capture)));
-    await act(async () => {});
-    // Settle the render-scheduled zero-delay work first, so the delta below only
-    // tracks the switch itself.
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(0);
-    });
-    const pendingBefore = vi.getTimerCount(); // the 7s restore-window timer
-    expect(pendingBefore).toBeGreaterThan(0);
-    let outcome: boolean | undefined;
-    await act(async () => {
-      outcome = await latest!.switchChainAction(84532);
-      // Persisting the preference queues a jsdom storage microtask; settle it so the
-      // count below only reflects real timers.
-      await vi.advanceTimersByTimeAsync(0);
-    });
-    expect(outcome).toBe(true);
-    expect(latest!.switchChainError).toBeNull();
-    // Delta assertion: the switch may only leave the pre-existing timers behind.
-    expect(vi.getTimerCount()).toBe(pendingBefore);
-  });
-
-  it('maps an immediate rejection to false with switch-failed', async () => {
-    vi.useFakeTimers();
-    connectMetamask();
-    render(withProvider(createElement(Capture)));
-    await act(async () => {});
-    switchControl.impl = () => Promise.reject(new Error('user refused'));
-    let outcome: boolean | undefined;
-    await act(async () => {
-      outcome = await latest!.switchChainAction(84532);
-    });
-    expect(outcome).toBe(false);
-    expect(latest!.switchChainError).toBe('switch-failed');
-  });
-
   it('keeps a late rejection handled after the deadline already settled', async () => {
     vi.useFakeTimers();
     connectMetamask();
@@ -376,7 +340,7 @@ describe('useAccountCenter switchChainAction deadline race', () => {
       const settled = latest!.switchChainAction(84532).then((value) => {
         outcome = value;
       });
-      await vi.advanceTimersByTimeAsync(DEADLINE_MS); // the deadline classifies via readback
+      await vi.advanceTimersByTimeAsync(DEADLINE_MS); // the deadline hands over to the live poll
       await settled;
       await vi.advanceTimersByTimeAsync(1_000); // the late rejection fires; the race keeps it handled
     });

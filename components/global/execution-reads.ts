@@ -1,11 +1,12 @@
 // Onchain execution reads: verse registry, pool keys, quotes and token state, all through
 // the active wallet provider (no server keys on the client path). The reader interface keeps
 // resolution logic unit-testable without a chain (§11.1).
-import { createPublicClient, custom, type Abi, type Chain, type Hex } from 'viem';
+import { createPublicClient, custom, encodeFunctionData, type Abi, type Chain, type Hex } from 'viem';
 
 import {
   erc20ReadAbi,
   hookAbi,
+  interoperationAbi,
   launcherAbi,
   polendAbi,
   psmAbi,
@@ -21,6 +22,7 @@ import {
 import { preorderCapacityCeilingBase } from '@/lib/web3/contract-formulas';
 import { getClientChainConfig } from '@/lib/web3/chains';
 import type { Eip1193Request } from '@/lib/web3/active-provider';
+import { getBrowserReadClient } from '@/lib/web3/browser-rpc';
 import { poolIdOf, priceQuotePerBase } from '@/lib/web3/pool-quote';
 import type { PoolKey } from '@/lib/web3/session-actions';
 
@@ -54,6 +56,65 @@ function asTupleArray(value: unknown): readonly unknown[] {
 function asHex(value: unknown): Hex {
   if (typeof value === 'string' && value.startsWith('0x')) return value as Hex;
   throw new Error('outrun: expected address from contract read');
+}
+
+/** 部署期常量读的并存上限（链 + 目标 + calldata）：LP 代币、PT/YT 地址、SP 的 SY 等部署后不变。
+ *  与 write-session.ts 的 decimalsCache 同一款有界 Map（组件不得值导入数据层的 LruMap）。 */
+const MAX_STATIC_READS = 128;
+const staticReads = new Map<string, Promise<unknown>>();
+const ZERO_ADDRESS = '0x0000000000000000000000000000000000000000';
+
+/**
+ * 部署期常量读：同一 chain + 目标 + calldata 只读一次，之后的弹窗直接复用（点击链路上
+ * 每次现读等于把静态读放回点击链路）。失败不缓存——瞬时的 RPC 错误不得固化成死值；
+ * 零地址也不缓存：它是「还没部署」（getPT 在 launch 前返回零地址），不是常量。
+ * 入键带 chainId，所以只能用已确认链的 reader 调用。
+ */
+export function readStaticCall<T = unknown>(
+  reader: ContractReader,
+  chainId: number,
+  call: Omit<Parameters<ContractReader['read']>[0], 'account'>,
+): Promise<T> {
+  const data = encodeFunctionData({
+    abi: call.abi,
+    functionName: call.functionName,
+    ...(call.args ? { args: call.args } : {}),
+  });
+  const key = `${chainId}:${call.address.toLowerCase()}:${data}`;
+  const cached = staticReads.get(key);
+  if (cached) return cached as Promise<T>;
+  const promise = reader.read(call) as Promise<T>;
+  staticReads.set(key, promise);
+  if (staticReads.size > MAX_STATIC_READS) {
+    const oldest = staticReads.keys().next();
+    if (!oldest.done && oldest.value !== key) staticReads.delete(oldest.value);
+  }
+  const forget = (): void => {
+    if (staticReads.get(key) === promise) staticReads.delete(key);
+  };
+  void promise.then(
+    (value) => {
+      if (typeof value === 'string' && value.toLowerCase() === ZERO_ADDRESS) forget();
+    },
+    forget,
+  );
+  return promise;
+}
+
+/**
+ * 作废部署期常量读（给 `chainId` 时只作废该链）。阶段推进的一次性部署（PT/YT、LP、
+ * 治理组件）发生在 `changeStage` 里：确认后由写失效路径调用，下一次取用重新读。
+ * 零地址本就不入缓存，这里防的是「部署前的预测值/旧部署」被当成常量固化。
+ */
+export function invalidateStaticReads(chainId?: number): void {
+  if (chainId == null) {
+    staticReads.clear();
+    return;
+  }
+  const prefix = `${chainId}:`;
+  for (const key of staticReads.keys()) {
+    if (key.startsWith(prefix)) staticReads.delete(key);
+  }
 }
 
 /** getMemeverseByVerseId tuple indices (name, symbol, uri, desc, uAsset, stage, flash, memecoin, pol, vault, governor, incentivizer, end, unlock, omnichain). */
@@ -460,6 +521,25 @@ export async function readAllowances(
   );
 }
 
+/** LayerZero send fee for a cross-chain memecoin stake, quoted on the source chain
+ *  (MemeverseOmnichainInteroperation.sol::quoteMemecoinStaking). Same-chain routes quote 0. */
+export async function readMemecoinStakingFee(
+  reader: ContractReader,
+  interoperation: Hex,
+  input: { memecoin: Hex; receiver: Hex; amount: bigint },
+): Promise<bigint> {
+  return BigInt(
+    String(
+      await reader.read({
+        address: interoperation,
+        abi: interoperationAbi,
+        functionName: 'quoteMemecoinStaking',
+        args: [input.memecoin, input.receiver, input.amount],
+      }),
+    ),
+  )
+}
+
 /** Router quote of the amounts one reference amount of LP needs at the pool's current price.
  *  Amounts are rounded up by the router, so a target derived from them never exceeds the
  *  caller's budgets. */
@@ -493,7 +573,7 @@ export function poolSideKinds(poolId: string): [PoolSideKind, PoolSideKind] {
 
 export async function resolvePoolTokens(
   reader: ContractReader,
-  session: { verse: VerseAddresses; contracts: Record<string, string> },
+  session: { verse: VerseAddresses; contracts: Record<string, string>; chainId: number },
   poolId: string,
   verseId: bigint,
 ): Promise<{ base: Hex; quote: Hex }> {
@@ -504,7 +584,13 @@ export async function resolvePoolTokens(
     if (kind === 'pol') return session.verse.pol;
     const splitter = session.contracts.POLSplitter as Hex | undefined;
     if (!splitter) throw new Error('outrun: POLSplitter missing');
-    return readPTToken(reader, splitter, verseId);
+    // PT deploys once per verse: a deployment constant, read once per chain.
+    return readStaticCall<Hex>(reader, session.chainId, {
+      address: splitter,
+      abi: splitterAbi,
+      functionName: 'getPT',
+      args: [verseId],
+    });
   };
   const [base, quote] = await Promise.all([resolve(baseKind), resolve(quoteKind)]);
   return { base, quote };
@@ -582,5 +668,23 @@ export async function resolveVerseSession(input: {
     chainId: input.chainId,
     manifestVersion: resolved.config.contracts.abiVersion,
   };
+}
+
+/** Chain-scoped DISPLAY session: the same session shape over the browser RPC instead of
+ *  the wallet provider — the view chain's quotes/ratios/balances are wallet-independent
+ *  reads (a wallet on any chain, or none, must see the same page data). The session
+ *  carries no identity: personal legs take the account as an explicit parameter. */
+export async function resolveBrowserVerseSession(input: {
+  chainId: number;
+  verseId: bigint;
+}): Promise<VerseSession> {
+  const client = getBrowserReadClient(input.chainId);
+  if (!client) throw new Error(`outrun: chain ${input.chainId} has no browser read client`);
+  return resolveVerseSession({
+    request: client.request as unknown as Eip1193Request,
+    chainId: input.chainId,
+    eoa: '0x0000000000000000000000000000000000000000',
+    verseId: input.verseId,
+  });
 }
 

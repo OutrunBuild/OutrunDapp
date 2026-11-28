@@ -4,11 +4,17 @@
 // (zero allowances, tokens funded through real flows). The batch's calls go out one by one
 // — exactly the legs a delegator/wallet executes inside the single batch transaction.
 //
-//   TEST_CHAIN_ID=97 ANVIL_URL=http://localhost:8545 VERSE_ID=<id> \
-//     pnpm exec vitest run tests/integration/batch-execution.test.ts
+//   anvil --fork-url <archive RPC> --port 8545
+//   bash script/seed-integration-verse.sh http://localhost:8545 11155111
+//   TEST_CHAIN_ID=11155111 ANVIL_URL=http://localhost:8545 VERSE_ID=1000000000000000000000001 \
+//     pnpm exec vitest run tests/integration --no-file-parallelism
+// (`--no-file-parallelism`: the suites share one Anvil fork; parallel files time out under load.)
 //
 // Same conventions as type4-session.test.ts: skips without ANVIL_URL, one burner per test
-// (faucet cooldowns persist on the fork), verse flows need VERSE_ID (a deployed verse).
+// (faucet cooldowns persist on the fork). Verse flows need a verse that is in **Genesis with a
+// non-zero preorder capacity** — a registered-but-unfunded verse reverts the preorder legs, so
+// seed one with `script/seed-integration-verse.sh`. Credit legs additionally require the OFT home
+// chain (Ethereum Sepolia); on a spoke the credit token has no local supply to claim.
 import {
   createPublicClient,
   createWalletClient,
@@ -20,12 +26,12 @@ import {
   type Hex,
 } from 'viem';
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
-import { bscTestnet } from 'viem/chains';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { beforeAll, describe, expect, it } from 'vitest';
 
+import { WALLET_CHAINS } from '../../lib/web3/wallet-chains';
 import {
   erc20ReadAbi,
   faucetAbi,
@@ -92,9 +98,12 @@ import {
 } from '../../lib/web3/session-actions';
 
 const ANVIL_URL = process.env.ANVIL_URL ?? '';
-const TEST_CHAIN_ID = Number(process.env.TEST_CHAIN_ID ?? 97);
+// Default = the first registered testnet; the chain object must follow TEST_CHAIN_ID, because
+// the suite's wallet client signs for whatever TEST_CHAIN_ID names (the old BSC default went
+// stale when deployments/97.json was removed).
+const TEST_CHAIN_ID = Number(process.env.TEST_CHAIN_ID ?? 421614);
 const VERSE_ID = process.env.VERSE_ID ?? '';
-const CHAIN: Chain = bscTestnet;
+const CHAIN: Chain = WALLET_CHAINS.find((chain) => chain.id === TEST_CHAIN_ID) ?? WALLET_CHAINS[0];
 
 const repo = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 
@@ -133,7 +142,9 @@ describe.skipIf(!ANVIL_URL)('participation batch fork execution', () => {
   /**
    * One burner per test with a RANDOM key: the faucet cools down per address on the forked
    * real-chain state, and the well-known anvil dev addresses have already claimed there
-   * (ClaimTooSoon). A fresh address has a clean cooldown; gas comes from anvil_setBalance.
+   * (ClaimTooSoon). A fresh address has a clean cooldown; gas comes from anvil_setBalance —
+   * the fork RPC must be archive-capable, because injecting a balance reads the address's
+   * state upstream (free public tiers answer 403 "archive requests require a personal token").
    */
   async function burner(): Promise<{
     address: Hex;
@@ -166,37 +177,20 @@ describe.skipIf(!ANVIL_URL)('participation batch fork execution', () => {
   const allowanceOf = (token: Hex, owner: Hex, spender: Hex) =>
     read<bigint>(token, erc20ReadAbi, 'allowance', [owner, spender]);
 
-  // Fork-testing whale: the funded testnet deployer account this repo's operations use
-  // (verified balances on 97). The faucet's mock-token stock is drained by real claims
-  // (ERC20InsufficientBalance inside claim), so tests pull from the live whale instead.
-  const WHALE = '0xBec9209dFe21f896852cd1495478D2830C4a6DB2' as Hex;
-
-  /** anvil impersonation tier: send from any account without its key. */
-  async function sendAs(sender: Hex, call: BatchExecution): Promise<void> {
-    const node = publicClient.transport as unknown as {
-      request: (a: { method: string; params?: unknown }) => Promise<unknown>;
-    };
-    await node.request({ method: 'anvil_impersonateAccount', params: [sender] });
-    await node.request({
-      method: 'anvil_setBalance',
-      params: [sender, '0x8ac7230489e80000'],
-    });
-    const wallet = createWalletClient({ account: sender, chain: CHAIN, transport });
-    const hash = await wallet.sendTransaction({
-      to: call.target,
-      data: call.callData,
-      value: call.value,
-    });
-    const receipt = await publicClient.waitForTransactionReceipt({ hash });
-    expect(receipt.status).toBe('success');
-  }
-
+  /**
+   * Reserve tokens come from the faucet's own mint (claim) — the production funding path. The
+   * burner is a fresh random address, so the per-address cooldown is clean, and one claim
+   * dispenses far more than any flow here needs. A fixed "whale" holder is not portable across
+   * the testnet set: the old BSC-era address holds zero of this chain's mock USDC.
+   */
   async function fundUsdc(b: Awaited<ReturnType<typeof burner>>, amount: bigint): Promise<void> {
-    await sendAs(WHALE, {
-      target: C.usdc,
+    await b.send({
+      target: C.faucet,
       value: 0n,
-      callData: encode(mockUsdcAbi, 'transfer', [b.address, amount]),
+      callData: encode(faucetAbi, 'claim', [C.usdc]),
     });
+    const balance = await balanceOf(C.usdc, b.address);
+    expect(balance >= amount, 'faucet claim must fund TestUSDC').toBe(true);
   }
 
   async function fundUusdViaPsm(

@@ -11,6 +11,7 @@ import { readChainPreference } from '@/lib/web3/chain-preference';
 import { AccountCenterProvider } from './account-center-provider';
 import { InjectedSessionRestore } from './injected-session-restore';
 import { LoginSessionRestore } from './login-session-restore';
+import { PageChainProvider } from './page-chain-provider';
 
 let cachedConfig: ReturnType<typeof buildWagmiConfig> | null = null;
 
@@ -42,7 +43,9 @@ export function Web3Providers({ children }: { children: ReactNode }) {
   );
   const wagmi = (
     <WagmiProvider config={config} reconnectOnMount={false}>
-      <AccountCenterProvider>{children}</AccountCenterProvider>
+      <AccountCenterProvider>
+        <PageChainProvider>{children}</PageChainProvider>
+      </AccountCenterProvider>
     </WagmiProvider>
   );
   if (!appId) {
@@ -54,7 +57,9 @@ export function Web3Providers({ children }: { children: ReactNode }) {
         <PrivyWagmiProvider config={config} reconnectOnMount>
           <LoginSessionRestore />
           <InjectedSessionRestore />
-          <AccountCenterProvider>{children}</AccountCenterProvider>
+          <AccountCenterProvider>
+            <PageChainProvider>{children}</PageChainProvider>
+          </AccountCenterProvider>
         </PrivyWagmiProvider>
       </PrivyProvider>
     </QueryClientProvider>

@@ -4,7 +4,8 @@ import { describe, expect, it } from 'vitest';
 
 import type { RevertKind } from '../../lib/web3/kernel';
 import type { TxErrorKind } from '../../lib/web3/tx-center';
-import { txErrorText } from '../../components/global/tx-copy';
+import { getCopy } from '../../components/global/copy';
+import { gasQuoteFailureText, txErrorText } from '../../components/global/tx-copy';
 
 const KINDS: (TxErrorKind | RevertKind)[] = [
   'simulation',
@@ -12,11 +13,18 @@ const KINDS: (TxErrorKind | RevertKind)[] = [
   'replaced',
   'gas',
   'wrong-network',
+  'wallet-unsupported',
+  'wallet-pending',
+  'network',
   'batch-reverted',
   'kernel-error',
   'error-string',
   'panic',
   'claim-too-soon',
+  'psm-cap-exceeded',
+  'token-transfer-failed',
+  'psm-dust',
+  'reserve-leg-unavailable',
   'unknown',
 ];
 
@@ -39,5 +47,36 @@ describe('txErrorText', () => {
 
   it('keeps locales distinct', () => {
     expect(txErrorText('en', 'gas')).not.toBe(txErrorText('zh', 'gas'));
+  });
+
+  it('keeps the gas line chain-agnostic (no hardcoded testnet or ETH wording)', () => {
+    for (const locale of ['en', 'zh'] as const) {
+      const line = txErrorText(locale, 'gas');
+      expect(line).not.toMatch(/testnet|测试网/i);
+      expect(line).not.toMatch(/\bETH\b/);
+    }
+  });
+});
+
+describe('gasQuoteFailureText', () => {
+  it('never claims the transaction would fail without a measured revert', () => {
+    const copy = getCopy('en');
+    expect(gasQuoteFailureText('en', null)).toBe(copy.verse.gasQuoteFailed);
+    expect(gasQuoteFailureText('en', 'unknown')).toBe(copy.verse.gasQuoteFailed);
+    expect(gasQuoteFailureText('en', 'network')).toBe(copy.wallet.errors.network);
+    expect(gasQuoteFailureText('en', 'gas')).toBe(copy.wallet.errors.gas);
+  });
+
+  it('names the revert class only when the estimate actually reverted', () => {
+    const copy = getCopy('en');
+    expect(gasQuoteFailureText('en', 'error-string')).toBe(copy.verse.gasQuoteRevert);
+    expect(gasQuoteFailureText('en', 'psm-cap-exceeded')).toBe(copy.verse.gasQuoteRevert);
+    expect(gasQuoteFailureText('en', 'reverted')).toBe(copy.verse.gasQuoteRevert);
+  });
+
+  it('localizes every branch', () => {
+    for (const kind of [null, 'unknown', 'gas', 'network', 'error-string'] as const) {
+      expect(gasQuoteFailureText('en', kind)).not.toBe(gasQuoteFailureText('zh', kind));
+    }
   });
 });

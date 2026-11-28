@@ -1,7 +1,8 @@
 // Anvil fork Type-4 session suite (architecture.md §11.3).
 // One fork at a time; the chain under test comes from the environment:
 //
-//   TEST_CHAIN_ID=11155111 ANVIL_URL=http://localhost:8545 VERSE_ID=<id> pnpm exec vitest run tests/integration
+//   TEST_CHAIN_ID=11155111 ANVIL_URL=http://localhost:8545 VERSE_ID=<seeded verse> pnpm exec vitest run tests/integration --no-file-parallelism
+// (the files share one Anvil fork; run them serially)
 //
 // VERSE_ID empty = skip verse flows (genesis needs a deployed verse).
 // Without ANVIL_URL the whole file skips, so plain `pnpm test` never needs a fork.
@@ -20,7 +21,9 @@ import {
   type Hex,
 } from 'viem';
 import { recoverAuthorizationAddress } from 'viem/utils';
-import { arbitrumSepolia, baseSepolia, bscTestnet } from 'viem/chains';
+import { arbitrumSepolia, baseSepolia } from 'viem/chains';
+import { english, generateMnemonic } from 'viem/accounts';
+import { ETH_SEPOLIA } from '../../lib/web3/wallet-chains';
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -55,13 +58,15 @@ const VERSE_ID = process.env.VERSE_ID ?? '';
 const CHAINS: Record<number, Chain> = {
   421614: arbitrumSepolia,
   84532: baseSepolia,
-  97: bscTestnet,
+  11155111: ETH_SEPOLIA,
 };
 
 // One burner per state-changing test (anvil dev accounts 0/1/2): faucet cooldowns and the
 // delegation itself persist on the fork, so sharing one burner would couple the tests.
 // Anvil dev-account addresses are stable per mnemonic index; index 0 is inlined above.
-const BURNER_MNEMONIC = 'test test test test test test test test test test test junk';
+// Random per run: the fixed dev mnemonic's addresses have already claimed from the
+// real faucet within the fork window, so every claim would revert ClaimTooSoon.
+const BURNER_MNEMONIC = generateMnemonic(english);
 const CAST_BIN = process.env.CAST_BIN ?? 'cast';
 
 async function castSignAuthorization(
@@ -247,7 +252,22 @@ describe.skipIf(!ANVIL_URL)('anvil fork Type-4 session', () => {
       ['wallet', 'address', '--mnemonic', BURNER_MNEMONIC, '--mnemonic-index', String(index)],
       { encoding: 'utf8', timeout: 60_000 },
     );
-    return getAddress(out.trim());
+    const address = getAddress(out.trim());
+    // A random mnemonic means the node does not know the key: impersonate it so the Type-4
+    // eth_sendTransaction (signed authorizations, no tx signature) is accepted.
+    if (ANVIL_URL) {
+      execFileSync(CAST_BIN, ['rpc', '--rpc-url', ANVIL_URL, 'anvil_impersonateAccount', address], {
+        stdio: 'ignore',
+        timeout: 60_000,
+      });
+      // A random mnemonic is not one of the node's pre-funded dev accounts: hand it gas.
+      execFileSync(
+        CAST_BIN,
+        ['rpc', '--rpc-url', ANVIL_URL, 'anvil_setBalance', address, '0x8ac7230489e80000'],
+        { stdio: 'ignore', timeout: 60_000 },
+      );
+    }
+    return address;
   }
 
   // Anvil 1.8.5 Base forks intermittently drop a submitted transaction without an
@@ -319,10 +339,13 @@ describe.skipIf(!ANVIL_URL)('anvil fork Type-4 session', () => {
 
   // Cold anvil 1.8.5 Base forks eat TYPE-4 submissions (simulation passes, the tx
   // never mines — even resubmissions) for roughly the first minute; plain txs mine
-  // fine and ARS/BSC forks don't show this. Drive one Type-4 no-op delegation to a
-  // mined receipt before the tests, with a long resend budget to outlast the window.
+  // fine and the Arbitrum / Ethereum Sepolia forks do not show it. Drive one Type-4
+  // no-op delegation to a mined receipt before the tests on the Base fork only, with a
+  // long resend budget to outlast the window. (An empty batch has no gas to measure —
+  // `resolveType4GasLimit` reports "nothing executed" — so this warm-up cannot run
+  // anywhere the quirk is absent.)
   beforeAll(async () => {
-    if (!ANVIL_URL) return;
+    if (!ANVIL_URL || TEST_CHAIN_ID !== 84532) return;
     const address = await burnerAddressOf(9);
     const { ports } = makePorts(address, 9);
     USED_BURNER_INDEXES.add(9);

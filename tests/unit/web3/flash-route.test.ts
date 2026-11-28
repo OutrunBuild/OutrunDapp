@@ -17,11 +17,11 @@ import {
 } from '../../../lib/web3/flash-route';
 import { MAX_SQRT_PRICE_X96, MIN_SQRT_PRICE_X96 } from '../../../lib/web3/session-actions';
 
-const q = (input: bigint, output: bigint): SwapQuote => ({
+const q = (input: bigint, output: bigint, fee = 0n): SwapQuote => ({
   feeBps: 30n,
   estimatedUserInputAmount: input,
   estimatedUserOutputAmount: output,
-  estimatedProtocolFeeAmount: 0n,
+  estimatedProtocolFeeAmount: fee,
   estimatedLpFeeAmount: 0n,
   protocolFeeOnInput: true,
 });

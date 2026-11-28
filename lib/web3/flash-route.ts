@@ -60,7 +60,7 @@ export type FlashQuote = {
   uAssetMax?: bigint;
   uAssetOut?: bigint;
   uAssetMin?: bigint;
-  /** Both auxiliary legs charge the same static fee (design §2) — one row. */
+  /** Both auxiliary legs charge the same static base rate (design §2). */
   feeBps: bigint;
   /** Directions the quote was priced with; the call builder reuses them verbatim. */
   flashZeroForOne: boolean;

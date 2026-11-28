@@ -7,6 +7,8 @@ import mockUsdcJson from '../../contracts/abi/v1-rc3/MockUSDC.json';
 import faucetJson from '../../contracts/abi/v1-rc3/Faucet.json';
 import genesisCreditJson from '../../contracts/abi/v1-rc3/GenesisCredit.json';
 import launcherJson from '../../contracts/abi/v1-rc3/MemeverseLauncherUpgradeable.json';
+import feePreviewReaderJson from '../../contracts/abi/v1-rc3/MemeverseFeePreviewReader.json';
+import interoperationJson from '../../contracts/abi/v1-rc3/MemeverseOmnichainInteroperation.json';
 import registrationCenterJson from '../../contracts/abi/v1-rc3/MemeverseRegistrationCenterUpgradeable.json';
 import hookJson from '../../contracts/abi/v1-rc3/MemeverseUniswapHookUpgradeable.json';
 import hookLensJson from '../../contracts/abi/v1-rc3/MemeverseUniswapHookLens.json';
@@ -33,6 +35,10 @@ export const erc20ReadAbi = asAbi(mockUsdcJson);
 export const faucetAbi = asAbi(faucetJson);
 export const genesisCreditAbi = asAbi(genesisCreditJson);
 export const launcherAbi = asAbi(launcherJson);
+// Fee redemption quote surface (quoteDistributionLzFee) for the DAO-panel fee settle.
+export const feePreviewReaderAbi = asAbi(feePreviewReaderJson);
+// Cross-chain staking entry/quote (memecoinStaking / quoteMemecoinStaking) on the source chain.
+export const interoperationAbi = asAbi(interoperationJson);
 export const registrationCenterAbi = asAbi(registrationCenterJson);
 export const hookAbi = asAbi(hookJson);
 export const hookLensAbi = asAbi(hookLensJson);

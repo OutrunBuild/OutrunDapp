@@ -5,7 +5,13 @@
 import { describe, expect, it } from 'vitest';
 import { decodeFunctionData, getFunctionSelector, maxUint256, padHex, type Hex } from 'viem';
 
-import { faucetAbi, kernelAbi, launcherAbi, outrunRouterAbi } from '../../../lib/web3/abis';
+import {
+  faucetAbi,
+  interoperationAbi,
+  kernelAbi,
+  launcherAbi,
+  outrunRouterAbi,
+} from '../../../lib/web3/abis';
 import {
   approvalCall,
   beginSessionCall,
@@ -25,12 +31,14 @@ import {
   leveragedGenesisByPsmCall,
   limitForDirection,
   MAX_SQRT_PRICE_X96,
+  memecoinStakingCall,
   mergeCall,
   MIN_SQRT_PRICE_X96,
   mintPolCall,
   oftSendCall,
   preorderByPsmCall,
   psmMintCall,
+  redeemMemecoinLiquidityCall,
   redeemMemecoinLiquidityUnwrapCall,
   redeemPtCall,
   registerAtCenterCall,
@@ -273,6 +281,15 @@ describe('overload resolution', () => {
     expect(decoded.functionName).toBe('redeemMemecoinLiquidity');
     expect(decoded.args).toEqual([21n, 10n, true, 5n, 6n, 9999999999n]);
   });
+
+  it('encodes the 3-param LP-transfer overload with unwrap=false (the 2-param form is gone)', () => {
+    // MemeverseLauncherUpgradeable.sol:584 — the zero-slippage path takes `unwrap` and requires
+    // it false. A 2-arg call matches neither overload and never encodes.
+    const leg = redeemMemecoinLiquidityCall(ROUTER, { verseId: 21n, amountInPOL: 10n });
+    const decoded = decodeFunctionData({ abi: launcherAbi, data: leg.callData });
+    expect(decoded.functionName).toBe('redeemMemecoinLiquidity');
+    expect(decoded.args).toEqual([21n, 10n, false]);
+  });
 });
 
 describe('combined router entrypoints', () => {
@@ -474,5 +491,23 @@ describe('psm/stake wiring vectors', () => {
     const decoded = decodeFunctionData({ abi: outrunRouterAbi, data: leg.callData });
     expect(decoded.functionName).toBe('preorderByPSM');
     expect(decoded.args).toEqual([EOA, TOKEN_IN, 50n, 21n, EOA]);
+  });
+});
+
+describe('memecoinStakingCall', () => {
+  it('targets the interoperation contract with the quoted fee as value', () => {
+    const interoperation = '0x6666666666666666666666666666666666666666' as Hex;
+    const memecoin = '0x7777777777777777777777777777777777777777' as Hex;
+    const leg = memecoinStakingCall(interoperation, {
+      memecoin,
+      receiver: EOA,
+      amount: 100n,
+      nativeFee: 1_000n,
+    });
+    expect(leg.target).toBe(interoperation);
+    expect(leg.value).toBe(1_000n);
+    const decoded = decodeFunctionData({ abi: interoperationAbi, data: leg.callData });
+    expect(decoded.functionName).toBe('memecoinStaking');
+    expect(decoded.args).toEqual([memecoin, EOA, 100n]);
   });
 });

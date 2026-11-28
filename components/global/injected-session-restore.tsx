@@ -3,10 +3,11 @@
 import { useEffect, useRef } from 'react';
 import { useAccount, useConfig, useReconnect } from 'wagmi';
 import { injected } from 'wagmi/connectors';
-import { usePrivy } from '@privy-io/react-auth';
 
 import { readWalletLink } from '@/lib/web3/session-hint';
 import { isDisconnecting } from '@/lib/web3/disconnect-guard';
+
+import { usePrivyAvailability } from './use-privy-availability';
 
 const METAMASK_ID = 'io.metamask';
 const DISCOVERY_MS = 2500;
@@ -78,7 +79,7 @@ function isHydrated(config: unknown): boolean {
  */
 export function InjectedSessionRestore() {
   const config = useConfig();
-  const { ready } = usePrivy();
+  const availability = usePrivyAvailability();
   const { status } = useAccount();
   const { reconnectAsync } = useReconnect();
   const attempted = useRef(false);
@@ -88,7 +89,11 @@ export function InjectedSessionRestore() {
   statusRef.current = status;
 
   useEffect(() => {
-    if (!ready || attempted.current) return;
+    if (attempted.current) return;
+    // Wait only while Privy may still claim the session (it sorts the two tracks on
+    // a healthy boot). A boot that cannot initialize must not hold the injected
+    // track hostage: this path carries no Privy auth and never calls its servers.
+    if (availability === 'booting') return;
     if (readWalletLink() !== 'metamask') return;
     attempted.current = true;
     let cancelled = false;
@@ -128,7 +133,7 @@ export function InjectedSessionRestore() {
     return () => {
       cancelled = true;
     };
-  }, [ready, config]);
+  }, [availability, config]);
 
   return null;
 }

@@ -90,11 +90,12 @@ export function typedAmountPositive(amount: string, exact: { decimals: number } 
 }
 
 /**
- * Balance gate shared by AmountField's error row and every executable CTA's disabled
- * predicate — one implementation so the field and the button cannot drift. The exact
- * wallet read (raw base units) wins when it landed; the float sample is only the fallback.
- * `balanceUnknown` (live read in flight or failed) blocks submission: an unread balance
- * must never arm a CTA that could only revert on-chain.
+ * Balance gate shared by every executable CTA's disabled predicate and its label (the
+ * insufficient-balance reason rides the button text, not a field error row) — one
+ * implementation so the gate and the label cannot drift. The exact wallet read (raw base
+ * units) wins when it landed; the float sample is only the fallback. `balanceUnknown`
+ * (live read in flight or failed) blocks submission: an unread balance must never arm a
+ * CTA that could only revert on-chain.
  */
 export type AmountBalanceGate = {
   overBalance: boolean

@@ -5,7 +5,7 @@ import { createPublicClient, custom, formatUnits, type Hex } from 'viem';
 
 import type { Locale } from '@/lib/data/site-data';
 import { psmAbi } from '@/lib/web3/abis';
-import { getClientChainConfig } from '@/lib/web3/chains';
+import { executionChainId, getClientChainConfig } from '@/lib/web3/chains';
 import { getActiveEip1193Provider } from '@/lib/web3/active-provider';
 import { encodeKernelExecute } from '@/lib/web3/kernel';
 import { toBaseUnits } from '@/lib/web3/base-units';
@@ -21,19 +21,31 @@ import {
   type ContractReader,
 } from './execution-reads';
 import { useAccountCenter } from './use-account-center';
+import { usePageChain } from './page-chain-provider';
+import { useEnsureExecutionChain } from './use-execution-chain';
 import { useTxConfirm } from './tx-confirm-dialog';
-import { useTxCenter } from './use-tx-center';
+import { useTxCenter, type WriteSpec } from './use-tx-center';
+import { specMatches } from './write-prewarm';
 
 /**
- * Shared PSM face-value swap flow (Faucet Get-UUSD dialog + Portfolio Convert dialog).
+ * Shared PSM face-value swap flow (Faucet Get-UUSD dialog + Portfolio Mint dialog).
  * Static reads (PSM pair addresses, token decimals) are pre-read once per account/chain
  * and cached; the click path only probes the mutable allowance and fires the wallet.
  * The review object is a state-machine anchor only: no estimateGas/balance read happens on
  * the click path (a rendered fee row comes from useGasQuote inside the review dialogs).
  * The two dialogs keep their own copy and layout; only the pipeline is shared.
  */
-export function usePsmSwap(locale: Locale, uAssetSymbol: string) {
+export function usePsmSwap(
+  locale: Locale,
+  uAssetSymbol: string,
+  /** Execution chain the host dialog picked (portfolio Mint); absent = the page chain
+   *  (faucet, where the header selector owns the chain). */
+  chainIdOverride?: number | null,
+) {
   const center = useAccountCenter();
+  const { pageChainId } = usePageChain();
+  const targetChainId = chainIdOverride ?? pageChainId;
+  const ensureExecutionChain = useEnsureExecutionChain();
   const { connected, connectAction: toggle } = center;
   const tx = useTxCenter();
   const confirm = useTxConfirm(locale, tx);
@@ -58,26 +70,25 @@ export function usePsmSwap(locale: Locale, uAssetSymbol: string) {
   const executionReady =
     center.source === 'real' &&
     connected &&
-    center.chainSupported &&
-    center.chainId != null &&
+    targetChainId != null &&
     center.address != null;
 
   // A wallet/chain switch may bring a 7702-capable account; clear the stale capability
   // failure so the CTA is not left permanently disabled.
   useEffect(() => {
     setWalletUnsupported(false);
-  }, [center.address, center.chainId]);
+  }, [center.address, targetChainId]);
 
   // Pre-read static PSM data once the account/chain is known (async-* waterfall rule:
   // independent reads in one Promise.all, started before the click so the click path
   // needs only the mutable allowance probe).
   useEffect(() => {
-    if (center.source !== 'real' || !connected || center.chainId == null || center.address == null) {
+    if (center.source !== 'real' || !connected || targetChainId == null || center.address == null) {
       setPairCache(null);
       return;
     }
     const provider = getActiveEip1193Provider();
-    const chainId = center.chainId;
+    const chainId = executionChainId(targetChainId);
     const eoa = center.address;
     const resolved = getClientChainConfig(chainId);
     if (!provider || resolved.status !== 'ok' || resolved.config.contracts.status !== 'deployed')
@@ -96,6 +107,14 @@ export function usePsmSwap(locale: Locale, uAssetSymbol: string) {
     };
     void (async () => {
       try {
+        // The pre-read rides the wallet provider, which serves only the wallet's live chain:
+        // a Mint chain other than that one would cache another chain's token/allowance
+        // legs. Skip the warm-up; the click switches first and reads inline.
+        const live = Number.parseInt(String(await provider.request({ method: 'eth_chainId' })), 16);
+        if (live !== chainId) {
+          if (!cancelled) setPairCache(null);
+          return;
+        }
         const [reserveToken, uAsset] = (await Promise.all([
           reader.read({ address: psm, abi: psmAbi, functionName: 'reserveToken' }),
           reader.read({ address: psm, abi: psmAbi, functionName: 'uAsset' }),
@@ -115,6 +134,14 @@ export function usePsmSwap(locale: Locale, uAssetSymbol: string) {
             .then(([value]) => value)
             .catch(() => null),
         ]);
+        // The probe above is check-then-read: a wallet chain move inside the read window
+        // would stamp another chain's legs with this chain id. Verify the live chain again
+        // before caching; a mismatch simply leaves the cache cold (the click reads inline).
+        const liveAfter = Number.parseInt(String(await provider.request({ method: 'eth_chainId' })), 16);
+        if (liveAfter !== chainId) {
+          if (!cancelled) setPairCache(null);
+          return;
+        }
         if (!cancelled) {
           const allowance: Partial<Record<Hex, bigint>> = {};
           if (reserveAllowance != null) allowance[reserveToken] = reserveAllowance;
@@ -136,179 +163,267 @@ export function usePsmSwap(locale: Locale, uAssetSymbol: string) {
     return () => {
       cancelled = true;
     };
-  }, [center.source, connected, center.chainId, center.address, uAssetSymbol]);
+  }, [center.source, connected, targetChainId, center.address, uAssetSymbol]);
+
+  type Labels = { paySymbol: string; outSymbol: string; feeText: string }
+  type PairInfo = {
+    reserveToken: Hex
+    uAsset: Hex
+    reserveDecimals: number
+    uAssetDecimals: number
+  }
+  type Prepared = { spec: WriteSpec; chainId: number; pair: PairInfo }
+  type StartOptions = {
+    previewQuote?: boolean
+    /** Receipt-echo pair resolved on the click path (needed when the pre-read was skipped
+     *  because the wallet sat on another chain). */
+    onResolvedPair?: (pair: PairInfo) => void
+    /** A spec prewarmed while the draft was still (Layer 2). Used only when it was built
+     *  for the chain this click executes on. */
+    prepared?: Prepared
+    /** Layer 2 click path: resolve the prewarmed product AFTER the wallet has been aligned,
+     *  so a cold build reads the chain the send will execute on. */
+    resolvePrepared?: () => Promise<Prepared | null>
+  }
+
+  /**
+   * Reads + batch assembly for one draft. No chain alignment and no failure UI: the click
+   * calls it after aligning the wallet, the background prewarm calls it while the user is
+   * still typing. Returns null when the deployment cannot serve this write (the click shows
+   * the failure; a prewarm stays quiet).
+   */
+  async function prepare(
+    mode: 'mint' | 'redeem',
+    amount: string,
+    labels: Labels,
+    options?: Pick<StartOptions, 'previewQuote'>,
+  ): Promise<Prepared | null> {
+    const provider = getActiveEip1193Provider()
+    const eoa = center.address as Hex | null
+    if (!provider || !eoa || targetChainId == null) return null
+    const chainId = executionChainId(targetChainId)
+    const resolved = getClientChainConfig(chainId)
+    if (resolved.status !== 'ok' || resolved.config.contracts.status !== 'deployed') return null
+    const contracts = resolved.config.contracts.addresses
+    const psm = contracts[`OutrunPSM.${uAssetSymbol}`] as Hex | undefined
+    const kernel = resolved.config.kernel7702Implementation as Hex
+    if (!psm) return null
+    // Static pair data comes from the pre-read cache; only the mutable allowance is
+    // probed on the click path. A missing cache (pre-read still in flight) falls back
+    // to the same reads inline so the click never dead-ends.
+    let reserveToken: Hex
+    let uAsset: Hex
+    let reserveDecimals: number
+    let uAssetDecimals: number
+    if (
+      pairCache != null &&
+      pairCache.chainId === chainId &&
+      pairCache.address.toLowerCase() === eoa.toLowerCase()
+    ) {
+      reserveToken = pairCache.reserveToken
+      uAsset = pairCache.uAsset
+      reserveDecimals = pairCache.reserveDecimals
+      uAssetDecimals = pairCache.uAssetDecimals
+    } else {
+      const warmClient = createPublicClient({
+        chain: resolved.config.viemChain,
+        transport: custom({ request: provider.request }),
+      })
+      const warmReader: ContractReader = {
+        read: (readParams) => warmClient.readContract(readParams) as Promise<unknown>,
+      }
+      const [warmReserve, warmUAsset] = (await Promise.all([
+        warmReader.read({ address: psm, abi: psmAbi, functionName: 'reserveToken' }),
+        warmReader.read({ address: psm, abi: psmAbi, functionName: 'uAsset' }),
+      ])) as [Hex, Hex]
+      reserveToken = warmReserve
+      uAsset = warmUAsset
+      const [reserveMeta, uAssetMeta] = await Promise.all([
+        readErc20Meta(warmReader, reserveToken),
+        readErc20Meta(warmReader, uAsset),
+      ])
+      reserveDecimals = reserveMeta.decimals
+      uAssetDecimals = uAssetMeta.decimals
+    }
+    const payDecimals = mode === 'mint' ? reserveDecimals : uAssetDecimals
+    const client = createPublicClient({
+      chain: resolved.config.viemChain,
+      transport: custom({ request: provider.request }),
+    })
+    const reader: ContractReader = {
+      read: (readParams) => client.readContract(readParams) as Promise<unknown>,
+    }
+    const payToken = (mode === 'mint' ? reserveToken : uAsset) as Hex
+    const amountIn = toBaseUnits(amount, payDecimals)
+    if (amountIn === 0n) throw new Error('typed amount below one base unit')
+    // Allowance: reuse the warmed value when it already covers, otherwise probe once.
+    // Either way refresh silently in the background so the next click is warmer —
+    // the popup never waits for this read. Every write is chain/account-guarded: a
+    // cross-chain Mint may replace the cache while a read is in flight, and the PSM/
+    // token addresses are identical across testnets, so an unguarded merge would leak
+    // chain A's allowance into chain B and skip a required approval.
+    const allowanceCacheKey =
+      pairCache != null &&
+      pairCache.chainId === chainId &&
+      pairCache.address.toLowerCase() === eoa.toLowerCase()
+        ? pairCache
+        : null
+    const mergeAllowance = (token: Hex, value: bigint): void => {
+      setPairCache((prev) =>
+        prev != null &&
+        prev.chainId === chainId &&
+        prev.address.toLowerCase() === eoa.toLowerCase()
+          ? { ...prev, allowance: { ...prev.allowance, [token]: value } }
+          : prev,
+      )
+    }
+    const cachedAllowance = allowanceCacheKey?.allowance[payToken]
+    let allowance: bigint
+    if (cachedAllowance != null && cachedAllowance >= amountIn) {
+      allowance = cachedAllowance
+      const refreshReader: ContractReader = {
+        read: (readParams) => client.readContract(readParams) as Promise<unknown>,
+      }
+      void readAllowances(refreshReader, eoa, [{ token: payToken, spender: psm }])
+        .then(([fresh]) => mergeAllowance(payToken, fresh!))
+        .catch(() => undefined)
+    } else {
+      ;[allowance] = await readAllowances(reader, eoa, [{ token: payToken, spender: psm }])
+      mergeAllowance(payToken, allowance)
+    }
+    const approval = allowance < amountIn ? approvalCall(payToken, psm, amountIn) : undefined
+    const action =
+      mode === 'mint' ? psmMintCall(psm, eoa, amountIn) : psmRedeemCall(psm, eoa, amountIn)
+    const calls = approval ? [approval, action] : [action]
+    // PSM mint/redeem are direct contract calls: the Kernel batch carries the approval
+    // and the action only. The Hook session guards are swap-only (hook beforeSwap reads
+    // activePrincipal; PSM never routes through a hook pool) — wrapping PSM in
+    // begin/end adds a revert surface (beginAccountSession rejects callers without code)
+    // for no protection. External wallets already send these same legs via 5792.
+    const batch = encodeKernelExecute(calls)
+    // The host dialog already lists the deal facts; the quote read only feeds the spec's
+    // minOutput metadata (the faucet host derives its own receive preview at click time,
+    // so it passes previewQuote:false and keeps the click path read-free).
+    let minOutput = '—'
+    if (options?.previewQuote !== false) {
+      const outToken = (mode === 'mint' ? uAsset : reserveToken) as Hex
+      const [{ decimals: outDecimals }] = await Promise.all([readErc20Meta(reader, outToken)])
+      const quoted = (await reader.read({
+        address: psm,
+        abi: psmAbi,
+        functionName: mode === 'mint' ? 'quoteMint' : 'quoteRedeem',
+        args: [amountIn],
+      })) as bigint
+      minOutput = `${formatUnits(quoted, outDecimals)} ${labels.outSymbol}`
+    }
+    // One spec for both entry points: embedded wallets stage the shared review, external
+    // wallets execute into their own confirmation. Failure mapping rides the outcome
+    // callback so it fires at the same point on both routes.
+    const spec: WriteSpec = {
+      review: {
+        chainId,
+        account: eoa,
+        targetContract: psm,
+        functionName: mode === 'mint' ? 'mint' : 'redeem',
+        inputs: `${formatUnits(amountIn, payDecimals)} ${labels.paySymbol}`,
+        minOutput,
+        fee: labels.feeText,
+        gasPayer: eoa,
+        authorizationChange: approval
+          ? `${formatUnits(amountIn, payDecimals)} ${labels.paySymbol}`
+          : '—',
+        estimatedGas: '—',
+        nativeBalance: '—',
+      },
+      kernel,
+      expectedChainId: chainId,
+      batchCallData: batch,
+      quoteId: `psm:${uAssetSymbol}:${mode}:${amountIn}`,
+      minOutput,
+      slippageBps: 0,
+      deadline: Math.floor(Date.now() / 1000) + 3600,
+      manifestVersion: resolved.config.contracts.abiVersion,
+      crossChain: false,
+      writeScope: { kind: 'portfolio', chainId },
+      // 5792 legs for external wallets (embedded wallets use batchCallData instead).
+      calls,
+    }
+    return {
+      spec,
+      chainId,
+      pair: { reserveToken, uAsset, reserveDecimals, uAssetDecimals },
+    }
+  }
 
   async function start(
     mode: 'mint' | 'redeem',
     amount: string,
-    labels: { paySymbol: string; outSymbol: string; feeText: string },
-    options?: { previewQuote?: boolean },
+    labels: Labels,
+    options?: StartOptions,
   ): Promise<void> {
-    if (!executionReady || resolving) return;
-    const provider = getActiveEip1193Provider();
-    const eoa = center.address as Hex | null;
-    const chainId = center.chainId;
-    if (!provider || !eoa || chainId == null) return;
-    const resolved = getClientChainConfig(chainId);
-    if (resolved.status !== 'ok' || resolved.config.contracts.status !== 'deployed') return;
-    const contracts = resolved.config.contracts.addresses;
-    const psm = contracts[`OutrunPSM.${uAssetSymbol}`] as Hex | undefined;
-    const kernel = resolved.config.kernel7702Implementation as Hex;
-    if (!psm) {
-      setResolveFailed(true);
-      return;
+    if (!executionReady || resolving) return
+    const provider = getActiveEip1193Provider()
+    const eoa = center.address as Hex | null
+    if (targetChainId == null) return
+    const chainId = executionChainId(targetChainId)
+    if (!provider || !eoa) {
+      setResolveFailed(true)
+      return
     }
-    setResolving(true);
-    setResolveFailed(false);
-    setWalletUnsupported(false);
-    setExecutionFailed(false);
+    // Lock the CTA before the wallet switch (up to the 15s switch deadline): a second click
+    // must not stage a parallel spec, and the deployment guards below need no wallet.
+    setResolving(true)
+    setResolveFailed(false)
+    setWalletUnsupported(false)
+    setExecutionFailed(false)
     try {
-      // Static pair data comes from the pre-read cache; only the mutable allowance is
-      // probed on the click path. A missing cache (pre-read still in flight) falls back
-      // to the same reads inline so the click never dead-ends.
-      let reserveToken: Hex;
-      let uAsset: Hex;
-      let payDecimals: number;
-      if (
-        pairCache != null &&
-        pairCache.chainId === chainId &&
-        pairCache.address.toLowerCase() === eoa.toLowerCase()
-      ) {
-        reserveToken = pairCache.reserveToken;
-        uAsset = pairCache.uAsset;
-        payDecimals = mode === 'mint' ? pairCache.reserveDecimals : pairCache.uAssetDecimals;
-      } else {
-        const warmClient = createPublicClient({
-          chain: resolved.config.viemChain,
-          transport: custom({ request: provider.request }),
-        });
-        const warmReader: ContractReader = {
-          read: (readParams) => warmClient.readContract(readParams) as Promise<unknown>,
-        };
-        const [warmReserve, warmUAsset] = (await Promise.all([
-          warmReader.read({ address: psm, abi: psmAbi, functionName: 'reserveToken' }),
-          warmReader.read({ address: psm, abi: psmAbi, functionName: 'uAsset' }),
-        ])) as [Hex, Hex];
-        reserveToken = warmReserve;
-        uAsset = warmUAsset;
-        payDecimals = (
-          await readErc20Meta(warmReader, (mode === 'mint' ? reserveToken : uAsset) as Hex)
-        ).decimals;
+      const resolved = getClientChainConfig(chainId)
+      if (resolved.status !== 'ok' || resolved.config.contracts.status !== 'deployed') {
+        setResolveFailed(true)
+        return
       }
-      const client = createPublicClient({
-        chain: resolved.config.viemChain,
-        transport: custom({ request: provider.request }),
-      });
-      const reader: ContractReader = {
-        read: (readParams) => client.readContract(readParams) as Promise<unknown>,
-      };
-      const payToken = (mode === 'mint' ? reserveToken : uAsset) as Hex;
-      const amountIn = toBaseUnits(amount, payDecimals);
-      if (amountIn === 0n) throw new Error('typed amount below one base unit');
-      // Allowance: reuse the warmed value when it already covers, otherwise probe once.
-      // Either way refresh silently in the background so the next click is warmer —
-      // the popup never waits for this read.
-      const cachedAllowance =
-        pairCache != null &&
-        pairCache.chainId === chainId &&
-        pairCache.address.toLowerCase() === eoa.toLowerCase()
-          ? pairCache.allowance[payToken]
-          : undefined;
-      let allowance: bigint;
-      if (cachedAllowance != null && cachedAllowance >= amountIn) {
-        allowance = cachedAllowance;
-        const refreshReader: ContractReader = {
-          read: (readParams) => client.readContract(readParams) as Promise<unknown>,
-        };
-        void readAllowances(refreshReader, eoa, [{ token: payToken, spender: psm }])
-          .then(([fresh]) =>
-            setPairCache((prev) =>
-              prev == null ? prev : { ...prev, allowance: { ...prev.allowance, [payToken]: fresh! } },
-            ),
-          )
-          .catch(() => undefined);
-      } else {
-        [allowance] = await readAllowances(reader, eoa, [{ token: payToken, spender: psm }]);
-        const fresh = allowance;
-        setPairCache((prev) =>
-          prev == null ? prev : { ...prev, allowance: { ...prev.allowance, [payToken]: fresh } },
-        );
+      if (!resolved.config.contracts.addresses[`OutrunPSM.${uAssetSymbol}`]) {
+        setResolveFailed(true)
+        return
       }
-      const approval =
-        allowance < amountIn
-          ? approvalCall(payToken, psm, amountIn)
-          : undefined;
-      const action =
-        mode === 'mint' ? psmMintCall(psm, eoa, amountIn) : psmRedeemCall(psm, eoa, amountIn);
-      const calls = approval ? [approval, action] : [action];
-      // PSM mint/redeem are direct contract calls: the Kernel batch carries the approval
-      // and the action only. The Hook session guards are swap-only (hook beforeSwap reads
-      // activePrincipal; PSM never routes through a hook pool) — wrapping PSM in
-      // begin/end adds a revert surface (beginAccountSession rejects callers without code)
-      // for no protection. External wallets already send these same legs via 5792.
-      const batch = encodeKernelExecute(calls);
-      // The host dialog already lists the deal facts; the quote read only feeds the spec's
-      // minOutput metadata (the faucet host derives its own receive preview at click time,
-      // so it passes previewQuote:false and keeps the click path read-free).
-      let minOutput = '—';
-      if (options?.previewQuote !== false) {
-        const outToken = (mode === 'mint' ? uAsset : reserveToken) as Hex;
-        const [{ decimals: outDecimals }] = await Promise.all([readErc20Meta(reader, outToken)]);
-        const quoted = (await reader.read({
-          address: psm,
-          abi: psmAbi,
-          functionName: mode === 'mint' ? 'quoteMint' : 'quoteRedeem',
-          args: [amountIn],
-        })) as bigint;
-        minOutput = `${formatUnits(quoted, outDecimals)} ${labels.outSymbol}`;
+      // Submission-time alignment: the wallet silently moves to the target chain first.
+      if (!(await ensureExecutionChain(chainId))) {
+        setResolveFailed(true)
+        return
       }
-      // One spec for both entry points: embedded wallets stage the shared review, external
-      // wallets execute into their own confirmation. Failure mapping rides the outcome
-      // callback so it fires at the same point on both routes.
-      await confirm.request(
-        {
-          review: {
-            chainId,
-            account: eoa,
-            targetContract: psm,
-            functionName: mode === 'mint' ? 'mint' : 'redeem',
-            inputs: `${formatUnits(amountIn, payDecimals)} ${labels.paySymbol}`,
-            minOutput,
-            fee: labels.feeText,
-            gasPayer: eoa,
-            authorizationChange: approval
-              ? `${formatUnits(amountIn, payDecimals)} ${labels.paySymbol}`
-              : '—',
-            estimatedGas: '—',
-            nativeBalance: '—',
-          },
-          kernel,
-          expectedChainId: chainId,
-          batchCallData: batch,
-          quoteId: `psm:${uAssetSymbol}:${mode}:${amountIn}`,
-          minOutput,
-          slippageBps: 0,
-          deadline: Math.floor(Date.now() / 1000) + 3600,
-          manifestVersion: resolved.config.contracts.abiVersion,
-          crossChain: false,
-          writeScope: { kind: 'portfolio', chainId },
-          // 5792 legs for external wallets (embedded wallets use batchCallData instead).
-          calls,
+      // A spec prewarmed while the draft was still is resolved only after this alignment:
+      // a cold build must read the chain the send executes on. A product is accepted only
+      // for the same chain, payer and PSM it was built against.
+      const psmAddress = resolved.config.contracts.addresses[`OutrunPSM.${uAssetSymbol}`] as Hex
+      const supplied = options?.resolvePrepared
+        ? await options.resolvePrepared()
+        : (options?.prepared ?? null)
+      const usable =
+        supplied != null &&
+        specMatches({ spec: supplied.spec, chainId, account: eoa }) &&
+        supplied.spec.review?.targetContract.toLowerCase() === psmAddress.toLowerCase()
+      const prepared = usable
+        ? supplied
+        : await prepare(mode, amount, labels, { previewQuote: options?.previewQuote })
+      if (prepared == null) {
+        setResolveFailed(true)
+        return
+      }
+      // A cross-chain Mint skips the pre-read (the wallet provider cannot read another
+      // chain), so the host's receipt echo needs this pair before the write opens.
+      options?.onResolvedPair?.(prepared.pair)
+      await confirm.request(prepared.spec, {
+        onOutcome: (outcome) => {
+          if (outcome === 'unsupported') setWalletUnsupported(true)
+          else if (outcome === 'failed') setExecutionFailed(true)
         },
-        {
-          onOutcome: (outcome) => {
-            if (outcome === 'unsupported') setWalletUnsupported(true);
-            else if (outcome === 'failed') setExecutionFailed(true);
-          },
-        },
-      );
+      })
     } catch {
-      setResolveFailed(true);
+      setResolveFailed(true)
     } finally {
-      setResolving(false);
+      setResolving(false)
     }
   }
-
   return {
     center,
     connected,
@@ -317,9 +432,20 @@ export function usePsmSwap(locale: Locale, uAssetSymbol: string) {
     confirm,
     executionReady,
     start,
+    prepare,
     resolving,
     resolveFailed,
     walletUnsupported,
     executionFailed,
+    /** Static PSM pair for the receipt echo: legs' contracts + decimals (null until pre-read). */
+    pair:
+      pairCache == null
+        ? null
+        : {
+            reserveToken: pairCache.reserveToken,
+            uAsset: pairCache.uAsset,
+            reserveDecimals: pairCache.reserveDecimals,
+            uAssetDecimals: pairCache.uAssetDecimals,
+          },
   };
 }

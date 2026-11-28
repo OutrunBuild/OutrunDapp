@@ -24,6 +24,7 @@ import { forgetWalletLink, readWalletLink } from '@/lib/web3/session-hint';
 import { isDisconnecting, releaseDisconnectStorage } from '@/lib/web3/disconnect-guard';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import { getCopy } from './copy';
+import { usePrivyAvailability } from './use-privy-availability';
 
 type AnnouncedProvider = {
   info: { uuid: string; name: string; icon: string; rdns: string };
@@ -158,6 +159,7 @@ type ProviderRow = { key: LoginProvider; icon: string; label: string };
 
 function LoginView({ locale, onDone }: { locale: Locale; onDone: () => void }) {
   const copy = getCopy(locale).wallet;
+  const availability = usePrivyAvailability();
   const { authenticated } = usePrivy();
   const { connect } = useConnect();
   const { initOAuth, loading: oauthLoading } = useLoginWithOAuth();
@@ -294,6 +296,9 @@ function LoginView({ locale, onDone }: { locale: Locale; onDone: () => void }) {
     }
     void initOAuth({ provider }).catch(() => {
       setLinkPending(null);
+      // Privy owns the OAuth exchange. A click while its boot has already failed can
+      // never complete, so name the cause instead of returning to an unchanged list.
+      if (availability === 'unavailable') setConnectError(copy.select.networkUnavailable);
     });
   };
 
@@ -363,6 +368,20 @@ function LoginView({ locale, onDone }: { locale: Locale; onDone: () => void }) {
       {connectError ? (
         <p className="wallet-select__note" role="alert">
           {connectError}
+        </p>
+      ) : availability === 'unavailable' ? (
+        // Privy's initialization failure is a durable state, not an event: state
+        // semantics (no repeated alert announcements) plus the only recovery path
+        // the SDK leaves — a reload.
+        <p className="wallet-select__note" role="status">
+          {copy.select.networkUnavailable}{' '}
+          <button
+            type="button"
+            className="login__retry"
+            onClick={() => window.location.reload()}
+          >
+            {copy.select.retry}
+          </button>
         </p>
       ) : null}
     </div>

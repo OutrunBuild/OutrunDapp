@@ -76,6 +76,17 @@ export function fmtTokenAmountExact(base: bigint, decimals: number, locale: Loca
  * point reach this count (price < 10^-N), switch to subscript zeros */
 export const PRICE_SUBSCRIPT_ZERO_THRESHOLD = 4
 
+/** Structured price for DOM renderers. The subscript zero is a plain digit that the
+ * caller renders smaller and lower (PriceValue), so its glyph comes from the design
+ * font — U+2080–2089 is absent from every self-hosted face, and a Unicode subscript
+ * codepoint would fall back to a platform font (Uniswap's SubscriptZeroPrice makes the
+ * same split: Unicode subscripts only for canvas/string contexts).
+ * - `plain`: the whole price is one run of text (fiat tier, or < subscript threshold);
+ * - `subscript`: `0.0` + zeros at subscript size + significant digits. */
+export type PriceSegments =
+  | { kind: 'plain'; text: string }
+  | { kind: 'subscript'; zeros: number; digits: string }
+
 /** Token unit price (single convention for prices in token-strip and the candlestick
  * chart legend; market toFixed(2) fiat convention ($1.20));
  * for < 1, six significant digits with trailing zeros trimmed (0.004200→0.0042);
@@ -85,9 +96,12 @@ export const PRICE_SUBSCRIPT_ZERO_THRESHOLD = 4
  * (0.0000421.toFixed(6) = $0.000042 — the last significant digit is gone), so format by
  * significant digits, not decimal places.
  * Digits render identically in en/zh; no locale argument. */
-export function fmtPrice(value: number): string {
+export function priceSegments(value: number): PriceSegments {
   if (value >= 1 || value <= 0)
-    return value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+    return {
+      kind: 'plain',
+      text: value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
+    }
   const prec = value.toPrecision(6)
   const exp = prec.lastIndexOf('e')
   let zeros: number
@@ -100,13 +114,24 @@ export function fmtPrice(value: number): string {
     if (!m)
       // Six significant digits rounded up to 1 (0.9999999→"1.00000"): fall back to the
       // fiat tier
-      return value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+      return {
+        kind: 'plain',
+        text: value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
+      }
     zeros = m[1].length
     digits = m[2]
   }
   digits = digits.replace(/0+$/, '')
-  if (zeros >= PRICE_SUBSCRIPT_ZERO_THRESHOLD) return `0.0${toSubscriptZeros(zeros)}${digits}`
-  return `0.${'0'.repeat(zeros)}${digits}`
+  if (zeros >= PRICE_SUBSCRIPT_ZERO_THRESHOLD) return { kind: 'subscript', zeros, digits }
+  return { kind: 'plain', text: `0.${'0'.repeat(zeros)}${digits}` }
+}
+
+/** String form of a unit price (Unicode subscripts). Canvas axes, aria labels and
+ * copy-to-clipboard need one string; DOM price readouts render PriceValue instead so
+ * the subscript digits stay in the design font. */
+export function fmtPrice(value: number): string {
+  const parts = priceSegments(value)
+  return parts.kind === 'plain' ? parts.text : `0.0${toSubscriptZeros(parts.zeros)}${parts.digits}`
 }
 
 const toSubscriptZeros = (n: number) =>

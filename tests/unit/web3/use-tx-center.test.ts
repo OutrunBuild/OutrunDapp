@@ -51,10 +51,14 @@ vi.mock('../../../components/global/verse-write-signal', () => ({
 vi.mock('../../../components/global/use-account-center', () => ({
   useAccountCenter: () => ({
     address: H.EOA,
-    chainId: 11155111,
     dispatchAccount: vi.fn(),
     reportProviderLimitation: vi.fn(),
   }),
+}));
+
+// The 5792 capability probe rides the page chain; the embedded route never reaches it.
+vi.mock('../../../components/global/page-chain-provider', () => ({
+  usePageChain: () => ({ pageChainId: 11155111, setPageChain: vi.fn() }),
 }));
 
 // Only the wallet send is replaced; the rest of the executor (route table, types) stays real.
@@ -216,5 +220,26 @@ describe('use-tx-center post-write refresh gate', () => {
     expect(H.refreshVerseAfterWrite).not.toHaveBeenCalled();
     expect(H.notifyVerseWrite).not.toHaveBeenCalled();
     expect(H.routerRefresh).not.toHaveBeenCalled();
+  });
+
+  it('carries the stage-only hint so the refresh gates on the served stage, not the graph index', async () => {
+    const flow = renderFlow();
+    const advance = writeSpec({
+      writeScope: { kind: 'verse', chainId: 11155111, verseId: '21', stageOnly: 'locked' },
+    });
+
+    await act(async () => {
+      await flow().executeSession(advance);
+    });
+
+    await waitFor(() => expect(H.refreshVerseAfterWrite).toHaveBeenCalledTimes(1));
+    expect(H.refreshVerseAfterWrite).toHaveBeenCalledWith({
+      chainId: 11155111,
+      verseId: '21',
+      txHash: H.HASH_FIRST,
+      stageOnly: 'locked',
+    });
+    await waitFor(() => expect(H.routerRefresh).toHaveBeenCalledTimes(1));
+    expectRefreshBeforeReRender();
   });
 });

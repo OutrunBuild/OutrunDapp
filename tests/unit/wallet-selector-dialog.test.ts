@@ -1,11 +1,19 @@
 // @vitest-environment jsdom
 import { createElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, render, screen } from '@testing-library/react';
 import { fireEvent } from '@testing-library/dom';
 
 import { WalletSelectorDialog } from '../../components/global/wallet-selector-dialog';
 import { beginDisconnect, endDisconnect, isDisconnecting } from '../../lib/web3/disconnect-guard';
+
+/** Advances the fake clock and drains the auto-link promise chain. The dialog's 900ms
+ *  presence-probe fallback is virtual too, so no wait races wall time. */
+async function settle(ms = 0) {
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(ms);
+  });
+}
 
 // Controllable Privy/wagmi state for the mid-logout window. The real
 // getEmbeddedConnectedWallet is kept (importOriginal spread) so the tests
@@ -67,6 +75,7 @@ function renderOpen(): void {
 }
 
 beforeEach(() => {
+  vi.useFakeTimers();
   hookState.authenticated = true;
   hookState.address = undefined;
   hookState.wallets = [];
@@ -79,6 +88,8 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  vi.clearAllTimers();
+  vi.useRealTimers();
   endDisconnect();
   window.history.replaceState({}, '', '/');
   delete (window as { ethereum?: unknown }).ethereum;
@@ -115,7 +126,7 @@ describe('WalletSelectorDialog MetaMask connect', () => {
     clickMetamask();
     hookState.address = '0x1234abcd5678ef9012345678ef9012345678ef90';
     renderOpen();
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await settle(50);
     expect(hookState.onOpenChange).toHaveBeenCalledWith(false);
   });
 });
@@ -128,9 +139,10 @@ describe('WalletSelectorDialog mid-logout guard', () => {
     hookState.wallets = [EMBEDDED];
     beginDisconnect();
     renderOpen();
-    expect(await screen.findByText('Continue with X')).toBeDefined();
+    await settle();
+    expect(screen.getByText('Continue with X')).toBeDefined();
     // Let the auto-link effects settle; neither may fire during the flag window.
-    await new Promise((resolve) => setTimeout(resolve, 200));
+    await settle(200);
     expect(hookState.setActiveWallet).not.toHaveBeenCalled();
     expect(hookState.onOpenChange).not.toHaveBeenCalled();
   });
@@ -138,7 +150,7 @@ describe('WalletSelectorDialog mid-logout guard', () => {
   it('still auto-links a live returning session once the disconnect window clears', async () => {
     hookState.wallets = [EMBEDDED];
     renderOpen();
-    await new Promise((resolve) => setTimeout(resolve, 200));
+    await settle(200);
     expect(hookState.setActiveWallet).toHaveBeenCalledTimes(1);
     expect(hookState.onOpenChange).toHaveBeenCalledWith(false);
   });
@@ -147,8 +159,9 @@ describe('WalletSelectorDialog mid-logout guard', () => {
     hookState.authenticated = false;
     hookState.wallets = [EMBEDDED];
     renderOpen();
-    expect(await screen.findByText('Continue with X')).toBeDefined();
-    await new Promise((resolve) => setTimeout(resolve, 200));
+    await settle();
+    expect(screen.getByText('Continue with X')).toBeDefined();
+    await settle(200);
     expect(hookState.setActiveWallet).not.toHaveBeenCalled();
     expect(hookState.onOpenChange).not.toHaveBeenCalled();
   });
@@ -161,7 +174,7 @@ describe('WalletSelectorDialog mid-logout guard', () => {
     // still blocks the stale wallet from bouncing back before navigation.
     expect(window.sessionStorage.getItem('outrun:disconnecting')).toBeNull();
     expect(isDisconnecting()).toBe(true);
-    await new Promise((resolve) => setTimeout(resolve, 200));
+    await settle(200);
     expect(hookState.setActiveWallet).not.toHaveBeenCalled();
   });
 
@@ -172,7 +185,8 @@ describe('WalletSelectorDialog mid-logout guard', () => {
     try {
       renderOpen();
       fireEvent.click(screen.getByText('Continue with X'));
-      const alert = await screen.findByRole('alert');
+      await settle();
+      const alert = screen.getByRole('alert');
       expect(alert.textContent).toContain('Browser storage is unavailable');
       expect(hookState.initOAuth).not.toHaveBeenCalled();
     } finally {
@@ -187,7 +201,7 @@ describe('WalletSelectorDialog mid-logout guard', () => {
     beginDisconnect();
     renderOpen();
     fireEvent.click(screen.getByText('Continue with X'));
-    await new Promise((resolve) => setTimeout(resolve, 200));
+    await settle(200);
     expect(hookState.setActiveWallet).not.toHaveBeenCalled();
     expect(hookState.onOpenChange).not.toHaveBeenCalled();
   });
@@ -197,7 +211,7 @@ describe('WalletSelectorDialog mid-logout guard', () => {
     hookState.wallets = [EMBEDDED];
     renderOpen();
     fireEvent.click(screen.getByText('Continue with X'));
-    await new Promise((resolve) => setTimeout(resolve, 200));
+    await settle(200);
     expect(hookState.setActiveWallet).not.toHaveBeenCalled();
     expect(hookState.onOpenChange).not.toHaveBeenCalled();
   });

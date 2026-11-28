@@ -1,13 +1,15 @@
-// Actual token spend of one `addLiquidity`, read back from the hook's LiquidityAdded event.
+// Actual token spend of one `addLiquidity`, decoded from the hook's LiquidityAdded event.
 //
 // The router treats `amount0Desired/amount1Desired` as budgets: it pulls the full budgets,
 // mints only the liquidity the pool's current ratio supports, and refunds the rest to the
 // payer in the same transaction (MemeverseSwapRouter._refundUnusedInput). The receipt is
 // therefore the only place the UI can learn what was really settled — the click-time
-// desired amounts are an upper bound, never the spend.
-import { decodeEventLog, encodeEventTopics, type Hex } from 'viem';
+// desired amounts are an upper bound, never the spend. Acquisition belongs to the write
+// pipeline (the executor hands the settled receipt's logs up); this module is pure decoding.
+import { decodeEventLog, encodeEventTopics } from 'viem';
 
 import { hookAbi } from './abis';
+import type { ReceiptLogView } from './transfer-receipt';
 
 /** Readable signature for test fixtures; the decode itself rides the frozen hook ABI below,
  *  so a contract-side ABI bump keeps this read aligned (fixtures built from a stale string
@@ -39,28 +41,20 @@ export function splitByPoolSide(
     : { base: amounts.currency1, quote: amounts.currency0 };
 }
 
-/** Only the receipt read is needed — a viem PublicClient (or a fake in tests) satisfies it. */
-export type ReceiptLogClient = {
-  getTransactionReceipt: (args: { hash: Hex }) => Promise<{
-    logs: readonly { address: string; data: Hex; topics: [] | [Hex, ...Hex[]] }[];
-  }>;
-};
-
 type LiquidityAddedArgs = { provider: string; amount0: bigint; amount1: bigint };
 
 /**
  * The add's settled amounts, matched on hook address + event topic + `provider` (the payer
- * the router pulled from). Returns null when the receipt holds no matching event — the caller
+ * the router pulled from). Returns null when the logs hold no matching event — the caller
  * then keeps its click-time snapshot rather than inventing numbers.
  */
-export async function readLiquidityAddedAmounts(
-  client: ReceiptLogClient,
-  input: { hash: Hex; hook: string; provider: string },
-): Promise<LiquidityAddedAmounts | null> {
-  const receipt = await client.getTransactionReceipt({ hash: input.hash });
+export function parseLiquidityAddedAmounts(
+  logs: readonly ReceiptLogView[],
+  input: { hook: string; provider: string },
+): LiquidityAddedAmounts | null {
   const hook = input.hook.toLowerCase();
   const provider = input.provider.toLowerCase();
-  for (const log of receipt.logs) {
+  for (const log of logs) {
     if (log.address.toLowerCase() !== hook) continue;
     if (log.topics[0]?.toLowerCase() !== LIQUIDITY_ADDED_TOPIC) continue;
     // One undecodable log must not cost the whole accounting read (the caller would fall back

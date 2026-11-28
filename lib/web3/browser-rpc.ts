@@ -1,5 +1,5 @@
 // Browser read-channel (decision-log.md 2026-10-31): display-side public RPCs per deployed
-// testnet chain — first entry preferred, the rest are failover (viem ranks by latency). The
+// testnet chain — first entry preferred, the rest are failover in strict order. The
 // MAINNET SWAP edits this table only: key-carrying endpoints must be referer-allowlisted and
 // rate-capped, bare public endpoints never reach mainnet. These URLs must never merge into
 // OutrunChainConfig.rpc (server path) or any server config. Every origin here must be
@@ -11,7 +11,7 @@ import { getClientChainConfig } from './chains';
 const BROWSER_RPC_ENDPOINTS: Record<number, readonly string[]> = {
   421614: ['https://arbitrum-sepolia-rpc.publicnode.com', 'https://sepolia-rollup.arbitrum.io/rpc'],
   84532: ['https://base-sepolia-rpc.publicnode.com', 'https://sepolia.base.org'],
-  11155111: ['https://ethereum-sepolia-rpc.publicnode.com', 'https://sepolia.drpc.org'],
+  11155111: ['https://ethereum-sepolia-rpc.publicnode.com', 'https://1rpc.io/sepolia'],
 };
 
 export function browserReadChainIds(): number[] {
@@ -31,8 +31,9 @@ export function getBrowserReadClient(chainId: number): PublicClient | null {
     chain: resolved.config.viemChain,
     transport: fallback(
       urls.map((url) => http(url, { timeout: 8_000 })),
-      // viem probes the endpoints and ranks by latency/stability
-      { rank: true },
+      // Strict order (first entry preferred, later entries failover): a latency rank
+      // let a rate-limited endpoint outrank the reliable one and serve the failures.
+      { rank: false },
     ),
     // same-tick readContract calls aggregate into one multicall3 batch
     batch: { multicall: true },

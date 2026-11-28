@@ -23,6 +23,8 @@
       "https://explorer-api.walletconnect.com",
       "https://data-seed-prebsc-1-s1.bnbchain.org:8545",
       "https://arbitrum-sepolia-rpc.publicnode.com",
+      "https://ethereum-sepolia-rpc.publicnode.com",
+      "https://1rpc.io",
       "https://sepolia-rollup.arbitrum.io",
       "https://base-sepolia-rpc.publicnode.com",
       "https://sepolia.base.org",

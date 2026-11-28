@@ -151,6 +151,24 @@ describe('decodeNestedRevert', () => {
     expect(decodeNestedRevert(data)).toEqual({ kind: 'claim-too-soon' });
   });
 
+  it('reports a SafeERC20 transfer failure without guessing whose balance failed', () => {
+    // The same error covers a user balance/allowance shortfall (mint pulls from the user)
+    // and a pool reserve shortfall (redeem pays out of the pool): the selector cannot say
+    // which, so the class must stay generic.
+    const data = encodeErrorResult({
+      abi: [
+        {
+          type: 'error',
+          name: 'SafeERC20FailedOperation',
+          inputs: [{ name: 'token', type: 'address' }],
+        },
+      ],
+      errorName: 'SafeERC20FailedOperation',
+      args: ['0x1111111111111111111111111111111111111111'],
+    });
+    expect(decodeNestedRevert(data)).toEqual({ kind: 'token-transfer-failed' });
+  });
+
   it('degrades unknown data to unknown', () => {
     expect(decodeNestedRevert('0x12345678')).toEqual({ kind: 'unknown' });
     expect(decodeNestedRevert(null)).toEqual({ kind: 'unknown' });

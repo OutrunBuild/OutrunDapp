@@ -66,6 +66,34 @@ describe('reduceTx', () => {
     expect(end.txHash).toBe('0xabc');
   });
 
+  it('carries the settled receipt logs into the context for the echo rows', () => {
+    const logs = [{ address: '0xaaa', data: '0x01', topics: ['0xt'] }] as never;
+    const end = run([
+      { type: 'begin', review: REVIEW, chainId: REVIEW.chainId },
+      { type: 'preflight-ok' },
+      { type: 'authorization-requested' },
+      { type: 'authorization-signed' },
+      { type: 'simulation-ok' },
+      { type: 'tx-signed', hash: '0xabc' },
+      { type: 'receipt-pending' },
+      { type: 'receipt-success', hash: '0xabc', logs },
+    ]);
+    expect(end.receiptLogs).toBe(logs);
+    // A receipt-success without logs (5792 fallback miss) clears them — never stale logs
+    // from a previous flow.
+    const bare = run([
+      { type: 'begin', review: REVIEW, chainId: REVIEW.chainId },
+      { type: 'preflight-ok' },
+      { type: 'authorization-requested' },
+      { type: 'authorization-signed' },
+      { type: 'simulation-ok' },
+      { type: 'tx-signed', hash: '0xabc' },
+      { type: 'receipt-pending' },
+      { type: 'receipt-success', hash: '0xabc' },
+    ]);
+    expect(bare.receiptLogs).toBeNull();
+  });
+
   it('blocks authorization and signature while gas is insufficient (§6.4)', () => {
     const gated = run([
       { type: 'begin', review: REVIEW, chainId: REVIEW.chainId },
@@ -195,6 +223,48 @@ describe('reduceTx', () => {
     ]);
     expect(end.state).toBe('Confirmed');
     expect(end.txHash).toBeNull();
+  });
+
+  it('keeps the broadcast hash on an on-chain revert (failure links its receipt)', () => {
+    const end = run([
+      { type: 'begin', review: REVIEW, chainId: REVIEW.chainId },
+      { type: 'preflight-ok' },
+      { type: 'authorization-requested' },
+      { type: 'authorization-signed' },
+      { type: 'simulation-ok' },
+      { type: 'tx-signed', hash: '0xabc' },
+      { type: 'receipt-pending' },
+      { type: 'tx-reverted', kind: 'unknown' },
+    ]);
+    expect(end.state).toBe('Reverted');
+    expect(end.txHash).toBe('0xabc');
+  });
+
+  it('holds no hash when the revert happened before broadcast', () => {
+    const end = run([
+      { type: 'begin', review: REVIEW, chainId: REVIEW.chainId },
+      { type: 'preflight-ok' },
+      { type: 'tx-reverted', kind: 'unknown' },
+    ]);
+    expect(end.state).toBe('Reverted');
+    expect(end.txHash).toBeNull();
+  });
+
+  it('links the batch receipt hash and never the bundle id on a 5792 revert', () => {
+    const linked = run([
+      { type: 'begin', review: REVIEW, chainId: REVIEW.chainId },
+      { type: 'preflight-ok' },
+      { type: 'calls-submitted', batchId: '0xbatch-1' },
+      { type: 'tx-reverted', kind: 'batch-reverted', hash: '0xrev' },
+    ]);
+    expect(linked.txHash).toBe('0xrev');
+    const noReceipt = run([
+      { type: 'begin', review: REVIEW, chainId: REVIEW.chainId },
+      { type: 'preflight-ok' },
+      { type: 'calls-submitted', batchId: '0xbatch-1' },
+      { type: 'tx-reverted', kind: 'batch-reverted', hash: null },
+    ]);
+    expect(noReceipt.txHash).toBeNull();
   });
 });
 

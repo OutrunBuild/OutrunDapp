@@ -8,6 +8,7 @@ import {
   createPublicClient,
   createWalletClient,
   custom,
+  numberToHex,
   type Chain,
   type Hex,
   type ReplacementReason,
@@ -19,12 +20,19 @@ import {
   executionToCall,
   pollCallsStatus,
   sendCallsId,
+  type CallsStatusResult,
   sendCallsParams,
   supportsAtomicCalls,
 } from './eip5792';
-import type { BatchExecution } from './kernel';
+import {
+  decodeNestedRevert,
+  encodeKernelExecute,
+  type BatchExecution,
+  type RevertKind,
+} from './kernel';
 import type { Eip1193ProviderLike } from './active-provider';
-import type { TxEvent, TxReview } from './tx-center';
+import type { ReceiptLogView } from './transfer-receipt';
+import type { TxErrorKind, TxEvent, TxReview } from './tx-center';
 import {
   needsReprepare,
   prepareType4,
@@ -36,7 +44,8 @@ import {
   type Type4Ports,
   type UnsignedType4,
 } from './type4-pipeline';
-import { buildType4Ports } from './viem-type4-adapter';
+import { buildType4Ports, extractRevertData } from './viem-type4-adapter';
+import { classifyWriteError, isUserRejection } from './write-errors';
 
 export type WriteSpec = {
   /** Legacy review-panel metadata (the site-side review station was removed — the wallet's
@@ -80,7 +89,23 @@ export type WriteSpec = {
    * Omitting means no post-write refresh fires.
    */
   writeScope?:
-    { kind: 'verse'; chainId: number; verseId: string } | { kind: 'portfolio'; chainId: number };
+    | {
+        kind: 'verse';
+        chainId: number;
+        verseId: string;
+        /**
+         * Stage-advance write (changeStage): no subgraph-aggregated value moves — the only
+         * stale reads are the launcher's head reads (stage + settlement timestamp). The
+         * value names the stage the confirmed write is expected to have entered, and the
+         * post-write refresh gates on the SERVED stage matching it instead of the subgraph
+         * index, leaving the graph tier untouched (see write-refresh-core). Latency hint
+         * only, never rendered: a wrong expectation (deadline-race participation flipped
+         * the verdict) just burns the bounded gate and proceeds — the render always shows
+         * the true head read.
+         */
+        stageOnly?: 'locked' | 'refund';
+      }
+    | { kind: 'portfolio'; chainId: number };
 };
 
 /** Terminal outcome of one wallet-executed write. */
@@ -104,18 +129,18 @@ export type ExecDeps = {
     request: AuthorizationRequest,
     walletAddress: Hex,
   ) => Promise<SignedAuthorization>;
+  /**
+   * Receipt-by-hash fallback for 5792 bundles whose calls-status receipts carry no logs.
+   * The injected impl owns the retry/backoff (the UI keeps exactly one receipt re-read,
+   * chain-pinned); absent port or null return = echo rows degrade to their quotes.
+   */
+  readReceiptByHash?: (input: {
+    chainId: number;
+    hash: Hex;
+  }) => Promise<readonly ReceiptLogView[] | null>;
   /** True once the hook's run generation changed (reset or a newer flow). */
   isStale: () => boolean;
 };
-
-function isUserRejection(error: unknown): boolean {
-  if (typeof error !== 'object' || error === null) return false;
-  const code = (error as { code?: unknown }).code;
-  // 4001: user rejected the request; 5750: user rejected the 7702 upgrade prompt.
-  if (code === 4001 || code === 5750 || code === 'ACTION_REJECTED') return true;
-  const message = String((error as { message?: unknown }).message ?? '');
-  return /user rejected|rejected the request|denied/i.test(message);
-}
 
 /** RPC missing / not exposed by this provider (wallet_sendCalls, wallet_getCallsStatus). */
 function isMethodUnavailable(error: unknown): boolean {
@@ -257,7 +282,7 @@ const sessionNonceFloor = new Map<string, number>();
 type Settlement =
   | { kind: 'cancelled' }
   | { kind: 'replaced'; hash: Hex }
-  | { kind: 'succeeded'; hash: Hex }
+  | { kind: 'succeeded'; hash: Hex; logs: readonly ReceiptLogView[] }
   | { kind: 'reverted' };
 
 /**
@@ -286,7 +311,14 @@ async function awaitSettlement(
     if (replacement === 'cancelled') return { kind: 'cancelled' };
     if (replacement === 'replaced') return { kind: 'replaced', hash: receipt.transactionHash };
     if (receipt.status !== 'success') return { kind: 'reverted' };
-    return { kind: 'succeeded', hash: receipt.transactionHash };
+    // The settled receipt's event logs ride the settlement: the success dialog decodes its
+    // echo rows from these instead of re-fetching the receipt. viem's log objects satisfy
+    // the narrower view shape structurally (address/data/topics).
+    return {
+      kind: 'succeeded',
+      hash: receipt.transactionHash,
+      logs: receipt.logs as readonly ReceiptLogView[],
+    };
   } catch (error) {
     // Dev-only diagnostics: timeout and persistent RPC failure are expected rejections
     // here (the caller keeps Confirming…), but a programming error must not vanish.
@@ -308,6 +340,15 @@ export async function runDirect(
 ): Promise<WriteOutcome> {
   const direct = spec.direct;
   const { provider, eoa, dispatch } = deps;
+  // Hard live-chain verification: eth_sendTransaction is bound to the wallet's ACTIVE
+  // chain, and contract addresses are per-chain identical — a lagging wallet (failed
+  // alignment, manual in-wallet switch mid-flow) would sign an irreversible claim on the
+  // wrong chain. Submission-time alignment already ran; this is the last-line gate.
+  const live = Number.parseInt(String(await provider.request({ method: 'eth_chainId' })), 16);
+  if (live !== spec.expectedChainId) {
+    dispatch({ type: 'tx-reverted', kind: 'wrong-network' });
+    return 'failed';
+  }
   const reader = createPublicClient({
     chain: deps.chain,
     transport: custom({ request: provider.request }),
@@ -353,7 +394,7 @@ export async function runDirect(
       dispatch({ type: 'user-rejected' });
       return 'cancelled';
     }
-    dispatch({ type: 'tx-reverted', kind: 'unknown' });
+    dispatch({ type: 'tx-reverted', kind: classifyWriteError(error) });
     return 'failed';
   }
   dispatch({ type: 'tx-signed', hash });
@@ -377,10 +418,16 @@ export async function runDirect(
     return 'failed';
   }
   if (settlement.kind === 'reverted') {
-    if (!stale) dispatch({ type: 'tx-reverted', kind: 'unknown' });
+    if (!stale) dispatch({ type: 'tx-reverted', kind: 'reverted' });
     return 'failed';
   }
-  if (!stale) dispatch({ type: 'receipt-success', hash: settlement.hash });
+  if (!stale) {
+    dispatch({
+      type: 'receipt-success',
+      hash: settlement.hash,
+      logs: settlement.logs,
+    });
+  }
   return 'confirmed';
 }
 
@@ -419,7 +466,7 @@ export async function runSession(spec: WriteSpec, deps: ExecDeps): Promise<Write
     // still in Preparing… (simulation-failed would be a no-op) and nothing is broadcast
     // yet, so a plain failure is honest.
     if (deps.isStale()) return 'failed';
-    dispatch({ type: 'tx-reverted', kind: 'unknown' });
+    dispatch({ type: 'tx-reverted', kind: 'network' });
     return 'failed';
   }
   // §6.4 gate on numbers that are actually known now: a caller-supplied limit (the gas
@@ -484,6 +531,13 @@ export async function runSession(spec: WriteSpec, deps: ExecDeps): Promise<Write
             dispatch({ type: 'authorization-signed' });
             deps.dispatchAccount({ type: 'authorization-signed' });
             dispatch({ type: 'simulation-failed', kind: result.revert?.kind ?? 'unknown' });
+          } else if (result.blocked === 'chain-mismatch' || result.blocked === 'chain-id-zero') {
+            // The wallet answered on a chain the spec was not built for: alignment ran at
+            // submission, so this means it failed or the wallet moved mid-review — the
+            // wrong-network line is the honest verdict (not a generic unknown).
+            dispatch({ type: 'authorization-signed' });
+            deps.dispatchAccount({ type: 'authorization-signed' });
+            dispatch({ type: 'simulation-failed', kind: 'wrong-network' });
           } else {
             dispatch({ type: 'authorization-signed' });
             dispatch({ type: 'simulation-failed', kind: 'unknown' });
@@ -506,7 +560,7 @@ export async function runSession(spec: WriteSpec, deps: ExecDeps): Promise<Write
         // Non-4001: a capability/technical failure, never "you declined".
         if (isMethodUnavailable(error)) deps.reportProviderLimitation();
         dispatch({ type: 'authorization-signed' });
-        dispatch({ type: 'simulation-failed', kind: 'unknown' });
+        dispatch({ type: 'simulation-failed', kind: classifyWriteError(error) });
         return { sent: false as const, outcome: 'failed' as const };
       }
       if (deps.isStale()) return { sent: false as const, outcome: 'failed' as const };
@@ -541,7 +595,7 @@ export async function runSession(spec: WriteSpec, deps: ExecDeps): Promise<Write
       ]);
       if (freshNonce == null || freshCode == null || freshChainId == null) {
         if (deps.isStale()) return { sent: false as const, outcome: 'failed' as const };
-        dispatch({ type: 'tx-reverted', kind: 'unknown' });
+        dispatch({ type: 'tx-reverted', kind: 'network' });
         return { sent: false as const, outcome: 'failed' as const };
       }
       if (
@@ -583,7 +637,7 @@ export async function runSession(spec: WriteSpec, deps: ExecDeps): Promise<Write
           return { sent: false as const, outcome: 'cancelled' as const };
         }
         if (isMethodUnavailable(error)) deps.reportProviderLimitation();
-        dispatch({ type: 'tx-reverted', kind: 'unknown' });
+        dispatch({ type: 'tx-reverted', kind: classifyWriteError(error) });
         return { sent: false as const, outcome: 'failed' as const };
       }
     },
@@ -615,7 +669,7 @@ export async function runSession(spec: WriteSpec, deps: ExecDeps): Promise<Write
     return 'failed';
   }
   if (settlement.kind === 'reverted') {
-    if (!stale) dispatch({ type: 'tx-reverted', kind: 'unknown' });
+    if (!stale) dispatch({ type: 'tx-reverted', kind: 'reverted' });
     return 'failed';
   }
   if (spec.crossChain && !stale) {
@@ -624,8 +678,67 @@ export async function runSession(spec: WriteSpec, deps: ExecDeps): Promise<Write
     // waits for (testnet arrival rides the manual relay).
     dispatch({ type: 'source-confirmed', hash: settlement.hash });
   }
-  if (!stale) dispatch({ type: 'receipt-success', hash: settlement.hash });
+  if (!stale) {
+    dispatch({
+      type: 'receipt-success',
+      hash: settlement.hash,
+      logs: settlement.logs,
+    });
+  }
   return 'confirmed';
+}
+
+/**
+ * Explain a batch the wallet reported as reverted on-chain. EIP-5792 receipts carry
+ * a status only — no revert payload — so the same calls are replayed through
+ * eth_call: a replay that reverts returns the contract's own revert data, which
+ * decodes to the exact error class. When the replay executes uncapped but still fails
+ * at the gas the reverted transaction actually burnt, the batch ran out of gas.
+ */
+async function explainBatchFailure(
+  deps: ExecDeps,
+  request: (args: { method: string; params?: unknown }) => Promise<unknown>,
+  calls: readonly BatchExecution[],
+  failedGasUsed?: bigint,
+): Promise<RevertKind | TxErrorKind> {
+  const data = encodeKernelExecute(calls);
+  const replay = (gas?: bigint) =>
+    request({
+      method: 'eth_call',
+      params: [
+        { from: deps.eoa, to: deps.eoa, data, ...(gas != null ? { gas: numberToHex(gas) } : {}) },
+        'latest',
+      ],
+    });
+  let replayFailure: unknown = null;
+  try {
+    await replay();
+  } catch (error) {
+    replayFailure = error;
+  }
+  if (replayFailure != null) {
+    const revertData = extractRevertData(replayFailure);
+    return revertData ? decodeNestedRevert(revertData).kind : 'reverted';
+  }
+  if (failedGasUsed != null) {
+    try {
+      await replay(failedGasUsed);
+    } catch {
+      return 'out-of-gas';
+    }
+  }
+  return 'reverted';
+}
+
+/** Gas the wallet says the reverted transaction burnt, when it reports one. */
+function receiptGasUsedOf(status: CallsStatusResult): bigint | undefined {
+  const raw = status.receipts?.[0]?.gasUsed;
+  if (raw == null) return undefined;
+  try {
+    return BigInt(raw);
+  } catch {
+    return undefined;
+  }
 }
 
 /** EIP-5792 wallet_sendCalls batch (external wallets; the wallet owns the upgrade). */
@@ -662,7 +775,7 @@ export async function runCalls(spec: WriteSpec, deps: ExecDeps): Promise<WriteOu
       forgetAtomicCalls(deps.provider, deps.chain.id, eoa);
       return unsupported(deps);
     }
-    dispatch({ type: 'tx-reverted', kind: 'unknown' });
+    dispatch({ type: 'tx-reverted', kind: classifyWriteError(error) });
     return 'failed';
   }
   if (batchId == null) {
@@ -678,8 +791,16 @@ export async function runCalls(spec: WriteSpec, deps: ExecDeps): Promise<WriteOu
   const stale = deps.isStale();
   if (status.status === 'failure') {
     // The batch landed and reverted on-chain (wallet 400/500 + reverted receipt): this
-    // is the batch's own revert class, not a wallet-side infrastructure failure.
-    if (!stale) dispatch({ type: 'tx-reverted', kind: 'batch-reverted' });
+    // is the batch's own revert class, not a wallet-side infrastructure failure. The
+    // receipt hash replaces the bundle id — the failure dialog links the real revert.
+    const hash = status.receipts?.[0]?.transactionHash ?? null;
+    if (!stale) {
+      dispatch({
+        type: 'tx-reverted',
+        kind: await explainBatchFailure(deps, request, calls, receiptGasUsedOf(status)),
+        hash,
+      });
+    }
     return 'failed';
   }
   if (status.status === 'success') {
@@ -687,19 +808,44 @@ export async function runCalls(spec: WriteSpec, deps: ExecDeps): Promise<WriteOu
     // the wallet is the authority; a reverted leg is a failure).
     const reverted = status.receipts?.some((receipt) => receipt.status === '0x0');
     if (reverted) {
-      if (!stale) dispatch({ type: 'tx-reverted', kind: 'batch-reverted' });
+      const hash =
+        status.receipts?.find((receipt) => receipt.status === '0x0')?.transactionHash ??
+        status.receipts?.[0]?.transactionHash ??
+        null;
+      if (!stale) {
+        dispatch({
+          type: 'tx-reverted',
+          kind: await explainBatchFailure(deps, request, calls, receiptGasUsedOf(status)),
+          hash,
+        });
+      }
       return 'failed';
     }
     // No receipts (some wallets omit them): there is no on-chain hash to link.
     // A bundle id is not a transaction hash — carry null so the receipt UI hides
     // the explorer row instead of pointing at `${explorer}/tx/<bundleId>`.
-    const hash = status.receipts?.[0]?.transactionHash ?? null;
+    const receipt = status.receipts?.[0];
+    const hash = receipt?.transactionHash ?? null;
+    // Echo rows decode the receipt's event logs: 5792 receipts carry them on wallets that
+    // report logs; when absent, ONE chain-pinned by-hash read fills the gap (the injected
+    // port owns the retry — the executor stays single-attempt, and a miss degrades the
+    // echo rows to their quotes, never blocks the dialog).
+    let logs = receipt?.logs;
+    if (logs == null && hash != null) {
+      logs = (await deps.readReceiptByHash?.({ chainId: spec.expectedChainId, hash })) ?? undefined;
+    }
     // Cross-chain: same split as the Kernel session path — the source batch concludes
     // the dialog lifecycle; the arrival leg stays recorded in the crossChain context.
     if (spec.crossChain && !stale && hash != null) {
       dispatch({ type: 'source-confirmed', hash });
     }
-    if (!stale) dispatch({ type: 'receipt-success', hash });
+    if (!stale) {
+      dispatch({
+        type: 'receipt-success',
+        hash,
+        ...(logs != null ? { logs } : {}),
+      });
+    }
     return 'confirmed';
   }
   if (!stale) dispatch({ type: 'tx-reverted', kind: 'unknown' });

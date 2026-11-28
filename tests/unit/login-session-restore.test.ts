@@ -1,10 +1,19 @@
 // @vitest-environment jsdom
+// The mint retry (800ms) and the link retry interval (500ms) are production timers. Fake timers
+// make both windows deterministic instead of racing wall time under a loaded host.
 import { createElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, waitFor } from '@testing-library/react';
+import { act, cleanup, render } from '@testing-library/react';
 
 import { LoginSessionRestore } from '../../components/global/login-session-restore';
 import { beginDisconnect, endDisconnect } from '../../lib/web3/disconnect-guard';
+
+/** Advances the fake clock and drains the link/mint promise chains. */
+async function settle(ms = 0) {
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(ms);
+  });
+}
 
 // Controllable Privy/wagmi state. The real getEmbeddedConnectedWallet is kept
 // (importOriginal spread) so the tests exercise the actual wallet matching,
@@ -46,6 +55,7 @@ vi.mock('wagmi', () => ({
 }));
 
 beforeEach(() => {
+  vi.useFakeTimers();
   hookState.ready = true;
   hookState.authenticated = true;
   hookState.address = undefined;
@@ -62,6 +72,8 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  vi.clearAllTimers();
+  vi.useRealTimers();
   window.history.replaceState({}, '', '/');
   endDisconnect();
 });
@@ -69,7 +81,8 @@ afterEach(() => {
 describe('LoginSessionRestore (authenticated without embedded wallet)', () => {
   it('creates the embedded wallet so the link step has something to attach', async () => {
     render(createElement(LoginSessionRestore));
-    await waitFor(() => expect(hookState.createWallet).toHaveBeenCalledTimes(1));
+    await settle();
+    expect(hookState.createWallet).toHaveBeenCalledTimes(1);
   });
 
   it('clears stuck privy_oauth_* params once a session is held', async () => {
@@ -79,7 +92,8 @@ describe('LoginSessionRestore (authenticated without embedded wallet)', () => {
       '/?privy_oauth_state=s&privy_oauth_provider=google&privy_oauth_code=c',
     );
     render(createElement(LoginSessionRestore));
-    await waitFor(() => expect(window.location.search).not.toContain('privy_oauth'));
+    await settle();
+    expect(window.location.search).not.toContain('privy_oauth');
   });
 
   it('does not re-attach the wallet while an intentional disconnect is in flight', async () => {
@@ -88,8 +102,8 @@ describe('LoginSessionRestore (authenticated without embedded wallet)', () => {
     ];
     beginDisconnect();
     render(createElement(LoginSessionRestore));
-    // Let effects settle; the link must never fire during the flag window.
-    await new Promise((resolve) => setTimeout(resolve, 300));
+    // Advance past the effect settle but short of the 500ms link retry interval.
+    await settle(300);
     expect(hookState.setActiveWallet).not.toHaveBeenCalled();
     expect(hookState.createWallet).not.toHaveBeenCalled();
   });
@@ -100,16 +114,18 @@ describe('LoginSessionRestore (authenticated without embedded wallet)', () => {
       { walletClientType: 'privy', connectorType: 'embedded', address: '0x123' },
     ];
     render(createElement(LoginSessionRestore));
-    await new Promise((resolve) => setTimeout(resolve, 300));
+    await settle(300);
     expect(hookState.setActiveWallet).not.toHaveBeenCalled();
   });
 
   it('retries a transient createWallet failure instead of wedging the page', async () => {
     hookState.createWallet.mockRejectedValueOnce(new Error('flaky'));
     render(createElement(LoginSessionRestore));
-    await waitFor(() => expect(hookState.createWallet).toHaveBeenCalledTimes(2), {
-      timeout: 4000,
-    });
+    // First attempt rejects immediately; the 800ms retry re-arms the mint effect.
+    await settle();
+    expect(hookState.createWallet).toHaveBeenCalledTimes(1);
+    await settle(800);
+    expect(hookState.createWallet).toHaveBeenCalledTimes(2);
   });
 
   it('does not create when an embedded wallet already exists', async () => {
@@ -118,7 +134,8 @@ describe('LoginSessionRestore (authenticated without embedded wallet)', () => {
     ];
     render(createElement(LoginSessionRestore));
     // Let the link effect settle; creation must never fire on this path.
-    await waitFor(() => expect(hookState.setActiveWallet).toHaveBeenCalled());
+    await settle();
+    expect(hookState.setActiveWallet).toHaveBeenCalled();
     expect(hookState.createWallet).not.toHaveBeenCalled();
   });
 });

@@ -37,8 +37,7 @@ function useIdentityLabel(fallbackAddress: string): string {
 }
 
 export function WalletControl({ locale, address }: { locale: Locale; address: string }) {
-  const { connected, connectAction, sessionRestoring } = useAccountCenter()
-  const { ready } = usePrivy()
+  const { connected, connectAction, sessionRestoring, privyAvailability } = useAccountCenter()
   const display = useIdentityLabel(address)
   const copy = getCopy(locale)
   const showIdentity = connected && isWeb3Configured()
@@ -52,12 +51,15 @@ export function WalletControl({ locale, address }: { locale: Locale; address: st
     )
   }
 
-  // Session still restoring: placeholder spans the whole restore window, not just
-  // Privy boot — ready flips true before the wallet link reaches wagmi
+  // Session still restoring: the placeholder spans the whole restore window, not
+  // just Privy boot — ready flips true before the wallet link reaches wagmi
   // (setActiveWallet retries) and before a persisted MetaMask connection reconnects
   // (no Privy auth on that path), so releasing at ready alone flashed Login between
-  // the skeleton and the restored label. The window is the full 7s link budget.
-  if (isWeb3Configured() && (!ready || sessionRestoring)) {
+  // the skeleton and the restored label. `booting` is the Privy leg of that window;
+  // `unavailable` releases it deliberately: a Privy that cannot initialize only
+  // takes the social/embedded rows with it, and the injected track must stay
+  // reachable (the skeleton is a disabled button, so holding it kills every entry).
+  if (isWeb3Configured() && (privyAvailability === 'booting' || sessionRestoring)) {
     return (
       <>
         <AccountPlaceholder label={copy.common.connect} />

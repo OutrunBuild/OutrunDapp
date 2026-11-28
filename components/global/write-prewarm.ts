@@ -1,0 +1,223 @@
+'use client'
+
+// Layer 2 · write prewarm: while the user is still typing, the write they are about to
+// submit is built in the background — the same reads and batch assembly the click used to
+// run. A click on the same draft reuses that product, so the confirm window opens with its
+// review rows already final and the network fee already measured (gas prewarm).
+//
+// A product is trusted only when all of these hold, so a stale build can never be signed:
+//   - the same draft (the host key covers every input that changes the spec),
+//   - the same chain and the same payer (both in the hook key; the host key adds verse,
+//     asset and every other input that changes the spec),
+//   - it is younger than the host's freshness limit (default WRITE_PREWARM_TTL_MS; a host
+//     whose spec carries market prices passes a shorter one),
+//   - the wallet still sits on the chain the build ran against,
+//   - no send by this wallet happened in between (invalidateWritePrewarms).
+// A miss, a failure or any of the above falling through simply builds at click time, after
+// the click has aligned the wallet — exactly the Layer 1 behaviour.
+import { useCallback, useEffect, useRef, useState } from 'react'
+
+import type { Eip1193ProviderLike } from '@/lib/web3/active-provider'
+import type { WriteSpec } from '@/lib/web3/tx-executor'
+
+/** The draft must be still this long before the build starts. */
+export const WRITE_PREWARM_DEBOUNCE_MS = 400
+/** A product older than this is rebuilt at click time. */
+export const WRITE_PREWARM_TTL_MS = 10_000
+const MAX_WRITE_PREWARMS = 8
+/** A failed or off-chain build is retried this soon, without waiting for a state change. */
+const WRITE_PREWARM_RETRY_MS = 2_000
+
+type Product = { spec: unknown; at: number; generation: number }
+
+const products = new Map<string, Product>()
+/** Builds in flight: a click during one awaits it instead of starting a second full read set. */
+const flights = new Map<string, Promise<void>>()
+let generation = 0
+let flightSeq = 0
+
+/** A send ended (or began): its nonce/balance/allowance moved, so every product is stale. */
+export function invalidateWritePrewarms(): void {
+  generation += 1
+  products.clear()
+  flights.clear()
+}
+
+
+/**
+ * Whether a prewarmed spec can be signed for THIS click. The cache key already binds chain,
+ * payer and the host draft; this is the independent guard that holds even if a host key is
+ * wrong or a key is ever relaxed: the spec's own chain, payer and verse scope must match the
+ * click that is about to execute it.
+ */
+export function specMatches(input: {
+  spec: WriteSpec
+  chainId: number
+  account: string
+  /** Verse-scoped hosts: the spec must belong to this verse (and to this chain). */
+  verseId?: string | null
+}): boolean {
+  const spec = input.spec
+  if (spec.expectedChainId !== input.chainId) return false
+  const payer = (spec.account ?? spec.review?.account ?? '').toLowerCase()
+  if (payer !== input.account.toLowerCase()) return false
+  if (input.verseId != null) {
+    const scope = spec.writeScope
+    if (scope == null || scope.kind !== 'verse') return false
+    if (scope.chainId !== input.chainId) return false
+    if (String(scope.verseId) !== String(input.verseId)) return false
+  }
+  return true
+}
+
+const cacheKey = (chainId: number, account: string, draftKey: string): string =>
+  `${chainId}:${account.toLowerCase()}:${draftKey}`
+
+/** The product for this draft, or null once it is stale, expired, or invalidated. */
+export function readWritePrewarm<T>(
+  chainId: number,
+  account: string,
+  draftKey: string,
+  maxAgeMs: number = WRITE_PREWARM_TTL_MS,
+): T | null {
+  const key = cacheKey(chainId, account, draftKey)
+  const product = products.get(key)
+  if (!product) return null
+  const limit = Math.min(maxAgeMs, WRITE_PREWARM_TTL_MS)
+  if (product.generation !== generation || Date.now() - product.at > limit) {
+    products.delete(key)
+    return null
+  }
+  return product.spec as T
+}
+
+async function liveChain(provider: Eip1193ProviderLike): Promise<number | null> {
+  try {
+    return Number.parseInt(String(await provider.request({ method: 'eth_chainId' })), 16)
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Build the write for `draftKey` while it is still, and hand the product back on a click on
+ * the same draft. `enabled` arms the hook (a connected wallet, a submittable draft, no write
+ * in flight); `build` runs the reads and assembles the spec — it must not switch chains.
+ *
+ * The click is expected to call `resolve()` AFTER aligning the wallet: a cold miss builds
+ * against the live chain, which on a cross-chain write is the chain the send will use.
+ */
+export function useWritePrewarm<T>(options: {
+  enabled: boolean
+  draftKey: string
+  /** The payer: a product built for one account is never served to another. */
+  account: string | null
+  /** Host freshness limit for a product whose spec carries market prices. */
+  maxAgeMs?: number
+  chainId: number | null
+  provider: Eip1193ProviderLike | null
+  build: () => Promise<T>
+}): { resolve: () => Promise<T | null> } {
+  const { enabled, draftKey, account, maxAgeMs, chainId, provider } = options
+  const buildRef = useRef(options.build)
+  buildRef.current = options.build
+  const attempted = useRef<string | null>(null)
+  // Self-healing: an expiry or a failure re-arms the draft on a timer instead of leaving it
+  // cold until some unrelated state change; the regen flag skips the debounce on those
+  // rebuilds.
+  const [revision, setRevision] = useState(0)
+  const regen = useRef(false)
+
+  useEffect(() => {
+    if (!enabled || provider == null || chainId == null || account == null) return
+    const key = cacheKey(chainId, account, draftKey)
+    const immediate = regen.current
+    regen.current = false
+    // A regeneration (expiry or retry) must rebuild even though the last attempt succeeded.
+    if (immediate) attempted.current = null
+    if (attempted.current === key) return
+    const bump = (delay: number): void => {
+      window.setTimeout(() => {
+        regen.current = true
+        setRevision((n) => n + 1)
+      }, delay)
+    }
+    const startedGeneration = generation
+    const startedFlight = ++flightSeq
+    const flightRef: { current: Promise<void> | null } = { current: null }
+    // A build belongs to one flight: a newer draft or an invalidation supersedes it.
+    const alive = (): boolean =>
+      startedFlight === flightSeq && startedGeneration === generation
+    const run = (): Promise<void> =>
+      (async () => {
+        // The chain is a hard precondition: a spec read on another chain describes a state
+        // this click will not execute against.
+        if ((await liveChain(provider)) !== chainId) {
+          bump(WRITE_PREWARM_RETRY_MS)
+          return
+        }
+        let spec: T
+        try {
+          spec = await buildRef.current()
+        } catch {
+          // Best-effort: the click path builds again and reports its own failure. Try once
+          // more later so a transient node error does not leave the draft cold.
+          bump(WRITE_PREWARM_RETRY_MS)
+          return
+        }
+        if (!alive()) return
+        // The user may have switched chains while the reads were in flight; the product
+        // would describe the chain the wallet just left.
+        if ((await liveChain(provider)) !== chainId) {
+          bump(WRITE_PREWARM_RETRY_MS)
+          return
+        }
+        if (!alive()) return
+        attempted.current = key
+        products.set(key, { spec, at: Date.now(), generation })
+        if (products.size > MAX_WRITE_PREWARMS) {
+          const oldest = products.keys().next()
+          if (!oldest.done && oldest.value !== key) products.delete(oldest.value)
+        }
+        // Rebuild before the product goes stale, so a long pause keeps a fresh one warm.
+        bump(Math.min(maxAgeMs ?? WRITE_PREWARM_TTL_MS, WRITE_PREWARM_TTL_MS))
+      })()
+    // A regeneration starts at once; the first build waits out the draft debounce.
+    let timer: number | undefined
+    const start = (): void => {
+      const promise = run()
+      flightRef.current = promise
+      flights.set(key, promise)
+      void promise.finally(() => {
+        if (flights.get(key) === flightRef.current) flights.delete(key)
+      })
+    }
+    if (immediate) start()
+    else timer = window.setTimeout(start, WRITE_PREWARM_DEBOUNCE_MS)
+    return () => {
+      if (timer != null) window.clearTimeout(timer)
+      flightSeq += 1
+    }
+  }, [enabled, draftKey, account, chainId, provider, revision, maxAgeMs])
+
+  return {
+    resolve: useCallback(async (): Promise<T | null> => {
+      if (chainId == null || account == null) return null
+      const key = cacheKey(chainId, account, draftKey)
+      const warm = readWritePrewarm<T>(chainId, account, draftKey, maxAgeMs)
+      if (warm != null) return warm
+      // A build for this exact draft may still be running: waiting beats a second read set.
+      const flight = flights.get(key)
+      if (flight) {
+        await flight
+        const landed = readWritePrewarm<T>(chainId, account, draftKey, maxAgeMs)
+        if (landed != null) return landed
+      }
+      try {
+        return await buildRef.current()
+      } catch {
+        return null
+      }
+    }, [account, chainId, draftKey, maxAgeMs]),
+  }
+}

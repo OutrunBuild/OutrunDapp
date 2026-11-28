@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation';
 import { useAccount, useBytecode, useSwitchChain } from 'wagmi';
 import { usePrivy } from '@privy-io/react-auth';
 
-import { CHAIN_IDS, getClientChainConfig } from '@/lib/web3/chains';
+import { getClientChainConfig } from '@/lib/web3/chains';
 import {
   advanceAccount,
   detectCodeCapability,
@@ -14,15 +14,16 @@ import {
 } from '@/lib/web3/account';
 import {
   getActiveEip1193Provider,
-  isWeb3Configured,
   setActiveEip1193Provider,
   type Eip1193ProviderLike,
 } from '@/lib/web3/active-provider';
 import { readWalletLink, rememberWalletLink } from '@/lib/web3/session-hint';
-import { readChainPreference, rememberChainPreference } from '@/lib/web3/chain-preference';
+import { rememberChainPreference } from '@/lib/web3/chain-preference';
 import { rememberLastLogin } from '@/lib/web3/login-identity';
+import type { PrivyAvailability } from '@/lib/web3/privy-availability';
 
 import { openWalletSelector } from './wallet-selector-dialog';
+import { usePrivyAvailability } from './use-privy-availability';
 
 // The wagmi connector settles its switch only when a chainChanged event (or its own
 // eth_chainId re-read) confirms the target chain; a wallet that answers the request
@@ -30,31 +31,22 @@ import { openWalletSelector } from './wallet-selector-dialog';
 // only seam around the connector, generous enough for slow user approval.
 const SWITCH_CHAIN_DEADLINE_MS = 15_000;
 
-// Embedded (Privy) wallet connectors are registered as `io.privy.wallet.<address>`;
-// external wallets keep their own connector id (`io.metamask`, …).
-const EMBEDDED_WALLET_CONNECTOR_PREFIX = 'io.privy.wallet.';
-
-// Chain restoration after a reload: Privy's connect settle can land after an early
-// switch, so the stored chain is re-asserted a few times before accepting the live one.
-const RESTORE_CHAIN_MAX_ATTEMPTS = 4;
-const RESTORE_CHAIN_RETRY_MS = 700;
+// A wallet (the Privy embedded track) can resolve the switch request while its
+// eth_chainId / chainChanged reflections still lag, which once misclassified a real
+// switch as failed and left wallet, wagmi cache and preference each holding a
+// different chain. Success is therefore decided by polling the LIVE provider chain,
+// and wagmi's cache is forced to converge afterwards — never trusted directly.
+const SWITCH_LIVE_POLL_MS = 300;
+const SWITCH_LIVE_POLLS = 12;
 
 export type AccountCenter = {
   source: 'real' | 'harness';
   connected: boolean;
   address: string | null;
-  /** Wallet chain id (view chain stays independent, §5). */
-  chainId: number | null;
-  /** False for off-chainset networks (writes disabled + switch guidance, never a popup). */
-  chainSupported: boolean;
   /** Session write path reports a provider refusing an authorization/type-4 RPC (§16 fallback). */
   reportProviderLimitation: () => void;
   dispatchAccount: (event: AccountEvent) => void;
-  /** Harness-only connect toggle (e2e click path; onchain builds open the selector instead). */
-  toggleHarness: (() => void) | null;
-  /** Harness-only chain switch (e2e chain dialog path). */
-  switchHarnessChain: ((chainId: number) => void) | null;
-  /** Connect entry point for every CTA: selector onchain, harness toggle otherwise. */
+  /** Connect entry point for every CTA: the wallet selector. */
   connectAction: () => void;
   /**
    * Wallet chain switch (user-confirmed click; rejections keep the current chain).
@@ -74,12 +66,9 @@ export type AccountCenter = {
    * alone flashes Login between the skeleton and the restored label. Bounded by the
    * 7s link budget; false in the harness. */
   sessionRestoring: boolean;
-  /** True while no authoritative wallet chain exists yet: Privy has not booted
-   * (`ready` false), or the embedded wallet is being put back on the chain the user
-   * picked last session (`outrun:wallet-chain`). The selector holds its placeholder
-   * through this window so the configured default never flashes. False in the harness,
-   * for external wallets, and in builds without an app id. */
-  chainRestoring: boolean;
+  /** Privy layer verdict: `booting` holds the placeholder, `unavailable` releases it
+   * because the injected track neither needs Privy auth nor its servers. */
+  privyAvailability: PrivyAvailability;
 };
 
 /** True while the URL still carries Privy OAuth callback params (`?privy_oauth_*`):
@@ -128,7 +117,8 @@ export function resolveSessionRestoring(signals: SessionRestoreSignals): boolean
 
 function useRealAccountCenter(): AccountCenter {
   const { address, chainId: walletChainId, connector, isConnected, status } = useAccount();
-  const { ready: privyReady, authenticated } = usePrivy();
+  const { authenticated } = usePrivy();
+  const privyAvailability = usePrivyAvailability();
   const { switchChainAsync } = useSwitchChain();
   const { data: code } = useBytecode({
     address,
@@ -198,43 +188,55 @@ function useRealAccountCenter(): AccountCenter {
   const clearSwitchChainError = useCallback(() => setSwitchChainError(null), []);
   const switchChainAction = useCallback(
     async (chainId: number): Promise<boolean> => {
+      const readLiveChainId = () => {
+        const provider = getActiveEip1193Provider();
+        return provider
+          ? provider
+              .request({ method: 'eth_chainId' })
+              .then((value) => Number.parseInt(String(value), 16))
+              .catch(() => null)
+          : Promise.resolve(null);
+      };
       let deadline: number | undefined;
       try {
-        const outcome = await Promise.race([
-          switchChainAsync({ chainId }).then(() => 'switched' as const),
+        // A 4001 rejection is final (the user said no — the wallet cannot have moved);
+        // any other throw still falls through to the live poll, because a wallet-side
+        // transient may have switched before failing the read-back.
+        await Promise.race([
+          switchChainAsync({ chainId }).catch((error: unknown) => {
+            if ((error as { code?: number }).code === 4001) throw error;
+          }),
           new Promise<'deadline'>((resolve) => {
             deadline = window.setTimeout(() => resolve('deadline'), SWITCH_CHAIN_DEADLINE_MS);
           }),
         ]);
-        if (outcome === 'deadline') {
-          // Classify by the live chain, not by the timeout itself: an approval that
-          // landed late is a success; anything else stays a retryable failure.
-          const provider = getActiveEip1193Provider();
-          const live = provider
-            ? await provider
-                .request({ method: 'eth_chainId' })
-                .then((value) => Number.parseInt(String(value), 16))
-                .catch(() => null)
-            : null;
-          if (live === chainId) {
-            rememberChainPreference(chainId);
-            setSwitchChainError(null);
-            return true;
-          }
-          setSwitchChainError('switch-failed');
-          return false;
-        }
-        rememberChainPreference(chainId);
-        setSwitchChainError(null);
-        return true;
       } catch {
         setSwitchChainError('switch-failed');
         return false;
       } finally {
         window.clearTimeout(deadline);
       }
+      // The live provider chain is the only verdict: the connector's resolve, wagmi's
+      // cache and the wallet's own event reflections all lag on the embedded track.
+      for (let poll = 0; poll < SWITCH_LIVE_POLLS; poll += 1) {
+        if ((await readLiveChainId()) === chainId) {
+          // Force wagmi's cache to converge: a switch to the chain the wallet already
+          // sits on resolves silently (no prompt) and the connector's eth_chainId
+          // re-read emits the change event. Fire-and-forget — the live chain is
+          // already confirmed, and a wedged connector must not hold success hostage.
+          if (walletChainId !== chainId) {
+            void switchChainAsync({ chainId }).catch(() => {});
+          }
+          rememberChainPreference(chainId);
+          setSwitchChainError(null);
+          return true;
+        }
+        await new Promise((resolve) => window.setTimeout(resolve, SWITCH_LIVE_POLL_MS));
+      }
+      setSwitchChainError('switch-failed');
+      return false;
     },
-    [switchChainAsync],
+    [switchChainAsync, walletChainId],
   );
 
   // Back the provider registry from the active connector (drives capability reads).
@@ -272,71 +274,6 @@ function useRealAccountCenter(): AccountCenter {
     rememberWalletLink('metamask');
     rememberLastLogin('metamask');
   }, [isConnected, address, connector]);
-
-  // Put the embedded wallet back on the chain the user picked last session. Privy
-  // starts every rebuilt session on its configured `defaultChain` (BSC Testnet), and
-  // its late connect settle can overwrite an early switch — so this is a bounded
-  // reconciliation, not a one-shot: re-assert until the wallet reports the stored
-  // chain, then stop. Only the embedded wallet is app-owned state; an external wallet
-  // already held its chain and must never be switched behind the user's back.
-  const restoreSwitchRef = useRef(switchChainAsync);
-  restoreSwitchRef.current = switchChainAsync;
-  const restoreAttempts = useRef(0);
-  const restoreTarget = useRef<number | null>(null);
-  const [restoringChain, setRestoringChain] = useState(false);
-  const [restoreTick, setRestoreTick] = useState(0);
-  useEffect(() => {
-    if (!isConnected || !connector || walletChainId === undefined) {
-      setRestoringChain(false);
-      restoreAttempts.current = 0;
-      restoreTarget.current = null;
-      return;
-    }
-    if (sessionRestoring) return;
-    if (!connector.id.startsWith(EMBEDDED_WALLET_CONNECTOR_PREFIX)) {
-      setRestoringChain(false);
-      return;
-    }
-    const preferred = readChainPreference();
-    if (preferred === null || preferred === walletChainId) {
-      setRestoringChain(false);
-      restoreAttempts.current = 0;
-      restoreTarget.current = null;
-      return;
-    }
-    if (restoreTarget.current !== preferred) {
-      // A new target (the user picked another chain) gets its own retry budget.
-      restoreTarget.current = preferred;
-      restoreAttempts.current = 0;
-    }
-    if (restoreAttempts.current >= RESTORE_CHAIN_MAX_ATTEMPTS) {
-      // Never wedge the header on a wallet that keeps refusing: show the live chain.
-      // The warn is the only record of a restoration that lost — it names the two
-      // chain ids so a repeat can be diagnosed without instrumenting the browser.
-      console.warn('[chain-restore] giving up on the stored chain', {
-        preferred,
-        walletChainId,
-        connector: connector.id,
-      });
-      setRestoringChain(false);
-      return;
-    }
-    restoreAttempts.current += 1;
-    setRestoringChain(true);
-    void restoreSwitchRef
-      .current({ chainId: preferred })
-      .catch((error: unknown) =>
-        console.warn('[chain-restore] switch attempt failed', { chainId: preferred, error }),
-      );
-    // A switch that never reports a chain change still gets retried (and a late
-    // Privy default re-application gets corrected) instead of leaving the wrong chain.
-    const retry = window.setTimeout(() => setRestoreTick((tick) => tick + 1), RESTORE_CHAIN_RETRY_MS);
-    return () => window.clearTimeout(retry);
-  }, [isConnected, connector, walletChainId, sessionRestoring, restoreTick]);
-  // Privy boot is part of the same window: before `ready` the wallet chain is not
-  // knowable, so the header must not name the display fallback. Builds without an
-  // app id never mount Privy and keep the plain fallback.
-  const chainRestoring = isWeb3Configured() && (!privyReady || restoringChain);
 
   const wasConnected = useRef(false);
   useEffect(() => {
@@ -376,25 +313,18 @@ function useRealAccountCenter(): AccountCenter {
     });
   }, [isConnected, code, walletChainId, dispatchAccount]);
 
-  const chainSupported =
-    walletChainId !== undefined && (CHAIN_IDS as readonly number[]).includes(walletChainId);
-
   return {
     source: 'real',
     connected: isConnected && !!address,
     address: address ?? null,
-    chainId: walletChainId ?? null,
-    chainSupported,
     reportProviderLimitation: () => setProviderLimited(true),
     dispatchAccount,
-    toggleHarness: null,
-    switchHarnessChain: null,
     connectAction,
     switchChainAction,
     switchChainError,
     clearSwitchChainError,
     sessionRestoring,
-    chainRestoring,
+    privyAvailability,
   };
 }
 

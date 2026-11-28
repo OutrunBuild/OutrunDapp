@@ -24,12 +24,14 @@ describe('formatAmount: decimal-place tiers + compact two-decimal discipline', (
   });
 
   it('compact always shows two decimals (eliminates the mixed 45K/122.83K/2.1K within one column)', () => {
-    expect(formatAmount(45_000, 'en', true)).toBe('45.00K');
-    expect(formatAmount(122_830, 'en', true)).toBe('122.83K');
+    expect(formatAmount(45_000, 'en', true)).toBe('45.00 K');
+    expect(formatAmount(122_830, 'en', true)).toBe('122.83 K');
   });
 
-  it('zh follows zh-CN compact convention (wan grouping)', () => {
-    expect(formatAmount(45_000, 'zh', true)).toBe('4.50万');
+  it('zh compact stays international K/M/B (no CJK large-number units)', () => {
+    expect(formatAmount(45_000, 'zh', true)).toBe('45.00 K');
+    expect(formatAmount(520_000_000, 'zh', true)).toBe('520.00 M');
+    expect(formatAmount(2_300_000_000_000, 'zh', true)).toBe('2.30 T');
   });
 });
 
@@ -54,9 +56,9 @@ describe('formatHex: address/hash truncation', () => {
 
 describe('formatMarketCap: fixed B/M/K abbreviations + two decimals', () => {
   it('not locale-converted to CJK units', () => {
-    expect(formatMarketCap(1_234_567_890)).toBe('1.23B');
-    expect(formatMarketCap(45_000_000)).toBe('45.00M');
-    expect(formatMarketCap(122_830)).toBe('122.83K');
+    expect(formatMarketCap(1_234_567_890)).toBe('1.23 B');
+    expect(formatMarketCap(45_000_000)).toBe('45.00 M');
+    expect(formatMarketCap(122_830)).toBe('122.83 K');
   });
 
   it('below K shows bare two decimals', () => {

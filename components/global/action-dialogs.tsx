@@ -12,7 +12,6 @@
  * token select/DAO fund), plus the faucet swap dialog, the portfolio protection-exit
  * dialog and the verse share dialog.
  */
-import { useId } from 'react'
 import type { ReactNode } from 'react'
 import { X } from 'lucide-react'
 import { formatUnits } from 'viem'
@@ -22,7 +21,6 @@ import type { Locale } from '@/lib/data/site-data'
 import { getCopy } from './copy'
 import { fmtTokenAmountExact } from './amount-format'
 import { formatAmount } from './signal-ui'
-import { SwitchChainCta } from './switch-chain-cta'
 import {
   AMOUNT_MAX_CHARS,
   amountToInputString,
@@ -32,7 +30,6 @@ import {
 } from './amount-input'
 import { Button } from '@/components/ui/button'
 import { DialogClose, DialogContent, DialogTitle } from '@/components/ui/dialog'
-import { FieldError } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 
 /** Dialog shell: title + toolbar slot (optional, left of the ✕ — e.g. settings gear) +
@@ -124,10 +121,9 @@ export function AmountField({
   tokenSymbol: string
   ariaLabel: string
 }) {
-  const errorId = useId()
-  // Insufficient balance: balance is known and input > balance; the error copy is one
-  // short line without numbers. The predicate lives in amount-input so the CTA gate and
-  // this row cannot drift.
+  // Insufficient balance: balance is known and input > balance. The predicate lives in
+  // amount-input so the CTA gate/label and this aria flag cannot drift; the readable
+  // reason rides the CTA's text, not a field error row.
   const { overBalance } = evaluateAmountBalance(value, balance, exactBalance)
   const balanceText =
     exactBalance != null
@@ -179,16 +175,12 @@ export function AmountField({
           maxLength={AMOUNT_MAX_CHARS}
           aria-label={ariaLabel}
           aria-invalid={overBalance || undefined}
-          aria-describedby={overBalance ? errorId : undefined}
           onChange={(event) => onValue(sanitizeAmount(event.target.value))}
         />
         <div className="swap-panel__token">
           <strong>{tokenSymbol}</strong>
         </div>
       </div>
-      {overBalance ? (
-        <FieldError id={errorId}>{getCopy(locale).common.insufficientBalance}</FieldError>
-      ) : null}
     </div>
   )
 }
@@ -207,10 +199,44 @@ export function DetailRows({ rows }: { rows: Array<[string, React.ReactNode]> })
   )
 }
 
+/** The content of an action button while its write is being prepared: the site's pending
+ *  spinner leading one shared status line, with the action's own name kept for assistive
+ *  tech — a button that only says "preparing" does not tell which action is busy.
+ *  `DialogCta` draws it for `busy`; a host that rolls its own action button spreads
+ *  `ctaBusyProps` over the button and renders this inside. */
+export function CtaBusyLabel({ locale, action }: { locale: Locale; action: string }) {
+  return (
+    <>
+      <span className="swap-panel__pending-spinner swap-panel__cta-busy" aria-hidden="true" />
+      <span className="sr-only">{action}</span>
+      <span role="status" aria-live="polite">
+        {getCopy(locale).common.preparing}
+      </span>
+    </>
+  )
+}
+
+/** Button attributes for the preparing stretch. Busy is not the native disabled attribute:
+ *  that greys the button into "this form cannot be used" — it stays lit and merely inert, so
+ *  the caller drops `disabled` while busy and returns early from its click handler. */
+export function ctaBusyProps(busy: boolean): {
+  'aria-busy': 'true' | undefined
+  'aria-disabled': 'true' | undefined
+} {
+  return busy
+    ? { 'aria-busy': 'true', 'aria-disabled': 'true' }
+    : { 'aria-busy': undefined, 'aria-disabled': undefined }
+}
+
 /** Primary CTA: disconnected = Connect (clickable); connected = action button (disabled
  * by default — no faked execution; pass a conditional predicate to disabled for gating,
- * e.g. PSM Convert's balance/allowance predicate). Pass onAction to arm the real pipeline (review → Type-4);
- * without it the button stays inert, exactly the prototype convention. */
+ * e.g. PSM Mint's balance/allowance predicate). Pass onAction to arm the real pipeline (review → Type-4);
+ * without it the button stays inert, exactly the prototype convention.
+ *
+ * `busy` is the stretch between the click and the review card: the chain reads that stage the
+ * write (alignment, allowance, gas) take seconds on a slow link. The button says it is working
+ * in place instead of only going grey, which reads as a frozen form. Hosts that draw their own
+ * action button use the same two pieces: `ctaBusyProps` and `CtaBusyLabel`. */
 export function DialogCta({
   locale,
   connected,
@@ -219,7 +245,7 @@ export function DialogCta({
   label,
   disabled = true,
   connectLabel,
-  switchChainTo,
+  busy = false,
 }: {
   locale: Locale
   connected: boolean
@@ -233,32 +259,25 @@ export function DialogCta({
   /** Copy override for the disconnected button (default = common.connect; verse trading
    * contexts use verseDesk.swapCta) */
   connectLabel?: string
-  /** Wrong-chain override: when set and connected, the CTA becomes the
-   * network switch instead of the action — the desk never fires on-chain reads off-chain */
-  switchChainTo?: {
-    execChain: number
-    chainName: string
-    onSwitch: (chainId: number) => void
-  }
+  /** The write is being prepared: the button takes no click but keeps its lit skin and
+   * announces that it is working. */
+  busy?: boolean
 }) {
-  if (connected && switchChainTo) {
+  if (!connected) {
     return (
-      <SwitchChainCta
-        locale={locale}
-        execChain={switchChainTo.execChain}
-        chainName={switchChainTo.chainName}
-        onSwitch={switchChainTo.onSwitch}
-        className="swap-panel__cta"
-      />
+      <Button className="swap-panel__cta" onClick={onConnect}>
+        {connectLabel ?? getCopy(locale).common.connect}
+      </Button>
     )
   }
-  return connected ? (
-    <Button className="swap-panel__cta" disabled={onAction ? disabled : true} onClick={onAction}>
-      {label}
-    </Button>
-  ) : (
-    <Button className="swap-panel__cta" onClick={onConnect}>
-      {connectLabel ?? getCopy(locale).common.connect}
+  return (
+    <Button
+      className="swap-panel__cta"
+      disabled={busy ? false : onAction ? disabled : true}
+      {...ctaBusyProps(busy)}
+      onClick={busy ? undefined : onAction}
+    >
+      {busy ? <CtaBusyLabel locale={locale} action={label} /> : label}
     </Button>
   )
 }

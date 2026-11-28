@@ -17,6 +17,17 @@
 // the previous window's pending bumps, so this stays a fixed burst per write, never polling.
 import { useSyncExternalStore } from 'react'
 
+import { invalidateStaticReads } from './execution-reads'
+import { invalidateUndeployedVerseSession } from './write-session'
+
+/** The confirmed write's server scope, when the caller has one: a stage advance is the one
+ *  write that deploys verse contracts, so it also retires the client-side execution caches. */
+export type VerseWriteNotice = {
+  chainId: number
+  verseId: string
+  stageOnly?: 'locked' | 'refund'
+}
+
 let nonce = 0
 const listeners = new Set<() => void>()
 const SETTLE_DELAYS_MS = [3_000, 8_000] as const
@@ -28,9 +39,17 @@ function bump(): void {
   for (const listener of listeners) listener()
 }
 
-/** Bumped once per confirmed verse-scoped write (plus its settle-window bumps); called only
- * from the tx center chokepoint. */
-export function notifyVerseWrite(): void {
+/** Bumped once per confirmed verse-scoped write (plus its settle-window bumps); called from
+ * two places only: the tx center chokepoint, and the cross-chain transfer store at the moment a
+ * transfer's arrival is first seen (the destination balance is a write the tx center never saw).
+ * A stage-advance notice additionally drops the warmed write session and static reads for that
+ * verse: `changeStage` is where PT/YT, LP and governance components deploy, so a session
+ * resolved before it holds zero addresses that never self-correct. */
+export function notifyVerseWrite(notice?: VerseWriteNotice): void {
+  if (notice?.stageOnly != null) {
+    invalidateUndeployedVerseSession(notice.verseId)
+    invalidateStaticReads(notice.chainId)
+  }
   for (const timer of pendingSettleTimers) clearTimeout(timer)
   pendingSettleTimers.clear()
   bump()

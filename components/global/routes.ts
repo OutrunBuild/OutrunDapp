@@ -46,15 +46,17 @@ export function parseVerseIdParam(raw: unknown): string | null {
  * ToggleGroupItem value) */
 export const VERSE_TAB_KEYS = ['liquidity', 'pol', 'vault', 'dao', 'claim'] as const
 
-/** URL ?tab=/?action= raw values → whitelist narrowing (unknown values and case
+/** URL ?tab=/?action=/?chain= raw values → whitelist narrowing (unknown values and case
  * variants are dropped; action only accepts withdraw — same convention as the VersePage
- * consumer) */
+ * consumer; chain accepts a decimal chain id string, the landed-set check stays with the
+ * VersePage consumer which owns the deployed set) */
 export function narrowVerseQuery(
-  search: { tab?: string; action?: string },
-): { tab?: (typeof VERSE_TAB_KEYS)[number]; action?: 'withdraw' } {
+  search: { tab?: string; action?: string; chain?: string },
+): { tab?: (typeof VERSE_TAB_KEYS)[number]; action?: 'withdraw'; chain?: string } {
   const tab = VERSE_TAB_KEYS.find((key) => key === search.tab)
   const action = search.action === 'withdraw' ? 'withdraw' : undefined
-  return { tab, action }
+  const chain = typeof search.chain === 'string' && /^\d+$/.test(search.chain) ? search.chain : undefined
+  return { tab, action, chain }
 }
 
 export function verseHref(
@@ -66,10 +68,14 @@ export function verseHref(
   /** In-tab view deep link (?action=; only the vault tab accepts withdraw —
    * validated by VersePage's whitelist) */
   action?: 'withdraw',
+  /** View-chain selector (?chain=; decimal chain id — validated by VersePage against the
+   * landed set, unknown chains fall back to the governance chain) */
+  chain?: string,
 ): string {
   const params = new URLSearchParams()
   if (tab && tab !== 'liquidity') params.set('tab', tab)
   if (action) params.set('action', action)
+  if (chain) params.set('chain', chain)
   const query = params.size > 0 ? `?${params.toString()}` : ''
   return localePath(locale, `/memeverse/${versePathSegment(verseId)}${query}`)
 }

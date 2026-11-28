@@ -151,7 +151,7 @@ describe('runSession × pre-send read failures', () => {
       depsFor(gateReadProvider({ balance: true }), events),
     );
     expect(outcome).toBe('failed');
-    expect(events).toEqual([{ type: 'tx-reverted', kind: 'unknown' }]);
+    expect(events).toEqual([{ type: 'tx-reverted', kind: 'network' }]);
   });
 
   it('a rejected gas price read exits through the machine, not as a rejection', async () => {
@@ -161,7 +161,7 @@ describe('runSession × pre-send read failures', () => {
       depsFor(gateReadProvider({ gasPrice: true }), events),
     );
     expect(outcome).toBe('failed');
-    expect(events).toEqual([{ type: 'tx-reverted', kind: 'unknown' }]);
+    expect(events).toEqual([{ type: 'tx-reverted', kind: 'network' }]);
   });
 
   it('a rejected scope-freshness nonce read fails the flow before anything broadcasts', async () => {
@@ -180,7 +180,7 @@ describe('runSession × pre-send read failures', () => {
       { type: 'authorization-requested' },
       { type: 'authorization-signed' },
       { type: 'simulation-ok' },
-      { type: 'tx-reverted', kind: 'unknown' },
+      { type: 'tx-reverted', kind: 'network' },
     ]);
   });
 
@@ -197,7 +197,7 @@ describe('runSession × pre-send read failures', () => {
       { type: 'authorization-requested' },
       { type: 'authorization-signed' },
       { type: 'simulation-ok' },
-      { type: 'tx-reverted', kind: 'unknown' },
+      { type: 'tx-reverted', kind: 'network' },
     ]);
   });
 
@@ -214,7 +214,7 @@ describe('runSession × pre-send read failures', () => {
       { type: 'authorization-requested' },
       { type: 'authorization-signed' },
       { type: 'simulation-ok' },
-      { type: 'tx-reverted', kind: 'unknown' },
+      { type: 'tx-reverted', kind: 'network' },
     ]);
   });
 

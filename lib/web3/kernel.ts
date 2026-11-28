@@ -111,7 +111,7 @@ export type RevertKind =
   | 'panic'
   | 'claim-too-soon'
   | 'psm-cap-exceeded'
-  | 'psm-reserve-short'
+  | 'token-transfer-failed'
   | 'psm-dust'
   | 'reserve-leg-unavailable'
   | 'unknown';
@@ -122,8 +122,10 @@ export type RevertKind =
 const PSM_ERROR_ABI = [
   { type: 'error', name: 'StockCapExceeded', inputs: [] },
   { type: 'error', name: 'ZeroInput', inputs: [] },
-  // The PSM pays out from its own reserve balance: a shortfall surfaces as a failed transfer,
-  // which OpenZeppelin's SafeERC20 reports as this error.
+  // SafeERC20's generic transfer failure: mint pulls the reserve token FROM the caller,
+  // redeem pays it OUT of the pool, so the same error covers both a user balance/allowance
+  // shortfall and a reserve shortfall. The selector cannot tell which — report exactly
+  // "a transfer failed" and let the recovery line cover both.
   { type: 'error', name: 'SafeERC20FailedOperation', inputs: [{ name: 'token', type: 'address' }] },
   {
     type: 'error',
@@ -172,7 +174,7 @@ function decodePsmRevert(data: Hex): RevertKind | null {
       case 'ZeroInput':
         return 'psm-dust';
       case 'SafeERC20FailedOperation':
-        return 'psm-reserve-short';
+        return 'token-transfer-failed';
       case 'ReserveOutBelowMinimum':
       case 'PsmUAssetMismatch':
       case 'PsmReserveMismatch':

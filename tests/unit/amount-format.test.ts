@@ -13,6 +13,7 @@ import {
   fmtTiered,
   fmtTokenAmount,
   fmtUsd,
+  priceSegments,
 } from '../../components/global/amount-format';
 
 describe('fmtTokenAmount', () => {
@@ -102,5 +103,24 @@ describe('fmtPrice (fiat tier >=1 fixed two decimals; <1 six significant digits,
     expect(fmtPrice(0.9999999)).toBe('1.00');
     expect(fmtPrice(0)).toBe('0.00');
     expect(PRICE_SUBSCRIPT_ZERO_THRESHOLD).toBe(4);
+  });
+});
+
+describe('priceSegments (DOM price readout: subscript zeros are plain digits styled by the renderer)', () => {
+  it('plain tier keeps one text run and matches fmtPrice', () => {
+    expect(priceSegments(1.2)).toEqual({ kind: 'plain', text: '1.20' });
+    expect(priceSegments(0)).toEqual({ kind: 'plain', text: '0.00' });
+    expect(priceSegments(0.0042)).toEqual({ kind: 'plain', text: '0.0042' });
+    expect(priceSegments(0.0001)).toEqual({ kind: 'plain', text: '0.0001' });
+    expect(priceSegments(0.9999999)).toEqual({ kind: 'plain', text: '1.00' });
+  });
+
+  it('>=4 leading zeros split into zeros + significant digits (no Unicode subscript codepoint)', () => {
+    expect(priceSegments(0.0000999)).toEqual({ kind: 'subscript', zeros: 4, digits: '999' });
+    expect(priceSegments(0.000042)).toEqual({ kind: 'subscript', zeros: 4, digits: '42' });
+    expect(priceSegments(0.0000042)).toEqual({ kind: 'subscript', zeros: 5, digits: '42' });
+    expect(priceSegments(0.0000000042)).toEqual({ kind: 'subscript', zeros: 8, digits: '42' });
+    const parts = priceSegments(0.000042);
+    expect(JSON.stringify(parts)).not.toMatch(/[\u2080-\u2089]/);
   });
 });

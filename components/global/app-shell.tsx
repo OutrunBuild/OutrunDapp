@@ -212,8 +212,8 @@ export async function OutrunShell({
           <Link className="mobile-brand" href={localePath(locale, '')} aria-label={copy.common.home}>
             <Brand compact />
           </Link>
-          <StatusCluster locale={locale} chains={chains} />
           <div className="product-topbar__actions">
+            <StatusCluster locale={locale} chains={chains} />
             <LocaleMenu locale={locale} />
             <WalletControl locale={locale} address={accountAddress} />
           </div>

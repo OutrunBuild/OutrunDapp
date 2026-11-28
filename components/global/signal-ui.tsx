@@ -4,13 +4,25 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 
 import { getCopy } from './copy'
 
+/** Compact tier suffixes (K/M/B/T) take one THIN space (U+2009) before them: the figure and its unit
+ *  read as two objects instead of one cramped token (user ruling — the mono data face made
+ *  `8.15K` collide). Applies to compact readouts only; plain grouped numbers are untouched. */
+const withTierSpace = (formatted: string) => formatted.replace(/(\d)([KMBT])$/, '$1\u2009$2')
+
 export function formatAmount(value: number, locale: Locale, compact = false) {
-  return new Intl.NumberFormat(locale === 'zh' ? 'zh-CN' : 'en-US', {
-    maximumFractionDigits: value < 1 ? 6 : 2,
-    // compact always uses two decimals — avoids mixing 45K/122.83K/2.1K
-    // in one column (min=max=2)
-    ...(compact ? { notation: 'compact' as const, minimumFractionDigits: 2 } : {}),
-  }).format(value)
+  const formatted = new Intl.NumberFormat(
+    // Compact pins to en-US: zh-CN compact emits CJK large-number units (万/亿),
+    // which the site's number convention forbids — K/M/B/T stay international in
+    // both locales (same convention as fmtTiered and formatMarketCap).
+    compact ? 'en-US' : locale === 'zh' ? 'zh-CN' : 'en-US',
+    {
+      maximumFractionDigits: value < 1 ? 6 : 2,
+      // compact always uses two decimals — avoids mixing 45K/122.83K/2.1K
+      // in one column (min=max=2)
+      ...(compact ? { notation: 'compact' as const, minimumFractionDigits: 2 } : {}),
+    },
+  ).format(value)
+  return compact ? withTierSpace(formatted) : formatted
 }
 
 /** Claim-card compact amounts: fixed K/M/B tiers with 3 decimals once the value reaches
@@ -25,7 +37,7 @@ export function formatCompactAmount(value: number, locale: Locale) {
   ]
   const tier = tiers.find(([, scale]) => value >= scale)
   if (!tier) return formatAmount(value, locale)
-  return `${(value / tier[1]).toFixed(3)}${tier[0]}`
+  return `${(value / tier[1]).toFixed(3)}\u2009${tier[0]}`
 }
 
 export function formatPercent(value: number, locale: Locale, fractionDigits?: number) {
@@ -53,7 +65,7 @@ export function formatMarketCap(value: number) {
     ['K', 1_000],
   ]
   const tier = tiers.find(([, scale]) => value >= scale)
-  return tier ? `${(value / tier[1]).toFixed(2)}${tier[0]}` : value.toFixed(2)
+  return tier ? `${(value / tier[1]).toFixed(2)}\u2009${tier[0]}` : value.toFixed(2)
 }
 
 /** Count formatting: counts such as participant numbers are

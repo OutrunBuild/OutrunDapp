@@ -5,7 +5,12 @@ import { renderToString } from 'react-dom/server';
 
 import { WalletControl } from '../../components/global/wallet-control';
 
-let centerState: { connected: boolean; sessionRestoring: boolean; connectAction: () => void };
+let centerState: {
+  connected: boolean;
+  sessionRestoring: boolean;
+  privyAvailability: 'ready' | 'booting' | 'unavailable';
+  connectAction: () => void;
+};
 let privyState: { ready: boolean; authenticated: boolean };
 
 // Partial mock: useAccountCenter is state-driven; the rest of the module
@@ -37,9 +42,14 @@ function render(): string {
 }
 
 describe('WalletControl placeholder spans the whole session-restore window', () => {
-  it('shows the skeleton while Privy boots (!ready)', () => {
+  it('shows the skeleton while Privy boots (availability = booting)', () => {
     privyState = { ready: false, authenticated: false };
-    centerState = { connected: false, sessionRestoring: false, connectAction: () => undefined };
+    centerState = {
+      connected: false,
+      sessionRestoring: false,
+      privyAvailability: 'booting',
+      connectAction: () => undefined,
+    };
     const html = render();
     expect(html).toContain('data-restoring');
     expect(html).not.toContain('wallet-control__label-full');
@@ -47,7 +57,12 @@ describe('WalletControl placeholder spans the whole session-restore window', () 
 
   it('keeps the skeleton after ready while the wallet link has not landed — no Login flash', () => {
     privyState = { ready: true, authenticated: true };
-    centerState = { connected: false, sessionRestoring: true, connectAction: () => undefined };
+    centerState = {
+      connected: false,
+      sessionRestoring: true,
+      privyAvailability: 'ready',
+      connectAction: () => undefined,
+    };
     const html = render();
     expect(html).toContain('data-restoring');
     expect(html).not.toContain('wallet-control__label-full');
@@ -55,7 +70,12 @@ describe('WalletControl placeholder spans the whole session-restore window', () 
 
   it('keeps the skeleton on the OAuth landing gap: ready, callback not yet consumed, no wallet link', () => {
     privyState = { ready: true, authenticated: false };
-    centerState = { connected: false, sessionRestoring: true, connectAction: () => undefined };
+    centerState = {
+      connected: false,
+      sessionRestoring: true,
+      privyAvailability: 'ready',
+      connectAction: () => undefined,
+    };
     const html = render();
     expect(html).toContain('data-restoring');
     expect(html).not.toContain('wallet-control__label-full');
@@ -63,7 +83,27 @@ describe('WalletControl placeholder spans the whole session-restore window', () 
 
   it('falls back to the Login button once the restore window closes unconnected', () => {
     privyState = { ready: true, authenticated: false };
-    centerState = { connected: false, sessionRestoring: false, connectAction: () => undefined };
+    centerState = {
+      connected: false,
+      sessionRestoring: false,
+      privyAvailability: 'ready',
+      connectAction: () => undefined,
+    };
+    const html = render();
+    expect(html).toContain('wallet-control__label-full');
+    expect(html).not.toContain('data-restoring');
+  });
+
+  // A failed Privy boot takes the social/embedded rows with it, never the injected
+  // track: the skeleton is a disabled button, so holding it would kill every entry.
+  it('releases the Login button when Privy cannot initialize', () => {
+    privyState = { ready: false, authenticated: false };
+    centerState = {
+      connected: false,
+      sessionRestoring: false,
+      privyAvailability: 'unavailable',
+      connectAction: () => undefined,
+    };
     const html = render();
     expect(html).toContain('wallet-control__label-full');
     expect(html).not.toContain('data-restoring');
@@ -71,7 +111,12 @@ describe('WalletControl placeholder spans the whole session-restore window', () 
 
   it('renders the connected menu when the session lands', () => {
     privyState = { ready: true, authenticated: true };
-    centerState = { connected: true, sessionRestoring: false, connectAction: () => undefined };
+    centerState = {
+      connected: true,
+      sessionRestoring: false,
+      privyAvailability: 'ready',
+      connectAction: () => undefined,
+    };
     const html = render();
     expect(html).toContain('data-testid="account-menu"');
   });

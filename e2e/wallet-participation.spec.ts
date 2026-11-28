@@ -510,9 +510,14 @@ test.describe('wallet-boundary participation matrix (real page × fork)', () => 
       bridgeCall(payload as { method: string; params?: unknown }, log, batches, opts.failure),
     );
     await page.addInitScript(
-      ([chainIdHex, address]: string[]) => {
+      ([initialChainHex, address]: string[]) => {
         const bridge = (window as unknown as { __outrunBridge: unknown })
           .__outrunBridge as (payload: { method: string; params?: unknown }) => Promise<unknown>;
+        // Mutable active chain: wallet_switchEthereumChain flips it silently (a wallet
+        // answers switches to chains it already knows without any prompt) and the page
+        // reads the new id on its next eth_chainId.
+        let chainIdHex = initialChainHex;
+        const listeners: Array<(hex: string) => void> = [];
         window.ethereum = {
           isMetaMask: true,
           request: async (args: { method: string; params?: unknown }) => {
@@ -520,6 +525,14 @@ test.describe('wallet-boundary participation matrix (real page × fork)', () => 
             if (method === 'eth_requestAccounts' || method === 'eth_accounts') return [address];
             if (method === 'eth_chainId') return chainIdHex;
             if (method === 'net_version') return String(parseInt(chainIdHex, 16));
+            if (method === 'wallet_switchEthereumChain') {
+              const target = (params as [{ chainId: string }])[0].chainId;
+              if (target !== chainIdHex) {
+                chainIdHex = target;
+                for (const listener of listeners) listener(chainIdHex);
+              }
+              return null;
+            }
             if (method === 'wallet_getCapabilities') {
               return {
                 [chainIdHex]: { atomic: { status: 'supported' } },
@@ -528,8 +541,13 @@ test.describe('wallet-boundary participation matrix (real page × fork)', () => 
             }
             return bridge({ method, params });
           },
-          on: () => {},
-          removeListener: () => {},
+          on: (event: string, listener: (hex: string) => void) => {
+            if (event === 'chainChanged') listeners.push(listener);
+          },
+          removeListener: (event: string, listener: (hex: string) => void) => {
+            const index = listeners.indexOf(listener);
+            if (event === 'chainChanged' && index >= 0) listeners.splice(index, 1);
+          },
           isConnected: () => true,
         };
         window.dispatchEvent(new CustomEvent('ethereum#initialized'));
@@ -807,8 +825,10 @@ test.describe('wallet-boundary participation matrix (real page × fork)', () => 
     await page.getByRole('textbox', { name: 'Amount' }).fill('1');
     await page.getByRole('button', { name: 'Confirm Participation' }).click();
 
-    await expect(page.getByText('Reverted').first()).toBeVisible({ timeout: 60_000 });
-    await expect(page.getByText('The chain rejected the action. Adjust and retry.')).toBeVisible();
+    await expect(page.getByText('Not sent').first()).toBeVisible({ timeout: 60_000 });
+    await expect(
+      page.getByText('Something went wrong. Retry, or switch networks if it persists.'),
+    ).toBeVisible();
     await expect(page.getByText(/Participation\s*Success/)).toHaveCount(0);
   });
 
@@ -838,7 +858,9 @@ test.describe('wallet-boundary participation matrix (real page × fork)', () => 
     await page.getByRole('button', { name: 'Confirm Participation' }).click();
 
     await expect(page.getByText('Reverted').first()).toBeVisible({ timeout: 60_000 });
-    await expect(page.getByText('The chain rejected the action. Adjust and retry.')).toBeVisible();
+    await expect(
+      page.getByText('The batch reverted on-chain. Adjust the amounts and retry.'),
+    ).toBeVisible();
     await expect(page.getByText(/Participation\s*Success/)).toHaveCount(0);
   });
 
@@ -899,7 +921,7 @@ test.describe('wallet-boundary participation matrix (real page × fork)', () => 
     expect(log.filter((e) => e.method === 'wallet_sendCalls')).toHaveLength(0);
   });
 
-  test('UI gate: a wallet on the wrong network flips the CTA to the network switch', async ({
+  test('UI gate: a wallet parked on a foreign network still sees the page (no switch UI)', async ({
     page,
   }) => {
     test.setTimeout(180_000);
@@ -919,15 +941,18 @@ test.describe('wallet-boundary participation matrix (real page × fork)', () => 
       string,
       { hash: Hex; call: { to: string; data?: string; value?: string }; from: Hex }[]
     >();
-    // Sepolia (11155111) is a supported wallet chain but not this verse's execution chain.
+    // The shim reports a chain the site never offers (0x7a69). Page data follows the
+    // page chain regardless of the wallet (browser-RPC reads), and there is NO switch
+    // button anywhere — the wallet is aligned silently at submission time.
     await injectWallet(page, burner, log, batches, { chainIdHex: '0x7a69' });
 
     await page.goto(`/memeverse/${VERSE_ID}`, { waitUntil: 'domcontentloaded' });
     await connect(page);
-    await expect(
-      page.getByRole('button', { name: /Switch to BNB Smart Chain Testnet/i }).first(),
-    ).toBeVisible({ timeout: 30_000 });
-    await expect(page.getByRole('button', { name: 'Confirm Participation' })).toHaveCount(0);
+    // The page renders its own chain's participation workbench, not a network gate.
+    await expect(page.getByRole('button', { name: /review/i }).first()).toBeVisible({
+      timeout: 30_000,
+    });
+    await expect(page.getByText(/switch to/i)).toHaveCount(0);
     expect(log.filter((e) => e.method === 'wallet_sendCalls')).toHaveLength(0);
   });
 

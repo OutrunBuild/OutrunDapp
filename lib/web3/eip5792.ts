@@ -7,6 +7,7 @@
 import type { Chain, Hex } from 'viem';
 
 import type { BatchExecution } from './kernel';
+import type { ReceiptLogView } from './transfer-receipt';
 
 export type Eip5792Call = {
   to: Hex;
@@ -17,10 +18,14 @@ export type Eip5792Call = {
 export type Eip5792RequestFn = (args: { method: string; params?: unknown }) => Promise<unknown>;
 
 /**
- * wallet_sendCalls params, version 2.0.0 (viem sendCalls default), with atomicity
- * required: the PSM batch carries approve + mint, and a non-atomic wallet could land
- * the approval while the mint reverts. Callers only reach here after the
- * `wallet_getCapabilities` atomic probe returned supported/ready.
+ * wallet_sendCalls params, version 2.0.0, with atomicity required: the PSM batch
+ * carries approve + mint, and a non-atomic wallet could land the approval while the
+ * mint reverts. Callers only reach here after the `wallet_getCapabilities` atomic
+ * probe returned supported/ready.
+ *
+ * `value` is always present on every call — MetaMask's reference marks it required
+ * (hex wei, `0x0` when none) and its own example sends it on every leg, so a leg
+ * without it is off-contract.
  */
 export function sendCallsParams(input: {
   from: Hex;
@@ -29,7 +34,7 @@ export function sendCallsParams(input: {
 }): [
   {
     atomicRequired: true;
-    calls: { to: Hex; data?: Hex; value?: `0x${string}` }[];
+    calls: { to: Hex; data?: Hex; value: `0x${string}` }[];
     chainId: `0x${string}`;
     from: Hex;
     version: '2.0.0';
@@ -41,9 +46,7 @@ export function sendCallsParams(input: {
       calls: input.calls.map((call) => ({
         to: call.to,
         ...(call.data !== undefined ? { data: call.data } : {}),
-        ...(call.value !== undefined && call.value !== 0n
-          ? { value: toQuantityHex(call.value) }
-          : {}),
+        value: toQuantityHex(call.value ?? 0n),
       })),
       chainId: toQuantityHex(BigInt(input.chain.id)),
       from: input.from,
@@ -56,12 +59,12 @@ function toQuantityHex(value: bigint): `0x${string}` {
   return `0x${value.toString(16)}` as `0x${string}`;
 }
 
-/** BatchExecution → wallet_sendCalls call (value 0n stays omitted: params carry no `value`). */
+/** BatchExecution → wallet_sendCalls call; `value` is carried on every leg (0n = `0x0`). */
 export function executionToCall(execution: BatchExecution): Eip5792Call {
   return {
     to: execution.target,
     data: execution.callData,
-    ...(execution.value !== 0n ? { value: execution.value } : {}),
+    value: execution.value,
   };
 }
 
@@ -71,6 +74,11 @@ export type CallsReceipt = {
   transactionHash?: Hex;
   /** '0x1' success / '0x0' reverted; absent on some wallets. */
   status?: Hex;
+  /** Gas burnt by the transaction, when the wallet reports it. */
+  gasUsed?: Hex;
+  /** Event logs of the settled transaction, when the wallet reports them (echo rows
+   *  decode these; absent on wallets that strip logs from calls-status receipts). */
+  logs?: readonly ReceiptLogView[];
 };
 
 export type CallsStatusResult = {
@@ -140,6 +148,22 @@ export function sendCallsId(response: unknown): string | null {
  * it also accepts the legacy 'CONFIRMED'/'PENDING' labels). Receipt statuses are
  * preserved so callers can reject a mixed/partial batch.
  */
+/** Validate one raw wallet-reported log into the receipt-log view shape (drop on doubt). */
+function toReceiptLogView(raw: unknown): ReceiptLogView | null {
+  if (typeof raw !== 'object' || raw === null) return null;
+  const record = raw as Record<string, unknown>;
+  const { address, data, topics } = record;
+  if (typeof address !== 'string' || !address.startsWith('0x')) return null;
+  if (typeof data !== 'string' || !data.startsWith('0x')) return null;
+  if (!Array.isArray(topics) || topics.length === 0) return null;
+  if (!topics.every((topic) => typeof topic === 'string' && topic.startsWith('0x'))) return null;
+  return {
+    address,
+    data: data as Hex,
+    topics: topics as [Hex, ...Hex[]],
+  };
+}
+
 export function parseCallsStatus(response: unknown): CallsStatusResult {
   if (typeof response !== 'object' || response === null) return { status: 'pending' };
   const record = response as Record<string, unknown>;
@@ -151,6 +175,19 @@ export function parseCallsStatus(response: unknown): CallsStatusResult {
           : {}),
         ...(typeof receipt.status === 'string' && receipt.status.startsWith('0x')
           ? { status: receipt.status as Hex }
+          : {}),
+        // Gas the failed transaction actually burnt: the replay probe uses it to tell
+        // an out-of-gas revert from a contract revert.
+        ...(typeof receipt.gasUsed === 'string' && receipt.gasUsed.startsWith('0x')
+          ? { gasUsed: receipt.gasUsed as Hex }
+          : {}),
+        // Event logs for the echo rows: pass through only well-formed entries.
+        ...(Array.isArray(receipt.logs)
+          ? {
+              logs: receipt.logs
+                .map(toReceiptLogView)
+                .filter((log): log is ReceiptLogView => log != null),
+            }
           : {}),
       }))
     : undefined;

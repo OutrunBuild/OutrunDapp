@@ -17,6 +17,14 @@ vi.mock('@/components/global/wallet-control', () => ({
 vi.mock('@/components/global/locale-menu', () => ({
   LocaleMenu: () => createElement('div', { 'data-testid': 'locale-stub' }),
 }));
+// Page-level transfer overlays pull the write-flow hooks (App Router + tx center); this suite
+// measures the data gate, so they are stubbed like the header widgets above.
+vi.mock('@/components/global/transfer-status-dialog', () => ({
+  TransferWindow: () => null,
+}));
+vi.mock('@/components/global/transfer-arrival-toast', () => ({
+  TransferArrivalToast: () => null,
+}));
 
 // Controllable wallet-connection state for the ExploreCta suite below. The flag must be
 // declared before the module-level renders further down (vi.mock factories are hoisted, but
@@ -24,6 +32,11 @@ vi.mock('@/components/global/locale-menu', () => ({
 let mockConnected = false;
 vi.mock('@/components/global/use-account-center', () => ({
   useAccountCenter: () => ({ connected: mockConnected }),
+}));
+
+// The page chain is the zones' read scope; SSR suites pin the default hub chain.
+vi.mock('@/components/global/page-chain-provider', () => ({
+  usePageChain: () => ({ pageChainId: 11155111, setPageChain: vi.fn() }),
 }));
 
 // Controllable zone-presence for the ExploreCta gate suite: the store's publish functions stay
@@ -106,10 +119,14 @@ describe('zero-data portfolio zones unmount (2026-10-15 user ruling)', () => {
   it('assets zone renders nothing with zero assets', () => {
     const html = renderToString(
       createElement(AssetsZone, {
+        transfers: [],
         locale: 'en',
         assets: [],
         chains: [],
-        reserveBalances: {},
+        psmByChain: {},
+        reserveBalancesByChain: {},
+        uAssetBalancesByChain: {},
+        defaultChainId: 11155111,
       }),
     );
     expect(html).not.toContain('pf-assets');

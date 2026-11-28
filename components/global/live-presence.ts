@@ -7,8 +7,10 @@ import { useSyncExternalStore } from 'react'
  * there), so the client scans publish whether they found any row and the page-level ExploreCta
  * subscribes to the aggregate — client-only zone data decides the empty-state card. Three
  * publish sources feed one gate: the participations scan (participations-zone.tsx), the shared
- * ledger probe (live-balances.ts — assets/savings/CDP/vault/actions rows) and the cross-chain
- * balance prefilter (cross-chain-balances.ts — other chains' asset legs). Without a connected wallet the prefilter never
+ * ledger probe (live-balances.ts — assets/savings/CDP/vault/actions rows), the cross-chain
+ * balance prefilter (cross-chain-balances.ts — other chains' asset legs) and the cross-chain
+ * transfer store (cross-chain-transfers.ts — a transfer still on its way keeps the assets zone
+ * meaningful even when every balance has left). Without a connected wallet the prefilter never
  * publish (their rows ride SSR hasZoneData; all probes are inert there); values persist across
  * mobile tab switches (which unmount the zones) and every scan completion overwrites them.
  */
@@ -16,20 +18,31 @@ import { useSyncExternalStore } from 'react'
 let participationsPresent = false
 let ledgerPresent = false
 let crossChainPresent = false
+let transfersPresent = false
 const listeners = new Set<() => void>()
+
+function aggregate(): boolean {
+  return participationsPresent || ledgerPresent || crossChainPresent || transfersPresent
+}
 
 function notify() {
   listeners.forEach((listener) => listener())
 }
 
-function publish(next: { participations?: boolean; ledger?: boolean; crossChain?: boolean }) {
-  const before = participationsPresent || ledgerPresent || crossChainPresent
+function publish(next: {
+  participations?: boolean
+  ledger?: boolean
+  crossChain?: boolean
+  transfers?: boolean
+}) {
+  const before = aggregate()
   if (next.participations != null) participationsPresent = next.participations
   if (next.ledger != null) ledgerPresent = next.ledger
   if (next.crossChain != null) crossChainPresent = next.crossChain
+  if (next.transfers != null) transfersPresent = next.transfers
   // Subscribers gate on the aggregate: a channel flip that leaves the gate unchanged is not
   // a state change (useSyncExternalStore would bail out anyway — this keeps the contract tight)
-  if ((participationsPresent || ledgerPresent || crossChainPresent) !== before) notify()
+  if (aggregate() !== before) notify()
 }
 
 export function publishLiveParticipations(present: boolean) {
@@ -47,9 +60,15 @@ export function publishLiveCrossChainAssets(present: boolean) {
   publish({ crossChain: present })
 }
 
+/** A transfer still on its way keeps the assets zone from reading as empty. */
+export function publishLiveTransfers(present: boolean) {
+  if (transfersPresent === present) return
+  publish({ transfers: present })
+}
+
 /** Aggregate gate snapshot; exported so tests can assert without a React renderer */
 export function getLiveZonePresenceSnapshot(): boolean {
-  return participationsPresent || ledgerPresent || crossChainPresent
+  return aggregate()
 }
 
 export function subscribeLiveZonePresence(listener: () => void): () => void {

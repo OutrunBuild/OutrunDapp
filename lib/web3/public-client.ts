@@ -2,6 +2,8 @@
 // multicall batching. Wallet-side wiring (Privy/Kernel/Type-4) lives elsewhere -- this module must stay
 // free of wallet concerns. Chains that resolve to not-configured (or undeployed without RPC)
 // return null; callers map that to the structured unavailable state, never to a public RPC.
+import 'server-only';
+
 import { createPublicClient, fallback, http, type PublicClient } from 'viem';
 import { getChainConfig } from './chains';
 import { redactingTransport } from './redact';

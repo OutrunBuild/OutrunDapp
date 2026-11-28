@@ -1,4 +1,8 @@
 // @vitest-environment jsdom
+// ChainSelectorDialog shows and switches the GLOBAL PAGE CHAIN: the trigger names the
+// chain the page renders, a list click re-picks it via setPageChain, and the wallet
+// follows silently (PageChainProvider) — no wallet dependency here. Surfaces with no
+// page-chain scope (info-only pages and the all-chain portfolio) keep no selector.
 import { cloneElement, createElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
@@ -6,21 +10,16 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { ChainSelectorDialog } from '../../components/global/chain-selector-dialog';
 import type { ChainInfo } from '@/lib/data/site-data';
 
-const center = vi.hoisted(() => ({
-  source: 'real' as 'real' | 'harness',
-  connected: false,
-  sessionRestoring: false,
-  chainRestoring: false,
-  chainId: null as number | null,
-  connectAction: vi.fn(),
-  switchChainAction: vi.fn().mockResolvedValue(true),
-  switchChainError: null as string | null,
-  clearSwitchChainError: vi.fn(),
+const pageChain = vi.hoisted(() => ({
+  pageChainId: 11155111,
+  setPageChain: vi.fn(),
+}));
+vi.mock('@/components/global/page-chain-provider', () => ({
+  usePageChain: () => pageChain,
 }));
 
-vi.mock('@/components/global/use-account-center', () => ({
-  useAccountCenter: () => center,
-}));
+const nav = vi.hoisted(() => ({ pathname: '/memeverse/launch' as string | null }));
+vi.mock('next/navigation', () => ({ usePathname: () => nav.pathname }));
 
 // The ui/dialog primitive is base-ui (portal + focus trap); the selector's own
 // contract under test is which action a click dispatches, so the shell is a
@@ -35,143 +34,98 @@ vi.mock('@/components/ui/dialog', () => ({
 }));
 
 const chains = [
-  { chainId: 97, name: 'BNB Smart Chain Testnet' },
+  { chainId: 11155111, name: 'ETH Sepolia' },
   { chainId: 84532, name: 'Base Sepolia' },
+  { chainId: 421614, name: 'Arbitrum Sepolia' },
 ] as unknown as ChainInfo[];
-
-function clickChain(name: string): void {
-  fireEvent.click(screen.getByRole('button', { name }));
-}
 
 afterEach(() => {
   cleanup();
 });
 
 beforeEach(() => {
-  center.source = 'real';
-  center.connected = false;
-  center.sessionRestoring = false;
-  center.chainRestoring = false;
-  center.chainId = null;
-  center.connectAction.mockClear();
-  center.switchChainAction.mockClear().mockResolvedValue(true);
+  pageChain.pageChainId = 11155111;
+  pageChain.setPageChain.mockClear();
+  nav.pathname = '/memeverse/launch';
 });
 
-describe('ChainSelectorDialog disconnected gate', () => {
-  it('opens the connect entry instead of a wallet RPC when disconnected', () => {
+describe('ChainSelectorDialog page-chain trigger', () => {
+  it('names the page chain the page renders', () => {
+    pageChain.pageChainId = 84532;
     render(createElement(ChainSelectorDialog, { locale: 'en', chains }));
-    clickChain('Base Sepolia');
 
-    expect(center.connectAction).toHaveBeenCalledTimes(1);
-    // wagmi resolves switchChain without any wallet call while disconnected, so
-    // dispatching it here is what produced the fake success.
-    expect(center.switchChainAction).not.toHaveBeenCalled();
+    const label = document.querySelector('.chain-dialog__trigger-current');
+    expect(label?.textContent).toBe('Base Sepolia');
   });
 
-  it('switches the wallet chain when connected', async () => {
-    center.connected = true;
+  it('marks the page chain as the active option and no other', () => {
+    pageChain.pageChainId = 84532;
     render(createElement(ChainSelectorDialog, { locale: 'en', chains }));
-    clickChain('Base Sepolia');
 
-    expect(center.switchChainAction).toHaveBeenCalledWith(84532);
-    expect(center.connectAction).not.toHaveBeenCalled();
+    const active = document.querySelectorAll('.chain-dialog__option[data-active="true"]');
+    expect(active).toHaveLength(1);
+    expect(active[0].textContent).toContain('Base Sepolia');
   });
 
-  it('dispatches nothing while a session is still restoring', () => {
-    center.sessionRestoring = true;
-    render(createElement(ChainSelectorDialog, { locale: 'en', chains }));
-    clickChain('Base Sepolia');
+  it('falls back to a dash when the page chain is outside the offered set', () => {
+    // Arbitrum Sepolia is offered; 11155111 is not in this suite's list.
+    pageChain.pageChainId = 11155111;
+    render(
+      createElement(ChainSelectorDialog, {
+        locale: 'en',
+        chains: chains.slice(1) as unknown as ChainInfo[],
+      }),
+    );
 
-    // A connection is about to land: neither a login dialog over it nor a
-    // switch that would resolve without a wallet.
-    expect(center.connectAction).not.toHaveBeenCalled();
-    expect(center.switchChainAction).not.toHaveBeenCalled();
-  });
-
-  it('keeps the harness switch path (its chain moves without a wallet)', () => {
-    center.source = 'harness';
-    render(createElement(ChainSelectorDialog, { locale: 'en', chains }));
-    clickChain('Base Sepolia');
-
-    expect(center.switchChainAction).toHaveBeenCalledWith(84532);
-    expect(center.connectAction).not.toHaveBeenCalled();
+    expect(document.querySelector('.chain-dialog__trigger-current')?.textContent).toBe('—');
   });
 });
 
-describe('ChainSelectorDialog restore window', () => {
-  it('holds a placeholder instead of naming the fallback chain while the session restores', () => {
-    center.sessionRestoring = true;
-    center.chainId = null;
+describe('ChainSelectorDialog page-chain switch', () => {
+  it('re-picks the page chain on a list click (no wallet involvement)', () => {
+    pageChain.pageChainId = 11155111;
     render(createElement(ChainSelectorDialog, { locale: 'en', chains }));
 
-    const trigger = screen.getByRole('button', { name: 'Switch chain' });
-    expect((trigger as HTMLButtonElement).disabled).toBe(true);
-    expect(trigger.getAttribute('aria-busy')).toBe('true');
-    expect(trigger.querySelector('.chain-dialog__trigger-placeholder')).not.toBeNull();
-    // The fallback (chains[0]) must not read as the live chain.
-    expect(trigger.textContent).toBe('');
-    // ...and no list row pretends to be the active chain either.
-    expect(document.querySelector('.chain-dialog__option[data-active]')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Base Sepolia' }));
+    expect(pageChain.setPageChain).toHaveBeenCalledTimes(1);
+    expect(pageChain.setPageChain).toHaveBeenCalledWith(84532);
   });
 
-  it('keeps the placeholder while the embedded wallet is put back on the stored chain', () => {
-    center.connected = true;
-    center.chainRestoring = true;
-    center.chainId = 97;
+  it('marks the already-active option inert on click (same pick, no-op)', () => {
+    pageChain.pageChainId = 84532;
     render(createElement(ChainSelectorDialog, { locale: 'en', chains }));
 
-    const trigger = screen.getByRole('button', { name: 'Switch chain' });
-    expect((trigger as HTMLButtonElement).disabled).toBe(true);
-    expect(trigger.querySelector('.chain-dialog__trigger-placeholder')).not.toBeNull();
-    expect(trigger.textContent).not.toContain('BNB Smart Chain Testnet');
+    const option = document.querySelector<HTMLElement>('.chain-dialog__option[data-active="true"]');
+    expect(option?.textContent).toContain('Base Sepolia');
+    fireEvent.click(option!);
+    expect(pageChain.setPageChain).toHaveBeenCalledWith(84532);
   });
 });
 
-describe('ChainSelectorDialog wrong-network state (state-matrix A8)', () => {
-  it('warns and names the real chain when the wallet sits outside the offered set', () => {
-    // Ethereum mainnet: in the six-chain registry, off the testnet list.
-    center.connected = true;
-    center.chainId = 1;
-    render(createElement(ChainSelectorDialog, { locale: 'en', chains }));
-
-    const trigger = screen.getByRole('button', { name: 'Ethereum' });
-    expect(trigger.getAttribute('data-warning')).toBe('true');
-    // The contrast note, not a chain the wallet is not on.
-    expect(screen.getByText('Unsupported Network')).toBeTruthy();
-    expect(screen.getByText('Write actions are disabled on this network.')).toBeTruthy();
+describe('ChainSelectorDialog no-page-chain surfaces', () => {
+  it.each([
+    '/',
+    '/zh',
+    '/portfolio',
+    '/zh/portfolio',
+    '/portfolio/assets',
+    '/memeverse/explore',
+    '/zh/memeverse/explore',
+    '/referral',
+    '/zh/referral',
+    '/design-system',
+    '/zh/design-system',
+    '/design-system/tokens',
+  ])('renders nothing on %s', (path) => {
+    nav.pathname = path;
+    const { container } = render(createElement(ChainSelectorDialog, { locale: 'en', chains }));
+    expect(container.childElementCount).toBe(0);
   });
-
-  it('falls back to the wrong-network label for chains the registry does not know', () => {
-    center.connected = true;
-    center.chainId = 137;
+  it('keeps the selector on transactional surfaces', () => {
+    nav.pathname = '/memeverse/launch';
     render(createElement(ChainSelectorDialog, { locale: 'en', chains }));
 
-    const trigger = screen.getByRole('button', { name: 'Unsupported Network' });
-    expect(trigger.getAttribute('data-warning')).toBe('true');
-    // Trigger label + notice title share the copy key.
-    expect(screen.getAllByText('Unsupported Network')).toHaveLength(2);
-  });
-
-  it('keeps the plain trigger while the wallet is on a listed chain', () => {
-    center.connected = true;
-    center.chainId = 84532;
-    render(createElement(ChainSelectorDialog, { locale: 'en', chains }));
-
-    expect(document.querySelector('[data-warning="true"]')).toBeNull();
-    expect(screen.queryByText('Unsupported Network')).toBeNull();
-  });
-
-  it('keeps the legacy pixel contract: the harness id never warns', () => {
-    // The harness default (11155111) sits outside the set on purpose — the shell
-    // falls back to chains[0] for display so e2e baselines stay byte-identical.
-    center.source = 'harness';
-    center.connected = true;
-    center.chainId = 11155111;
-    render(createElement(ChainSelectorDialog, { locale: 'en', chains }));
-
-    expect(document.querySelector('[data-warning="true"]')).toBeNull();
-    expect(screen.queryByText('Unsupported Network')).toBeNull();
-    // Trigger and list option share the fallback name.
-    expect(screen.getAllByRole('button', { name: 'BNB Smart Chain Testnet' })).toHaveLength(2);
+    expect(document.querySelector('.chain-dialog__trigger')).not.toBeNull();
+    expect(screen.getAllByRole('button', { name: 'Base Sepolia' })).toHaveLength(1);
   });
 });

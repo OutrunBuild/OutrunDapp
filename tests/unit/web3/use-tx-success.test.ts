@@ -36,8 +36,10 @@ function makeFlow(context: Partial<TxContext> = {}) {
       chainId: null,
       gasGate: 'ok',
       txHash: null,
+      receiptLogs: null,
       crossChain: null,
       errorKind: null,
+      submitted: false,
     });
     setDisplay('idle');
   });
@@ -49,9 +51,11 @@ function makeFlow(context: Partial<TxContext> = {}) {
       chainId: null,
       gasGate: 'ok',
       txHash: null,
+      receiptLogs: null,
       crossChain: null,
       errorKind: null,
       ...context,
+      submitted: context.submitted ?? false,
     });
     setContext = setFlowContext;
     setDisplay = setDisplayState;

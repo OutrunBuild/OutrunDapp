@@ -1,5 +1,5 @@
 // Base units — the SITE-WIDE unit layer for every token amount the UI parses, formats or
-// compares (all features: participation, faucet/PSM convert, vault, pools, portfolio).
+// compares (all features: participation, faucet/PSM mint, vault, pools, portfolio).
 // Pure unit conversion only: no protocol knowledge, no floats on money. Amounts are bigint in
 // the token's smallest unit; display truncates (never rounds up), so a shown figure can never
 // exceed what the chain will actually move.

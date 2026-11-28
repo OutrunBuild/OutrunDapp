@@ -24,12 +24,21 @@ vi.mock('../../../lib/web3/active-provider', () => ({
       if (method === 'eth_gasPrice') return '0x5f5e100';
       if (method === 'eth_maxPriorityFeePerGas') return '0x5f5e100';
       if (method === 'eth_getBlockByNumber') return { baseFeePerGas: '0x0' };
+      if (method === 'eth_getCode') return providerRpc.code;
+      if (method === 'eth_estimateGas') return providerRpc.estimateGas;
       throw new Error(`unexpected ${method}`);
     },
   }),
 }));
 
 const resolveSpy = vi.hoisted(() => vi.fn(async (_input: unknown) => 400_000n));
+
+// Mutable RPC answers for the direct-branch tests; the shared provider mock dispatches
+// on these so each case can stage its own estimate/delegation standing.
+const providerRpc = vi.hoisted(() => ({
+  code: '0x' as string,
+  estimateGas: '0x0' as string,
+}));
 
 vi.mock('../../../lib/web3/viem-type4-adapter', () => ({
   resolveType4GasLimit: resolveSpy,
@@ -143,7 +152,7 @@ describe('useGasQuote — first (undelegated) write sizing', () => {
       authorizationCount?: number;
       nonce?: number;
     };
-    expect(sign).toHaveBeenCalledWith(KERNEL);
+    expect(sign).toHaveBeenCalledWith(KERNEL, 11155111);
     expect(args.authorizationList).toHaveLength(1);
     expect(args.authorizationCount).toBe(1);
     // Quote and send must describe the same request: the estimated nonce is the one the
@@ -161,6 +170,67 @@ describe('useGasQuote — first (undelegated) write sizing', () => {
     await waitFor(() => expect(sign).toHaveBeenCalled());
     // Nothing is published from a probe that never saw the delegation.
     expect(resolveSpy).not.toHaveBeenCalled();
+    view.unmount();
+  });
+});
+
+describe('useGasQuote — direct write gas sizing', () => {
+  const TARGET = '0xA9b08D52D00B00fEB8c09FECF614aa415141d90D' as Hex;
+  // 546,493 — the wallet-priced (codeless) estimate Sepolia reported for the delegated
+  // requestRedeem that OOG'd on-chain as 655,791 = 546,493 × 1.2.
+  const ESTIMATE = '0x856bd' as string;
+
+  function DirectHarness({
+    onOverride,
+  }: {
+    onOverride: (value: { gasLimit: bigint } | null) => void;
+  }) {
+    useGasQuote({
+      locale: 'en',
+      chainId: 11155111,
+      eoa: EOA,
+      kernel: KERNEL,
+      data: null,
+      direct: { to: TARGET, data: '0x1234' as Hex },
+      active: true,
+      resetToken: 'direct-write',
+      nativeUsdPrice: null,
+      onResolved: onOverride,
+    });
+    return null;
+  }
+
+  it('pads the quote-shortfall margin onto the underestimated estimate when delegated', async () => {
+    providerRpc.code = '0xef010063c0c19a282a1b52b07dd5a65b58948a07dae32b';
+    providerRpc.estimateGas = ESTIMATE;
+    let published: { gasLimit: bigint } | null = null;
+    const view = render(
+      createElement(DirectHarness, {
+        onOverride: (value: { gasLimit: bigint } | null) => {
+          published = value;
+        },
+      }),
+    );
+    await waitFor(() => expect(published).not.toBeNull());
+    // 1.2× alone rebuilds the on-chain OOG (655,791 < the ~658.6k single-shave minimum);
+    // the margin carries the ~98k quote shortfall the wallet estimate never saw.
+    expect(published!.gasLimit).toBe((546_493n * 120n) / 100n + 200_000n);
+    view.unmount();
+  });
+
+  it('quotes a plain EOA without the margin', async () => {
+    providerRpc.code = '0x';
+    providerRpc.estimateGas = ESTIMATE;
+    let published: { gasLimit: bigint } | null = null;
+    const view = render(
+      createElement(DirectHarness, {
+        onOverride: (value: { gasLimit: bigint } | null) => {
+          published = value;
+        },
+      }),
+    );
+    await waitFor(() => expect(published).not.toBeNull());
+    expect(published!.gasLimit).toBe((546_493n * 120n) / 100n);
     view.unmount();
   });
 });

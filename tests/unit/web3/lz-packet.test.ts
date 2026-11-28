@@ -5,6 +5,7 @@
 import { decodeFunctionData, encodeAbiParameters, keccak256, type Hex } from 'viem';
 import { describe, expect, it } from 'vitest';
 
+import { buildPacketLog } from '../../support/lz-packet-fixture';
 import {
   buildLzReceiveCalldata,
   decodeRegistrationParam,
@@ -56,26 +57,6 @@ function buildMessage() {
   ]);
 }
 
-function buildPacketLog(nonce: number, message: `0x${string}`) {
-  const header =
-    '0x' +
-    '00' +
-    nonce.toString(16).padStart(16, '0') +
-    SRC_EID.toString(16).padStart(8, '0') +
-    word(SENDER) +
-    DST_EID.toString(16).padStart(8, '0') +
-    word(RECEIVER);
-  const guid = word(String(nonce)); // 32 bytes, like the real EndpointV2 guid
-  const payload = '0x' + header.slice(2) + guid.slice(2) + message.slice(2);
-  const data =
-    '0x' + word('0x20') + word(((payload.length - 2) / 2).toString(16)) + payload.slice(2);
-  return {
-    log: { topics: [PACKET_SENT_TOPIC], data: data as Hex },
-    guid: guid as `0x${string}`,
-    header: header as `0x${string}`,
-  };
-}
-
 describe('parsePacketsFromReceiptLogs', () => {
   it('decodes nonce, eids, sender, receiver and the committed payload hash', () => {
     const message = buildMessage();
@@ -121,7 +102,14 @@ describe('parsePacketsFromReceiptLogs', () => {
 describe('buildLzReceiveCalldata', () => {
   it('targets the EndpointV2 lzReceive selector and carries origin/guid/message verbatim', () => {
     const message = buildMessage();
-    const { log } = buildPacketLog(NONCE, message);
+    const { log } = buildPacketLog({
+      nonce: NONCE,
+      srcEid: SRC_EID,
+      dstEid: DST_EID,
+      sender: SENDER,
+      receiver: RECEIVER,
+      message,
+    });
 
     const packet = parsePacketsFromReceiptLogs([log])[0]!;
     const calldata = buildLzReceiveCalldata(packet);

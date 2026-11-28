@@ -6,6 +6,8 @@ import { useSign7702Authorization, useWallets } from '@privy-io/react-auth';
 import type { Hex } from 'viem';
 
 import { getClientChainConfig } from '@/lib/web3/chains';
+import { getBrowserReadClient } from '@/lib/web3/browser-rpc';
+import type { ReceiptLogView } from '@/lib/web3/transfer-receipt';
 import {
   getActiveEip1193Provider,
   isWeb3Configured,
@@ -38,8 +40,11 @@ import {
 } from '@/lib/web3/type4-pipeline';
 import { detectCodeCapability } from '@/lib/web3/account';
 
-import { useAccountCenter } from './use-account-center';
+import { useAccountCenter } from './use-account-center'
+import { usePageChain } from './page-chain-provider';
 import { notifyVerseWrite } from './verse-write-signal';
+import { invalidateGasPrewarms } from './use-gas-quote';
+import { invalidateWritePrewarms } from './write-prewarm';
 
 export type { WriteOutcome, WriteSpec } from '@/lib/web3/tx-executor';
 
@@ -65,6 +70,8 @@ export type WriteFlow = {
    */
   previewAuthorization: (
     kernel: Hex,
+    /** The chain the write targets — the authorization is chain-pinned (EIP-7702) */
+    chainId: number,
   ) => Promise<{ authorization: SignedAuthorization; nonce: number } | null>;
   reset: () => void;
   running: boolean;
@@ -101,12 +108,12 @@ function useRealTxCenter(): WriteFlow {
   // whose answer does not change during a connection. Run it once the connection settles so
   // the first write does not pay it between Confirm and the prompt.
   const activeProvider = useActiveEip1193Provider();
+  const { pageChainId } = usePageChain();
   useEffect(() => {
     const address = center.address as Hex | null;
     if (walletKind !== 'external' || activeProvider == null || address == null) return;
-    if (center.chainId == null) return;
-    void resolveAtomicCalls(activeProvider, center.chainId, address);
-  }, [walletKind, activeProvider, center.address, center.chainId]);
+    void resolveAtomicCalls(activeProvider, pageChainId, address);
+  }, [walletKind, activeProvider, center.address, pageChainId]);
 
   const [context, setContext] = useState<TxContext>(INITIAL_TX_CONTEXT);
   const [reviewing, setReviewing] = useState(false);
@@ -201,6 +208,10 @@ function useRealTxCenter(): WriteFlow {
         dispatch({ type: 'tx-reverted', kind: 'unknown' });
         return 'failed';
       }
+      // A send begins now: products prewarmed for OTHER drafts are already stale (nonce,
+      // balance, allowance are about to move), so drop them before anything is broadcast.
+      invalidateGasPrewarms();
+      invalidateWritePrewarms();
       runningRef.current = true;
       setRunning(true);
       const seq = runSeqRef.current;
@@ -213,6 +224,7 @@ function useRealTxCenter(): WriteFlow {
         reportProviderLimitation: center.reportProviderLimitation,
         signAuthorization: (request, walletAddress) =>
           signType4Authorization(request, walletAddress),
+        readReceiptByHash,
         isStale: () => seq !== runSeqRef.current,
       };
       let outcome: WriteOutcome;
@@ -237,6 +249,10 @@ function useRealTxCenter(): WriteFlow {
       } finally {
         runningRef.current = false;
         setRunning(false);
+        // The send moved the nonce / balance / allowance: any fee or spec prewarmed for a
+        // write the user is still drafting describes a state that no longer holds.
+        invalidateGasPrewarms();
+        invalidateWritePrewarms();
       }
       // Central post-write refresh: any flow whose spec declares `writeScope` gets its
       // dependent data converged. Wiring it HERE — not per dialog — is what stops the
@@ -251,13 +267,16 @@ function useRealTxCenter(): WriteFlow {
         // Client-side twin of the central refresh: mounted personal-value probes re-read
         // their batch now. Portfolio values are wallet-provider reads entirely, so for the
         // portfolio scope this probe re-run IS the convergence — no server refresh exists.
-        notifyVerseWrite();
+        notifyVerseWrite(scope.kind === 'verse' ? scope : undefined);
         if (scope.kind === 'verse') {
           const txHash = lastHashRef.current;
           void refreshVerseAfterWrite({
             chainId: scope.chainId,
             verseId: scope.verseId,
             ...(txHash ? { txHash } : {}),
+            // Stage-advance writes gate on the served stage (see write-refresh-core): the
+            // subgraph index has nothing to offer for a write that moves no graph value.
+            ...(scope.stageOnly ? { stageOnly: scope.stageOnly } : {}),
           })
             .catch(() => undefined)
             .finally(() => router.refresh());
@@ -304,11 +323,14 @@ function useRealTxCenter(): WriteFlow {
   );
 
   const previewAuthorization = useCallback(
-    async (kernel: Hex): Promise<{ authorization: SignedAuthorization; nonce: number } | null> => {
+    async (
+      kernel: Hex,
+      requestedChainId: number,
+    ): Promise<{ authorization: SignedAuthorization; nonce: number } | null> => {
       const address = center.address as Hex | null;
-      const chainId = center.chainId;
       const provider = getActiveEip1193Provider();
-      if (!address || chainId == null || !provider) return null;
+      if (!address || !provider) return null;
+      const chainId = requestedChainId;
       const code = (await provider.request({
         method: 'eth_getCode',
         params: [address, 'latest'],
@@ -325,7 +347,7 @@ function useRealTxCenter(): WriteFlow {
         nonce: pending,
       };
     },
-    [center.address, center.chainId, signType4Authorization],
+    [center.address, signType4Authorization],
   );
 
   return {
@@ -340,6 +362,29 @@ function useRealTxCenter(): WriteFlow {
     running,
     walletKind,
   };
+}
+
+/**
+ * 5792 receipts without logs: one chain-pinned browser-RPC read fills the echo gap. This
+ * is the UI layer's single sanctioned receipt re-read — the retry/backoff lives here so
+ * the executor stays single-attempt. Null after the budget = echo rows keep their quotes.
+ */
+async function readReceiptByHash(input: {
+  chainId: number;
+  hash: Hex;
+}): Promise<readonly ReceiptLogView[] | null> {
+  const client = getBrowserReadClient(input.chainId);
+  if (!client) return null;
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    try {
+      const receipt = await client.getTransactionReceipt({ hash: input.hash });
+      return receipt.logs as readonly ReceiptLogView[];
+    } catch {
+      // Public nodes may not have indexed the bundle's block yet: back off and retry.
+      if (attempt < 2) await new Promise((resolve) => setTimeout(resolve, 1500));
+    }
+  }
+  return null;
 }
 
 const useTxCenterImpl = useRealTxCenter;

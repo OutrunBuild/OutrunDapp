@@ -29,13 +29,13 @@ describe('sendCallsParams', () => {
     expect(params.atomicRequired).toBe(true);
     expect(params.chainId).toBe(`0x${baseSepolia.id.toString(16)}`);
     expect(params.from).toBe(from);
-    expect(params.calls).toEqual([{ to, data: '0xdeadbeef' }]);
+    expect(params.calls).toEqual([{ to, data: '0xdeadbeef', value: '0x0' }]);
     // viem omits capabilities when nothing is requested; an empty object is a
     // different (and wallet-rejected) value.
     expect('capabilities' in params).toBe(false);
   });
 
-  it('omits value when zero and quantifies nonzero value', () => {
+  it('always carries value (0x0 when zero) and quantifies nonzero value', () => {
     const [params] = sendCallsParams({
       from,
       chain: baseSepolia,
@@ -44,16 +44,17 @@ describe('sendCallsParams', () => {
         { to, data: '0x02' as Hex, value: 69420n },
       ],
     });
-    expect(params.calls[0]).toEqual({ to, data: '0x01' });
+    expect(params.calls[0]).toEqual({ to, data: '0x01', value: '0x0' });
     expect(params.calls[1]).toEqual({ to, data: '0x02', value: '0x10f2c' });
   });
 });
 
 describe('executionToCall', () => {
-  it('drops the zero-value leg, keeps callData as data', () => {
+  it('keeps callData as data and carries a zero value', () => {
     expect(executionToCall({ target: to, value: 0n, callData: '0xabc' as Hex })).toEqual({
       to,
       data: '0xabc',
+      value: 0n,
     });
   });
 
@@ -142,6 +143,14 @@ describe('sendCallsId', () => {
 });
 
 describe('parseCallsStatus', () => {
+  it('keeps the gas a failed transaction burnt (the out-of-gas probe needs it)', () => {
+    const parsed = parseCallsStatus({
+      status: 500,
+      receipts: [{ status: '0x0', transactionHash: '0xabc', gasUsed: '0x20000' }],
+    });
+    expect(parsed.receipts?.[0]?.gasUsed).toBe('0x20000');
+  });
+
   it('maps the spec numeric codes (100/200/400/500/600)', () => {
     expect(parseCallsStatus({ status: 100 }).status).toBe('pending');
     expect(parseCallsStatus({ status: 200 }).status).toBe('success');

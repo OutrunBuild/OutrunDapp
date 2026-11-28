@@ -291,7 +291,13 @@ describe('runDirect × wallet replacement', () => {
     const events: TxEvent[] = [];
     const outcome = await runDirect(directSpec(), depsFor(replacementProvider('repriced'), events));
     expect(outcome).toBe('confirmed');
-    expect(events.at(-1)).toEqual({ type: 'receipt-success', hash: REPLACEMENT_HASH });
+    // The settled receipt's logs ride the event (the fake receipt fixture carries an
+    // empty log list) — the success dialog decodes its echo rows from them.
+    expect(events.at(-1)).toEqual({
+      type: 'receipt-success',
+      hash: REPLACEMENT_HASH,
+      logs: [],
+    });
   });
 
   it('a substitute transaction reports Replaced instead of a success', async () => {
@@ -309,7 +315,7 @@ describe('runDirect × wallet replacement', () => {
       depsFor(replacementProvider('repriced', { originalReverted: true }), events),
     );
     expect(outcome).toBe('failed');
-    expect(events.at(-1)).toEqual({ type: 'tx-reverted', kind: 'unknown' });
+    expect(events.at(-1)).toEqual({ type: 'tx-reverted', kind: 'reverted' });
     expect(events.some((event) => event.type === 'receipt-success')).toBe(false);
   });
 
@@ -402,7 +408,13 @@ describe('runSession × wallet replacement', () => {
       depsFor(replacementProvider('repriced'), events),
     );
     expect(outcome).toBe('confirmed');
-    expect(events.at(-1)).toEqual({ type: 'receipt-success', hash: REPLACEMENT_HASH });
+    // The settled receipt's logs ride the event (the fake receipt fixture carries an
+    // empty log list) — the success dialog decodes its echo rows from them.
+    expect(events.at(-1)).toEqual({
+      type: 'receipt-success',
+      hash: REPLACEMENT_HASH,
+      logs: [],
+    });
   });
 
   it('a cross-chain speed-up pins the receipt link to the landed source hash', async () => {
@@ -413,7 +425,13 @@ describe('runSession × wallet replacement', () => {
     );
     expect(outcome).toBe('confirmed');
     expect(events.at(-2)).toEqual({ type: 'source-confirmed', hash: REPLACEMENT_HASH });
-    expect(events.at(-1)).toEqual({ type: 'receipt-success', hash: REPLACEMENT_HASH });
+    // The settled receipt's logs ride the event (the fake receipt fixture carries an
+    // empty log list) — the success dialog decodes its echo rows from them.
+    expect(events.at(-1)).toEqual({
+      type: 'receipt-success',
+      hash: REPLACEMENT_HASH,
+      logs: [],
+    });
     const context = events.reduce(
       reduceTx,
       reduceTx(INITIAL_TX_CONTEXT, {
@@ -455,7 +473,7 @@ describe('runSession × wallet replacement', () => {
       depsFor(replacementProvider('repriced', { originalReverted: true }), events),
     );
     expect(outcome).toBe('failed');
-    expect(events.at(-1)).toEqual({ type: 'tx-reverted', kind: 'unknown' });
+    expect(events.at(-1)).toEqual({ type: 'tx-reverted', kind: 'reverted' });
     expect(events.some((event) => event.type === 'receipt-success')).toBe(false);
   });
 
