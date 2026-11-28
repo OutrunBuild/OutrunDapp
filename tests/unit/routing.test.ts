@@ -68,6 +68,15 @@ describe('versePathSegment / verseHref', () => {
     );
   });
 
+  it('verseHref carries the view-chain selector alongside tab/action', () => {
+    expect(verseHref('en', 'verse-021', undefined, undefined, '84532')).toBe(
+      '/memeverse/21?chain=84532',
+    );
+    expect(verseHref('en', 'verse-021', 'pol', undefined, '84532')).toBe(
+      '/memeverse/21?tab=pol&chain=84532',
+    );
+  });
+
   it('oversized numeric id preserved verbatim (uint256, no Number coercion)', () => {
     expect(verseHref('en', 'verse-999999999999999999999999')).toBe(
       '/memeverse/999999999999999999999999',
@@ -125,5 +134,23 @@ describe('narrowVerseQuery', () => {
 
   it('missing (undefined) values pass through', () => {
     expect(narrowVerseQuery({})).toEqual({ tab: undefined, action: undefined });
+  });
+
+  it('chain narrows to decimal id strings, everything else drops', () => {
+    expect(narrowVerseQuery({ chain: '84532' })).toEqual({
+      tab: undefined,
+      action: undefined,
+      chain: '84532',
+    });
+    expect(narrowVerseQuery({ chain: '84532abc' })).toEqual({
+      tab: undefined,
+      action: undefined,
+      chain: undefined,
+    });
+    expect(narrowVerseQuery({ chain: '' })).toEqual({
+      tab: undefined,
+      action: undefined,
+      chain: undefined,
+    });
   });
 });

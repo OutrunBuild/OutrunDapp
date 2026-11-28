@@ -112,10 +112,13 @@ vi.mock('@/components/global/use-account-center', () => ({
     source: 'real',
     connected: true,
     address: EOA,
-    chainId: 11155111,
-    chainSupported: true,
     connectAction: () => undefined,
   }),
+}));
+
+// The swap dialog's execution scope is the page chain (execution twin).
+vi.mock('@/components/global/page-chain-provider', () => ({
+  usePageChain: () => ({ pageChainId: 11155111, setPageChain: vi.fn() }),
 }));
 
 vi.mock('@/components/global/use-tx-center', () => ({

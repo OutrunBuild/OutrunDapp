@@ -72,9 +72,13 @@ vi.mock('@/components/global/use-account-center', () => ({
     source: 'harness',
     connected: false,
     address: null,
-    chainId: null,
     connectAction: () => undefined,
   }),
+}));
+
+// The swap dialog's execution scope is the page chain; the harness source never reaches it.
+vi.mock('@/components/global/page-chain-provider', () => ({
+  usePageChain: () => ({ pageChainId: 11155111, setPageChain: vi.fn() }),
 }));
 
 vi.mock('@/components/global/use-tx-center', () => ({
@@ -126,6 +130,58 @@ describe('TxProgressDialog', () => {
     // dismissal.
     expect(document.querySelector('.tx-progress-body button')).toBeNull();
   });
+
+  it('links the receipt of a revert that reached the chain', () => {
+    render(
+      createElement(TxProgressDialog, {
+        locale: 'en',
+        title: 'Claim',
+        state: 'reverted',
+        txHash: '0x1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef',
+        txChainId: 11155111,
+        open: true,
+        onDismiss: () => undefined,
+      }),
+    );
+    expect(screen.getByText('Reverted')).toBeTruthy();
+    const hashLink = document.querySelector<HTMLAnchorElement>('.tx-hash');
+    expect(hashLink?.href).toContain('/tx/0x123456');
+  });
+
+  it('shows no hash link when the revert never went on chain', () => {
+    render(
+      createElement(TxProgressDialog, {
+        locale: 'en',
+        title: 'Claim',
+        state: 'reverted',
+        txHash: null,
+        txChainId: 11155111,
+        open: true,
+        onDismiss: () => undefined,
+      }),
+    );
+    expect(document.querySelector('.tx-hash')).toBeNull();
+  });
+
+  it('names the concrete failure reason from the shared error kind', () => {
+    render(
+      createElement(TxProgressDialog, {
+        locale: 'en',
+        title: 'Claim',
+        state: 'signing',
+        errorKind: 'gas',
+        txHash: null,
+        txChainId: 11155111,
+        open: true,
+        onDismiss: () => undefined,
+      }),
+    );
+    expect(screen.getByText('Not sent')).toBeTruthy();
+    expect(screen.getByText('Insufficient gas balance.')).toBeTruthy();
+    expect(
+      screen.queryByText('The transaction was not submitted. Nothing was sent on-chain.'),
+    ).toBeNull();
+  });
 });
 
 describe('TxSuccessDialog (site-generic receipt)', () => {
@@ -151,7 +207,7 @@ describe('TxSuccessDialog (site-generic receipt)', () => {
     expect(document.querySelectorAll('.tx-success__row')).toHaveLength(2);
     expect(screen.getByText('1,000 USDC')).toBeTruthy();
     // Explorer receipt link for a resolvable chain.
-    const hashLink = document.querySelector<HTMLAnchorElement>('.tx-success__hash');
+    const hashLink = document.querySelector<HTMLAnchorElement>('.tx-hash');
     expect(hashLink?.href).toContain('/tx/0x123456');
     // The close CTA sits in the receipt body (the shell ✕ carries the same label).
     expect(document.querySelector('.tx-success button')?.textContent).toBe('Close');

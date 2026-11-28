@@ -6,7 +6,7 @@
  * Back = UUSD→USDC redeem), mechanism facts (face value 1:1, tin/tout fees, mint bounded
  * by stockCap headroom, no slippage/deadline params → no settings gear). Primitives reuse
  * global/action-dialogs; CTA semantics = when connected, the action button is
- * gated only by input (no faked settlement) — same as ConvertDialog; in-flight feedback =
+ * gated only by input (no faked settlement) — same as MintDialog; in-flight feedback =
  * the faucet progress/success dialog pair (faucet-tx-dialogs), never a strip in this
  * dialog. Balance display:
  * the SSR payload carries accountless values only — the connected wallet reads its own
@@ -24,18 +24,21 @@ import { psmMintQuote, psmRedeemQuote } from '@/lib/web3/contract-formulas'
 import type { Faucet, Locale } from '@/lib/data/site-data'
 import { erc20ReadAbi, psmAbi } from '@/lib/web3/abis'
 import { getClientChainConfig } from '@/lib/web3/chains'
-import { getActiveEip1193Provider } from '@/lib/web3/active-provider'
+import { executionChainId } from '@/lib/web3/chains'
+import { getActiveEip1193Provider, useActiveEip1193Provider } from '@/lib/web3/active-provider'
 
 import { ActionDialogShell, AmountField, DetailRows, DialogCta } from '../global/action-dialogs'
 import { evaluateAmountBalance, typedAmountPositive } from '../global/amount-input'
 import { TxProgressDialog } from '../global/tx-progress-dialog'
-import { TxSuccessDialog } from '../global/tx-success-dialog'
+import { TxSuccessDialog, type TxSuccessEcho } from '../global/tx-success-dialog'
 import { TxConfirmDialog, type ConfirmReview } from '../global/tx-confirm-dialog'
 import { useTxSuccessGate } from '../global/use-tx-success'
 import { getCopy } from '../global/copy'
 import { readErc20Meta, type ContractReader } from '../global/execution-reads'
 import { useAccountCenter } from '../global/use-account-center'
+import { usePageChain } from '../global/page-chain-provider'
 import { usePsmSwap } from '../global/use-psm-swap'
+import { useWritePrewarm } from '../global/write-prewarm'
 import { useClearOnConfirmed } from '../global/use-tx-center'
 import { formatAmount, formatPercent } from '../global/signal-ui'
 import { Button } from '@/components/ui/button'
@@ -59,6 +62,8 @@ export function FaucetSwapDialog({ locale, swap }: { locale: Locale; swap: Fauce
     executionFailed,
   } = psm
   const [mode, setMode] = useState<'get' | 'back'>('get')
+  // Locks the CTA while the click resolves the prewarmed spec (before psm.start sets its own).
+  const [arming, setArming] = useState(false)
   const [amount, setAmount] = useState('')
   // Each mode pays a different token, so a carried-over amount would be read against the
   // other side's balance and fee; switching direction clears the field.
@@ -75,6 +80,8 @@ export function FaucetSwapDialog({ locale, swap }: { locale: Locale; swap: Fauce
     paySymbol: string
     receive: string
     outSymbol: string
+    payEcho?: TxSuccessEcho
+    receiveEcho?: TxSuccessEcho
   } | null>(null)
   const { successOpen, setSuccessOpen, receipt } = useTxSuccessGate(tx)
   // Closing discards the transaction center state: a batch left Confirming… (poll deadline)
@@ -89,6 +96,7 @@ export function FaucetSwapDialog({ locale, swap }: { locale: Locale; swap: Fauce
   const outSymbol = mode === 'get' ? uAssetLabel : swap.reserveSymbol
 
   const center = useAccountCenter()
+  const { pageChainId } = usePageChain()
   const lockTrigger = center.source === 'real' && !connected
   const liveBalances = center.source === 'real' && connected
 
@@ -101,6 +109,8 @@ export function FaucetSwapDialog({ locale, swap }: { locale: Locale; swap: Fauce
   const [tokenDecimals, setTokenDecimals] = useState<{ uAsset: number; reserve: number } | null>(
     null,
   )
+  // Both PSM legs' contracts (read beside the balances; the receipt echo prices its rows)
+  const [tokenAddresses, setTokenAddresses] = useState<{ uAsset: Hex; reserve: Hex } | null>(null)
   // Exact wallet balances (raw base units + decimals): the gate/Max/balance display reads
   // these — the float `balances` above is the fallback while the exact probe is unlanded.
   const [exactBalances, setExactBalances] = useState<{
@@ -164,19 +174,19 @@ export function FaucetSwapDialog({ locale, swap }: { locale: Locale; swap: Fauce
     // judging on another chain/account's numbers until the fresh read lands. The
     // settledTick re-read keeps its landed values — same scope.
     const balanceScope =
-      center.chainId == null || center.address == null
+      pageChainId == null || center.address == null
         ? null
-        : `${center.chainId}:${center.address}`
+        : `${pageChainId}:${center.address}`
     if (balanceScopeRef.current !== balanceScope) {
       balanceScopeRef.current = balanceScope
       setBalances(null)
       setTokenDecimals(null)
       setExactBalances(null)
     }
-    if (!open || !liveBalances || center.chainId == null || center.address == null) return
+    if (!open || !liveBalances || pageChainId == null || center.address == null) return
     const provider = getActiveEip1193Provider()
     const eoa = center.address as Hex
-    const resolved = getClientChainConfig(center.chainId)
+    const resolved = getClientChainConfig(executionChainId(pageChainId))
     if (!provider || resolved.status !== 'ok' || resolved.config.contracts.status !== 'deployed') return
     const psmAddr = resolved.config.contracts.addresses[`OutrunPSM.${uAssetLabel}`] as Hex | undefined
     if (!psmAddr) return
@@ -220,6 +230,8 @@ export function FaucetSwapDialog({ locale, swap }: { locale: Locale; swap: Fauce
         // balance gate hostage (the CTA would stay disabled on an unknown balance).
         setBalances({ uAsset: myUAsset.value, reserve: myReserve.value })
         setTokenDecimals({ uAsset: myUAsset.decimals, reserve: myReserve.decimals })
+        // The receipt echo needs both legs' contracts — read here already, just never stored.
+        setTokenAddresses({ uAsset, reserve })
         setExactBalances({
           uAsset: { base: myUAsset.base, decimals: myUAsset.decimals },
           reserve: { base: myReserve.base, decimals: myReserve.decimals },
@@ -233,7 +245,7 @@ export function FaucetSwapDialog({ locale, swap }: { locale: Locale; swap: Fauce
     return () => {
       cancelled = true
     }
-  }, [open, liveBalances, center.chainId, center.address, swap.uAssetSymbol, settledTick])
+  }, [open, liveBalances, pageChainId, center.address, swap.uAssetSymbol, settledTick])
 
   const fallbackBalance = mode === 'get' ? swap.myReserve : swap.myUAsset
   const balance = !liveBalances
@@ -256,6 +268,38 @@ export function FaucetSwapDialog({ locale, swap }: { locale: Locale; swap: Fauce
   // output exceeds the execution chain's remaining stockCap headroom.
   const amountGate = evaluateAmountBalance(amount, balance, exactBalance)
   const overMintCap = chainHeadroom != null && mintOutBase != null && mintOutBase > chainHeadroom
+  const psmLabels = {
+    paySymbol,
+    outSymbol,
+    feeText: fee != null ? `${formatPercent(fee * 100, locale)}%` : '—',
+  }
+  // Layer 2: build this swap (and measure its fee) while the draft is still. The click on
+  // the same draft reuses the product; anything else builds at click time as before.
+  const activeProvider = useActiveEip1193Provider()
+  const prewarm = useWritePrewarm({
+    enabled:
+      open &&
+      valid &&
+      !amountGate.blocked &&
+      !overMintCap &&
+      executionReady &&
+      !arming &&
+      !resolving &&
+      !psm.confirm.preparing &&
+      !psm.confirm.open,
+    draftKey: `${uAssetLabel}:${mode}:${amount}`,
+    account: center.address as string | null,
+    maxAgeMs: 3_000,
+    chainId: pageChainId != null ? executionChainId(pageChainId) : null,
+    provider: activeProvider,
+    build: async () => {
+      const prepared = await psm.prepare(mode === 'get' ? 'mint' : 'redeem', amount, psmLabels, {
+        previewQuote: false,
+      })
+      if (prepared != null) psm.confirm.prewarm(prepared.spec)
+      return prepared
+    },
+  })
 
   const commonCopy = getCopy(locale).common
   const confirmReview: ConfirmReview = {
@@ -300,10 +344,20 @@ export function FaucetSwapDialog({ locale, swap }: { locale: Locale; swap: Fauce
       )}
       <ActionDialogShell title={copy.swapTitle} closeLabel={getCopy(locale).common.close}>
         <div className="pf-dialog__chips" role="group">
-          <button type="button" data-selected={mode === 'get' || undefined} onClick={() => switchMode('get')}>
+          <button
+            type="button"
+            data-selected={mode === 'get' || undefined}
+            disabled={arming || resolving}
+            onClick={() => switchMode('get')}
+          >
             {copy.modeGet}
           </button>
-          <button type="button" data-selected={mode === 'back' || undefined} onClick={() => switchMode('back')}>
+          <button
+            type="button"
+            data-selected={mode === 'back' || undefined}
+            disabled={arming || resolving}
+            onClick={() => switchMode('back')}
+          >
             {copy.modeBack}
           </button>
         </div>
@@ -350,7 +404,7 @@ export function FaucetSwapDialog({ locale, swap }: { locale: Locale; swap: Fauce
               ),
             ],
             // Mint headroom constrains only the Get (mint) direction (PSM stockCap; same
-            // semantics as ConvertDialog)
+            // semantics as MintDialog)
             ...(mode === 'get'
               ? ([
                   [
@@ -372,6 +426,41 @@ export function FaucetSwapDialog({ locale, swap }: { locale: Locale; swap: Fauce
           connected={connected}
           onConnect={toggle}
           onAction={() => {
+            // Echo legs ride the click-time deal: the receipt's Transfers replace the quoted
+            // pay/receive figures once it resolves (address + decimals already probed).
+            const eoa = center.address as Hex | null
+            const payEcho =
+              eoa != null && tokenAddresses != null && tokenDecimals != null
+                ? mode === 'get'
+                  ? {
+                      eoa,
+                      token: tokenAddresses.reserve,
+                      side: 'out' as const,
+                      decimals: tokenDecimals.reserve,
+                    }
+                  : {
+                      eoa,
+                      token: tokenAddresses.uAsset,
+                      side: 'out' as const,
+                      decimals: tokenDecimals.uAsset,
+                    }
+                : undefined
+            const receiveEcho =
+              eoa != null && tokenAddresses != null && tokenDecimals != null
+                ? mode === 'get'
+                  ? {
+                      eoa,
+                      token: tokenAddresses.uAsset,
+                      side: 'in' as const,
+                      decimals: tokenDecimals.uAsset,
+                    }
+                  : {
+                      eoa,
+                      token: tokenAddresses.reserve,
+                      side: 'in' as const,
+                      decimals: tokenDecimals.reserve,
+                    }
+                : undefined
             setDeal({
               pay: formatAmount(parsed, locale),
               paySymbol,
@@ -379,26 +468,45 @@ export function FaucetSwapDialog({ locale, swap }: { locale: Locale; swap: Fauce
                 exactReceive ??
                 (valid ? formatAmount(parsed * (1 - (fee ?? 0)), locale) : amount),
               outSymbol,
+              payEcho,
+              receiveEcho,
             })
-            void psm.start(
-              mode === 'get' ? 'mint' : 'redeem',
-              amount,
-              {
-                paySymbol,
-                outSymbol,
-                feeText: fee != null ? `${formatPercent(fee * 100, locale)}%` : '—',
-              },
-              // The host already derived the receive preview at click time, so the shared
-              // review keeps the click path read-free.
-              { previewQuote: false },
-            )
+            if (arming || resolving) return
+            setArming(true)
+            void (async () => {
+              try {
+                // A prewarmed spec for this draft and chain is used as-is; anything else is
+                // built now inside start(). A failed prewarm never blocks the click.
+                // Resolved after psm.start aligned the wallet: a cold build must read the
+                // chain the send executes on.
+                await psm.start(
+                  mode === 'get' ? 'mint' : 'redeem',
+                  amount,
+                  psmLabels,
+                  // The host already derived the receive preview at click time, so the shared
+                  // review keeps the click path read-free.
+                  { previewQuote: false, resolvePrepared: () => prewarm.resolve() },
+                )
+              } finally {
+                setArming(false)
+              }
+            })()
           }}
-          label={mode === 'get' ? copy.ctaGet : copy.ctaBack}
+          // The blocking reason rides the CTA's text (unified swap-panel convention).
+          label={
+            amountGate.overBalance
+              ? getCopy(locale).common.insufficientBalanceCta
+              : mode === 'get'
+                ? copy.ctaGet
+                : copy.ctaBack
+          }
+          busy={arming || resolving || psm.confirm.preparing}
           disabled={
             !valid ||
             amountGate.blocked ||
             overMintCap ||
             !executionReady ||
+            arming ||
             resolving ||
             tx.running ||
             tx.display === 'confirming' ||
@@ -430,6 +538,10 @@ export function FaucetSwapDialog({ locale, swap }: { locale: Locale; swap: Fauce
       locale={locale}
       title={copy.swapTitle}
       state={tx.display}
+      txHash={tx.context.txHash}
+      txChainId={tx.context.chainId}
+      errorKind={tx.context.errorKind}
+      submitted={tx.context.submitted}
       open={tx.active && !successOpen}
       onDismiss={tx.reset}
     />
@@ -445,17 +557,20 @@ export function FaucetSwapDialog({ locale, swap }: { locale: Locale; swap: Fauce
                   label: getCopy(locale).common.txYouPaid,
                   value: deal.pay,
                   symbol: deal.paySymbol,
+                  echo: deal.payEcho,
                 },
                 {
                   label: getCopy(locale).common.txReceived,
                   value: deal.receive,
                   symbol: deal.outSymbol,
+                  echo: deal.receiveEcho,
                 },
               ]
             : []),
         ]}
       txHash={receipt?.hash}
       txChainId={receipt?.chainId}
+      receiptLogs={receipt?.logs ?? null}
       open={successOpen}
       onOpenChange={(next) => {
         setSuccessOpen(next)

@@ -26,7 +26,7 @@ import type {
 
 import { getCopy } from '../global/copy'
 import { ChainLogoMark } from '../global/chain-icons'
-import { verseHref } from '../global/routes'
+import { localePath, verseHref } from '../global/routes'
 import {
   clearFiltersHref,
   discoveryHref,
@@ -44,8 +44,10 @@ type DiscoveryBrowserProps = {
   locale: Locale
   verses: Verse[]
   chains: ChainInfo[]
-  /** all indexed chain ids (filter options; from the page result, never a second pull) */
+  /** all configured chain ids (filter options; from the page result, never a second pull) */
   chainIds: number[]
+  /** chains without a subgraph endpoint: listed but not selectable (brief B2) */
+  unavailableChainIds: number[]
   /** keyword-search page axis: another Graph page exists under the 20-page cap */
   hasMore: boolean
   /** rank table continuation token (null in search mode / on the last page) */
@@ -73,8 +75,10 @@ export function DiscoveryBrowser({
   verses,
   chains,
   chainIds,
+  unavailableChainIds,
   hasMore,
   nextCursor,
+  source,
   initialPage,
   initialCursor,
   initialStage,
@@ -235,12 +239,13 @@ export function DiscoveryBrowser({
     value,
     label: sortLabels[value],
   }))
-  // Chain options come from the page result's indexed id set (static TESTNETS) so spoke
-  // chains stay selectable
+  // Chain options come from the page result's chain id set (static TESTNETS) so spoke chains
+  // stay listed; a chain without a subgraph endpoint is disabled instead of silently blank.
   const chainItems = chainIds
     .map((id) => ({
       value: String(id),
       label: chains.find((chain) => chain.chainId === id)?.name ?? String(id),
+      disabled: unavailableChainIds.includes(id),
     }))
     .filter((item, index, items) => items.findIndex((candidate) => candidate.value === item.value) === index)
   const modeItems = [
@@ -249,6 +254,32 @@ export function DiscoveryBrowser({
     { value: 'fast', label: copy.discovery.fastGenesis },
   ]
   const hasActiveFilters = initialMode !== 'all' || Boolean(initialQuery)
+  // Empty copy names its cause. One shared "No Matches" + Clear told users to clear filters that
+  // were never set (with mode=all and no query, clearFiltersHref serializes the current URL back).
+  const emptyCopy = hasActiveFilters
+    ? {
+        title: copy.discovery.emptyTitle,
+        body: copy.discovery.emptyFilteredHint,
+        action: copy.discovery.clear,
+        href: clearFiltersHref(pathname, currentParams),
+      }
+    : initialStage === 'genesis'
+      ? {
+          title: copy.discovery.emptyGenesisTitle,
+          body: copy.discovery.emptyGenesisBody,
+          action: copy.discovery.emptyGenesisCta,
+          href: localePath(locale, '/memeverse/launch'),
+        }
+      : {
+          title: copy.discovery.emptyStageTitle,
+          body: copy.discovery.emptyStageBody,
+          action: copy.discovery.emptyStageCta,
+          href: stageTabHref(pathname, currentParams, 'genesis'),
+        }
+  // 'none' = the ladder could not answer (an unavailable chain subgraph surfaces as a hard failure
+  // on the ranked loader): render no assertion at all. Claiming "no matches" would dress an outage
+  // as a result set (brief §8: silent degradation, no visible retry).
+  const showEmptyState = visibleVerses.length === 0 && source !== 'none'
 
   return (
     <div className="discovery-browser" aria-busy={pending}>
@@ -361,9 +392,14 @@ export function DiscoveryBrowser({
               <SelectContent alignItemWithTrigger={false} align="start">
                 <SelectGroup>
                   {chainItems.map((item) => (
-                    <SelectItem key={item.value} value={item.value}>
+                    <SelectItem key={item.value} value={item.value} disabled={item.disabled}>
                       <ChainLogoMark chainId={Number(item.value)} size={16} />
                       {item.label}
+                      {item.disabled ? (
+                        <span className="text-muted-foreground ml-auto text-xs">
+                          {copy.discovery.chainUnavailable}
+                        </span>
+                      ) : null}
                     </SelectItem>
                   ))}
                 </SelectGroup>
@@ -434,24 +470,32 @@ export function DiscoveryBrowser({
                   locale={locale}
                   verse={verse}
                   chains={chains}
-                  onOpen={() => router.push(verseHref(locale, verse.id))}
+                  viewChain={initialChain}
+                  onOpen={() =>
+                    router.push(verseHref(locale, verse.id, undefined, undefined, initialChain))
+                  }
                 />
               </li>
             ))}
           </ul>
-        ) : (
+        ) : showEmptyState ? (
           <div className="empty-state">
-            <h3>{copy.discovery.emptyTitle}</h3>
+            {/* Live region holds only the copy: the CTA stays outside so a filter change
+                announces the cause without reading a focusable action into the message. */}
+            <div role="status" className="flex flex-col items-center gap-3">
+              <h3>{emptyCopy.title}</h3>
+              <p>{emptyCopy.body}</p>
+            </div>
             <Button
               className="ax-ghost-cta"
               size="lg"
               nativeButton={false}
-              render={<Link href={clearFiltersHref(pathname, currentParams)} />}
+              render={<Link href={emptyCopy.href} />}
             >
-              {copy.discovery.clear}
+              {emptyCopy.action}
             </Button>
           </div>
-        )}
+        ) : null}
         {shownVerses.length > 0 ? (
           <div ref={scrollAnchorRef} className="economy-grid-scroll-anchor" aria-hidden="true" />
         ) : null}

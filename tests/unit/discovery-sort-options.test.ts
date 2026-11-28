@@ -81,6 +81,48 @@ describe('sortVerses', () => {
     ]);
   });
 
+  it('size ranks the USD value, not the raw uAsset sum; a single unpriced row sinks', () => {
+    const verses = [
+      sampleVerse({
+        id: 'usd',
+        raiseAsset: 'UUSD',
+        participationSize: 100,
+        participationSizeUsd: 100,
+      }),
+      sampleVerse({
+        id: 'eth',
+        raiseAsset: 'UETH',
+        participationSize: 10,
+        participationSizeUsd: 20_000,
+      }),
+      sampleVerse({
+        id: 'unpriced',
+        raiseAsset: 'UBNB',
+        participationSize: 900,
+        participationSizeUsd: null,
+      }),
+    ];
+    expect(sortVerses(verses, 'size', 'desc').map((verse) => verse.id)).toEqual([
+      'eth',
+      'usd',
+      'unpriced',
+    ]);
+    expect(sortVerses(verses, 'size', 'asc').map((verse) => verse.id)).toEqual([
+      'usd',
+      'eth',
+      'unpriced',
+    ]);
+  });
+
+  it('size with every row unpriced falls back to the raw sum (the order never collapses)', () => {
+    const verses = [
+      sampleVerse({ id: 'a', participationSize: 182_000, participationSizeUsd: null }),
+      sampleVerse({ id: 'b', participationSize: 27_000, participationSizeUsd: null }),
+      sampleVerse({ id: 'c', participationSize: 562_000, participationSizeUsd: null }),
+    ];
+    expect(sortVerses(verses, 'size', 'desc').map((verse) => verse.id)).toEqual(['c', 'a', 'b']);
+  });
+
   it('progress sorts by the larger of the two thresholds', () => {
     const verses = [
       sampleVerse({ id: 'v1', normalProgress: 82, leverageProgress: 40 }),

@@ -1,6 +1,8 @@
 import {
+  chainPageSource,
   getChainVersePage,
   getChains,
+  getDiscoveryChainOptions,
   getDisplayAccount,
   getRankedVerseRows,
   type Locale,
@@ -64,15 +66,18 @@ export async function DiscoveryPage({ locale, searchParams }: DiscoveryPageProps
     ...(mode === 'all' ? {} : { fastGenesis: mode === 'fast' }),
     ...(query ? { query } : {}),
   }
-  // Chain resolution against the static option set first (zero reads): the page read
-  // then serves the selected chain's window plus the same option set for the filter.
-  const chainIdsProbe = await getChainVersePage(0, pageFilter, 1, 0)
-  const chainIds = chainIdsProbe?.chainIds ?? []
+  // Chain filter options: static config plus the subgraph-availability flag (brief B2 — an
+  // unindexed chain stays listed but disabled, never silently blank).
+  const chainOptions = getDiscoveryChainOptions()
+  const chainIds = chainOptions.map((option) => option.chainId)
+  const unavailableChainIds = chainOptions
+    .filter((option) => !option.available)
+    .map((option) => option.chainId)
   const chainValue = first(searchParams.chain)
   const chainId =
     chainValue && chainIds.includes(Number(chainValue))
       ? Number(chainValue)
-      : (chainIds[0] ?? 0)
+      : (chainOptions.find((option) => option.available)?.chainId ?? chainIds[0] ?? 0)
   const page: DiscoveryPageData =
     chainId === 0
       ? { verses: [], nextCursor: null, source: 'none', hasMore: false }
@@ -87,7 +92,7 @@ export async function DiscoveryPage({ locale, searchParams }: DiscoveryPageProps
           ).then((result) => ({
             verses: result.rows,
             nextCursor: null,
-            source: 'graph' as const,
+            source: chainPageSource(result),
             hasMore: result.hasMore && searchPage < SEARCH_MAX_PAGES,
           }))
         : await getRankedVerseRows({
@@ -144,6 +149,7 @@ export async function DiscoveryPage({ locale, searchParams }: DiscoveryPageProps
         verses={page.verses}
         chains={chains}
         chainIds={chainIds}
+        unavailableChainIds={unavailableChainIds}
         hasMore={page.hasMore}
         nextCursor={page.nextCursor}
         source={page.source}

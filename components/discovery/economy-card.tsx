@@ -21,6 +21,10 @@ type EconomyCardProps = {
   locale: Locale
   verse: Verse
   chains: ChainInfo[]
+  /** The chain view the card's links open (?chain=; the discovery filter's chain — rows
+   *  come from that chain's subgraph, so the verse has landed there). undefined =
+   *  param-less canonical (governance view) */
+  viewChain?: string
   /** Clicking anywhere on the card opens the detail; router.push stays single-sourced in
    *  DiscoveryBrowser */
   onOpen: () => void
@@ -47,8 +51,11 @@ function deployedChains(verse: Verse, chains: ChainInfo[]) {
   ]
 }
 
-export function EconomyCard({ locale, verse, chains, onOpen }: EconomyCardProps) {
+export function EconomyCard({ locale, verse, chains, viewChain, onOpen }: EconomyCardProps) {
   const copy = getCopy(locale)
+  // Every entry into the detail page carries the filter's chain, so the verse opens on
+  // the chain the list was filtered by (the detail mirror seeds it into the page chain)
+  const openHref = verseHref(locale, verse.id, undefined, undefined, viewChain)
 
   function primarySignal(verse: Verse) {
     if (verse.stage === 'genesis') {
@@ -167,7 +174,8 @@ export function EconomyCard({ locale, verse, chains, onOpen }: EconomyCardProps)
       <div className="economy-card__signal">
         <span className="economy-card__signal-label">{copy.discovery.returningCapital}</span>
         <strong data-numeric>
-          {formatAmount(verse.participationSize, locale, true)} <small>{verse.raiseAsset}</small>
+          {formatAmount(verse.normalRaised + verse.leverageInterest, locale, true)}{' '}
+          <small>{verse.raiseAsset}</small>
         </strong>
         <span className="economy-card__signal-note">{copy.discovery.refundSignal}</span>
       </div>
@@ -188,7 +196,7 @@ export function EconomyCard({ locale, verse, chains, onOpen }: EconomyCardProps)
       <header className="economy-card__header">
         <div className="economy-card__identity">
           <h3>
-            <Link href={verseHref(locale, verse.id)} aria-label={`${verse.symbol} ${verse.name}`}>
+            <Link href={openHref} aria-label={`${verse.symbol} ${verse.name}`}>
               {/* Symbol ≤5 glyphs, Name ≤12 glyphs, ellipsis counted against the budget;
                   full names go through aria-label */}
               <strong className="ax-glitch-text">
@@ -203,8 +211,10 @@ export function EconomyCard({ locale, verse, chains, onOpen }: EconomyCardProps)
         {verse.marketCapUsd != null ? (
           <div className="economy-card__cap">
             <span>{copy.discovery.marketCapShort}</span>
-            {/* Derived (raised × 2 × uAsset USD sample), same source as the detail-page
-                metrics row */}
+            {/* Derived per chain (genesis = (normal + leverage) × 7 / 10 + preorder,
+                deployed = local supply × local pool price, refund = 0), summed over the
+                readable chains and priced once with the uAsset USD sample — same source
+                as the detail-page metrics row */}
             <b data-numeric>${formatMarketCap(verse.marketCapUsd)}</b>
           </div>
         ) : null}
@@ -216,7 +226,7 @@ export function EconomyCard({ locale, verse, chains, onOpen }: EconomyCardProps)
         </div>
       </header>
 
-      <Link className="economy-card__media" href={verseHref(locale, verse.id)} aria-label={verse.name}>
+      <Link className="economy-card__media" href={openHref} aria-label={verse.name}>
         <span className="economy-card__media-frame">
           {/* Onchain-registered verses have no bundled media asset (only sample rows ship
               /verses/*.svg); a 404 hides the img — the empty frame is the null-render slot */}

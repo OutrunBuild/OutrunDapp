@@ -22,21 +22,27 @@ import { useEffect, useRef, useState } from 'react'
 import type { Faucet, Locale } from '@/lib/data/site-data'
 
 import { getCopy } from '../global/copy'
+import { CtaBusyLabel, ctaBusyProps } from '../global/action-dialogs'
 import { useAccountCenter } from '../global/use-account-center'
+import { usePageChain } from '../global/page-chain-provider'
+import { useEnsureExecutionChain } from '../global/use-execution-chain'
 import { formatAmount } from '../global/signal-ui'
 import { txErrorText } from '../global/tx-copy'
 import { useTxCenter, type WriteSpec } from '../global/use-tx-center'
 import { getClientChainConfig } from '@/lib/web3/chains'
+import { executionChainId } from '@/lib/web3/chains'
 import { getActiveEip1193Provider, useActiveEip1193Provider } from '@/lib/web3/active-provider'
+import { getBrowserReadClient } from '@/lib/web3/browser-rpc'
 import { faucetBatchClaimCall, faucetClaimCall } from '@/lib/web3/session-actions'
-import { createPublicClient, custom, keccak256, pad, toHex, type Hex } from 'viem'
+import { erc20ReadAbi } from '@/lib/web3/abis'
+import { keccak256, pad, toHex, type Hex } from 'viem'
 import { FieldError } from '@/components/ui/field'
 import { TokenIconMark, hasTokenIcon } from '../global/token-icons'
 import { Button } from '@/components/ui/button'
 
 import { FaucetSwapDialog } from './faucet-swap-dialog'
 import { TxProgressDialog } from '../global/tx-progress-dialog'
-import { TxSuccessDialog } from '../global/tx-success-dialog'
+import { TxSuccessDialog, type TxSuccessRow } from '../global/tx-success-dialog'
 import { useTxConfirm, TxConfirmDialog, type ConfirmReview } from '../global/tx-confirm-dialog'
 import { useTxSuccessGate } from '../global/use-tx-success'
 
@@ -76,15 +82,24 @@ export function FaucetClaims({ locale, faucet }: { locale: Locale; faucet: Fauce
   const copy = getCopy(locale).faucet
   const common = getCopy(locale).common
   const center = useAccountCenter()
+  const { pageChainId } = usePageChain()
+  const ensureExecutionChain = useEnsureExecutionChain()
   const { connected, connectAction: toggle } = center
   const tx = useTxCenter()
   const confirm = useTxConfirm(locale, tx)
   const [elapsedMs, setElapsedMs] = useState(0)
   const [resolving, setResolving] = useState(false)
   const [resolveFailed, setResolveFailed] = useState(false)
+  // The click's chain reads up to the review card: the claim buttons say they are preparing.
+  const claimBusy = resolving || confirm.preparing
   // Success-dialog echo: the claimed symbols captured at click time (the receipt cannot
   // re-derive them from flow state).
   const [lastClaim, setLastClaim] = useState<string[] | null>(null)
+  // Receipt-echo metadata per claimed symbol (contract + decimals): the success dialog's
+  // rows swap the configured dailyLimit for the receipt's real mint amount when it resolves.
+  const [claimEcho, setClaimEcho] = useState<Map<string, { token: Hex; decimals: number }>>(
+    () => new Map(),
+  )
   const { successOpen: claimSuccessOpen, setSuccessOpen: setClaimSuccessOpen, receipt: claimReceipt } =
     useTxSuccessGate(tx)
   // Per-token cooldown end (epoch ms) from lastClaimed storage reads: undefined =
@@ -119,23 +134,23 @@ export function FaucetClaims({ locale, faucet }: { locale: Locale; faucet: Fauce
   // connector.getProvider() registration re-reads instead of leaving rows unprobed.
   const activeProvider = useActiveEip1193Provider()
   useEffect(() => {
-    if (center.source !== 'real' || !connected || center.chainId == null || center.address == null) {
+    if (center.source !== 'real' || !connected || pageChainId == null || center.address == null) {
       setReadyAt({})
       setProbeFailed(new Set())
       probeRef.current = null
       return
     }
-    const provider = activeProvider ?? getActiveEip1193Provider()
-    if (!provider) {
-      setReadyAt({})
-      setProbeFailed(new Set())
-      probeRef.current = null
-      return
-    }
-    const chainId = center.chainId
+    const chainId = executionChainId(pageChainId)
     const eoa = center.address as Hex
     const resolved = getClientChainConfig(chainId)
     if (resolved.status !== 'ok' || resolved.config.contracts.status !== 'deployed') {
+      setReadyAt({})
+      setProbeFailed(new Set())
+      probeRef.current = null
+      return
+    }
+    const browserClient = getBrowserReadClient(chainId)
+    if (!browserClient) {
       setReadyAt({})
       setProbeFailed(new Set())
       probeRef.current = null
@@ -150,10 +165,7 @@ export function FaucetClaims({ locale, faucet }: { locale: Locale; faucet: Fauce
       return
     }
     let cancelled = false
-    const client = createPublicClient({
-      chain: resolved.config.viemChain,
-      transport: custom({ request: provider.request }),
-    })
+    const client = browserClient
     const tokenAddresses = new Map<string, Hex | undefined>(
       faucet.tokens.map((token) => {
         const key = tokenKey(token.symbol)
@@ -226,7 +238,7 @@ export function FaucetClaims({ locale, faucet }: { locale: Locale; faucet: Fauce
       cancelled = true
       probeRef.current = null
     }
-  }, [center.source, connected, center.chainId, center.address, faucet.tokens, activeProvider])
+  }, [center.source, connected, pageChainId, center.address, faucet.tokens, activeProvider])
   const hasCooldown = faucet.tokens.some(
     (token) => token.cooldownRemainingMs != null && token.cooldownRemainingMs > 0,
   )
@@ -252,39 +264,72 @@ export function FaucetClaims({ locale, faucet }: { locale: Locale; faucet: Fauce
   }
 
   async function startClaim(symbols: string[]): Promise<void> {
-    if (center.source !== 'real' || !connected || center.chainId == null || resolving) {
+    if (center.source !== 'real' || !connected || pageChainId == null || resolving) {
       setResolveFailed(true)
       return;
     }
     const provider = activeProvider ?? getActiveEip1193Provider()
     const eoa = center.address as Hex | null
-    const chainId = center.chainId
+    const chainId = executionChainId(pageChainId)
     if (!provider || !eoa || chainId == null) {
-      setResolveFailed(true)
-      return;
-    }
-    const resolved = getClientChainConfig(chainId)
-    if (resolved.status !== 'ok' || resolved.config.contracts.status !== 'deployed') {
-      setResolveFailed(true)
-      return;
-    }
-    const contracts = resolved.config.contracts.addresses
-    const faucetAddr = contracts.Faucet as Hex | undefined
-    const tokens = symbols
-      .map((symbol) => {
-        const key = tokenKey(symbol)
-        const addr = key != null ? (contracts[key] as Hex | undefined) : undefined
-        return addr != null ? { symbol, addr } : null
-      })
-      .filter((entry): entry is { symbol: string; addr: Hex } => entry !== null)
-    if (!faucetAddr || tokens.length === 0) {
       setResolveFailed(true)
       return
     }
+    // Locked and visibly busy from here: the alignment below is a chain round trip too, and a
+    // second click must not start a second preparation. Every exit past this point releases it.
     setResolving(true)
     setResolveFailed(false)
-    setLastClaim(symbols)
     try {
+      // Submission-time alignment: the wallet silently moves to the page chain before
+      // anything is signed (direct writes execute on the wallet's active chain).
+      if (!(await ensureExecutionChain(chainId))) {
+        setResolveFailed(true)
+        return;
+      }
+      const resolved = getClientChainConfig(chainId)
+      if (resolved.status !== 'ok' || resolved.config.contracts.status !== 'deployed') {
+        setResolveFailed(true)
+        return;
+      }
+      const contracts = resolved.config.contracts.addresses
+      const faucetAddr = contracts.Faucet as Hex | undefined
+      const tokens = symbols
+        .map((symbol) => {
+          const key = tokenKey(symbol)
+          const addr = key != null ? (contracts[key] as Hex | undefined) : undefined
+          return addr != null ? { symbol, addr } : null
+        })
+        .filter((entry): entry is { symbol: string; addr: Hex } => entry !== null)
+      if (!faucetAddr || tokens.length === 0) {
+        setResolveFailed(true)
+        return
+      }
+      setLastClaim(symbols)
+      // Echo metadata races the wallet prompt (it only needs to land before the receipt does);
+      // a failed decimals read just keeps that row's configured limit (quote degrade).
+      const browserClient = getBrowserReadClient(chainId)
+      void (async () => {
+        const entries = await Promise.all(
+          tokens.map(async (entry) => {
+            if (!browserClient) return [entry.symbol, null] as const
+            try {
+              const decimals = (await browserClient.readContract({
+                address: entry.addr,
+                abi: erc20ReadAbi,
+                functionName: 'decimals',
+              })) as bigint
+              return [entry.symbol, { token: entry.addr, decimals: Number(decimals) }] as const
+            } catch {
+              return [entry.symbol, null] as const
+            }
+          }),
+        )
+        setClaimEcho(
+          new Map(
+            entries.filter((entry): entry is [string, { token: Hex; decimals: number }] => entry[1] != null),
+          ),
+        )
+      })()
       // No review panel (§29): faucet claims fire straight at the wallet popup.
       // The review object below is a state-machine anchor only (never rendered).
       const { target, callData } =
@@ -431,17 +476,22 @@ export function FaucetClaims({ locale, faucet }: { locale: Locale; faucet: Fauce
                   <Button
                     variant="outline"
                     size="sm"
+                    {...ctaBusyProps(claimBusy)}
                     disabled={
-                      !canClaim(token.symbol) ||
-                      resolving ||
-                      tx.running ||
-                      confirm.preparing ||
-                      confirm.open ||
-                      refreshing.has(token.symbol)
+                      !claimBusy &&
+                      (!canClaim(token.symbol) || tx.running || confirm.open || refreshing.has(token.symbol))
                     }
-                    onClick={() => void startClaim([token.symbol])}
+                    // Busy keeps the button clickable (it stays lit); startClaim would read the
+                    // click as a re-entry and raise the failure line.
+                    onClick={() => {
+                      if (!claimBusy) void startClaim([token.symbol])
+                    }}
                   >
-                    {copy.claim}
+                    {claimBusy ? (
+                      <CtaBusyLabel locale={locale} action={copy.claim} />
+                    ) : (
+                      copy.claim
+                    )}
                   </Button>
                 ) : (
                   <Button
@@ -469,20 +519,23 @@ export function FaucetClaims({ locale, faucet }: { locale: Locale; faucet: Fauce
             <Button
               variant="outline"
               size="sm"
+              {...ctaBusyProps(claimBusy)}
               disabled={
-                !faucet.tokens.some((token) => canClaim(token.symbol)) ||
-                resolving ||
-                tx.running ||
-                confirm.preparing ||
-                confirm.open
+                !claimBusy &&
+                (!faucet.tokens.some((token) => canClaim(token.symbol)) || tx.running || confirm.open)
               }
-              onClick={() =>
+              onClick={() => {
+                if (claimBusy) return
                 void startClaim(
                   faucet.tokens.filter((token) => canClaim(token.symbol)).map((token) => token.symbol),
                 )
-              }
+              }}
             >
-              {copy.batchClaim}
+              {claimBusy ? (
+                <CtaBusyLabel locale={locale} action={copy.batchClaim} />
+              ) : (
+                copy.batchClaim
+              )}
             </Button>
           ) : (
             <Button
@@ -519,6 +572,10 @@ export function FaucetClaims({ locale, faucet }: { locale: Locale; faucet: Fauce
         locale={locale}
         title={copy.claim}
         state={tx.display}
+        txHash={tx.context.txHash}
+        txChainId={tx.context.chainId}
+        errorKind={tx.context.errorKind}
+        submitted={tx.context.submitted}
         open={tx.active && !claimSuccessOpen}
         onDismiss={tx.reset}
       />
@@ -528,19 +585,31 @@ export function FaucetClaims({ locale, faucet }: { locale: Locale; faucet: Fauce
         lead={copy.claimDoneLead}
         accent={copy.claimDoneAccent}
         rows={(lastClaim ?? [])
-          .map((symbol) => {
+          .map((symbol): TxSuccessRow | null => {
             const token = faucet.tokens.find((entry) => entry.symbol === symbol)
+            const stream = claimEcho.get(symbol)
             return token == null
               ? null
               : {
                   label: common.txReceived,
                   value: formatAmount(token.dailyLimit, locale),
                   symbol,
+                  ...(stream
+                    ? {
+                        echo: {
+                          eoa: center.address as Hex,
+                          token: stream.token,
+                          side: 'in' as const,
+                          decimals: stream.decimals,
+                        },
+                      }
+                    : {}),
                 }
           })
-          .filter((row): row is { label: string; value: string; symbol: string } => row != null)}
+          .filter((row): row is TxSuccessRow => row != null)}
         txHash={claimReceipt?.hash}
         txChainId={claimReceipt?.chainId}
+        receiptLogs={claimReceipt?.logs ?? null}
         open={claimSuccessOpen}
         onOpenChange={(next) => {
           setClaimSuccessOpen(next)

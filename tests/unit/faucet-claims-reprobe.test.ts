@@ -79,15 +79,33 @@ vi.mock('viem', async (importOriginal) => {
   };
 });
 
+vi.mock('@/lib/web3/browser-rpc', () => ({
+  getBrowserReadClient: () => ({
+    getStorageAt: async () => {
+      state.probeReads += 1;
+      if (state.storageFails) throw new Error('storage read failed');
+      return state.lastClaimedSec === 0n ? ZERO_SLOT : `0x${state.lastClaimedSec.toString(16)}`;
+    },
+  }),
+}));
+
+vi.mock('@/components/global/use-execution-chain', () => ({
+  useEnsureExecutionChain: () => async () => true,
+}));
+
 vi.mock('@/components/global/use-account-center', () => ({
   useAccountCenter: () => ({
     source: 'real',
     connected: true,
     address: EOA,
-    chainId: 11155111,
-    chainSupported: true,
+    switchChainAction: () => undefined,
     connectAction: () => undefined,
   }),
+}));
+
+// The probe's chain scope is the page chain (execution twin); the wallet follows silently.
+vi.mock('@/components/global/page-chain-provider', () => ({
+  usePageChain: () => ({ pageChainId: 11155111, setPageChain: vi.fn() }),
 }));
 
 vi.mock('@/components/global/use-tx-center', () => ({

@@ -45,6 +45,7 @@ function browserProps(overrides: Partial<BrowserProps> = {}): BrowserProps {
     verses,
     chains: sampleChains,
     chainIds: [verses[0]?.chainId ?? 1],
+    unavailableChainIds: [],
     hasMore: false,
     initialPage: 1,
     initialCursor: null,

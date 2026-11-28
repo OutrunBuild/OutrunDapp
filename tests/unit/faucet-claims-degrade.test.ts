@@ -51,10 +51,13 @@ vi.mock('@/components/global/use-account-center', () => ({
     source: 'real',
     connected: true,
     address: EOA,
-    chainId: 11155111,
-    chainSupported: true,
     connectAction: () => undefined,
   }),
+}));
+
+// The probe's chain scope is the page chain (execution twin); the wallet follows silently.
+vi.mock('@/components/global/page-chain-provider', () => ({
+  usePageChain: () => ({ pageChainId: 11155111, setPageChain: vi.fn() }),
 }));
 
 vi.mock('@/components/global/use-tx-center', () => ({

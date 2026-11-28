@@ -10,6 +10,8 @@ const dataMock = vi.hoisted(() => ({
   getChains: vi.fn(),
   getChainVersePage: vi.fn(),
   getRankedVerseRows: vi.fn(),
+  getDiscoveryChainOptions: vi.fn(),
+  chainPageSource: vi.fn(),
 }));
 
 vi.mock('@/lib/data/site-data', () => dataMock);
@@ -52,6 +54,14 @@ beforeEach(() => {
   dataMock.getRankedVerseRows
     .mockReset()
     .mockResolvedValue({ rows: [verse], nextCursor: 'CURSOR-NEXT', source: 'db' });
+  dataMock.getDiscoveryChainOptions
+    .mockReset()
+    .mockReturnValue([{ chainId: CHAIN, available: true }]);
+  dataMock.chainPageSource
+    .mockReset()
+    .mockImplementation((page: { chainIds: number[] }) =>
+      page.chainIds.length === 0 ? 'none' : 'graph',
+    );
 });
 
 describe('DiscoveryPage ranked list axis', () => {
@@ -91,6 +101,22 @@ describe('DiscoveryPage ranked list axis', () => {
     const props = await renderPage({ stage: 'locked', chain: String(CHAIN), cursor: 'CURSOR-2' });
     expect(props.initialPage).toBe(1);
     expect(props.initialCursor).toBe('CURSOR-2');
+  });
+
+  it('defaults to the first indexed chain and marks unindexed ones unavailable', async () => {
+    const indexed = 84532;
+    dataMock.getDiscoveryChainOptions.mockReturnValue([
+      { chainId: CHAIN, available: false },
+      { chainId: indexed, available: true },
+    ]);
+
+    const props = await renderPage({ stage: 'genesis' });
+
+    expect(props.initialChain).toBe(String(indexed));
+    expect(props.unavailableChainIds).toEqual([CHAIN]);
+    expect(dataMock.getRankedVerseRows).toHaveBeenCalledWith(
+      expect.objectContaining({ chainId: indexed }),
+    );
   });
 });
 

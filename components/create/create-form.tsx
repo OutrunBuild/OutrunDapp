@@ -1,6 +1,7 @@
 'use client'
 
 import {
+  Fragment,
   useEffect,
   useMemo,
   useRef,
@@ -42,13 +43,15 @@ import type {
 import { ChainLogoMark } from '../global/chain-icons'
 import { DiscordIcon, TelegramIcon, XIcon } from '../global/brand-icons'
 import { getCopy } from '../global/copy'
+import { CtaBusyLabel, ctaBusyProps } from '../global/action-dialogs'
 import { RegistrationSpreadDialog } from './registration-spread-dialog'
 import { LogoCropDialog, type LogoCropSource } from './logo-crop-dialog'
 import { useAccountCenter } from '../global/use-account-center'
+import { usePageChain } from '../global/page-chain-provider'
+import { useEnsureExecutionChain } from '../global/use-execution-chain'
 import { useTxCenter, type WriteSpec } from '../global/use-tx-center'
 import { TxProgressDialog } from '../global/tx-progress-dialog'
 import { useTxConfirm, TxConfirmDialog, type ConfirmReview } from '../global/tx-confirm-dialog'
-import { SwitchChainCta } from '../global/switch-chain-cta'
 import { SourceRef } from '../global/signal-ui'
 import {
   quoteRegistrationFanOut,
@@ -61,7 +64,8 @@ import {
   readHubSymbolAvailability,
 } from '@/lib/data/hub-registration-reads'
 import { executionChainId, getClientChainConfig } from '@/lib/web3/chains'
-import { getActiveEip1193Provider } from '@/lib/web3/active-provider'
+import { getActiveEip1193Provider, useActiveEip1193Provider } from '@/lib/web3/active-provider'
+import { useWritePrewarm, specMatches } from '../global/write-prewarm'
 import {
   buildSessionWrite,
   registerAtCenterCall,
@@ -339,7 +343,9 @@ export function CreateForm({
   // cross-chain is the norm for registration,
   // a notice would imply "cross-chain happens only in this case")
   const center = useAccountCenter()
-  const { connected, chainId: walletChainId, connectAction: toggleWallet } = center
+  const { connected, connectAction: toggleWallet } = center
+  const { pageChainId } = usePageChain()
+  const ensureExecutionChain = useEnsureExecutionChain()
   // Error association: the id is only referenced back by aria-describedby while the error renders,
   // avoiding references to non-existent nodes
   const logoErrorId = useId()
@@ -409,11 +415,13 @@ export function CreateForm({
     tx.reset()
   }, [txOpen, tx.display, tx.reset])
   const [resolving, setResolving] = useState(false)
+  // Locks the CTA while the click resolves the prewarmed spec (before startLaunch locks it).
+  const [arming, setArming] = useState(false)
   // Launch-block reason for the form foot's error slot: 'occupied' is deterministic (the
   // symbol stays taken until the genesis window ends — retry refails), 'unavailable' is transient
   const [resolveFailed, setResolveFailed] = useState<null | 'occupied' | 'unavailable'>(null)
   // Latest-wins token for resolve rounds: bumped on every handleSubmit/Revise, snapshotted at
-  // buildAndStart entry — a round whose epoch moved on owns nothing anymore (neither the verdict
+  // startLaunch entry — a round whose epoch moved on owns nothing anymore (neither the verdict
   // slot nor the wallet send it would trigger). Same stale-continuation class as useTxCenter's
   // runSeqRef, which cannot see this component-level promise chain.
   const resolveEpochRef = useRef(0)
@@ -517,49 +525,48 @@ export function CreateForm({
   // where the YieldVault/Governor deploy), while `registration()` and `registerAtCenter()`
   // enforce no origin-chain constraint
   // (MemeverseRegistrationCenterUpgradeable.sol:173-215, MemeverseRegistrarOmnichain.sol:75-86).
-  // The submit chain is whichever chain the wallet sits on, provided that chain's deployment
-  // table carries a venue (a center = hub-direct, a registrar = the request crosses to the hub).
-  const walletChainOption = walletChains.find((chain) => chain.chainId === walletChainId) ?? null
-  const walletVenue = useMemo(() => {
-    const resolved = walletChainId != null ? getClientChainConfig(walletChainId) : null
+  // The submit chain is the PAGE chain, provided that chain's deployment table carries a
+  // venue (a center = hub-direct, a registrar = the request crosses to the hub); the wallet
+  // silently follows the page chain. A page chain without a venue falls back to the
+  // governance exec chain (always venues-equipped) — no user-facing chain prompt.
+  const pageChainOption = walletChains.find((chain) => chain.chainId === pageChainId) ?? null
+  const pageVenue = useMemo(() => {
+    const resolved = getClientChainConfig(pageChainId)
     if (resolved?.status !== 'ok' || resolved.config.contracts.status !== 'deployed') return null
     return resolved.config.contracts.addresses
-  }, [walletChainId])
-  const submitCenterAddr = (walletVenue?.MemeverseRegistrationCenter ?? null) as Hex | null
-  const submitRegistrarAddr = (walletVenue?.MemeverseRegistrarOmnichain ?? null) as Hex | null
-  // null = the wallet's chain cannot originate a registration at all; the submit slot then falls
-  // back to the governance exec chain switch (a deployed network always carries one of the two
-  // venues on its governance chain).
+  }, [pageChainId])
+  const submitCenterAddr = (pageVenue?.MemeverseRegistrationCenter ?? null) as Hex | null
+  const submitRegistrarAddr = (pageVenue?.MemeverseRegistrarOmnichain ?? null) as Hex | null
+  const govChainId = govChainOption != null ? govChainOption.chainId : null
+  const govExecChainId = govChainId != null ? executionChainId(govChainId) : null
   const submitChainId =
-    submitCenterAddr != null || submitRegistrarAddr != null ? walletChainId : null
+    submitCenterAddr != null || submitRegistrarAddr != null
+      ? pageChainId
+      : govExecChainId
   const nativeSymbol =
-    walletChainOption?.nativeSymbol ?? govChainOption?.nativeSymbol ?? ''
+    pageChainOption?.nativeSymbol ?? govChainOption?.nativeSymbol ?? ''
   // Zero state (fee truly 0 = local-chain origin and no Spoke selected; also while the live quote
   // is in flight or unavailable): hide the whole cross-chain fee block, keep only the launch button
   const showFee = config != null && govChainOption != null && fanOutFee != null && fanOutFee > 0n
 
   // Onchain registration (uniqueId is center-generated, §M8). The venue follows the submit
   // chain's deployment table, never the governance chain's.
-  const govChainId = govChainOption != null ? govChainOption.chainId : null
-  // CTA fallback only: the governance chain's exec twin is where an unusable wallet chain is
-  // steered, not a submission constraint.
-  const govExecChainId = govChainId != null ? executionChainId(govChainId) : null
   const uAssetKey = `UAsset.${fundType}`
   // One submit-chain gate for everything chain-scoped: the fee quote and the symbol probe arm
   // on it, the submit gate derives from it — tightening here must reach all three.
-  const quoteOnSubmitChain =
-    connected && center.source === 'real' && center.chainSupported && submitChainId != null
+  const quoteOnSubmitChain = connected && center.source === 'real' && submitChainId != null
   // One predicate for both launch-gate halves: the submit button's disabled state and
-  // buildAndStart's first-line guard must not drift apart (a diverged pair leaves either a
+  // startLaunch's first-line guard must not drift apart (a diverged pair leaves either a
   // dead button or a click that silently no-ops). tx.active keeps the button parked while a
   // write is staged/running/holding a terminal state, until a dialog close resets the flow.
   const executionReady = quoteOnSubmitChain && govChainOption != null
   const launchGated = !executionReady || resolving || tx.active
+  // The click's chain reads up to the review card: Launch says it is preparing while they run.
+  const launchBusy = arming || resolving || confirm.preparing
   // Wallet parked on a chain without a venue (mainnet, or an undeployed table): the fee block is
   // hidden without a quote, so a disabled Launch alone reads as a dead end — the submit slot
   // becomes the network switch instead, same in-place escape as the participation dialog. Real
   // builds only; harness/sample keeps the plain button for the prototype baseline.
-  const walletWithoutVenue = center.source === 'real' && connected && submitChainId == null
 
   // Targets travel in the contract's chain-id domain: quoteSend/registration compare
   // uint32(block.chainid) and the LzEndpointRegistry keys by chain id — never the LayerZero eid.
@@ -602,7 +609,10 @@ export function CreateForm({
         const centerAddr = hub.addresses.MemeverseRegistrationCenter as Hex | undefined
         if (centerAddr != null) {
           const fee = await quoteRegistrationFanOut(hub.reader, centerAddr, shape)
-          if (!cancelled) setFanOutFee(fee)
+          // Same 11/10 headroom the submit leg applies — the preview shows what the send pays
+          if (!cancelled) {
+            setFanOutFee(fee == null ? null : (fee * REGISTRATION_VALUE_HEADROOM_NUM) / REGISTRATION_VALUE_HEADROOM_DEN)
+          }
           return
         }
         // Spoke origin: the hub is not the wallet's chain, so the native-drop value that must
@@ -620,7 +630,10 @@ export function CreateForm({
           { ...shape, durationDays: BigInt(numericDuration) },
           nativeDrop,
         )
-        if (!cancelled) setFanOutFee(fee)
+        // Same 11/10 headroom the submit leg applies — the preview shows what the send pays
+        if (!cancelled) {
+          setFanOutFee(fee == null ? null : (fee * REGISTRATION_VALUE_HEADROOM_NUM) / REGISTRATION_VALUE_HEADROOM_DEN)
+        }
       })()
     }, 400)
     return () => {
@@ -680,14 +693,55 @@ export function CreateForm({
     }
   }, [quoteOnSubmitChain, probeInWindow, submitChainId, symbol])
 
-  async function buildAndStart(): Promise<void> {
-    if (launchGated || submitChainId == null || govChainOption == null) return
-    const myEpoch = resolveEpochRef.current
+  // Layer 2: build this registration (and measure its fee) while the draft is still. The click
+  // on the same draft reuses the product; anything else builds at click time. The gate mirrors
+  // handleSubmit's: an incomplete draft never reaches the chain.
+  const activeProvider = useActiveEip1193Provider()
+  const prewarm = useWritePrewarm({
+    enabled:
+      !launchGated &&
+      !arming &&
+      !confirm.preparing &&
+      !confirm.open &&
+      logoUrl != null &&
+      registrationInputsOk({
+        hasLogo: logoUrl != null,
+        name: name.trim(),
+        symbol: symbol.trim(),
+        desc: desc.trim(),
+        occupiedSymbols,
+        symbolAvailable: probeVerdict,
+        duration: numericDuration,
+        config,
+      }) &&
+      communitiesInputsOk(website, xHandle, discord, telegram),
+    account: center.address as string | null,
+    draftKey: `${submitChainId}:${govChain}:${selectedChainIds.join(',')}:${fundType}:${name}:${symbol}:${desc}:${website}:${xHandle}:${discord}:${telegram}:${duration}:${fast}`,
+    chainId: submitChainId,
+    provider: activeProvider,
+    build: async () => {
+      const prepared = await prepareLaunch()
+      if (prepared?.kind === 'ready') confirm.prewarm(prepared.spec)
+      return prepared
+    },
+  })
+
+  type LaunchPrepared =
+    | { kind: 'ready'; spec: WriteSpec; totalFee: bigint; chainIds: number[]; symbol: string }
+    | { kind: 'occupied'; symbol: string }
+    | { kind: 'unavailable' }
+
+  /**
+   * Reads + batch assembly for the current draft. No chain alignment and no UI state: the
+   * click calls it after aligning the wallet, the background prewarm calls it while the user
+   * is still typing. Returns null when the submit chain cannot serve a registration at all.
+   */
+  async function prepareLaunch(): Promise<LaunchPrepared | null> {
     const provider = getActiveEip1193Provider()
     const eoa = center.address as Hex | null
-    if (!provider || !eoa) return
+    if (!provider || !eoa || submitChainId == null || govChainOption == null) return null
     const resolved = getClientChainConfig(submitChainId)
-    if (resolved.status !== 'ok' || resolved.config.contracts.status !== 'deployed') return
+    if (resolved.status !== 'ok' || resolved.config.contracts.status !== 'deployed') return null
     const contracts = resolved.config.contracts.addresses
     // Hub (97) takes RegistrationCenter.registration; spokes take
     // RegistrarOmnichain.registerAtCenter (same param, forwarded to the hub).
@@ -696,31 +750,23 @@ export function CreateForm({
     const hook = contracts.MemeverseUniswapHook as Hex | undefined
     const kernel = resolved.config.kernel7702Implementation as Hex
     const uAsset = contracts[uAssetKey] as Hex | undefined
-    if (!hook || !uAsset || (!centerAddr && !spokeAddr)) {
-      setResolveFailed('unavailable')
-      return
-    }
+    if (!hook || !uAsset || (!centerAddr && !spokeAddr)) return { kind: 'unavailable' }
     const omnichainIds = registrationTargets()
     // The contract requires a non-empty target set, and the governance chain is its first entry:
     // an empty list means the governance chain itself is not deployable, so nothing can be priced.
-    if (omnichainIds.length === 0) {
-      setResolveFailed('unavailable')
-      return
+    if (omnichainIds.length === 0) return { kind: 'unavailable' }
+    const param = {
+      name: name.trim(),
+      symbol: symbol.trim(),
+      uri: registrationUri(symbol),
+      desc: desc.trim(),
+      communities: buildCommunities(website, xHandle, discord, telegram),
+      durationDays: BigInt(numericDuration),
+      omnichainIds,
+      uAsset,
+      flashGenesis: fast,
     }
-    setResolving(true)
-    setResolveFailed(null)
     try {
-      const param = {
-        name: name.trim(),
-        symbol: symbol.trim(),
-        uri: registrationUri(symbol),
-        desc: desc.trim(),
-        communities: buildCommunities(website, xHandle, discord, telegram),
-        durationDays: BigInt(numericDuration),
-        omnichainIds,
-        uAsset,
-        flashGenesis: fast,
-      }
       const client = createPublicClient({
         chain: resolved.config.viemChain,
         transport: custom({ request: provider.request }),
@@ -741,25 +787,18 @@ export function CreateForm({
         // Fresh occupancy probe at submit: the debounced hint may predate the last edit, and
         // registration() reverts with SymbolNotUnlock, so fail closed rather than price and send
         const symbolFree = await readSymbolAvailable(reader, centerAddr, param.symbol)
-        // A re-Launch while the resolve was in flight superseded this round: bail before any
-        // write — a stale verdict would refill the slot handleSubmit just cleared
-        if (resolveEpochRef.current !== myEpoch) return
         if (symbolFree === false) {
-          setSymbolProbe({ symbol: param.symbol, available: false })
-          setResolveFailed('occupied')
-          return
+          return { kind: 'occupied', symbol: param.symbol }
         }
         // Fresh quote at submit prices both the displayed fee row and msg.value — a stale display
-        // quote never funds the send
+        // quote never funds the send. The 11/10 headroom covers the wallet-signing window: the
+        // center re-quotes at execution (InsufficientLzFee below the live quote), and the excess
+        // stays on the center as owner-sweepable gas dust.
         const hubFee = await quoteRegistrationFanOut(reader, centerAddr, param)
-        // No yield between here and executeSession, so this check also covers the send — a
-        // superseded round must not start the wallet flow for the abandoned parameters
-        if (resolveEpochRef.current !== myEpoch) return
         if (hubFee == null) {
-          setResolveFailed('unavailable')
-          return
+          return { kind: 'unavailable' }
         }
-        totalFee = hubFee
+        totalFee = (hubFee * REGISTRATION_VALUE_HEADROOM_NUM) / REGISTRATION_VALUE_HEADROOM_DEN
         action = registerAtCenterCall(centerAddr, param, totalFee)
         targetContract = centerAddr
         functionName = 'registration'
@@ -782,34 +821,29 @@ export function CreateForm({
             flashGenesis: fast,
           }),
         ])
-        if (resolveEpochRef.current !== myEpoch) return
         if (symbolFree === false) {
-          setSymbolProbe({ symbol: param.symbol, available: false })
-          setResolveFailed('occupied')
-          return
+          return { kind: 'occupied', symbol: param.symbol }
         }
         if (hubFee == null) {
-          setResolveFailed('unavailable')
-          return
+          return { kind: 'unavailable' }
         }
         const nativeDrop =
           (BigInt(hubFee) * REGISTRATION_VALUE_HEADROOM_NUM) / REGISTRATION_VALUE_HEADROOM_DEN
         const spokeFee = await quoteSpokeRegisterFee(reader, spokeAddr, param, nativeDrop)
-        if (resolveEpochRef.current !== myEpoch) return
         if (spokeFee == null) {
-          setResolveFailed('unavailable')
-          return
+          return { kind: 'unavailable' }
         }
-        totalFee = spokeFee
+        // 11/10 over the quoted total covers the signing window (registerAtCenter re-quotes at
+        // execution); the endpoint refunds anything above the live quote to the sender, so the
+        // headroom costs nothing when unused.
+        totalFee = (spokeFee * REGISTRATION_VALUE_HEADROOM_NUM) / REGISTRATION_VALUE_HEADROOM_DEN
         action = registerViaSpokeCall(spokeAddr, param, nativeDrop, totalFee)
         targetContract = spokeAddr
         functionName = 'registerAtCenter'
         crossChain = true
       } else {
-        setResolveFailed('unavailable')
-        return
+        return { kind: 'unavailable' }
       }
-      setFanOutFee(totalFee)
       const { calls, calldata: batch } = buildSessionWrite({ hook, action })
       const spec: WriteSpec = {
         review: {
@@ -837,16 +871,63 @@ export function CreateForm({
         manifestVersion: resolved.config.contracts.abiVersion,
         crossChain,
       }
+      return { kind: 'ready', spec, totalFee, chainIds: omnichainIds, symbol: param.symbol }
+    } catch {
+      return { kind: 'unavailable' }
+    }
+  }
+
+  async function startLaunch(
+    resolvePrepared?: () => Promise<LaunchPrepared | null>,
+  ): Promise<void> {
+    // Busy keeps the button clickable (it stays lit), so the staged/preparing window gates here
+    // too: a second submit must not start a second preparation.
+    if (launchGated || confirm.preparing || confirm.open || submitChainId == null || govChainOption == null) return
+    const myEpoch = resolveEpochRef.current
+    const provider = getActiveEip1193Provider()
+    const eoa = center.address as Hex | null
+    if (!provider || !eoa) return
+    // Locked and visibly busy from here: the alignment below is a chain round trip too, and a
+    // second submit must not start a second preparation.
+    setResolving(true)
+    setResolveFailed(null)
+    try {
+      // Submission-time alignment: the wallet silently moves to the submit chain.
+      if (!(await ensureExecutionChain(submitChainId))) return
+      // A spec built while the draft was still is resolved only after this alignment (a cold
+      // build must read the chain the send executes on) and accepted only for the same chain
+      // and payer. A verdict product (occupied/unavailable) signs nothing. A round retired
+      // mid-flight (Revise/close) owns nothing.
+      const supplied = resolvePrepared ? await resolvePrepared() : null
+      if (resolveEpochRef.current !== myEpoch) return
+      const usable =
+        supplied != null &&
+        (supplied.kind !== 'ready' ||
+          specMatches({ spec: supplied.spec, chainId: submitChainId, account: eoa }))
+      const ready = usable ? supplied : await prepareLaunch()
+      if (resolveEpochRef.current !== myEpoch) return
+      if (ready == null) return
+      if (ready.kind === 'occupied') {
+        setSymbolProbe({ symbol: ready.symbol, available: false })
+        setResolveFailed('occupied')
+        return
+      }
+      if (ready.kind === 'unavailable') {
+        setResolveFailed('unavailable')
+        return
+      }
+      // The confirmed fee row reads the same quote that funds the send.
+      setFanOutFee(ready.totalFee)
       // Snapshot the registered shape at the CONFIRM click — the status dialog polls the hub
       // by symbol and needs a time floor that separates THIS registration from an older
       // window. Preparing alone must not open the progress dialog or start that clock.
-      await confirm.request(spec, {
+      await confirm.request(ready.spec, {
         onBeforeExecute: () => {
           setLaunch({
             startedAt: Math.floor(Date.now() / 1000),
-            chainIds: omnichainIds,
-            governanceChainId: omnichainIds[0]!,
-            symbol: symbol.trim(),
+            chainIds: ready.chainIds,
+            governanceChainId: ready.chainIds[0]!,
+            symbol: ready.symbol,
           })
           setTxOpen(true)
         },
@@ -931,6 +1012,11 @@ export function CreateForm({
 
   function handleSubmit(event: FormEvent) {
     event.preventDefault()
+    // Launch stays clickable while its write is being prepared (it keeps its lit skin), and
+    // Enter submits too: a second submit must stop HERE. Further down this handler bumps the
+    // resolve epoch, which retires the round already in flight — the launch would be silently
+    // undone and nothing would open.
+    if (arming || resolving || confirm.preparing || confirm.open) return
     // Whitespace-only is not valid input: trim first, then test emptiness, write the cleaned value
     // back to state (review page/success dialog draw from the same source as validation)
     const cleanName = name.trim()
@@ -960,12 +1046,23 @@ export function CreateForm({
     setInvalid(false)
     // Re-entry clears the previous resolve verdict: the launch foot renders the unavailable
     // slot unconditionally, so a stale failure from an earlier launch would show before the
-    // next one runs (handleSubmit is the only entry into buildAndStart). The epoch bump also
+    // next one runs (handleSubmit is the only entry into startLaunch). The epoch bump also
     // retires any resolve round still in flight — its continuation must not refill this
     // slot or send for the old parameters.
     resolveEpochRef.current += 1
     setResolveFailed(null)
-    void buildAndStart()
+    setArming(true)
+    void (async () => {
+      try {
+        // A spec prewarmed for this draft and chain is used as-is; anything else is built
+        // now inside startLaunch(). A failed prewarm never blocks the click.
+        // Resolved after startLaunch aligned the wallet: a cold build must read the chain
+        // the send executes on.
+        await startLaunch(() => prewarm.resolve())
+      } finally {
+        setArming(false)
+      }
+    })()
   }
 
   /** Progress dialog ✕ before the confirmed handoff (or on a failure outcome) = end of the
@@ -1080,37 +1177,30 @@ export function CreateForm({
         ) : null}
         {/* Submit slot three-way: unconnected = connect-wallet button (clicking it hits the same
             connection toggle as the header; Launch returns unchanged after connecting and no
-            entered draft resets); connected on a chain without a venue = in-place network switch
-            (a disabled Launch would read as a dead end with the fee block hidden); otherwise the
-            Launch submit button. Any chain carrying a venue submits in place — the governance
-            chain is not a submission constraint. The slot keeps the ax-ghost-cta skin. */}
+            entered draft resets); a page chain without a venue silently submits via the
+            governance exec chain (the wallet is aligned at submission). The slot keeps the
+            ax-ghost-cta skin. */}
         {connected ? (
-          walletWithoutVenue && govExecChainId != null ? (
-            <SwitchChainCta
-              className="ax-ghost-cta create-submit"
-              size="lg"
-              locale={locale}
-              execChain={govExecChainId}
-              chainName={govChainOption?.name ?? ''}
-              onSwitch={center.switchChainAction}
-            />
-          ) : (
-            <Button
-              type="submit"
-              className="ax-ghost-cta create-submit"
-              size="lg"
-              disabled={
-                launchGated ||
+          <Button
+            type="submit"
+            className="ax-ghost-cta create-submit"
+            size="lg"
+            {...ctaBusyProps(launchBusy)}
+            disabled={
+              !launchBusy &&
+              (launchGated ||
                 assets.length === 0 ||
                 chains.length === 0 ||
                 config == null ||
-                confirm.preparing ||
-                confirm.open
-              }
-            >
-              {copy.create.submit}
-            </Button>
-          )
+                confirm.open)
+            }
+          >
+            {launchBusy ? (
+              <CtaBusyLabel locale={locale} action={copy.create.submit} />
+            ) : (
+              copy.create.submit
+            )}
+          </Button>
         ) : (
           <Button
             type="button"
@@ -1133,34 +1223,67 @@ export function CreateForm({
     )
   }
 
+  // Confirm receipt (§7.1 custom body): one receipt plate — the identity head carries
+  // name + symbol, the rule rows restate every registration parameter that costs money or
+  // decides where the verse lands. The omni deploy fee rides the same fresh quote that
+  // funds the send (setFanOutFee at submit), and hides at zero exactly like the form's
+  // fee card. Name lookups come from the page chain list: the wallet's chain list need
+  // not contain every deployable spoke (the old fallback printed bare chain ids).
   const confirmReview: ConfirmReview = {
     kind: 'custom',
     content: (
-      <dl className="swap-panel__details">
-        <div>
-          <dt>{copy.create.nameLabel}</dt>
-          <dd>{name.trim()}</dd>
+      <div className="tx-confirm__plate">
+        <div className="create-review__identity">
+          <span className="create-review__name">{name.trim()}</span>
+          <span className="create-review__symbol ax-ticker">{symbol.trim()}</span>
         </div>
-        <div>
-          <dt>{copy.create.symbolLabel}</dt>
-          <dd>{symbol.trim()}</dd>
-        </div>
-        <div>
-          <dt>{copy.create.chainsLabel}</dt>
-          <dd>
-            {selectedChainIds
-              .map(
-                (id) =>
-                  walletChains.find((chain) => String(chain.chainId) === id)?.name ?? id,
-              )
-              .join(' · ')}
-          </dd>
-        </div>
-        <div>
-          <dt>{copy.create.durationLabel}</dt>
-          <dd data-numeric>{numericDuration}</dd>
-        </div>
-      </dl>
+        <dl className="swap-review__extra">
+          <div className="swap-review__meta-row">
+            <dt>{copy.create.fundTypeLabel}</dt>
+            <dd>{fundType}</dd>
+          </div>
+          {govChainOption ? (
+            <div className="swap-review__meta-row">
+              <dt>{copy.create.govChainLabel}</dt>
+              <dd>{govChainOption.name}</dd>
+            </div>
+          ) : null}
+          <div className="swap-review__meta-row">
+            <dt>{copy.create.chainsLabel}</dt>
+            <dd>
+              {selectedChains.length > 0
+                ? selectedChains.map((chain, index) => (
+                    <Fragment key={chain.chainId}>
+                      {/* Each name stays whole — a break inside a chain name reads as two
+                          chains; breaks happen at the separators only */}
+                      {index > 0 ? ' · ' : null}
+                      <span className="create-review__chain">{chain.name}</span>
+                    </Fragment>
+                  ))
+                : copy.create.noneYet}
+            </dd>
+          </div>
+          <div className="swap-review__meta-row">
+            <dt>{copy.create.durationLabel}</dt>
+            <dd data-numeric>
+              {numericDuration}{' '}
+              {numericDuration === 1 ? copy.create.dayUnitOne : copy.create.dayUnit}
+            </dd>
+          </div>
+          <div className="swap-review__meta-row">
+            <dt>{copy.create.fastLabel}</dt>
+            <dd>{fast ? copy.create.enabled : copy.create.disabled}</dd>
+          </div>
+          {showFee ? (
+            <div className="swap-review__meta-row">
+              <dt>{copy.create.quoteTitle}</dt>
+              <dd data-numeric>
+                {formatBaseUnits(fanOutFee ?? 0n, 18, locale)} {nativeSymbol}
+              </dd>
+            </div>
+          ) : null}
+        </dl>
+      </div>
     ),
   }
 
@@ -1633,8 +1756,9 @@ export function CreateForm({
       <TxConfirmDialog
         locale={locale}
         confirm={confirm}
-        title={copy.create.submit}
+        title={copy.create.reviewTitle}
         confirmLabel={copy.create.submit}
+        reviseLabel={copy.create.revise}
         review={confirmReview}
       />
       {launch != null ? (
@@ -1646,6 +1770,10 @@ export function CreateForm({
             locale={locale}
             title={copy.create.launchTxTitle}
             state={tx.display}
+            txHash={tx.context.txHash}
+            txChainId={tx.context.chainId}
+            errorKind={tx.context.errorKind}
+            submitted={tx.context.submitted}
             open={txOpen}
             onDismiss={dismissTxDialog}
           />
