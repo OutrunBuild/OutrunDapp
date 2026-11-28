@@ -17,17 +17,17 @@
 | 组件 | 职责 |
 |---|---|
 | 阶段 tab | 创世中（默认）/锁定中/已解锁——阶段=分组维度，不跨阶段混排；无「全部」tab、无「退款」tab（退款态 Verse 的动线由 Portfolio 页承接，发现页内经搜索可达） |
-| 排序切换 | 按阶段 tab 区分排序项：创世中=创建时间/创世截止/累计募集/参与人数/进度；锁定中=创建时间/解锁时间/交易量(24h)/市值/质押年化/国库资金；已解锁=同锁定中减解锁时间；跨阶段搜索视图仍按当前 tab 的排序项执行，可空字段（无 livePhase 快照）恒沉底 |
+| 排序切换 | 按阶段 tab 区分排序项：创世中=创建时间/创世截止/累计募集（全链 Σ(normal+leverage) 按 uAsset×USD 折算排序，与卡上「全链筹集」同数；live 降级同口径，无价资产回退 uAsset 原值、单一无价行沉底）/参与人数/进度；锁定中=创建时间/解锁时间/交易量(24h)/市值/质押年化/国库资金；已解锁=同锁定中减解锁时间；跨阶段搜索视图仍按当前 tab 的排序项执行，可空字段（无 livePhase 快照）恒沉底 |
 | 黄昏区 | 已截止未推进的 Verse 留在创世中 tab：剩余时间列显示「待推进」并排末位（口径见 verse-overview 黄昏区段） |
-| 过滤器 | 查看链（单链单选，无「全部链」：各链创世独立结算，跨链合计进度无合约定义；默认第一条有 Verse 的链，URL `?chain=` 常写）/创世模式（全部/Normal Mode/Fast Genesis——按链上 fastGenesis 创建参数过滤，URL `?mode=normal|fast`）。创世模式筛选仅创世中 tab 显示（Locked/Unlocked 无模式筛选）；其余阶段 `mode` 参数忽略不生效、切换 tab 时从 URL 收敛 |
+| 过滤器 | 查看链（单链单选，无「全部链」：各链创世独立结算，跨链合计进度无合约定义；默认第一条有 Verse 且有子图端点的链；无子图端点的链在选项中禁用并标注，URL `?chain=` 常写）/创世模式（全部/Normal Mode/Fast Genesis——按链上 fastGenesis 创建参数过滤，URL `?mode=normal|fast`）。创世模式筛选仅创世中 tab 显示（Locked/Unlocked 无模式筛选）；其余阶段 `mode` 参数忽略不生效、切换 tab 时从 URL 收敛 |
 | 搜索框 | 名称/symbol/Memecoin CA 匹配：trim+小写+子串包含（地址搜索为真实能力）；CA=markets 主池 tokenStats 样本，已部署 verse（locked/unlocked）全携带、创世中/退款为 null 不命中——创世成功后才部署 |
-| Verse 列表 | 行/卡（按阶段 tab 明示字段集，不同阶段展示不同信息）：通用列=名称、symbol、阶段徽章、治理链标识、缩略图（有则显示，无则字标 symbol 兜底）；**卡头市值**=（名称与徽章之间）单行 `MC:` 标签+美元口径（`$` 前缀，B/M/K 缩写固定两位小数、随 locale 不换算亿/万、无 ≈），数值=`Verse.marketCapUsd` 分阶段：创世=Σ 各落地链 ((normal+leverage)×7/10+preorder)（uAsset 计）× 当前 uAsset 美元价、已部署（锁定/已解锁）=Σ 各链（本链代币供应 × 本链主池价，uAsset 计）× uAsset 美元价（供应为 OFT 全链逐链 totalSupply 求和）、退款=0（代币未部署，链上定义为 0 而非 null）；任一链缺价或缺供应时该链贡献缺失→合计 null，卡头不渲染；排序表路径由后端在 USD 单位内折算同口径；**创世中（默认）**=所选链单链口径进度（普通资金+杠杆利息距该链最低成功额度 %，lifecycle.md:35-49；每条链的 genesis 各自独立结算，禁用跨链合计进度）+距截止（黄昏区显示「待推进」）+Fast Genesis 徽章（fastGenesis=true，青色功能信号）；**锁定中与已解锁**（两阶段卡内容一致）=Staking APR (7D)+Volume (24h)+参与人数（信号区三行读数，APR 置顶；参与人数=全链参与地址合计 `omni_holders`（各链 distinct 计数相加，跨链不去重；排序项同口径））+国库资金（$，美元口径；排序表=后端按资产白名单估值，live 回退仅计治理方本币 uAsset 余额，标签统一为「国库资金」）+解锁时间（绝对，`endTime+FIXED_LOCKUP_DURATION(365d)` 推导——MemeverseRegistrationLib.sol:14）；样本=样本 `staking.apr.d7`（金库 7D 档 ratio→百分数，与详情页同窗口同值）+`livePhase` 快照（volume24h uAsset 计/treasuryFundUsd），机制口径 OB:memeverse/memecoin-staking.md+dao-governance.md，生产读链上值；卡片不展示描述行。无列表「展示模式切换」（Normal/Flash 切换不采纳）；Fast Genesis 徽章+筛选按链上创建参数，属采纳范围（glossary B） |
+| Verse 列表 | 行/卡（按阶段 tab 明示字段集，不同阶段展示不同信息）：通用列=名称、symbol、阶段徽章、治理链标识、缩略图（有则显示，无则字标 symbol 兜底）；**卡头市值**=（名称与徽章之间）单行 `MC:` 标签+美元口径（`$` 前缀，B/M/K 缩写固定两位小数、随 locale 不换算亿/万、无 ≈），数值=`Verse.marketCapUsd` 分阶段：创世=Σ 各落地链 ((normal+leverage)×7/10+preorder)（uAsset 计）× 当前 uAsset 美元价、已部署（锁定/已解锁）=Σ 各链（本链代币供应 × 本链主池价，uAsset 计）× uAsset 美元价（供应为 OFT 全链逐链 totalSupply 求和）、退款=0（代币未部署，链上定义为 0 而非 null）；任一链缺价或缺供应时该链贡献缺失→显示其余链合计（部分和），全部链不可读才不渲染；排序表路径由后端在 USD 单位内折算同口径；**创世中（默认）**=所选链单链口径进度（普通资金+杠杆利息距该链最低成功额度 %，lifecycle.md:35-49；每条链的 genesis 各自独立结算，禁用跨链合计进度）+距截止（黄昏区显示「待推进」）+Fast Genesis 徽章（fastGenesis=true，青色功能信号）+全链筹集槽（`omniRaised`=Σ 各落地链 (normal+leverage)，不含预购；**部分和**——读失败的链跳过、不整槽作废，db 路径回退 `size_uasset`/Σ`local_holders` 同行为）；**锁定中与已解锁**（两阶段卡内容一致）=Staking APR (7D)+Volume (24h)+参与人数（信号区三行读数，APR 置顶；参与人数=全链参与地址合计 `omni_holders`（各链 distinct 计数相加，跨链不去重；排序项同口径））+国库资金（$，美元口径；排序表=后端按资产白名单估值，live 回退仅计治理方本币 uAsset 余额，标签统一为「国库资金」）+解锁时间（绝对，`endTime+FIXED_LOCKUP_DURATION(365d)` 推导——MemeverseRegistrationLib.sol:14）；样本=样本 `staking.apr.d7`（金库 7D 档 ratio→百分数，与详情页同窗口同值）+`livePhase` 快照（volume24h uAsset 计/treasuryFundUsd），机制口径 OB:memeverse/memecoin-staking.md+dao-governance.md，生产读链上值；卡片不展示描述行。无列表「展示模式切换」（Normal/Flash 切换不采纳）；Fast Genesis 徽章+筛选按链上创建参数，属采纳范围（glossary B） |
 
 桌面：tab+搜索一排，过滤器左列，列表主区（表格型——four.meme/pons 列表为密度参照系，非视觉参照）。移动：tab 横滑，过滤器抽屉，列表卡片纵排。密度=中。
 
 ## 3. 数据依赖
 
-列表/计数/进度=Graph（RSC，短缓存+去重；B3 静默降级——数据稍旧无可见状态）；实时倒计时=客户端时钟对齐链上截止时间（RPC 校准一次）；交易热度（已解锁 tab）=Graph。
+排序列表/计数/进度主路径=Postgres 排名表（`verse_totals`/`verse_metrics` 派生索引，db→graph（仅关键词搜索）→live（仅列表第 1 页 24 行）→none 静默降级——数据稍旧无可见状态，口径见 architecture.md §9.2 与 spec §7/§10）；关键词搜索与卡片展示字段补齐=Graph（RSC，短缓存+去重）；实时倒计时=客户端时钟对齐链上截止时间（RPC 校准一次）；交易热度（已解锁 tab）=排名表 `volume_uasset_24h`（db 主档），live/搜索档=Graph 按小时桶现算。
 
 ## 4. URL 状态
 
@@ -39,7 +39,7 @@
 
 ## 6. 全状态标注
 
-A1 rendered-here（未连接完全可读）；A2 delegated（钱包选择器）；A3 N/A（本页无写操作——错链语境由目标页承载）；A4–A12 N/A（本页无写操作）→ 链接交易中心/钱包面；A13 rendered-here（列表骨架）；A14 rendered-here（空态：「还没有创世中的 Verse」+去创建 CTA）；A15 rendered-here（Graph 失败重试）；B1 N/A（页面级）；B2 rendered-here（某链未部署→过滤项禁用）；B3 rendered-here（静默降级——数据路径承载，无横幅）；B4 N/A。
+A1 rendered-here（未连接完全可读）；A2 delegated（钱包选择器）；A3 N/A（本页无写操作——错链语境由目标页承载）；A4–A12 N/A（本页无写操作）→ 链接交易中心/钱包面；A13 rendered-here（过渡态：根 `.discovery-browser` 挂 `aria-busy`、结果区调暗，`loading.tsx` 不做——patterns.md §3.1）；A14 rendered-here（按成因分三支：筛选无结果→「没有匹配的社区」+清除筛选；创世中零数据→「还没有创世中的 Verse」+去创建 CTA；锁定/已解锁零数据→「这个阶段还没有 Verse」+查看创世中；零数据文案只在数据梯给出可读页时渲染——硬失败 `source='none'`（含链子图不可用，`rowsFromChainPage` 上报）静默不渲染，不冒充无匹配——§8 降级口径）；A15 rendered-here（RSC 抛错→error 边界重试）；B1 N/A（页面级）；B2 rendered-here（某链未部署→过滤项禁用）；B3 rendered-here（静默降级——数据路径承载，无横幅）；B4 N/A。
 
 ## 7. 可点击主流程
 
@@ -47,7 +47,7 @@ A1 rendered-here（未连接完全可读）；A2 delegated（钱包选择器）�
 
 ## 8. 错误恢复
 
-Graph 失败：整列骨架+重试（不清空 URL 参数）；单行数据缺字段：该行降级显示，不阻塞列表。
+Postgres 挂：熔断 30 s→live（Graph 前 1000 行内排序）→再失败回落 Graph 存储键排序，全程静默降级（无可见重试）；The Graph 挂：搜索空、列表数字仍在（DB）、卡片字段空槽；worker 停：用库里最后一轮值，心跳停超 1 h→live；RSC 抛错→error 边界重试（不清空 URL 参数）；单行数据缺字段：该行降级显示，不阻塞列表。
 
 ## 9. 视觉证据
 

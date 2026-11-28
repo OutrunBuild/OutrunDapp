@@ -30,8 +30,8 @@
 单一数据源：链上（RPC + 各链 subgraph）。**只有链上一个构建，不存在第二数据源、构建开关或数据快照**。
 
 - `lib/data/site-data.ts` 是页面与领域组件的唯一取数入口（转出 `onchain-source` 的读取与 `types/view-models/domain` 的类型）；禁止组件直接连 RPC/subgraph，禁止再引入第二数据源。
-- **派生索引例外**：独立后端仓库 `OutrunBackend`（`Web3Project/` 下，与本仓平级）维护的 `verse_metrics`（排序键与聚合值）是链上读数的派生索引——可由 `backfill` 从链上重建、不持有独立口径、冲突以链上/子图为准，因此不算第二数据源。站点仍只经 `site-data.ts` 读取；该表只存排序键与卡片数值，名称/图片/搜索字段不进库。
-- 组件不自造领域数值：数值口径从产品真源取（§3），读数来自链上；缺字段一律 null（不渲染），禁止用 0 或近似值顶替。
+- **派生索引例外**：独立后端仓库 `OutrunBackend`（`Web3Project/` 下，与本仓平级）维护的 `verse_metrics`（每链一行：本链量与本链排序键）与 `verse_totals`（每 verse 一行：跨链排序键与聚合卡片值）是链上读数的派生索引——可由 `backfill` 从链上重建、不持有独立口径、冲突以链上/子图为准，因此不算第二数据源。站点仍只经 `site-data.ts` 读取；两表只存链上读数的派生量（排序键、卡片数值与身份/状态标志），名称/图片/搜索字段不进库。
+- 组件不自造领域数值：数值口径从产品真源取（§3），读数来自链上；缺字段一律 null（不渲染），禁止用 0 或近似值顶替。跨链聚合槽（全链筹集、参与人数、市值）为**可读链部分和**：任一链读失败跳过该链、显示已有链汇总，禁止因缺链整槽 null（db 路径回退 `size_uasset`/Σ`local_holders` 同口径），无任何可读链时才 null。「累计募集」排序口径=全链 Σ(normal+leverage)×uAsset 美元价。
 - 展示逻辑按真实读数设计：测试用 `tests/support/verse.ts` 这类显式样本工厂构造行，不再有全局样本快照。
 
 ### 1.3 生产命名
@@ -267,7 +267,7 @@ Skill 路由：
 
 ### 9.2 测试网跨链：LayerZero 官方自动投递
 
-LayerZero 官方 DVN 已为测试网用户流量签名（2026-11 确认），跨链包自动投递：send 确认后正常等待即可到账，无需任何手动 relay。旧的手动 relay 链路（`Memeverse/script/relay-lz-packet.sh`、`relay-spoke-registration.sh` 等 owner 自签脚本）与前端「一键重试」（`registration-retry.ts` server action、`RELAY_PRIVATE_KEY`）已整体删除——不要重建 owner 自签 relay 信任面；链上真出现卡包时按 LayerZero 官方渠道（LayerZeroScan）排查。
+LayerZero 官方 DVN 已为测试网用户流量签名（2026-11 确认），跨链包自动投递：send 确认后正常等待即可到账，无需任何手动 relay。旧的手动 relay 链路（`Memeverse/script/relay-lz-packet.sh`、`relay-spoke-registration.sh` 等 owner 自签脚本）与前端「一键重试」（`registration-retry.ts` server action、`RELAY_PRIVATE_KEY`）已整体删除——不要重建 owner 自签 relay 信任面；链上真出现卡包时按 LayerZero 官方渠道（LayerZeroScan）排查。**例外且不受此条约束**：跨链状态弹窗里用户自付的「重试」（`use-transfer-retry.ts` → 目标链端点 `lzReceive`）不需要私钥、不代替用户签名，执行的是用户自己钱包发起的开放调用，不构成 relay 信任面，不得按本条删除。**用户裁定：重试的手续费由用户自己付**——不得改成代付、赞助或服务端中继；主网也照此保留入口，费用在确认窗的网络费行里对用户可见。
 
 BSC Testnet 已弃用：测试网链集合 = Arbitrum Sepolia / Base Sepolia / Ethereum Sepolia（`lib/web3/chains.ts` 的 `TESTNET_CHAIN_IDS`，注册中心 `REGISTRATION_HUB_CHAIN_ID` = Ethereum Sepolia），`deployments/97.json` 与 `subgraph/subgraph.bnb-testnet.yaml` 已移除。
 

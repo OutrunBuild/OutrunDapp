@@ -69,6 +69,10 @@
 | S7 | `docs/spec/yield/oracles-and-integrations.md` | 预言机（R-05） |
 | S8 | `docs/spec/psm/peg-stability-module.md` | PSM 面值兑换/tin-tout/stockCap/dust（EF-2、R-05）；R-07 /faucet Get UUSD 弹窗机制口径（UUSD 唯一获取路径） |
 | S9 | `docs/spec/usr/usr-vaults.md` | USR 金库/suToken/usrRate/accrualIndex（EF-3、R-05） |
+| S10 | `src/assets/omnichain/OutrunOFTUpgradeable.sol` | uAsset OFT 口径：send/quoteSend/endpoint、源链销毁与目标链铸造（T10 到账判据） |
+| S11 | `docs/spec/common-foundations.md`（OFT 小节） | OFT 共同基础：endpoint id、消息选项、销毁量口径（T10） |
+| S12 | LayerZero protocol lib `MessagingChannel.sol` / `EndpointV2.sol`（commit `9c741e7`） | `lazyInboundNonce`、`inboundPayloadHash` 与 `PacketSent` 头部布局（T10 双读数判据） |
+| S13 | devtools `OAppSenderUpgradeable.sol` / `OFTCoreUpgradeable.sol`（commit `128b6978`） | OFT 发送与 compose 口径（T10 / P4） |
 | S10 | `test/support/Faucet.sol` | 测试网水龙头（R-07）：`claim`/`batchClaim` 每注册代币 24h 冷却（`ClaimTooSoon`）、日限一次性全额 mint、错误面 `UnsupportedToken`/`ClaimTooSoon`/`InvalidDailyLimit` |
 | S11 | `script/deploy/OutstakeScript.s.sol` | 测试网 mock 接线（R-07）：`_deployMockERC20` 部署 Faucet+MockUSDC/MockSUSDS/MockAUSDC（均 18-dec）并 `addToken` 各登记日限 1,000,000×1e18 |
 

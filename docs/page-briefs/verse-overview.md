@@ -23,11 +23,11 @@
 | 判定面板（threshold-panel） | 双门槛进度条：普通资金与杠杆利息**独立**判断（预购与债务本金不计入，lifecycle.md:35-49）；最低成功额度；**Fast Genesis 状态行**（fastGenesis 创世 verse 专属）：未达标=「任一门槛达标即可提前结束创世，无需等到截止时间」；达标=青色「已达标 · 待推进。已满足成功阈值——任何人都可以触发阶段推进」（state-machines:33-35/lifecycle.md:52-54） |
 | 当前操作卡（action-panel） | 当前阶段开放的操作集（创世期：参与+预购；退款态：退款领取——按 SPEC-M9 状态机门控，**读链判定不前端硬编码**）；`data-stage` 阶段色 |
 | 参与面板 | **完整规范见 [asset-flows.md](asset-flows.md) §0**（普通创世默认+杠杆切换+预购分配器；直接参与/质押参与）——本页为 EF-1/EF-2 挂载节点 |
-| 统计面板（stats-panel） | 全链筹集（omniRaised 跨链合计）/参与地址（omni 合计）/预计市值（`marketCapUsd` 分阶段：创世=((全链 normal+leverage)×7/10+preorder)×uAsset 美元样本价、已部署=现价×总供应、退款不渲染；`MC:` 标签为 Explore 卡头格式）/你的参与（零参与=未参与文案）；截止行已撤——截止时间只落推进钮倒计时（分钟级，<72h 黄/<24h 红） |
+| 统计面板（stats-panel，仅创世态挂载——locked/unlocked 的指标面由交易台承载） | 全链筹集（omniRaised 跨链合计）/参与地址（omni 合计）/预计市值（`marketCapUsd`：Σ 各落地链按自身阶段贡献（uAsset 计）后 × 当前 uAsset 美元价——创世链=((normal+leverage)×7/10+preorder)、已部署链=本链代币供应×本链主池价、退款链=0（链上定义为 0 而非 null）；任一链缺价或缺供应时该链贡献缺失→合计 null，槽位不渲染（绝不部分和）；与发现卡共用同一推导，`MC:` 标签为 Explore 卡头格式）/你的参与（零参与=未参与文案）；截止行已撤——截止时间只落推进钮倒计时（分钟级，<72h 黄/<24h 红） |
 | 触发费分发 | **permissionless 入口**（锁定期起）：任何人触发手续费分发、获执行奖励（主池 uAsset 费 0.25% 当前默认——lifecycle.md:75/playbooks.md:102）；显示可触发状态+预估奖励+手续费提示 |
 | 触发阶段推进 | **permissionless 入口**：阶段推进需链上交易触发、不随时间自动发生（lifecycle.md:51/state-machines:69）——显示当前可推进阶段+触发按钮（手续费由触发者承担；到点未触发则后续操作阻塞，此入口即出口） |
 | 四池概览 | 主池（Memecoin/uAsset）+三辅助池；资金流向 70/30 与 POL 2:3:2、PT 1:2（four-pools.md:22-23）；剩余资金去向不展示（决议 C2） |
-| 领取/退款中心 | **已落地为第五签 Claim Center**（2026-10-26 用户裁定：tab 形态、确认弹窗一步、未连接不渲染徽章、四行一次做全）：锁定期起领取项（预购线性解锁可领量、创世 YT、辅助池分成、LP 费——LP 首版仅主池）集中第五签，`?tab=claim` 深链；契约见 component-contract §38；退款领取（每地址一次；POLend 杠杆退款领受益人、普通/预购退款领领取人——无代付下两者同为本账户）仍在退款态 `.refund-settle` 整区，与领取中心阶段互斥不共面 |
+| 领取/退款中心 | **已落地为第五签 Claim Center**（2026-10-26 用户裁定：tab 形态、确认弹窗一步、未连接不渲染徽章、四行一次做全；**2026-11-03 用户裁定修订：第五签条件可见——签只在钱包读数落定且至少一张卡存在时渲染，无参与/读数中/首轮失败一律不渲染签、无占位文案**）：锁定期起领取项（预购线性解锁可领量、创世 YT、辅助池分成、LP 费——2026-11-03 用户裁定 LP 扩为四池聚合：主池+辅助池 POL/uAsset、PT/uAsset、PT/POL 按币归并一张卡，一次领取带全部有待领费的池 key）集中第五签，`?tab=claim` 深链；契约见 component-contract §38；退款领取（每地址一次；POLend 杠杆退款领受益人、普通/预购退款领领取人——无代付下两者同为本账户）仍在退款态 `.refund-settle` 整区，与领取中心阶段互斥不共面 |
 | 链部署状态（跨阶段，身份行内联） | `components/verse/verse-chains-row.tsx`：未上线的链（治理链与 Spoke 同规则，2026-11-01 治理链徽章并入同一状态面）在**链图标右上角**带一个小转圈（同 `.tx-status` 三步条 spinner），该链上线后转圈消失；只要仍有链在注册，点击**图标或「Spoke chains」文案**弹出逐链状态面板（注册中 / 已上线），全部上线后恢复为普通标签（不可点）。数据源同 Launch 弹窗（各链 launcher `getStageByVerseId`，revert=未落地；`omnichainIds` 是注册请求、不是落地证据）；RSC 首读后客户端 5s 轮询；`omnichainIds` 为空不渲染角标也不可弹窗（样本 快照无该字段→普通图标）。 |
 
 **Locked/Unlocked 态**：交易台持久区（`VerseTradeDesk`，规范见 verse-trade.md）+ 五标签（`VerseTabs`，白名单 `liquidity|pol|vault|dao|claim`——components/global/routes.ts `VERSE_TAB_KEYS`；第五签=领取中心，`ClaimCenterProvider` 包住标签区共享一次 entitlements 读）。
@@ -40,7 +40,7 @@ Verse 元数据/阶段=RPC（阶段变更需链上交易触发——lifecycle.md
 
 ## 4. URL 状态
 
-路径参数 `[verseId]`；查询参数 `?tab=liquidity|pol|vault|dao`（白名单外回落 liquidity）+ `?action=withdraw`（vault 标签初始视图）；`#participate` 锚点（参与面板直达，可分享）。
+路径参数 `[verseId]`；查询参数 `?tab=liquidity|pol|vault|dao`（白名单外回落 liquidity）+ `?action=withdraw`（vault 标签初始视图）+ `?chain=`（**视角链**：命中落地集即该链副本，未注册链=空态+switch 按钮[目标=治理链，治理链未落地则第一落地链]，不静默回落治理链；无参=治理链 canonical；全局页面链的详情页镜像，钱包静默跟随页面链）；`#participate` 锚点（参与面板直达，可分享）。
 
 ## 5. 文案键
 

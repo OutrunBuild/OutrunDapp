@@ -13,7 +13,8 @@
 
 ### GS-2 链选择器（钱包链切换）
 
-- 链集=deployments 动态读取（不写死，当前=三测试链）；切换=仅切钱包链，不写 URL、不切数据源（2026-09-24 用户裁定，登记于 component-contract.md；选择器读写账户中心 `chainId`）；discovery 的 `?chain=` 过滤归该页自有下拉，与本选择器独立；跨链操作（Portfolio BridgeDialog）源/目标链独立于本选择器
+- 链集=deployments 动态读取（不写死，当前=三测试链）；切换=切页面链（`usePageChain`，钱包静默跟随），不写 URL、不切数据源（2026-09-24 用户裁定，登记于 component-contract.md）；discovery 的 `?chain=` 过滤归该页自有下拉，与本选择器独立；跨链操作（Portfolio BridgeDialog）源/目标链独立于本选择器
+- 不渲染面：首页、发现页、推荐页、设计系统页（纯展示/自有链过滤），以及 `/portfolio`（全链页；Bridge From/To、Mint 链芯片、行所在链写操作各自选链，见 2026-11-23 决议）
 - 未部署内容（B2）在选择器中禁用+说明
 
 ### GS-3 钱包选择器
@@ -31,6 +32,7 @@
 ### GS-5 跨链消息详情（承载于 GS-4）
 
 - 跨链阶段组件规范（与 Portfolio BridgeDialog 同源复用）：纯转账两阶段/质押类三阶段（见 GS-4）；各阶段独立成败；滞留态=「已发出未到账，资金不丢」+恢复路径按类型：纯转账=LayerZero 消息重试（自动推进，无 compose 帧、不适用 settlePendingCompose——interoperation-details.md:56,93）+「请求重试」手动入口（stored payload 的 retry 交易由用户付费发起——实装细节随 ABI 冻结）；质押类=手动恢复（settlePendingCompose，接收人可调——SPEC-M11 §4.3）
+- 实装去向：Bridge 纯转账的在途状态落在资产卡片铭牌行的跨链状态按钮 + 跨链状态弹窗（`component-contract.md` §48），本节的阶段组件不再单独落地。
 
 ### GS-6 通知中心（**v1 延后**——决议 007）
 
