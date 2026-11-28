@@ -111,8 +111,9 @@ export function ActionZone({
   const copy = getCopy(locale)
   const center = useAccountCenter()
   // One claim flow for the whole zone. It lives HERE, above the section's empty return: the
-  // claimed row retires as soon as the ledger re-read sees the flipped flags, and a flow owned
-  // by the row (or the section) would unmount its own receipt the moment the claim landed.
+  // shared flow retires the claimed row on the confirmed outcome (the ledger re-read follows
+  // as reconciliation), and a flow owned by the row (or the section) would unmount its own
+  // receipt the moment the claim landed.
   const claim = useRefundClaim(locale)
   const [claimed, setClaimed] = useState<RefundHolding | null>(null)
   const cards = actions.filter((action) => action.kind === 'protection')

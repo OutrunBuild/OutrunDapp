@@ -12,9 +12,9 @@
  * All zones stay resident in the DOM (RSC straight-out). The to-do zone's own face follows
  * the live ledger — the zone component renders nothing when it has no rows — but its wrap is
  * never unmounted: the zone owns a write flow (the in-place refund claim), and the claimed row
- * retires the moment the ledger re-read sees the flipped flags; unmounting the wrap with the
- * last row would tear down the receipt the user is still reading. The to-do TAB does follow
- * the row count. Without JS no zone is hidden (graceful degradation); #pf-* in-page anchors inside the deck (the vault
+ * retires on the confirmed outcome, a beat before the ledger re-read lands with the flipped
+ * flags; unmounting the wrap with the last row would tear down the receipt the user is still
+ * reading. The to-do TAB does follow the row count. Without JS no zone is hidden (graceful degradation); #pf-* in-page anchors inside the deck (the vault
  * signpost card CTA etc.) may
  * target hidden zones — a native anchor cannot scroll without a box in the layout, so the deck
  * takes over as zone switch + scroll into place; page-head KPI anchors sit outside the deck and

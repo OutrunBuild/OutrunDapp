@@ -48,6 +48,12 @@ import { useAccountCenter } from '../global/use-account-center'
 import { usePageChain } from '../global/page-chain-provider'
 import { useVerseWriteNonce } from '../global/verse-write-signal'
 import { publishLiveLedgerZones } from '../global/live-presence'
+import {
+  claimedRefundKinds,
+  refundLegsRemaining,
+  useRetiredRefundClaims,
+  type RefundClaimRetirements,
+} from '../global/refund-claim-retirement'
 import { fetchOpenCdpPositions } from './cdp-position-hints'
 import { browserReaderFor, type WalletProviderReader } from '../global/wallet-provider-reader'
 import type { VerseHead } from './verse-scan-heads'
@@ -209,14 +215,38 @@ export function protectionActionsFromLegs(
   return actions
 }
 
+/** Whether a refund row still has an unretired leg on this chain. A row reduced to nothing is
+ *  hidden; a row with a remaining kind (e.g. an interest leg a later probe could read) stays
+ *  visible. */
+export function refundRowVisible(
+  row: RefundHolding,
+  chainId: number,
+  account: string | null,
+  retiredClaims: RefundClaimRetirements,
+): boolean {
+  const claimed = claimedRefundKinds(account, chainId, row.verse.id, retiredClaims)
+  return refundLegsRemaining(row.legs, claimed).length > 0
+}
+
 /** Page-level presence predicate for the all-zones-empty gate (live-presence.ts): mirrors the
  *  SSR hasZoneData face — five zone row arrays; zero rows are already filtered at the row
- *  builders, so a non-empty array is a real holding, not a placeholder. */
-export function ledgerZonesPresent(ledger: PortfolioLedger): boolean {
+ *  builders, so a non-empty array is a real holding, not a placeholder. A fully retired refund
+ *  row is already claimed: it must not keep the empty gate "present" while the probe catches
+ *  up. */
+export function ledgerZonesPresent(
+  ledger: PortfolioLedger,
+  retiredClaims?: { account: string | null; claims: RefundClaimRetirements },
+): boolean {
+  const refundPresent =
+    retiredClaims == null
+      ? ledger.refunds.length > 0
+      : ledger.refunds.some((row) =>
+          refundRowVisible(row, ledger.chainId, retiredClaims.account, retiredClaims.claims),
+        )
   return (
     ledger.assets.length > 0 ||
     ledger.savings.length > 0 ||
-    ledger.refunds.length > 0 ||
+    refundPresent ||
     ledger.cdpPositions.length > 0 ||
     ledger.vaultRows.length > 0 ||
     ledger.actions.length > 0
@@ -1261,6 +1291,51 @@ export function mergeChainLedgers(
   }
 }
 
+/** Rows a confirmed (one-shot) claim has already retired. Applied after every chain merge, so
+ *  a stale probe result cannot bring the claimed legs back; the probe later converges on the
+ *  same state. A row with a remaining kind stays visible with its amount re-summed. Pure —
+ *  pinned by the suite. */
+export function withoutRetiredRefunds(
+  refunds: readonly RefundHolding[],
+  account: string | null,
+  retiredClaims: RefundClaimRetirements,
+): RefundHolding[] {
+  if (account == null || retiredClaims.size === 0) return [...refunds]
+  const visible: RefundHolding[] = []
+  for (const row of refunds) {
+    if (row.chainId == null) {
+      visible.push(row)
+      continue
+    }
+    const claimed = claimedRefundKinds(account, row.chainId, row.verse.id, retiredClaims)
+    if (claimed == null) {
+      visible.push(row)
+      continue
+    }
+    const legs = refundLegsRemaining(row.legs, claimed)
+    if (legs.length === 0) continue
+    visible.push({
+      ...row,
+      legs,
+      amount: legs.reduce((sum, leg) => sum + leg.amount, 0),
+    })
+  }
+  return visible
+}
+
+/** Remove fully retired refund rows from the to-do count; a row that still has a leg counts
+ *  (the amount may have shrunk, but it is still a to-do). Pure — pinned by the suite. */
+export function adjustActionCount<T extends { actionCount: number; claimableVerses: number }>(
+  signals: T,
+  totalRefunds: number,
+  visibleRefunds: number,
+): T {
+  const hidden = totalRefunds - visibleRefunds
+  return hidden === 0
+    ? signals
+    : { ...signals, actionCount: Math.max(0, signals.actionCount - hidden) }
+}
+
 /** All-chain portfolio ledger for the connected wallet. Every landed chain is probed in
  *  parallel through its browser read client and the results merge into one face, so the page's
  *  data never depends on the chain selector (the selector still governs chain-bound asset
@@ -1278,6 +1353,7 @@ export function useAllChainLedger(
   const center = useAccountCenter()
   const { pageChainId } = usePageChain()
   const writeNonce = useVerseWriteNonce()
+  const retiredClaims = useRetiredRefundClaims()
   const activeWalletProvider = useActiveEip1193Provider()
 
   // The page chain only gates liveness (parity with the former single-chain hook: a connected
@@ -1352,13 +1428,28 @@ export function useAllChainLedger(
   }, [active, account, pricesKey, versesKey, writeNonce, activeWalletProvider, endpointsKey])
 
   const merged = useMemo(() => mergeChainLedgers(Object.values(ledgers)), [ledgers])
+  // A confirmed claim retires its row locally; the probe's stale first read must not bring it
+  // back. The action count subtracts exactly the rows this filter hides (a settled probe
+  // removes them from `merged.refunds` too, so the adjustment never double-counts).
+  const refunds = useMemo(
+    () => withoutRetiredRefunds(merged.refunds, account, retiredClaims),
+    [merged.refunds, account, retiredClaims],
+  )
+  const signals = useMemo(
+    () => adjustActionCount(merged.signals, merged.refunds.length, refunds.length),
+    [merged.signals, merged.refunds.length, refunds.length],
+  )
 
   // Zone presence for the page-level all-zones-empty gate: a landed ledger with any zone's rows
   // decides "not empty" exactly like the SSR hasZoneData face (zero rows are already filtered at
   // the row builders). No connected wallet, nothing to publish.
   useEffect(() => {
-    publishLiveLedgerZones(Object.values(ledgers).some(ledgerZonesPresent))
-  }, [ledgers])
+    publishLiveLedgerZones(
+      Object.values(ledgers).some((ledger) =>
+        ledgerZonesPresent(ledger, { account, claims: retiredClaims }),
+      ),
+    )
+  }, [ledgers, account, retiredClaims])
 
-  return { ...merged, byChain: ledgers }
+  return { ...merged, refunds, signals, byChain: ledgers }
 }

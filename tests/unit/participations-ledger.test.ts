@@ -5,11 +5,15 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  foldRetiredRefundRows,
   multicallLeg,
   participationHoldings,
   participationTotals,
   stageFromChain,
+  unrefundedPrincipal,
 } from '../../components/portfolio/participations-zone';
+import { refundClaimKey } from '../../components/global/refund-claim-retirement';
+import type { ParticipationRow } from '@/lib/data/site-data';
 
 describe('multicallLeg (allowFailure unwrap)', () => {
   it('unwraps a successful entry', () => {
@@ -46,6 +50,88 @@ describe('participationTotals (ledger row math)', () => {
 
   it('returns null for a row summing to zero (nothing held, nothing owed)', () => {
     expect(participationTotals(0n, 0n, 0n, 6)).toBeNull();
+  });
+});
+
+describe('unrefundedPrincipal (refund rows)', () => {
+  const piece = (
+    chainId: number,
+    normal: number,
+    preorder: number,
+    flags: { normal: boolean; preorder: boolean },
+  ) => ({
+    chainId,
+    genesis: { total: normal + preorder, normal, leverage: 0, preorder, stakeRoute: false },
+    refundFlags: flags,
+  });
+
+  const claimsFor = (kinds: readonly ('normal' | 'preorder' | 'leverage')[]) =>
+    new Map([[refundClaimKey('0xabc', 11155111, '7'), new Set(kinds)]]);
+
+  it('sums only the unrefunded launcher legs', () => {
+    const pieces = [
+      piece(11155111, 10, 1, { normal: false, preorder: false }),
+      piece(421614, 5, 2, { normal: true, preorder: false }),
+    ];
+    expect(unrefundedPrincipal(pieces, null, '7', new Map())).toBe(13);
+  });
+
+  it('zeroes only the retired kind, even when the RPC read is behind', () => {
+    const pieces = [
+      piece(11155111, 10, 1, { normal: false, preorder: false }),
+      piece(421614, 5, 2, { normal: true, preorder: false }),
+    ];
+    const retired = claimsFor(['normal']);
+    expect(unrefundedPrincipal(pieces, '0xabc', '7', retired)).toBe(3);
+    // Another wallet has not claimed: the raw read stands.
+    expect(unrefundedPrincipal(pieces, '0xdef', '7', retired)).toBe(13);
+  });
+
+  it('drops an unreadable flag read instead of counting it as unrefunded', () => {
+    const pieces = [
+      { ...piece(11155111, 10, 1, { normal: false, preorder: false }), refundFlags: null },
+    ];
+    expect(unrefundedPrincipal(pieces, null, '7', new Map())).toBeNull();
+  });
+
+  it('a fully retired chain is zero even when this scan could not read its flags', () => {
+    const pieces = [
+      { ...piece(11155111, 10, 1, { normal: false, preorder: false }), refundFlags: null },
+    ];
+    expect(unrefundedPrincipal(pieces, '0xabc', '7', claimsFor(['normal', 'preorder']))).toBe(0);
+  });
+
+  it('a partially retired chain with unreadable flags stays unknown for the unclaimed leg', () => {
+    const pieces = [
+      { ...piece(11155111, 10, 1, { normal: false, preorder: false }), refundFlags: null },
+    ];
+    expect(unrefundedPrincipal(pieces, '0xabc', '7', claimsFor(['normal']))).toBeNull();
+  });
+
+  it('re-folds only refund rows from the last scan pieces', () => {
+    const pieces = [piece(11155111, 10, 1, { normal: false, preorder: false })];
+    const row = {
+      verse: { id: '7', stage: 'refund' },
+      genesis: null,
+      holdings: null,
+      chains: null,
+      totalUAsset: null,
+      unrefundedTotal: 11,
+    } as unknown as ParticipationRow;
+    const genesisRow = {
+      ...row,
+      verse: { ...row.verse, stage: 'genesis' },
+      unrefundedTotal: undefined,
+    } as ParticipationRow;
+    const next = foldRetiredRefundRows(
+      [row, genesisRow],
+      new Map([['7', { pieces }]]),
+      '0xabc',
+      claimsFor(['normal']),
+    );
+    expect(next[0].unrefundedTotal).toBe(1);
+    // Non-refund rows keep their identity (the fold only touches refund rows).
+    expect(next[1]).toBe(genesisRow);
   });
 });
 

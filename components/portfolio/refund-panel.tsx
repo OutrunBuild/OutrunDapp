@@ -5,7 +5,8 @@
 // ruling) — it is the zone's second kind, after the protection-window reminder — but it is a
 // ledger, not an alert: it rides a Data-surface panel with the zone instead of a floating card.
 // Purely presentational: the zone owns the claim flow, because the dialogs have to outlive the
-// row, which retires the moment the ledger re-read sees the flipped one-shot flags.
+// row, which the shared flow retires from the confirmed outcome (the ledger re-read follows as
+// reconciliation).
 import Link from 'next/link'
 
 import type { Locale } from '@/lib/data/site-data'

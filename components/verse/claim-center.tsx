@@ -149,11 +149,11 @@ export function ClaimCenterProvider({
   const [liveKnown, setLiveKnown] = useState(false)
   const [liveFailed, setLiveFailed] = useState(false)
   const [readNonce, setReadNonce] = useState(0)
-  // Post-write re-read: the tx center bumps this signal on every confirmed verse-scoped
-  // write. It is the only trigger that recovers the read-after-write race on the public
-  // browser RPC — the settle window (+3s/+8s) overwrites a stale read that landed before
-  // the backend node synced the receipt's block. Without the subscription a single stale
-  // round right after a claim pinned the pre-claim numbers until a focus re-read.
+  // Post-write re-read: the tx center bumps this signal once the browser RPC can serve the
+  // write's receipt (verse-write-signal polls for it; a bounded 3s/8s fallback covers an
+  // unreadable channel). That visibility condition — not a fixed delay — is what closes the
+  // read-after-write race; without the subscription a stale round pinned the pre-claim
+  // numbers until a focus re-read.
   const writeNonce = useVerseWriteNonce()
   const [tabRetention, setTabRetention] = useState(false)
   const refresh = useCallback(() => setReadNonce((nonce) => nonce + 1), [])

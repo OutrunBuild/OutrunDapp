@@ -41,6 +41,11 @@ import {
 } from './participation-claim-dialog'
 import { getCopy } from '../global/copy'
 import { publishLiveParticipations } from '../global/live-presence'
+import {
+  claimedRefundKinds,
+  useRetiredRefundClaims,
+  type RefundClaimRetirements,
+} from '../global/refund-claim-retirement'
 import { parseVerseIdParam, verseHref } from '../global/routes'
 import { formatAmount, formatDay, SectionHeading, StageBadge } from '../global/signal-ui'
 import { useAccountCenter } from '../global/use-account-center'
@@ -985,6 +990,62 @@ type ChainScanPiece = {
   preorder: ParticipationChainPosition['entitlements']['preorder']
 }
 
+/** Unrefunded principal of one refund-stage verse across its chain pieces: a chain whose
+ *  flags are unreadable contributes nothing (never asserts unrefunded), and a locally retired
+ *  (confirmed) leg contributes zero. A claimed kind is known zero even when this scan could
+ *  not read the flags; an *unclaimed* kind remains unknown until the scan reads them. Pure —
+ *  pinned by the suite. */
+export function unrefundedPrincipal(
+  pieces: ReadonlyArray<Pick<ChainScanPiece, 'chainId' | 'genesis' | 'refundFlags'>>,
+  account: string | null,
+  verseId: string,
+  retiredClaims: RefundClaimRetirements,
+): number | null {
+  return sumUsd(
+    pieces.map((piece) => {
+      if (piece.genesis == null) return null
+      const claimed = claimedRefundKinds(account, piece.chainId, verseId, retiredClaims)
+      const normalClaimed = claimed?.has('normal') ?? false
+      const preorderClaimed = claimed?.has('preorder') ?? false
+      const flags = piece.refundFlags
+      // Both components known: the claimed ones are final zero; the others keep the flag read.
+      if (normalClaimed && preorderClaimed) return 0
+      if (flags == null) return null
+      const normal = normalClaimed ? 0 : flags.normal ? 0 : piece.genesis.normal
+      const preorder = preorderClaimed ? 0 : flags.preorder ? 0 : piece.genesis.preorder
+      return normal + preorder
+    }),
+  )
+}
+
+/** Re-fold only the refund rows against the current retirement set. The scan stays the data
+ *  source; a retirement never re-reads a chain. Pure — pinned by the suite. */
+export function foldRetiredRefundRows(
+  rows: readonly ParticipationRow[],
+  byVerse: ReadonlyMap<
+    string,
+    { pieces: ReadonlyArray<Pick<ChainScanPiece, 'chainId' | 'genesis' | 'refundFlags'>> }
+  >,
+  account: string,
+  retiredClaims: RefundClaimRetirements,
+): ParticipationRow[] {
+  return rows.map((row) => {
+    if (row.verse.stage !== 'refund') return row;
+    const pieces = byVerse.get(row.verse.id)?.pieces;
+    if (pieces == null) return row;
+    return {
+      ...row,
+      unrefundedTotal: unrefundedPrincipal(pieces, account, row.verse.id, retiredClaims),
+    };
+  });
+}
+
+type ParticipationFoldInputs = {
+  account: string
+  byVerse: Map<string, { head: ParticipationCandidate; pieces: ChainScanPiece[] }>
+  rates: Record<string, number | null>
+}
+
 /** Scan one landed chain's ledgers for the given (verse, chain) heads. All rounds ride the
  *  chain's own browser client + deployment addresses; failures null their own leg only. */
 async function scanVerseChain(
@@ -1710,6 +1771,19 @@ export function ParticipationsZone({
   // Focus re-read: participations confirmed elsewhere (verse page in this tab included) bump
   // the on-chain ledgers without remounting this zone.
   const [readNonce, setReadNonce] = useState(0)
+  // A confirmed refund claim retires its claimed legs locally. The scan fold reads the latest
+  // retirement when it lands; the effect below re-derives only the refund rows from the last
+  // scan's pieces, so a retirement never becomes a full re-scan (or a transient blank list).
+  const retiredClaims = useRetiredRefundClaims()
+  const retiredClaimsRef = useRef(retiredClaims)
+  useEffect(() => {
+    retiredClaimsRef.current = retiredClaims
+  }, [retiredClaims])
+  const scanInputsRef = useRef<ParticipationFoldInputs | null>(null)
+  const liveRowsRef = useRef<ParticipationRow[] | null>(liveRows)
+  useEffect(() => {
+    liveRowsRef.current = liveRows
+  }, [liveRows])
 
   useEffect(() => {
     if (!walletReady) return
@@ -1811,6 +1885,8 @@ export function ParticipationsZone({
           })
         })
 
+        scanInputsRef.current = { account, byVerse, rates: uAssetUsdBySymbol }
+
         const next: ParticipationRow[] = []
         byVerse.forEach(({ head, pieces }) => {
           // Group assignment: any locked chain pins the row to Locked (the funds are still
@@ -1835,17 +1911,15 @@ export function ParticipationsZone({
               totals.reduce((sum, t) => sum + pick(t), 0)
             // Refund rows fold the unrefunded portion per chain: the contract never zeroes
             // refunded funds, so the ledger's isRefunded flags are the only truth — a chain
-            // whose flag read failed contributes nothing (never asserts unrefunded)
+            // whose flag read failed contributes nothing (never asserts unrefunded). A locally
+            // retired (confirmed) claim is the one exception: the receipt proves zero.
             const unrefunded =
               stage === 'refund'
-                ? sumUsd(
-                    pieces.map((piece) => {
-                      if (piece.genesis == null || piece.refundFlags == null) return null
-                      return (
-                        (piece.refundFlags.normal ? 0 : piece.genesis.normal) +
-                        (piece.refundFlags.preorder ? 0 : piece.genesis.preorder)
-                      )
-                    }),
+                ? unrefundedPrincipal(
+                    pieces,
+                    account,
+                    verse.id,
+                    retiredClaimsRef.current,
                   )
                 : null
             next.push({
@@ -1932,6 +2006,27 @@ export function ParticipationsZone({
       cancelled = true
     }
   }, [walletReady, center.address, candidates, readNonce])
+
+  // A confirmed refund claim only changes refund rows' unrefunded fold: re-derive from the last
+  // scan's pieces instead of re-reading every chain. The scan itself reads the latest retirement
+  // through retiredClaimsRef for a scan that lands after the claim.
+  useEffect(() => {
+    const inputs = scanInputsRef.current
+    const current = liveRowsRef.current
+    const account = center.address
+    if (
+      !walletReady ||
+      inputs == null ||
+      account == null ||
+      inputs.account !== account ||
+      current == null
+    ) {
+      return
+    }
+    const next = foldRetiredRefundRows(current, inputs.byVerse, account, retiredClaims)
+    setLiveRows(next)
+    publishParticipationUsdTotal(account, participationTotalUsd(next, inputs.rates))
+  }, [retiredClaims, walletReady, center.address])
 
   const displayRows = !real ? rows : (liveRows ?? [])
   const rowsToRender = displayRows

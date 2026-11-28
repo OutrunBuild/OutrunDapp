@@ -7,6 +7,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  adjustActionCount,
   assetRowsFromLegs,
   cdpRowFromLegs,
   ledgerZonesPresent,
@@ -14,13 +15,26 @@ import {
   protectionActionsFromLegs,
   psmPairFromLegs,
   refundHoldingsFromLegs,
+  refundRowVisible,
   savingsRowFromLegs,
   settledClusterLayout,
   splitRedeemQueue,
   sweepIdWindow,
   VAULT_CLUSTER_CALLS_PER_VERSE,
   vaultRowFromLegs,
+  withoutRetiredRefunds,
 } from '../../components/portfolio/live-balances';
+import type { PortfolioLedger, RefundHolding } from '../../components/portfolio/live-balances';
+import { refundClaimKey } from '../../components/global/refund-claim-retirement';
+
+const refundHolding = (chainId: number | null, verseId: string): RefundHolding => ({
+  chainId,
+  verse: { id: verseId, symbol: 'OSMK', name: 'Outrun Smoke Verse' },
+  raiseAsset: 'UUSD',
+  legs: [{ kind: 'normal', amount: 30_000 }],
+  amount: 30_000,
+  usdPrice: 1,
+});
 
 const CHAIN = { chainId: 97, chainName: 'BNB Smart Chain Testnet' };
 
@@ -429,6 +443,40 @@ describe('protectionActionsFromLegs', () => {
 // The page-level all-zones-empty gate (live-presence.ts) decides "not empty" off the landed
 // ledger's five zone row arrays; zero rows are filtered at the row builders, so counts are the
 // whole predicate — the cast rows below only carry a length.
+describe('withoutRetiredRefunds', () => {
+  const rows = [refundHolding(11155111, '7'), refundHolding(421614, '7')];
+  const retired = new Map([[refundClaimKey('0xABC', 11155111, '7'), new Set(['normal'] as const)]]);
+
+  it('drops a fully claimed row and leaves the other chain alone', () => {
+    expect(withoutRetiredRefunds(rows, '0xabc', retired)).toEqual([rows[1]]);
+  });
+
+  it('keeps a row whose other leg is still unclaimed', () => {
+    const partial = {
+      ...refundHolding(11155111, '7'),
+      legs: [
+        { kind: 'normal' as const, amount: 10_000 },
+        { kind: 'preorder' as const, amount: 1_000 },
+      ],
+      amount: 11_000,
+    };
+    const [row] = withoutRetiredRefunds([partial], '0xabc', retired);
+    expect(row.legs).toEqual([{ kind: 'preorder', amount: 1_000 }]);
+    expect(row.amount).toBe(1_000);
+    expect(refundRowVisible(partial, 11155111, '0xabc', retired)).toBe(true);
+    expect(refundRowVisible(rows[0], 11155111, '0xabc', retired)).toBe(false);
+  });
+
+  it('is account-scoped and inert without a wallet', () => {
+    expect(withoutRetiredRefunds(rows, '0xdef', retired)).toEqual(rows);
+    expect(withoutRetiredRefunds(rows, null, retired)).toEqual(rows);
+  });
+
+  it('is a no-op for an empty retirement map', () => {
+    expect(withoutRetiredRefunds(rows, '0xabc', new Map())).toEqual(rows);
+  });
+});
+
 describe('ledgerZonesPresent', () => {
   const emptyLedger = {
     chainId: CHAIN.chainId,
@@ -458,6 +506,48 @@ describe('ledgerZonesPresent', () => {
     ] as const) {
       expect(ledgerZonesPresent({ ...emptyLedger, [zone]: [oneRow] })).toBe(true);
     }
+  });
+
+  it('a retired refund row keeps the page present only while a leg remains', () => {
+    const ledger = {
+      ...emptyLedger,
+      refunds: [
+        {
+          ...refundHolding(null, '7'),
+          legs: [
+            { kind: 'normal' as const, amount: 10_000 },
+            { kind: 'preorder' as const, amount: 1_000 },
+          ],
+          amount: 11_000,
+        },
+      ],
+    } satisfies PortfolioLedger;
+    const normalOnly = new Map([
+      [refundClaimKey('0xabc', CHAIN.chainId, '7'), new Set(['normal'] as const)],
+    ]);
+    expect(ledgerZonesPresent(ledger, { account: '0xabc', claims: normalOnly })).toBe(true);
+    const both = new Map([
+      [refundClaimKey('0xabc', CHAIN.chainId, '7'), new Set(['normal', 'preorder'] as const)],
+    ]);
+    expect(ledgerZonesPresent(ledger, { account: '0xabc', claims: both })).toBe(false);
+    // Another wallet has not claimed: the same row must stay present.
+    expect(ledgerZonesPresent(ledger, { account: '0xdef', claims: both })).toBe(true);
+    // The one-argument form keeps the raw face (tests / callers without a retirement set).
+    expect(ledgerZonesPresent(ledger)).toBe(true);
+  });
+});
+
+describe('adjustActionCount', () => {
+  it('subtracts only fully retired refund rows from the to-do count', () => {
+    const signals = { actionCount: 3, claimableVerses: 2 };
+    expect(adjustActionCount(signals, 2, 2)).toEqual(signals);
+    expect(adjustActionCount(signals, 2, 1)).toEqual({ actionCount: 2, claimableVerses: 2 });
+    expect(adjustActionCount(signals, 2, 0)).toEqual({ actionCount: 1, claimableVerses: 2 });
+    // A probe that already dropped the row is not subtracted twice.
+    expect(adjustActionCount({ actionCount: 1, claimableVerses: 2 }, 0, 0)).toEqual({
+      actionCount: 1,
+      claimableVerses: 2,
+    });
   });
 });
 

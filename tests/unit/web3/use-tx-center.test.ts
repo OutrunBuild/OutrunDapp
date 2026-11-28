@@ -147,8 +147,52 @@ describe('use-tx-center post-write refresh gate', () => {
     // The client-side twin fires in the same gate, and the re-render rides the refresh
     // (invalidate + prime BEFORE router.refresh — the reverse order replays warm pre-write data).
     expect(H.notifyVerseWrite).toHaveBeenCalledTimes(1);
+    expect(H.notifyVerseWrite).toHaveBeenCalledWith({
+      chainId: 11155111,
+      verseId: '21',
+      txHash: H.HASH_FIRST,
+    });
     await waitFor(() => expect(H.routerRefresh).toHaveBeenCalledTimes(1));
     expectRefreshBeforeReRender();
+  });
+
+  it('does not reuse a previous run hash when this run dispatches no hash', async () => {
+    const flow = renderFlow();
+    H.runDirect.mockImplementation(async (_spec: WriteSpec, deps: ExecDeps) => {
+      deps.dispatch({ type: 'tx-signed', hash: H.HASH_FIRST });
+      return 'confirmed';
+    });
+
+    await act(async () => {
+      await flow().executeSession(writeSpec());
+    });
+    await waitFor(() => expect(H.notifyVerseWrite).toHaveBeenCalledTimes(1));
+    expect(H.notifyVerseWrite).toHaveBeenLastCalledWith({
+      chainId: 11155111,
+      verseId: '21',
+      txHash: H.HASH_FIRST,
+    });
+
+    // Second run: the wallet omits a transaction hash (5792 bundle without receipts). The
+    // previous run's hash must not leak into this run's signal or server gate.
+    H.notifyVerseWrite.mockClear();
+    H.refreshVerseAfterWrite.mockClear();
+    H.runDirect.mockImplementation(async (): Promise<WriteOutcome> => 'confirmed');
+    await act(async () => {
+      flow().reset();
+      await flow().executeSession(writeSpec());
+    });
+
+    await waitFor(() => expect(H.notifyVerseWrite).toHaveBeenCalledTimes(1));
+    expect(H.notifyVerseWrite).toHaveBeenLastCalledWith({
+      chainId: 11155111,
+      verseId: '21',
+    });
+    await waitFor(() => expect(H.refreshVerseAfterWrite).toHaveBeenCalledTimes(1));
+    expect(H.refreshVerseAfterWrite).toHaveBeenLastCalledWith({
+      chainId: 11155111,
+      verseId: '21',
+    });
   });
 
   it('refreshes nothing for an abandoned run (reset bumps the generation mid-flight)', async () => {
@@ -219,6 +263,25 @@ describe('use-tx-center post-write refresh gate', () => {
 
     expect(H.refreshVerseAfterWrite).not.toHaveBeenCalled();
     expect(H.notifyVerseWrite).not.toHaveBeenCalled();
+    expect(H.routerRefresh).not.toHaveBeenCalled();
+  });
+
+  it('notifies client probes with the write chain and hash for a portfolio write (no server refresh)', async () => {
+    const flow = renderFlow();
+    const portfolio = writeSpec({
+      writeScope: { kind: 'portfolio', chainId: 11155111 },
+    });
+
+    await act(async () => {
+      await flow().executeSession(portfolio);
+    });
+
+    await waitFor(() => expect(H.notifyVerseWrite).toHaveBeenCalledTimes(1));
+    expect(H.notifyVerseWrite).toHaveBeenCalledWith({
+      chainId: 11155111,
+      txHash: H.HASH_FIRST,
+    });
+    expect(H.refreshVerseAfterWrite).not.toHaveBeenCalled();
     expect(H.routerRefresh).not.toHaveBeenCalled();
   });
 

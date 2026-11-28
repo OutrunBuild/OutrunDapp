@@ -13,11 +13,12 @@
     - 基线 = `getVerse` 逐链行 `chainAggregates`；该链的即时值来自客户端探针（浏览器 RPC，钱包无关）。
     - 个人全链合计（「你的参与」）= 渲染链的钱包 provider 读 + 兄弟链 on-demand server action（`lib/data/verse-reads.ts`）。
     - 参与地址 = omni 合计（逐链去重计数求和，跨链无身份可用）。
-  - **即时层（客户端探针）**：触发 = 写确认（`tx.display === 'confirmed'`）或账号/链切换；数据源 = 钱包 provider（与 receipt 同链同源），定向重读本次写影响的项、直接更新显示位。
-    - 参考实现 = `components/verse/genesis-live.tsx`（`VerseLiveProvider` + `writeNonce` 信号）与 faucet `probeRef`。
-    - 确认窗口兜底：`notifyVerseWrite`（tx center chokepoint 与跨链转账记录模块的到账时刻两个调用方）除立即 bump 外在 +3s/+8s 各补一次（`verse-write-signal.ts`）——负载均衡公共 RPC 的 read-after-write 不一致会让立即重读撞上未同步节点，而成功的 run 不重试，旧值会钉死到下一个无关触发器；新写清理旧窗口，固定爆发、非轮询。同参数探针共享在途 run（`trade-balances.ts` in-flight map），每次 bump 的成本是每读取形状一份批量读而非每挂载实例一份（同页通常两形状：带/不带 uAssetSymbol）。
+  - **即时层（客户端探针）**：触发 = 账号/链切换，或写信号在**浏览器读通道能服务本笔回执之后**bump；个人值读数走客户端读通道（`lib/web3/browser-rpc.ts` 的公共浏览器 RPC；点击链路/回执同源的读数走钱包 provider），定向重读本次写影响的项、直接更新显示位。
+    - 参考实现 = `components/verse/genesis-live.tsx`（`VerseLiveProvider` + `writeNonce` 信号）、faucet `probeRef`、退款行的 confirmed 本地退休（`components/global/refund-claim-retirement.ts`）。
+    - 可见性兜底：`notifyVerseWrite` 携带 `chainId + txHash` 时不再立即重读，而是以 400ms 轮询浏览器读通道的 `getTransactionReceipt`，回执可见才 bump（最多 8s）；回执可见后仍在 8s 边界补一次迟到确认（读通道多后端负载均衡，距边界 <1s 时跳过），3s/8s 固定回退保留给读通道不可用/无 hash 的到账事件（`verse-write-signal.ts`）。数据探针的第一次重读因此落在写后状态，不再用固定 3s 掩盖 read-after-write race；新写清理旧 run，固定爆发、非轮询。同参数探针共享在途 run（`trade-balances.ts` in-flight map），每次 bump 的成本是每读取形状一份批量读而非每挂载实例一份（同页通常两形状：带/不带 uAssetSymbol）。
+    - 一次性写（退款领取）在共享 flow 的 confirmed 回调里把已领取的 leg kinds 退休（`components/global/refund-claim-retirement.ts`）；台账行只在没有剩余 kind 时隐藏，参与合计只归零已领取的 kind，台账合并/页面空态只做对账，界面可见状态不等待探针。
     - 失败语义 = 只在钱包实链 ∈ 落地集时落值；读失败保持基线值（null 不覆盖）；账号/链/verse 变化清空（全量重置白名单点）。
-  - **中央层（服务端收敛，新写面零接线）**：触发 = `use-tx-center` 见 `outcome === 'confirmed'`，统一调 server action `refreshVerseAfterWrite`（`lib/data/write-refresh.ts`，自动携带本笔 tx hash）；作用域 = `WriteSpec.writeScope` 声明：`{ kind: 'verse', chainId, verseId }` 走 server action 收敛；`{ kind: 'portfolio', chainId }` 只触发客户端探针重跑（个人数值全为钱包 provider 读，服务端面无个人状态，无 server refresh 可言）。
+  - **中央层（服务端收敛，新写面零接线）**：触发 = `use-tx-center` 见 `outcome === 'confirmed'`，统一调 server action `refreshVerseAfterWrite`（`lib/data/write-refresh.ts`，自动携带本笔 tx hash）；作用域 = `WriteSpec.writeScope` 声明：`{ kind: 'verse', chainId, verseId }` 走 server action 收敛；`{ kind: 'portfolio', chainId }` 只触发客户端探针重跑（个人数值全为客户端读，服务端面无个人状态，无 server refresh 可言）。
     - 顺序 = 先等 subgraph 索引追平写入区块（receipt 区块定位，读不到回退安全头），再失效两层缓存（`GraphRepository.invalidateVerse` + `onchain-source invalidateVerseConfig`，含磁盘 seed），预热 `getVerse` 后 `router.refresh()`。
     - 轮询必须有界：失效早了冷读会把交易前数值重新入缓存并重置 TTL。
     - 收益 = 页面全部服务端数字（进度条/参与地址/门槛/未来新增字段）一次收敛。

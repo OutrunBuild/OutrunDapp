@@ -11,6 +11,9 @@
 // Post-write refresh = client probes only (the `portfolio` write scope): a refund flips
 // one-shot flags that every surface re-reads for itself, so the verse-scope server refresh
 // (subgraph gate + prime + router.refresh) bought nothing visible behind a ~20 s round trip.
+// The shared flow also retires the claimed legs locally on the confirmed outcome: the ledger
+// probe's first read can hit a public RPC backend that has not synced the write yet, and the
+// row must not wait for that retry.
 import { useState } from 'react'
 import type { Hex } from 'viem'
 
@@ -25,6 +28,7 @@ import {
 } from '@/lib/web3/session-actions'
 
 import { getCopy } from '../global/copy'
+import { retireRefundClaim } from '../global/refund-claim-retirement'
 import { formatAmount } from '../global/signal-ui'
 import { useAccountCenter } from '../global/use-account-center'
 import { useEnsureExecutionChain } from '../global/use-execution-chain'
@@ -46,7 +50,8 @@ export function refundLegLabel(kind: Participation['kind'], locale: Locale): str
 
 /** One refund claim flow: session alignment, the batched write and the receipt. A surface that
  *  can claim several verses mounts ONE of these and points it at the clicked row — the dialogs
- *  must outlive the row, which retires as soon as the re-read sees the flipped flags. */
+ *  must outlive the row, which the shared flow retires on the confirmed outcome (the ledger
+ *  re-read follows as reconciliation). */
 export function useRefundClaim(locale: Locale) {
   const center = useAccountCenter()
   const tx = useTxCenter()
@@ -89,6 +94,21 @@ export function useRefundClaim(locale: Locale) {
         verseId: BigInt(input.verseId),
       })
       const bigId = BigInt(input.verseId)
+      // A confirmed claim is final per leg (one-shot): retire the claimed kinds from every
+      // ledger surface now, so the receipt never sits over legs the lagging probe still
+      // reports. Kinds, not the whole row: a leg omitted by an unreadable flag read must stay
+      // claimable if a later probe can read it.
+      const settlement = {
+        account: eoa,
+        chainId: input.chainId,
+        verseId: String(input.verseId),
+        kinds: input.legs.map((leg) => leg.kind),
+      }
+      const confirmOptions = {
+        onOutcome: (outcome: WriteOutcome) => {
+          if (outcome === 'confirmed') retireRefundClaim(settlement)
+        },
+      }
       const batch: BatchExecution[] = []
       for (const leg of input.legs) {
         if (leg.kind === 'normal') batch.push(refundCall(session.launcher, bigId))
@@ -108,22 +128,28 @@ export function useRefundClaim(locale: Locale) {
         writeScope: { kind: 'portfolio' as const, chainId: session.chainId },
       }
       if (batch.length === 1) {
-        return await confirm.request({
-          expectedChainId: session.chainId,
-          batchCallData: batch[0].callData,
-          direct: { to: batch[0].target, data: batch[0].callData },
-          ...base,
-        })
+        return await confirm.request(
+          {
+            expectedChainId: session.chainId,
+            batchCallData: batch[0].callData,
+            direct: { to: batch[0].target, data: batch[0].callData },
+            ...base,
+          },
+          confirmOptions,
+        )
       }
       // Multi-leg claims ride the kernel batch / 5792 legs: the legs span launcher + POLend,
       // so no single direct call covers them.
-      return await confirm.request({
-        kernel: session.kernel,
-        expectedChainId: session.chainId,
-        batchCallData: encodeKernelExecute(batch),
-        calls: batch,
-        ...base,
-      })
+      return await confirm.request(
+        {
+          kernel: session.kernel,
+          expectedChainId: session.chainId,
+          batchCallData: encodeKernelExecute(batch),
+          calls: batch,
+          ...base,
+        },
+        confirmOptions,
+      )
     } catch {
       setResolveFailed(true)
       return undefined

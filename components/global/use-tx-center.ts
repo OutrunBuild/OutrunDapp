@@ -177,6 +177,9 @@ function useRealTxCenter(): WriteFlow {
   const begin = useCallback(
     (spec: WriteSpec) => {
       runSeqRef.current += 1;
+      // A run that never dispatches a real hash (5792 wallets that omit receipts) must not
+      // inherit the previous run's hash: the post-write gate would poll/refresh the wrong block.
+      lastHashRef.current = null;
       setActive(true);
       dispatch({ type: 'begin', review: spec.review ?? null, chainId: spec.expectedChainId });
     },
@@ -264,12 +267,24 @@ function useRealTxCenter(): WriteFlow {
       // tx-signed, which runCalls never dispatches) can still point at an earlier write.
       if (outcome === 'confirmed' && !deps.isStale() && spec.writeScope) {
         const scope = spec.writeScope;
+        const txHash = lastHashRef.current;
         // Client-side twin of the central refresh: mounted personal-value probes re-read
-        // their batch now. Portfolio values are wallet-provider reads entirely, so for the
-        // portfolio scope this probe re-run IS the convergence — no server refresh exists.
-        notifyVerseWrite(scope.kind === 'verse' ? scope : undefined);
+        // once the browser RPC can serve the write's receipt (verse-write-signal). Portfolio
+        // values are client-side reads entirely, so for the portfolio scope this probe
+        // re-run IS the convergence — no server refresh exists. The write's chain and hash
+        // ride along so the poll targets the right chain; the shared refund flow retires its
+        // own row from the confirmed outcome, independent of this re-read.
+        notifyVerseWrite({
+          chainId: scope.chainId,
+          ...(scope.kind === 'verse'
+            ? {
+                verseId: scope.verseId,
+                ...(scope.stageOnly ? { stageOnly: scope.stageOnly } : {}),
+              }
+            : {}),
+          ...(txHash ? { txHash } : {}),
+        });
         if (scope.kind === 'verse') {
-          const txHash = lastHashRef.current;
           void refreshVerseAfterWrite({
             chainId: scope.chainId,
             verseId: scope.verseId,
