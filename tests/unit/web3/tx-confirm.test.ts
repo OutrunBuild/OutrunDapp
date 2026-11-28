@@ -275,6 +275,8 @@ function confirmFlow(overrides: Partial<TxConfirmFlow> = {}): TxConfirmFlow {
     invalid: false,
     gasFailed: false,
     gasEditing: false,
+    checkingPrice: false,
+    priceNote: null,
     gasQuote: {
       ready: true,
       settled: true,
