@@ -45,7 +45,7 @@ const ALLOWLIST = {
   },
   dependencies: {
     zod: '4.6.7',
-    next: '16.4.3',
+    next: '16.4.6',
     react: '19.2.8',
     'react-dom': '19.2.8',
     'lucide-react': '1.37.0',

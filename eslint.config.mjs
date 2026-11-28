@@ -20,6 +20,7 @@ export default tseslint.config(
       'test-results/**',
       '.agents/**',
       '.claude/**',
+      '.codebuddy/**',
       '.dsh/**',
       '.pi/**',
       '.pi-glla/**',
@@ -37,6 +38,32 @@ export default tseslint.config(
     rules: {
       // Function parameters starting with `_` are intentional placeholders (e.g. signal-ui's empty SourceRef/LayoutNotes implementations)
       '@typescript-eslint/no-unused-vars': ['error', { argsIgnorePattern: '^_' }],
+    },
+  },
+  {
+    // spec §13 data-boundary lint, narrowed to the documented design (AGENTS.md: components take
+    // data only via the site-data facade): value-imports of the raw @/lib/data server modules are
+    // forbidden. The allowlist is the sanctioned surface — the facade, client-safe pure modules
+    // (types / verse-sort / graph/graph-port) and the 'use server' action modules (their value
+    // imports become action references; the module body never ships). Everything else under
+    // @/lib/data is the server read path and would drag server-only modules into the client
+    // bundle. `import type` stays free everywhere (allowTypeImports).
+    files: ['components/**/*.{ts,tsx}'],
+    rules: {
+      '@typescript-eslint/no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              regex:
+                '^@/lib/data(/(?!site-data([./]|$)|types([./]|$)|verse-sort([./]|$)|graph/graph-port([./]|$)|registration-spread([./]|$)|verse-reads([./]|$)|hub-registration-reads([./]|$)|write-refresh([./]|$)).+)?$',
+              message:
+                'value-importing raw @/lib/data server modules is forbidden in components: use the site-data facade, a "use server" action module, or import type only (AGENTS.md data boundary, spec §13)',
+              allowTypeImports: true,
+            },
+          ],
+        },
+      ],
     },
   },
 );

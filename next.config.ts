@@ -10,6 +10,11 @@ const nextConfig: NextConfig = {
   // next build must invoke the project's .bin/tsc (TS 7.0.2) for a real type check; type errors must not be ignored.
   experimental: {
     useTypeScriptCli: true,
+    // Client router cache for dynamic segments (default 0 = never cached). Chain switches and
+    // back/forward within 30s then render from the client cache instead of paying another
+    // server render; the window matches the data layer's 30s config cache, so this introduces
+    // no new staleness tier. Writes invalidate it via router.refresh() (the write pipeline).
+    staleTimes: { dynamic: 30 },
   },
   typescript: {
     // ignoreBuildErrors: true must never appear
