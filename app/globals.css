@@ -329,8 +329,6 @@ svg {
 }
 
 .chain-dialog__trigger {
-  /* Push to the right end of the topbar (the old status-cluster margin-inline-start:auto behavior) */
-  margin-inline-start: auto;
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);
@@ -547,6 +545,24 @@ div > .wallet-select__note:last-child {
 
 .login__link {
   color: var(--or-cyan);
+}
+
+/* Inline action inside a note line: keeps the note's type scale, only the
+   affordance differs from the surrounding sentence (native button reset). */
+.login__retry {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--or-cyan);
+  font: inherit;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.login__retry:focus-visible {
+  outline: 1px solid var(--or-cyan);
+  outline-offset: 2px;
 }
 
 @keyframes ui-pulse {
@@ -913,6 +929,21 @@ div > .wallet-select__note:last-child {
   --cb-bg: var(--accent-primary);
   --cb-border: var(--accent-primary);
   color: var(--color-bg) !important;
+}
+
+/* A button that is preparing its write (aria-busy, see DialogCta) takes no hover skin, no
+   press nudge and no click, whatever its variant: it is working, not offering itself for
+   another press. Its skin is simply its resting one — busy is not the native disabled
+   attribute, which would grey it into "this form cannot be used". */
+[data-slot='button'][aria-busy='true'] {
+  pointer-events: none;
+}
+
+/* The pending spinner leads the label inside a button: the button's own gap sets the distance,
+   so the spinner's trailing margin (tuned for the fee row, where it follows a number) is
+   dropped. */
+.swap-panel__cta-busy {
+  margin-inline-start: 0;
 }
 
 /* Ghost primary CTA "transparent signal panel":
@@ -2810,6 +2841,9 @@ div > .wallet-select__note:last-child {
 }
 
 .product-topbar__actions {
+  /* Right-flush owner: the selector can render null on info-only surfaces, so the
+     push-right lives on the cluster, not on the chain trigger */
+  margin-inline-start: auto;
   display: flex;
   align-items: center;
   gap: var(--space-2);
@@ -4090,6 +4124,30 @@ div > .wallet-select__note:last-child {
   display: inline-flex;
 }
 
+/* A landed chain icon is the view-chain switch (click = that chain's copy of the verse):
+   pointer affordance plus a hairline ring on hover/focus. The chain currently rendered
+   carries a 2px stage-brand ring at rest — --stage-color comes from the ancestor
+   .verse-hero[data-stage] (genesis yellow / locked magenta / unlocked cyan / refund orange).
+   The ring is 2px, not 1px: a 1px circle outline at this radius ghosts out under fractional
+   zoom / device-pixel scales, and the stage color keeps selection on the same signal
+   language as the hero's stage rule. */
+.verse-identity__chain[data-switch='ready'] {
+  cursor: pointer;
+  border-radius: 50%;
+}
+
+.verse-identity__chain[data-switch='ready']:hover,
+.verse-identity__chain[data-switch='ready']:focus-visible {
+  outline: 1px solid var(--color-text-secondary);
+  outline-offset: 2px;
+}
+
+.verse-identity__chain[aria-current='true']:not(:has(.verse-identity__chain-pulse)) {
+  border-radius: 50%;
+  outline: 2px solid var(--stage-color, var(--or-cyan));
+  outline-offset: 2px;
+}
+
 /* Chain still landing: spinner badge pinned ON the logo's top-right corner (Material badge
    convention: anchored inside the anchor's bounding box, overlapping it — not floating
    outside) with a 2px page-background cutout ring so the arc reads as sitting on top of the
@@ -4293,7 +4351,9 @@ button.verse-identity__spoke-label:hover {
 .threshold-panel__intro dd {
   margin: var(--space-1) 0 0;
   color: var(--accent-primary);
+  font-family: var(--font-num);
   font-size: var(--text-num-lg);
+  font-variant-numeric: tabular-nums;
 }
 
 .threshold-panel__meters {
@@ -4312,6 +4372,11 @@ button.verse-identity__spoke-label:hover {
   display: flex;
   justify-content: space-between;
   gap: var(--space-3);
+}
+
+.progress-meter__values {
+  font-family: var(--font-data);
+  font-variant-numeric: tabular-nums;
 }
 
 .progress-meter__label span:last-child {
@@ -4452,7 +4517,9 @@ button.verse-identity__spoke-label:hover {
 
 .refund-settle__participations dd {
   margin: var(--space-1) 0 0;
+  font-family: var(--font-num);
   font-size: var(--text-lg);
+  font-variant-numeric: tabular-nums;
 }
 
 .refund-settle__total {
@@ -4479,9 +4546,8 @@ button.verse-identity__spoke-label:hover {
   gap: var(--space-4);
 }
 
-/* Gate (connect / wrong-chain) and empty tiers share the panel frame so the states
-   hold the tab's footprint instead of collapsing to a bare line */
-.claim-center__gate,
+/* The failed tier keeps the panel frame so the state holds the tab's footprint instead of
+   collapsing to a bare line (the other tiers vanished: nothing to claim = no tab at all) */
 .claim-center__empty {
   display: grid;
   justify-items: center;
@@ -4496,11 +4562,6 @@ button.verse-identity__spoke-label:hover {
     100% 100%,
     0 100%
   );
-}
-
-.claim-center__gate {
-  gap: var(--space-4);
-  color: var(--color-text-secondary);
 }
 
 .claim-center__empty {
@@ -4600,6 +4661,11 @@ button.verse-identity__spoke-label:hover {
   gap: var(--space-1);
   justify-items: start;
   min-inline-size: 0;
+  /* Stretch across the readout row so the leg grid's right bookend reaches the card's
+     right edge (content-sizing would collapse the grid to its own width and strand the
+     second column mid-card); basis auto keeps the preorder hero at its content width —
+     it shares the row with the total column and must not wrap its ticker */
+  flex: 1 1 auto;
 }
 
 /* Co-primary total readout: right-anchored beside the claimable hero at the same tier —
@@ -4618,10 +4684,10 @@ button.verse-identity__spoke-label:hover {
   align-items: baseline;
   flex-wrap: wrap;
   gap: var(--space-1) var(--space-2);
-  font-family: var(--font-data);
+  font-family: var(--font-num);
   font-variant-numeric: tabular-nums;
   font-size: var(--text-num-lg);
-  /* Medium, not semibold: 22px mono at semibold overpowers the card head — the same
+  /* Medium, not semibold: the 22px hero at semibold overpowers the card head — the same
      call the POL balance readout made (`.pol-card__amount`) */
   font-weight: var(--font-weight-medium);
 }
@@ -4634,22 +4700,237 @@ button.verse-identity__spoke-label:hover {
   font-size: var(--text-md);
 }
 
-/* Extra legs: one claim pays every leg in the same action, so the stack has no
-   hierarchy — legs render at the hero readout's full size and color (equal redemption
-   basis, pol-twin `__leg-extra` language); the "+" keeps the ledger grammar, the extra
-   margin keeps two 22px lines from fusing */
+/* Leg grid: two readouts share a row, spread as ledger bookends (2026-11-16 user
+   adjudication — the single stacked column wasted card width, and the "+" ledger prefix
+   read as noise): each row's first leg anchors the left card edge, the second anchors the
+   right — the preorder card's claimable/total column grammar. Each cell keeps its leg's
+   ≈$ row locked inside, so the pair reads as one unit and can never drift to a neighbour
+   leg. No hero/extra split on the face — equal-basis legs (2026-10-30) as grid cells,
+   display order preserved (meme → uAsset → POL → PT, non-zero first) */
+.claim-card__legs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2) var(--space-3);
+  /* The primary's justify-items:start (for its label) would shrink-to-fit this grid and
+     strand the right bookend mid-card — stretch back across the row */
+  justify-self: stretch;
+}
+
 .claim-card__leg {
+  display: grid;
+  gap: var(--space-1);
+  justify-items: start;
+  min-inline-size: 0;
+}
+
+.claim-card__leg:nth-child(even) {
+  justify-items: end;
+  text-align: right;
+}
+
+/* Per-leg USD reference row: the swap field's ≈$ voice at card scale — secondary data
+   line under each token amount, bound to it by the cell's own space-1 gap (the leg pair
+   reads as one unit inside its grid cell). The YT card's row carries the ⊙ nominal tip
+   inline (SettingsTip/create-info) */
+.claim-card__usd {
   margin: 0;
-  margin-block-start: var(--space-1);
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--color-text-secondary);
   font-family: var(--font-data);
   font-variant-numeric: tabular-nums;
-  font-size: var(--text-num-lg);
-  font-weight: var(--font-weight-medium);
+  font-size: var(--text-xs);
 }
 
 /* Vesting ledger: hairline-ruled label/value rows under the readout — the unlock meter
    reads as a labeled instrument (label row + track), claimed-to-date as the cumulative
    ledger line */
+/* Sweep decision meta (fee-distribution card): hairline ledger rows above the note —
+   gray label left, mono value right (the unlock meter's row grammar at note scale) */
+.claim-card__meta {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2);
+  margin: 0;
+  padding-block: var(--space-1);
+  border-block-start: 1px solid var(--color-border);
+  font-family: var(--font-data);
+  font-variant-numeric: tabular-nums;
+  font-size: var(--text-sm);
+  color: var(--color-text);
+}
+
+/* Meta-row label + inline ⊙ (the settle-row label grammar: icon at the label's type tier) */
+.dao-fee-label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.dao-fee-label .create-info {
+  inline-size: var(--text-xs);
+  block-size: var(--text-xs);
+}
+
+/* Fee-settlement confirm body: one row per flow (2026-11-20 十轮 — reading order
+   amount → symbol → destination; a token feeding two destinations gets two rows).
+   Geometry matches the ledger confirm (everything flush on the shell's content rail):
+   no body inset, no plate frame, rows and the lead/reward lines share one left edge with
+   the Network-fee band (the shell gets `flush` for custom bodies) and the action buttons;
+   hairline row rules span that same rail. The row is a 4-column grid so amounts, symbols
+   and destinations line up across rows. */
+.fee-settle-confirm {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.fee-settle-confirm__lead {
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-size: var(--text-sm);
+}
+
+.fee-settle-confirm__flows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* One flow row: token (amount + symbol) on the LEFT rail, destination on the RIGHT rail,
+   a hairline between them carrying a soft light sweep. The sweep is a single narrow
+   gradient travelling on the compositor (transform/opacity only, eased) — no dashed-line
+   choppiness, no constant glow: structure signal at the panel's restraint level. */
+.fee-settle-confirm__flow {
+  display: grid;
+  grid-template-columns: auto minmax(var(--space-6), 1fr) auto;
+  align-items: center;
+  gap: var(--space-3);
+  min-block-size: var(--row-height);
+}
+
+.fee-settle-confirm__flow + .fee-settle-confirm__flow {
+  border-block-start: 1px solid var(--color-border);
+}
+
+.fee-settle-confirm__token {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  min-inline-size: 0;
+}
+
+.fee-settle-confirm__amount {
+  font-family: var(--font-data);
+  font-variant-numeric: tabular-nums;
+  font-size: var(--text-sm);
+  color: var(--color-text);
+}
+
+.fee-settle-confirm__symbol {
+  font-family: var(--font-data);
+  font-size: var(--text-sm);
+  white-space: nowrap;
+}
+
+/* Flow rail: a travelling shuttle of light (2026-11-20 二十六轮). Two fixes over the
+   rectangle band: (1) the wave is shaped by an elliptical radial gradient, so it tapers to
+   points at both ends — a spindle, not a bar; (2) the rail is masked to transparent at both
+   ends, so the wave fades in and out of the rail instead of being clipped into a hard
+   vertical edge when it enters or exits (that clip was the "square background" at the
+   start/end). Motion is constant speed (linear) and fully crosses the rail. */
+.fee-settle-confirm__wire {
+  position: relative;
+  overflow: hidden;
+  block-size: 8px;
+  mask-image: linear-gradient(90deg, transparent, #000 10%, #000 90%, transparent);
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 10%, #000 90%, transparent);
+}
+
+/* Shuttle: wide, low ellipse — both ends taper to a point, no straight edge anywhere */
+.fee-settle-confirm__wire::before {
+  content: '';
+  position: absolute;
+  inset-block: 1px;
+  inset-inline-start: 0;
+  inline-size: 46%;
+  background: radial-gradient(
+    ellipse 50% 50% at 50% 50%,
+    color-mix(in srgb, var(--or-cyan) 82%, transparent),
+    color-mix(in srgb, var(--or-cyan) 38%, transparent) 55%,
+    transparent 100%
+  );
+  transform: translateX(-100%);
+  animation: fee-wire-flow 3.2s linear infinite;
+}
+
+/* Full traverse at constant speed: -100% (outside left) → 100%/0.46 (outside right) */
+@keyframes fee-wire-flow {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(calc(100% / 0.46));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fee-settle-confirm__wire::before {
+    animation: none;
+    display: none;
+  }
+}
+
+.fee-settle-confirm__dest {
+  display: inline-flex;
+  align-items: center;
+  justify-self: end;
+  gap: var(--space-1);
+  min-inline-size: 0;
+  font-size: var(--text-sm);
+  color: var(--color-text-secondary);
+  white-space: nowrap;
+}
+
+.fee-settle-confirm__dest .create-info {
+  inline-size: var(--text-xs);
+  block-size: var(--text-xs);
+}
+
+/* Fallback rows (no amount readable): destination names only, same rail */
+.fee-settle-confirm__plain-row {
+  padding-block: var(--space-2);
+  font-size: var(--text-sm);
+  color: var(--color-text-secondary);
+}
+
+.fee-settle-confirm__plain-row + .fee-settle-confirm__plain-row {
+  border-block-start: 1px solid var(--color-border);
+}
+
+.fee-settle-confirm__reward {
+  margin: 0;
+  padding-block-start: var(--space-2);
+  border-block-start: 1px solid var(--color-border);
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-3);
+  font-size: var(--text-sm);
+}
+
+.fee-settle-confirm__reward-label {
+  color: var(--color-text-secondary);
+}
+
+.fee-settle-confirm__reward-value {
+  font-family: var(--font-data);
+  font-variant-numeric: tabular-nums;
+  font-size: var(--text-md);
+  color: var(--or-cyan);
+}
+
 .claim-card__vest {
   display: grid;
   gap: var(--space-3);
@@ -4725,49 +5006,47 @@ button.verse-identity__spoke-label:hover {
   font-size: var(--text-xs);
 }
 
-/* Claim confirm dialog body (dialog IS the review): nameplate → token-keyed receipt
-   ledger → mechanism fine print → one CTA. */
+/* Claim confirm dialog body (dialog IS the review): entitlement label → amount rows →
+   shared Network fee row. Deliberately unframed — one to four legs do not need a table
+   frame, and the border + inset + hairlines read as a table inside a dialog that already
+   states everything. */
 .claim-confirm {
   display: grid;
-  gap: var(--space-4);
+  gap: var(--space-3);
 }
 
-/* Ledger block: the nameplate rule doubles as the ledger's top rule, so rows sit flush
-   under it instead of floating after a body gap */
 .claim-confirm__ledger {
   display: grid;
+  gap: var(--space-2);
 }
 
-/* Nameplate: entitlement kind left, the value column's header right — the pf-panel__bar
-   grammar (nameplate + aside) at dialog scale. "Claimable" names the amount axis once;
-   repeating it per row made the second currency read as a second entitlement. */
+/* Entitlement label: a chip, not a second heading — the dialog title already owns the
+   heading slot, so the object being claimed wears the site's FastBadge/chip family (same
+   frame as the claim card's status chip) instead of repeating the title's type styles. */
 .claim-confirm__nameplate {
   display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: var(--space-3);
-  padding-block-end: var(--space-2);
-  border-block-end: 1px solid var(--color-border);
+  align-items: center;
 }
 
-.claim-confirm__kind,
-.claim-confirm__group-label {
+.claim-confirm__kind {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: calc(var(--space-4) + var(--space-2));
   margin: 0;
+  padding-inline: var(--space-2);
+  border: 1px solid var(--color-border-strong);
+  clip-path: polygon(0 0, calc(100% - var(--chamfer)) 0, 100% var(--chamfer), 100% 100%, 0 100%);
+  background: var(--color-surface-raised);
+  color: var(--color-text-secondary);
   font-size: var(--text-xs);
+  font-weight: var(--font-weight-semibold);
   letter-spacing: 0.08em;
   text-transform: uppercase;
 }
 
-.claim-confirm__kind {
-  color: var(--color-text-secondary);
-  font-weight: var(--font-weight-semibold);
-}
-
-.claim-confirm__group-label {
-  color: var(--color-text-tertiary);
-}
-
-/* Receipt rows on the shared ledger anatomy (hairline rules + --row-height) */
+/* Legs use the confirm dialog's compact row grade (36px, the same calc as the shared
+   Network-fee rows): no table rules, so the air between rows is all there is — 44px read
+   as a gapped table. */
 .claim-confirm__legs {
   display: grid;
   margin: 0;
@@ -4775,39 +5054,57 @@ button.verse-identity__spoke-label:hover {
 
 .claim-confirm__leg {
   display: flex;
-  min-block-size: var(--row-height);
+  min-block-size: calc(var(--row-height) - var(--space-2));
   align-items: center;
   justify-content: space-between;
   gap: var(--space-4);
-  border-block-end: 1px solid var(--color-border);
 }
 
 /* Row key = the token symbol in the site's white-glyph + single-cyan misregistration
-   ticker (`.ax-ticker`: display face, hard cyan echo, no magenta). Size is the only thing
-   this rule owns; the face, weight and echo come from the shared class so the ledger key
-   and the claim card's unit stay one voice. The echo sits on the symbol, never on the
-   figure (data layer keeps zero glow). */
+   ticker (`.ax-ticker`). Kept one tier ABOVE the amount: the condensed display face reads
+   small at matched size — the same ratio the swap chip uses. */
 .claim-confirm__symbol {
-  font-size: var(--text-md);
+  font-size: var(--text-lg);
   /* Derivative symbols carry a hyphen (PT-OSMK) — a break opportunity the row key
-     must not take: it would stack into two lines inside the ledger */
+     must not take: it would stack into two lines */
   white-space: nowrap;
 }
 
+/* Amount unit: the asset being paid back (the raise uAsset) wears the site's display
+   ticker beside the mono figure — the receipt row's anatomy exactly (`.tx-success__row
+   .ax-ticker`): same `--space-2` gap, nowrap, and the figure's own size (a unit that
+   outgrows its number reads as a second amount). It is the only ticker voice in this
+   ledger: the verse's memecoin symbol has no business here, the claim pays the uAsset. */
+.claim-confirm__unit {
+  margin-inline-start: var(--space-2);
+  white-space: nowrap;
+}
+
+/* Plain-voice row key: refund legs key by kind label (普通资金), not a token symbol —
+   body voice at the base grade, one tier under the amount; the ticker voice belongs to
+   the head/legs' asset only, never to copy (user ruling 2026-11-23). */
+.claim-confirm__key {
+  color: var(--color-text-secondary);
+  font-size: var(--text-base);
+}
+
 /* Value axis: the figure keeps ONE face, ONE size and ONE weight end to end — the decimal
-   is NOT stepped down (it is part of the number, not a caption), and the size sits at
-   --text-md, level with the symbol column: a confirm dialog states the amount, it does not
-   perform it (the card's 22px readout keeps the loudest voice). The design work sits in
-   the tracking, not in scale.
+   is NOT stepped down (it is part of the number, not a caption). One tier under the symbol:
+   a confirm dialog states the amount, it does not perform it (the card's 22px readout keeps
+   the loudest voice). The design work sits in the tracking, not in scale.
    -0.02em: IBM Plex Mono is drawn for code, so its default advance reads loose once the
-   figure is the row's payload; the pull-in makes the digits sit as one typeset figure. */
+   figure is the row's payload; the pull-in makes the digits sit as one typeset figure.
+   The data face is explicit: inheriting the body sans here read as plain UI text
+   (user ruling — the figure must wear the site's mono/tabular design voice). */
 .claim-confirm__amount {
   display: flex;
   align-items: baseline;
   margin: 0;
   color: var(--color-text);
+  font-family: var(--font-data);
+  font-variant-numeric: tabular-nums;
   font-size: var(--text-md);
-  font-weight: var(--font-weight-medium);
+  font-weight: var(--font-weight-semibold);
   letter-spacing: -0.02em;
 }
 
@@ -4981,11 +5278,26 @@ button.verse-identity__spoke-label:hover {
   white-space: nowrap;
 }
 
+/* Price subscript zero (PriceValue): ordinary digits at a smaller size on a lowered
+   baseline, so the glyph stays in the design font — U+2080-2089 is absent from every
+   self-hosted face, and a Unicode subscript codepoint falls back to a platform font.
+   em-relative so the same class serves the 22px price hero and the 11px chart legend. */
+.price-sub {
+  font-size: 0.62em;
+  line-height: 1;
+  position: relative;
+  top: 0.22em;
+  margin-inline: 0.04em 0.02em;
+  letter-spacing: 0;
+}
+
 .token-strip__price {
   display: flex;
   align-items: baseline;
   gap: var(--space-2);
-  font-family: var(--font-data);
+  /* Display-tier amount row: body face (tabular by default) — mono stays on addresses
+     and small table figures (--font-num role) */
+  font-family: var(--font-num);
   font-variant-numeric: tabular-nums;
 }
 
@@ -5053,6 +5365,34 @@ button.verse-identity__spoke-label:hover {
    CA orphans onto its own wrapped line when the bar runs out of width */
 .candle-chart__granularity {
   margin-inline-start: auto;
+}
+
+/* Wide cards: price stays flush left, granularity flush right, and the CA pill sits on the card's
+   center line (equal flexible side boxes). Narrower cards keep the flow below unchanged (CA right
+   after the price, granularity flush right, wrap fallback) — 1274px viewport is where the chart
+   column is wide enough for the three blocks plus the symmetric gaps */
+@media (min-width: 1274px) {
+  .candle-chart__bar {
+    flex-wrap: nowrap;
+  }
+
+  .candle-chart__row {
+    display: contents;
+  }
+
+  .candle-chart__row > .token-strip__price {
+    flex: 1 1 0;
+  }
+
+  .candle-chart__row > .token-strip__copy {
+    flex: 0 0 auto;
+  }
+
+  .candle-chart__granularity {
+    flex: 1 1 0;
+    justify-content: flex-end;
+    margin-inline-start: 0;
+  }
 }
 
 /* Plot area elastically absorbs height (when the two cards are equal height the K-line fills
@@ -5407,6 +5747,12 @@ button.verse-identity__spoke-label:hover {
     negative offsets or middle (x-half-height) sink it below the digit centerline */
 }
 
+@keyframes ui-spin {
+  to {
+    transform: rotate(1turn);
+  }
+}
+
 .swap-panel__token {
   display: grid;
   justify-items: end;
@@ -5570,6 +5916,16 @@ button.verse-identity__spoke-label:hover {
 
 .swap-panel__rate-flip:hover:not(:disabled) {
   color: var(--color-text);
+}
+
+/* Flash rate value: the short-symbol composite (1 YT ≈ N POL (≈ $X)) fits one line; the
+   clamp stays as burst defense at extreme scales. */
+.swap-panel__rate-value {
+  display: block;
+  min-inline-size: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 .swap-panel__details dd {
@@ -5740,6 +6096,12 @@ button.verse-identity__spoke-label:hover {
   min-block-size: calc(var(--row-height) - var(--space-2));
 }
 
+/* Fee-only bodies (no review content above the band): pull the band's own top margin
+   back so the fee row sits on the card's header rhythm instead of floating in a hole */
+.tx-confirm__meta--solo {
+  margin-block-start: calc(-1 * var(--space-1));
+}
+
 .tx-confirm__actions {
   margin-block-start: var(--space-1);
 }
@@ -5748,11 +6110,17 @@ button.verse-identity__spoke-label:hover {
   margin-block-start: 0;
 }
 
+/* Unframed ledger (claim / faucet): the fee strip drops the plate gutter but keeps the
+   shared confirmation spacing verbatim — no per-flow margins, so it sits exactly like the
+   Network-fee row in every other confirm dialog. */
+.tx-confirm__meta--flush {
+  padding-inline: 0;
+}
+
 /* Confirm summary: pay and receive are peer plates (dark inset, uniform --row-height rows,
    one hairline per boundary) framed separately, with the conversion arrow between them —
    the dialog echoes the form's two-field anatomy instead of flattening it into one table.
-   Ledger reviews reuse the plate as a single receipt block. Terms (rate/fee) stay a quiet
-   unframed strip aligned to the plate gutter. */
+   Terms (rate/fee) stay a quiet unframed strip aligned to the plate gutter. */
 .swap-review__group,
 .tx-confirm__plate {
   border: 1px solid var(--color-border);
@@ -5762,7 +6130,6 @@ button.verse-identity__spoke-label:hover {
 .swap-review__group .swap-review__leg,
 .swap-review__group .swap-review__min,
 .swap-review__group .swap-review__meta-row,
-.tx-confirm__plate .claim-confirm__leg,
 .tx-confirm__plate .swap-review__meta-row {
   min-block-size: var(--row-height);
   align-items: center;
@@ -5779,24 +6146,55 @@ button.verse-identity__spoke-label:hover {
   margin: 0;
 }
 
-.swap-review__group > .swap-review__leg:first-child,
-.tx-confirm__plate .claim-confirm__legs > .claim-confirm__leg:first-child {
+.swap-review__group > .swap-review__leg:first-child {
   border-block-start: 0;
 }
 
-/* Ledger plate: the nameplate and fine print are inside the same receipt block. */
-.tx-confirm__plate.claim-confirm {
-  gap: 0;
+/* Launch review (TxConfirmDialog custom body): the registration reads as ONE receipt
+   plate — identity head (name left, symbol ticker right) over the uniform rule rows.
+   The head draws no bottom rule: the first row's top border is the single divider. */
+
+/* The dialog body is a grid item of the .pol-mint card, and an auto track sizes to the
+   item's min-content: a long nowrap value (the receipt's 31-byte name) then bursts the
+   card. min-inline-size 0 lets the body shrink and the plate's own clamps ellipsize —
+   the same card-level defense the swap panel documents as minmax(0,1fr). */
+.pol-mint [aria-live='polite'] {
+  min-inline-size: 0;
 }
 
-.tx-confirm__plate .claim-confirm__nameplate,
-.tx-confirm__plate .claim-confirm__note {
-  padding-inline: var(--space-3);
+.create-review__identity {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-3);
 }
 
-.tx-confirm__plate .claim-confirm__note {
-  padding-block: var(--space-2);
-  border-block-start: 1px solid var(--color-border);
+/* The name is the receipt's payload: one tier up from the rows, clamped because it is
+   user content (1–31 bytes) and must never push the symbol off the card. flex-basis 0
+   keeps the nowrap name out of the card grid's intrinsic sizing (the dialog card's auto
+   track would otherwise grow to the full name and burst the card — swap-panel's
+   minmax(0,1fr) lesson applied at the item layer). */
+.create-review__name {
+  flex: 1 1 0;
+  min-inline-size: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: var(--text-md);
+  font-weight: var(--font-weight-semibold);
+}
+
+/* Size only — the ax-ticker face and cyan echo come from the shared class */
+.create-review__symbol {
+  font-size: var(--text-sm);
+  white-space: nowrap;
+}
+
+/* Spoke-chain names stay whole: the ' · ' separators between them are the only break
+   opportunities (a break inside a name reads as two chains) */
+.create-review__chain {
+  white-space: nowrap;
 }
 
 /* Narrow plates: 16px amounts + tighter gutters keep every row on one line instead of
@@ -5805,7 +6203,6 @@ button.verse-identity__spoke-label:hover {
   .swap-review__group .swap-review__leg,
   .swap-review__group .swap-review__min,
   .swap-review__group .swap-review__meta-row,
-  .tx-confirm__plate .claim-confirm__leg,
   .tx-confirm__plate .swap-review__meta-row {
     padding-inline: var(--space-2);
   }
@@ -5819,6 +6216,14 @@ button.verse-identity__spoke-label:hover {
   }
 
   .tx-confirm__meta {
+    padding-inline: var(--space-2);
+  }
+
+  .tx-confirm__meta--flush {
+    padding-inline: 0;
+  }
+
+  .create-review__identity {
     padding-inline: var(--space-2);
   }
 
@@ -6653,7 +7058,9 @@ button.verse-identity__spoke-label:hover {
    the site-wide 18px KPI pin stays the other tabs' caliber (vault/dao precedent
    of per-panel exceptions) */
 .liquidity-panel__overview dd {
+  font-family: var(--font-num);
   font-size: var(--text-num-lg);
+  font-variant-numeric: tabular-nums;
 }
 
 .liquidity-panel__pools {
@@ -6680,6 +7087,9 @@ button.verse-identity__spoke-label:hover {
 .pool-card {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
+  /* Two-row base: the my-liquidity track is only minted when the row actually renders
+     (client-side, positions only) — an always-present empty `mine` area would still
+     contribute its two surrounding row-gaps to every positionless card */
   grid-template-areas:
     'head head'
     'stats actions';
@@ -6827,6 +7237,44 @@ button.verse-identity__spoke-label:hover {
   font-size: var(--text-base);
   font-weight: var(--font-weight-regular);
   white-space: nowrap;
+}
+
+/* 池/我的 face toggle (head-row right wing, renders only when the wallet holds this pool's
+   LP): a two-segment switch that flips the stats zone between the pool face (TVL/24h) and
+   the mine face (≈$ valuation/pool share) — both faces ride the same stat-cell anatomy, so
+   the switch never changes the card's geometry. Quiet functional-control language: hairline
+   group, cyan = the active signal (link/focus hue, not a CTA fill), segmented divider */
+.pool-card__face-toggle {
+  display: inline-flex;
+  border: 1px solid var(--color-border-strong);
+  background: color-mix(in srgb, var(--color-text-tertiary) 5%, transparent);
+  clip-path: polygon(
+    var(--chamfer) 0,
+    100% 0,
+    100% calc(100% - var(--chamfer)),
+    calc(100% - var(--chamfer)) 100%,
+    0 100%,
+    0 var(--chamfer)
+  );
+}
+
+.pool-card__face-opt {
+  min-block-size: 24px;
+  padding-inline: var(--space-2);
+  color: var(--color-text-tertiary);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.pool-card__face-opt + .pool-card__face-opt {
+  border-inline-start: 1px solid var(--color-border);
+}
+
+.pool-card__face-opt[data-active='true'] {
+  color: var(--or-cyan);
+  background: color-mix(in srgb, var(--or-cyan) 8%, transparent);
 }
 
 /* Second-row data: two cells natural width (not stretched — the right half is reserved for the dual
@@ -7089,12 +7537,6 @@ button.verse-identity__spoke-label:hover {
   font-size: var(--text-base);
   font-weight: var(--font-weight-semibold);
   color: var(--color-text);
-}
-
-.pol-gauge__value--nominal {
-  font-size: var(--text-sm);
-  font-weight: var(--font-weight-semibold);
-  color: var(--color-text-secondary);
 }
 
 .pol-gauge__legend-label .create-info {
@@ -7517,19 +7959,26 @@ button.verse-identity__spoke-label:hover {
   color: inherit;
 }
 
-/* Dollar echo: hairline top edge + 12px mono tertiary; anchored left at the label column's start
-   (the ledger row's second-line convention,
-   forming a left-aligned reading column with the row above — no right-hung orphan line with a dead
-   zone between label and value) */
-.pol-twin__usd {
-  margin: 0;
+/* Balance row: hairline top edge + label-left/value-right ledger convention (label takes
+   .pol-label's secondary gray; the value returns to the mono readout tier of .pol-twin__legs) */
+.pol-twin__balance {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-3);
+  flex-wrap: wrap;
   padding-block-start: var(--space-2);
   border-block-start: 1px solid var(--color-border);
-  color: var(--color-text-tertiary);
+}
+
+.pol-twin__balance-value {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--space-1);
   font-family: var(--font-data);
   font-variant-numeric: tabular-nums;
-  font-size: var(--text-xs);
-  text-align: start;
+  font-size: var(--text-sm);
+  font-weight: var(--font-weight-semibold);
 }
 
 @media (max-width: 1023px) {
@@ -7584,6 +8033,13 @@ button.verse-identity__spoke-label:hover {
 .dao-panel__head .panel-title {
   padding-block-end: 0;
   white-space: nowrap;
+}
+
+/* Empty state: no contract address to sit in the center column, so the header keeps only
+   title + the deploy-target chain anchored right (two columns instead of three). */
+.vault-panel__head[data-pending],
+.dao-panel__head[data-pending] {
+  grid-template-columns: minmax(0, 1fr) auto;
 }
 
 .vault-panel__head-vault,
@@ -8020,6 +8476,61 @@ button.verse-identity__spoke-label:hover {
   gap: var(--space-4);
 }
 
+/* Yield Vault / DAO empty state: both contracts deploy with governance-chain settlement, so
+   the tab can render ahead of them. A quiet inset well (claim-center__empty frame language)
+   holds the tab footprint; the hollow cyan mark is a pending signal, not a live pulse. */
+.pending-deployment {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: var(--space-3);
+  min-block-size: calc(var(--space-8) * 2);
+  padding: var(--space-6) var(--space-5);
+  border: 1px solid var(--color-border);
+  background: var(--color-surface-inset);
+  text-align: center;
+  clip-path: polygon(
+    0 0,
+    calc(100% - var(--chamfer-card)) 0,
+    100% var(--chamfer-card),
+    100% 100%,
+    0 100%
+  );
+}
+
+.pending-deployment__status {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+  color: var(--color-text);
+  font-family: var(--font-data);
+  font-size: var(--text-sm);
+  font-weight: var(--font-weight-medium);
+  letter-spacing: var(--label-tracking);
+  text-transform: uppercase;
+}
+
+.outrun-site[lang='zh-CN'] .pending-deployment__status {
+  letter-spacing: normal;
+}
+
+.pending-deployment__mark {
+  inline-size: var(--space-2);
+  block-size: var(--space-2);
+  border: 1px solid var(--or-cyan);
+  rotate: 45deg;
+}
+
+.pending-deployment__note {
+  margin: 0;
+  max-inline-size: 48ch;
+  color: var(--color-text-secondary);
+  font-size: var(--text-base);
+  line-height: 1.6;
+  text-wrap: pretty;
+}
+
 .dao-overview {
   display: grid;
   gap: var(--space-3);
@@ -8236,7 +8747,7 @@ button.verse-identity__spoke-label:hover {
 }
 
 .dao-fund-pop__hero-main strong {
-  font-family: var(--font-data);
+  font-family: var(--font-num);
   /* 20px `--text-lg` large number */
   font-size: var(--text-lg);
   font-variant-numeric: tabular-nums;
@@ -9530,6 +10041,14 @@ button.verse-identity__spoke-label:hover {
   color: var(--color-text-secondary);
 }
 
+/* Review figures wear the data face (mono, tabular) — inheriting the body sans here read
+   as plain UI text, same fix as the claim-confirm ledger */
+.participation-review__value,
+.participation-review__row > span:last-child {
+  font-family: var(--font-data);
+  font-variant-numeric: tabular-nums;
+}
+
 /* Row-value color coding: enter-genesis values cyan (functional/receive signal; yellow
    reserved for the CTA and the you-pay readout), you-pay total brand yellow + semibold
    (token semantics "key readouts") */
@@ -9884,10 +10403,11 @@ button.verse-identity__spoke-label:hover {
 }
 
 /* Paid row rides the dialog's ledger-row anatomy; the value carries the hero numeral
-   (data font, --text-lg — one step down from num-lg, --pay yellow) */
+   (display-tier numeral face, --text-lg — one step down from num-lg, --pay yellow) */
 .tx-success__paid > span:last-child {
-  font-family: var(--font-data);
+  font-family: var(--font-num);
   font-size: var(--text-lg);
+  font-variant-numeric: tabular-nums;
   line-height: 1.1;
 }
 
@@ -10470,10 +10990,32 @@ button.verse-identity__spoke-label:hover {
 .create-fee__value {
   margin-inline-start: auto;
   color: var(--accent-primary);
+  font-family: var(--font-data);
   font-size: var(--text-md);
   font-weight: 500;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+}
+
+/* In the action dialog the fee is one of the detail rows: the label text must sit on the same
+   left edge as “You receive”. The mark therefore rides after the text instead of before it. */
+.pol-mint .create-fee__mark {
+  order: 1;
+}
+
+/* Quote in flight: the row keeps its place and says what is happening instead of showing a
+   value from the previous chain/amount. */
+.create-fee__pending {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-inline-start: auto;
+  color: var(--color-text-secondary);
+  font-size: var(--text-sm);
+}
+
+.create-fee__pending .swap-panel__pending-spinner {
+  margin-inline-start: 0;
 }
 
 /* Fee provenance bubble: the trigger stays 12px and hugs the title (cyan, same signal as the
@@ -10842,7 +11384,6 @@ button.verse-identity__spoke-label:hover {
   }
 
   .chain-dialog__trigger {
-    margin-inline-start: auto;
     gap: 0;
     padding-inline: var(--space-2);
   }
@@ -11494,16 +12035,21 @@ button.verse-identity__spoke-label:hover {
    ========================================================================== */
 
 /* Page-level KPI status band: the summary is the navigation (click scrolls to the zone anchor).
-   page-intro is flex and its first block shrinks to content width — with a KPI band present, let it
-   fill the row (the readout strip must not wrap) */
+   page-intro is flex and its first block shrinks to content width — with a KPI band present, let
+   it fill the row, so the total-assets hero in the right slot keeps its place beside the title */
 .page-intro:has(.pf-kpi) > div:first-child {
   flex: 1 1 auto;
   min-inline-size: 0;
 }
 
+/* Chips are quarter-column data plates (288px ≈ 1/4 of the 1216px content column: product-main
+   1280 minus its 2×32 padding): the count is a plate, not a caption. Content-width (128px
+   floor) read as two cramped tags floating at the left edge; stretching them across the column
+   read as empty boxes. The quarter column keeps the pair anchored without competing with the
+   page-head total. */
 .pf-kpi {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(128px, 1fr));
+  display: flex;
+  flex-wrap: wrap;
   gap: var(--space-2);
   margin: 0;
   padding: 0;
@@ -11514,6 +12060,7 @@ button.verse-identity__spoke-label:hover {
   display: grid;
   gap: 2px;
   justify-items: start;
+  min-inline-size: 288px;
   padding: var(--space-2) var(--space-3);
   border: 1px solid var(--color-border-signal);
   background: var(--color-surface-inset);
@@ -11574,17 +12121,20 @@ button.verse-identity__spoke-label:hover {
   background: var(--color-text-tertiary);
 }
 
-/* —— Page-head net-value hero: the portfolio page's sole primary readout, the apex of the
-   page's information hierarchy ——
-   Right slot: uppercase micro-label + --text-xl mono large number + three-segment allocation
-   micro-bar (wallet/savings/claimable).
-   The bar body has 2px gaps + a visible legend below (color dot + category + share) — continuous and
-   unlabeled it would read as a progress bar */
+/* —— Page-head total-assets hero: the portfolio page's sole primary readout, the apex of
+   the page's information hierarchy ——
+   Right slot: uppercase micro-label + --text-lg mono number, nothing else (allocation bar,
+   percentage legend and scope caption are all gone — unpriced legs made every split
+   misleading). Top-aligned with the title: a single-line readout bottom-aligned to the page
+   head lands on the KPI chips' row, squeezed at the end of it — the slot belongs beside the
+   title, above the chips. Label and number sit 2px apart so the block is exactly one title
+   line tall (19 + 2 + 21 = 42): title and readout lock top AND bottom. ≤54rem the block takes
+   the whole row left-anchored (media block below). */
 .pf-hero {
   display: grid;
-  gap: var(--space-2);
+  gap: 2px;
   justify-items: end;
-  align-self: end;
+  align-self: flex-start;
   min-inline-size: 0;
   text-align: end;
 }
@@ -11598,71 +12148,11 @@ button.verse-identity__spoke-label:hover {
 
 .pf-hero__value {
   color: var(--color-text);
-  font-family: var(--font-data);
-  font-size: var(--text-xl);
+  font-family: var(--font-num);
+  font-size: var(--text-lg);
   font-weight: var(--font-weight-semibold);
   font-variant-numeric: tabular-nums;
   line-height: 1.05;
-}
-
-.pf-hero__bar {
-  display: flex;
-  gap: 2px;
-  inline-size: 100%;
-  block-size: 3px;
-  margin-block-start: var(--space-1);
-}
-
-.pf-hero__bar span {
-  block-size: 100%;
-}
-
-.pf-hero__seg--wallet {
-  background: var(--color-text);
-}
-
-.pf-hero__seg--savings {
-  background: var(--color-text-tertiary);
-}
-
-.pf-hero__seg--ready {
-  background: var(--color-success);
-}
-
-/* Legend: color dots = segment color mapping, shares via data-numeric; carries the accessible text
-   (replacing the sr-only approach) */
-.pf-hero__legend {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: end;
-  gap: var(--space-1) var(--space-3);
-  margin: 0;
-  color: var(--color-text-secondary);
-  font-size: var(--text-xs);
-}
-
-.pf-hero__legend-item {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
-  white-space: nowrap;
-}
-
-.pf-hero__dot {
-  inline-size: 6px;
-  block-size: 6px;
-}
-
-.pf-hero__dot--wallet {
-  background: var(--color-text);
-}
-
-.pf-hero__dot--savings {
-  background: var(--color-text-tertiary);
-}
-
-.pf-hero__dot--ready {
-  background: var(--color-success);
 }
 
 /* Portfolio zone-head signature lines removed (the earnings portfolio page carries no cyan line on
@@ -11704,7 +12194,7 @@ button.verse-identity__spoke-label:hover {
    recognizable by where it starts and ends through it;
    the baseline unified at the border-strong tier (site-wide nameplate
    dividers aligned to referral's
-   "How it works" .verse-tabs__bar tier; the .ref-how/.ref-pending/.pf-claims scoped
+   "How it works" .verse-tabs__bar tier; the .ref-how/.ref-pending scoped
    overrides merged into the base class);
    the nameplate's whole-row text is text-sm (including
    counts/right-edge summaries);
@@ -11861,6 +12351,13 @@ button.verse-identity__spoke-label:hover {
   background: var(--color-danger);
 }
 
+/* Refund ledger of the to-do zone (a Data-surface panel, not an alert card): it sits under
+   the protection cards with one card-gap of air, and directly under the section heading when
+   there are no cards */
+.pf-actions__list + .pf-actions__panel {
+  margin-block-start: var(--space-4);
+}
+
 /* Card grammar: head = kind nameplate + countdown hero (the number is
    the primary element);
    bottom bar hairline-divided, equal height pinned to bottom (flex + margin-block-start:auto) */
@@ -11996,39 +12493,6 @@ button.verse-identity__spoke-label:hover {
   color: var(--color-text-tertiary);
 }
 
-/* Vault card hero: dollar claimable total (KPI readout tier) + matured count */
-.pf-action__hero {
-  display: flex;
-  align-items: baseline;
-  gap: var(--space-2);
-}
-
-.pf-action__hero strong {
-  font-family: var(--font-data);
-  font-size: var(--text-num-lg);
-  line-height: 1;
-  font-weight: var(--font-weight-semibold);
-  color: var(--color-text);
-}
-
-.pf-action__hero span {
-  color: var(--color-text-tertiary);
-  font-size: var(--text-xs);
-}
-
-/* Vault card full row (CTA = an in-page anchor → the in-page signpost banner
-   form,
-   the urgent card on top, the banner card full-width bringing up the rear) */
-.pf-action[data-kind='vault'] {
-  grid-column: 1 / -1;
-}
-
-.pf-action__hint {
-  margin: 0;
-  color: var(--color-text-tertiary);
-  font-size: var(--text-xs);
-}
-
 /* Static action link (cyan text; the yellow primary button exists on only the most urgent card —
    one primary, many statics) */
 .pf-action__link {
@@ -12054,18 +12518,6 @@ button.pf-action__link {
   font-family: var(--font-body);
   font-size: var(--text-sm);
   cursor: pointer;
-}
-
-/* Claim dual tables (incentives/refund split into separate tables): a single panel mixing two
-   groups lacked readability — incentives/refund each get their own
-   Data surface panel (nameplate = title + count, row semantics homogeneous); ≥54rem side by side,
-   narrow screens stacked;
-   row hover = Data surface power-up (lift one tier + cyan inner-edge line); row spacing same tier as
-   asset rows (space-3) */
-.pf-claims {
-  display: grid;
-  gap: var(--space-3);
-  margin-block-start: var(--space-3);
 }
 
 /* Nameplate whole row at text-sm — carried by the
@@ -12229,12 +12681,6 @@ button.pf-action__link {
   }
 }
 
-@media (min-width: 54rem) {
-  .pf-claims {
-    grid-template-columns: 1fr 1fr;
-  }
-}
-
 /* (2) Assets & cross-chain: Data surface panel + row-style list; read-only assets compressed into
    the panel footer (top spacing goes through .pf-zone-group) */
 .pf-assets__list {
@@ -12330,8 +12776,9 @@ button.pf-action__link {
 
 .pf-asset-row__total {
   color: var(--color-text);
-  font-family: var(--font-data);
+  font-family: var(--font-num);
   font-size: var(--text-lg);
+  font-variant-numeric: tabular-nums;
   line-height: 1.1;
 }
 
@@ -12541,6 +12988,21 @@ button.pf-action__link {
   background: none;
 }
 
+/* Inline chain mark on an all-chain row (to-do rows, vault-row identity, card who-lines):
+   button reset + negative-margin hit area (the chain-column grammar above and the assets
+   chain badges), plus a baseline correction — an inline-flex button's baseline is the logo's
+   bottom edge, which leaves a 14px mark 2px above the centre of the 12px caption beside it
+   (DOM-measured at 1440 and 390), so it drops by that offset */
+.pf-row-chain {
+  display: inline-flex;
+  align-items: center;
+  padding: var(--space-1);
+  margin: calc(var(--space-1) * -1);
+  border: none;
+  background: none;
+  vertical-align: -2px;
+}
+
 /* Savings card (joins the rainy-night material: same anatomy as .pf-panel, chamfer/face/shadow
    delegated to pseudo-elements and the shadow channel) */
 .pf-card {
@@ -12578,8 +13040,9 @@ button.pf-action__link {
 }
 
 .pf-card__hero {
-  font-family: var(--font-data);
+  font-family: var(--font-num);
   font-size: var(--text-num-lg);
+  font-variant-numeric: tabular-nums;
   line-height: 1.1;
 }
 
@@ -12855,14 +13318,17 @@ button.pf-action__link {
   min-inline-size: 0;
 }
 
-/* Stage mainline: top-edge 2px --stage-color (the group selector supplies the variable; the line
-   body is drawn inside the panel with the content layer;
-   chamfer clipped in step, never hanging past the panel's top-right diagonal) */
+/* Stage mainline: top-edge hairline --stage-color (the group selector supplies the variable;
+   the line body is drawn inside the panel with the content layer; chamfer clipped in step,
+   never hanging past the panel's top-right diagonal). 2px at 45% opacity (user ruling):
+   reads as a stage mark rather than a bright color band — full 2px neon was too loud,
+   1px half-opacity was too faint — while the stage badge still states the stage. */
 .pf-participations__stage-line {
   position: absolute;
   inset-inline: 0;
   inset-block-start: 0;
   block-size: 2px;
+  opacity: 0.45;
   background: var(--stage-color, var(--color-border-strong));
   /* The cut follows the panel diagonal's 1:1 slope WITHIN this element's 2px box (the line ends
      where the panel cut begins). The panel-pseudo polygon shape (…, 100% var(--chamfer-panel), …)
@@ -12957,6 +13423,25 @@ button.pf-action__link {
   white-space: nowrap;
 }
 
+/* Claims sub-line: the second chip family, split from the capital-composition flags so the
+   two read as different things — neutral outline = what the position is made of, magenta
+   data-semantic tint (README §3.4 data layer) = something to claim now. Pure markers: the
+   amounts stay on the drawer ledger rows, never duplicated here. */
+.pf-participations__claims {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  margin-block-start: var(--space-1);
+}
+
+.pf-participations__claim {
+  padding: 0 var(--space-1);
+  border: 1px solid color-mix(in srgb, var(--accent-echo) 45%, transparent);
+  color: var(--accent-echo);
+  font-size: var(--text-xs);
+  white-space: nowrap;
+}
+
 /* (4) Receipt rows (ledger layout, not an alphabetic-header number matrix —
    tile visual anchor | identity + composition line (units inline, zero values omitted) | right-edge
    primary number + date sub-line | row-end action;
@@ -12967,16 +13452,408 @@ button.pf-action__link {
 }
 
 .pf-participation-row {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) max-content 7rem;
-  align-items: center;
-  gap: var(--space-4);
   padding: var(--space-3) var(--space-4);
   border-block-end: 1px solid var(--color-border);
 }
 
+/* Clickable position rows: the whole row toggles the drawer, so it takes hover + pointer;
+   legacy rows (genesis/refund, no drawer) stay inert. The hover is a signal change, never a
+   brightness change (user ruling: a white lift reads off-brand). Three signals, all colour
+   only: the row's left edge lights up 4px in its STAGE colour and fades downward (same
+   stage-colour language as the group's top mainline — inherited from [data-stage]); the
+   symbols' chromatic echo split widens; and the expansion chevron takes the stage colour so
+   the click affordance lands where the eye already goes. No fill, no ring, no glow. */
+.pf-participation-row[data-kind='position'] {
+  cursor: pointer;
+  /* Two colour layers, no brightness: a VERTICAL stage wash (top-weighted, fading down —
+     keeps the gradient depth without the left-right bias a horizontal fade produced), plus
+     the 4px edge light that anchors the row's start. */
+  background-image:
+    linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--stage-color, var(--accent-echo)) 9%, transparent),
+      color-mix(in srgb, var(--stage-color, var(--accent-echo)) 3%, transparent) 55%,
+      transparent
+    ),
+    linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--stage-color, var(--accent-echo)) 76%, transparent),
+      color-mix(in srgb, var(--stage-color, var(--accent-echo)) 16%, transparent) 72%,
+      transparent
+    );
+  background-repeat: no-repeat;
+  background-position:
+    0 0,
+    0 0;
+  background-size:
+    0 100%,
+    0 100%;
+  transition: background-size var(--motion-fast) var(--ease-out);
+}
+
+.pf-participation-row[data-kind='position']:hover .pf-participation-row__toggle,
+.pf-participation-row[data-kind='position']:focus-within .pf-participation-row__toggle {
+  color: var(--stage-color, var(--accent-echo));
+}
+
+.pf-participation-row[data-kind='position'] :is(.ax-ticker) {
+  transition: text-shadow var(--motion-fast) var(--ease-out);
+}
+
+.pf-participation-row[data-kind='position']:hover,
+.pf-participation-row[data-kind='position']:focus-within {
+  background-size:
+    100% 100%,
+    4px 100%;
+}
+
+.pf-participation-row[data-kind='position']:hover .ax-ticker,
+.pf-participation-row[data-kind='position']:focus-within .ax-ticker {
+  text-shadow:
+    -2px -1px 0 var(--or-cyan),
+    2px 1px 0 var(--accent-echo);
+}
+
 .pf-participation-row:last-child {
   border-block-end: none;
+}
+
+/* Row line grid — legacy rows (genesis/unlocked) keep the four-segment ledger; locked
+   position rows carry the six-segment compact line (total / claim voice / unlock live as
+   their own cells, the entitlement detail sits behind the expansion handle) */
+.pf-participation-row__line {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) max-content 7rem;
+  align-items: center;
+  gap: var(--space-4);
+}
+
+.pf-participation-row[data-kind='position'] .pf-participation-row__line {
+  grid-template-columns: auto minmax(0, 1fr) max-content max-content max-content auto;
+}
+
+.pf-participation-row__total,
+.pf-participation-row__voice,
+.pf-participation-row__unlock {
+  display: grid;
+  justify-items: end;
+  gap: 2px;
+  min-inline-size: 0;
+}
+
+.pf-participation-row__fees-voice {
+  color: var(--accent-echo);
+  font-size: var(--text-sm);
+}
+
+.pf-participation-row__toggle {
+  display: grid;
+  place-items: center;
+  /* visual glyph stays compact; the hit area meets the 44px touch standard */
+  inline-size: 44px;
+  block-size: 44px;
+  border: none;
+  background: none;
+  padding: 0;
+  color: var(--color-text-tertiary);
+  cursor: pointer;
+  transition:
+    transform var(--motion-fast) var(--ease-out),
+    color var(--motion-fast) var(--ease-out);
+}
+
+.pf-participation-row__toggle[aria-expanded='true'] {
+  transform: rotate(180deg);
+}
+
+.pf-participation-row__toggle:hover {
+  color: var(--color-text);
+}
+
+/* Entitlement drawer: one section per landed chain (chain head = logo + name + per-chain
+   ≈$ subtotal) over bounded ledger rows — label left, value adjacent right (no floating
+   labels across dead space); claimable rows wear the magenta voice; hover raises the row
+   with the 2px cyan selection line (vault-card list grammar) */
+.pf-participation-card {
+  display: grid;
+  gap: var(--space-4);
+  margin-block-start: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--color-border);
+}
+
+/* Omnichain allocation mini-bar: chain composition of the row's priced total (flexGrow
+   weights, 2px seams); segments are ink-monochrome, the logo legend carries the chain
+   identity */
+/* Chain switcher (multi-chain drawers, user ruling): one card, the tabs swap the chain's
+   content. Selected tab = the cyan selection line (青=功能/选择). The panes stack in ONE
+   grid cell with visibility swap — the card's height is always the TALLEST chain's
+   content, so switching never jumps (chains hold different data by design). */
+.pf-participation-card__chain-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.pf-participation-card__chain-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--color-border-strong);
+  background: none;
+  color: var(--color-text-secondary);
+  font-size: var(--text-xs);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.pf-participation-card__chain-tab[data-on] {
+  border-color: var(--or-cyan);
+  color: var(--or-cyan);
+}
+
+.pf-participation-card__chain-tabs .pf-participation-card__chain-total {
+  margin-inline-start: auto;
+}
+
+.pf-participation-card__swap {
+  position: relative;
+}
+
+/* Only the active chain's pane is in flow, so the card takes THAT chain's content height —
+   the inactive panes sit absolutely on top of the same origin and stay hidden (visibility
+   also removes them from the a11y tree and from hit-testing). A short chain yields a short
+   card instead of a tall skeleton with a void below its content. */
+.pf-participation-card__swap-pane {
+  position: absolute;
+  inset-inline: 0;
+  inset-block-start: 0;
+  visibility: hidden;
+}
+
+.pf-participation-card__swap-pane[data-active] {
+  position: static;
+  visibility: visible;
+}
+
+.pf-participation-card__chain {
+  display: grid;
+  gap: var(--space-3);
+  min-inline-size: 0;
+  padding: var(--space-4);
+  border: 1px solid var(--color-border);
+  background: var(--color-surface-inset);
+}
+
+.pf-participation-card__chain-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.pf-participation-card__chain-logo {
+  display: grid;
+  place-items: center;
+}
+
+.pf-participation-card__chain-name {
+  color: var(--color-text);
+  font-size: var(--text-sm);
+}
+
+.pf-participation-card__chain-total {
+  margin-inline-start: auto;
+  color: var(--color-text-secondary);
+  font-size: var(--text-sm);
+}
+
+/* Stat tiles: the value is the hero of its cell — label sinks to xs secondary, the
+   number rises to the md mono tier; claimable tiles wear the magenta voice */
+.pf-participation-card__group {
+  display: grid;
+  gap: var(--space-2);
+  min-inline-size: 0;
+}
+
+/* Group labels are normal-case (user ruling: all-caps section titles banned) */
+.pf-participation-card__group-label {
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-size: var(--text-xs);
+}
+
+/* Category rows, width-capped (user ruling): tiles flow on one line and wrap only when
+   the line would overpack — each tile keeps at least 30% of the row (≈3 per line), so a
+   five-tile claimable run breaks to a second full-width line instead of crushing every
+   value into two lines. */
+.pf-participation-card__tiles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.pf-participation-card__tile {
+  /* Content-sized basis: the row shares a line only when every tile's own content fits,
+     then grows to fill the line edge to edge — a fixed basis let the long fee tile "fit" by
+     squeezing its neighbours into wrapped values. */
+  flex: 1 1 auto;
+  display: grid;
+  align-content: start;
+  gap: var(--space-1);
+  padding: var(--space-3);
+  background: var(--color-surface-raised);
+  border: 1px solid var(--color-border);
+  min-inline-size: 0;
+}
+
+/* Long multi-leg fee run: always its own full line — a cap would clip it and wrap the
+   value inside, and sharing a line would break the equal-width alignment of the rest */
+.pf-participation-card__tile:only-child {
+  /* a tile alone in its line is capped so it never stretches into an empty band */
+  max-inline-size: 34rem;
+}
+
+/* Long multi-leg fee tile: content-sized basis (not a forced full line) — it shares the
+   row whenever its legs fit, and wraps onto its own line only when the row cannot hold it.
+   flex-shrink stays 1 so a lone tile still fits narrow screens by wrapping inside. */
+.pf-participation-card__tile--flow {
+  flex: 1 1 auto;
+  max-inline-size: none;
+  min-inline-size: 0;
+}
+
+.pf-participation-card__tile-head {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-inline-size: 0;
+}
+
+.pf-participation-card__tile-label {
+  color: var(--color-text-secondary);
+  font-size: var(--text-xs);
+}
+
+.pf-participation-card__hint {
+  display: grid;
+  place-items: center;
+  border: none;
+  background: none;
+  padding: 0;
+  color: var(--color-text-tertiary);
+  cursor: help;
+  flex-shrink: 0;
+  transition: color var(--motion-fast) var(--ease-out);
+}
+
+/* Value row: the value leads, the claim action closes it at the row's right edge — the
+   button rides the datum it claims, never the eyebrow (user ruling), so narrow and wide
+   tiles both keep the same anchor and the label row stays quiet */
+.pf-participation-card__tile-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2);
+  min-inline-size: 0;
+}
+
+/* Tile claim: a 24px-tall functional action closing the value row */
+.pf-participation-card__tile-claim {
+  flex-shrink: 0;
+  padding: 0 var(--space-2);
+  border: 1px solid color-mix(in srgb, var(--accent-echo) 55%, transparent);
+  background: none;
+  color: var(--accent-echo);
+  font-size: var(--text-xs);
+  line-height: 22px;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition:
+    background-color var(--motion-fast) var(--ease-out),
+    border-color var(--motion-fast) var(--ease-out);
+}
+
+.pf-participation-card__tile-claim:hover {
+  border-color: var(--accent-echo);
+  background: color-mix(in srgb, var(--accent-echo) 12%, transparent);
+}
+
+.pf-participation-card__tile-claim:disabled {
+  opacity: 0.5;
+  cursor: progress;
+}
+
+.pf-participation-card__hint:hover {
+  color: var(--color-text-secondary);
+}
+
+.pf-participation-card__tile-value {
+  color: var(--color-text);
+  font-family: var(--font-data);
+  font-size: var(--text-md);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+/* Claimable amounts wear the same neutral ink as every other figure (user ruling: magenta
+   on large numbers read as neon noise). Magenta keeps the state voice on the claim marker
+   chip and the Claim button only — one hue, one job. */
+.pf-participation-card__tile-value[data-tone='claimable'] {
+  color: var(--color-text);
+}
+
+/* Value separator (multi-leg fees): quiet tertiary rule between legs */
+.pf-participation-card__fact-sep {
+  color: var(--color-text-tertiary);
+}
+
+/* Holdings strip: the quiet full-width record line under the tiles */
+.pf-participation-card__row--holdings {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding-block-start: var(--space-2);
+  border-block-start: 1px solid var(--color-border);
+}
+
+.pf-participation-card__row-label {
+  color: var(--color-text-tertiary);
+  font-size: var(--text-xs);
+}
+
+.pf-participation-card__row-value {
+  color: var(--color-text-secondary);
+  font-family: var(--font-data);
+  font-size: var(--text-xs);
+  text-align: end;
+}
+
+.pf-participation-card__row-value span[data-zero] {
+  opacity: 0.55;
+}
+
+.pf-participations__chain-logos {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.pf-participations__chain-logo {
+  display: grid;
+  place-items: center;
+}
+
+.pf-participations__group-total {
+  margin-inline-start: auto;
+  color: var(--color-text-secondary);
+  font-size: var(--text-sm);
+}
+
+.pf-participations__group-total + span[data-numeric] {
+  margin-inline-start: var(--space-4);
 }
 
 /* Row visual anchor: verse letter tile (same recipe as the asset row's tile) */
@@ -13045,8 +13922,9 @@ button.pf-action__link {
 
 .pf-participation-row__amount {
   color: var(--color-text);
-  font-family: var(--font-data);
+  font-family: var(--font-num);
   font-size: var(--text-lg);
+  font-variant-numeric: tabular-nums;
   line-height: 1.1;
   white-space: nowrap;
 }
@@ -13180,7 +14058,7 @@ button.pf-action__link {
   margin-block-start: var(--space-3);
 }
 
-/* Convert/Bridge trigger buttons equally fill (each opens its own nested dialog, the sheet collapses
+/* Mint/Bridge trigger buttons equally fill (each opens its own nested dialog, the sheet collapses
    in the same beat) */
 .pf-asset-sheet__cta [data-slot='button'] {
   flex: 1;
@@ -13293,13 +14171,12 @@ button.pf-action__link {
     language) */
   .pf-hero {
     flex-basis: 100%;
+    /* Full cross-axis width: the allocation bar that used to stretch this box is gone, so
+       the stretch must be explicit (column flex + align-items:flex-start shrink-wraps it) */
+    align-self: stretch;
     justify-items: start;
     text-align: start;
     margin-block-start: var(--space-2);
-  }
-
-  .pf-hero__legend {
-    justify-content: flex-start;
   }
 
   /* Positions/vault tables yield to mobile ledger rows (horizontally scrolling tables
@@ -13377,14 +14254,23 @@ button.pf-action__link {
     gap: var(--space-1) var(--space-2);
   }
 
-  /* Receipt rows stack the same way: identity/primary number on one line, action wrapping
-    right-aligned (the composition line nests inside the identity block and wraps with it) */
-  .pf-participation-row {
+  /* Receipt rows stack: identity stack on its own line, the ≈$ total gets a full-width
+    right-aligned line (it must not center against the taller identity stack), and the third
+    line carries claim voice / unlock date / action; legacy rows keep the two-row pair */
+  .pf-participation-row__line {
     grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-areas:
+      'tile identity identity'
+      'tile total total'
+      'voice unlock action';
+    row-gap: var(--space-2);
+    align-items: start;
+  }
+
+  .pf-participation-row[data-kind='legacy'] .pf-participation-row__line {
     grid-template-areas:
       'tile identity state'
       'tile action action';
-    row-gap: var(--space-2);
   }
 
   .pf-participation-row__tile {
@@ -13393,11 +14279,26 @@ button.pf-action__link {
   .pf-participation-row__id {
     grid-area: identity;
   }
+  .pf-participation-row__total {
+    grid-area: total;
+    justify-items: end;
+  }
+  .pf-participation-row__voice {
+    grid-area: voice;
+    justify-items: start;
+  }
+  .pf-participation-row__unlock {
+    grid-area: unlock;
+    justify-items: start;
+  }
   .pf-participation-row__state {
     grid-area: state;
   }
   .pf-participation-row__action {
     grid-area: action;
+    justify-content: flex-end;
+    display: flex;
+    gap: var(--space-2);
   }
 }
 
@@ -13416,13 +14317,6 @@ button.pf-action__link {
 
   .pf-action__foot {
     flex-wrap: wrap;
-  }
-
-  /* Vault signpost card CTA flattens across the whole card when wrapping onto its own row —
-    protects the window card's bottom bar (KV + button on
-    one row) from the change */
-  .pf-action[data-kind='vault'] .pf-action__foot > :last-child {
-    inline-size: 100%;
   }
 
   /* Claim rows fold to two lines: identity + amount on one line, action wrapping and falling left */
@@ -13829,9 +14723,10 @@ button.pf-action__link {
 }
 
 .economy-card__signal > strong {
-  font-family: var(--font-data);
+  font-family: var(--font-num);
   font-size: var(--text-xl);
   font-weight: var(--font-weight-semibold);
+  font-variant-numeric: tabular-nums;
   line-height: 1.15;
 }
 
@@ -15223,6 +16118,24 @@ button.pf-action__link {
   color: var(--accent-link);
 }
 
+/* The Network fee row before its quote lands (TxConfirmDialog): the fee row's exact box — label,
+   value cell, chevron width — but not a control yet. The number takes its place when it arrives,
+   so the card never moves; the row says it is working in the meantime. */
+.gas-row--pending {
+  cursor: default;
+}
+
+.gas-row__pending {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--color-text-secondary);
+}
+
+.gas-row__pending .swap-panel__pending-spinner {
+  margin-inline-start: 0;
+}
+
 .gas-editor {
   display: grid;
   /* Spacing is owned per-element below: the option list meets the custom divider with no
@@ -15437,10 +16350,10 @@ button.pf-action__link {
   gap: var(--space-4);
 }
 
-/* Success receipt link: label + truncated hash on one line, no ledger border (the row
-   above already closes the block). `nowrap` keeps the icon from dropping to a second line
-   in narrow dialogs. */
-.tx-success__hash {
+/* Receipt link shared by the success dialog and a reverted-on-chain failure: label +
+   truncated hash on one line, no ledger border. `nowrap` keeps the icon from dropping to
+   a second line in narrow dialogs. */
+.tx-hash {
   display: flex;
   inline-size: 100%;
   align-items: baseline;
@@ -15451,13 +16364,13 @@ button.pf-action__link {
   white-space: nowrap;
 }
 
-.tx-success__hash-label {
+.tx-hash__label {
   flex: 0 0 auto;
   font-size: var(--text-sm);
   color: var(--color-text-secondary);
 }
 
-.tx-success__hash-value {
+.tx-hash__value {
   display: inline-flex;
   min-inline-size: 0;
   align-items: center;
@@ -15469,10 +16382,618 @@ button.pf-action__link {
   white-space: nowrap;
 }
 
-.tx-success__hash-value svg {
+.tx-hash__value svg {
   flex: 0 0 auto;
 }
 
-.tx-success__hash:hover .tx-success__hash-value {
+.tx-hash:hover .tx-hash__value {
   text-decoration: underline;
+}
+
+/* Cross-chain status window (transfer-status-dialog.tsx): one block per transfer still on its
+   way — amount and age, the route with the asset gliding along it, both chain names, the source
+   receipt. The route reuses the asset row's chain badges so a transfer reads as the same object
+   in both places; the moving asset is the only new motion. */
+.cc-status {
+  display: grid;
+  gap: var(--space-3);
+  /* One step of air under the title head, on top of the shell's own gap: the title keeps clear of
+     the first group without the group label floating away from it. */
+  padding-block-start: var(--space-2);
+  /* Many pending transfers must not push the dialog past the viewport: the list scrolls. */
+  max-block-size: 60dvh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.cc-status__item {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.cc-status__item + .cc-status__item {
+  margin-block-start: var(--space-2);
+  padding-block-start: var(--space-4);
+  border-block-start: 1px solid var(--color-border);
+}
+
+.cc-status__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-4);
+}
+
+.cc-status__amount {
+  color: var(--color-text);
+  font-family: var(--font-data);
+  font-size: var(--text-base);
+  font-variant-numeric: tabular-nums;
+}
+
+.cc-status__amount .registration-spread__tag {
+  margin-inline-start: var(--space-2);
+}
+
+.cc-status__when {
+  color: var(--color-text-secondary);
+  font-size: var(--text-sm);
+  white-space: nowrap;
+}
+
+.cc-status__item[data-state='delayed'] .cc-status__when,
+.cc-status__item[data-state='stuck'] .cc-status__when {
+  color: var(--color-warning);
+}
+
+.cc-status__item[data-state='untracked'] .cc-status__when {
+  color: var(--color-text-tertiary);
+}
+
+/* Recent arrivals are records, not live routes: a compact two-line receipt keeps five readable
+   in the window without repeating the in-flight route drawing. */
+.cc-history {
+  display: grid;
+  gap: var(--space-2);
+}
+
+/* Receipts are two short lines each, so consecutive ones sit tighter than the in-flight blocks
+   (which keep space-2 + space-4). The group's own gap is the air above the divider; an equal
+   padding is the air below it, so the line sits centred and on the label's 12px beat. */
+.cc-history + .cc-history {
+  padding-block-start: var(--space-3);
+  border-block-start: 1px solid var(--color-border);
+}
+
+.cc-history__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.cc-history__when {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--color-text-secondary);
+  font-size: var(--text-sm);
+  white-space: nowrap;
+}
+
+.cc-history__check {
+  flex: none;
+  color: var(--color-success);
+}
+
+/* Each receipt sits right behind the chain it belongs to: source transaction after the source
+   chain, delivery transaction after the destination chain. The source leg is flush left and the
+   destination leg flush right, on the same two edges as the line above; the arrow between them
+   takes whatever width is left. A narrow width wraps a whole leg, never splitting a chain from
+   its receipt. */
+.cc-history__meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.cc-history__leg {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.cc-history__chain {
+  display: inline-flex;
+  align-items: center;
+}
+
+/* A real arrow between the two legs: a hairline that stretches to whatever is left and ends in the
+   head of Lucide's arrow-right. Both are 15px tall with their middle on the same half-pixel, so
+   the line runs straight into the head. Never shorter than a stub of arrow. */
+.cc-history__arrow {
+  position: relative;
+  flex: 1 1 2rem;
+  min-inline-size: 2rem;
+  block-size: 0.9375rem;
+  color: var(--color-text-tertiary);
+}
+
+/* The line stops 0.625rem short of the arrow's end — 5px into the head, whose own shaft begins
+   3.1px in — so the two overlap and leave no seam. */
+.cc-history__arrow-line {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 0;
+  inline-size: calc(100% - 0.625rem);
+  block-size: 100%;
+  overflow: visible;
+}
+
+.cc-history__arrow-head {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: 0;
+}
+
+.cc-history__leg .tx-hash__value {
+  gap: var(--space-1);
+  font-size: var(--text-xs);
+}
+
+.cc-history__more {
+  justify-self: start;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--accent-link);
+  font: inherit;
+  font-size: var(--text-sm);
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.cc-history__more:hover {
+  text-decoration: underline;
+}
+
+.cc-status__route {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.cc-status__badge {
+  display: grid;
+  place-items: center;
+  flex: none;
+  inline-size: 1.5rem;
+  block-size: 1.5rem;
+}
+
+/* Destination marked as not-landed-yet: ghosted mark inside a dashed ring. */
+.cc-status__badge--dst {
+  position: relative;
+}
+
+.cc-status__badge--dst::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border: 1px dashed color-mix(in oklab, var(--accent-link) 70%, transparent);
+  border-radius: 50%;
+}
+
+.cc-status__badge--dst img {
+  opacity: 0.5;
+}
+
+.cc-status__wire {
+  position: relative;
+  flex: 1 1 auto;
+  min-inline-size: 6rem;
+  block-size: 1.5rem;
+}
+
+.cc-status__wire::before {
+  content: '';
+  position: absolute;
+  inset-inline: 0;
+  inset-block-start: calc(50% - 0.5px);
+  block-size: 1px;
+  background: var(--color-border-strong);
+}
+
+.cc-status__trail {
+  position: absolute;
+  inset-inline-start: 0;
+  inset-block-start: calc(50% - 0.5px);
+  block-size: 1px;
+  background: linear-gradient(90deg, transparent, var(--accent-link));
+  animation: cc-status-trail 2.8s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
+}
+
+.cc-status__mover {
+  position: absolute;
+  inset-block-start: 0.1875rem;
+  inline-size: 1.125rem;
+  block-size: 1.125rem;
+  border-radius: 50%;
+  filter: drop-shadow(0 0 5px color-mix(in oklab, var(--accent-link) 75%, transparent));
+  animation: cc-status-move 2.8s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
+}
+
+.cc-status__mover img {
+  display: block;
+  inline-size: 1.125rem;
+  block-size: 1.125rem;
+  border-radius: 50%;
+}
+
+/* Travels the full wire and fades only in the last 5%, so it visibly reaches the destination
+   end instead of turning back early; the restart is invisible because it fades back in. */
+@keyframes cc-status-move {
+  0% {
+    inset-inline-start: -0.4375rem;
+    opacity: 0;
+  }
+  8% {
+    opacity: 1;
+  }
+  95% {
+    opacity: 1;
+  }
+  100% {
+    inset-inline-start: calc(100% - 0.5625rem);
+    opacity: 0;
+  }
+}
+
+/* The lit line grows on the mover's own timeline — the same duration and easing, its length keyed
+   at 0% and 100% only — so the two are always at the same point of the curve. Its end stops
+   0.4375rem (7px) short of the wire's end. The token is 18px wide and its left edge comes to
+   rest 9px before that end (see the mover keyframes), so the tip finishes 2px inside the token
+   and stays under it for the whole run: with p the eased progress and W the wire's width, the
+   tip is at p·(W−7) and the token's left edge at p·(W−2)−7, i.e. 7−5p px ahead of it (≥ 2px).
+   (An earlier take keyed the line at 95% instead, so it finished early and ran ahead of the
+   token mid-flight; the one after that stopped it 13px short, which let it fall 4px behind the
+   token for the last third of the run.) */
+@keyframes cc-status-trail {
+  0% {
+    inset-inline-end: 100%;
+    opacity: 0;
+  }
+  8% {
+    opacity: 0.9;
+  }
+  95% {
+    opacity: 0.9;
+  }
+  100% {
+    inset-inline-end: 0.4375rem;
+    opacity: 0;
+  }
+}
+
+/* A late or stuck transfer keeps the in-flight route exactly as it is: the token still travels
+   and the lit line still follows. Parking it mid-route over warning dashes read as a frozen,
+   broken animation (overturned 2026-11-28) — lateness is carried by the note and the
+   LayerZeroScan link alone, never by the route. */
+
+/* Untracked: no asset on the wire, and the wire itself is a neutral dot line. */
+.cc-status__item[data-state='untracked'] .cc-status__wire::before {
+  background: repeating-linear-gradient(
+    90deg,
+    var(--color-border-strong) 0 2px,
+    transparent 2px 5px
+  );
+}
+
+.cc-status__item[data-state='untracked'] .cc-status__badge--dst::after {
+  border-color: var(--color-border-strong);
+}
+
+.cc-status__names {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-4);
+  color: var(--color-text-secondary);
+  font-size: var(--text-xs);
+  white-space: nowrap;
+}
+
+.cc-status__group {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.cc-status__group-label {
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-size: var(--text-xs);
+  font-weight: var(--font-weight-medium);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.cc-status__links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+/* Inline use of the shared receipt value: follows the row's type size instead of the standalone
+   row's --text-base. */
+.cc-status__links .tx-hash__value {
+  font-size: var(--text-sm);
+  text-decoration: none;
+}
+
+.cc-status__lz {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--color-text-secondary);
+  font-size: var(--text-sm);
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.cc-status__lz:hover {
+  color: var(--color-text);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* A late transfer's escape hatch, right next to the LayerZero link it complements. */
+.cc-status__actions {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.cc-status__retry {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent-link);
+  font-size: var(--text-sm);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.cc-status__retry:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.cc-status__retry[aria-busy='true'] {
+  opacity: 0.6;
+  cursor: default;
+  pointer-events: none;
+}
+
+.cc-status__retry-note {
+  margin: 0;
+  color: var(--color-warning);
+  font-size: var(--text-xs);
+}
+
+.cc-status__hint {
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-size: var(--text-sm);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cc-status__mover,
+  .cc-status__trail {
+    animation: none;
+  }
+}
+
+/* Cross-chain status entry (cross-chain-status-button.tsx): one icon in the assets card's
+   nameplate row, floated so the row's height never changes when it appears. The icon is built on
+   Iconoir's "shuffle" — two arrows that bend twice and cross, the cross-chain shape — and the
+   glyph itself never changes.
+   Only data-transit, a transfer actually on its way, adds a light that runs along it from left to
+   right; nothing else moves. Landed history alone leaves everything motionless. */
+.pf-assets .pf-panel__bar:has(.cc-button) {
+  position: relative;
+}
+
+.cc-button {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: var(--space-4);
+  margin-block: auto;
+  display: inline-grid;
+  place-items: center;
+  inline-size: 1.75rem;
+  block-size: 1.75rem;
+  padding: 0;
+  border: 1px solid var(--color-border-signal-strong);
+  background: var(--color-surface-inset);
+  clip-path: polygon(
+    var(--chamfer) 0,
+    100% 0,
+    100% calc(100% - var(--chamfer)),
+    calc(100% - var(--chamfer)) 100%,
+    0 100%,
+    0 var(--chamfer)
+  );
+  color: var(--color-text);
+  font: inherit;
+  cursor: pointer;
+}
+
+.cc-button:hover {
+  background: color-mix(in srgb, var(--accent-link) 8%, var(--color-surface-raised));
+}
+
+/* The clip-path eats an outer outline; keep the same 2px cyan ring, inset so it survives the
+   chamfer. This is the site-wide focus language, not a button-specific style. */
+.cc-button:focus-visible {
+  outline: 2px solid var(--accent-link);
+  outline-offset: -2px;
+}
+
+/* The icon box is 18px inside a 28px box (above the 24px WCAG target minimum). The glyph fills
+   20×15 of its 24-unit grid, so it reads a step smaller than a full-bleed one at the same size. */
+.cc-button__icon {
+  inline-size: 1.125rem;
+  block-size: 1.125rem;
+  color: var(--accent-link);
+  overflow: visible;
+}
+
+/* On its way the glyph stays solid — it is never cut into dashes. A blurred light runs along each
+   arrow from left to right, both at once, on a 1.2s loop: one up to the upper arrowhead, one down
+   to the lower. Each spark rides its own shaft (offset-path, set inline from the same path data). */
+.cc-button__spark {
+  opacity: 0;
+}
+
+/* Both circles inherit the root svg's 1.7 currentColor stroke, and that stroke is part of the
+   look: it carries the halo out to its soft edge and turns the core into a small bright point
+   ringed by the accent. Do not reset it without looking at the 8x zoom. */
+.cc-button__spark-halo {
+  fill: currentColor;
+  opacity: 0.4;
+  filter: blur(1px);
+}
+
+.cc-button__spark-core {
+  fill: var(--color-text);
+  filter: blur(0.3px);
+}
+
+.cc-button[data-transit] .cc-button__spark {
+  animation: cc-button-spark 1.2s linear infinite;
+}
+
+/* The shafts are drawn from their arrowheads backwards, so each light covers its path from the end
+   (the tail) back to the start (the head), fading in at the tail and out as it arrives. */
+@keyframes cc-button-spark {
+  0% {
+    offset-distance: 100%;
+    opacity: 0;
+  }
+  6% {
+    opacity: 1;
+  }
+  94% {
+    opacity: 1;
+  }
+  100% {
+    offset-distance: 0%;
+    opacity: 0;
+  }
+}
+
+.cc-button[data-tone='attention'] .cc-button__icon {
+  color: var(--color-warning);
+}
+
+/* Slower than usual: the lights take twice as long and warm up, so the amber entry reads as
+   sluggish next to a live one. */
+.cc-button[data-transit][data-tone='attention'] .cc-button__spark {
+  animation-duration: 2.4s;
+}
+
+.cc-button[data-tone='attention'] .cc-button__spark-core {
+  fill: color-mix(in oklab, var(--color-warning) 45%, var(--color-text));
+}
+
+/* No motion: the light stays hidden and the entry looks exactly like landed history. What is on
+   its way is still said by the button's accessible name. */
+@media (prefers-reduced-motion: reduce) {
+  .cc-button[data-transit] .cc-button__spark {
+    animation: none;
+  }
+}
+
+/* Arrival notice (transfer-arrival-toast.tsx): the feedback for a landing. Fixed below the
+   sticky topbar on the right, on the success-tinted chrome face so it reads as a status
+   banner rather than a CTA; it may overlap the first content line by design — it is
+   dismissible and expires on its own. Never modal, never focused. */
+.cc-toast {
+  position: fixed;
+  inset-block-start: calc(var(--topbar-height) + var(--space-3));
+  inset-inline-end: var(--space-4);
+  /* Below --z-overlay on purpose: a dialog owns the screen when one is open. */
+  z-index: 50;
+  max-inline-size: 22rem;
+}
+
+.cc-toast__list {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cc-toast__item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-success);
+  background: var(--color-surface-notice);
+  clip-path: polygon(
+    var(--chamfer) 0,
+    100% 0,
+    100% calc(100% - var(--chamfer)),
+    calc(100% - var(--chamfer)) 100%,
+    0 100%,
+    0 var(--chamfer)
+  );
+  color: var(--color-text);
+  font-size: var(--text-sm);
+}
+
+.cc-toast__body {
+  display: grid;
+  flex: 1 1 auto;
+  gap: var(--space-1);
+  min-inline-size: 0;
+}
+
+.cc-toast__text {
+  min-inline-size: 0;
+}
+
+/* The destination-chain receipt rides the notice under its line, as the compact hash chip. */
+.cc-toast .tx-hash__value {
+  justify-self: start;
+  gap: var(--space-1);
+  font-size: var(--text-sm);
+}
+
+.cc-toast__dismiss {
+  flex: none;
+  padding: 0 var(--space-1);
+  border: none;
+  background: none;
+  color: var(--color-text-secondary);
+  font: inherit;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.cc-toast__dismiss:hover {
+  color: var(--color-text);
+}
+
+@media (max-width: 54rem) {
+  /* A top-right box would land on the page title here; ride above the tab bar instead. */
+  .cc-toast {
+    inset-block-start: auto;
+    inset-block-end: calc(var(--space-8) + var(--space-3) + env(safe-area-inset-bottom, 0px));
+  }
 }

@@ -17,7 +17,7 @@
 ## 2. 使用边界（硬规则）
 
 1. **数据层文本零 glow**：`text-shadow`/发光禁止用于数字、表格、正文；glow 仅结构记号与强调层（导航激活条/斜切记号/CTA/卡片青微光），由 `[data-glow=on]` 统一开关，off 全站仍 AA（010 修订——r10 部署实测该开关体系）。
-2. **tabular-nums 强制**：一切数字字段（价格/收益率/余额/数量/百分比/区块/时间戳）必须 `--font-data` + `tabular-nums`（`[data-numeric]` 类或等价机制）。
+2. **tabular-nums 强制**：一切数字字段（价格/收益率/余额/数量/百分比/区块/时间戳）必须 `tabular-nums`。字体分层（决议 2026-11-23）：展示级金额/数量（字号 ≥ `--text-lg`）用 `--font-num`（正文家族，默认 tabular），小号数字与地址/哈希/时间戳用 `--font-data`（等宽）；`[data-numeric]` 基础规则保持等宽作为小号默认。
 3. **品红分层管辖**（决议 015，修订 010/012 适用面）：①品牌铬层（壳/签名/CTA chrome）=回声纪律——1–2px 错位线/内衬、小徽章、≥20px 大字或图形；②数据语义层（`data-stage` 阶段色、图表系列、仪表 datum 等）=数据规则——语义全站一致（locked 恒品红）、对比达标、数据墨水克制、允许面填充、不要求回声配对；③营销叙事层（营销壳/hero/活动）=大字/图形/渐变时刻允许，逐例人工过。全层不变：不与黄/青争语义。
 4. **青色限界**：链接与 focus ring 专用；禁大面积色块（logo-spec §2）。
 5. **单一 focus 语言**：`:focus-visible` 2px `--or-cyan` 外环，全站唯一，不得自造。
@@ -34,10 +34,12 @@
 - `--shadow-{raised,header,dialog}` 抬升层接触阴影（dialog=弹窗/卡片堆叠档；数据层文本零 glow 边界见 §2.1）
 - `--swatch-well` 样张井（design-system showcase 色样恒定背衬，P1-2 修复；亮度窗口实算取值，深色系样张对井 ≥3:1 显形）
 - `--logo-*`/`--or-cyan`/`--site-black` 品牌锚（只读）
-- `--font-{display,body,data}`、`--text-{xs..xl}`、`--space-{1..9}`、`--row-height*`、`--topbar-height`、`--z-*`
-- `--text-num-lg 22`：数字读数语义档（mono 消费；组合页头净值 hero 读数用 `--text-xl`）
+- `--font-{display,body,data,num}`、`--text-{xs..xl}`、`--space-{1..9}`、`--row-height*`、`--topbar-height`、`--z-*`
+- `--font-num`：展示级数字角色 = `var(--font-body)`（IBM Plex Sans，默认 tabular lining），消费位=字号 ≥ `--text-lg` 的金额/数量读数（价格 hero、余额/KPI 大数字、结算大数，决议 2026-11-23）；不新增字体文件，复用 body 栈
+- `--text-num-lg 22`：数字读数语义档（展示级金额用 `--font-num` 消费；组合页头总资产 hero 读数用 `--text-lg`）
 - `--color-surface-{header,navigation,kpi}`：顶栏（≈90%）/侧栏导航（≈95%）/KPI 卡面（≈88%）三个专用半透明面；KPI 卡面的 marketing proof band 消费位（`.home-proof-band`）按用户裁定 2026-10-31 以 48% color-mix 稀释至有效 ≈42% 为定稿观感，其余 KPI 消费位不稀释
 - `--color-warning`：警示语义黄（AA 档，value 见 tokens.css）；消费位=状态点 `data-tone='warning'`、价格冲击警示档、<72h 倒计时、state-matrix A8 错误网络（链选择触发器警示+窗内对照说明）
+- `--color-surface-notice`：临时通知的成功语义面（16% success 混 surface-raised，用户裁定 2026-11-25：要与站点深色 HUD 一致又比普通面醒目）；正文 `--color-text`（10.14:1）、1px `--color-success` 描边，消费位仅 `.cc-toast`
 - `--cta-hover`：主 CTA hover 亮黄
 - `--grid-cyan-{inner,outer}` / `--grid-size-{inner,outer}`：HUD 网格线颜色与线距（内/外两档）
 - `--scanline-white`：CRT 扫描线叠加色（≈2% 白）
@@ -53,7 +55,7 @@
 
 ## 4. 字族（010 终选，r10 部署实证）
 
-`--font-display=Saira Condensed`（窄体复古未来主义，600/700）、`--font-body=IBM Plex Sans`、`--font-data=IBM Plex Mono`、中文 Noto Sans SC——均经 next/font 自托管（满足自托管约束），非默认 Inter。display 窄体大标题是 010 复古未来主义强化的组成部分；正文/导航/按钮仍为常规无衬线（去极客结构）。D2/D3 方向遗留字体变量无消费者，禁引入。
+`--font-display=Saira Condensed`（窄体复古未来主义，600/700）、`--font-body=IBM Plex Sans`、`--font-data=IBM Plex Mono`、`--font-num=var(--font-body)`（展示级数字角色，复用 body 栈、不新增文件，决议 2026-11-23）、中文 Noto Sans SC——均经 next/font 自托管（满足自托管约束），非默认 Inter。display 窄体大标题是 010 复古未来主义强化的组成部分；正文/导航/按钮仍为常规无衬线（去极客结构）。D2/D3 方向遗留字体变量无消费者，禁引入。
 
 ## 5. 变更流程
 

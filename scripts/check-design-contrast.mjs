@@ -113,6 +113,14 @@ const PAIRS = [
     why: 'CTA/KPI readings (>=20px large-text tier)',
   },
   { fg: '--color-success', bg: '--color-surface', doc: 10.69, min: 4.5, why: 'status text AAA' },
+  // on the success-tinted arrival-notice face (user 2026-11-25)
+  {
+    fg: '--color-text',
+    bg: '--color-surface-notice',
+    doc: 10.14,
+    min: 4.5,
+    why: 'arrival notice text on success-tinted face',
+  },
   { fg: '--color-danger', bg: '--color-surface', doc: 5.89, min: 4.5, why: 'status text AA' },
   {
     fg: '--color-warning',

@@ -19,6 +19,7 @@
   --color-surface: #12141B;        /* cool-gray surface (measured body 15.14:1) */
   --color-surface-raised: #171A23; /* card/popup raised layer (same cool-gray family, restrained step) */
   --color-surface-inset: #0D0F15;  /* inset areas (code / address blocks) */
+  --color-surface-notice: #1C3A34; /* notice face: 16% success over surface-raised, success-tinted chrome that fits the dark HUD (user 2026-11-25); text uses --color-text, 10.14:1 */
 
   /* ---------- Text (measured on surface) ---------- */
   --color-text: #E6E9F0;           /* body 15.14:1 AAA */
@@ -47,7 +48,8 @@
 
   /* ---------- Font roles (Latin self-hosted next/font, Chinese self-hosted subset variant) ----------
      display=Saira Condensed (retro-futurist condensed display headlines 600/700);
-     body=IBM Plex Sans; data=IBM Plex Mono (tabular-nums); Chinese Noto Sans SC.
+     body=IBM Plex Sans; data=IBM Plex Mono (tabular-nums); num=body stack, display-tier
+     amounts (tabular by default); Chinese Noto Sans SC.
      Bridging: next/font CSS variables (mounted by design-system/fonts.ts) take priority,
      family names as fallback — a missing variable degrades to the named family before any
      system default.
@@ -57,6 +59,13 @@
   --font-display: var(--font-d1-display, 'Saira Condensed'), 'Noto Sans SC', system-ui, sans-serif;
   --font-body: var(--font-d1-body, 'IBM Plex Sans'), 'Noto Sans SC', system-ui, sans-serif;
   --font-data: var(--font-plex-mono, 'IBM Plex Mono'), ui-monospace, 'Noto Sans SC', monospace;
+  /* Display-tier numerals: amounts at the KPI/hero tier (--text-lg and up) read in the body
+     face. IBM Plex Sans carries tabular lining figures in its default positions (measured:
+     '1111' and '0000' both 115.2px at 48px/600), so decimal alignment survives while the
+     blocky mono letterforms stay reserved for addresses, hashes, timestamps and small table
+     figures. Consumed explicitly by the large-readout classes; [data-numeric] keeps mono as
+     the small-figure default. */
+  --font-num: var(--font-body);
   --display-title: clamp(30px, calc(1em + 22px), 44px); /* fs-relative; value carried over from the v0 prototype title */
   --display-tracking: 0.015em;
   --font-weight-regular: 400; /* body weight */

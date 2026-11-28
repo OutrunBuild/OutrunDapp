@@ -53,7 +53,7 @@
 | 主 + 侧栏 | Grid `grid-template-columns: minmax(0,1fr) <侧栏宽>`；≤68rem 退单列（参考 `.discovery-layout`） |
 | 卡片网格 | `.economy-grid` 式 `repeat(auto-fill, minmax(<min>, 1fr))`，54rem/30rem 减列 |
 | 工具条 | Flex + `gap: var(--space-3)`，`flex-wrap: wrap`；移动端改抽屉（`data-open`） |
-| KPI 带 | `.pf-kpi` auto-fit `minmax(128px,1fr)` 芯片（`--color-border-signal` 描边、12px 对角双切、无顶光）；≤54rem 整条隐藏让位分区页签角标 |
+| KPI 带 | `.pf-kpi` flex 芯片，`min-inline-size: 288px`（≈1/4 内容栏，数据板体量；128px 下限读作左缘窄签、拉满整行读作空盒）；`--color-border-signal` 描边、12px 对角双切、无顶光；≤54rem 整条隐藏让位分区页签角标 |
 | 表格 | `.verse-table-wrap` 容器，`overflow-x: auto`，≤30rem 冻结首列 |
 | 内容宽度 | 正文 `max-inline-size: 66ch`；数字表格不设 ch 限制 |
 
@@ -62,7 +62,7 @@
 | 态 | 表现 | 禁忌 |
 |---|---|---|
 | loading | 保留表头/标题，行用 Skeleton；根 `aria-busy` | 整页 spinner、闪动整块 |
-| empty | `.empty-state`：品红描边小方块 + 标题 + 一句引导 + 一个主行动 | 空白、仅一行灰字 |
+| empty | `.empty-state`：标题 + 一句引导 + 一个主行动（无装饰方块） | 空白、仅一行灰字 |
 | error | 区块顶部 Alert（danger 描边）+ 人话原因 + 恢复动作（重试/调整） | 堆栈腔、无恢复动作 |
 | stale | 历史类区块空态文案 `Syncing — history unavailable in this snapshot`（唯一现役位=蜡烛图空态）；快照类数字由服务端缓存静默沿用、写后由数据层收敛 | 静默显示无任何提示的过期历史 |
 

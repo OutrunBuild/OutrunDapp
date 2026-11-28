@@ -32,7 +32,7 @@
 | T7 | Reverted | 错误解码+恢复动作；明确「Swap 失败≠账户未启用」（§6.3） |
 | T8 | Replaced / Cancelled | 终态说明+去向 |
 | T9 | User rejected（拒签） | 非错误语气：「Request cancelled in your wallet」+重试入口 |
-| T10 | 跨链发送完成（源腿） | 源链回执即收尾进 Confirmed（成功弹窗+源 hash，和单链写一致）；到账是独立事件不占弹窗状态——测试网=手动 relay，主网=DVN 自动（§7） |
+| T10 | 跨链发送完成（源腿） | 源链回执即收尾进 Confirmed；Bridge 纯转账随后自动打开跨链状态弹窗；到账移入「最近到账」历史（24h/5 条，含目的链送达交易链接）；窗口关着时只出站内通知，不弹窗（`component-contract.md` §48）；测试网与主网都由 LayerZero 官方 DVN 自动投递（§7） |
 | T11 | gas 不足 | 签名前阻断（§6.4）+原生币补充入口 |
 
 ## 3. 数据与页面状态（§1 + §10 + §15）
@@ -40,6 +40,7 @@
 | # | 状态 | 呈现要点 |
 |---|---|---|
 | D1 | Loading | 骨架（保持结构）+ `aria-live` 宣布 |
+| D1a | Preparing（点击动作 → 审阅卡之间） | 动作按钮原地进入准备态：转圈 +「正在准备交易」，`aria-busy` / `aria-disabled`，保持亮色不置灰；审阅卡 spec 就位即开，Network fee 行占位「正在计算费用」，数值落地原位填入（contract §7.1） |
 | D2 | Empty（零余额/零仓位/无数据） | EmptyState 组件+行动引导 |
 | D3 | Error（RPC 故障） | 内联错误+`Retry`；不吞错 |
 | D4 | Paused（协议暂停） | 黄横幅（受影响操作禁用+原因）+只读不受影响 |
@@ -56,11 +57,11 @@
 | `/memeverse/explore` | A1 · D1/D2/D3/D6 · 搜索空结果 |
 | `/memeverse/launch` | 表单校验态 · T2/T3 · D4（暂停期创建禁用） |
 | `/memeverse/[verseId]` | VerseStage 四态 · 领取矩阵 · A6 前置 · D4/D5 |
-| `/memeverse/[verseId]`（liquidity tab） | T 全集（动态费率分解）· A3 升级引导 · D5 |
+| `/memeverse/[verseId]`（liquidity tab） | T 全集（动态费率分解）· A3 升级引导 · D5 · 池卡 池/我的 双面切换（未连接/未落定/零仓=无切换钮恒池面；我的面估值腿独立降级，component-contract §47） |
 | `/memeverse/[verseId]`（pol tab） | T2/T3/T4（会话包裹）· 密度 T1 局部 · D2/D6 |
 | `/memeverse/[verseId]`（vault tab） | 异步两步赎回状态 · 委托状态 · 上限 5 笔提示 |
 | `/memeverse/[verseId]`（dao tab） | 提案四态 · 领取窗口倒计时 · 启动期禁提 |
-| `/portfolio` | 嵌入动线四线（铸造/PSM/USR/赎回）各自状态 · 跨链 BridgeDialog 发起/在途 · D2/D4/D6 · 密度 T1 局部 |
+| `/portfolio` | 嵌入动线四线（铸造/PSM/USR/赎回）各自状态 · 跨链 BridgeDialog 发起/在途/比平时慢/需要你处理/无法跟踪 · 卡片右上角跨链状态按钮与弹窗 · D2/D4/D6 · 密度 T1 局部 |
 | `/referral` | A1 · D2（无推荐记录/无待领） · 逐币种待领领取 T2/T3 · 链接生成/复制反馈 |
 | `/faucet` | A1 · D2（无可领） · 冷却中态（ClaimTooSoon 行内） · batchClaim 原子失败回滚 · UUSD 兑换（PSM quote 态） · D8 |
 

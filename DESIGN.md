@@ -38,7 +38,7 @@
 
 ## 3. 字体与密度（决议 001-A / 003 T2）
 
-- 角色（010 终选，r10 部署已定，next/font 自托管）：display=**Saira Condensed**（窄体复古未来主义大标题，600/700，clamp(30px,1em+22px,44px)+tracking .015em）/ body=**IBM Plex Sans**/ data=IBM Plex Mono+`tabular-nums`/ 中文 Noto Sans SC。D2/D3 遗留字体（Outfit/Space Grotesk 等）不采纳。约束不变：非默认 Inter。
+- 角色（010 终选，r10 部署已定，next/font 自托管）：display=**Saira Condensed**（窄体复古未来主义大标题，600/700，clamp(30px,1em+22px,44px)+tracking .015em）/ body=**IBM Plex Sans**/ data=**IBM Plex Mono**+`tabular-nums`（地址/哈希/时间戳与小号表格）/ num=**IBM Plex Sans**+`tabular-nums`（展示级金额，`--font-num`）/ 中文 Noto Sans SC。D2/D3 遗留字体（Outfit/Space Grotesk 等）不采纳。约束不变：非默认 Inter。
 - 字阶：11/12/**14 基准**/16/20/28px；KPI 读数 22px。
 - 密度：表格行高 **44px**（T2）；T1 36px 仅 /pol、/portfolio 高密度区；T3 56px 仅营销/新手区。控制高度 40px。
 - 间距 8px 基线网格（`--space-1..8`）。
@@ -59,7 +59,7 @@
 
 ## 5. 可读性红线（全程有效）
 
-1. 数字字段（价格/收益率/余额/数量/区块/时间戳）一律 `--font-data` + tabular-nums。
+1. 数字字段（价格/收益率/余额/数量/区块/时间戳）一律 `tabular-nums`：展示级金额（≥ `--text-lg`）用 `--font-num`（IBM Plex Sans，默认等宽数字），小号表格与地址/哈希/时间戳用 `--font-data`（IBM Plex Mono）。
 2. 正文 ≥4.5:1、大字 ≥3:1（当前实测全 AAA/AA，见 §2）。
 3. 数据层文本零 glow（glow 仅结构记号与强调层：导航激活条/斜切/CTA/卡片青微光，由 `[data-glow]` 统一开关）；关 glow 全站仍 AA。
 4. focus=青色 2px 外环（全站唯一）；motion 尊重 reduced-motion；图标按钮有名称；异步状态有恢复动作。
