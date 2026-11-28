@@ -11,11 +11,17 @@ export const LAUNCHER_BASE = (() => {
   return BigInt(keccak256(inner)) & ~0xffn
 })()
 
-/** Append-only struct offsets: preorderVestingDuration @ +11, preorderStates mapping @ +18. */
+/** Append-only struct offsets: executorRewardRate @ +9, preorderVestingDuration @ +11,
+ * preorderStates mapping @ +18 (IMemeverseLauncherStorage.MemeverseLauncherStorage field order). */
+export const EXECUTOR_REWARD_RATE_OFFSET = 9n
 export const PREORDER_VESTING_DURATION_OFFSET = 11n
 export const PREORDER_STATES_OFFSET = 18n
 /** PreorderState.settlementTimestamp sits at entry + 2 (uint40, packed in the word's low bytes). */
 export const PREORDER_SETTLEMENT_TIMESTAMP_OFFSET = 2n
+
+export function executorRewardRateSlot(base: bigint = LAUNCHER_BASE): bigint {
+  return base + EXECUTOR_REWARD_RATE_OFFSET
+}
 
 export function preorderVestingDurationSlot(base: bigint = LAUNCHER_BASE): bigint {
   return base + PREORDER_VESTING_DURATION_OFFSET

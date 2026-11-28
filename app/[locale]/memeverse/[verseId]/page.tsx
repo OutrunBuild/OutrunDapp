@@ -24,7 +24,7 @@ export default async function LocalizedVerse({
   searchParams,
 }: {
   params: Promise<{ locale: string; verseId: string }>;
-  searchParams: Promise<{ tab?: string; action?: string }>;
+  searchParams: Promise<{ tab?: string; action?: string; chain?: string }>;
 }) {
   const [{ verseId }, search, locale] = await Promise.all([
     params,
@@ -34,8 +34,16 @@ export default async function LocalizedVerse({
   // Legacy verse-021 shape converges to the numeric segment (canonical = /memeverse/<numeric verseId>; 307 so browsers must not cache the redirect while the legacy paths still resolve)
   const legacy = /^verse-(\d+)$/i.exec(verseId);
   if (legacy) {
-    const { tab, action } = narrowVerseQuery(search);
-    redirect(verseHref(locale, verseId, tab, action));
+    const { tab, action, chain } = narrowVerseQuery(search);
+    redirect(verseHref(locale, verseId, tab, action, chain));
   }
-  return <VersePage locale={locale} verseId={verseId} tab={search.tab} action={search.action} />;
+  return (
+    <VersePage
+      locale={locale}
+      verseId={verseId}
+      tab={search.tab}
+      action={search.action}
+      chain={search.chain}
+    />
+  );
 }

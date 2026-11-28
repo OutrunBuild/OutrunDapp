@@ -15,16 +15,20 @@ import {
   getVerse,
   getVerseTrade,
   getWalletBalances,
+  getAssetUsdPrice,
+  getPendingProtocolFees,
   type Locale,
   type Verse,
 } from '@/lib/data/site-data'
-import { executionChainId } from '@/lib/web3/chains'
+import { executionChainId, verseSwitchChainId, TESTNET_CHAIN_IDS } from '@/lib/web3/chains'
 import { readRegistrationSpread } from '@/lib/data/registration-spread'
+import type { ChainRegistrationState } from '@/lib/data/types'
 
 import { OutrunShell } from '../global/app-shell'
 import { getCopy } from '../global/copy'
 import { VERSE_TAB_KEYS } from '../global/routes'
 import { EndGenesisButton } from './end-genesis-button'
+import { GenesisActionLead, GenesisFastNote } from './genesis-verdict'
 import { MyParticipationStat } from './my-participation-stat'
 import { GenesisLiveMeters, VerseLiveProvider } from './genesis-live'
 import { ParticipationPanel } from './participation-panel'
@@ -32,6 +36,7 @@ import { RefundSettlement } from './refund-settlement'
 import { DaoPanel, LiquidityPanel, PolPanel } from './verse-tab-panels'
 import { ClaimCenterPanel, ClaimCenterProvider, ClaimTabBadge } from './claim-center'
 import { claimEntitlements } from './claim-rows'
+import { claimUnitUsd } from './claim-prices'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import {
   formatAmount,
@@ -40,11 +45,13 @@ import {
   SectionHeading,
   SourceRef,
 } from '../global/signal-ui'
-import { VerseChainGate } from './verse-chain-gate'
+import { VersePageChainMirror } from './verse-page-chain-mirror'
+import { VerseSessionStageSync } from './verse-session-stage-sync'
 import { VerseChainsRow } from './verse-chains-row'
 import { VerseTabs } from './verse-tabs'
 import { VerseShare } from './verse-share'
 import { VerseTradeDesk } from './verse-trade-desk'
+import { VerseUnlandedNotice } from './verse-unlanded-notice'
 import { VaultPanel } from './verse-vault-panel'
 
 /** Social links are third-party, user-supplied strings stored on-chain (registration metadata),
@@ -75,27 +82,20 @@ function CurrentAction({
   // Met is triggerable now both before the deadline (Fast) and after it — one wording;
   // non-Fast before the deadline carries no met split (either way the deadline unlock
   // advances the verse); missed deadline = the advance goes to Refund (lifecycle.md:51-55).
+  // The met verdict itself is chain-scoped (per-chain settlement), so the genesis lead
+  // re-derives it client-side from the wallet-chain sources (genesis-verdict.tsx); this
+  // server value is the canonical fallback.
   const thresholdMet = verse.normalProgress >= 100 || verse.leverageProgress >= 100
   // One clock read per render: the copy below and the advance CTA's hydration-safe start value
   // must come from the same instant, or the card can disagree with its own button.
   const now = Date.now()
   const deadlinePassed = verse.endsAt != null && now >= Date.parse(verse.endsAt)
   const body =
-    verse.stage === 'genesis'
-      ? deadlinePassed
-        ? thresholdMet
-          ? copy.verse.genesisActionMetReady
-          : copy.verse.genesisActionMissed
-        : verse.fastGenesis && thresholdMet
-          ? copy.verse.genesisActionMetReady
-          : verse.fastGenesis
-            ? copy.verse.genesisActionFast
-            : copy.verse.genesisAction
-      : verse.stage === 'locked'
-        ? copy.verse.lockedAction
-        : verse.stage === 'unlocked'
-          ? copy.verse.unlockedAction
-          : copy.verse.refundAction
+    verse.stage === 'locked'
+      ? copy.verse.lockedAction
+      : verse.stage === 'unlocked'
+        ? copy.verse.unlockedAction
+        : copy.verse.refundAction
 
   return (
     <section className="action-panel ax-glow-card" aria-labelledby="current-action-title">
@@ -105,18 +105,27 @@ function CurrentAction({
         </div>
         <h2 id="current-action-title">{copy.verse.currentAction}</h2>
       </div>
-      <p>{body}</p>
+      {verse.stage === 'genesis' ? (
+        <GenesisActionLead
+          locale={locale}
+          fastGenesis={verse.fastGenesis}
+          deadlinePassed={deadlinePassed}
+          threshold={verse.minSuccessThreshold}
+          fallbackMet={thresholdMet}
+        />
+      ) : (
+        <p>{body}</p>
+      )}
       {verse.stage === 'genesis' ? (
         <EndGenesisButton
           locale={locale}
           verseIdParam={verseIdParam}
-          governanceChain={verse.governanceChain}
-          governanceChainName={verse.governanceChainName}
-          deployedChainIds={verse.deployedChainIds}
           fastGenesis={verse.fastGenesis}
           thresholdMet={thresholdMet}
+          threshold={verse.minSuccessThreshold}
           endsAt={verse.endsAt}
           initialNow={now}
+          viewChain={verse.chainId}
         />
       ) : (
         <Button variant="outline" disabled title={copy.verse.noParticipation}>
@@ -139,6 +148,7 @@ export async function VersePage({
   verseId,
   tab,
   action,
+  chain,
 }: {
   locale: Locale
   verseId: string
@@ -146,12 +156,145 @@ export async function VersePage({
   tab?: string
   /** Raw URL ?action= value; only the vault tab accepts withdraw (vault action card initial value) */
   action?: string
+  /** Raw URL ?chain= value; the view chain — narrowed against the landed set below */
+  chain?: string
 }) {
-  const [displayAccount, verse] = await Promise.all([getDisplayAccount(), getVerse(verseId)])
+  // Only the three testnets are selectable page chains: an out-of-set number is a garbage
+  // URL, read as the parameter-less canonical (no empty-state flash before the mirror
+  // corrects it).
+  const requestedChain =
+    chain != null &&
+    /^\d+$/.test(chain) &&
+    (TESTNET_CHAIN_IDS as readonly number[]).includes(Number(chain))
+      ? Number(chain)
+      : null
+  // One cache key per render: every getter below receives this same chain (loadVerse falls
+  // back to the governance chain when it is absent/unlanded), so the three-chain fan-out runs
+  // once even when the governance-scoped getters read contracts on a different chain.
+  const verseKeyChain = requestedChain ?? undefined
+  const [displayAccount, verse] = await Promise.all([
+    getDisplayAccount(),
+    getVerse(verseId, verseKeyChain),
+  ])
   if (!verse) notFound()
+  // View chain: the ?chain= selection when it names a landed chain. A chain the community
+  // has NOT landed on renders the empty face below (notice + switch back) instead of
+  // silently substituting the governance copy. Each landed chain settles its own genesis
+  // independently, so the stage, meters and pools below all describe this chain; vault/dao
+  // stay governance-scoped (their contracts only exist there).
+  const landedIds = verse.deployedChainIds ?? []
+  const requestedUnlanded = requestedChain != null && !landedIds.includes(requestedChain)
+  const pageChainId = requestedUnlanded
+    ? requestedChain
+    : (requestedChain ?? verse.governanceChain)
+  // undefined = the URL named no chain (param-less IS the governance view, ratified by
+  // the mirror); a present param is echoed verbatim even when it names the governance
+  // chain — the mirror reads the param's presence as an explicit view intent to adopt.
+  const urlChain = requestedChain == null ? undefined : String(pageChainId)
   const initialTab = VERSE_TAB_KEYS.find((key) => key === tab)
   const vaultInitialView = initialTab === 'vault' && action === 'withdraw' ? 'withdraw' : undefined
   const copy = getCopy(locale)
+  // Registry-derived (no RPC): the hero's chain row and the empty face need it on both paths.
+  const chains = await getChains()
+  const spokeChains =
+    verse.omnichainIds == null
+      ? chains.filter((chain) => chain.env === 'mainnet' && chain.chainId !== verse.governanceChain)
+      : verse.omnichainIds
+          .filter((id) => id !== verse.governanceChain)
+          .map((id) => ({
+            chainId: id,
+            name: chains.find((chain) => chain.chainId === id)?.name ?? String(id),
+          }))
+  // Hero builder shared by both faces: the identity header is chain-agnostic (its row
+  // carries the per-chain landing state), so the empty face renders the same hero.
+  const renderHero = (spread: ChainRegistrationState[] | null) => (
+    <header className="verse-hero" data-stage={verse.stage}>
+      <div className="verse-identity">
+        <span className="verse-identity__symbol" aria-hidden="true">
+          {verse.symbol.slice(0, 2)}
+        </span>
+        {/* symbol first (users care more), name after; right edge=share group (no hero stage
+            badge — the data area already carries stage signals,
+            the top-right yields to the share group) */}
+        <div className="verse-identity__titlerow">
+          <strong className="ax-glitch-text verse-identity__ticker" data-numeric>
+            {verse.symbol}
+          </strong>
+          <h1>{verse.name}</h1>
+          <div className="verse-identity__badges">
+            {verse.stage === 'genesis' && verse.fastGenesis ? (
+              <FastBadge label={copy.verse.fastGenesis} note={copy.verse.fastGenesisNote} />
+            ) : null}
+            <VerseShare locale={locale} verse={verse} />
+          </div>
+        </div>
+        {verse.description ? <p className="verse-identity__desc">{verse.description}</p> : null}
+        <div className="verse-identity__footrow">
+          <div className="verse-identity__chains">
+            <VerseChainsRow
+              locale={locale}
+              verseId={verse.id}
+              governanceChainId={verse.governanceChain}
+              governanceChainName={verse.governanceChainName}
+              chains={chains}
+              spokeChains={spokeChains}
+              initialSpread={spread}
+              currentChainId={pageChainId}
+            />
+          </div>
+          {verse.socials.length > 0 ? (
+            <div className="verse-identity__socials" aria-label={copy.verse.socialLinks}>
+              {verse.socials.map((social) => {
+                const Icon =
+                  social.kind === 'website'
+                    ? Globe
+                    : social.kind === 'x'
+                      ? XIcon
+                      : social.kind === 'discord'
+                        ? DiscordIcon
+                        : TelegramIcon;
+                const href = socialHref(social.url)
+                if (href === null) return null
+                return (
+                  <a key={social.kind} href={href} target="_blank" rel="noopener noreferrer" aria-label={social.kind}>
+                    <Icon aria-hidden="true" />
+                  </a>
+                );
+              })}
+            </div>
+          ) : null}
+        </div>
+      </div>
+      <SourceRef value={verse.sourceRef} id={verse.id} />
+    </header>
+  )
+
+  if (requestedUnlanded) {
+    // The URL names a chain with no registration: no data exists for it. The notice's
+    // switch button lands back on a landed chain (governance first, else the first one).
+    const spread =
+      verse.omnichainIds != null && verse.omnichainIds.length > 0
+        ? await readRegistrationSpread(verse.id, verse.omnichainIds)
+        : null
+    return (
+      <OutrunShell locale={locale} accountAddress={displayAccount.address}>
+        {renderHero(spread)}
+        <VersePageChainMirror
+          locale={locale}
+          verseId={verseId}
+          tab={initialTab}
+          action={vaultInitialView}
+          urlChain={urlChain}
+          governanceChain={verse.governanceChain}
+        />
+        <VerseUnlandedNotice
+          locale={locale}
+          targetChain={verseSwitchChainId(verse.governanceChain, verse.deployedChainIds)}
+        />
+      </OutrunShell>
+    )
+  }
+
   // Execution chain scopes the stake-source registry (SP instances differ per chain); the
   // sample twin is chain-agnostic and ignores the id.
   // Independent reads start together: awaited one by one they serialize their cold-cache
@@ -159,29 +302,33 @@ export async function VersePage({
   const [
     participationOptions,
     allParticipations,
-    chains,
     trade,
     staking,
     polPosition,
     governance,
     registrationSpread,
+    pendingProtocolFees,
   ] = await Promise.all([
     // The genesis-only participation panel is the sole consumer — other stages (locked/
-    // unlocked/refund) must not pay this read's cold-cache RPC legs.
+    // unlocked/refund) must not pay this read's cold-cache RPC legs. Read for the RENDERED
+    // view chain (verse.chainId), the chain the panel reads and submits on.
     verse.stage === 'genesis'
-      ? getParticipationOptions(verse.raiseAsset, executionChainId(verse.governanceChain))
+      ? getParticipationOptions(verse.raiseAsset, executionChainId(verse.chainId))
       : null,
     getParticipations(),
-    getChains(),
-    getVerseTrade(verse.id),
-    getStaking(verse.id),
-    getPolPosition(verse.id),
-    getGovernanceState(verse.id),
+    getVerseTrade(verse.id, verseKeyChain),
+    getStaking(verse.id, verseKeyChain),
+    getPolPosition(verse.id, verseKeyChain),
+    getGovernanceState(verse.id, verseKeyChain),
     // Deployment-face read for the identity row: one entry per requested chain, governance
     // included — its badge carries the same landing state as the spokes. Reading here (not in
     // the client) keeps the notice from flashing on an already-complete Verse.
     verse.omnichainIds != null && verse.omnichainIds.length > 0
       ? readRegistrationSpread(verse.id, verse.omnichainIds)
+      : null,
+    // Fee-distribution card input (locked/unlocked only — protocol-level, account-independent)
+    verse.stage === 'locked' || verse.stage === 'unlocked'
+      ? getPendingProtocolFees(verse.id, verseKeyChain)
       : null,
   ])
   // locked/unlocked trade desk and four-tab data (missing → panel slot state)
@@ -194,19 +341,6 @@ export async function VersePage({
   const myRefundParticipations = isRefund
     ? allParticipations.filter((participation) => participation.verseId === verse.id)
     : []
-  // Deployment-face scope consistent with the Explore cards: mainnet chains other than the
-  // governance chain are Spoke chains (omnichain deployment face)
-  // Identity-row spokes: the verse's registered omnichainIds (minus governance) are the truth
-  // on the onchain build; a null field (source snapshot) keeps the chains-sample face
-  const spokeChains =
-    verse.omnichainIds == null
-      ? chains.filter((chain) => chain.env === 'mainnet' && chain.chainId !== verse.governanceChain)
-      : verse.omnichainIds
-          .filter((id) => id !== verse.governanceChain)
-          .map((id) => ({
-            chainId: id,
-            name: chains.find((chain) => chain.chainId === id)?.name ?? String(id),
-          }))
   // Sample account's equivalent genesis funds in this Verse (SSR participations): normal
   // funds plus leveraged interest converted at the verse's snapshot rate (a rate-null snapshot
   // counts the interest as itself), preorder excluded — same basis as the on-chain stat
@@ -227,79 +361,39 @@ export async function VersePage({
       }
       return sum + participation.amount
     }, 0)
+  // Claim-card unit USD prices (page-render snapshot; the same reads the POL gauge's $ rows
+  // use — asset usdPrice + main-pool price + the POL position's pool reads). Genesis/refund
+  // stages have no claim center and pay no feed read.
+  const claimPrices =
+    verse.stage === 'locked' || verse.stage === 'unlocked'
+      ? claimUnitUsd({
+          uAssetUsd: await getAssetUsdPrice(verse.raiseAsset),
+          memecoinPriceUAsset: trade.tokenStats.price,
+          pol: polPosition,
+          unlocked: verse.stage === 'unlocked',
+        })
+      : null
 
   return (
     <OutrunShell
       locale={locale}
       accountAddress={displayAccount.address}
     >
-      <header className="verse-hero" data-stage={verse.stage}>
-        <div className="verse-identity">
-          <span className="verse-identity__symbol" aria-hidden="true">
-            {verse.symbol.slice(0, 2)}
-          </span>
-          {/* symbol first (users care more), name after; right edge=share group (no hero stage
-              badge — the data area already carries stage signals,
-              the top-right yields to the share group) */}
-          <div className="verse-identity__titlerow">
-            <strong className="ax-glitch-text verse-identity__ticker" data-numeric>
-              {verse.symbol}
-            </strong>
-            <h1>{verse.name}</h1>
-            <div className="verse-identity__badges">
-              {verse.fastGenesis ? (
-                <FastBadge label={copy.verse.fastGenesis} note={copy.verse.fastGenesisNote} />
-              ) : null}
-              <VerseShare locale={locale} verse={verse} />
-            </div>
-          </div>
-          {verse.description ? <p className="verse-identity__desc">{verse.description}</p> : null}
-          <div className="verse-identity__footrow">
-            <div className="verse-identity__chains">
-              <VerseChainsRow
-                locale={locale}
-                verseId={verse.id}
-                governanceChainId={verse.governanceChain}
-                governanceChainName={verse.governanceChainName}
-                chains={chains}
-                spokeChains={spokeChains}
-                initialSpread={registrationSpread}
-              />
-            </div>
-            {verse.socials.length > 0 ? (
-              <div className="verse-identity__socials" aria-label={copy.verse.socialLinks}>
-                {verse.socials.map((social) => {
-                  const Icon =
-                    social.kind === 'website'
-                      ? Globe
-                      : social.kind === 'x'
-                        ? XIcon
-                        : social.kind === 'discord'
-                          ? DiscordIcon
-                          : TelegramIcon;
-                  const href = socialHref(social.url)
-                  if (href === null) return null
-                  return (
-                    <a key={social.kind} href={href} target="_blank" rel="noopener noreferrer" aria-label={social.kind}>
-                      <Icon aria-hidden="true" />
-                    </a>
-                  );
-                })}
-              </div>
-            ) : null}
-          </div>
-        </div>
-        <SourceRef value={verse.sourceRef} id={verse.id} />
-      </header>
+      {/* Renders nothing: drops the Genesis-era write session as soon as this page knows the
+          verse is post-launch (see the component's contract). */}
+      <VerseSessionStageSync verseId={verse.id} stage={verse.stage} />
+      {renderHero(registrationSpread)}
 
-      {/* A wallet on a chain where this community did not land gets the network switch: the
-          panels below read per-chain state, and off-chain-set reads revert InvalidVerseId */}
-      <VerseChainGate
+      {/* Page-chain ⇄ URL mirror: the selector and the hero icons write the global pick,
+          this page's ?chain= follows it; a deep link seeds the pick back. */}
+      <VersePageChainMirror
         locale={locale}
+        verseId={verseId}
+        tab={initialTab}
+        action={vaultInitialView}
+        urlChain={urlChain}
         governanceChain={verse.governanceChain}
-        governanceChainName={verse.governanceChainName}
-        deployedChainIds={verse.deployedChainIds}
-      >
+      />
       {/* The genesis stage keeps the dual-threshold card (rendered inside the live provider
           below: its meters read the post-write probe); locked/unlocked switch to trade desk +
           four tabs (the success check/what you can do now/metrics card blocks are covered by the
@@ -308,11 +402,12 @@ export async function VersePage({
         <section className="refund-settle ax-glow-card" aria-labelledby="refund-settle-title">
           <h2 id="refund-settle-title">{copy.verse.refundSettleTitle}</h2>
           {/* Refund legs: SSR sample overridden by the connected wallet's client-side
-              ledger read on onchain builds (isRefunded flags drop claimed legs) */}
+              ledger read on onchain builds (isRefunded flags drop claimed legs). Scoped to the
+              view chain — the chain whose Refund stage rendered this card */}
           <RefundSettlement
             locale={locale}
             raiseAsset={verse.raiseAsset}
-            governanceChain={verse.governanceChain}
+            viewChain={verse.chainId}
             harness={myRefundParticipations.map(({ kind, amount }) => ({ kind, amount }))}
           />
           <SourceRef value={verse.sourceRef} id={verse.id} />
@@ -329,11 +424,11 @@ export async function VersePage({
           <h2 id="threshold-title">{copy.verse.successTitle}</h2>
           <p>{copy.verse.successBody}</p>
           {verse.fastGenesis ? (
-            <p className="threshold-panel__fast" data-reached={thresholdMet || undefined}>
-              {thresholdMet
-                ? `${copy.verse.fastGenesisReached}. ${copy.verse.fastGenesisReachedNote}`
-                : copy.verse.fastGenesisNote}
-            </p>
+            <GenesisFastNote
+              locale={locale}
+              threshold={verse.minSuccessThreshold}
+              fallbackMet={thresholdMet}
+            />
           ) : null}
           <dl>
             <div>
@@ -370,6 +465,7 @@ export async function VersePage({
               condition as this branch (see the Promise.all above). */}
           <ParticipationPanel
             locale={locale}
+            viewChain={verse.chainId}
             raiseAsset={participationOptions!.raiseAsset}
             reserves={participationOptions!.reserves}
             yieldSourceRegistry={participationOptions!.yieldSourceRegistry}
@@ -385,9 +481,6 @@ export async function VersePage({
             leverageInterestRaised={verse.leverageInterest}
             walletBalances={await getWalletBalances()}
             sourceRef={verse.sourceRef}
-            governanceChain={verse.governanceChain}
-            governanceChainName={verse.governanceChainName}
-            deployedChainIds={verse.deployedChainIds}
           />
         </section>
 
@@ -421,10 +514,9 @@ export async function VersePage({
               {verse.marketCapUsd != null ? (
                 <div>
                   <dt>{copy.verse.estMarketCap}</dt>
-                  {/* Mechanism projection (user-ruled formula): primary-pool genesis
-                      funds × 2 (POL 1:1 match doubles the pool's uAsset side), derived
-                      in the data layer from the cross-chain raised total — registration
-                      never stores a cap */}
+                  {/* Per-chain cap summed in the data layer (same derivation as the discovery
+                      card): genesis chain = (normal + leverage) × 7 / 10 + preorder,
+                      deployed chain = local supply × local pool price, refund = 0 */}
                   <dd data-numeric>${formatMarketCap(verse.marketCapUsd)}</dd>
                 </div>
               ) : null}
@@ -445,6 +537,7 @@ export async function VersePage({
                   locale={locale}
                   raiseAsset={verse.raiseAsset}
                   governanceChain={verse.governanceChain}
+                  viewChain={verse.chainId}
                   landedChains={verse.deployedChainIds}
                   harness={myParticipation}
                 />
@@ -464,6 +557,7 @@ export async function VersePage({
           <ClaimCenterProvider
             verseIdParam={verseId}
             governanceChain={verse.governanceChain}
+            viewChain={verse.chainId}
             deployedChainIds={verse.deployedChainIds}
             memecoinSymbol={verse.symbol}
             uAssetSymbol={verse.raiseAsset}
@@ -488,9 +582,13 @@ export async function VersePage({
                     locale={locale}
                     verseIdParam={verseId}
                     governanceChain={verse.governanceChain}
-                    governanceChainName={verse.governanceChainName}
+                    viewChain={verse.chainId}
                     deployedChainIds={verse.deployedChainIds}
                     harness={claimEntitlements(polPosition, verse.symbol, verse.raiseAsset)}
+                    prices={claimPrices}
+                    pendingFees={pendingProtocolFees}
+                    memecoinSymbol={verse.symbol}
+                    uAssetSymbol={verse.raiseAsset}
                   />
                 ),
               }}
@@ -498,8 +596,6 @@ export async function VersePage({
           </ClaimCenterProvider>
         </>
       )}
-      </VerseChainGate>
-
 
     </OutrunShell>
   )

@@ -3,10 +3,10 @@
 // typed amount is unchanged. The identity resync only rewrites the debounced amount — a same-value
 // state update React bails out of — so the selected stable token must itself be a load-effect
 // dependency; without it the old pair's quote stays on screen and keeps polling.
-import { render, waitFor } from '@testing-library/react';
+import { act, cleanup, render } from '@testing-library/react';
 import { createElement } from 'react';
 import type { Hex } from 'viem';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   quoteForContext,
@@ -14,6 +14,26 @@ import {
   type SwapLiveQuoteInput,
   type SwapQuoteContext,
 } from '../../components/verse/swap-live-quote';
+
+/** Advances the fake clock and drains the quote promise chain. The hook's 400ms amount debounce
+ *  and 10s refresh interval are virtual, so no assertion races wall time. */
+async function settle(ms = 0) {
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(ms);
+  });
+}
+
+beforeEach(() => {
+  vi.useFakeTimers();
+});
+
+afterEach(() => {
+  // Backstop for a test that throws before its manual unmount: a leaked hook keeps a
+  // visibilitychange listener that would re-quote inside the next test.
+  cleanup();
+  vi.clearAllTimers();
+  vi.useRealTimers();
+});
 
 const mocks = vi.hoisted(() => ({
   readSwapQuote: vi.fn(
@@ -43,7 +63,7 @@ const mocks = vi.hoisted(() => ({
   getTokenDecimals: vi.fn(async (_reader: unknown, _chainId: number, address: string) =>
     address.toLowerCase() === '0x00000000000000000000000000000000000000d4' ? 6 : 18,
   ),
-  getVerseSession: vi.fn(async () => ({
+  resolveBrowserVerseSession: vi.fn(async () => ({
     reader: {
       read: async ({ functionName }: { functionName: string }) =>
         functionName === 'uAsset'
@@ -56,6 +76,7 @@ const mocks = vi.hoisted(() => ({
       uAsset: '0x00000000000000000000000000000000000000a1',
     },
     contracts: { MemeverseSwapRouter: '0x00000000000000000000000000000000000000f1' },
+    hook: '0x00000000000000000000000000000000000000c3',
   })),
 }));
 
@@ -85,10 +106,10 @@ vi.mock('../../components/global/execution-reads', () => ({
   readPsmQuote: mocks.readPsmQuote,
   readSwapSpotOutPerIn: mocks.readSwapSpotOutPerIn,
   readPTToken: mocks.readPTToken,
+  resolveBrowserVerseSession: mocks.resolveBrowserVerseSession,
 }));
 vi.mock('../../components/global/write-session', () => ({
   getTokenDecimals: mocks.getTokenDecimals,
-  getVerseSession: mocks.getVerseSession,
 }));
 
 const UASSET_STABLE: SwapLiveQuoteInput['stableToken'] = { kind: 'uasset' };
@@ -124,7 +145,8 @@ describe('useSwapLiveQuote stable-side identity', () => {
 
   it('re-quotes when the stable side switches while the amount stays the same', async () => {
     const view = render(createElement(Harness, BASE));
-    await waitFor(() => expect(view.getByTestId('state').textContent).not.toBe('null'));
+    await settle();
+    expect(view.getByTestId('state').textContent).not.toBe('null');
     expect(mocks.readSwapQuote).toHaveBeenCalledTimes(1);
     const uAssetQuote = view.getByTestId('state').textContent;
     expect(mocks.readSwapQuote.mock.calls[0][3].amountSpecified).toBe(
@@ -133,7 +155,8 @@ describe('useSwapLiveQuote stable-side identity', () => {
 
     view.rerender(createElement(Harness, { ...BASE, stableToken: RESERVE_STABLE }));
     // The reserve leg must be fetched through the PSM mint input, not kept from the uAsset leg.
-    await waitFor(() => expect(mocks.readSwapQuote).toHaveBeenCalledTimes(2));
+    await settle();
+    expect(mocks.readSwapQuote).toHaveBeenCalledTimes(2);
     expect(view.getByTestId('state').textContent).not.toBe(uAssetQuote);
     expect(mocks.readSwapQuote.mock.calls[1][3].amountSpecified).toBe(-990n);
     view.unmount();
@@ -141,7 +164,8 @@ describe('useSwapLiveQuote stable-side identity', () => {
 
   it('renders pending, never the previous pair, while a switched request is in flight', async () => {
     const view = render(createElement(Harness, BASE));
-    await waitFor(() => expect(view.getByTestId('state').textContent).not.toBe('null'));
+    await settle();
+    expect(view.getByTestId('state').textContent).not.toBe('null');
 
     let resolveGate!: () => void;
     const gate = new Promise<void>((resolve) => {
@@ -162,29 +186,34 @@ describe('useSwapLiveQuote stable-side identity', () => {
     // First frame after the switch: the stored quote belongs to the uAsset identity, so the
     // card gets no value (pending) — never the previous pair's settled numbers.
     expect(view.getByTestId('state').textContent).toBe('null');
-    await waitFor(() => expect(mocks.readSwapQuote).toHaveBeenCalledTimes(2));
+    await settle();
+    expect(mocks.readSwapQuote).toHaveBeenCalledTimes(2);
     expect(view.getByTestId('state').textContent).toBe('null');
 
     resolveGate();
-    await waitFor(() => expect(view.getByTestId('state').textContent).not.toBe('null'));
+    await settle();
+    expect(view.getByTestId('state').textContent).not.toBe('null');
     view.unmount();
   });
 
   it('drops the stored quote when returning to a previously quoted identity', async () => {
     const view = render(createElement(Harness, BASE));
-    await waitFor(() => expect(view.getByTestId('state').textContent).not.toBe('null'));
+    await settle();
+    expect(view.getByTestId('state').textContent).not.toBe('null');
 
     view.rerender(createElement(Harness, { ...BASE, stableToken: RESERVE_STABLE }));
     view.rerender(createElement(Harness, BASE));
     // A→B→A without a settling quote: the old uAsset value must not resurrect as settled.
     expect(view.getByTestId('state').textContent).toBe('null');
-    await waitFor(() => expect(view.getByTestId('state').textContent).not.toBe('null'));
+    await settle();
+    expect(view.getByTestId('state').textContent).not.toBe('null');
     view.unmount();
   });
 
   it('keeps the settled quote while the same request refreshes', async () => {
     const view = render(createElement(Harness, BASE));
-    await waitFor(() => expect(view.getByTestId('state').textContent).not.toBe('null'));
+    await settle();
+    expect(view.getByTestId('state').textContent).not.toBe('null');
     const settled = view.getByTestId('state').textContent;
 
     let resolveRefresh!: () => void;
@@ -204,20 +233,22 @@ describe('useSwapLiveQuote stable-side identity', () => {
     // The 10s tick re-fetches the SAME request: the settled value must stay on screen (the
     // identity clear must never run on a refresh — that would blank the slot every interval).
     document.dispatchEvent(new Event('visibilitychange'));
-    await waitFor(() => expect(mocks.readSwapQuote).toHaveBeenCalledTimes(2));
+    await settle();
+    expect(mocks.readSwapQuote).toHaveBeenCalledTimes(2);
     expect(view.getByTestId('state').textContent).toBe(settled);
 
     resolveRefresh();
-    await waitFor(() => expect(view.getByTestId('state').textContent).not.toBe('null'));
+    await settle();
+    expect(view.getByTestId('state').textContent).not.toBe('null');
     view.unmount();
   });
 
   it('disarms the pipeline while the card cannot quote (no resolvable request)', async () => {
     const view = render(createElement(Harness, { ...BASE, active: false }));
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await settle(20);
     // The card passes `executionReady && valid`: a disarmed request must not read the session
     // or the quote — that is what stops the permanent pending spinner for dust amounts.
-    expect(mocks.getVerseSession).not.toHaveBeenCalled();
+    expect(mocks.resolveBrowserVerseSession).not.toHaveBeenCalled();
     expect(mocks.readSwapQuote).not.toHaveBeenCalled();
     view.unmount();
   });
@@ -278,12 +309,15 @@ describe('superseded quote requests', () => {
     });
 
     const view = render(createElement(Harness, { ...BASE, amount }));
-    await waitFor(() => expect(mocks.readSwapQuote).toHaveBeenCalledTimes(1));
+    await settle();
+    expect(mocks.readSwapQuote).toHaveBeenCalledTimes(1);
     // Supersede the gated request, then let it land: its quote belongs to the old identity.
     view.rerender(createElement(Harness, { ...BASE, amount, stableToken: RESERVE_STABLE }));
-    await waitFor(() => expect(mocks.readSwapQuote).toHaveBeenCalledTimes(2));
+    await settle();
+    expect(mocks.readSwapQuote).toHaveBeenCalledTimes(2);
     resolveFirst();
-    await waitFor(() => expect(view.getByTestId('state').textContent).not.toBe('null'));
+    await settle();
+    expect(view.getByTestId('state').textContent).not.toBe('null');
 
     // The click path for the superseded identity must not find that quote in the shared cache.
     const buySide = sellContext({

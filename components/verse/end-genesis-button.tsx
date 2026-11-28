@@ -7,8 +7,9 @@
  * (lifecycle.md:51-55; met→Locked, missed→Refund, so the
  * trigger always ends Genesis). §29 direct write (faucet precedent): no allowance, no
  * amount, no review panel — the click's only round trip is the eth_chainId gate, then the
- * wallet popup. Confirming carries writeScope, so the central refresh (subgraph-freshness
- * gated invalidation + router.refresh) flips the whole page out of the genesis workbench.
+ * wallet popup. Confirming carries a stage-only writeScope, so the central refresh (served-
+ * stage gate + router.refresh — no subgraph wait: changeStage moves no graph-aggregated
+ * value) flips the whole page out of the genesis workbench in one refresh round trip.
  * Signed-out on onchain builds opens the login selector instead (faucet gate); the harness
  * build keeps the inert disabled look so recorded baselines stay meaningful.
  */
@@ -16,48 +17,45 @@ import { useEffect, useMemo, useState } from 'react'
 import type { Hex } from 'viem'
 
 import type { Locale } from '@/lib/data/site-data'
-import {
-  executionChainId,
-  getClientChainConfig,
-  verseExecutionChains,
-  verseSwitchChainId,
-} from '@/lib/web3/chains'
+import { executionChainId, getClientChainConfig } from '@/lib/web3/chains'
 import { getActiveEip1193Provider, useActiveEip1193Provider } from '@/lib/web3/active-provider'
 import { changeStageCall } from '@/lib/web3/session-actions'
 
 import { getCopy } from '../global/copy'
+import { CtaBusyLabel, ctaBusyProps } from '../global/action-dialogs'
 import { formatCountdown } from '../global/signal-ui'
-import { SwitchChainCta } from '../global/switch-chain-cta'
 import { useAccountCenter } from '../global/use-account-center'
-import { probeVerseChain } from '../global/write-session'
+import { useEnsureExecutionChain } from '../global/use-execution-chain'
 import { useTxCenter, type WriteSpec } from '../global/use-tx-center'
 import { useTxConfirm, TxConfirmDialog, type ConfirmReview } from '../global/tx-confirm-dialog'
 import { TxProgressDialog } from '../global/tx-progress-dialog'
 import { TxSuccessDialog } from '../global/tx-success-dialog'
 import { useTxSuccessGate } from '../global/use-tx-success'
+import { useVerseThresholdMet } from './genesis-live'
 import { Button } from '@/components/ui/button'
 import { FieldError } from '@/components/ui/field'
 
 export function EndGenesisButton({
   locale,
   verseIdParam,
-  governanceChain,
-  governanceChainName,
-  deployedChainIds,
   fastGenesis,
   thresholdMet,
+  threshold,
   endsAt,
   initialNow,
+  viewChain,
 }: {
   locale: Locale
   /** Numeric on-chain verse id (URL segment, already normalized by the page) */
   verseIdParam: string
-  governanceChain: number
-  governanceChainName: string
-  deployedChainIds: number[] | null
   fastGenesis: boolean
-  /** Either threshold independently ≥ the minimum success amount (server-computed) */
+  /** Either threshold independently ≥ the minimum success amount — the server (canonical
+   *  chain) verdict; the live label re-derives it from the view-chain sources (see
+   *  `threshold`) and keeps this value when no chain-specific row applies */
   thresholdMet: boolean
+  /** Min success threshold in uAsset units — the live verdict denominator over the
+   *  view-chain funds (meters' threshold is the same number) */
+  threshold: number
   /** ISO timestamp; the non-Fast gate is wall clock against it. null = unrepresentable
    *  source timestamp (dirty row): no countdown, the on-chain gate still decides */
   endsAt: string | null
@@ -65,6 +63,9 @@ export function EndGenesisButton({
    *  countdown text hydrated from the server HTML never disagrees with it. The tick adopts
    *  the client's own clock right after mount. */
   initialNow: number
+  /** Chain the page rendered (verse.chainId): the advance executes here, the same chain the
+   *  meters and the live verdict describe. */
+  viewChain: number
 }) {
   const copy = getCopy(locale)
   const common = copy.common
@@ -82,10 +83,15 @@ export function EndGenesisButton({
   const [now, setNow] = useState(initialNow)
   const endsAtMs = useMemo(() => (endsAt != null ? Date.parse(endsAt) : Number.NaN), [endsAt])
   const deadlinePending = Number.isFinite(endsAtMs) && now < endsAtMs
+  // Live met verdict over the rendered page chain's funds (probe > view-chain SSR row > the
+  // server canonical verdict): genesis settles per chain, and the advance tx runs on that
+  // same rendered chain — the label must name the stage THAT chain will enter, not another
+  // chain's outcome (a governance-chain unmet row mislabeled a met spoke as "Enter Refund").
+  const liveThresholdMet = useVerseThresholdMet(threshold, thresholdMet)
   // Triggerable = Fast with either threshold met (early), or the deadline passed — after the
   // deadline anyone triggers regardless of the thresholds (met→Locked, missed→Refund,
   // lifecycle.md:51-55); non-Fast waits for the deadline even when met early.
-  const canTrigger = !deadlinePending || (fastGenesis && thresholdMet)
+  const canTrigger = !deadlinePending || (fastGenesis && liveThresholdMet)
   useEffect(() => {
     // Adopt the browser's clock once mounted, before the gate is read again: the server value
     // may be seconds old, and a client clock running behind it must be able to flip the button
@@ -108,26 +114,17 @@ export function EndGenesisButton({
   // while gated the outcome is still open, so the hover title stays generic.
   const actionLabel = !canTrigger
     ? copy.verse.advanceGatedTitle
-    : thresholdMet
+    : liveThresholdMet
       ? copy.verse.advanceToLocked
       : copy.verse.advanceToRefund
+  // The click's chain reads up to the review card: the button says it is preparing meanwhile.
+  const advanceBusy = resolving || confirm.preparing
 
-  // Participation gate: every landed chain runs genesis locally (per-chain settlement), so
-  // the executable set is the landed set; a wallet outside it gets the switch CTA.
-  const execChains = useMemo(
-    () => verseExecutionChains(governanceChain, deployedChainIds),
-    [governanceChain, deployedChainIds],
-  )
-  const chainInVerse = center.chainId != null && execChains.includes(center.chainId)
-  const wrongChain = center.source === 'real' && connected && (center.chainId == null || !chainInVerse)
-  const switchChainId = verseSwitchChainId(governanceChain, deployedChainIds)
-  const switchChainName =
-    switchChainId === executionChainId(governanceChain)
-      ? governanceChainName
-      : (() => {
-          const config = getClientChainConfig(switchChainId)
-          return config.status === 'ok' ? config.config.viemChain.name : String(switchChainId)
-        })()
+  // The advance targets the chain the page rendered — the same chain the meters and the
+  // verdict describe. The wallet is silently aligned to it at submission (the page chain is
+  // the only chain concept; the wallet's prior location is irrelevant).
+  const targetChain = executionChainId(viewChain)
+  const ensureExecutionChain = useEnsureExecutionChain()
 
   async function startAdvance(): Promise<void> {
     if (center.source !== 'real' || !connected || resolving) {
@@ -143,10 +140,13 @@ export function EndGenesisButton({
     setResolving(true)
     setResolveFailed(false)
     try {
-      // The click path's only round trip: the live chain gate doubles as execution-chain
-      // selection (whichever landed chain the wallet sits on is where the advance runs).
-      const chainId = await probeVerseChain(provider, execChains)
-      const resolved = getClientChainConfig(chainId)
+      // Submission-time alignment: the wallet silently moves to the page's chain first;
+      // a failed alignment surfaces the wrong-network error like any other failure.
+      if (!(await ensureExecutionChain(targetChain))) {
+        setResolveFailed(true)
+        return
+      }
+      const resolved = getClientChainConfig(targetChain)
       if (resolved.status !== 'ok' || resolved.config.contracts.status !== 'deployed') {
         setResolveFailed(true)
         return
@@ -160,7 +160,7 @@ export function EndGenesisButton({
       // The review object is a state-machine anchor only (never rendered — §29).
       const spec: WriteSpec = {
         review: {
-          chainId,
+          chainId: targetChain,
           account: eoa,
           targetContract: launcher,
           functionName: 'changeStage',
@@ -172,16 +172,26 @@ export function EndGenesisButton({
           estimatedGas: '—',
           nativeBalance: '—',
         },
-        expectedChainId: chainId,
+        expectedChainId: targetChain,
         batchCallData: callData,
         direct: { to: target, data: callData },
-        quoteId: `changeStage:${chainId}:${verseIdParam}:${Date.now()}`,
+        quoteId: `changeStage:${targetChain}:${verseIdParam}:${Date.now()}`,
         minOutput: '—',
         slippageBps: 0,
         deadline: Math.floor(Date.now() / 1000) + 3600,
         manifestVersion: resolved.config.contracts.abiVersion,
         crossChain: false,
-        writeScope: { kind: 'verse', chainId, verseId: verseIdParam },
+        writeScope: {
+          kind: 'verse',
+          chainId: targetChain,
+          verseId: verseIdParam,
+          // changeStage moves only the launcher's head reads (stage + settlement) — the
+          // central refresh gates on the served stage, so the page flips in one refresh
+          // round trip instead of waiting out the subgraph index. The expectation is the
+          // same verdict that names the button's label (met→Locked, missed→Refund); a
+          // deadline-race misprediction only costs the bounded gate, never a wrong render.
+          stageOnly: liveThresholdMet ? 'locked' : 'refund',
+        },
       }
       await confirm.request(spec)
     } catch {
@@ -191,40 +201,36 @@ export function EndGenesisButton({
     }
   }
 
-  const confirmReview: ConfirmReview = {
-    kind: 'custom',
-    content: <p className="claim-confirm__note">{actionLabel}</p>,
-  }
+  // No site-side review rows for a stage advance: the title already names the stage the
+  // wallet's chain enters, so the body repeats nothing and carries only the Network fee.
+  const confirmReview: ConfirmReview = { kind: 'custom', content: null }
 
   return (
     <>
       {center.source === 'real' && connected ? (
-        wrongChain ? (
-          <SwitchChainCta
-            locale={locale}
-            execChain={switchChainId}
-            chainName={switchChainName}
-            onSwitch={center.switchChainAction}
-            variant="outline"
-          />
-        ) : (
-          <Button
-            variant="outline"
-            className="advance-countdown"
-            data-tone={deadlineTone ?? undefined}
-            disabled={!canTrigger || resolving || tx.running || confirm.preparing || confirm.open}
-            onClick={() => void startAdvance()}
-            title={actionLabel}
-          >
-            {remainingMs != null ? (
-              <span data-numeric>
-                {copy.verse.advanceCountdown.replace('{t}', formatCountdown(remainingMs, locale))}
-              </span>
-            ) : (
-              actionLabel
-            )}
-          </Button>
-        )
+        <Button
+          variant="outline"
+          className="advance-countdown"
+          data-tone={deadlineTone ?? undefined}
+          {...ctaBusyProps(advanceBusy)}
+          disabled={!advanceBusy && (!canTrigger || tx.running || confirm.open)}
+          // Busy keeps the button clickable (it stays lit), so the click is ignored here:
+          // startAdvance would read it as a re-entry and raise the failure line.
+          onClick={() => {
+            if (!advanceBusy) void startAdvance()
+          }}
+          title={actionLabel}
+        >
+          {advanceBusy ? (
+            <CtaBusyLabel locale={locale} action={actionLabel} />
+          ) : remainingMs != null ? (
+            <span data-numeric>
+              {copy.verse.advanceCountdown.replace('{t}', formatCountdown(remainingMs, locale))}
+            </span>
+          ) : (
+            actionLabel
+          )}
+        </Button>
       ) : (
         <Button
           variant="outline"
@@ -249,6 +255,18 @@ export function EndGenesisButton({
         confirm={confirm}
         title={actionLabel}
         confirmLabel={actionLabel}
+        // Single CTA (actions slot): a stage advance has nothing to revise — the head ✕
+        // and Esc already close. The shell hands over its own Confirm lock, so this button
+        // can never be looser than the default one (the network fee still calculating included).
+        actions={(lock) => (
+          <Button
+            className="ax-ghost-cta w-full"
+            disabled={lock.disabled}
+            onClick={() => void confirm.execute()}
+          >
+            {actionLabel}
+          </Button>
+        )}
         review={confirmReview}
       />
       {/* Feedback pair (2026-10-26 弹窗序列纪律): progress = its own button-less dialog
@@ -258,6 +276,10 @@ export function EndGenesisButton({
         locale={locale}
         title={actionLabel}
         state={tx.display}
+        txHash={tx.context.txHash}
+        txChainId={tx.context.chainId}
+        errorKind={tx.context.errorKind}
+        submitted={tx.context.submitted}
         open={tx.active && !successOpen}
         onDismiss={tx.reset}
       />
@@ -269,6 +291,7 @@ export function EndGenesisButton({
         rows={[]}
         txHash={receipt?.hash}
         txChainId={receipt?.chainId}
+        receiptLogs={receipt?.logs ?? null}
         open={successOpen}
         onOpenChange={setSuccessOpen}
       />

@@ -8,6 +8,7 @@ import type { Locale, PolPosition, VerseTrade } from '@/lib/data/site-data'
 import { getCopy } from '../global/copy'
 import { useVerseBalances } from './trade-balances'
 import { useAccountCenter } from '../global/use-account-center'
+import { useEnsureExecutionChain } from '../global/use-execution-chain'
 import { ActionDialogShell, DialogCta } from '../global/action-dialogs'
 import { useTxCenter, useClearOnConfirmed, type WriteSpec } from '../global/use-tx-center'
 import { useTxConfirm, TxConfirmDialog, type ConfirmReview } from '../global/tx-confirm-dialog'
@@ -20,9 +21,10 @@ import {
   resolvePoolTokens,
 } from '../global/execution-reads'
 import { getTokenDecimals, getVerseSession } from '../global/write-session'
-import { useWalletProviderReader } from '../global/wallet-provider-reader'
-import { getActiveEip1193Provider } from '@/lib/web3/active-provider'
-import { readLiquidityAddedAmounts, splitByPoolSide } from '@/lib/web3/pool-add-receipt'
+import { useVerseSessionPrefetchOn } from '../global/use-verse-session-prefetch'
+import { specMatches, useWritePrewarm } from '../global/write-prewarm'
+import { getActiveEip1193Provider, useActiveEip1193Provider } from '@/lib/web3/active-provider'
+import { parseLiquidityAddedAmounts, splitByPoolSide } from '@/lib/web3/pool-add-receipt'
 import { buildAddSuppliedRows, type AddSuppliedFallback } from './pool-add-rows'
 import {
   addLiquidityCall,
@@ -38,7 +40,7 @@ import { AMOUNT_MAX_CHARS, amountToInputString, derivedAmountToInputString, sani
 import { fmtTokenAmount, fmtTokenAmountExact, fmtUsd } from '../global/amount-format'
 import { getSlippageIssue, slippageToNumber } from '../global/slippage-input'
 import { parseVerseIdParam } from '../global/routes'
-import { useVerseExecChain } from '../global/switch-chain-cta'
+import { useVerseExecChain } from './view-exec-chain'
 import { usePoolLiveRatio } from './pool-live-ratio'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogTrigger } from '@/components/ui/dialog'
@@ -84,8 +86,7 @@ export function PoolAddLiquidityDialog({
   pol,
   price,
   uAssetUsd,
-  governanceChain,
-  governanceChainName,
+  viewChain,
 }: {
   locale: Locale
   /** Pool card row data (pool identifier + both sides' symbols) */
@@ -96,15 +97,16 @@ export function PoolAddLiquidityDialog({
   price: number | null
   /** uAsset USD sample price; null=hide the USD conversion row */
   uAssetUsd: number | null
-  /** Verse governance chain + display name (execution-chain gate; SwitchChainCta target) */
-  governanceChain: number
-  governanceChainName: string
+  /** Detail page view chain: the single chain for the balance probe, the pool quote and the
+   *  submission (the wallet is silently aligned to it at submit time) */
+  viewChain: number
 }) {
   const copy = getCopy(locale).verseDesk
   const common = getCopy(locale).common
   const center = useAccountCenter()
   const { connected, connectAction: toggle } = center
-  const { execChain, wrongChain, switchChain } = useVerseExecChain(governanceChain)
+  const { execChain } = useVerseExecChain(viewChain)
+  const ensureExecutionChain = useEnsureExecutionChain()
   const tx = useTxCenter()
   const confirm = useTxConfirm(locale, tx)
   const { successOpen, setSuccessOpen, receipt } = useTxSuccessGate(tx)
@@ -120,11 +122,17 @@ export function PoolAddLiquidityDialog({
   const verseId = parseVerseIdParam(rawVerseId)
   const [baseAmount, setBaseAmount] = useState('')
   const [open, setOpen] = useState(false)
+  // Opening the dialog is the use that warms the write's session static half (never page
+  // mount: a reader-only visit costs no read); the click then lands on a warm cache.
+  useVerseSessionPrefetchOn(open, {
+    chainId: execChain,
+    verseId: verseId != null ? BigInt(verseId) : null,
+  })
   const [resolving, setResolving] = useState(false)
+  // Locks the CTA while the click resolves the prewarmed spec (before startAddReview locks it).
+  const [arming, setArming] = useState(false)
   const [resolveFailed, setResolveFailed] = useState(false)
   const receiveLabelId = useId()
-  const baseBalanceErrorId = useId()
-  const quoteBalanceErrorId = useId()
   const [quoteAmount, setQuoteAmount] = useState('')
   // The settings-layer controlled value is stored as a string and shown verbatim
   // (keep the trailing dot instead of swallowing it, inline error for non-whole minutes),
@@ -143,38 +151,23 @@ export function PoolAddLiquidityDialog({
     setQuoteAmount('')
   })
 
-  // The client has no server-side receipt path, and a receipt must be read on the chain the
-  // add executed — so it rides the wallet provider the write itself went through.
-  const walletReader = useWalletProviderReader(receipt?.chainId ?? null)
   // "You supplied" reports the settled amounts, not the budgets: the router pulls
   // amount*Desired, mints what the pool ratio supports and refunds the remainder in the same
   // transaction, so the click-time figures overstate the spend whenever the ratio moved.
-  // A missing read client or an undecodable receipt keeps the click-time snapshot.
+  // The receipt logs arrive with the confirmation (threaded by the write pipeline — no
+  // fetch here); a receipt without them keeps the click-time snapshot.
   useEffect(() => {
-    if (!successOpen || receipt?.hash == null || receipt.chainId == null || addSettlement == null) return
-    const client = walletReader?.client
-    if (client == null) return
-    let cancelled = false
-    void readLiquidityAddedAmounts(client, {
-      hash: receipt.hash as Hex,
+    if (!successOpen || addSettlement == null) return
+    const logs = receipt?.logs
+    if (logs == null || logs.length === 0) return
+    const amounts = parseLiquidityAddedAmounts(logs, {
       hook: addSettlement.hook,
       provider: addSettlement.payer,
     })
-      .then((amounts) => {
-        if (cancelled || amounts == null) return
-        setSettled(splitByPoolSide(amounts, addSettlement.baseIsCurrency0))
-      })
-      .catch((error) => {
-        // Success rows fall back to the click-time budgets; the raw cause stays in dev only,
-        // same convention as the prepare path below.
-        if (process.env.NODE_ENV !== 'production') {
-          console.error('[add-liquidity] receipt read failed', error)
-        }
-      })
-    return () => {
-      cancelled = true
+    if (amounts != null) {
+      setSettled(splitByPoolSide(amounts, addSettlement.baseIsCurrency0))
     }
-  }, [successOpen, receipt, addSettlement, walletReader])
+  }, [successOpen, receipt, addSettlement])
 
   // Wallet-provider supply-side balances (onchain builds); re-reads when an add confirms here.
   const [settleTick, setSettleTick] = useState(0)
@@ -185,7 +178,7 @@ export function PoolAddLiquidityDialog({
     }
     prevDisplayRef.current = tx.display
   }, [tx.display])
-  const live = useVerseBalances({ verseId, governanceChain, refreshKey: settleTick })
+  const live = useVerseBalances({ verseId, chainId: viewChain, refreshKey: settleTick })
 
   // Supply-side balances: main pool=memecoin/uAsset, POL/uAsset=POL/uAsset, PT pools=PT/+ (uAsset or POL)
   const baseBalance =
@@ -232,8 +225,8 @@ export function PoolAddLiquidityDialog({
   const liveRatio = usePoolLiveRatio({
     poolId: pool.pool,
     verseId,
-    enabled:
-      open && center.source === 'real' && connected && !wrongChain && verseId != null,
+    chainId: execChain,
+    enabled: open && verseId != null,
   })
   const usingLiveRatio = center.source === 'real' && connected
   const activeRatio =
@@ -288,40 +281,46 @@ export function PoolAddLiquidityDialog({
   const executionReady =
     center.source === 'real' &&
     connected &&
-    center.chainSupported &&
-    !wrongChain &&
-    center.chainId != null &&
     center.address != null &&
     verseId != null
 
-  async function startAddReview(): Promise<void> {
-    if (!executionReady || !valid || baseOver || quoteOver || baseUnknown || quoteUnknown || slippageIssue != null || resolving) return
-    setSettled(null)
-    setAddFallback({
-      base: fmtTokenAmount(Number(baseAmount), locale),
-      quote: fmtTokenAmount(Number(quoteAmount), locale),
-    })
-    setAddReceivedRows(
-      lpOut != null
-        ? [{ label: common.txReceived, value: `≈ ${formatAmount(lpOut, locale)}`, symbol: 'LP' }]
-        : [],
-    )
+  type AddPrepared = {
+    spec: WriteSpec
+    /** Ratio-matched pair the spec executes; the form is rewritten to it on submit. */
+    settledBase: string
+    settledQuote: string
+    /** "You supplied" fallback painted from that same pair. */
+    supplied: AddSuppliedFallback
+    /** Receipt-decode scope (hook/payer/decimals/currency order). */
+    settlement: AddSettlement
+  }
+
+  /**
+   * Reads + batch assembly for the current draft. No chain alignment and no UI state: the
+   * click calls it after aligning the wallet, the background prewarm calls it while the
+   * user is still typing. Returns null when the draft cannot be built.
+   */
+  async function prepareAdd(): Promise<AddPrepared | null> {
     const provider = getActiveEip1193Provider()
     const eoa = center.address as Hex | null
-    const chainId = center.chainId
-    if (!provider || !eoa || chainId == null || verseId == null) return
-    setResolving(true)
-    setResolveFailed(false)
+    const chainId = execChain
+    if (!provider || !eoa || chainId == null || verseId == null) return null
     try {
-      // 静态半命中页面预热缓存（0 往返），点击链路只剩一轮并行 allowance 读
+      // The session static half was warmed when this dialog opened; the alignment hands its
+      // chain to the resolve, so the session costs no probe and no read.
       // One executable chain: a provider answering another chain is refused (VerseChainError),
       // never silently read — these dialogs' figures are loaded for this chain only.
-      const session = await getVerseSession({
-        provider,
-        chains: [chainId],
-        eoa,
-        verseId: BigInt(verseId),
-      })
+      // A background build has no alignment of its own: never consume the click's hand-off.
+      const session = await getVerseSession(
+        {
+          provider,
+          chains: [chainId],
+          eoa,
+          verseId: BigInt(verseId),
+        },
+        undefined,
+        { useAlignedHandOff: false },
+      )
       const router = session.contracts.MemeverseSwapRouter as Hex | undefined
       if (!router) throw new Error('outrun: MemeverseSwapRouter missing')
       const reader = session.reader
@@ -341,13 +340,13 @@ export function PoolAddLiquidityDialog({
       const deadlineSecs = BigInt(Math.floor(Date.now() / 1000) + (Number(deadlineText) || 10) * 60)
       // Uniswap v4 currency order: currency0 < currency1.
       const sorted = baseToken.toLowerCase() < quoteToken.toLowerCase()
-      setAddSettlement({
+      const settlement: AddSettlement = {
         hook: session.hook,
         payer: eoa,
         baseDecimals,
         quoteDecimals,
         baseIsCurrency0: sorted,
-      })
+      }
       const currency0 = (sorted ? baseToken : quoteToken) as Hex
       const currency1 = (sorted ? quoteToken : baseToken) as Hex
       const amount0Desired = sorted ? baseDesired : quoteDesired
@@ -389,12 +388,8 @@ export function PoolAddLiquidityDialog({
       // displayed pair, the approvals and the confirm all describe the same settlement.
       const settledBase = sorted ? settled0 : settled1
       const settledQuote = sorted ? settled1 : settled0
-      setBaseAmount(trimFractionZeros(formatUnits(settledBase, baseDecimals)))
-      setQuoteAmount(trimFractionZeros(formatUnits(settledQuote, quoteDecimals)))
-      setAddFallback({
-        base: fmtTokenAmount(Number(formatUnits(settledBase, baseDecimals)), locale),
-        quote: fmtTokenAmount(Number(formatUnits(settledQuote, quoteDecimals)), locale),
-      })
+      const settledBaseText = trimFractionZeros(formatUnits(settledBase, baseDecimals))
+      const settledQuoteText = trimFractionZeros(formatUnits(settledQuote, quoteDecimals))
       const approvals = [
         ...(allow0 < settled0 ? [approvalCall(currency0, router, settled0)] : []),
         ...(allow1 < settled1 ? [approvalCall(currency1, router, settled1)] : []),
@@ -439,13 +434,71 @@ export function PoolAddLiquidityDialog({
         crossChain: false,
         writeScope: { kind: 'verse', chainId, verseId },
       }
-      await confirm.request(spec)
+      return {
+        spec,
+        settledBase: settledBaseText,
+        settledQuote: settledQuoteText,
+        supplied: {
+          base: fmtTokenAmount(Number(formatUnits(settledBase, baseDecimals)), locale),
+          quote: fmtTokenAmount(Number(formatUnits(settledQuote, quoteDecimals)), locale),
+        },
+        settlement,
+      }
     } catch (error) {
       // Every prepare failure (chain gate, token resolution, allowance read, encoding) renders
       // as the same generic degrade line, so the raw error only exists on the console.
       if (process.env.NODE_ENV !== 'production') {
         console.error('[add-liquidity] prepare failed', error)
       }
+      return null
+    }
+  }
+
+  async function startAddReview(
+    resolvePrepared?: () => Promise<AddPrepared | null>,
+  ): Promise<void> {
+    if (!executionReady || !valid || baseOver || quoteOver || baseUnknown || quoteUnknown || slippageIssue != null || resolving) return
+    // Click-time snapshot painted before the build: the settled pair and its receipt scope
+    // replace it once a spec is ready.
+    setSettled(null)
+    setAddFallback({
+      base: fmtTokenAmount(Number(baseAmount), locale),
+      quote: fmtTokenAmount(Number(quoteAmount), locale),
+    })
+    setAddReceivedRows(
+      lpOut != null
+        ? [{ label: common.txReceived, value: `≈ ${formatAmount(lpOut, locale)}`, symbol: 'LP' }]
+        : [],
+    )
+    const provider = getActiveEip1193Provider()
+    const eoa = center.address as Hex | null
+    const chainId = execChain
+    if (!provider || !eoa || chainId == null || verseId == null) return
+    setResolving(true)
+    setResolveFailed(false)
+    try {
+      // Submission-time alignment: the wallet silently moves to the view chain before
+      // anything is read or signed.
+      if (!(await ensureExecutionChain(execChain))) {
+        setResolveFailed(true)
+        return
+      }
+      // A spec prewarmed while the draft was still is resolved only after this alignment
+      // and accepted only for the same chain, payer and verse.
+      const supplied = resolvePrepared ? await resolvePrepared() : null
+      const usable =
+        supplied != null && specMatches({ spec: supplied.spec, chainId, account: eoa, verseId })
+      const ready = usable ? supplied : await prepareAdd()
+      if (ready == null) {
+        setResolveFailed(true)
+        return
+      }
+      setBaseAmount(ready.settledBase)
+      setQuoteAmount(ready.settledQuote)
+      setAddFallback(ready.supplied)
+      setAddSettlement(ready.settlement)
+      await confirm.request(ready.spec)
+    } catch {
       setResolveFailed(true)
     } finally {
       setResolving(false)
@@ -455,6 +508,37 @@ export function PoolAddLiquidityDialog({
   // while out of bounds, protected-value derivation falls back to the '--' slot
   const slippage = slippageToNumber(slippageText)
   const slippageIssue = getSlippageIssue(slippage)
+  // Layer 2: build this add (and measure its fee) while the draft is still. The click on the
+  // same draft reuses the product; anything else builds at click time.
+  const activeProvider = useActiveEip1193Provider()
+  const prewarm = useWritePrewarm({
+    enabled:
+      open &&
+      executionReady &&
+      valid &&
+      !baseOver &&
+      !quoteOver &&
+      !baseUnknown &&
+      !quoteUnknown &&
+      slippageIssue == null &&
+      !arming &&
+      !resolving &&
+      !confirm.preparing &&
+      !confirm.open,
+    account: center.address as string | null,
+    // The spec carries the router quote's settled pair and floors: reuse only inside that
+    // quote's freshness (same tier as the remove dialog).
+    maxAgeMs: 3_000,
+    // Verse id identifies the pool instance across verse pages.
+    draftKey: `${verseId}:${pool.pool}:${baseAmount}:${quoteAmount}:${slippage}:${deadlineText}`,
+    chainId: execChain,
+    provider: activeProvider,
+    build: async () => {
+      const prepared = await prepareAdd()
+      if (prepared != null) confirm.prewarm(prepared.spec)
+      return prepared
+    },
+  })
   const minLp = lpOut != null && slippageIssue == null ? lpOut * (1 - slippage / 100) : null
 
   // Receipt legs: settled amounts when the decode landed, click-time budgets otherwise. The
@@ -498,11 +582,17 @@ export function PoolAddLiquidityDialog({
 
   // display formatting goes through global/amount-format (fmtUsd/fmtTokenAmount) — raw float
   // products carry precision noise;
-  // ≈$ conversion prices (in uAsset): base side main pool/POL pool have market price samples,
-  // PT side=anchor rate uAssetPerPol;
+  // ≈$ conversion prices (in uAsset): the settled pair follows the live ratio, so the base side
+  // converts at that SAME ratio — the SSR samples below are only the fallback while no live
+  // read has landed. Converting the linked pair at a stale sample diverged from the quote
+  // side's face value until the page data rebuilt. PT/POL pool stays on the anchor rate: its
+  // quote side is POL, not the uAsset, so the live ratio there is the wrong unit;
   // quote side uAsset=1, PT/POL pool=polPrice
   const baseUsdPrice =
-    pool.pool === 'main' ? price : pool.pool === 'pol-uasset' ? polPrice : pol?.uAssetPerPol ?? null
+    pool.pool === 'pt-pol'
+      ? (pol?.uAssetPerPol ?? null)
+      : activeRatio ??
+        (pool.pool === 'main' ? price : pool.pool === 'pol-uasset' ? polPrice : (pol?.uAssetPerPol ?? null))
   const quoteUsdPrice = pool.pool === 'pt-pol' ? polPrice : 1
   const baseUsd =
     uAssetUsd == null || !valid || baseUsdPrice == null || baseUsdPrice <= 0
@@ -532,18 +622,6 @@ export function PoolAddLiquidityDialog({
         label: common.txReceived,
         amount: lpOut != null ? `≈ ${formatAmount(lpOut, locale)}` : '—',
         symbol: lpSymbol,
-      },
-    ],
-    ...(minLp != null
-      ? { min: { label: copy.minReceived, value: `${fmtTokenAmount(minLp, locale)} ${lpSymbol}` } }
-      : {}),
-    rows: [
-      {
-        label: copy.swapRate,
-        value:
-          activeRatio != null && activeRatio > 0 && pool.quoteSymbol !== ''
-            ? `1 ${pool.baseSymbol} ≈ ${fmtTokenAmount(activeRatio, locale)} ${pool.quoteSymbol}`
-            : '--',
       },
     ],
   }
@@ -616,15 +694,11 @@ export function PoolAddLiquidityDialog({
                 onChange={(event) => onBaseInput(sanitizeAmount(event.target.value))}
                 aria-label={`${copy.addLiquidityDialogTitle} ${pool.baseSymbol}`}
                 aria-invalid={baseOver || undefined}
-                aria-describedby={baseOver ? baseBalanceErrorId : undefined}
               />
               <div className="swap-panel__token">
                 <strong>{pool.baseSymbol}</strong>
               </div>
             </div>
-            {baseOver ? (
-              <FieldError id={baseBalanceErrorId}>{common.insufficientBalance}</FieldError>
-            ) : null}
             {baseUsd != null ? <span className="swap-panel__field-usd">≈ ${baseUsd}</span> : null}
           </div>
           <div className="swap-panel__field">
@@ -665,15 +739,11 @@ export function PoolAddLiquidityDialog({
                 onChange={(event) => onQuoteInput(sanitizeAmount(event.target.value))}
                 aria-label={`${copy.addLiquidityDialogTitle} ${pool.quoteSymbol}`}
                 aria-invalid={quoteOver || undefined}
-                aria-describedby={quoteOver ? quoteBalanceErrorId : undefined}
               />
               <div className="swap-panel__token">
                 <strong>{pool.quoteSymbol}</strong>
               </div>
             </div>
-            {quoteOver ? (
-              <FieldError id={quoteBalanceErrorId}>{common.insufficientBalance}</FieldError>
-            ) : null}
             {quoteUsd != null ? <span className="swap-panel__field-usd">≈ ${quoteUsd}</span> : null}
           </div>
 
@@ -738,15 +808,26 @@ export function PoolAddLiquidityDialog({
             locale={locale}
             connected={connected}
             onConnect={toggle}
-            onAction={() => void startAddReview()}
-            label={copy.addLiquidity}
+            onAction={() => {
+              if (arming || resolving) return
+              setArming(true)
+              void (async () => {
+                try {
+                  // A prewarmed spec for this draft and chain is used as-is; anything else
+                  // is built now inside startAddReview(). A failed prewarm never blocks.
+                  // Resolved after startAddReview aligned the wallet: a cold build must read
+                  // the chain the send executes on.
+                  await startAddReview(() => prewarm.resolve())
+                } finally {
+                  setArming(false)
+                }
+              })()
+            }}
+            // The blocking reason rides the CTA's text (unified swap-panel convention).
+            label={baseOver || quoteOver ? common.insufficientBalanceCta : copy.addLiquidity}
             connectLabel={copy.swapCta}
-            disabled={!valid || baseOver || quoteOver || baseUnknown || quoteUnknown || slippageIssue != null || !executionReady || resolving || tx.running || confirm.preparing || confirm.open}
-            switchChainTo={
-              wrongChain
-                ? { execChain, chainName: governanceChainName, onSwitch: switchChain }
-                : undefined
-            }
+            busy={arming || resolving || confirm.preparing}
+            disabled={!valid || baseOver || quoteOver || baseUnknown || quoteUnknown || slippageIssue != null || !executionReady || arming || resolving || tx.running || confirm.preparing || confirm.open}
           />
           {resolveFailed ? <FieldError>{common.degrade.errorBody}</FieldError> : null}
       </ActionDialogShell>
@@ -764,6 +845,10 @@ export function PoolAddLiquidityDialog({
         locale={locale}
         title={copy.addLiquidityDialogTitle}
         state={tx.display}
+        txHash={tx.context.txHash}
+        txChainId={tx.context.chainId}
+        errorKind={tx.context.errorKind}
+        submitted={tx.context.submitted}
         open={tx.active && !successOpen}
         onDismiss={tx.reset}
       />
@@ -775,6 +860,7 @@ export function PoolAddLiquidityDialog({
         rows={receiptRows}
         txHash={receipt?.hash}
         txChainId={receipt?.chainId}
+        receiptLogs={receipt?.logs ?? null}
         open={successOpen}
         onOpenChange={(next) => {
           setSuccessOpen(next)

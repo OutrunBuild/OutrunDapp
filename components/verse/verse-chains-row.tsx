@@ -2,9 +2,13 @@
 
 // Verse identity chains row: the governance chain badge and the Spoke chain icons all carry
 // the deployment state. A chain that has not landed yet carries a small spinner on its icon's
-// top-right corner; once the chain is live the spinner disappears. While anything is still
-// registering, clicking the label or any icon opens the per-chain status dialog — otherwise
-// the row stays a plain label.
+// top-right corner; once the chain is live the spinner disappears.
+//
+// A landed chain icon is the page-chain switch: clicking it moves the page to that chain's
+// copy of the verse (?chain=, governance = the chainless canonical URL) — the write goes
+// through the global page chain and this page's mirror rewrites the URL; the wallet follows
+// the pick silently. An unlanded chain icon (and the label while anything is still
+// registering) opens the per-chain status progress dialog.
 //
 // The input is the same server read the Launch dialog uses (`readRegistrationSpread`), so the
 // row never claims a chain is live off the registration request alone.
@@ -21,8 +25,17 @@ import { readRegistrationSpread } from '@/lib/data/registration-spread'
 import { ActionDialogShell } from '../global/action-dialogs'
 import { ChainLogoMark } from '../global/chain-icons'
 import { getCopy } from '../global/copy'
+import { usePageChain } from '../global/page-chain-provider'
 
 const POLL_MS = 5000
+
+/** Interactive props for one chain icon: a landed chain switches the page chain, an unlanded
+ *  one opens the status dialog. Unknown (no spread read) keeps the icon inert. */
+type ChainTriggerProps = {
+  'aria-haspopup'?: 'dialog'
+  'data-switch'?: 'ready'
+  onClick?: () => void
+}
 
 export function VerseChainsRow({
   locale,
@@ -32,6 +45,7 @@ export function VerseChainsRow({
   chains,
   spokeChains,
   initialSpread,
+  currentChainId,
 }: {
   locale: Locale
   verseId: string
@@ -41,8 +55,11 @@ export function VerseChainsRow({
   spokeChains: { chainId: number; name: string }[]
   /** null = single-chain / source snapshot: plain icons, no badge and no dialog. */
   initialSpread: ChainRegistrationState[] | null
+  /** View chain the page is rendering (?chain=): governance = the chainless canonical URL. */
+  currentChainId: number
 }) {
   const copy = getCopy(locale)
+  const { setPageChain } = usePageChain()
   const [spread, setSpread] = useState<ChainRegistrationState[] | null>(initialSpread)
   const [open, setOpen] = useState(false)
 
@@ -50,6 +67,15 @@ export function VerseChainsRow({
   const governanceRegistered = spread?.find(
     (entry) => entry.chainId === governanceChainId,
   )?.registered
+
+  const chainTriggerProps = (chainId: number): ChainTriggerProps => {
+    const registered = spread?.find((entry) => entry.chainId === chainId)?.registered
+    if (registered === false) return { 'aria-haspopup': 'dialog', onClick: () => setOpen(true) }
+    if (registered === true && chainId !== currentChainId) {
+      return { 'data-switch': 'ready', onClick: () => setPageChain(chainId) }
+    }
+    return {}
+  }
 
   useEffect(() => {
     if (!pending || initialSpread == null) return
@@ -83,8 +109,8 @@ export function VerseChainsRow({
           <TooltipTrigger
             className="verse-identity__chain"
             aria-label={governanceChainName}
-            aria-haspopup={pending ? 'dialog' : undefined}
-            onClick={pending ? openStatus : undefined}
+            aria-current={governanceChainId === currentChainId ? 'true' : undefined}
+            {...chainTriggerProps(governanceChainId)}
           >
             <ChainLogoMark chainId={governanceChainId} size={20} />
             {governanceRegistered === false ? (
@@ -116,8 +142,8 @@ export function VerseChainsRow({
                 <TooltipTrigger
                   className="verse-identity__chain"
                   aria-label={chain.name}
-                  aria-haspopup={pending ? 'dialog' : undefined}
-                  onClick={pending ? openStatus : undefined}
+                  aria-current={chain.chainId === currentChainId ? 'true' : undefined}
+                  {...chainTriggerProps(chain.chainId)}
                 >
                   <ChainLogoMark chainId={chain.chainId} size={20} />
                   {registered === false ? (

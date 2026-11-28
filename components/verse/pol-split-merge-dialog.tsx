@@ -1,13 +1,14 @@
 'use client'
 
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 import type { Locale, PolPosition, Verse } from '@/lib/data/site-data'
 
 import { getCopy } from '../global/copy'
-import { ActionDialogShell } from '../global/action-dialogs'
+import { ActionDialogShell, DialogCta } from '../global/action-dialogs'
 import { useVerseBalances } from './trade-balances'
 import { useAccountCenter } from '../global/use-account-center'
+import { useEnsureExecutionChain } from '../global/use-execution-chain'
 import { useTxCenter, useClearOnConfirmed, type WriteSpec } from '../global/use-tx-center'
 import { useTxConfirm, TxConfirmDialog, type ConfirmReview } from '../global/tx-confirm-dialog'
 import { TxProgressDialog } from '../global/tx-progress-dialog'
@@ -15,9 +16,11 @@ import { TxSuccessDialog, type TxSuccessRow } from '../global/tx-success-dialog'
 import { useTxSuccessGate } from '../global/use-tx-success'
 import {
   readAllowances,
+  readStaticCall,
   type ContractReader,
 } from '../global/execution-reads'
 import { getTokenDecimals, getVerseSession } from '../global/write-session'
+import { useVerseSessionPrefetchOn } from '../global/use-verse-session-prefetch'
 import { splitterAbi } from '@/lib/web3/abis'
 import { getActiveEip1193Provider } from '@/lib/web3/active-provider'
 import {
@@ -28,7 +31,7 @@ import {
 } from '@/lib/web3/session-actions'
 import { useParams } from 'next/navigation'
 import { parseVerseIdParam } from '../global/routes'
-import { SwitchChainCta, useVerseExecChain } from '../global/switch-chain-cta'
+import { useVerseExecChain } from './view-exec-chain'
 import { formatUnits, type Hex } from 'viem'
 import { toBaseUnits } from '@/lib/web3/base-units'
 import { AMOUNT_MAX_CHARS, amountToInputString, sanitizeAmount, trimFractionZeros, typedAmountPositive } from '../global/amount-input'
@@ -74,7 +77,8 @@ export function PolSplitMergeDialog({
   const common = getCopy(locale).common
   const center = useAccountCenter()
   const { connected, connectAction: toggle } = center
-  const { execChain, wrongChain, switchChain } = useVerseExecChain(verse.governanceChain)
+  const { execChain } = useVerseExecChain(verse.chainId)
+  const ensureExecutionChain = useEnsureExecutionChain()
   const tx = useTxCenter()
   const confirm = useTxConfirm(locale, tx)
   const { successOpen, setSuccessOpen, receipt } = useTxSuccessGate(tx)
@@ -84,11 +88,17 @@ export function PolSplitMergeDialog({
   const params = useParams()
   const rawVerseId = params?.verseId
   const verseId = parseVerseIdParam(rawVerseId)
+  const [open, setOpen] = useState(false)
+  // Opening the dialog is the use that warms the write's session static half (never page
+  // mount: a reader-only visit costs no read); the click then lands on a warm cache.
+  useVerseSessionPrefetchOn(open, {
+    chainId: execChain,
+    verseId: verseId != null ? BigInt(verseId) : null,
+  })
   // merge's two sides are always equal (the contract burns the same amount on both sides) → a single state drives both input boxes
   const [amount, setAmount] = useState('')
   const [resolving, setResolving] = useState(false)
   const [resolveFailed, setResolveFailed] = useState(false)
-  const balanceErrorId = useId()
   useClearOnConfirmed(tx.display, () => setAmount(''))
 
   // Wallet-provider POL/PT/YT balances (onchain builds); re-reads when a split/merge confirms.
@@ -102,7 +112,7 @@ export function PolSplitMergeDialog({
   }, [tx.display])
   const live = useVerseBalances({
     verseId,
-    governanceChain: verse.governanceChain,
+    chainId: verse.chainId,
     refreshKey: settleTick,
   })
   const myPolLive = live?.pol ?? pol.myPol
@@ -166,9 +176,6 @@ export function PolSplitMergeDialog({
   const executionReady =
     center.source === 'real' &&
     connected &&
-    center.chainSupported &&
-    !wrongChain &&
-    center.chainId != null &&
     center.address != null &&
     verseId != null
 
@@ -188,14 +195,21 @@ export function PolSplitMergeDialog({
     ])
     const provider = getActiveEip1193Provider()
     const eoa = center.address as Hex | null
-    const chainId = center.chainId
+    const chainId = execChain
     if (!provider || !eoa || chainId == null || verseId == null) return
     setResolving(true)
     setResolveFailed(false)
     try {
-      // 静态半命中页面预热缓存（0 往返），点击链路只剩一轮并行 allowance 读
+      // The session static half was warmed when this dialog opened; the alignment above hands
+      // its chain to the resolve, so the session costs no probe and no read.
       // One executable chain: a provider answering another chain is refused (VerseChainError),
       // never silently read — these dialogs' figures are loaded for this chain only.
+      // Submission-time alignment: the wallet silently moves to the view chain before
+      // anything is read or signed.
+      if (!(await ensureExecutionChain(execChain))) {
+        setResolveFailed(true)
+        return
+      }
       const session = await getVerseSession({
         provider,
         chains: [chainId],
@@ -205,26 +219,39 @@ export function PolSplitMergeDialog({
       const splitter = session.contracts.POLSplitter as Hex | undefined
       if (!splitter) throw new Error('outrun: POLSplitter missing')
       const reader: ContractReader = session.reader
-      // Merge pulls PT+YT (resolved via splitter views); split pulls POL.
+      // Merge pulls PT+YT; split pulls POL. PT/YT deploy once per verse: deployment
+      // constants, read once per chain.
       const [pt, yt] =
         mode === 'merge'
-          ? ((await Promise.all([
-              reader.read({ address: splitter, abi: splitterAbi, functionName: 'getPT', args: [BigInt(verseId)] }),
-              reader.read({ address: splitter, abi: splitterAbi, functionName: 'getYT', args: [BigInt(verseId)] }),
-            ])) as [Hex, Hex])
+          ? await Promise.all([
+              readStaticCall<Hex>(reader, chainId, {
+                address: splitter,
+                abi: splitterAbi,
+                functionName: 'getPT',
+                args: [BigInt(verseId)],
+              }),
+              readStaticCall<Hex>(reader, chainId, {
+                address: splitter,
+                abi: splitterAbi,
+                functionName: 'getYT',
+                args: [BigInt(verseId)],
+              }),
+            ])
           : [null, null]
       const pullTokens = mode === 'split' ? [session.verse.pol] : [pt as Hex, yt as Hex]
-      const decimalsList = await Promise.all(
-        pullTokens.map((token) => getTokenDecimals(reader, chainId, token)),
-      )
+      // Click-path budget (performance.md · 点击链路 RPC 预算): the decimals (chain+token
+      // cache) and the allowances do not depend on each other — one parallel round.
+      const [decimalsList, allowances] = await Promise.all([
+        Promise.all(pullTokens.map((token) => getTokenDecimals(reader, chainId, token))),
+        readAllowances(
+          reader,
+          eoa,
+          pullTokens.map((token) => ({ token, spender: splitter })),
+        ),
+      ])
       // 1:1 identity: one display amount, each pull token parsed in its own decimals.
       const amounts = pullTokens.map((_, index) => toBaseUnits(amount, decimalsList[index] ?? 18))
       if (amounts.some((value) => value === 0n)) throw new Error('typed amount below one base unit')
-      const allowances = await readAllowances(
-        reader,
-        eoa,
-        pullTokens.map((token) => ({ token, spender: splitter })),
-      )
       const approvals = pullTokens.flatMap((token, index) => {
         const want = amounts[index] as bigint
         return (allowances[index] as bigint) < want
@@ -295,7 +322,7 @@ export function PolSplitMergeDialog({
 
   return (
     <>
-      <Dialog>
+      <Dialog open={open} onOpenChange={setOpen}>
       {/* data-slot pinned back to button: same as PolMintDialog — the theme bridge matches skins on [data-slot='button'] */}
       <DialogTrigger data-slot="button" render={<Button variant="outline" size="sm" />}>
         {mode === 'split' ? copy.splitPol : copy.mergePol}
@@ -346,15 +373,11 @@ export function PolSplitMergeDialog({
                   onChange={(event) => clean(event.target.value)}
                   aria-label={`${copy.splitDialogTitle} ${polSymbol}`}
                   aria-invalid={overBalance || undefined}
-                  aria-describedby={overBalance ? balanceErrorId : undefined}
                 />
                 <div className="swap-panel__token">
                   <strong>{polSymbol}</strong>
                 </div>
               </div>
-              {overBalance ? (
-                <FieldError id={balanceErrorId}>{common.insufficientBalance}</FieldError>
-              ) : null}
             </div>
           ) : (
             <>
@@ -396,7 +419,6 @@ export function PolSplitMergeDialog({
                     onChange={(event) => clean(event.target.value)}
                     aria-label={`${copy.mergeDialogTitle} ${ptSymbol}`}
                     aria-invalid={overBalance || undefined}
-                    aria-describedby={overBalance ? balanceErrorId : undefined}
                   />
                   <div className="swap-panel__token">
                     <strong>{ptSymbol}</strong>
@@ -441,42 +463,30 @@ export function PolSplitMergeDialog({
                     onChange={(event) => clean(event.target.value)}
                     aria-label={`${copy.mergeDialogTitle} ${ytSymbol}`}
                     aria-invalid={overBalance || undefined}
-                    aria-describedby={overBalance ? balanceErrorId : undefined}
                   />
                   <div className="swap-panel__token">
                     <strong>{ytSymbol}</strong>
                   </div>
                 </div>
-                {overBalance ? (
-                  <FieldError id={balanceErrorId}>{common.insufficientBalance}</FieldError>
-                ) : null}
               </div>
             </>
           )}
 
-          {connected ? (
-            wrongChain ? (
-              <SwitchChainCta
-                locale={locale}
-                execChain={execChain}
-                chainName={verse.governanceChainName}
-                onSwitch={switchChain}
-                className="swap-panel__cta"
-              />
-            ) : (
-              <Button
-                className="swap-panel__cta"
-                disabled={!valid || overBalance || balanceUnknown || !executionReady || resolving || tx.running || confirm.preparing || confirm.open}
-                onClick={() => void startSplitMergeReview()}
-              >
-                {mode === 'split' ? copy.splitPol : copy.mergePol}
-              </Button>
-            )
-          ) : (
-            <Button className="swap-panel__cta" onClick={toggle}>
-              {copy.swapCta}
-            </Button>
-          )}
+          <DialogCta
+            locale={locale}
+            connected={connected}
+            onConnect={toggle}
+            onAction={() => void startSplitMergeReview()}
+            // The blocking reason rides the CTA's text (unified swap-panel convention).
+            label={overBalance
+              ? common.insufficientBalanceCta
+              : mode === 'split'
+                ? copy.splitPol
+                : copy.mergePol}
+            connectLabel={copy.swapCta}
+            busy={resolving || confirm.preparing}
+            disabled={!valid || overBalance || balanceUnknown || !executionReady || resolving || tx.running || confirm.preparing || confirm.open}
+          />
           {resolveFailed ? <FieldError>{common.degrade.errorBody}</FieldError> : null}
       </ActionDialogShell>
       </Dialog>
@@ -493,6 +503,10 @@ export function PolSplitMergeDialog({
         locale={locale}
         title={mode === 'split' ? copy.splitDialogTitle : copy.mergeDialogTitle}
         state={tx.display}
+        txHash={tx.context.txHash}
+        txChainId={tx.context.chainId}
+        errorKind={tx.context.errorKind}
+        submitted={tx.context.submitted}
         open={tx.active && !successOpen}
         onDismiss={tx.reset}
       />
@@ -504,6 +518,7 @@ export function PolSplitMergeDialog({
         rows={splitMergeRows}
         txHash={receipt?.hash}
         txChainId={receipt?.chainId}
+        receiptLogs={receipt?.logs ?? null}
         open={successOpen}
         onOpenChange={(next) => {
           setSuccessOpen(next)

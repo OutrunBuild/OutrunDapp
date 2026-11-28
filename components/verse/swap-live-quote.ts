@@ -15,7 +15,6 @@ import { useEffect, useRef, useState } from 'react'
 import { formatUnits, type Hex } from 'viem'
 
 import { getClientChainConfig } from '@/lib/web3/chains'
-import { getActiveEip1193Provider } from '@/lib/web3/active-provider'
 import { slipDown } from '@/lib/web3/base-units'
 import { psmAbi } from '@/lib/web3/abis'
 import { limitForDirection, type PoolKey } from '@/lib/web3/session-actions'
@@ -29,7 +28,8 @@ import {
   readSwapSpotOutPerIn,
   type ContractReader,
 } from '../global/execution-reads'
-import { getTokenDecimals, getVerseSession } from '../global/write-session'
+import { getTokenDecimals } from '../global/write-session'
+import { resolveBrowserVerseSession } from '../global/execution-reads'
 
 export const QUOTE_DEBOUNCE_MS = 400
 export const QUOTE_REFRESH_MS = 10_000
@@ -228,12 +228,10 @@ export async function resolveSwapQuoteContext(input: {
   const resolved = getClientChainConfig(input.chainId)
   if (resolved.status !== 'ok' || resolved.config.contracts.status !== 'deployed') return null
   const contracts = resolved.config.contracts.addresses
-  const provider = getActiveEip1193Provider()
-  if (!provider) return null
-  const session = await getVerseSession({
-    provider,
-    chains: [input.chainId],
-    eoa: input.eoa,
+  // Display quotes ride the chain-scoped browser RPC: the view chain's prices are
+  // wallet-independent reads (the trader address rides the quote calls as a parameter).
+  const session = await resolveBrowserVerseSession({
+    chainId: input.chainId,
     verseId: BigInt(input.verseId),
   })
   const memeAddress = await resolveMemeLegAddress(input.memeTokenId, session, input.chainId, input.verseId)

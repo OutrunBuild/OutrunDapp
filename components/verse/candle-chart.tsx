@@ -15,7 +15,7 @@ import type { Locale, Candle, FineCandles } from '@/lib/data/site-data'
 
 import { getCopy } from '../global/copy'
 import { formatAmount, formatPercent } from '../global/signal-ui'
-import { fmtPrice } from '../global/amount-format'
+import { PriceValue } from '../global/price-value'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 
 /** Granularity set (granularity modeled on Binance; all selectable — fine
@@ -343,16 +343,16 @@ export function CandleChart({
         <div className="candle-chart__plot">
           <div className="candle-chart__legend" data-numeric>
             <span>
-              {copy.ohlc.open} <i>{fmtPrice(active.o)}</i>
+              {copy.ohlc.open} <i><PriceValue price={active.o} /></i>
             </span>
             <span>
-              {copy.ohlc.high} <i>{fmtPrice(active.h)}</i>
+              {copy.ohlc.high} <i><PriceValue price={active.h} /></i>
             </span>
             <span>
-              {copy.ohlc.low} <i>{fmtPrice(active.l)}</i>
+              {copy.ohlc.low} <i><PriceValue price={active.l} /></i>
             </span>
             <span>
-              {copy.ohlc.close} <i data-trend={trend}>{fmtPrice(active.c)}</i>
+              {copy.ohlc.close} <i data-trend={trend}><PriceValue price={active.c} /></i>
             </span>
             <i data-trend={trend}>
               {change >= 0 ? '+' : ''}
@@ -364,7 +364,7 @@ export function CandleChart({
             {MA_WINDOWS.map((window, i) =>
               activeMas[i] != null ? (
                 <span key={window} className={`candle-chart__ma candle-chart__ma--${i}`}>
-                  MA{window} <i>{activeMas[i] != null ? fmtPrice(activeMas[i]) : null}</i>
+                  MA{window} <i>{activeMas[i] != null ? <PriceValue price={activeMas[i]} /> : null}</i>
                 </span>
               ) : null,
             )}

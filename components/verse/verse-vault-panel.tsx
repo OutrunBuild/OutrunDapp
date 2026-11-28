@@ -13,6 +13,7 @@ import { fmtUsd } from '../global/amount-format'
 import { VaultActions } from './vault-actions'
 import { VaultAprStat } from './vault-apr-stat'
 import { VaultRateStat } from './vault-rate-stat'
+import { PendingDeployment } from './pending-deployment'
 
 /**
  * Yield Vault tab: Memecoin staking yield vault; APR=7D realized, simple-annualized (the vault
@@ -57,7 +58,7 @@ export async function VaultPanel({
   return (
     <div className="vault-panel">
       <section className="vault-overview">
-        <header className="vault-panel__head">
+        <header className="vault-panel__head" data-pending={staking ? undefined : 'true'}>
           <h3 className="panel-title">{copy.vaultTitle.replace('{symbol}', verse.symbol)}</h3>
           {staking ? (
             <>
@@ -69,7 +70,12 @@ export async function VaultPanel({
                 <dd>{verse.governanceChainName}</dd>
               </dl>
             </>
-          ) : null}
+          ) : (
+            <dl className="vault-panel__head-live" data-numeric>
+              <dt>{copy.deploysOn}</dt>
+              <dd>{verse.governanceChainName}</dd>
+            </dl>
+          )}
         </header>
         {staking ? (
           <dl className="vault-panel__stats" data-numeric>
@@ -119,10 +125,17 @@ export async function VaultPanel({
             delegatee={staking.delegatee}
             governanceChain={verse.governanceChain}
             governanceChainName={verse.governanceChainName}
+            viewChain={verse.chainId}
             initialRedeemMode={initialView}
+            uAssetSymbol={verse.raiseAsset ?? undefined}
           />
         </>
-      ) : null}
+      ) : (
+        <PendingDeployment
+          label={copy.pendingDeploymentLabel}
+          note={copy.pendingDeploymentNote}
+        />
+      )}
       <SourceRef value="docs/page-briefs/source-map.md#M10" />
     </div>
   )

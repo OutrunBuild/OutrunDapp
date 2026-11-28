@@ -8,6 +8,7 @@ import type { Locale, PolPosition, Verse } from '@/lib/data/site-data'
 import { getCopy } from '../global/copy'
 import { useVerseBalances } from './trade-balances'
 import { useAccountCenter } from '../global/use-account-center'
+import { useEnsureExecutionChain } from '../global/use-execution-chain'
 import { ActionDialogShell, DialogCta } from '../global/action-dialogs'
 import { useTxCenter, useClearOnConfirmed, type WriteSpec } from '../global/use-tx-center'
 import { useTxConfirm, TxConfirmDialog, type ConfirmReview } from '../global/tx-confirm-dialog'
@@ -16,7 +17,9 @@ import { TxSuccessDialog, type TxSuccessRow } from '../global/tx-success-dialog'
 import { useTxSuccessGate } from '../global/use-tx-success'
 import { readAllowances, readLiquidityQuote } from '../global/execution-reads'
 import { getTokenDecimals, getVerseSession } from '../global/write-session'
-import { getActiveEip1193Provider } from '@/lib/web3/active-provider'
+import { useVerseSessionPrefetchOn } from '../global/use-verse-session-prefetch'
+import { specMatches, useWritePrewarm } from '../global/write-prewarm'
+import { getActiveEip1193Provider, useActiveEip1193Provider } from '@/lib/web3/active-provider'
 import {
   approvalCall,
   buildSessionWrite,
@@ -32,7 +35,7 @@ import { AMOUNT_MAX_CHARS, amountToInputString, derivedAmountToInputString, sani
 import { fmtTokenAmount, fmtTokenAmountExact, fmtUsd } from '../global/amount-format'
 import { getSlippageIssue, slippageToNumber } from '../global/slippage-input'
 import { parseVerseIdParam } from '../global/routes'
-import { useVerseExecChain } from '../global/switch-chain-cta'
+import { useVerseExecChain } from './view-exec-chain'
 import { usePoolMintQuote } from './pool-mint-quote'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogTrigger } from '@/components/ui/dialog'
@@ -73,7 +76,8 @@ export function PolMintDialog({
   const common = getCopy(locale).common
   const center = useAccountCenter()
   const { connected, connectAction: toggle } = center
-  const { execChain, wrongChain, switchChain } = useVerseExecChain(verse.governanceChain)
+  const { execChain } = useVerseExecChain(verse.chainId)
+  const ensureExecutionChain = useEnsureExecutionChain()
   const tx = useTxCenter()
   const confirm = useTxConfirm(locale, tx)
   const { successOpen, setSuccessOpen, receipt } = useTxSuccessGate(tx)
@@ -84,9 +88,13 @@ export function PolMintDialog({
   const verseId = parseVerseIdParam(rawVerseId)
   const [memeAmount, setMemeAmount] = useState('')
   const [open, setOpen] = useState(false)
+  // Opening the dialog is the use that warms the write's session static half (never page
+  // mount: a reader-only visit costs no read); the click then lands on a warm cache.
+  useVerseSessionPrefetchOn(open, {
+    chainId: execChain,
+    verseId: verseId != null ? BigInt(verseId) : null,
+  })
   const receiveLabelId = useId()
-  const memeBalanceErrorId = useId()
-  const uBalanceErrorId = useId()
   const [uAmount, setUAmount] = useState('')
   // The settings-layer controlled value is stored as a string and shown verbatim
   // (keep the trailing dot instead of swallowing it, inline error for non-whole minutes),
@@ -101,6 +109,8 @@ export function PolMintDialog({
   memeRef.current = memeAmount
   uRef.current = uAmount
   const [resolving, setResolving] = useState(false)
+  // Locks the CTA while the click resolves the prewarmed spec (before startMintReview locks it).
+  const [arming, setArming] = useState(false)
   const [resolveFailed, setResolveFailed] = useState(false)
   useClearOnConfirmed(tx.display, () => {
     setMemeAmount('')
@@ -120,7 +130,7 @@ export function PolMintDialog({
   const live = useVerseBalances({
     verseId,
     uAssetSymbol: verse.raiseAsset ?? undefined,
-    governanceChain: verse.governanceChain,
+    chainId: verse.chainId,
     refreshKey: settleTick,
   })
   const myMemecoinLive = live?.memecoin ?? pol.myMemecoin
@@ -161,7 +171,8 @@ export function PolMintDialog({
   // and the confirm all describe the same settlement.
   const liveMint = usePoolMintQuote({
     verseId,
-    enabled: open && center.source === 'real' && connected && !wrongChain,
+    chainId: execChain,
+    enabled: open,
   })
   const livePrice = liveMint.quote?.ratio ?? price
   // The live ratio moves while the dialog sits open; re-derive the side the user did not
@@ -201,156 +212,250 @@ export function PolMintDialog({
   const executionReady =
     center.source === 'real' &&
     connected &&
-    center.chainSupported &&
-    !wrongChain &&
-    center.chainId != null &&
     center.address != null &&
     verseId != null
+  // Layer 2: build this mint (and measure its fee) while the draft is still. The click on
+  // the same draft reuses the product; anything else builds at click time as before.
+  const activeProvider = useActiveEip1193Provider()
+  const prewarm = useWritePrewarm({
+    enabled:
+      open &&
+      executionReady &&
+      valid &&
+      !memeOver &&
+      !uOver &&
+      !memeUnknown &&
+      !uUnknown &&
+      slippageIssue == null &&
+      !arming &&
+      !resolving &&
+      !confirm.preparing &&
+      !confirm.open,
+    draftKey: `${verseId}:${memeAmount}:${uAmount}:${slippage}:${deadlineText}`,
+    account: center.address as string | null,
+    // The spec carries the pool quote's target: reuse only inside the quote's freshness.
+    maxAgeMs: 3_000,
+    chainId: execChain,
+    provider: activeProvider,
+    build: async () => {
+      const prepared = await prepareMint()
+      if (prepared != null) confirm.prewarm(prepared.spec)
+      return prepared
+    },
+  })
 
-  async function startMintReview(): Promise<void> {
-    if (!executionReady || !valid || memeOver || uOver || memeUnknown || uUnknown || slippageIssue != null || resolving) return
+  type MintPrepared = {
+    spec: WriteSpec
+    rows: TxSuccessRow[]
+    usedUAsset: string
+    usedMemecoin: string
+    /** Exact-mode POL target the batch was built for (the comparison point at Confirm). */
+    outBase: bigint
+  }
+
+  /**
+   * Reads + batch assembly for the current draft. No chain alignment and no form/UI writes:
+   * the click calls it after aligning the wallet, the background prewarm calls it while the
+   * user is still typing. Returns null when the draft cannot be built (the click reports the
+   * failure; a prewarm stays quiet).
+   */
+  async function prepareMint(): Promise<MintPrepared | null> {
     const provider = getActiveEip1193Provider()
     const eoa = center.address as Hex | null
-    const chainId = center.chainId
-    if (!provider || !eoa || chainId == null || verseId == null) return
-    setResolving(true)
-    setResolveFailed(false)
-    try {
-      // 静态半命中页面预热缓存（0 往返）；点击链路只剩一轮并行 allowance 读
-      // One executable chain: a provider answering another chain is refused (VerseChainError),
-      // never silently read — these dialogs' figures are loaded for this chain only.
-      const session = await getVerseSession({
+    const chainId = execChain
+    if (!provider || !eoa || chainId == null || verseId == null) return null
+    // The session static half was warmed when this dialog opened; the alignment hands its
+    // chain to the resolve, so the session costs no probe and no read.
+    // One executable chain: a provider answering another chain is refused (VerseChainError),
+    // never silently read — these dialogs' figures are loaded for this chain only.
+    // A background build has no alignment of its own: never consume the click's hand-off.
+    const session = await getVerseSession(
+      {
         provider,
         chains: [chainId],
         eoa,
         verseId: BigInt(verseId),
-      })
-      const launcher = session.launcher
-      const [memeDecimals, uDecimals, polDecimals] = await Promise.all([
-        getTokenDecimals(session.reader, chainId, session.verse.memecoin),
-        getTokenDecimals(session.reader, chainId, session.verse.uAsset),
-        getTokenDecimals(session.reader, chainId, session.verse.pol),
-      ])
-      const memeDesired = toBaseUnits(memeAmount, memeDecimals)
-      const uDesired = toBaseUnits(uAmount, uDecimals)
-      if (memeDesired === 0n || uDesired === 0n) throw new Error('typed amount below one base unit')
-      const slippageBps = Math.round(slippage * 100)
-      // Exact-mode target from the pool's current composition (the launcher re-quotes it and
-      // rejects any budget shortfall); 1 POL of reference liquidity keeps the quote precise.
-      // Runs alongside the allowance legs: both must be fresh at the click.
-      const router = session.contracts.MemeverseSwapRouter as Hex | undefined
-      if (!router) throw new Error('outrun: mint POL router missing')
-      const referenceLiquidity = 10n ** BigInt(polDecimals)
-      const [quote, [memeAllow, uAllow]] = await Promise.all([
-        readLiquidityQuote(
-          session.reader,
-          router,
-          session.verse.uAsset,
-          session.verse.memecoin,
-          referenceLiquidity,
-        ),
-        readAllowances(session.reader, eoa, [
-          { token: session.verse.memecoin, spender: launcher },
-          { token: session.verse.uAsset, spender: launcher },
-        ]),
-      ])
-      const outDesired = mintPolTargetFromQuote({
-        uAssetDesired: uDesired,
-        memecoinDesired: memeDesired,
+      },
+      undefined,
+      { useAlignedHandOff: false },
+    )
+    const launcher = session.launcher
+    const [memeDecimals, uDecimals, polDecimals] = await Promise.all([
+      getTokenDecimals(session.reader, chainId, session.verse.memecoin),
+      getTokenDecimals(session.reader, chainId, session.verse.uAsset),
+      getTokenDecimals(session.reader, chainId, session.verse.pol),
+    ])
+    const memeDesired = toBaseUnits(memeAmount, memeDecimals)
+    const uDesired = toBaseUnits(uAmount, uDecimals)
+    if (memeDesired === 0n || uDesired === 0n) throw new Error('typed amount below one base unit')
+    const slippageBps = Math.round(slippage * 100)
+    // Exact-mode target from the pool's current composition (the launcher re-quotes it and
+    // rejects any budget shortfall); 1 POL of reference liquidity keeps the quote precise.
+    // Runs alongside the allowance legs: both must be fresh at the click.
+    const router = session.contracts.MemeverseSwapRouter as Hex | undefined
+    if (!router) throw new Error('outrun: mint POL router missing')
+    const referenceLiquidity = 10n ** BigInt(polDecimals)
+    const [quote, [memeAllow, uAllow]] = await Promise.all([
+      readLiquidityQuote(
+        session.reader,
+        router,
+        session.verse.uAsset,
+        session.verse.memecoin,
         referenceLiquidity,
-        quotedUAsset: quote.amountA,
-        quotedMemecoin: quote.amountB,
-        slippageBps,
-      })
-      // Execute the ratio-matched budgets behind the target, not the typed over-supply:
-      // the launcher pulls `amountIn*Desired`, and a desired-side floor could sit above the
-      // amount the exact quote actually uses (the same TooMuchSlippage class Add fixed).
-      const usedUAsset =
-        (outDesired * quote.amountA + referenceLiquidity - 1n) / referenceLiquidity
-      const usedMemecoin =
-        (outDesired * quote.amountB + referenceLiquidity - 1n) / referenceLiquidity
-      const uMin = (usedUAsset * BigInt(10000 - slippageBps)) / 10000n
-      const memeMin = (usedMemecoin * BigInt(10000 - slippageBps)) / 10000n
-      setUAmount(trimFractionZeros(formatUnits(usedUAsset, uDecimals)))
-      setMemeAmount(trimFractionZeros(formatUnits(usedMemecoin, memeDecimals)))
-      const deadlineSecs = BigInt(Math.floor(Date.now() / 1000) + (Number(deadlineText) || 10) * 60)
-      const approvals = [
-        ...(memeAllow < usedMemecoin
-          ? [approvalCall(session.verse.memecoin, launcher, usedMemecoin)]
-          : []),
-        ...(uAllow < usedUAsset
-          ? [approvalCall(session.verse.uAsset, launcher, usedUAsset)]
-          : []),
-      ]
-      const action = mintPolCall(launcher, {
-        verseId: BigInt(verseId),
-        amountInUAssetDesired: usedUAsset,
-        amountInMemecoinDesired: usedMemecoin,
-        amountInUAssetMin: uMin,
-        amountInMemecoinMin: memeMin,
-        amountOutDesired: outDesired,
-        deadline: deadlineSecs,
-      })
-      const { calls, calldata: batch } = buildSessionWrite({
-        hook: session.hook,
-        approvals,
-        action,
-      })
-      const spec: WriteSpec = {
-        review: {
-          chainId,
-          account: eoa,
-          targetContract: launcher,
-          functionName: 'mintPOLToken',
-          inputs: `${formatUnits(usedMemecoin, memeDecimals)} ${verse.symbol} + ${formatUnits(usedUAsset, uDecimals)} ${verse.raiseAsset ?? ''}`,
-          minOutput: outDesired > 0n ? `${formatUnits(outDesired, polDecimals)} ${polSymbol}` : '—',
-          fee: '—',
-          gasPayer: eoa,
-          authorizationChange:
-            approvals.length > 0
-              ? `${verse.symbol} + ${verse.raiseAsset ?? ''}`
-              : '—',
-          // 审阅面板不渲染 gas 字段（网络费行来自 useGasQuote），点击链路不预估
-          estimatedGas: '—',
-          nativeBalance: '—',
-        },
-        kernel: session.kernel,
-        expectedChainId: chainId,
-        batchCallData: batch,
-        calls,
-        quoteId: `mint:${verseId}:${usedMemecoin}:${usedUAsset}`,
-        minOutput: outDesired.toString(),
-        slippageBps,
-        deadline: Number(deadlineSecs),
-        manifestVersion: session.manifestVersion,
-        crossChain: false,
-        writeScope: { kind: 'verse', chainId, verseId },
+      ),
+      readAllowances(session.reader, eoa, [
+        { token: session.verse.memecoin, spender: launcher },
+        { token: session.verse.uAsset, spender: launcher },
+      ]),
+    ])
+    const outDesired = mintPolTargetFromQuote({
+      uAssetDesired: uDesired,
+      memecoinDesired: memeDesired,
+      referenceLiquidity,
+      quotedUAsset: quote.amountA,
+      quotedMemecoin: quote.amountB,
+      slippageBps,
+    })
+    // Execute the ratio-matched budgets behind the target, not the typed over-supply:
+    // the launcher pulls `amountIn*Desired`, and a desired-side floor could sit above the
+    // amount the exact quote actually uses (the same TooMuchSlippage class Add fixed).
+    const usedUAsset =
+      (outDesired * quote.amountA + referenceLiquidity - 1n) / referenceLiquidity
+    const usedMemecoin =
+      (outDesired * quote.amountB + referenceLiquidity - 1n) / referenceLiquidity
+    const uMin = (usedUAsset * BigInt(10000 - slippageBps)) / 10000n
+    const memeMin = (usedMemecoin * BigInt(10000 - slippageBps)) / 10000n
+    const deadlineSecs = BigInt(Math.floor(Date.now() / 1000) + (Number(deadlineText) || 10) * 60)
+    const approvals = [
+      ...(memeAllow < usedMemecoin
+        ? [approvalCall(session.verse.memecoin, launcher, usedMemecoin)]
+        : []),
+      ...(uAllow < usedUAsset
+        ? [approvalCall(session.verse.uAsset, launcher, usedUAsset)]
+        : []),
+    ]
+    const action = mintPolCall(launcher, {
+      verseId: BigInt(verseId),
+      amountInUAssetDesired: usedUAsset,
+      amountInMemecoinDesired: usedMemecoin,
+      amountInUAssetMin: uMin,
+      amountInMemecoinMin: memeMin,
+      amountOutDesired: outDesired,
+      deadline: deadlineSecs,
+    })
+    const { calls, calldata: batch } = buildSessionWrite({
+      hook: session.hook,
+      approvals,
+      action,
+    })
+    const spec: WriteSpec = {
+      review: {
+        chainId,
+        account: eoa,
+        targetContract: launcher,
+        functionName: 'mintPOLToken',
+        inputs: `${formatUnits(usedMemecoin, memeDecimals)} ${verse.symbol} + ${formatUnits(usedUAsset, uDecimals)} ${verse.raiseAsset ?? ''}`,
+        minOutput: outDesired > 0n ? `${formatUnits(outDesired, polDecimals)} ${polSymbol}` : '—',
+        fee: '—',
+        gasPayer: eoa,
+        authorizationChange:
+          approvals.length > 0 ? `${verse.symbol} + ${verse.raiseAsset ?? ''}` : '—',
+        // 审阅面板不渲染 gas 字段（网络费行来自 useGasQuote），点击链路不预估
+        estimatedGas: '—',
+        nativeBalance: '—',
+      },
+      kernel: session.kernel,
+      expectedChainId: chainId,
+      batchCallData: batch,
+      calls,
+      quoteId: `mint:${verseId}:${usedMemecoin}:${usedUAsset}`,
+      minOutput: outDesired.toString(),
+      slippageBps,
+      deadline: Number(deadlineSecs),
+      manifestVersion: session.manifestVersion,
+      crossChain: false,
+      writeScope: { kind: 'verse', chainId, verseId },
+    }
+    // Receipt legs snapshotted at the click (both input fields clear on landing); the
+    // received leg is the quoted exact-mode target, not the form's price-derived estimate.
+    const quotedOut = outDesired > 0n ? Number(formatUnits(outDesired, polDecimals)) : null
+    const rows: TxSuccessRow[] = [
+      {
+        label: common.txYouSupplied,
+        value: fmtTokenAmount(Number(formatUnits(usedMemecoin, memeDecimals)), locale),
+        symbol: verse.symbol,
+        echo: { eoa, token: session.verse.memecoin, side: 'out' as const, decimals: memeDecimals },
+      },
+      {
+        label: common.txYouSupplied,
+        value: fmtTokenAmount(Number(formatUnits(usedUAsset, uDecimals)), locale),
+        symbol: verse.raiseAsset ?? undefined,
+        echo: { eoa, token: session.verse.uAsset, side: 'out' as const, decimals: uDecimals },
+      },
+      ...(quotedOut != null
+        ? [
+            {
+              label: common.txReceived,
+              value: `≈ ${fmtTokenAmount(quotedOut, locale)}`,
+              symbol: polSymbol,
+              echo: { eoa, token: session.verse.pol, side: 'in' as const, decimals: polDecimals },
+            },
+          ]
+        : []),
+    ]
+    return {
+      spec,
+      rows,
+      usedUAsset: trimFractionZeros(formatUnits(usedUAsset, uDecimals)),
+      usedMemecoin: trimFractionZeros(formatUnits(usedMemecoin, memeDecimals)),
+      outBase: outDesired,
+    }
+  }
+
+  async function startMintReview(resolvePrepared?: () => Promise<MintPrepared | null>): Promise<void> {
+    if (!executionReady || !valid || memeOver || uOver || memeUnknown || uUnknown || slippageIssue != null || resolving) return
+    const provider = getActiveEip1193Provider()
+    const eoa = center.address as Hex | null
+    const chainId = execChain
+    if (!provider || !eoa || chainId == null || verseId == null) return
+    setResolving(true)
+    setResolveFailed(false)
+    try {
+      // Submission-time alignment: the wallet silently moves to the view chain before
+      // anything is read or signed.
+      if (!(await ensureExecutionChain(execChain))) {
+        setResolveFailed(true)
+        return
       }
-      // Receipt legs snapshotted at the click (both input fields clear on landing); the
-      // received leg is the quoted exact-mode target, not the form's price-derived estimate.
-      const quotedOut = outDesired > 0n ? Number(formatUnits(outDesired, polDecimals)) : null
-      setMintRows([
-        {
-          label: common.txYouSupplied,
-          value: fmtTokenAmount(Number(formatUnits(usedMemecoin, memeDecimals)), locale),
-          symbol: verse.symbol,
+      // A spec prewarmed while the draft was still is used as-is; anything else is built
+      // now (Layer 1 behaviour).
+      // The product is resolved only after this alignment (a cold build must read the
+      // chain the send executes on) and is accepted only for the same payer.
+      const supplied = resolvePrepared ? await resolvePrepared() : null
+      const usable =
+        supplied != null && specMatches({ spec: supplied.spec, chainId, account: eoa, verseId })
+      const ready = usable ? supplied : await prepareMint()
+      if (ready == null) {
+        setResolveFailed(true)
+        return
+      }
+      // The form shows the ratio-matched budgets the batch actually pulls.
+      setUAmount(ready.usedUAsset)
+      setMemeAmount(ready.usedMemecoin)
+      setMintRows(ready.rows)
+      // Never sign the pool quote the window opened with: re-price at Confirm. A lower
+      // target stages the fresh spec (and its normalized inputs) for one more confirmation.
+      await confirm.request(ready.spec, {
+        revalidate: async () => {
+          const next = await prepareMint()
+          if (!next) throw new Error('outrun: mint price refresh failed')
+          if (next.outBase >= ready.outBase) return null
+          setUAmount(next.usedUAsset)
+          setMemeAmount(next.usedMemecoin)
+          setMintRows(next.rows)
+          return next.spec
         },
-        {
-          label: common.txYouSupplied,
-          value: fmtTokenAmount(Number(formatUnits(usedUAsset, uDecimals)), locale),
-          symbol: verse.raiseAsset ?? undefined,
-        },
-        ...(quotedOut != null
-          ? [
-              {
-                label: common.txReceived,
-                value: `≈ ${fmtTokenAmount(quotedOut, locale)}`,
-                symbol: polSymbol,
-              },
-            ]
-          : []),
-      ])
-      await confirm.request(spec)
+      })
     } catch (error) {
       // Dev-only: the UI collapses every prepare failure into one generic line.
       if (process.env.NODE_ENV !== 'production') {
@@ -416,9 +521,6 @@ export function PolMintDialog({
         symbol: polSymbol,
       },
     ],
-    ...(minPol != null
-      ? { min: { label: copy.minReceived, value: `${fmtTokenAmount(minPol, locale)} ${polSymbol}` } }
-      : {}),
   }
 
   return (
@@ -449,7 +551,7 @@ export function PolMintDialog({
           <span className="pol-mint__label">{copy.mintSupply}</span>
           <div className="swap-panel__field">
             <div className="swap-panel__field-head">
-              <span>{copy.mintSideMeme}</span>
+              <span>{verse.symbol || copy.mintSideMeme}</span>
               <span className="swap-panel__balance">
                 {copy.balance}:{' '}
                 {memeExact != null ? (
@@ -485,20 +587,16 @@ export function PolMintDialog({
                 onChange={(event) => onMemeInput(sanitizeAmount(event.target.value))}
                 aria-label={`${copy.mintSupply} ${verse.symbol}`}
                 aria-invalid={memeOver || undefined}
-                aria-describedby={memeOver ? memeBalanceErrorId : undefined}
               />
               <div className="swap-panel__token">
                 <strong>{verse.symbol}</strong>
               </div>
             </div>
-            {memeOver ? (
-              <FieldError id={memeBalanceErrorId}>{common.insufficientBalance}</FieldError>
-            ) : null}
             {memeUsd != null ? <span className="swap-panel__field-usd">≈ ${memeUsd}</span> : null}
           </div>
           <div className="swap-panel__field">
             <div className="swap-panel__field-head">
-              <span>{copy.mintSideUasset}</span>
+              <span>{verse.raiseAsset || copy.mintSideUasset}</span>
               <span className="swap-panel__balance">
                 {copy.balance}:{' '}
                 {uExact != null ? (
@@ -534,15 +632,11 @@ export function PolMintDialog({
                 onChange={(event) => onUInput(sanitizeAmount(event.target.value))}
                 aria-label={`${copy.mintSupply} ${verse.raiseAsset ?? ''}`}
                 aria-invalid={uOver || undefined}
-                aria-describedby={uOver ? uBalanceErrorId : undefined}
               />
               <div className="swap-panel__token">
                 <strong>{verse.raiseAsset}</strong>
               </div>
             </div>
-            {uOver ? (
-              <FieldError id={uBalanceErrorId}>{common.insufficientBalance}</FieldError>
-            ) : null}
             {uUsd != null ? <span className="swap-panel__field-usd">≈ ${uUsd}</span> : null}
           </div>
 
@@ -617,15 +711,26 @@ export function PolMintDialog({
             locale={locale}
             connected={connected}
             onConnect={toggle}
-            onAction={() => void startMintReview()}
-            label={copy.mintPol}
+            onAction={() => {
+              if (arming || resolving) return
+              setArming(true)
+              void (async () => {
+                try {
+                  // A prewarmed spec for this draft and chain is used as-is; anything else
+                  // is built now inside startMintReview(). A failed prewarm never blocks.
+                  // Resolved after startMintReview aligned the wallet: a cold build must
+                  // read the chain the send executes on.
+                  await startMintReview(() => prewarm.resolve())
+                } finally {
+                  setArming(false)
+                }
+              })()
+            }}
+            // The blocking reason rides the CTA's text (unified swap-panel convention).
+            label={memeOver || uOver ? common.insufficientBalanceCta : copy.mintPol}
             connectLabel={copy.swapCta}
+            busy={arming || resolving || confirm.preparing}
             disabled={!valid || memeOver || uOver || memeUnknown || uUnknown || slippageIssue != null || !executionReady || resolving || tx.running || confirm.preparing || confirm.open}
-            switchChainTo={
-              wrongChain
-                ? { execChain, chainName: verse.governanceChainName, onSwitch: switchChain }
-                : undefined
-            }
           />
           {resolveFailed ? <FieldError>{common.degrade.errorBody}</FieldError> : null}
       </ActionDialogShell>
@@ -643,6 +748,10 @@ export function PolMintDialog({
         locale={locale}
         title={copy.mintDialogTitle}
         state={tx.display}
+        txHash={tx.context.txHash}
+        txChainId={tx.context.chainId}
+        errorKind={tx.context.errorKind}
+        submitted={tx.context.submitted}
         open={tx.active && !successOpen}
         onDismiss={tx.reset}
       />
@@ -654,6 +763,7 @@ export function PolMintDialog({
         rows={mintRows}
         txHash={receipt?.hash}
         txChainId={receipt?.chainId}
+        receiptLogs={receipt?.logs ?? null}
         open={successOpen}
         onOpenChange={(next) => {
           setSuccessOpen(next)

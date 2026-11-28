@@ -6,7 +6,9 @@ import { Info, Zap } from 'lucide-react'
 import type { Locale, Staking } from '@/lib/data/site-data'
 
 import { getCopy } from '../global/copy'
+import { CtaBusyLabel, ctaBusyProps } from '../global/action-dialogs'
 import { useAccountCenter } from '../global/use-account-center'
+import { useEnsureExecutionChain } from '../global/use-execution-chain'
 import { useTxCenter, useClearOnConfirmed, type WriteSpec } from '../global/use-tx-center'
 import { useTxConfirm, TxConfirmDialog, type ConfirmReview } from '../global/tx-confirm-dialog'
 import { TxProgressDialog } from '../global/tx-progress-dialog'
@@ -16,22 +18,31 @@ import { RedeemCountdown } from './redeem-countdown'
 import { useVerseBalances } from './trade-balances'
 import {
   readAllowances,
+  readMemecoinStakingFee,
+  resolveBrowserVerseSession,
 } from '../global/execution-reads'
 import { getTokenDecimals, getVerseSession } from '../global/write-session'
+import { useVerseSessionPrefetchOnInteract } from '../global/use-verse-session-prefetch'
 import { getActiveEip1193Provider } from '@/lib/web3/active-provider'
 import { executionChainId } from '@/lib/web3/chains'
 import {
   approvalCall,
   buildSessionWrite,
+  memecoinStakingCall,
   vaultDepositCall,
   vaultRequestRedeemCall,
   vaultWithdrawCall,
 } from '@/lib/web3/session-actions'
 import { useParams } from 'next/navigation'
 import { parseVerseIdParam } from '../global/routes'
-import { SwitchChainCta } from '../global/switch-chain-cta'
 import { formatUnits, type Hex } from 'viem'
-import { estimateBaseUnitsFloor, floorDiv, toBaseUnits, WAD } from '@/lib/web3/base-units'
+import {
+  estimateBaseUnitsFloor,
+  floorDiv,
+  formatBaseUnits,
+  toBaseUnits,
+  WAD,
+} from '@/lib/web3/base-units'
 import { formatAmount, formatDay, formatMarketCap } from '../global/signal-ui'
 import { AMOUNT_MAX_CHARS, amountToInputString, sanitizeAmount, trimFractionZeros } from '../global/amount-input'
 import { fmtTokenAmount, fmtTokenAmountExact } from '../global/amount-format'
@@ -58,14 +69,15 @@ const EVM_ADDRESS_RE = /^0x[0-9a-fA-F]{40}$/
  * per screen" — the left column Stake keeps the yellow
  * .swap-panel__cta (deposit=primary action), the right column's CTAs are all outline (same as
  * the POL tab action button).
- * Chain awareness (all vault operations go through the
- * governance chain):
- * - Connected network = the header chain selector is the only entry
- * (no in-card chip), driven by the account-center chainId;
- * - Stake with connected chain≠governance chain → cross-chain mode (LayerZero banner +
- * cross-chain fee row + Cross-chain Stake CTA);
- * - Redeem/Withdraw with ≠governance chain → the CTA switches chain first (switchChainAction,
- * not an on-chain write).
+ * Chain awareness (the chain the page rendered — viewChain — is the only chain input):
+ * - The header chain selector writes the page chain; this card follows the rendered route, so a
+ *   pick only reaches it when the new chain's data lands (no mixed-chain screen);
+ * - Stake on a page chain ≠ governance chain → cross-chain mode (LayerZero banner +
+ *   cross-chain fee row + Cross-chain Stake CTA): the send executes on the page chain through
+ *   MemeverseOmnichainInteroperation.memecoinStaking, the destination staker places it into the
+ *   governance-chain vault on arrival;
+ * - Redeem/Withdraw always resolve on the governance chain; submission aligns the wallet there
+ *   silently (useEnsureExecutionChain), never a visible switch-chain button.
  * Status lists live inside the card's tabs: Pending (waiting entries only: amount +
  * Redeemed on {date} + seconds countdown, capped at a compact scroll window) sits between
  * Redeem and Withdraw; the Withdraw tab's head=Ready to Withdraw (matured entries only:
@@ -90,7 +102,9 @@ export function VaultActions({
   delegatee,
   governanceChain,
   governanceChainName,
+  viewChain,
   initialRedeemMode,
+  uAssetSymbol,
 }: {
   locale: Locale
   symbol: string
@@ -101,7 +115,8 @@ export function VaultActions({
   claimableTotal: number | null
   /** Account shares (source of Redeem's Balance/Max); null=accountless (probe overrides) */
   myShares: number | null
-  /** Sample account's this-verse memecoin balance (source of Stake's Balance/Max, null=slot state) */
+  /** SSR fallback for Stake's Balance/Max (the live read is the PAGE chain's memecoin, since
+   *  cross-chain staking sends the token from the page chain); null=slot state */
   myMemecoin: number | null
   /** Two-step async redemption entries (including the ready split and the remainingMs countdown start; the display layer filters by tab); null=accountless */
   pendingRedeems: Staking['pendingRedeems']
@@ -109,38 +124,53 @@ export function VaultActions({
   /** Governance chain chainId (the chain hosting the vault) */
   governanceChain: number
   governanceChainName: string
+  /** Chain copy the page rendered (verse.chainId, ?chain=): the Stake card's supply side and a
+   *  cross-chain send's origin. Follows the route data, so one screen never mixes two chains. */
+  viewChain: number
   /** ?action=withdraw deep-link initial value: landing from the portfolio table's Withdraw shows the Ready to Withdraw list directly; redeem is the default state, no prop preset needed */
   initialRedeemMode?: 'withdraw'
+  /** Raise uAsset symbol: lets the page-chain stake probe join the trade desk's shared run
+   *  (same probe key) instead of paying a duplicate batch set on mount */
+  uAssetSymbol?: string
 }) {
   const copy = getCopy(locale).verseDesk
   const center = useAccountCenter()
-  const { connected, chainId, connectAction: toggle, switchChainAction: switchChain } = center
+  const { connected, connectAction: toggle } = center
   const tx = useTxCenter()
   const confirm = useTxConfirm(locale, tx)
   const { successOpen, setSuccessOpen, receipt } = useTxSuccessGate(tx)
   // Receipt legs snapshotted at the click (the amount fields clear on landing).
   const [vaultRows, setVaultRows] = useState<TxSuccessRow[]>([])
-  /** Which vault write the receipt belongs to: stake has its own done-title, redeem/withdraw keep the generic one. */
-  const [doneKind, setDoneKind] = useState<'stake' | 'redeem' | 'withdraw'>('stake')
+  /** Which vault write the receipt belongs to: stake has its own done-title, redeem/withdraw keep the generic one. Cross-chain stake gets its own (the receipt is the source-chain send, not the vault placement). */
+  const [doneKind, setDoneKind] = useState<'stake' | 'stakeCross' | 'redeem' | 'withdraw'>('stake')
   const params = useParams()
   const rawVerseId = params?.verseId
   const verseId = parseVerseIdParam(rawVerseId)
   const [resolving, setResolving] = useState(false)
   const [resolveFailed, setResolveFailed] = useState(false)
+  // The click's chain reads (alignment, allowance, gas) up to the review card: every action
+  // button here says it is preparing while they run.
+  const vaultBusy = resolving || confirm.preparing
   const [redeemMode, setRedeemMode] = useState<RedeemMode>(initialRedeemMode ?? 'redeem')
   /** Two cards on screen: left/right column amounts are independent (sharing would bleed values between the two cards) */
   const [stakeAmount, setStakeAmount] = useState('')
   const [redeemAmount, setRedeemAmount] = useState('')
   const [delegateSelf, setDelegateSelf] = useState(true)
   const [delegateAddress, setDelegateAddress] = useState('')
+  /** Live cross-chain send fee for the current amount (null = no real quote stands). */
+  const [crossStakeFee, setCrossStakeFee] = useState<{
+    nativeFee: bigint
+    symbol: string
+    decimals: number
+  } | null>(null)
   useClearOnConfirmed(tx.display, () => {
     setStakeAmount('')
     setRedeemAmount('')
   })
 
   // Wallet-provider account probe (onchain builds): fills the vault's account half — shares,
-  // redeem queue, delegate, stake-side memecoin balance. Re-reads when a vault write confirms
-  // here. Unconnected renders keep the SSR samples (probe returns null).
+  // redeem queue, delegate, plus the page-chain memecoin balance behind Stake. Re-reads when a
+  // vault write confirms here. Unconnected renders keep the SSR samples (probe returns null).
   const [settleTick, setSettleTick] = useState(0)
   const prevDisplayRef = useRef<string | null>(null)
   useEffect(() => {
@@ -162,16 +192,46 @@ export function VaultActions({
     lastMatureProbeAtRef.current = Date.now()
     setSettleTick((tick) => tick + 1)
   }, [])
-  const live = useVerseBalances({ verseId, governanceChain, refreshKey: settleTick })
+  const live = useVerseBalances({ verseId, chainId: governanceChain, refreshKey: settleTick })
+  // Governance ids can be mainnet; the wallet executes on the governance chain's testnet
+  // twin (executionChainId). Cross-chain stake mode follows the page the server rendered
+  // (viewChain), the same chain the panel's numbers describe: a selector pick only becomes
+  // this card's chain when the route data lands, so the card never shows two chains at once.
+  const governanceWalletChain = executionChainId(governanceChain)
+  const pageWalletChain = executionChainId(viewChain)
+  // The first pointer/focus interaction inside the Vault tab is the use that warms the session
+  // static half (a `?tab=vault` deep link mounts it on page load: mount is a read). A
+  // cross-chain stake resolves on the page chain, everything else on the governance chain, so
+  // the warm covers both; it lands for whichever of them the wallet already sits on, and is
+  // refused (nothing cached) when the wallet is elsewhere.
+  const warmInteraction = useVerseSessionPrefetchOnInteract({
+    chainId: governanceWalletChain,
+    chainIds: [governanceWalletChain, pageWalletChain],
+    verseId: verseId != null ? BigInt(verseId) : null,
+  })
+  // The Stake card's supply token lives on the page chain: cross-chain staking sends the
+  // memecoin from the page chain into the governance-chain vault (OutrunBook
+  // omnichain.md §Cross-chain staking), so its Balance/Max is a page-chain read. The vault's
+  // own account state (shares/claimable/queue/rate) exists only on the governance chain and
+  // stays on the probe above. On a governance-chain page the second probe stays idle and the
+  // governance probe answers both legs.
+  const stakeChain = pageWalletChain !== governanceWalletChain ? pageWalletChain : null
+  const pageLive = useVerseBalances({
+    verseId: stakeChain != null ? verseId : null,
+    uAssetSymbol,
+    chainId: stakeChain ?? governanceWalletChain,
+    refreshKey: settleTick,
+  })
+  const stakeSource = stakeChain != null ? pageLive : live
   const mySharesLive = live?.vault?.shares ?? myShares
   const claimableLive = live?.vault?.claimableTotal ?? claimableTotal
   const pendingLive = live?.vault?.pending ?? pendingRedeems
-  const myMemecoinLive = live?.memecoin ?? myMemecoin
+  const myMemecoinLive = stakeSource?.memecoin ?? myMemecoin
   // Exact wallet reads win over the float aliases whenever the probe landed: float64 can
   // represent a real balance only approximately, and a Max prefill re-parsed from a rounded
   // float can exceed the true balance — tripping the insufficient-balance gate on the very
   // value it prefilled.
-  const stakeExact = live?.exact.memecoin ?? null
+  const stakeExact = stakeSource?.exact.memecoin ?? null
   const redeemExact = live?.exact.vault?.shares ?? null
   const withdrawExact = live?.exact.vault?.claimableTotal ?? null
   // The probe's live vault-wide rate wins over the SSR snapshot (30s config cache) whenever
@@ -179,19 +239,17 @@ export function VaultActions({
   // settled on-chain.
   const vaultRate = live?.vault?.assetsPerShare ?? assetsPerShare
 
-  // Governance ids can be mainnet but the header chain selector only exposes
-  // testnets: the wrong-chain check and the execution gate both compare the wallet
-  // against the governance chain's testnet twin (same-name mainnet/testnet family,
-  // executionChainId).
-  const governanceWalletChain = executionChainId(governanceChain)
-  const wrongChain = connected && chainId !== governanceWalletChain
+  const wrongChain = connected && pageWalletChain !== governanceWalletChain
+  // Cross-chain stake mode: the page chain is the send origin (its memecoin is what the user
+  // holds, and the wallet follows the page), while the vault it lands in is on the governance
+  // chain (OutrunBook memeverse/omnichain.md §Cross-chain staking).
+  const crossStake = wrongChain
+  const ensureExecutionChain = useEnsureExecutionChain()
   // Custom delegate addresses block execution (no silent drop of intent).
   const customDelegate = !delegateSelf || delegateAddress !== ''
   const executionReady =
     center.source === 'real' &&
     connected &&
-    center.chainSupported &&
-    center.chainId === governanceWalletChain &&
     center.address != null &&
     verseId != null
 
@@ -202,70 +260,178 @@ export function VaultActions({
     if (kind === 'stake' && (!stakeValid || stakeOver || customDelegate)) return
     if (kind === 'redeem' && (!redeemValid || redeemOver)) return
     if (kind === 'withdraw' && (claimableLive == null || claimableLive <= 0)) return
-    setDoneKind(kind)
-    setVaultRows(
-      kind === 'stake'
+    const cross = kind === 'stake' && crossStake
+    setDoneKind(cross ? 'stakeCross' : kind)
+    // Receipt rows for the vault echo: `streams` enriches the single leg once the session
+    // resolves (null on the early click call — the confirm stage paints quotes only).
+    const stakeDisplay = formatAmount(Number(stakeAmount), locale)
+    const redeemDisplay = formatAmount(Number(redeemAmount), locale)
+    const withdrawDisplay = claimableLive != null ? formatAmount(claimableLive, locale) : '—'
+    const vaultRows = (
+      streams: null | { eoa: Hex; meme: Hex; memeDecimals: number; vault: Hex; vaultDecimals: number },
+    ): TxSuccessRow[] =>
+      cross
         ? [
             {
-              label: getCopy(locale).common.txYouStaked,
-              value: formatAmount(Number(stakeAmount), locale),
+              // The confirmed receipt is the source-chain send; vault placement happens later
+              // on the governance chain (send, arrival and staking are three stages).
+              label: getCopy(locale).common.txSent,
+              value: stakeDisplay,
               symbol,
+              ...(streams
+                ? {
+                    echo: {
+                      eoa: streams.eoa,
+                      token: streams.meme,
+                      side: 'out' as const,
+                      decimals: streams.memeDecimals,
+                    },
+                  }
+                : {}),
             },
           ]
-        : kind === 'redeem'
+        : kind === 'stake'
           ? [
               {
-                label: getCopy(locale).common.txYouRedeemed,
-                value: formatAmount(Number(redeemAmount), locale),
-                symbol: shareSymbol,
+                label: getCopy(locale).common.txYouStaked,
+                value: stakeDisplay,
+                symbol,
+                ...(streams
+                  ? {
+                      echo: {
+                        eoa: streams.eoa,
+                        token: streams.meme,
+                        side: 'out' as const,
+                        decimals: streams.memeDecimals,
+                      },
+                    }
+                  : {}),
               },
             ]
-          : [
-              {
-                label: getCopy(locale).common.txYouWithdrew,
-                value: claimableLive != null ? formatAmount(claimableLive, locale) : '—',
-                symbol,
-              },
-            ],
-    )
+          : kind === 'redeem'
+            ? [
+                {
+                  label: getCopy(locale).common.txYouRedeemed,
+                  value: redeemDisplay,
+                  symbol: shareSymbol,
+                  ...(streams
+                    ? {
+                        echo: {
+                          eoa: streams.eoa,
+                          token: streams.vault,
+                          side: 'out' as const,
+                          decimals: streams.vaultDecimals,
+                        },
+                      }
+                    : {}),
+                },
+              ]
+            : [
+                {
+                  label: getCopy(locale).common.txYouWithdrew,
+                  value: withdrawDisplay,
+                  symbol,
+                  ...(streams
+                    ? {
+                        echo: {
+                          eoa: streams.eoa,
+                          token: streams.meme,
+                          side: 'in' as const,
+                          decimals: streams.memeDecimals,
+                        },
+                      }
+                    : {}),
+                },
+              ]
+    setVaultRows(vaultRows(null))
     const provider = getActiveEip1193Provider()
     const eoa = center.address as Hex | null
-    const chainId = center.chainId
-    if (!provider || !eoa || chainId == null || verseId == null) return
+    if (!provider || !eoa || verseId == null) return
     setResolving(true)
     setResolveFailed(false)
     try {
-      // 静态半命中页面预热缓存（0 往返），点击链路只剩一轮并行 allowance 读
+      // Submission-time alignment: the vault exists on the governance exec chain; a
+      // cross-chain stake executes on the page chain that holds the user's memecoin.
+      const targetChain = cross ? pageWalletChain : governanceWalletChain
+      if (!(await ensureExecutionChain(targetChain))) {
+        setResolveFailed(true)
+        return
+      }
+      // The session static half was warmed by the tab's first interaction (for whichever of
+      // its two chains the wallet sits on); the alignment above hands its chain to the resolve.
       // One executable chain: a provider answering another chain is refused (VerseChainError),
       // never silently read — these dialogs' figures are loaded for this chain only.
       const session = await getVerseSession({
         provider,
-        chains: [chainId],
+        chains: [targetChain],
         eoa,
         verseId: BigInt(verseId),
       })
       const vault = session.verse.yieldVault
       const reader = session.reader
-      const [memeDecimals, shareDecimals] = await Promise.all([
-        getTokenDecimals(reader, chainId, session.verse.memecoin),
-        getTokenDecimals(reader, chainId, vault),
+      const interoperation = session.contracts.MemeverseOmnichainInteroperation as
+        | Hex
+        | undefined
+      // Click-path budget (performance.md · 点击链路 RPC 预算): the decimals (chain+token
+      // cache) and the stake allowance never depend on each other — one parallel round. The
+      // cross-chain fee quote takes the parsed amount, so it stays after the decimals.
+      const stakeSpender = kind !== 'stake' ? null : cross ? interoperation : vault
+      const [memeDecimals, shareDecimals, allowances] = await Promise.all([
+        getTokenDecimals(reader, targetChain, session.verse.memecoin),
+        // The vault exists only on the governance chain; a cross-chain send never reads it.
+        cross ? Promise.resolve(18) : getTokenDecimals(reader, targetChain, vault),
+        stakeSpender != null
+          ? readAllowances(reader, eoa, [
+              { token: session.verse.memecoin, spender: stakeSpender },
+            ])
+          : Promise.resolve([]),
       ])
+      // Echo stream resolvable now: the same click-time displays re-set with the token
+      // address so the receipt's real Transfer replaces the quote on the success dialog.
+      setVaultRows(
+        vaultRows({
+          eoa,
+          meme: session.verse.memecoin,
+          memeDecimals,
+          vault,
+          vaultDecimals: shareDecimals,
+        }),
+      )
       let action
       let inputs: string
       let approval
+      let nativeFee: bigint | undefined
       if (kind === 'stake') {
         // Parse the raw input string — never the float re-stringified (String(Number()));
         // toBaseUnits truncates, matching the gate (viem parseUnits rounds over-precision
         // input, which could send 1 wei past the gated amount)
         const assets = toBaseUnits(stakeAmount, memeDecimals)
-        const [allowance] = await readAllowances(reader, eoa, [
-          { token: session.verse.memecoin, spender: vault },
-        ])
-        approval =
-          allowance < assets
-            ? approvalCall(session.verse.memecoin, vault, assets)
-            : undefined
-        action = vaultDepositCall(vault, assets, eoa)
+        const allowance = allowances[0] ?? 0n
+        if (cross) {
+          if (interoperation == null) throw new Error('outrun: interoperation not deployed')
+          // Quote at click time: memecoinStaking reverts unless msg.value is the exact fee.
+          nativeFee = await readMemecoinStakingFee(reader, interoperation, {
+            memecoin: session.verse.memecoin,
+            receiver: eoa,
+            amount: assets,
+          })
+          approval =
+            allowance < assets
+              ? approvalCall(session.verse.memecoin, interoperation, assets)
+              : undefined
+          action = memecoinStakingCall(interoperation, {
+            memecoin: session.verse.memecoin,
+            receiver: eoa,
+            amount: assets,
+            nativeFee,
+          })
+        } else {
+          approval =
+            allowance < assets
+              ? approvalCall(session.verse.memecoin, vault, assets)
+              : undefined
+          action = vaultDepositCall(vault, assets, eoa)
+        }
         inputs = `${formatUnits(assets, memeDecimals)} ${symbol}`
       } else if (kind === 'redeem') {
         const shares = toBaseUnits(redeemAmount, shareDecimals)
@@ -288,16 +454,19 @@ export function VaultActions({
       const spec: WriteSpec = {
         account: eoa,
         kernel: session.kernel,
-        expectedChainId: chainId,
+        expectedChainId: targetChain,
         batchCallData: batch,
         calls,
-        quoteId: `vault:${verseId}:${kind}:${inputs}`,
+        quoteId: cross
+          ? `vault-cross:${verseId}:${inputs}`
+          : `vault:${verseId}:${kind}:${inputs}`,
         minOutput: '—',
         slippageBps: 0,
         deadline: Math.floor(Date.now() / 1000) + 3600,
         manifestVersion: session.manifestVersion,
-        crossChain: false,
-        writeScope: { kind: 'verse', chainId, verseId },
+        crossChain: cross,
+        ...(nativeFee != null ? { value: nativeFee } : {}),
+        writeScope: { kind: 'verse', chainId: targetChain, verseId },
       }
       await confirm.request(spec)
     } catch {
@@ -349,6 +518,58 @@ export function VaultActions({
       : mySharesLive != null && redeemParsed > mySharesLive
   const delegateInvalid =
     !delegateSelf && delegateAddress !== '' && !EVM_ADDRESS_RE.test(delegateAddress)
+  // Cross-chain fee row: a live quote for the current send shape, debounced like the bridge /
+  // create-form quotes. The display read rides the chain-scoped browser RPC (the source-chain
+  // quote does not depend on the wallet's chain); the click path re-quotes and funds msg.value
+  // with that fresh figure.
+  useEffect(() => {
+    if (!crossStake || !connected || verseId == null || !stakeValid || center.address == null) {
+      setCrossStakeFee(null)
+      return
+    }
+    let cancelled = false
+    const timer = setTimeout(() => {
+      void (async () => {
+        try {
+          const session = await resolveBrowserVerseSession({
+            chainId: pageWalletChain,
+            verseId: BigInt(verseId),
+          })
+          const interoperation = session.contracts.MemeverseOmnichainInteroperation as
+            | Hex
+            | undefined
+          if (interoperation == null) throw new Error('outrun: interoperation not deployed')
+          const decimals = await getTokenDecimals(
+            session.reader,
+            pageWalletChain,
+            session.verse.memecoin,
+          )
+          const amount = toBaseUnits(stakeAmount, decimals)
+          if (amount === 0n) throw new Error('outrun: amount below one base unit')
+          const nativeFee = await readMemecoinStakingFee(session.reader, interoperation, {
+            memecoin: session.verse.memecoin,
+            receiver: center.address as Hex,
+            amount,
+          })
+          if (!cancelled) {
+            setCrossStakeFee({
+              nativeFee,
+              symbol: session.chain.nativeCurrency.symbol,
+              decimals: session.chain.nativeCurrency.decimals,
+            })
+          }
+        } catch {
+          // A guard hit leaves the send shape unquotable: drop the row instead of letting a
+          // quote for a previous shape dangle.
+          if (!cancelled) setCrossStakeFee(null)
+        }
+      })()
+    }, 400)
+    return () => {
+      cancelled = true
+      clearTimeout(timer)
+    }
+  }, [crossStake, connected, verseId, stakeValid, stakeAmount, pageWalletChain, center.address])
   const waitingRedeems = (pendingLive ?? []).filter((entry) => !entry.ready)
   const readyRedeems = (pendingLive ?? []).filter((entry) => entry.ready)
   /** Queue rows stay exact below one million; from there the panel's KPI compact convention
@@ -361,18 +582,6 @@ export function VaultActions({
       {getCopy(locale).common.connect}
     </Button>
   )
-  /* Outline channel for the right column's same CTAs (the yellow channel is reserved for the
-     left column's Stake — one primary CTA per screen) */
-  const switchCtaAlt = (
-    <SwitchChainCta
-      locale={locale}
-      execChain={governanceWalletChain}
-      chainName={governanceChainName}
-      onSwitch={switchChain}
-      variant="outline"
-      className="swap-panel__cta"
-    />
-  )
   const connectCtaAlt = (
     <Button variant="outline" className="swap-panel__cta" onClick={toggle}>
       {getCopy(locale).common.connect}
@@ -380,6 +589,11 @@ export function VaultActions({
   )
   const done = {
     stake: { title: copy.stakeDoneTitle, lead: copy.stakeDoneLead, accent: copy.stakeDoneAccent },
+    stakeCross: {
+      title: copy.stakeCrossDoneTitle,
+      lead: copy.stakeCrossDoneLead,
+      accent: copy.stakeCrossDoneAccent,
+    },
     redeem: {
       title: copy.redeemDoneTitle,
       lead: copy.redeemDoneLead,
@@ -396,29 +610,41 @@ export function VaultActions({
   const confirmTitle =
     doneKind === 'stake'
       ? copy.stakeCta.replace('{symbol}', symbol)
-      : doneKind === 'redeem'
-        ? copy.redeemCta.replace('{share}', shareSymbol)
-        : copy.withdrawAll.replace('{symbol}', symbol)
+      : doneKind === 'stakeCross'
+        ? copy.stakeCrossCta
+        : doneKind === 'redeem'
+          ? copy.redeemCta.replace('{share}', shareSymbol)
+          : copy.withdrawAll.replace('{symbol}', symbol)
   const confirmReview: ConfirmReview = {
     kind: 'exchange',
     input:
-      doneKind === 'stake'
-        ? [
-            {
-              label: commonCopy.txYouStaked,
-              amount: formatAmount(Number(stakeAmount), locale),
-              symbol,
-            },
-          ]
-        : doneKind === 'redeem'
-          ? [
-              {
-                label: commonCopy.txYouRedeemed,
-                amount: formatAmount(Number(redeemAmount), locale),
-                symbol: shareSymbol,
-              },
-            ]
-          : [],
+      doneKind === 'stake' ? (
+        [
+          {
+            label: commonCopy.txYouStaked,
+            amount: formatAmount(Number(stakeAmount), locale),
+            symbol,
+          },
+        ]
+      ) : doneKind === 'stakeCross' ? (
+        [
+          {
+            label: commonCopy.txSent,
+            amount: formatAmount(Number(stakeAmount), locale),
+            symbol,
+          },
+        ]
+      ) : doneKind === 'redeem' ? (
+        [
+          {
+            label: commonCopy.txYouRedeemed,
+            amount: formatAmount(Number(redeemAmount), locale),
+            symbol: shareSymbol,
+          },
+        ]
+      ) : (
+        []
+      ),
     output:
       doneKind === 'stake'
         ? [
@@ -436,17 +662,32 @@ export function VaultActions({
                 symbol,
               },
             ]
-          : [
-              {
-                label: commonCopy.txReceived,
-                amount: claimableLive != null ? formatAmount(claimableLive, locale) : '—',
-                symbol,
-              },
-            ],
+          : doneKind === 'withdraw'
+            ? [
+                {
+                  label: commonCopy.txReceived,
+                  amount: claimableLive != null ? formatAmount(claimableLive, locale) : '—',
+                  symbol,
+                },
+              ]
+            : [],
+    ...(doneKind === 'stakeCross'
+      ? {
+          rows:
+            crossStakeFee != null
+              ? [
+                  {
+                    label: copy.crossFee,
+                    value: `${formatBaseUnits(crossStakeFee.nativeFee, crossStakeFee.decimals, locale)} ${crossStakeFee.symbol}`,
+                  },
+                ]
+              : undefined,
+        }
+      : {}),
   }
 
   return (
-    <div className="vault-actions">
+    <div className="vault-actions" {...warmInteraction}>
       <div className="vault-card">
         <div className="vault-card__bar">
           <span className="vault-card__bar-label">{copy.stakeTab}</span>
@@ -542,7 +783,16 @@ export function VaultActions({
                   <TooltipContent>{copy.crossFeeNote}</TooltipContent>
                 </Tooltip>
               </dt>
-              <dd data-numeric>--</dd>
+              <dd data-numeric>
+                {crossStakeFee != null ? (
+                  <>
+                    {formatBaseUnits(crossStakeFee.nativeFee, crossStakeFee.decimals, locale)}{' '}
+                    <span className="ax-ticker">{crossStakeFee.symbol}</span>
+                  </>
+                ) : (
+                  '--'
+                )}
+              </dd>
             </div>
           ) : null}
           <div>
@@ -604,16 +854,28 @@ export function VaultActions({
         {!connected ? (
           connectCta
         ) : wrongChain ? (
-          <Button className="swap-panel__cta" disabled>
-            {copy.stakeCrossCta.replace('{symbol}', symbol)}
+          <Button
+            className="swap-panel__cta"
+            {...ctaBusyProps(vaultBusy)}
+            disabled={!vaultBusy && (!stakeValid || stakeOver || customDelegate || !executionReady || tx.running || confirm.open)}
+            onClick={() => {
+              if (!vaultBusy) void startVaultReview('stake')
+            }}
+          >
+            {vaultBusy ? <CtaBusyLabel locale={locale} action={copy.stakeCrossCta} /> : copy.stakeCrossCta}
           </Button>
         ) : (
           <Button
             className="swap-panel__cta"
-            disabled={!stakeValid || stakeOver || customDelegate || !executionReady || resolving || tx.running || confirm.preparing || confirm.open}
-            onClick={() => void startVaultReview('stake')}
+            {...ctaBusyProps(vaultBusy)}
+            disabled={!vaultBusy && (!stakeValid || stakeOver || customDelegate || !executionReady || tx.running || confirm.open)}
+            onClick={() => {
+              if (!vaultBusy) void startVaultReview('stake')
+            }}
           >
-            {copy.stakeCta.replace('{symbol}', symbol)}
+            {vaultBusy
+              ? <CtaBusyLabel locale={locale} action={copy.stakeCta.replace('{symbol}', symbol)} />
+              : copy.stakeCta.replace('{symbol}', symbol)}
           </Button>
         )}
         {wrongChain ? <p className="panel-note">{copy.crossNote}</p> : null}
@@ -706,14 +968,19 @@ export function VaultActions({
                 </dd>
               </div>
             </dl>
-            {!connected ? connectCtaAlt : wrongChain ? switchCtaAlt : (
+            {!connected ? connectCtaAlt : (
               <Button
                 variant="outline"
                 className="swap-panel__cta"
-                disabled={!redeemValid || redeemOver || !executionReady || resolving || tx.running || confirm.preparing || confirm.open}
-                onClick={() => void startVaultReview('redeem')}
+                {...ctaBusyProps(vaultBusy)}
+                disabled={!vaultBusy && (!redeemValid || redeemOver || !executionReady || tx.running || confirm.open)}
+                onClick={() => {
+                  if (!vaultBusy) void startVaultReview('redeem')
+                }}
               >
-                {copy.redeemCta.replace('{share}', shareSymbol)}
+                {vaultBusy
+                  ? <CtaBusyLabel locale={locale} action={copy.redeemCta.replace('{share}', shareSymbol)} />
+                  : copy.redeemCta.replace('{share}', shareSymbol)}
               </Button>
             )}
           </>
@@ -789,14 +1056,19 @@ export function VaultActions({
                 </dd>
               </div>
             </dl>
-            {!connected ? connectCtaAlt : wrongChain ? switchCtaAlt : (
+            {!connected ? connectCtaAlt : (
               <Button
                 variant="outline"
                 className="swap-panel__cta"
-                disabled={(claimableLive ?? 0) <= 0 || !executionReady || resolving || tx.running || confirm.preparing || confirm.open}
-                onClick={() => void startVaultReview('withdraw')}
+                {...ctaBusyProps(vaultBusy)}
+                disabled={!vaultBusy && ((claimableLive ?? 0) <= 0 || !executionReady || tx.running || confirm.open)}
+                onClick={() => {
+                  if (!vaultBusy) void startVaultReview('withdraw')
+                }}
               >
-                {copy.withdrawAll.replace('{symbol}', symbol)}
+                {vaultBusy
+                  ? <CtaBusyLabel locale={locale} action={copy.withdrawAll.replace('{symbol}', symbol)} />
+                  : copy.withdrawAll.replace('{symbol}', symbol)}
               </Button>
             )}
           </>
@@ -815,6 +1087,10 @@ export function VaultActions({
         locale={locale}
         title={copy.vaultTitle.replace('{symbol}', symbol)}
         state={tx.display}
+        txHash={tx.context.txHash}
+        txChainId={tx.context.chainId}
+        errorKind={tx.context.errorKind}
+        submitted={tx.context.submitted}
         open={tx.active && !successOpen}
         onDismiss={tx.reset}
       />
@@ -826,6 +1102,7 @@ export function VaultActions({
         rows={vaultRows}
         txHash={receipt?.hash}
         txChainId={receipt?.chainId}
+        receiptLogs={receipt?.logs ?? null}
         open={successOpen}
         onOpenChange={(next) => {
           setSuccessOpen(next)

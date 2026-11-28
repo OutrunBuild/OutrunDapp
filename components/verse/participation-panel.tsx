@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Info, RotateCcw, WalletCards } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
@@ -27,15 +27,17 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import type { Locale, Asset, YieldSource } from '@/lib/data/site-data'
 
 import { getCopy } from '../global/copy'
+import { CtaBusyLabel, ctaBusyProps } from '../global/action-dialogs'
 import { localePath, parseVerseIdParam } from '../global/routes'
-import { SwitchChainCta } from '../global/switch-chain-cta'
 import { formatAmount, formatPercent, ProgressMeter, SourceRef } from '../global/signal-ui'
 import { AMOUNT_MAX_CHARS, amountToInputString, sanitizeAmount } from '../global/amount-input'
 import { TxProgressDialog } from '../global/tx-progress-dialog'
-import { TxSuccessDialog, type TxSuccessRow } from '../global/tx-success-dialog'
+import { TxSuccessDialog, type TxSuccessEcho, type TxSuccessRow } from '../global/tx-success-dialog'
 import { useTxSuccessGate } from '../global/use-tx-success'
 import { useTxConfirm, TxConfirmDialog } from '../global/tx-confirm-dialog'
+import { useWritePrewarm, specMatches } from '../global/write-prewarm'
 import { useAccountCenter } from '../global/use-account-center'
+import { useEnsureExecutionChain } from '../global/use-execution-chain'
 import { useTxCenter, type WriteSpec } from '../global/use-tx-center'
 import {
   deriveVersePreorderUsed,
@@ -56,8 +58,6 @@ import {
 import {
   executionChainId,
   getClientChainConfig,
-  verseExecutionChains,
-  verseSwitchChainId,
 } from '@/lib/web3/chains'
 import { formatBaseUnits, formatWadPercent, toBaseUnits } from '@/lib/web3/base-units'
 import {
@@ -72,6 +72,7 @@ import {
 } from '@/lib/web3/contract-formulas'
 import { erc20ReadAbi } from '@/lib/web3/abis'
 import { getActiveEip1193Provider, useActiveEip1193Provider } from '@/lib/web3/active-provider'
+import { getBrowserReadClient } from '@/lib/web3/browser-rpc'
 import {
   approvalCall,
   buildSessionWrite,
@@ -92,7 +93,7 @@ import {
   type BatchExecution,
 } from '@/lib/web3/session-actions'
 import { useParams, useRouter } from 'next/navigation'
-import { createPublicClient, custom, formatUnits, type Hex } from 'viem'
+import { formatUnits, type Hex } from 'viem'
 
 // Preorder is an independent path at the same level as standard/leverage genesis; standard/leverage modes offer one-click preorder
 type ParticipationMode = 'standard' | 'leverage' | 'preorder'
@@ -114,6 +115,7 @@ function fill(template: string, values: { asset: string; raise?: string; fee?: s
 
 export function ParticipationPanel({
   locale,
+  viewChain,
   raiseAsset,
   reserves,
   yieldSourceRegistry,
@@ -129,11 +131,11 @@ export function ParticipationPanel({
   leverageInterestRaised,
   walletBalances,
   sourceRef,
-  governanceChain,
-  governanceChainName,
-  deployedChainIds,
 }: {
   locale: Locale
+  /** Chain the page rendered (verse.chainId): participation settles and executes per chain,
+   *  so the form reads and submits on THIS chain — the one whose numbers are on screen. */
+  viewChain: number
   raiseAsset: Asset | null
   reserves: Asset[]
   yieldSourceRegistry: YieldSource[]
@@ -153,12 +155,6 @@ export function ParticipationPanel({
   /** Sample wallet balances (symbol→cross-chain total, SSR balances; symbols missing from the snapshot are absent from the table → slot state) */
   walletBalances: Record<string, number>
   sourceRef: string
-  /** Verse's governance chain (execution chain; lib/web3 executionChainId) */
-  governanceChain: number
-  governanceChainName: string
-  /** Chains whose subgraph actually holds this verse (landed set); null = source carries no
-   *  per-chain presence data (source snapshot), so only the governance chain can execute */
-  deployedChainIds: number[] | null
 }) {
   const copy = getCopy(locale)
   const [mode, setMode] = useState<ParticipationMode>('standard')
@@ -171,15 +167,16 @@ export function ParticipationPanel({
   const [preorderEnabled, setPreorderEnabled] = useState(false)
   const [preorderAmount, setPreorderAmount] = useState('')
   const [reviewing, setReviewing] = useState(false)
-  // Live wallet chain mismatch (provider truth at click time): the cached wagmi/Privy chainId
-  // can go stale after an in-wallet network switch — nobody subscribes chainChanged app-side.
+  // Submission-time alignment failure: the wallet refused the silent move to the page's
+  // chain (or the session answered another chain) — the prepare path stops and the
+  // wrong-network line explains it. The wallet's prior chain is never read for gating.
   const [liveWrongChain, setLiveWrongChain] = useState(false)
   // Real pipeline: review dialog → wallet popup.
   // Every wired funding combination executes (see the wiredKind matrix below); a route whose
   // pay assets resolve no on-chain target (e.g. a stake source without an SP binding) stays
   // unwired and shows the review note instead of a submit action.
   const center = useAccountCenter()
-  const { connected, connectAction, switchChainAction: switchChain } = center
+  const { connected, connectAction } = center
   const tx = useTxCenter()
   // Confirmed → receipt gate: the success dialog is the flow's last dialog, stacked over
   // this review dialog (whose body stays in review form underneath).
@@ -187,11 +184,17 @@ export function ParticipationPanel({
   // Receipt legs snapshotted at the confirm click (the form clears on landing).
   const [receiptRows, setReceiptRows] = useState<TxSuccessRow[]>([])
   const live = useVerseLive()
+  // The rendered page chain decides where participation executes (one screen, one chain);
+  // the wallet is silently aligned to it at submission.
+  const viewExecChain = executionChainId(viewChain)
+  const alignExecutionChain = useEnsureExecutionChain()
   const params = useParams()
   const router = useRouter()
   const rawVerseId = params?.verseId
   const verseId = parseVerseIdParam(rawVerseId)
   const [resolving, setResolving] = useState(false)
+  // Locks the CTA while the click resolves the prewarmed spec (before startPreparation).
+  const [arming, setArming] = useState(false)
   const [resolveFailed, setResolveFailed] = useState(false)
   // Preparation generation: the dialog opens before the reads return, so a closed/re-submitted
   // window must never be handed the previous window's spec (stale amounts would be signed).
@@ -225,8 +228,7 @@ export function ParticipationPanel({
   // Bumped when a confirmed participation closes — re-reads this panel's own live balances
   // (refresh scope = what this action changed, never a page-wide table clear)
   const [balanceNonce, setBalanceNonce] = useState(0)
-  const liveReadEligible =
-    center.source === 'real' && connected && center.chainId != null && center.address != null
+  const liveReadEligible = center.address != null
   const numericAmount = Number(amount || 0)
   const numericPreorder = Number(preorderAmount || 0)
   const preorderOnly = mode === 'preorder'
@@ -273,12 +275,13 @@ export function ParticipationPanel({
     .join('|')
   useEffect(() => {
     if (!liveReadEligible) return
-    const provider = activeProvider ?? getActiveEip1193Provider()
-    const chainId = center.chainId
+    const chainId = viewExecChain
     const eoa = center.address as Hex | null
-    if (!provider || chainId == null || eoa == null) return
+    if (chainId == null || eoa == null) return
     const resolved = getClientChainConfig(chainId)
     if (resolved.status !== 'ok' || resolved.config.contracts.status !== 'deployed') return
+    const browserClient = getBrowserReadClient(chainId)
+    if (!browserClient) return
     // symbol→address: option ids are contract addresses except the uAsset pseudo-id
     const targets = new Map<string, string>()
     for (const entry of payOptionKey ? payOptionKey.split('|') : []) {
@@ -293,10 +296,7 @@ export function ParticipationPanel({
     }
     if (targets.size === 0) return
     let cancelled = false
-    const client = createPublicClient({
-      chain: resolved.config.viemChain,
-      transport: custom({ request: provider.request }),
-    })
+    const client = browserClient
     const reader: ContractReader = { read: (params) => client.readContract(params) as Promise<unknown> }
     void (async () => {
       // One parallel read per payable token (decimals come from the chain+token cache): a
@@ -328,7 +328,7 @@ export function ParticipationPanel({
     return () => {
       cancelled = true
     }
-  }, [liveReadEligible, center.chainId, center.address, activeProvider, payOptionKey, balanceNonce])
+  }, [liveReadEligible, viewExecChain, center.address, payOptionKey, balanceNonce])
   const amountInvalid = invalid && numericAmount <= 0
   const preorderInvalid = invalid && !preorderOnly && preorderEnabled && numericPreorder <= 0
   // The PSM mints at par minus the on-chain mint fee (tin): a reserve payment lands as
@@ -351,10 +351,10 @@ export function ParticipationPanel({
   const interestRaisedB = live.chainRow?.leverageInterest ?? leverageInterestRaised
   const preorderRaisedB = live.chainRow?.preorderRaised ?? preorderRaised
   const asBaseFloat = (base: bigint) => Number(base) / 1e18
-  // Ratio operand, probe-first like the rate below: the probe's copy is the wallet chain's own
-  // launcher config while the SSR prop is the canonical chain's copy — the per-user cap gate,
-  // capText and the used reconstruction all read this one resolution, so every scaling follows
-  // a single chain's ratio.
+  // Ratio operand, probe-first like the rate below: the probe's copy is the rendered page
+  // chain's own launcher config while the SSR prop is the same chain's copy — the per-user
+  // cap gate, capText and the used reconstruction all read this one resolution, so every
+  // scaling follows a single chain's ratio.
   const capRatioBps =
     liveAggregates != null
       ? liveAggregates.preorderCapRatioBps
@@ -496,47 +496,27 @@ export function ParticipationPanel({
     setInvalid(false)
   }
 
-  // Participation is per chain: every chain whose subgraph actually holds this verse runs
-  // genesis locally, so the gate is the landed set — not the governance chain. A wallet outside
-  // it switches; the target is the governance chain when it landed, otherwise the first landed
-  // chain (the registration request is not proof, so omnichainIds[0] cannot decide this).
-  const execChains = useMemo(
-    () => verseExecutionChains(governanceChain, deployedChainIds),
-    [governanceChain, deployedChainIds],
-  )
-  const governanceExecChain = executionChainId(governanceChain)
-  const switchChainId = verseSwitchChainId(governanceChain, deployedChainIds)
-  const chainLabelOf = (id: number) => {
-    if (id === governanceExecChain) return governanceChainName
-    const config = getClientChainConfig(id)
-    return config.status === 'ok' ? config.config.viemChain.name : String(id)
-  }
-  const switchChainName = chainLabelOf(switchChainId)
   // A prepared write belongs to the chain it was read on: a wallet that moves during review
   // would otherwise sign it on another chain. The cached chainId is exactly what goes stale
   // after an in-wallet switch, so ask the provider and reset only on a real move.
   const preparedChainId = confirm.pendingSpec?.expectedChainId ?? null
   useEffect(() => {
     if (!confirm.open || tx.display !== 'idle' || preparedChainId == null) return
-    // The cache agreeing with the spec is the normal case (the review was just prepared on
-    // the probed chain): nothing new to verify, so no extra round trip. A disagreement means
-    // either the cache went stale or the wallet moved — only the provider can tell them apart.
-    if (center.chainId === preparedChainId) return
     const provider = getActiveEip1193Provider()
     if (!provider) return
     let cancelled = false
-    void probeVerseChain(provider, execChains)
+    void probeVerseChain(provider, [preparedChainId])
       .then((live) => {
         if (!cancelled && live !== preparedChainId) resetReview()
       })
       .catch(() => {
-        // No longer on an executable chain — the same reset applies, the CTA takes over.
+        // No longer on an executable chain — the same reset applies, resubmission re-aligns.
         if (!cancelled) resetReview()
       })
     return () => {
       cancelled = true
     }
-  }, [center.chainId, execChains, preparedChainId, confirm.open, tx.display])
+  }, [preparedChainId, confirm.open, tx.display])
 
   // Wired execution matrix (funding truth = IOutrunRouter matrix): uAsset-direct legs hit the
   // launcher (single genesis/preorder) or the router (combined); reserve legs mint through the
@@ -593,15 +573,11 @@ export function ParticipationPanel({
                 : null
               : 'genesis'
             : null
-  const chainInVerse = center.chainId != null && execChains.includes(center.chainId)
-  const wrongChain =
-    center.source === 'real' && connected && (center.chainId == null || !chainInVerse)
-  // Only a wallet outside the landed set switches: a wallet on any landed chain participates
-  // there (genesis settles per chain), so the switch CTA never fires for a sibling chain.
+  // The page renders only on a landed chain (the empty face owns unlanded picks), so the
+  // panel's chain is always executable; readiness is identity + wiring, not wallet location.
   const executionReady =
     center.source === 'real' &&
     connected &&
-    center.chainSupported &&
     center.address != null &&
     verseId != null &&
     wiredKind !== null
@@ -616,12 +592,10 @@ export function ParticipationPanel({
     const provider = activeProvider ?? getActiveEip1193Provider()
     const eoa = center.address as Hex | null
     if (!provider || eoa == null || verseId == null) return
-    // Only landed chains: a launcher without this verse reverts InvalidVerseId.
-    if (!chainInVerse) return
-    const key = `${execChains.join(',')}:${eoa.toLowerCase()}`
+    const key = `${viewExecChain}:${eoa.toLowerCase()}`
     if (warmed.current === key) return
     warmed.current = key
-    prefetchVerseSession({ provider, chains: execChains, eoa, verseId: BigInt(verseId) })
+    prefetchVerseSession({ provider, chains: [viewExecChain], eoa, verseId: BigInt(verseId) })
   }
 
   // Preorder tab: Verse-level capacity (on-chain preorderMaxCapacity)=(standard genesis funds+leverage debt principal)×70%×capacity ratio;
@@ -689,7 +663,7 @@ export function ParticipationPanel({
       ? leverageDebtBase(mainMintBase, rateWad)
       : null
   // Leverage debt-cap gate, exact-first like the preorder gate: the probe carries all three
-  // operands — the two money amounts in uAsset base units plus the wallet chain's own rate —
+  // operands — the two money amounts in uAsset base units plus the rendered chain's own rate —
   // so a landed probe is the gate on its own. The float quota/headroom above stay
   // display-only and resume as the gate only while the probe has not landed (seam null →
   // float branch).
@@ -852,22 +826,18 @@ export function ParticipationPanel({
         Number.isFinite(numericPreorder) &&
         numericPreorder > (harnessBalanceOf(effectivePreorderAsset) as number)
 
-
-  /** Provider-truth chain check fired before any on-chain read leaves the page: the cached
-   *  chainId gate can lie (stale connector state), and a launcher without this verse reverts
-   *  InvalidVerseId — ask the wallet live, flip the CTA to the network switch when the live
-   *  chain is outside the verse's landed set. */
-  /** Re-read the provider's chain after a switch attempt and drive the switch CTA. */
-  async function recheckLiveChain(): Promise<void> {
-    const provider = getActiveEip1193Provider()
-    if (!provider) return
-    try {
-      await probeVerseChain(provider, execChains)
-      setLiveWrongChain(false)
-    } catch {
-      setLiveWrongChain(true)
-    }
-  }
+  // One submit predicate for the form: the prewarm arms on exactly what the submit would
+  // accept, so the background build and the click can never disagree about submittability.
+  const formSubmittable =
+    numericAmount > 0 &&
+    !balanceShort &&
+    !(mode === 'leverage' && (!leverageReady || leverageExceeded)) &&
+    !(preorderOnly && (versePreorderRemaining == null || preorderTabExceeded)) &&
+    !(
+      !preorderOnly &&
+      preorderEnabled &&
+      (numericPreorder <= 0 || preorderExceeded || preorderBalanceShort)
+    )
 
   /** Assemble the write (reads + calldata + review data) for the review dialog; the
    *  wallet call itself happens on the dialog's Confirm. */
@@ -1428,65 +1398,120 @@ export function ParticipationPanel({
   }
 
   /**
+   * Session + spec assembly for the current form. This is the click's own prepare half: the
+   * static session half was warmed on first interaction, and nothing here switches chains or
+   * touches the host's UI state — so the background prewarm can run it mid-draft.
+   */
+  async function prepareParticipation(): Promise<WriteSpec | null> {
+    const provider = getActiveEip1193Provider()
+    const eoa = center.address as Hex | null
+    if (!provider || !eoa || verseId == null) return null
+    // A background build has no alignment of its own: never consume the click's hand-off.
+    const session = await getVerseSession(
+      {
+        provider,
+        chains: [viewExecChain],
+        eoa,
+        verseId: BigInt(verseId),
+      },
+      undefined,
+      { useAlignedHandOff: false },
+    )
+    return prepareSpec(session)
+  }
+
+  // Layer 2: build this participation (and measure its fee) while the draft is still. The
+  // click on the same draft reuses the product; anything else builds at click time.
+  const prewarm = useWritePrewarm({
+    enabled:
+      executionReady &&
+      formSubmittable &&
+      !reviewing &&
+      !arming &&
+      !resolving &&
+      !confirm.preparing &&
+      !confirm.open,
+    account: center.address as string | null,
+    draftKey: `${verseId}:${mode}:${effectiveRoute}:${payAsset}:${amount}:${preorderEnabled}:${preorderAmount}:${effectivePreorderAsset}`,
+    chainId: viewExecChain,
+    provider: activeProvider,
+    build: async () => {
+      const prepared = await prepareParticipation()
+      if (prepared != null) confirm.prewarm(prepared)
+      return prepared
+    },
+  })
+
+  /**
    * Open the review window and prepare its write.
    *
    * The click path is the live chain check plus the spec/allowance read; the shared
-   * confirmation (`useTxConfirm`) then opens after the fee quote lands. Confirm stays
-   * disabled until the spec is staged (`confirm.pendingSpec == null`).
+   * confirmation (`useTxConfirm`) then opens as soon as the spec is staged — its fee row holds
+   * its place until the quote lands. Confirm stays disabled until the spec is staged
+   * (`confirm.pendingSpec == null`).
    */
-  function startPreparation(): void {
+  async function startPreparation(
+    resolvePrepared?: () => Promise<WriteSpec | null>,
+  ): Promise<void> {
+    // The button stays clickable while busy (it keeps its lit skin), so the re-entry guard
+    // lives here: a second submit must not start a second preparation generation.
+    if (resolving || confirm.preparing) return
     warmSession()
     const seq = ++prepareSeq.current
     setReviewing(false)
     setResolveFailed(false)
     setResolving(true)
-    void (async () => {
-      let handedOff = false
-      try {
-        const provider = getActiveEip1193Provider()
-        const eoa = center.address as Hex | null
-        if (!provider || !eoa || verseId == null) return
-        // The session read is also the live-chain gate: it probes the provider and refuses a
-        // chain outside the verse's landed set, so a click that cannot execute never opens a
-        // review. A warmed session makes this one round trip; only the allowance follows.
-        const session = await getVerseSession({
-          provider,
-          chains: execChains,
-          eoa,
-          verseId: BigInt(verseId),
-        })
+    let handedOff = false
+    try {
+      const provider = getActiveEip1193Provider()
+      const eoa = center.address as Hex | null
+      if (!provider || !eoa || verseId == null) return
+      // Submission-time alignment: the wallet silently moves to the page's chain first
+      // (it may have been switched wallet-side since the page loaded). A warmed session
+      // makes this one round trip; only the allowance follows.
+      if (!(await alignExecutionChain(viewExecChain))) {
         if (seq !== prepareSeq.current) return
-        setLiveWrongChain(false)
-        const spec = await prepareSpec(session)
-        if (seq !== prepareSeq.current) return
-        setResolveFailed(spec == null)
-        if (!spec) {
-          setReviewing(true)
-          return
-        }
-        // Both wallet kinds go through the shared confirmation: embedded wallets stage a
-        // review (gas row + Confirm); external wallets execute into their own prompt.
-        await confirm.request(spec, {
-          onBeforeExecute: () => setReceiptRows(receiptSnapshotRef.current),
-        })
-        if (seq === prepareSeq.current) setResolving(false)
-        handedOff = true
-      } catch (error) {
-        if (seq !== prepareSeq.current) return
-        if (error instanceof VerseChainError) {
-          setLiveWrongChain(true)
-          return
-        }
-        // The chain gate passed but the static half could not be read: open the review so the
-        // degrade line sits next to a disabled Confirm instead of failing silently.
-        setReviewing(true)
-        setResolveFailed(true)
-      } finally {
-        // On success `resolving` stays set until the review actually paints (see the open
-        // effect), so the form CTA cannot start a second preparation in that window.
-        if (!handedOff && seq === prepareSeq.current) setResolving(false)
+        setLiveWrongChain(true)
+        return
       }
-    })()
+      if (seq !== prepareSeq.current) return
+      setLiveWrongChain(false)
+      // A spec prewarmed while the draft was still is resolved only after this alignment
+      // (a cold build must read the chain the send executes on) and accepted only for the
+      // same chain, payer and verse.
+      const supplied = resolvePrepared ? await resolvePrepared() : null
+      const usable =
+        supplied != null &&
+        specMatches({ spec: supplied, chainId: viewExecChain, account: eoa, verseId })
+      const spec: WriteSpec | null = usable ? supplied : await prepareParticipation()
+      if (seq !== prepareSeq.current) return
+      setResolveFailed(spec == null)
+      if (!spec) {
+        setReviewing(true)
+        return
+      }
+      // Both wallet kinds go through the shared confirmation: embedded wallets stage a
+      // review (gas row + Confirm); external wallets execute into their own prompt.
+      await confirm.request(spec, {
+        onBeforeExecute: () => setReceiptRows(receiptSnapshotRef.current),
+      })
+      if (seq === prepareSeq.current) setResolving(false)
+      handedOff = true
+    } catch (error) {
+      if (seq !== prepareSeq.current) return
+      if (error instanceof VerseChainError) {
+        setLiveWrongChain(true)
+        return
+      }
+      // The chain gate passed but the static half could not be read: open the review so the
+      // degrade line sits next to a disabled Confirm instead of failing silently.
+      setReviewing(true)
+      setResolveFailed(true)
+    } finally {
+      // On success `resolving` stays set until the review actually paints (see the open
+      // effect), so the form CTA cannot start a second preparation in that window.
+      if (!handedOff && seq === prepareSeq.current) setResolving(false)
+    }
   }
 
   /** Balance/Max row (same structure as swap-panel; token symbol not repeated, shown by the adjacent Pay with;
@@ -1592,6 +1617,11 @@ export function ParticipationPanel({
       {showBalanceShort ? (
         <FieldError id="participation-balance-error">{copy.common.insufficientBalance}</FieldError>
       ) : null}
+      {liveWrongChain ? (
+        <FieldError id="participation-alignment-error">
+          {copy.wallet.account.wrongNetworkBody}
+        </FieldError>
+      ) : null}
       {mode === 'leverage' && leverageQuota != null && leverageRate != null ? (
         <FieldDescription>
           {copy.verse.leverageDebtQuota}{' '}
@@ -1634,7 +1664,7 @@ export function ParticipationPanel({
       </span>
       {fee != null ? (
         <span className="participation-review__fee" data-numeric>
-          {copy.verse.conversionFee} {fee.percentText}% · {fee.feeText} {fee.asset}
+          {copy.verse.directMintFee} {fee.percentText}% · {fee.feeText} {fee.asset}
         </span>
       ) : null}
     </span>
@@ -1715,11 +1745,28 @@ export function ParticipationPanel({
     }
     return [{ ...payReviewRows[0]!, amountText: mainPayText }]
   })()
+  // Pay-token resolution for echo legs: option ids are contract addresses except the uAsset
+  // pseudo-id (resolved against the deployment table, same rule as the balance table above).
+  const payEchoOf = (symbol: string): TxSuccessEcho | null => {
+    const record = routeAssets.find((item) => item.symbol === symbol)
+    const eoa = center.address as Hex | null
+    if (record == null || viewExecChain == null || eoa == null) return null
+    const resolved = getClientChainConfig(viewExecChain)
+    if (resolved.status !== 'ok' || resolved.config.contracts.status !== 'deployed') return null
+    const token = record.id.startsWith('uasset:')
+      ? resolved.config.contracts.addresses[`UAsset.${symbol}`]
+      : record.id
+    if (!token) return null
+    // The 18 fallback covers the records that carry no decimals: the uAsset pseudo-id row
+    // (uAsset is 18-dec by domain) and GenesisCredit (also 18-dec) — reserves carry their own.
+    return { eoa, token: token as Hex, side: 'out', decimals: record.decimals ?? 18 }
+  }
   // Receipt legs are snapshotted at the Confirm click (the form's amounts clear on landing);
   // the shared confirmation calls this ref's reader through onBeforeExecute.
   receiptSnapshotRef.current = payRowsExact.map((row) => ({
     label: row.label,
     value: `${row.amountText} ${row.asset}`,
+    echo: payEchoOf(row.asset) ?? undefined,
   }))
   const paySection = (
     <section
@@ -1750,19 +1797,25 @@ export function ParticipationPanel({
       onFocusCapture={warmSession}
       onSubmit={(event) => {
         event.preventDefault()
-        if (
-          numericAmount <= 0 ||
-          balanceShort ||
-          (mode === 'leverage' && (!leverageReady || leverageExceeded)) ||
-          (preorderOnly && (versePreorderRemaining == null || preorderTabExceeded)) ||
-          (!preorderOnly &&
-            preorderEnabled &&
-            (numericPreorder <= 0 || preorderExceeded || preorderBalanceShort))
-        ) {
+        // The CTA stays clickable while busy (it keeps its lit skin); a second submit must
+        // not resolve a second prewarm or start a parallel preparation.
+        if (arming || resolving || confirm.preparing) return
+        if (!formSubmittable) {
           setInvalid(true)
           return
         }
-        startPreparation()
+        setArming(true)
+        void (async () => {
+          try {
+            // A spec prewarmed for this draft and chain is used as-is; anything else is
+            // built now inside startPreparation(). A failed prewarm never blocks the click.
+            // Resolved after startPreparation aligned the wallet: a cold build must read the
+            // chain the send executes on.
+            await startPreparation(() => prewarm.resolve())
+          } finally {
+            setArming(false)
+          }
+        })()
       }}
     >
       <FieldSet>
@@ -2120,33 +2173,29 @@ export function ParticipationPanel({
           <WalletCards data-icon="inline-start" aria-hidden="true" />
           {copy.common.connect}
         </Button>
-      ) : wrongChain || liveWrongChain ? (
-        <SwitchChainCta
-          locale={locale}
-          execChain={switchChainId}
-          chainName={switchChainName}
-          onSwitch={switchChain}
-          onSwitched={() => void recheckLiveChain()}
-          className="ax-ghost-cta"
-          size="lg"
-        />
       ) : (
         <Button
           type="submit"
           className="ax-ghost-cta"
           size="lg"
-          // `resolving` also covers the preparation window (chain check before the dialog
-          // opens): a double submit must not start a second preparation generation.
+          {...ctaBusyProps(resolving || arming || confirm.preparing)}
+          // While busy the button is lit and says it is preparing (the submit handler
+          // ignores the click); the rest of the time these reasons keep it switched off.
           disabled={
-            resolving ||
-            confirm.preparing ||
-            confirm.open ||
-            reviewing ||
-            (mode === 'leverage' && !leverageReady) ||
-            (preorderOnly && versePreorderRemaining == null)
+            !resolving &&
+            !arming &&
+            !confirm.preparing &&
+            (confirm.open ||
+              reviewing ||
+              (mode === 'leverage' && !leverageReady) ||
+              (preorderOnly && versePreorderRemaining == null))
           }
         >
-          {copy.verse.review}
+          {resolving || arming || confirm.preparing ? (
+            <CtaBusyLabel locale={locale} action={copy.verse.review} />
+          ) : (
+            copy.verse.review
+          )}
         </Button>
       )}
       <TxConfirmDialog
@@ -2179,7 +2228,7 @@ export function ParticipationPanel({
             {resolveFailed ? <FieldError>{copy.common.degrade.errorBody}</FieldError> : null}
           </>
         }
-        actions={
+        actions={(lock) => (
           <div
             className={
               singleAction
@@ -2195,27 +2244,13 @@ export function ParticipationPanel({
               <Button className="ax-ghost-cta" onClick={connectAction}>
                 {copy.common.connect}
               </Button>
-            ) : wrongChain || liveWrongChain ? (
-              <SwitchChainCta
-                locale={locale}
-                execChain={switchChainId}
-                chainName={switchChainName}
-                onSwitch={switchChain}
-                onSwitched={startPreparation}
-                className="ax-ghost-cta"
-              />
             ) : center.source === 'real' && wiredKind == null ? null : (
               <Button
                 className="ax-ghost-cta"
-                // The review body stays mounted under the progress dialog while the write
-                // runs, so `running` must lock Confirm against re-entry.
-                disabled={
-                  resolving ||
-                  confirm.running ||
-                  confirm.pendingSpec == null ||
-                  confirm.gasFailed ||
-                  confirm.invalid
-                }
+                // The shell owns the Confirm lock and hands it over (`lock`): unprepared,
+                // running, failed gas, and the network fee still calculating. This panel adds
+                // its own `resolving` — its prepare outlives the staging call — and `invalid`.
+                disabled={resolving || lock.disabled || confirm.invalid}
                 data-blocked={
                   resolving
                     ? 'resolving'
@@ -2225,7 +2260,9 @@ export function ParticipationPanel({
                         ? 'unprepared'
                         : confirm.gasFailed || confirm.invalid
                           ? 'gas-invalid'
-                          : undefined
+                          : lock.disabled
+                            ? 'fee-pending'
+                            : undefined
                 }
                 onClick={() => void confirm.execute()}
               >
@@ -2233,7 +2270,7 @@ export function ParticipationPanel({
               </Button>
             )}
           </div>
-        }
+        )}
         onClose={resetReview}
       />
       {/* Feedback pair (dialog stacking discipline): progress = its own button-less dialog
@@ -2243,6 +2280,10 @@ export function ParticipationPanel({
         locale={locale}
         title={copy.verse.reviewTitle}
         state={tx.display}
+        txHash={tx.context.txHash}
+        txChainId={tx.context.chainId}
+        errorKind={tx.context.errorKind}
+        submitted={tx.context.submitted}
         open={tx.active && !successOpen}
         onDismiss={tx.reset}
       />
@@ -2254,6 +2295,7 @@ export function ParticipationPanel({
           rows={receiptRows}
           txHash={receipt?.hash}
           txChainId={receipt?.chainId}
+          receiptLogs={receipt?.logs ?? null}
           open={successOpen}
           onOpenChange={(next) => {
             setSuccessOpen(next)

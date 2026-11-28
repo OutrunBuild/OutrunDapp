@@ -2,16 +2,15 @@
 
 // Verse-scoped wallet balance probe (trade desk supply sides, POL/PT/YT holdings, four-pool LP
 // and the yield vault's account state). Personal values never ride the SSR path — the server
-// renders accountless slots and this probe fills them through the wallet provider once
-// connected on the verse's execution chain (the same provider/reader seam every write dialog
-// uses, so the session tuple is shared and cached). Harness builds return null and the
-// SSR samples keep rendering.
+// renders accountless slots and this probe fills them once a wallet address exists. Transport
+// = the chain-scoped browser RPC: the view chain's data is wallet-independent (a wallet on
+// any chain, or none, must see the same page data); the address rides as a parameter.
 //
 // Transport: every read rides Multicall3 batches (same discipline as the server data layer,
 // bounded ≤50 calls per eth_call) — three dependency-ordered batches resolve PT/YT+reserve,
 // then LP token addresses, then balances/vault/queue, ~4 round trips instead of 20+ parallel
-// requests through the wallet provider (parallel bursts are what trip public-RPC rate limits,
-// the transient failures that used to pin the card at '--').
+// requests (parallel bursts are what trip public-RPC rate limits, the transient failures
+// that used to pin the card at '--').
 //
 // Shared runs: one page mounts far more probe consumers than distinct read shapes (the dialog
 // group alone mounts several instances over the same verse), so concurrent probes of the same
@@ -30,11 +29,12 @@ import { useEffect, useRef, useState } from 'react'
 import { formatUnits, type Abi, type Hex } from 'viem'
 
 import { erc20ReadAbi, psmAbi, splitterAbi, swapRouterAbi, yieldVaultAbi } from '@/lib/web3/abis'
-import { useActiveEip1193Provider, type Eip1193ProviderLike } from '@/lib/web3/active-provider'
+import { getBrowserReadClient } from '@/lib/web3/browser-rpc'
+import { getClientChainConfig } from '@/lib/web3/chains'
 
-import { getVerseSession } from '../global/write-session'
+import { readVerseAddresses, type ContractReader } from '../global/execution-reads'
 import { useAccountCenter } from '../global/use-account-center'
-import { useVerseExecChain } from '../global/switch-chain-cta'
+import { useVerseExecChain } from './view-exec-chain'
 import { useVerseWriteNonce } from '../global/verse-write-signal'
 
 // Probe retry policy (researched baseline): viem's transport-level 150ms·2^n is too fast for an
@@ -114,6 +114,14 @@ export type VerseBalances = {
     'pt-uasset': number | null
     'pt-pol': number | null
   }
+  /** Four-pool LP total supplies (pool-share denominators); per-pool null=token
+   * absent/read failed — the share readout degrades to its LP-amount-only face */
+  lpSupply: {
+    main: number | null
+    'pol-uasset': number | null
+    'pt-uasset': number | null
+    'pt-pol': number | null
+  }
   /** Yield vault account state; null=the verse has no vault or the read failed */
   vault: {
     shares: number
@@ -145,7 +153,6 @@ type ProbeSlot = { status: 'success'; result: unknown } | { status: 'failure' }
 
 /** Everything one network run needs; identical tuples share the in-flight run */
 type ProbeDeps = {
-  provider: Eip1193ProviderLike
   execChain: number
   account: Hex
   verseId: string
@@ -153,24 +160,32 @@ type ProbeDeps = {
 }
 
 /** One full probe network run: resolve PT/YT + reserve, resolve LP addresses, then read
- * balances/vault/queue. Throws on any failed run (transport error or failed core leg) —
- * per-consumer nulling/retry is the hook's concern, not the shared run's. */
+ * balances/vault/queue. Rides the chain-scoped browser RPC — the view chain's data is
+ * wallet-independent (a wallet on any chain, or none, must see the same page data).
+ * Throws on any failed run (transport error or failed core leg) — per-consumer
+ * nulling/retry is the hook's concern, not the shared run's. */
 async function probeVerseBalances(deps: ProbeDeps): Promise<VerseBalances> {
-  const { provider, execChain, account, verseId, uAssetSymbol } = deps
-  const session = await getVerseSession({
-    provider,
-    chains: [execChain],
-    eoa: account,
-    verseId: BigInt(verseId),
-  })
-  const client = session.client
-  const reader = session.reader
+  const { execChain, account, verseId, uAssetSymbol } = deps
+  const chainResolved = getClientChainConfig(execChain)
+  if (
+    chainResolved.status !== 'ok' ||
+    chainResolved.config.contracts.status !== 'deployed' ||
+    !getBrowserReadClient(execChain)
+  ) {
+    throw new Error(`outrun: chain ${execChain} has no deployed contracts to probe`)
+  }
+  const client = getBrowserReadClient(execChain)!
+  const reader: ContractReader = { read: (params) => client.readContract(params) as Promise<unknown> }
+  const contracts = chainResolved.config.contracts.addresses as Record<string, string>
+  const verse = await readVerseAddresses(
+    reader,
+    contracts.MemeverseLauncher as Hex,
+    BigInt(verseId),
+  )
   const psm =
-    uAssetSymbol != null
-      ? (session.contracts[`OutrunPSM.${uAssetSymbol}`] as Hex | undefined)
-      : undefined
-  const splitter = session.contracts.POLSplitter as Hex | undefined
-  const router = session.contracts.MemeverseSwapRouter as Hex | undefined
+    uAssetSymbol != null ? (contracts[`OutrunPSM.${uAssetSymbol}`] as Hex | undefined) : undefined
+  const splitter = contracts.POLSplitter as Hex | undefined
+  const router = contracts.MemeverseSwapRouter as Hex | undefined
 
   const batchOf = async (list: ProbeCall[]): Promise<ProbeSlot[]> =>
     list.length === 0
@@ -217,12 +232,12 @@ async function probeVerseBalances(deps: ProbeDeps): Promise<VerseBalances> {
   // resolved above). The addresses are inputs to batch 3's LP balance legs.
   const lpOf: Array<['main' | 'pol-uasset' | 'pt-uasset' | 'pt-pol', Hex, Hex]> = router
     ? ([
-        ['main', session.verse.memecoin, session.verse.uAsset],
-        ['pol-uasset', session.verse.pol, session.verse.uAsset],
+        ['main', verse.memecoin, verse.uAsset],
+        ['pol-uasset', verse.pol, verse.uAsset],
         ...(pt != null
           ? ([
-              ['pt-uasset', pt, session.verse.uAsset],
-              ['pt-pol', pt, session.verse.pol],
+              ['pt-uasset', pt, verse.uAsset],
+              ['pt-pol', pt, verse.pol],
             ] as ['pt-uasset' | 'pt-pol', Hex, Hex][])
           : []),
       ] as Array<['main' | 'pol-uasset' | 'pt-uasset' | 'pt-pol', Hex, Hex]>)
@@ -248,9 +263,9 @@ async function probeVerseBalances(deps: ProbeDeps): Promise<VerseBalances> {
   )
 
   const legTokens: Array<{ token: Hex; kind: keyof VerseBalances | 'lpMain' | 'lpPolUAsset' | 'lpPtUAsset' | 'lpPtPol' }> = [
-    { token: session.verse.memecoin, kind: 'memecoin' },
-    { token: session.verse.uAsset, kind: 'uAsset' },
-    { token: session.verse.pol, kind: 'pol' },
+    { token: verse.memecoin, kind: 'memecoin' },
+    { token: verse.uAsset, kind: 'uAsset' },
+    { token: verse.pol, kind: 'pol' },
   ]
   if (pt != null) legTokens.push({ token: pt, kind: 'pt' })
   if (yt != null) legTokens.push({ token: yt, kind: 'yt' })
@@ -265,8 +280,9 @@ async function probeVerseBalances(deps: ProbeDeps): Promise<VerseBalances> {
     if (token != null) legTokens.push({ token, kind: lpKindMap[kind] })
   }
 
-  // Batch 3 — balances + decimals for every leg, the vault's account cluster and its
-  // queue sweep, all in one eth_call (≤4 lp + 2×10 leg + 5+1 vault + 16 queue ≤ 46 < 50).
+  // Batch 3 — balances + decimals for every leg, the LP pools' total supplies, the vault's
+  // account cluster and its queue sweep, all in one eth_call
+  // (≤ 2×10 leg + 4 lp supply + 5+1 vault + 16 queue ≤ 50).
   // The queue is a fixed 16-deep sweep: no length getter exists, idle accounts decode 0
   // on the first entry and the mapping below stops there.
   const calls: ProbeCall[] = []
@@ -277,7 +293,16 @@ async function probeVerseBalances(deps: ProbeDeps): Promise<VerseBalances> {
     balIndex.set(leg.kind, push({ address: leg.token, abi: erc20ReadAbi, functionName: 'balanceOf', args: [account] }))
     decIndex.set(leg.kind, push({ address: leg.token, abi: erc20ReadAbi, functionName: 'decimals' }))
   }
-  const vaultAddr = session.verse.yieldVault
+  // LP total supplies (pool-share denominators) — same tokens as the LP balance legs,
+  // supply slot instead of the account slot; a pool share needs both, so a supply leg
+  // whose decimals slot failed stays null rather than guessing the radix
+  const supplyIndex = new Map<'main' | 'pol-uasset' | 'pt-uasset' | 'pt-pol', number>()
+  for (const [kind, token] of lpAddresses) {
+    if (token != null) {
+      supplyIndex.set(kind, push({ address: token, abi: erc20ReadAbi, functionName: 'totalSupply' }))
+    }
+  }
+  const vaultAddr = verse.yieldVault
   const hasVault = vaultAddr != null && vaultAddr !== ZERO_ADDRESS
   const vaultIdx = { shares: -1, delegates: -1, claimable: -1, delay: -1, decimals: -1, rate: -1 }
   const queueIdx: number[] = []
@@ -323,6 +348,23 @@ async function probeVerseBalances(deps: ProbeDeps): Promise<VerseBalances> {
   if (coreFailed) throw new Error('core leg read failed')
 
   const byKind = Object.fromEntries(rows.filter((row) => row[1] != null)) as Record<string, number>
+
+  // Pool-share denominators: float via the same leg decimals the balances used; a failed
+  // supply slot keeps the pool at null (share readout degrades, balance readout unaffected)
+  const lpSupply: VerseBalances['lpSupply'] = {
+    main: null,
+    'pol-uasset': null,
+    'pt-uasset': null,
+    'pt-pol': null,
+  }
+  for (const [kind, token] of lpAddresses) {
+    if (token == null) continue
+    const supplySlot = slot(supplyIndex.get(kind) ?? -1)
+    const decimals = decimalsByKind[lpKindMap[kind]]
+    if (supplySlot.hit && decimals != null) {
+      lpSupply[kind] = Number(formatUnits(BigInt(String(supplySlot.value)), decimals))
+    }
+  }
 
   // Vault account state: shares/delegate/claimable + the redeem queue with maturity
   // split. The vault is an optional leg — any failed slot in its cluster degrades to the
@@ -428,6 +470,7 @@ async function probeVerseBalances(deps: ProbeDeps): Promise<VerseBalances> {
       'pt-uasset': byKind.lpPtUAsset ?? null,
       'pt-pol': byKind.lpPtPol ?? null,
     },
+    lpSupply,
     vault,
     exact: {
       // Core legs are guaranteed present (the coreFailed early-return above); optional
@@ -471,33 +514,32 @@ export function useVerseBalances(input: {
   verseId: string | null
   /** Raise uAsset symbol (PSM reserve lookup); optional — probes without a reserve leg skip it */
   uAssetSymbol?: string
-  governanceChain: number
+  /** Execution chain to probe: the detail page's view chain for trade desks, the
+   *  governance chain for vault surfaces (the vault only exists there) */
+  chainId: number
   /** Bumped by the caller on a confirmed write so the post-write balances re-read */
   refreshKey?: number
 }): VerseBalances | null {
   const center = useAccountCenter()
-  const { execChain, wrongChain } = useVerseExecChain(input.governanceChain)
-  const [balances, setBalances] = useState<VerseBalances | null>(null)
-  const walletChain = center.chainId
+  const { execChain } = useVerseExecChain(input.chainId)
+  // The chain is stored WITH the value: the reset effect runs after the commit, so without
+  // this an SSR prop swap would render one frame of the previous chain's balances beside the
+  // new chain's prices.
+  const [balances, setBalances] = useState<{ chain: number; value: VerseBalances } | null>(null)
   const account = center.address
-  // The verse's contracts live on its execution chain — another chain's same-address deployment
-  // reverts InvalidVerseId, so the probe only fires in-place (no switch prompt from a read).
-  const active =
-    center.source === 'real' &&
-    center.connected &&
-    !wrongChain &&
-    walletChain === execChain &&
-    account != null &&
-    input.verseId != null
+  // The probe rides the chain-scoped browser RPC: the view chain's balances are a wallet-
+  // independent read (the connected wallet only lends its address). Without an address the
+  // personal slots keep the SSR sample face.
+  const active = account != null && input.verseId != null
 
-  // Any identity/scope move (account, wallet chain, exec chain, verse) is the sanctioned
-  // reset point — the values describe the previous scope, and the retry budget belongs to
-  // that scope too (a same-page verse switch must not inherit the old verse's budget).
+  // Any identity/scope move (account, exec chain, verse) is the sanctioned reset point —
+  // the values describe the previous scope, and the retry budget belongs to that scope too
+  // (a same-page verse switch must not inherit the old verse's budget).
   const retries = useRef(0)
   useEffect(() => {
     setBalances(null)
     retries.current = 0
-  }, [account, walletChain, execChain, input.verseId])
+  }, [account, execChain, input.verseId])
 
   // Latest probe wins: a rapid re-trigger's read must not overwrite the newer one's.
   const seq = useRef(0)
@@ -506,17 +548,9 @@ export function useVerseBalances(input: {
   // balances are shared state across surfaces, the writing component alone must not be the
   // only one that converges
   const writeNonce = useVerseWriteNonce()
-  // The provider registers asynchronously (the account center resolves connector.getProvider()
-  // after the connected state restores — any wallet track, MetaMask included): reading it
-  // imperatively at mount races that registration and a null read used to exit silently — no
-  // retry, no dep change, the probe stayed dead until an unrelated trigger (a confirmed write)
-  // re-ran it. The reactive hook re-fires the probe the moment the provider lands.
-  const activeWalletProvider = useActiveEip1193Provider()
   useEffect(() => {
     const verseId = input.verseId
     if (!active || account == null || verseId == null) return
-    const provider = activeWalletProvider
-    if (!provider) return
     const run = ++seq.current
     let retryTimer: ReturnType<typeof setTimeout> | undefined
     const fail = () => {
@@ -535,7 +569,6 @@ export function useVerseBalances(input: {
     void (async () => {
       try {
         const next = await sharedVerseProbe({
-          provider,
           execChain,
           account: account as Hex,
           verseId,
@@ -543,11 +576,11 @@ export function useVerseBalances(input: {
         })
         if (run !== seq.current) return
         retries.current = 0
-        setBalances(next)
+        setBalances({ chain: execChain, value: next })
       } catch (error) {
         if (run !== seq.current) return
-        // The pin renders as a plain '--', indistinguishable from a disconnected wallet; without
-        // the logged error a dead probe is undebuggable after the fact
+        // The pin renders as a plain '--'; without the logged error a dead probe is
+        // undebuggable after the fact
         const label =
           retries.current <= PROBE_RETRIES
             ? `attempt ${retries.current + 1}/${PROBE_RETRIES + 1}`
@@ -557,9 +590,9 @@ export function useVerseBalances(input: {
       }
     })()
     return () => clearTimeout(retryTimer)
-  }, [active, account, execChain, input.verseId, input.uAssetSymbol, input.refreshKey, retryTick, writeNonce, activeWalletProvider])
+  }, [active, account, execChain, input.verseId, input.uAssetSymbol, input.refreshKey, retryTick, writeNonce])
 
-  return active ? balances : null
+  return active && balances?.chain === execChain ? balances.value : null
 }
 
 /** Trade-desk subset (swap panel supply sides). Kept as its own name for the swap panel's
@@ -567,7 +600,8 @@ export function useVerseBalances(input: {
 export function useTradeBalances(input: {
   verseId: string | null
   uAssetSymbol?: string
-  governanceChain: number
+  /** Execution chain to probe (detail page view chain) */
+  chainId: number
   refreshKey?: number
 }) {
   return useVerseBalances(input)

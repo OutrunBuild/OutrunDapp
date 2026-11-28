@@ -1,6 +1,7 @@
 // Receipt-side add-liquidity accounting: "You supplied" must report the amounts the pool
 // actually settled (LiquidityAdded), not the desired budgets the caller allowed — the router
-// refunds the ratio-unmatched remainder in the same transaction.
+// refunds the ratio-unmatched remainder in the same transaction. The parser is pure: it
+// consumes the settled receipt's logs, which the write pipeline hands up (no fetch here).
 import { describe, expect, it } from 'vitest';
 import {
   encodeAbiParameters,
@@ -13,10 +14,11 @@ import {
 
 import {
   LIQUIDITY_ADDED_EVENT,
-  readLiquidityAddedAmounts,
+  parseLiquidityAddedAmounts,
   splitByPoolSide,
 } from '../../lib/web3/pool-add-receipt';
 import { hookAbi } from '../../lib/web3/abis';
+import type { ReceiptLogView } from '../../lib/web3/transfer-receipt';
 
 const EVENT_ABI = parseAbi([LIQUIDITY_ADDED_EVENT]);
 const HOOK = getAddress('0x00000000000000000000000000000000000000aa');
@@ -24,7 +26,6 @@ const OTHER_CONTRACT = getAddress('0x3333333333333333333333333333333333333333');
 const PAYER = getAddress('0x1111111111111111111111111111111111111111');
 const OTHER_PAYER = getAddress('0x2222222222222222222222222222222222222222');
 const POOL_ID = `0x${'11'.repeat(32)}` as Hex;
-const TX_HASH = `0x${'ab'.repeat(32)}` as Hex;
 
 type ReceiptLog = { address: string; data: Hex; topics: [] | [Hex, ...Hex[]] };
 
@@ -51,11 +52,7 @@ function liquidityAddedLog(input: {
   return { address: input.address ?? HOOK, topics, data };
 }
 
-function receiptClient(logs: ReceiptLog[]) {
-  return { getTransactionReceipt: async () => ({ logs }) };
-}
-
-describe('readLiquidityAddedAmounts', () => {
+describe('parseLiquidityAddedAmounts', () => {
   it('declares the same LiquidityAdded signature as the frozen hook ABI', () => {
     // The read filters and decodes on hookAbi; fixtures here build logs from the readable
     // string. A contract-side ABI change must not leave the fixtures encoding a topic nobody
@@ -65,21 +62,24 @@ describe('readLiquidityAddedAmounts', () => {
     );
   });
 
-  it('returns the settled amounts from the payer’s LiquidityAdded log', async () => {
-    const client = receiptClient([
-      liquidityAddedLog({ provider: PAYER, amount0: 2_000n, amount1: 3_000_000n }),
-    ]);
-    await expect(
-      readLiquidityAddedAmounts(client, { hash: TX_HASH, hook: HOOK, provider: PAYER }),
-    ).resolves.toEqual({ currency0: 2_000n, currency1: 3_000_000n });
+  it('returns the settled amounts from the payer’s LiquidityAdded log', () => {
+    const logs = [liquidityAddedLog({ provider: PAYER, amount0: 2_000n, amount1: 3_000_000n })];
+    expect(parseLiquidityAddedAmounts(logs, { hook: HOOK, provider: PAYER })).toEqual({
+      currency0: 2_000n,
+      currency1: 3_000_000n,
+    });
   });
 
-  it('skips other contracts, other adders in the same receipt, and undecodable topic matches', async () => {
-    const client = receiptClient([
+  it('skips other contracts, other adders in the same receipt, and undecodable topic matches', () => {
+    const logs = [
       liquidityAddedLog({ provider: PAYER, amount0: 1n, amount1: 1n, address: OTHER_CONTRACT }),
       liquidityAddedLog({ provider: OTHER_PAYER, amount0: 9n, amount1: 9n }),
       // A different event from the hook address itself: filtered by topic0 before decoding.
-      { address: HOOK, topics: [`0x${'99'.repeat(32)}`], data: '0x' },
+      {
+        address: HOOK,
+        topics: [`0x${'99'.repeat(32)}`],
+        data: '0x',
+      } as unknown as ReceiptLogView,
       {
         address: HOOK,
         topics: encodeEventTopics({
@@ -87,35 +87,26 @@ describe('readLiquidityAddedAmounts', () => {
           eventName: 'LiquidityAdded',
           args: { poolId: POOL_ID, provider: PAYER, to: PAYER },
         }) as [Hex, ...Hex[]],
-        data: '0x',
+        data: '0x' as Hex,
       },
       liquidityAddedLog({ provider: PAYER, amount0: 5n, amount1: 7n }),
-    ]);
-    await expect(
-      readLiquidityAddedAmounts(client, { hash: TX_HASH, hook: HOOK, provider: PAYER }),
-    ).resolves.toEqual({ currency0: 5n, currency1: 7n });
+    ];
+    expect(parseLiquidityAddedAmounts(logs, { hook: HOOK, provider: PAYER })).toEqual({
+      currency0: 5n,
+      currency1: 7n,
+    });
   });
 
-  it('matches addresses case-insensitively (checksummed log vs lowercase query)', async () => {
-    const client = receiptClient([
-      liquidityAddedLog({ provider: PAYER, amount0: 11n, amount1: 12n }),
-    ]);
-    await expect(
-      readLiquidityAddedAmounts(client, {
-        hash: TX_HASH,
-        hook: HOOK.toLowerCase(),
-        provider: PAYER.toLowerCase(),
-      }),
-    ).resolves.toEqual({ currency0: 11n, currency1: 12n });
+  it('matches addresses case-insensitively (checksummed log vs lowercase query)', () => {
+    const logs = [liquidityAddedLog({ provider: PAYER, amount0: 11n, amount1: 12n })];
+    expect(
+      parseLiquidityAddedAmounts(logs, { hook: HOOK.toLowerCase(), provider: PAYER.toLowerCase() }),
+    ).toEqual({ currency0: 11n, currency1: 12n });
   });
 
-  it('returns null when the receipt holds no add by this payer', async () => {
-    const client = receiptClient([
-      liquidityAddedLog({ provider: OTHER_PAYER, amount0: 9n, amount1: 9n }),
-    ]);
-    await expect(
-      readLiquidityAddedAmounts(client, { hash: TX_HASH, hook: HOOK, provider: PAYER }),
-    ).resolves.toBeNull();
+  it('returns null when the receipt holds no add by this payer', () => {
+    const logs = [liquidityAddedLog({ provider: OTHER_PAYER, amount0: 9n, amount1: 9n })];
+    expect(parseLiquidityAddedAmounts(logs, { hook: HOOK, provider: PAYER })).toBeNull();
   });
 });
 

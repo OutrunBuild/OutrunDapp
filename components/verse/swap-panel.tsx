@@ -17,7 +17,7 @@ import { useAccountCenter } from '../global/use-account-center'
 import { useTxCenter, useClearOnConfirmed, type WriteSpec } from '../global/use-tx-center'
 import { useTxConfirm, TxConfirmDialog, type ConfirmReview } from '../global/tx-confirm-dialog'
 import { TxProgressDialog } from '../global/tx-progress-dialog'
-import { TxSuccessDialog } from '../global/tx-success-dialog'
+import { TxSuccessDialog, type TxSuccessEcho } from '../global/tx-success-dialog'
 import { useTxSuccessGate } from '../global/use-tx-success'
 import { formatAmount, formatPercent } from '../global/signal-ui'
 import { readAllowances } from '../global/execution-reads'
@@ -30,7 +30,10 @@ import {
   trimFractionZeros,
 } from '../global/amount-input'
 import { parseVerseIdParam } from '../global/routes'
-import { useVerseExecChain } from '../global/switch-chain-cta'
+import { useVerseExecChain } from './view-exec-chain'
+import { useActiveEip1193Provider } from '@/lib/web3/active-provider'
+import { specMatches, useWritePrewarm } from '../global/write-prewarm'
+import { useEnsureExecutionChain } from '../global/use-execution-chain'
 import { fmtTokenAmount, fmtTokenAmountExact, fmtUsd } from '../global/amount-format'
 import { getSlippageIssue, slippageToNumber } from '../global/slippage-input'
 import { SwapSettings } from '../global/swap-settings'
@@ -45,16 +48,19 @@ import {
   minOutOf,
   priceImpactOf,
   quoteForContext,
+  fetchSwapQuote,
   resolveSwapQuoteContext,
   spotReferenceOf,
   toDisplay,
   useSwapLiveQuote,
   type MemeTokenId,
+  type SwapQuoteValue,
 } from './swap-live-quote'
 import { useTradeBalances } from './trade-balances'
 
-/** One formatted swap leg — the amount is 6-dp display tier, the symbol rides the ticker face */
-type SwapLeg = { amount: string; symbol: string }
+/** One formatted swap leg — the amount is 6-dp display tier, the symbol rides the ticker face;
+ *  an `echo` stream lets the receipt's real Transfers replace the quoted amount */
+type SwapLeg = { amount: string; symbol: string; echo?: TxSuccessEcho }
 
 /** What the confirm dialog freezes at click time — the success screen re-reads these, never
  *  the (already cleared) form. Price impact stays off the dialog: danger
@@ -107,8 +113,7 @@ export function SwapPanel({
   reserves,
   reserveBalance,
   pol,
-  governanceChain,
-  governanceChainName,
+  viewChain,
 }: {
   locale: Locale
   /** The verse's memecoin ticker */
@@ -134,15 +139,16 @@ export function SwapPanel({
   reserveBalance: number | null
   /** POL/PT pool price and balance sample (null=quote/balance slot state) */
   pol: PolPosition | null
-  /** Verse governance chain + display name (execution-chain gate; SwitchChainCta target) */
-  governanceChain: number
-  governanceChainName: string
+  /** Detail page view chain: the single chain for the balance probe, the live quote and the
+   *  submission (the wallet is silently aligned to it at submit time) */
+  viewChain: number
 }) {
   const copy = getCopy(locale).verseDesk
   const common = getCopy(locale).common
   const center = useAccountCenter()
   const { connected, connectAction: toggle } = center
-  const { execChain, wrongChain, switchChain } = useVerseExecChain(governanceChain)
+  const { execChain } = useVerseExecChain(viewChain)
+  const ensureExecutionChain = useEnsureExecutionChain()
   const tx = useTxCenter()
   // Confirmed → receipt gate: the success dialog is the flow's last dialog, stacked over
   // the confirm dialog (whose body stays in review form underneath).
@@ -151,6 +157,8 @@ export function SwapPanel({
   const rawVerseId = params?.verseId
   const verseId = parseVerseIdParam(rawVerseId)
   const [resolving, setResolving] = useState(false)
+  // Locks the CTA while the click resolves the prewarmed spec (before startSwap locks it).
+  const [arming, setArming] = useState(false)
   const [resolveFailed, setResolveFailed] = useState(false)
   const [direction, setDirection] = useState<'stable-to-meme' | 'meme-to-stable'>('stable-to-meme')
   const buyLabelId = useId()
@@ -188,7 +196,7 @@ export function SwapPanel({
   const walletBalances = useTradeBalances({
     verseId,
     uAssetSymbol: uAssetSymbol ?? undefined,
-    governanceChain,
+    chainId: viewChain,
     refreshKey: settleTick,
   })
   const displayMemecoinBalance = walletBalances?.memecoin ?? memecoinBalance
@@ -260,7 +268,7 @@ export function SwapPanel({
     ...reserves.map((reserve) => [reserveId(reserve), 1] as const),
     ['meme', price > 0 ? price : null],
     ['pol', polPrice],
-    ['pt', pol != null && polPrice != null && pol.ptPricePerPol != null ? polPrice * pol.ptPricePerPol : null],
+    ['pt', pol?.marketPricePerPt ?? null],
   ])
 
   const stableSide = stableOptions.find((token) => token.id === stableId) ?? stableOptions[0]
@@ -328,19 +336,42 @@ export function SwapPanel({
   const executionReady =
     realMode &&
     connected &&
-    center.chainSupported &&
-    !wrongChain &&
-    center.chainId != null &&
     center.address != null &&
     verseIdValid &&
     pairExecutable
+  // Layer 2: build this swap (and measure its fee) while the draft is still. The click on
+  // the same draft reuses the product; anything else builds at click time as before.
+  const activeProvider = useActiveEip1193Provider()
+  const prewarm = useWritePrewarm({
+    enabled:
+      executionReady &&
+      valid &&
+      !amountGate.blocked &&
+      !aboveSwapLimit &&
+      slippageIssue == null &&
+      !arming &&
+      !resolving &&
+      !confirm.preparing &&
+      !confirm.open,
+    draftKey: `${verseId}:${direction}:${sellToken.symbol}:${buyToken.symbol}:${amount}:${slippageBps}:${deadlineText}`,
+    account: center.address as string | null,
+    // The spec carries the quote's floors: reuse only inside the quote's own freshness.
+    maxAgeMs: 3_000,
+    chainId: execChain,
+    provider: activeProvider,
+    build: async () => {
+      const prepared = await prepareSwap()
+      if (prepared != null) confirm.prewarm(prepared.spec)
+      return prepared
+    },
+  })
   const live = useSwapLiveQuote({
     // A dust amount has no request to quote (the context resolves to null): disarming keeps
     // the card off its pending spinner and stops the 10s retry loop for a request that can
     // never succeed.
     active: executionReady && valid && !aboveSwapLimit,
     eoa: center.address as Hex | null,
-    chainId: center.chainId,
+    chainId: execChain,
     verseId,
     direction,
     memeTokenId: memeId,
@@ -394,118 +425,184 @@ export function SwapPanel({
   const swapFeeText =
     feeBpsTotal != null ? `${formatPercent(feeBpsTotal / 100, locale, 2)}%` : null
 
-  async function startSwap(): Promise<void> {
+  type SwapPrepared = { spec: WriteSpec; snapshot: SwapSnapshot }
+
+  /**
+   * Reads + batch assembly for one swap draft. No chain alignment and no UI state: the
+   * click calls it after aligning the wallet, the background prewarm calls it while the
+   * user is still typing. Returns null when the draft cannot be built (the click reports
+   * the failure; a prewarm stays quiet).
+   */
+  async function prepareSwap(quoted?: SwapQuoteValue): Promise<SwapPrepared | null> {
+    const eoa = center.address as Hex | null
+    if (!eoa || verseId == null) return null
+    const chainId = execChain
+    // Static halves (session, pool key, decimals, PT address) come from the shared caches
+    // the live quote layer warmed; the click adds only the allowance read beside a
+    // cache-checked quote refresh, both in parallel.
+    const ctx = await resolveSwapQuoteContext({
+      eoa,
+      chainId,
+      verseId,
+      direction,
+      memeTokenId: memeId,
+      uAssetSymbol,
+      stableToken,
+      amount,
+    })
+    if (!ctx) return null
+    // Three execution shapes share one quote pipeline:
+    //  - uAsset leg: approve the pool input, swap exact-in.
+    //  - reserve buy (reserve → mint uAsset → memecoin): approve the reserve to the PSM, mint
+    //    (deterministic par output), approve that exact uAsset to the router, then the same
+    //    exact-in swap inside the session window.
+    //  - reserve sell (memecoin → uAsset → redeem): the router's swapExactInToReserve does
+    //    both legs in one call, so the batch is one approval plus one router action.
+    const reserve = ctx.reserve
+    const isBuy = reserve != null && ctx.tokenIn === reserve.uAsset
+    const [quote, allowances] = await Promise.all([
+      quoted ?? quoteForContext(ctx, eoa),
+      readAllowances(ctx.reader, eoa, swapApprovalLegs(ctx)),
+    ])
+    const minOut = minOutOf(quote.out, slippageBps)
+    const deadlineSecs = BigInt(
+      Math.floor(Date.now() / 1000) + (Number(deadlineText) || 10) * 60,
+    )
+    const plan = buildSwapPlan({
+      ctx,
+      minOut,
+      minUAssetOut:
+        reserve != null && !isBuy && quote.psm != null
+          ? minOutOf(quote.psm.uAssetAmount, slippageBps)
+          : 0n,
+      amountIn: ctx.amountIn,
+      uAssetIn: quote.psm?.uAssetAmount ?? 0n,
+      deadline: deadlineSecs,
+      eoa,
+      allowances,
+    })
+    const { calls, calldata: batch } = buildSessionWrite({
+      hook: ctx.hook,
+      action: plan.action,
+      ...(plan.approvals.length === 1 ? { approval: plan.approvals[0] } : {}),
+      ...(plan.approvals.length > 1 ? { approvals: plan.approvals } : {}),
+      ...(plan.preActions.length > 0 ? { preActions: plan.preActions } : {}),
+      swapSession: true,
+    })
+    const feePercent = `${formatPercent(swapFeeBps({ quote, cardInBase: ctx.amountIn }) / 100, locale, 2)}%`
+    const spec: WriteSpec = {
+      review: {
+        chainId,
+        account: eoa,
+        targetContract: plan.target,
+        functionName: plan.functionName,
+        inputs: `${formatUnits(ctx.amountIn, ctx.cardDecimalsIn)} ${sellToken.symbol}`,
+        minOutput: `${formatUnits(minOut, ctx.cardDecimalsOut)} ${buyToken.symbol}`,
+        fee: feePercent,
+        gasPayer: eoa,
+        // The 7702 session batch folds the exact-amount approval into the signed bundle —
+        // no separate approval step exists to surface.
+        authorizationChange: '—',
+        estimatedGas: '—',
+        nativeBalance: '—',
+      },
+      kernel: ctx.kernel,
+      expectedChainId: chainId,
+      batchCallData: batch,
+      calls,
+      quoteId: quote.key,
+      minOutput: minOut.toString(),
+      slippageBps,
+      deadline: Number(deadlineSecs),
+      manifestVersion: ctx.manifestVersion,
+      crossChain: false,
+      writeScope: { kind: 'verse', chainId, verseId },
+    }
+    const legOf = (raw: bigint, decimals: number, symbol: string): SwapLeg => ({
+      amount: fmtTokenAmount(toDisplay(raw, decimals), locale),
+      symbol,
+    })
+    // Echo streams price each leg off the receipt's own Transfers. On a reserve card the
+    // CARD leg is the reserve token while the pool leg runs memecoin↔uAsset: buying pays
+    // the reserve out and receives the pool's meme side; selling receives the reserve.
+    const payToken = isBuy && reserve != null ? reserve.reserveToken : ctx.tokenIn
+    const receiveToken = reserve != null && !isBuy ? reserve.reserveToken : ctx.tokenOut
+    const snapshot: SwapSnapshot = {
+      pay: {
+        ...legOf(ctx.amountIn, ctx.cardDecimalsIn, sellToken.symbol),
+        echo: { eoa, token: payToken, side: 'out', decimals: ctx.cardDecimalsIn },
+      },
+      receive: {
+        ...legOf(quote.out, ctx.cardDecimalsOut, buyToken.symbol),
+        echo: { eoa, token: receiveToken, side: 'in', decimals: ctx.cardDecimalsOut },
+      },
+      minReceived: legOf(minOut, ctx.cardDecimalsOut, buyToken.symbol),
+      feePercent,
+    }
+    return { spec, snapshot }
+  }
+
+  async function startSwap(resolvePrepared?: () => Promise<SwapPrepared | null>): Promise<void> {
     if (!executionReady || !valid || amountGate.blocked || aboveSwapLimit || slippageIssue != null || resolving) return
     const eoa = center.address as Hex | null
-    const chainId = center.chainId
-    if (!eoa || chainId == null || verseId == null) return
+    if (!eoa || verseId == null) return
+    const chainId = execChain
     setResolving(true)
     setResolveFailed(false)
     try {
-      // Static halves (session, pool key, decimals, PT address) come from the shared caches
-      // the live quote layer warmed; the click adds only the allowance read beside a
-      // cache-checked quote refresh, both in parallel.
-      const ctx = await resolveSwapQuoteContext({
-        eoa,
-        chainId,
-        verseId,
-        direction,
-        memeTokenId: memeId,
-        uAssetSymbol,
-        stableToken,
-        amount,
-      })
-      if (!ctx) {
+      // Submission-time alignment: the wallet silently moves to the view chain first.
+      if (!(await ensureExecutionChain(execChain))) {
         setResolveFailed(true)
-        setResolving(false)
         return
       }
-      // Three execution shapes share one quote pipeline:
-      //  - uAsset leg: approve the pool input, swap exact-in.
-      //  - reserve buy (reserve → mint uAsset → memecoin): approve the reserve to the PSM, mint
-      //    (deterministic par output), approve that exact uAsset to the router, then the same
-      //    exact-in swap inside the session window.
-      //  - reserve sell (memecoin → uAsset → redeem): the router's swapExactInToReserve does
-      //    both legs in one call, so the batch is one approval plus one router action.
-      const reserve = ctx.reserve
-      const isBuy = reserve != null && ctx.tokenIn === reserve.uAsset
-      const [quote, allowances] = await Promise.all([
-        quoteForContext(ctx, eoa),
-        readAllowances(ctx.reader, eoa, swapApprovalLegs(ctx)),
-      ])
-      const minOut = minOutOf(quote.out, slippageBps)
-      const deadlineSecs = BigInt(
-        Math.floor(Date.now() / 1000) + (Number(deadlineText) || 10) * 60,
-      )
-      const plan = buildSwapPlan({
-        ctx,
-        minOut,
-        minUAssetOut:
-          reserve != null && !isBuy && quote.psm != null
-            ? minOutOf(quote.psm.uAssetAmount, slippageBps)
-            : 0n,
-        amountIn: ctx.amountIn,
-        uAssetIn: quote.psm?.uAssetAmount ?? 0n,
-        deadline: deadlineSecs,
-        eoa,
-        allowances,
-      })
-      const { calls, calldata: batch } = buildSessionWrite({
-        hook: ctx.hook,
-        action: plan.action,
-        ...(plan.approvals.length === 1 ? { approval: plan.approvals[0] } : {}),
-        ...(plan.approvals.length > 1 ? { approvals: plan.approvals } : {}),
-        ...(plan.preActions.length > 0 ? { preActions: plan.preActions } : {}),
-        swapSession: true,
-      })
-      const spec: WriteSpec = {
-        review: {
-          chainId,
-          account: eoa,
-          targetContract: plan.target,
-          functionName: plan.functionName,
-          inputs: `${formatUnits(ctx.amountIn, ctx.cardDecimalsIn)} ${sellToken.symbol}`,
-          minOutput: `${formatUnits(minOut, ctx.cardDecimalsOut)} ${buyToken.symbol}`,
-          fee: `${formatPercent(swapFeeBps({ quote, cardInBase: ctx.amountIn }) / 100, locale, 2)}%`,
-          gasPayer: eoa,
-          // The 7702 session batch folds the exact-amount approval into the signed bundle —
-          // no separate approval step exists to surface.
-          authorizationChange: '—',
-          estimatedGas: '—',
-          nativeBalance: '—',
-        },
-        kernel: ctx.kernel,
-        expectedChainId: chainId,
-        batchCallData: batch,
-        calls,
-        quoteId: quote.key,
-        minOutput: minOut.toString(),
-        slippageBps,
-        deadline: Number(deadlineSecs),
-        manifestVersion: ctx.manifestVersion,
-        crossChain: false,
-        writeScope: { kind: 'verse', chainId, verseId },
+      // A spec prewarmed while the draft was still is used as-is; anything else is built
+      // now (Layer 1 behaviour).
+      // The product is resolved only after this alignment (a cold build must read the
+      // chain the send executes on) and is accepted only for the same payer.
+      const supplied = resolvePrepared ? await resolvePrepared() : null
+      const usable =
+        supplied != null && specMatches({ spec: supplied.spec, chainId, account: eoa, verseId })
+      const ready = usable ? supplied : await prepareSwap()
+      if (ready == null) {
+        setResolveFailed(true)
+        return
       }
-      const legOf = (raw: bigint, decimals: number, symbol: string): SwapLeg => ({
-        amount: fmtTokenAmount(toDisplay(raw, decimals), locale),
-        symbol,
-      })
-      setSnapshot({
-        pay: legOf(ctx.amountIn, ctx.cardDecimalsIn, sellToken.symbol),
-        receive: legOf(quote.out, ctx.cardDecimalsOut, buyToken.symbol),
-        minReceived: legOf(minOut, ctx.cardDecimalsOut, buyToken.symbol),
-        feePercent: `${formatPercent(swapFeeBps({ quote, cardInBase: ctx.amountIn }) / 100, locale, 2)}%`,
-      })
+      // The receipt's echo legs are the click-time deal: they must describe THIS spec.
+      setSnapshot(ready.snapshot)
       // Embedded: stages the review (fee quote lands inside it). External: executes straight
-      // into the wallet's own confirmation. `resolving` covers the handoff either way.
-      await confirm.request(spec)
-      setResolving(false)
+      // into the wallet's own confirmation.
+      // Never sign the quote the window opened with: re-check at Confirm. A moved market
+      // stages a spec built from the fresh quote and asks for one more confirmation.
+      await confirm.request(ready.spec, {
+        revalidate: async () => {
+          const ctx = await resolveSwapQuoteContext({
+            eoa,
+            chainId,
+            verseId,
+            direction,
+            memeTokenId: memeId,
+            uAssetSymbol,
+            stableToken,
+            amount,
+          })
+          if (!ctx) throw new Error('outrun: swap quote context missing')
+          const fresh = await fetchSwapQuote(ctx, eoa)
+          if (minOutOf(fresh.out, slippageBps) >= BigInt(ready.spec.minOutput)) return null
+          const next = await prepareSwap(fresh)
+          if (!next) throw new Error('outrun: swap price refresh failed')
+          setSnapshot(next.snapshot)
+          return next.spec
+        },
+      })
     } catch (error) {
       // Dev-only: the UI collapses every prepare failure into one generic line.
       if (process.env.NODE_ENV !== 'production') {
         console.error('[swap] prepare failed', error)
       }
       setResolveFailed(true)
+    } finally {
+      // Every exit releases the busy button — an alignment the wallet refused used to leave
+      // \`resolving\` stuck for good.
       setResolving(false)
     }
   }
@@ -550,8 +647,9 @@ export function SwapPanel({
 
   // CTA state machine: the button itself states why it cannot fire (market convention; the
   // dead silent-disabled swap button is gone). Disconnected/wrong-chain states live in
-  // DialogCta's own branches.
-  const cta: { label: string; disabled: boolean } = !valid
+  // DialogCta's own branches. `busy` is the click's own chain reads: the button keeps its lit
+  // skin and says it is preparing, instead of greying out like an unusable form.
+  const cta: { label: string; disabled: boolean; busy?: boolean } = !valid
     ? { label: copy.swapEnterAmount, disabled: true }
     : aboveSwapLimit
       ? { label: copy.swapAmountTooLarge, disabled: true }
@@ -563,17 +661,21 @@ export function SwapPanel({
           ? { label: copy.swapInvalidSlippage, disabled: true }
           : realMode && !pairExecutable
             ? { label: copy.swapPairUnavailable, disabled: true }
-            : resolving || quotePending
-              ? { label: copy.swapFetchingQuote, disabled: true }
-              : quoteUnavailable
-                ? { label: copy.swapQuoteUnavailable, disabled: true }
-                : tx.running || confirm.open || confirm.preparing
-                  ? { label: copy.swapAction, disabled: true }
-                  : realMode
-                    ? impactToneNow === 'danger'
-                      ? { label: copy.swapHighImpact, disabled: true }
-                      : { label: copy.swapAction, disabled: false }
-                    : { label: copy.swapAction, disabled: true }
+            : resolving || arming
+              ? { label: copy.swapAction, disabled: true, busy: true }
+              : quotePending
+                ? { label: copy.swapFetchingQuote, disabled: true }
+                : quoteUnavailable
+                  ? { label: copy.swapQuoteUnavailable, disabled: true }
+                  : confirm.preparing
+                    ? { label: copy.swapAction, disabled: true, busy: true }
+                    : tx.running || confirm.open
+                      ? { label: copy.swapAction, disabled: true }
+                      : realMode
+                        ? impactToneNow === 'danger'
+                          ? { label: copy.swapHighImpact, disabled: true }
+                          : { label: copy.swapAction, disabled: false }
+                        : { label: copy.swapAction, disabled: true }
 
   const confirmReview: ConfirmReview = snapshot
     ? {
@@ -614,7 +716,7 @@ export function SwapPanel({
       </div>
       <div className="swap-panel__field">
         <div className="swap-panel__field-head">
-          <span>{copy.swapSell}</span>
+          <span>{copy.swapPay}</span>
           <span className="swap-panel__balance">
             {copy.balance}:{' '}
             {sellExact != null ? (
@@ -648,9 +750,8 @@ export function SwapPanel({
             value={amount}
             maxLength={AMOUNT_MAX_CHARS}
             onChange={(event) => setAmount(sanitizeAmount(event.target.value))}
-            aria-label={`${copy.swapSell} ${sellToken.symbol}`}
+            aria-label={`${copy.swapPay} ${sellToken.symbol}`}
             aria-invalid={overBalance || undefined}
-            aria-describedby={overBalance ? 'swap-balance-error' : undefined}
           />
           <SwapTokenSelectDialog
             locale={locale}
@@ -663,9 +764,6 @@ export function SwapPanel({
             }}
           />
         </div>
-        {overBalance ? (
-          <FieldError id="swap-balance-error">{common.insufficientBalance}</FieldError>
-        ) : null}
         {sellUsd != null ? <span className="swap-panel__field-usd">≈ ${sellUsd}</span> : null}
       </div>
       <button
@@ -678,7 +776,7 @@ export function SwapPanel({
       </button>
       <div className="swap-panel__field" role="group" aria-labelledby={buyLabelId}>
         <div className="swap-panel__field-head">
-          <span id={buyLabelId}>{copy.swapBuy}</span>
+          <span id={buyLabelId}>{copy.swapReceive}</span>
           <span>
             {copy.balance}:{' '}
             {buyToken.exact != null ? (
@@ -695,7 +793,7 @@ export function SwapPanel({
             className="swap-panel__output numeric-input"
             data-numeric
             aria-busy={quotePending || undefined}
-            aria-label={`${copy.swapBuy} ${buyToken.symbol}`}
+            aria-label={`${copy.swapReceive} ${buyToken.symbol}`}
           >
             {/* Empty input keeps the card's resting 0.00; any typed amount without a usable
                 quote is an unknown output ('--'), never a linear estimate. */}
@@ -762,15 +860,25 @@ export function SwapPanel({
         locale={locale}
         connected={connected}
         onConnect={toggle}
-        onAction={() => void startSwap()}
+        onAction={() => {
+          if (arming || resolving) return
+          setArming(true)
+          void (async () => {
+            try {
+              // A prewarmed spec for this draft and chain is used as-is; anything else is
+              // built now inside startSwap(). A failed prewarm never blocks the click.
+              // Resolved after startSwap aligned the wallet: a cold build must read the
+              // chain the send executes on.
+              await startSwap(() => prewarm.resolve())
+            } finally {
+              setArming(false)
+            }
+          })()
+        }}
         label={cta.label}
         disabled={cta.disabled}
+        busy={cta.busy}
         connectLabel={copy.swapCta}
-        switchChainTo={
-          wrongChain
-            ? { execChain, chainName: governanceChainName, onSwitch: switchChain }
-            : undefined
-        }
       />
       {resolveFailed ? (
         <FieldError>{common.degrade.errorBody}</FieldError>
@@ -790,6 +898,10 @@ export function SwapPanel({
         locale={locale}
         title={copy.swapConfirmTitle}
         state={tx.display}
+        txHash={tx.context.txHash}
+        txChainId={tx.context.chainId}
+        errorKind={tx.context.errorKind}
+        submitted={tx.context.submitted}
         open={tx.active && !successOpen}
         onDismiss={tx.reset}
       />
@@ -801,16 +913,22 @@ export function SwapPanel({
         rows={
           snapshot
             ? [
-                { label: copy.flashYouPay, value: `${snapshot.pay.amount} ${snapshot.pay.symbol}` },
+                {
+                  label: copy.flashYouPay,
+                  value: `${snapshot.pay.amount} ${snapshot.pay.symbol}`,
+                  echo: snapshot.pay.echo,
+                },
                 {
                   label: copy.swapReceived,
                   value: `${snapshot.receive.amount} ${snapshot.receive.symbol}`,
+                  echo: snapshot.receive.echo,
                 },
               ]
             : []
         }
         txHash={receipt?.hash}
         txChainId={receipt?.chainId}
+        receiptLogs={receipt?.logs ?? null}
         open={successOpen}
         onOpenChange={(next) => {
           setSuccessOpen(next)

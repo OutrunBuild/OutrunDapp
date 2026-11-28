@@ -4,7 +4,8 @@ import type {
   VerseTrade,
 } from '@/lib/data/site-data'
 import { getAssetUsdPrice, getParticipationOptions, getPolPosition } from '@/lib/data/site-data'
-import { fmtPrice } from '../global/amount-format'
+import { executionChainId } from '@/lib/web3/chains'
+import { PriceValue } from '../global/price-value'
 
 import { CandleChart } from './candle-chart'
 import { CopyAddress } from '../global/copy-address'
@@ -51,15 +52,15 @@ function StatChip({
   )
 }
 
-/** Splits a formatted price into integer + decimal spans. Price=fmtPrice, the sole
- *  implementation of the market scope:
+/** Splits a formatted price into integer + decimal spans. Price=PriceValue, the DOM
+ *  side of the market scope:
  *  ≥1 → two decimals, <1 → six significant digits with trailing zeros trimmed, ≥4 leading zeros
  *  marked with a subscript zero — reads the "price level" without precision noise */
 function SplitPrice({ price }: { price: number }) {
   return (
     <>
       <span className="token-strip__price-sign">$</span>
-      {fmtPrice(price)}
+      <PriceValue price={price} />
     </>
   )
 }
@@ -83,8 +84,9 @@ export async function VerseTradeDesk({
 }) {
   const copy = getCopy(locale).verseDesk
   const stats = trade.tokenStats
-  // Swap/Mint POL supply-side balances share the same source (pol-positions sample; null=slot)
-  const pol = await getPolPosition(verse.id)
+  // Swap/Mint POL supply-side balances share the same source (pol-positions sample; null=slot).
+  // The desk renders the ?chain= view chain's pools, so the position read follows verse.chainId.
+  const pol = await getPolPosition(verse.id, verse.chainId)
 
   return (
     <section className="verse-desk" aria-label={verse.symbol}>
@@ -182,11 +184,10 @@ export async function VerseTradeDesk({
           uAssetUsd={await getAssetUsdPrice(verse.raiseAsset)}
           memecoinBalance={pol?.myMemecoin ?? null}
           uAssetBalance={pol?.myUAsset ?? null}
-          reserves={(await getParticipationOptions(verse.raiseAsset)).reserves}
+          reserves={(await getParticipationOptions(verse.raiseAsset, executionChainId(verse.chainId))).reserves}
           reserveBalance={pol?.myReserve ?? null}
           pol={pol}
-          governanceChain={verse.governanceChain}
-          governanceChainName={verse.governanceChainName}
+          viewChain={verse.chainId}
         />
       </div>
     </section>

@@ -29,7 +29,7 @@ export function VaultRateStat({
   governanceChain: number
 }) {
   const copy = getCopy(locale).verseDesk
-  const live = useVerseBalances({ verseId, governanceChain })
+  const live = useVerseBalances({ verseId, chainId: governanceChain })
   const rate = live?.vault?.assetsPerShare ?? ssrRate
   return (
     <div>

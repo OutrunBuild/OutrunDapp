@@ -14,7 +14,7 @@ import { Info } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { CactusLogo } from './cactus-logo'
-import { PolBalanceLive } from './pol-balance-live'
+import { PolBalanceLive, PtYtBalanceLive } from './pol-balance-live'
 import { CopyAddress } from '../global/copy-address'
 import { DaoDots, DaoFundDialog } from './dao-fund-dialog'
 import { getCopy } from '../global/copy'
@@ -25,6 +25,9 @@ import { PolRedeemLpDialog } from './pol-redeem-lp-dialog'
 import { PolFlashSwapDialog } from './pol-flash-swap-dialog'
 import { PolRedeemPtYtDialog } from './pol-redeem-pt-yt-dialog'
 import { PolSplitMergeDialog } from './pol-split-merge-dialog'
+import { PoolFaceToggle, PoolPositionProvider, PoolStatsFaces } from './pool-position-faces'
+import { ytWellValues } from './pol-values'
+import { PendingDeployment } from './pending-deployment'
 import { formatAmount, formatDay, formatMarketCap, formatPercent, SourceRef } from '../global/signal-ui'
 
 /** Pool-type letter plates (one hue per derivative family, keyed to the POL
@@ -37,7 +40,9 @@ const POOL_GLYPH: Record<'main' | 'pol-uasset' | 'pt-uasset' | 'pt-pol', string>
   'pt-pol': 'PT·POL',
 }
 
-/** Liquidity tab: four-pool overview + pool cards (APR/volume=samples,
+/** Liquidity tab: four-pool overview + pool cards (APR=7d LP fee APR from the subgraph's
+ *  windowed PoolFee(lp) sums, feeUsd/tvl both uAsset-denominated (poolFeeApr7d); 24h
+ *  volume still a null slot until the indexed PoolSwap history lands;
  *  missing fields → that row not rendered — null renders nothing);
  *  the pool cards' Add/Remove buttons open dialogs
  *  (PoolAddLiquidityDialog/PoolRemoveLiquidityDialog,
@@ -94,69 +99,67 @@ export async function LiquidityPanel({
             {/* Three stacked sections (a single row of 6 elements squeezed at ~480px card width:
                 stat cells crushed to 54px, values wrapping, four cards uneven in height):
                 head row=glyph plate+pair+APR readout,
-                data row=TVL+24h volume, bottom row=full-width equal-split dual buttons */}
-            <header className="pool-card__head">
-              <strong className="pool-card__pair" data-numeric>
-                <span className="pool-card__glyph" aria-hidden="true">
-                  {POOL_GLYPH[pool.pool]}
-                </span>
-                {pool.quoteSymbol ? (
-                  <>
-                    {pool.baseSymbol}
-                    <span className="pool-card__pair-sep">/</span>
-                    {pool.quoteSymbol}
-                  </>
-                ) : (
-                  pool.baseSymbol
-                )}
-              </strong>
-              {pool.apr7d != null ? (
-                <span className="pool-card__apr">
-                  <span className="pool-card__apr-label">{copy.aprLabel}</span>
-                  <strong className="pool-card__apr-value" data-numeric>
-                    {`${formatPercent(pool.apr7d * 100, locale)}%`}
-                  </strong>
-                </span>
-              ) : null}
-            </header>
-            <dl className="pool-card__stats" data-numeric>
-              {pool.tvl != null ? (
-                <div>
-                  <dt>TVL</dt>
-                  <dd>{`$${formatMarketCap(pool.tvl)}`}</dd>
-                </div>
-              ) : null}
-              {pool.volume24h != null ? (
-                <div>
-                  <dt>{copy.liquidityVolume}</dt>
-                  <dd>{`$${formatMarketCap(pool.volume24h)}`}</dd>
-                </div>
-              ) : null}
-            </dl>
-            {/* Pool card dual buttons Add/Remove (Remove for
-                liquidity removal, Add uses the short copy);
-                both join a full-width equal-split row (same as the POL terminal
-                card's full-row button language) */}
-            <div className="pool-card__actions">
-              <PoolAddLiquidityDialog
-                locale={locale}
-                pool={pool}
-                pol={pol}
-                price={trade.tokenStats.price}
-                uAssetUsd={uAssetUsd}
-                governanceChain={verse.governanceChain}
-                governanceChainName={verse.governanceChainName}
-              />
-              <PoolRemoveLiquidityDialog
-                locale={locale}
-                pool={pool}
-                pol={pol}
-                price={trade.tokenStats.price}
-                uAssetUsd={uAssetUsd}
-                governanceChain={verse.governanceChain}
-                governanceChainName={verse.governanceChainName}
-              />
-            </div>
+                data row=TVL+24h volume, bottom row=full-width equal-split dual buttons.
+                Card geometry is FIXED for every visitor; a connected LP holder gets the
+                池/我的 face toggle in the head and the stats zone flips its content
+                (PoolPositionProvider scope) — positionless visitors see the plain pool face */}
+            <PoolPositionProvider
+              locale={locale}
+              verseId={verse.id}
+              viewChain={verse.chainId}
+              pool={pool.pool}
+              tvl={pool.tvl}
+              fallback={pol?.myLp[pool.pool] ?? null}
+            >
+              <header className="pool-card__head">
+                <strong className="pool-card__pair" data-numeric>
+                  <span className="pool-card__glyph" aria-hidden="true">
+                    {POOL_GLYPH[pool.pool]}
+                  </span>
+                  {pool.quoteSymbol ? (
+                    <>
+                      {pool.baseSymbol}
+                      <span className="pool-card__pair-sep">/</span>
+                      {pool.quoteSymbol}
+                    </>
+                  ) : (
+                    pool.baseSymbol
+                  )}
+                </strong>
+                {pool.apr7d != null ? (
+                  <span className="pool-card__apr">
+                    <span className="pool-card__apr-label">{copy.aprLabel}</span>
+                    <strong className="pool-card__apr-value" data-numeric>
+                      {`${formatPercent(pool.apr7d * 100, locale)}%`}
+                    </strong>
+                  </span>
+                ) : null}
+                <PoolFaceToggle />
+              </header>
+              <PoolStatsFaces tvl={pool.tvl} volume24h={pool.volume24h} />
+              {/* Pool card dual buttons Add/Remove (Remove for
+                  liquidity removal, Add uses the short copy);
+                  both join a full-width equal-split row (same as the POL terminal
+                  card's full-row button language) */}
+              <div className="pool-card__actions">
+                <PoolAddLiquidityDialog
+                  locale={locale}
+                  pool={pool}
+                  pol={pol}
+                  price={trade.tokenStats.price}
+                  uAssetUsd={uAssetUsd}
+                  viewChain={verse.chainId}
+                />
+                <PoolRemoveLiquidityDialog
+                  locale={locale}
+                  pool={pool}
+                  pol={pol}
+                  price={trade.tokenStats.price}
+                  uAssetUsd={uAssetUsd}
+                  viewChain={verse.chainId}
+                />
+              </div>
+            </PoolPositionProvider>
           </li>
         ))}
       </ul>
@@ -205,11 +208,12 @@ export async function PolPanel({
   // automatically to 100/200/400 with the end labels synced),
   // baseline=0 (parity, magenta datum), the market mark's position is always the linear landing
   // spot Δ/(2D)+50%, and the deviation bar between them is the ink of |Δ|
-  const nominal = pol?.nominalValuePerPol ?? 0
+  const nominal = pol?.nominalValuePerPol ?? null
   // A failed pool read is unknown, not worthless — the gauge slots (no mark/span/readout,
   // '--' in the label) instead of plotting a fabricated −100% deviation
   const market = pol?.marketPricePerPol ?? null
-  const deltaPct = market != null && nominal > 0 ? ((market - nominal) / nominal) * 100 : null
+  const deltaPct =
+    market != null && nominal != null && nominal > 0 ? ((market - nominal) / nominal) * 100 : null
   const domainPct = [50, 100, 200, 400].find((d) => Math.abs(deltaPct ?? 0) <= d) ?? 400
   const marketPos =
     deltaPct != null ? Math.min(1, Math.max(0, 0.5 + deltaPct / (domainPct * 2))) : 0.5
@@ -226,52 +230,44 @@ export async function PolPanel({
   const uAssetUsd = await getAssetUsdPrice(verse.raiseAsset)
   const marketUsd =
     uAssetUsd != null && market != null ? `$${formatAmount(market * uAssetUsd, locale)}` : null
-  const nominalUsd = uAssetUsd != null && pol ? `$${formatAmount(nominal * uAssetUsd, locale)}` : null
+  const nominalUsd =
+    uAssetUsd != null && pol && nominal != null && nominal > 0
+      ? `$${formatAmount(nominal * uAssetUsd, locale)}`
+      : null
+  // POL nominal dual legs (same anatomy as the YT well): the two token amounts behind one POL,
+  // from the same live composition the nominal derives from — uAsset leg=half the nominal,
+  // memecoin leg=that ÷ main-pool price. Legs slot independently ('--') when their own
+  // denominator is unknown.
+  const polUAssetLeg = nominal != null ? nominal / 2 : null
+  const polMemeLeg =
+    polUAssetLeg != null && price != null && price > 0 ? polUAssetLeg / price : null
   // Per-unit mechanism values of PT/YT (well readout):
-  // PT leg=fixed redemption rate uAssetPerPol (registered once at genesis lock, determined in
-  // both locked/unlocked, not 1:1),
-  // USD=leg×uAssetUsd sample;
-  // YT legs (dual-leg form — "YT settlement payout=uAsset+Memecoin, two tokens"):
-  // the memecoin leg is derivable in both stages (1 PT+1 YT=1 POL=M meme+U uAsset; PT fixedly
-  // consumes the uAsset side →
-  // residual nominal=memecoin side=uAssetPerPol÷main-pool price; unlocked uses the settlement
-  // sample ytRedeemMemecoinPerUnit);
-  // uAsset leg=ytRedeemUAssetPerUnit sample (locked=settlement estimate sample — locked-stage
-  // estimate sample, not a settlement read; unlocked=settlement-derived truth).
-  // USD=(meme leg×main-pool price+uAsset leg)×uAssetUsd; sample/price missing → null → '--'.
+  // PT leg=fixed redemption anchor uAssetPerPol (registered once at genesis lock, immutable by
+  // contract — determined in both locked/unlocked, not 1:1);
+  // YT legs + nominal = the shared well derivation (pol-values.ts — one formula also feeding
+  // the claim center's YT pricing)
   const ptLeg = pol ? pol.uAssetPerPol : null
-  const ptUsd = ptLeg != null && uAssetUsd != null ? ptLeg * uAssetUsd : null
-  const ytMemeLeg = !pol
-    ? null
-    : unlocked
-      ? pol.ytRedeemMemecoinPerUnit
-      : price != null && price > 0
-        ? pol.uAssetPerPol / price
-        : null
-  const ytUAssetLeg = pol ? pol.ytRedeemUAssetPerUnit : null
-  const ytUsd =
-    pol == null || uAssetUsd == null || ytMemeLeg == null || ytUAssetLeg == null || price == null
-      ? null
-      : (ytMemeLeg * price + ytUAssetLeg) * uAssetUsd
-  // Well-head market column: PT market price=POL market price × ptPricePerPol (PT/POL pool read,
-  // uAsset per 1 PT — same conversion as SwapPanel's priceInUAsset); YT implied price=
-  // marketPricePerPol × (1−ptPricePerPol) (from the 1 POL=1 PT+1 YT identity — same as the Flash
-  // Swap dialog's YT leg). Compare=market vs nominal Δ% (the gauge's caliber); missing pool read
-  // → null → '--' slot.
-  const ptMarket =
-    pol != null && pol.marketPricePerPol != null && pol.ptPricePerPol != null
-      ? pol.marketPricePerPol * pol.ptPricePerPol
-      : null
-  const ytMarket =
-    pol != null && pol.marketPricePerPol != null && pol.ptPricePerPol != null
-      ? pol.marketPricePerPol * (1 - pol.ptPricePerPol)
-      : null
+  const { memeLeg: ytMemeLeg, uAssetLeg: ytUAssetLeg, nominalUAsset: ytNominal } = ytWellValues(
+    pol,
+    price,
+    unlocked,
+  )
+  // Well-head market column, each token on the pool it actually trades on: PT market=the
+  // PT/uAsset pool's own read (NOT the PT/POL×POL/uAsset composite — that prices PT through a
+  // route users don't trade); YT market=the Flash Swap channel's implied price ((1 − PT/POL
+  // ratio) × POL uAsset market — the 1 POL=1 PT+1 YT identity on the venue YT actually
+  // executes against; 2026-11-06 用户裁定, replaces the POL−PT cross-pool subtraction that
+  // priced YT through pools that never trade it). Compare=market vs nominal Δ% (the gauge's
+  // caliber); missing pool read → null → '--' slot.
+  const ptMarket = pol?.marketPricePerPt ?? null
+  const ytMarket = pol?.marketPricePerYt ?? null
   const ptCompare =
     ptMarket != null && ptLeg != null && ptLeg > 0 ? ((ptMarket - ptLeg) / ptLeg) * 100 : null
-  // YT nominal in uAsset terms = meme leg × main-pool price + uAsset leg (same guard set as ytUsd)
-  const ytNominal =
-    ytMemeLeg != null && ytUAssetLeg != null && price != null
-      ? ytMemeLeg * price + ytUAssetLeg
+  // YT nominal in uAsset terms rides in ytWellValues' nominalUAsset (see above)
+  // $ tier under the legs (same two-tier read as the POL gauge's nominal legend)
+  const ytUsd =
+    uAssetUsd != null && ytNominal != null && ytNominal > 0
+      ? `$${formatAmount(ytNominal * uAssetUsd, locale)}`
       : null
   const ytCompare =
     ytMarket != null && ytNominal != null && ytNominal > 0
@@ -304,7 +300,7 @@ export async function PolPanel({
               <PolBalanceLive
                 locale={locale}
                 verseId={verse.id}
-                governanceChain={verse.governanceChain}
+                viewChain={verse.chainId}
                 fallback={pol.myPol}
                 market={market}
                 uAssetUsd={uAssetUsd}
@@ -314,7 +310,7 @@ export async function PolPanel({
               className="pol-gauge"
               role="img"
               data-numeric
-              aria-label={`${copy.marketPrice} ${marketUsd ?? (market != null ? `${market.toFixed(4)} ${verse.raiseAsset ?? ''}` : '--')} · ${copy.nominalValue} ${nominalUsd ?? `${nominal.toFixed(4)} ${verse.raiseAsset ?? ''}`} · ${deltaLabel} ${copy.vsNominal} · ${copy.polScaleNote.replace('{n}', String(domainPct))}`}
+              aria-label={`${copy.marketPrice} ${marketUsd ?? (market != null ? `${market.toFixed(4)} ${verse.raiseAsset ?? ''}` : '--')} · ${copy.nominalValue} ${nominalUsd ?? (nominal != null ? `${nominal.toFixed(4)} ${verse.raiseAsset ?? ''}` : '--')} · ${deltaLabel} ${copy.vsNominal} · ${copy.polScaleNote.replace('{n}', String(domainPct))}`}
             >
               <div className="pol-gauge__row">
                 <span className="pol-gauge__legend pol-gauge__legend--market">
@@ -369,9 +365,37 @@ export async function PolPanel({
                       <TooltipContent>{copy.nominalNote}</TooltipContent>
                     </Tooltip>
                   </span>
-                  {nominalUsd != null ? (
-                    <strong className="pol-gauge__value pol-gauge__value--nominal">{nominalUsd}</strong>
-                  ) : null}
+                  {/* Dual legs = the two token amounts behind 1 POL (same anatomy as the YT
+                      well); the $ valuation rides the same line in parens (user ruling
+                      2026-11-04) — the deviation scale still reads market-$ vs nominal-$ */}
+                  <div className="pol-twin__legs" data-numeric>
+                    <span>
+                      {polMemeLeg != null ? (
+                        <>
+                          {`${formatAmount(polMemeLeg, locale)} `}
+                          <span className="ax-ticker">{verse.symbol}</span>
+                        </>
+                      ) : (
+                        '--'
+                      )}
+                    </span>
+                    <span className="pol-twin__leg-extra">
+                      +{' '}
+                      {polUAssetLeg != null ? (
+                        <>
+                          {`${formatAmount(polUAssetLeg, locale)} `}
+                          {verse.raiseAsset ? (
+                            <span className="ax-ticker">{verse.raiseAsset}</span>
+                          ) : null}
+                        </>
+                      ) : (
+                        '--'
+                      )}
+                    </span>
+                    {nominalUsd != null ? (
+                      <span className="pol-twin__leg-extra">{`(${nominalUsd})`}</span>
+                    ) : null}
+                  </div>
                 </span>
               </div>
             </div>
@@ -414,7 +438,7 @@ export async function PolPanel({
 
           <section className="pol-card" data-token="pt-yt">
             {/* Twin wells (pure-read symmetry — identity head +
-                account rows + USD echo, no buttons at the well bottom;
+                nominal rows + balance rows, no buttons at the well bottom;
                 the mechanism equation lives in the well-group header (with the left seam
                 forming "symbol left, formula right"); actions unified in a full-width bar under
                 the well group:
@@ -504,11 +528,19 @@ export async function PolPanel({
                     </span>
                   </div>
                 </div>
-                {ptUsd != null ? (
-                  <p className="pol-twin__usd" data-numeric>
-                    ≈ ${formatAmount(ptUsd, locale)}
-                  </p>
-                ) : null}
+                {/* Balance row: the wallet's PT holding (client probe fills the accountless
+                    SSR slot) — the ledger row's second line, replacing the redundant ≈$ echo */}
+                <div className="pol-twin__balance">
+                  <span className="pol-label">{copy.balance}</span>
+                  <PtYtBalanceLive
+                    locale={locale}
+                    verseId={verse.id}
+                    viewChain={verse.chainId}
+                    kind="pt"
+                    fallback={pol.myPt}
+                    symbol={ptSymbol}
+                  />
+                </div>
               </div>
               <div className="pol-twin__well" data-token="yt">
                 <div className="pol-twin__head">
@@ -557,8 +589,8 @@ export async function PolPanel({
                 <div className="pol-twin__quote">
                   {/* Account row=nominal value scope (must be explicit
                       that it is not the market price);
-                      dual legs: unlocked=settlement sample truth; locked=derived meme leg +
-                      estimated uAsset leg sample (locked-stage estimate; see above) */}
+                      dual legs: unlocked=settlement truth; locked=derived meme leg + live
+                      residual uAsset leg (see above) */}
                   <span className="pol-label">
                     {copy.nominalValue}
                     <Tooltip>
@@ -579,8 +611,8 @@ export async function PolPanel({
                         '--'
                       )}
                     </span>
-                    {/* uAsset leg: unlocked=settlement sample truth; locked=settlement estimate
-                        sample (locked-stage estimate; see above) */}
+                    {/* uAsset leg: unlocked=settlement truth; locked=live residual over the
+                        PT anchor, floored at 0 (see above) */}
                     <span className="pol-twin__leg-extra">
                       +{' '}
                       {ytUAssetLeg != null ? (
@@ -594,13 +626,23 @@ export async function PolPanel({
                         '--'
                       )}
                     </span>
+                    {ytUsd != null ? (
+                      <span className="pol-twin__leg-extra">{`(${ytUsd})`}</span>
+                    ) : null}
                   </div>
                 </div>
-                {ytUsd != null ? (
-                  <p className="pol-twin__usd" data-numeric>
-                    ≈ ${formatAmount(ytUsd, locale)}
-                  </p>
-                ) : null}
+                {/* Balance row: same probe discipline as the PT well */}
+                <div className="pol-twin__balance">
+                  <span className="pol-label">{copy.balance}</span>
+                  <PtYtBalanceLive
+                    locale={locale}
+                    verseId={verse.id}
+                    viewChain={verse.chainId}
+                    kind="yt"
+                    fallback={pol.myYt}
+                    symbol={ytSymbol}
+                  />
+                </div>
               </div>
             </div>
             {/* Full-width action area (well bottoms cleared to pure read; actions
@@ -608,7 +650,7 @@ export async function PolPanel({
                 stages;
                 locked=Flash Swap/Split/Merge, Flash Swap slightly wider (YT single channel,
                 longest label; flex-grow skew see globals.css),
-                unlocked=Redeem PT/YT two equal-width; balances shown in each dialog's Balance/Max) */}
+                unlocked=Redeem PT/YT two equal-width; dialog Balance/Max still gates each action) */}
             <div className="pol-card__btns" data-stage={unlocked ? 'unlocked' : 'locked'}>
               {unlocked ? (
                 <>
@@ -631,7 +673,13 @@ export async function PolPanel({
                 </>
               ) : (
                 <>
-                  <PolFlashSwapDialog locale={locale} verse={verse} uAssetUsd={uAssetUsd} />
+                  <PolFlashSwapDialog
+                    locale={locale}
+                    verse={verse}
+                    uAssetUsd={uAssetUsd}
+                    polPriceUAsset={pol?.marketPricePerPol ?? null}
+                    ytNominalUAsset={ytNominal}
+                  />
                   <PolSplitMergeDialog locale={locale} verse={verse} pol={pol} mode="split" />
                   <PolSplitMergeDialog locale={locale} verse={verse} pol={pol} mode="merge" />
                 </>
@@ -660,7 +708,17 @@ export function DaoPanel({
   if (!governance) {
     return (
       <div className="dao-panel">
-        <h3 className="panel-title">{copy.daoTitle.replace('{symbol}', verse.symbol)}</h3>
+        <header className="dao-panel__head" data-pending="true">
+          <h3 className="panel-title">{copy.daoTitle.replace('{symbol}', verse.symbol)}</h3>
+          <dl className="dao-panel__head-live" data-numeric>
+            <dt>{copy.deploysOn}</dt>
+            <dd>{verse.governanceChainName}</dd>
+          </dl>
+        </header>
+        <PendingDeployment
+          label={copy.pendingDeploymentLabel}
+          note={copy.pendingDeploymentNote}
+        />
       </div>
     )
   }

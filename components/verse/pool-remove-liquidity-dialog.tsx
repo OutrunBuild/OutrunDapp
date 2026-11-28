@@ -8,6 +8,7 @@ import type { Locale, PolPosition, VerseTrade } from '@/lib/data/site-data'
 import { getCopy } from '../global/copy'
 import { useVerseBalances } from './trade-balances'
 import { useAccountCenter } from '../global/use-account-center'
+import { useEnsureExecutionChain } from '../global/use-execution-chain'
 import { ActionDialogShell, DialogCta } from '../global/action-dialogs'
 import { useTxCenter, useClearOnConfirmed, type WriteSpec } from '../global/use-tx-center'
 import { useTxConfirm, TxConfirmDialog, type ConfirmReview } from '../global/tx-confirm-dialog'
@@ -17,11 +18,14 @@ import { useTxSuccessGate } from '../global/use-tx-success'
 import {
   readAllowances,
   readLiquidityQuote,
+  readStaticCall,
   resolvePoolTokens,
 } from '../global/execution-reads'
 import { getTokenDecimals, getVerseSession } from '../global/write-session'
+import { useVerseSessionPrefetchOn } from '../global/use-verse-session-prefetch'
+import { specMatches, useWritePrewarm } from '../global/write-prewarm'
 import { swapRouterAbi } from '@/lib/web3/abis'
-import { getActiveEip1193Provider } from '@/lib/web3/active-provider'
+import { getActiveEip1193Provider, useActiveEip1193Provider } from '@/lib/web3/active-provider'
 import {
   approvalCall,
   buildSessionWrite,
@@ -37,7 +41,7 @@ import { AMOUNT_MAX_CHARS, amountToInputString, sanitizeAmount, trimFractionZero
 import { fmtTokenAmount, fmtTokenAmountExact, fmtUsd } from '../global/amount-format'
 import { getSlippageIssue, slippageToNumber } from '../global/slippage-input'
 import { parseVerseIdParam } from '../global/routes'
-import { useVerseExecChain } from '../global/switch-chain-cta'
+import { useVerseExecChain } from './view-exec-chain'
 import { usePoolRemoveQuote } from './pool-remove-quote'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogTrigger } from '@/components/ui/dialog'
@@ -63,8 +67,7 @@ export function PoolRemoveLiquidityDialog({
   pol,
   price,
   uAssetUsd,
-  governanceChain,
-  governanceChainName,
+  viewChain,
 }: {
   locale: Locale
   /** Pool card row data (pool identifier + both sides' symbols) */
@@ -75,15 +78,15 @@ export function PoolRemoveLiquidityDialog({
   price: number | null
   /** uAsset USD sample price; null=hide the USD conversion row */
   uAssetUsd: number | null
-  /** Verse governance chain + display name (execution-chain gate; SwitchChainCta target) */
-  governanceChain: number
-  governanceChainName: string
+  /** Detail page view chain (execution-chain gate + balance probe; SwitchChainCta target) */
+  viewChain: number
 }) {
   const copy = getCopy(locale).verseDesk
   const common = getCopy(locale).common
   const center = useAccountCenter()
   const { connected, connectAction: toggle } = center
-  const { execChain, wrongChain, switchChain } = useVerseExecChain(governanceChain)
+  const { execChain } = useVerseExecChain(viewChain)
+  const ensureExecutionChain = useEnsureExecutionChain()
   const tx = useTxCenter()
   const confirm = useTxConfirm(locale, tx)
   const { successOpen, setSuccessOpen, receipt } = useTxSuccessGate(tx)
@@ -94,10 +97,17 @@ export function PoolRemoveLiquidityDialog({
   const verseId = parseVerseIdParam(rawVerseId)
   const [lpAmount, setLpAmount] = useState('')
   const [open, setOpen] = useState(false)
+  // Opening the dialog is the use that warms the write's session static half (never page
+  // mount: a reader-only visit costs no read); the click then lands on a warm cache.
+  useVerseSessionPrefetchOn(open, {
+    chainId: execChain,
+    verseId: verseId != null ? BigInt(verseId) : null,
+  })
   const [resolving, setResolving] = useState(false)
+  // Locks the CTA while the click resolves the prewarmed spec (before startRemoveReview).
+  const [arming, setArming] = useState(false)
   const [resolveFailed, setResolveFailed] = useState(false)
   const receiveLabelId = useId()
-  const lpBalanceErrorId = useId()
   // The settings-layer controlled value is stored as a string and shown verbatim
   // (keep the trailing dot instead of swallowing it, inline error for non-whole minutes),
   // numeric derivation goes through slippageToNumber
@@ -115,7 +125,7 @@ export function PoolRemoveLiquidityDialog({
     }
     prevDisplayRef.current = tx.display
   }, [tx.display])
-  const live = useVerseBalances({ verseId, governanceChain, refreshKey: settleTick })
+  const live = useVerseBalances({ verseId, chainId: viewChain, refreshKey: settleTick })
 
   const lpBalance = live?.lp[pool.pool] ?? pol?.myLp[pool.pool] ?? null
   // Exact LP read wins over the float alias whenever the probe landed (float64 can round a
@@ -156,128 +166,242 @@ export function PoolRemoveLiquidityDialog({
   const executionReady =
     center.source === 'real' &&
     connected &&
-    center.chainSupported &&
-    !wrongChain &&
-    center.chainId != null &&
     center.address != null &&
     verseId != null
 
-  async function startRemoveReview(): Promise<void> {
-    if (!executionReady || !valid || lpOver || lpBalanceUnknown || slippageIssue != null || resolving) return
-    setRemoveRows([
-      {
-        label: common.txYouWithdrew,
-        value: formatAmount(Number(lpAmount), locale),
-        symbol: 'LP',
-      },
-      ...(baseOut != null
-        ? [
-            {
-              label: common.txReceived,
-              value: `≈ ${formatAmount(baseOut, locale)}`,
-              symbol: pool.baseSymbol,
+  // Receipt rows for the withdraw echo. The click paints quote-only rows first (the confirm
+  // stage); once the session resolves the token streams, the same displays re-set with echo
+  // legs so the receipt's real Transfers replace the quotes when the dialog lands.
+  const withdrawRows = (
+    displays: { lpDisplay: string; baseDisplay: string | null; quoteDisplay: string | null },
+    streams: null | {
+      eoa: Hex
+      lpToken: Hex
+      lpDecimals: number
+      base: Hex
+      quote: Hex
+      baseDecimals: number
+      quoteDecimals: number
+    },
+  ): TxSuccessRow[] => [
+    {
+      label: common.txYouWithdrew,
+      value: displays.lpDisplay,
+      symbol: 'LP',
+      ...(streams
+        ? {
+            echo: {
+              eoa: streams.eoa,
+              token: streams.lpToken,
+              side: 'out' as const,
+              decimals: streams.lpDecimals,
             },
-          ]
-        : []),
-      ...(quoteOut != null
-        ? [
-            {
-              label: common.txReceived,
-              value: `≈ ${formatAmount(quoteOut, locale)}`,
-              symbol: pool.quoteSymbol,
-            },
-          ]
-        : []),
-    ])
+          }
+        : {}),
+    },
+    ...(displays.baseDisplay != null
+      ? [
+          {
+            label: common.txReceived,
+            value: displays.baseDisplay,
+            symbol: pool.baseSymbol,
+            ...(streams
+              ? {
+                  echo: {
+                    eoa: streams.eoa,
+                    token: streams.base,
+                    side: 'in' as const,
+                    decimals: streams.baseDecimals,
+                  },
+                }
+              : {}),
+          },
+        ]
+      : []),
+    ...(displays.quoteDisplay != null
+      ? [
+          {
+            label: common.txReceived,
+            value: displays.quoteDisplay,
+            symbol: pool.quoteSymbol,
+            ...(streams
+              ? {
+                  echo: {
+                    eoa: streams.eoa,
+                    token: streams.quote,
+                    side: 'in' as const,
+                    decimals: streams.quoteDecimals,
+                  },
+                }
+              : {}),
+          },
+        ]
+      : []),
+  ]
+
+  type RemovePrepared = {
+    spec: WriteSpec
+    rows: TxSuccessRow[]
+    /** The quote floors the calldata enforces (the comparison point at Confirm). */
+    amount0Min: bigint
+    amount1Min: bigint
+  }
+
+  /**
+   * Reads + batch assembly for the current draft. No chain alignment and no UI state: the
+   * click calls it after aligning the wallet, the background prewarm calls it while the
+   * user is still typing. Returns null when the draft cannot be built.
+   */
+  async function prepareRemove(): Promise<RemovePrepared | null> {
     const provider = getActiveEip1193Provider()
     const eoa = center.address as Hex | null
-    const chainId = center.chainId
-    if (!provider || !eoa || chainId == null || verseId == null) return
-    setResolving(true)
-    setResolveFailed(false)
-    try {
-      // 静态半命中页面预热缓存（0 往返），点击链路只剩一轮并行 allowance 读
-      // One executable chain: a provider answering another chain is refused (VerseChainError),
-      // never silently read — these dialogs' figures are loaded for this chain only.
-      const session = await getVerseSession({
+    const chainId = execChain
+    if (!provider || !eoa || chainId == null || verseId == null) return null
+    // The session static half was warmed when this dialog opened; the alignment hands its
+    // chain to the resolve, so the session costs no probe and no read.
+    // A background build has no alignment of its own: never consume the click's hand-off.
+    const session = await getVerseSession(
+      {
         provider,
         chains: [chainId],
         eoa,
         verseId: BigInt(verseId),
-      })
-      const router = session.contracts.MemeverseSwapRouter as Hex | undefined
-      if (!router) throw new Error('outrun: MemeverseSwapRouter missing')
-      const reader = session.reader
-      const { base, quote } = await resolvePoolTokens(reader, session, pool.pool, BigInt(verseId))
-      const lpToken = (await reader.read({
-        address: router,
-        abi: swapRouterAbi,
-        functionName: 'lpToken',
-        args: [base, quote],
-      })) as Hex
-      const lpDecimals = await getTokenDecimals(reader, chainId, lpToken)
-      const liquidity = toBaseUnits(lpAmount, lpDecimals)
-      if (liquidity === 0n) throw new Error('typed amount below one base unit')
-      // uint128 is the router's liquidity width for the quote read and the burn call
-      if (liquidity > 2n ** 128n - 1n) throw new Error('typed amount above uint128 liquidity')
-      const slippageBps = Math.round(slippage * 100)
-      // Floors come from the click-time router quote — never from the page-load display
-      // samples: a missing sample must not degrade into a zero floor, and a stale one must
-      // not become the bound.
-      const [{ amountA: quotedBase, amountB: quotedQuote }, [allowance]] = await Promise.all([
-        readLiquidityQuote(reader, router, base, quote, liquidity),
-        readAllowances(reader, eoa, [{ token: lpToken, spender: router }]),
-      ])
-      const { currency0, currency1, amount0Min, amount1Min } = buildRemoveLiquidityLegs({
-        base,
-        quote,
-        quotedBase,
-        quotedQuote,
-        slippageBps,
-      })
-      const approval =
-        allowance < liquidity
-          ? approvalCall(lpToken, router, liquidity)
-          : undefined
-      const action = removeLiquidityCall(router, {
-        currency0,
-        currency1,
-        liquidity,
-        amount0Min,
-        amount1Min,
-        to: eoa,
-        deadline: BigInt(Math.floor(Date.now() / 1000) + (Number(deadlineText) || 10) * 60),
-      })
-      const { calls, calldata: batch } = buildSessionWrite({ hook: session.hook, approval, action })
-      const spec: WriteSpec = {
-        review: {
-          chainId,
-          account: eoa,
-          targetContract: router,
-          functionName: 'removeLiquidity',
-          inputs: `${formatUnits(liquidity, lpDecimals)} ${lpSymbol}`,
-          minOutput: '—',
-          fee: '—',
-          gasPayer: eoa,
-          authorizationChange: approval
-              ? `${formatUnits(liquidity, lpDecimals)} ${lpSymbol}`
-              : '—',
-          estimatedGas: '—',
-          nativeBalance: '—',
-        },
-        kernel: session.kernel,
-        expectedChainId: chainId,
-        batchCallData: batch,
-        calls,
-        quoteId: `remliq:${verseId}:${pool.pool}:${liquidity}`,
+      },
+      undefined,
+      { useAlignedHandOff: false },
+    )
+    const router = session.contracts.MemeverseSwapRouter as Hex | undefined
+    if (!router) throw new Error('outrun: MemeverseSwapRouter missing')
+    const reader = session.reader
+    const { base, quote } = await resolvePoolTokens(reader, session, pool.pool, BigInt(verseId))
+    // A pool pair's LP token is a deployment constant: read once per chain.
+    const lpToken = await readStaticCall<Hex>(reader, chainId, {
+      address: router,
+      abi: swapRouterAbi,
+      functionName: 'lpToken',
+      args: [base, quote],
+    })
+    // Click-path budget: the three decimals ride the chain+token cache and never wait on
+    // each other — one round cold, zero once the chain has been read.
+    const [lpDecimals, baseDecimals, quoteDecimals] = await Promise.all([
+      getTokenDecimals(reader, chainId, lpToken),
+      getTokenDecimals(reader, chainId, base),
+      getTokenDecimals(reader, chainId, quote),
+    ])
+    const lpDisplay = formatAmount(Number(lpAmount), locale)
+    const baseDisplay = baseOut != null ? `≈ ${formatAmount(baseOut, locale)}` : null
+    const quoteDisplay = quoteOut != null ? `≈ ${formatAmount(quoteOut, locale)}` : null
+    // Echo streams: the receipt's real Transfers replace these quotes on the success dialog.
+    const rows = withdrawRows(
+      { lpDisplay, baseDisplay, quoteDisplay },
+      { eoa, lpToken, lpDecimals, base, quote, baseDecimals, quoteDecimals },
+    )
+    const liquidity = toBaseUnits(lpAmount, lpDecimals)
+    if (liquidity === 0n) throw new Error('typed amount below one base unit')
+    // uint128 is the router's liquidity width for the quote read and the burn call
+    if (liquidity > 2n ** 128n - 1n) throw new Error('typed amount above uint128 liquidity')
+    const slippageBps = Math.round(slippage * 100)
+    // Floors come from the click-time router quote — never from the page-load display
+    // samples: a missing sample must not degrade into a zero floor, and a stale one must
+    // not become the bound.
+    const [{ amountA: quotedBase, amountB: quotedQuote }, [allowance]] = await Promise.all([
+      readLiquidityQuote(reader, router, base, quote, liquidity),
+      readAllowances(reader, eoa, [{ token: lpToken, spender: router }]),
+    ])
+    const { currency0, currency1, amount0Min, amount1Min } = buildRemoveLiquidityLegs({
+      base,
+      quote,
+      quotedBase,
+      quotedQuote,
+      slippageBps,
+    })
+    const approval = allowance < liquidity ? approvalCall(lpToken, router, liquidity) : undefined
+    const action = removeLiquidityCall(router, {
+      currency0,
+      currency1,
+      liquidity,
+      amount0Min,
+      amount1Min,
+      to: eoa,
+      deadline: BigInt(Math.floor(Date.now() / 1000) + (Number(deadlineText) || 10) * 60),
+    })
+    const { calls, calldata: batch } = buildSessionWrite({ hook: session.hook, approval, action })
+    const spec: WriteSpec = {
+      review: {
+        chainId,
+        account: eoa,
+        targetContract: router,
+        functionName: 'removeLiquidity',
+        inputs: `${formatUnits(liquidity, lpDecimals)} ${lpSymbol}`,
         minOutput: '—',
-        slippageBps,
-        deadline: Math.floor(Date.now() / 1000) + 3600,
-        manifestVersion: session.manifestVersion,
-        crossChain: false,
-        writeScope: { kind: 'verse', chainId, verseId },
+        fee: '—',
+        gasPayer: eoa,
+        authorizationChange: approval
+          ? `${formatUnits(liquidity, lpDecimals)} ${lpSymbol}`
+          : '—',
+        estimatedGas: '—',
+        nativeBalance: '—',
+      },
+      kernel: session.kernel,
+      expectedChainId: chainId,
+      batchCallData: batch,
+      calls,
+      quoteId: `remliq:${verseId}:${pool.pool}:${liquidity}`,
+      minOutput: '—',
+      slippageBps,
+      deadline: Math.floor(Date.now() / 1000) + 3600,
+      manifestVersion: session.manifestVersion,
+      crossChain: false,
+      writeScope: { kind: 'verse', chainId, verseId },
+    }
+    return { spec, rows, amount0Min, amount1Min }
+  }
+
+  async function startRemoveReview(resolvePrepared?: () => Promise<RemovePrepared | null>): Promise<void> {
+    if (!executionReady || !valid || lpOver || lpBalanceUnknown || slippageIssue != null || resolving) return
+    const lpDisplay = formatAmount(Number(lpAmount), locale)
+    const baseDisplay = baseOut != null ? `≈ ${formatAmount(baseOut, locale)}` : null
+    const quoteDisplay = quoteOut != null ? `≈ ${formatAmount(quoteOut, locale)}` : null
+    setRemoveRows(withdrawRows({ lpDisplay, baseDisplay, quoteDisplay }, null))
+    const provider = getActiveEip1193Provider()
+    const eoa = center.address as Hex | null
+    const chainId = execChain
+    if (!provider || !eoa || chainId == null || verseId == null) return
+    setResolving(true)
+    setResolveFailed(false)
+    try {
+      // Submission-time alignment: the wallet silently moves to the view chain before
+      // anything is read or signed.
+      if (!(await ensureExecutionChain(execChain))) {
+        setResolveFailed(true)
+        return
       }
-      await confirm.request(spec)
+      // A spec prewarmed while the draft was still is used as-is; anything else is built
+      // now (Layer 1 behaviour).
+      // The product is resolved only after this alignment (a cold build must read the
+      // chain the send executes on) and is accepted only for the same payer.
+      const supplied = resolvePrepared ? await resolvePrepared() : null
+      const usable =
+        supplied != null && specMatches({ spec: supplied.spec, chainId, account: eoa, verseId })
+      const ready = usable ? supplied : await prepareRemove()
+      if (ready == null) {
+        setResolveFailed(true)
+        return
+      }
+      setRemoveRows(ready.rows)
+      // Never sign the liquidity quote the window opened with: re-quote at Confirm. Lower
+      // floors stage the fresh spec (and its receipt rows) for one more confirmation.
+      await confirm.request(ready.spec, {
+        revalidate: async () => {
+          const next = await prepareRemove()
+          if (!next) throw new Error('outrun: remove price refresh failed')
+          if (next.amount0Min >= ready.amount0Min && next.amount1Min >= ready.amount1Min) {
+            return null
+          }
+          setRemoveRows(next.rows)
+          return next.spec
+        },
+      })
     } catch (error) {
       // Dev-only: the UI collapses every prepare failure into one generic line.
       if (process.env.NODE_ENV !== 'production') {
@@ -288,6 +412,7 @@ export function PoolRemoveLiquidityDialog({
       setResolving(false)
     }
   }
+
   // Withdrawal derivation=reverse of minting: quote = LP ÷ lpPerQuote; base then converted at
   // the ratio (missing-sample side falls to the slot). These are the reference estimates;
   // the live router quote below replaces them while the dialog is open.
@@ -298,8 +423,9 @@ export function PoolRemoveLiquidityDialog({
   const liveQuote = usePoolRemoveQuote({
     poolId: pool.pool,
     verseId,
+    chainId: execChain,
     lpAmount,
-    enabled: open && center.source === 'real' && connected && !wrongChain,
+    enabled: open,
   })
   const quoteOut = liveQuote.quote?.quote ?? sampleQuoteOut
   const baseOut = liveQuote.quote?.base ?? sampleBaseOut
@@ -308,6 +434,33 @@ export function PoolRemoveLiquidityDialog({
   // while out of bounds, protected-value derivation falls back to the '--' slot
   const slippage = slippageToNumber(slippageText)
   const slippageIssue = getSlippageIssue(slippage)
+  // Layer 2: build this withdrawal (and measure its fee) while the draft is still. The
+  // click on the same draft reuses the product; anything else builds at click time.
+  const activeProvider = useActiveEip1193Provider()
+  const prewarm = useWritePrewarm({
+    enabled:
+      open &&
+      executionReady &&
+      valid &&
+      !lpOver &&
+      !lpBalanceUnknown &&
+      slippageIssue == null &&
+      !arming &&
+      !resolving &&
+      !confirm.preparing &&
+      !confirm.open,
+    draftKey: `${verseId}:${pool.pool}:${lpAmount}:${slippage}:${deadlineText}`,
+    account: center.address as string | null,
+    // The spec carries the pool quote's floors: reuse only inside the quote's freshness.
+    maxAgeMs: 3_000,
+    chainId: execChain,
+    provider: activeProvider,
+    build: async () => {
+      const prepared = await prepareRemove()
+      if (prepared != null) confirm.prewarm(prepared.spec)
+      return prepared
+    },
+  })
   const minQuote =
     quoteOut != null && slippageIssue == null ? quoteOut * (1 - slippage / 100) : null
   const minBase =
@@ -361,19 +514,6 @@ export function PoolRemoveLiquidityDialog({
           ]
         : []),
     ],
-    ...(minBase != null || minQuote != null
-      ? {
-          min: {
-            label: copy.minReceived,
-            value: [
-              minBase != null ? `${fmtTokenAmount(minBase, locale)} ${pool.baseSymbol}` : null,
-              minQuote != null ? `${fmtTokenAmount(minQuote, locale)} ${pool.quoteSymbol}` : null,
-            ]
-              .filter(Boolean)
-              .join(' + '),
-          },
-        }
-      : {}),
   }
 
   return (
@@ -434,18 +574,19 @@ export function PoolRemoveLiquidityDialog({
                 placeholder="0.00"
                 value={lpAmount}
                 maxLength={AMOUNT_MAX_CHARS}
-                onChange={(event) => setLpAmount(sanitizeAmount(event.target.value))}
+                onChange={(event) => {
+                  // The spec is a click-time snapshot: an edit during preparation could make
+                  // the review describe a different amount than the signed batch.
+                  if (arming || resolving) return
+                  setLpAmount(sanitizeAmount(event.target.value))
+                }}
                 aria-label={`${copy.removeLiquidityDialogTitle} ${lpSymbol}`}
                 aria-invalid={lpOver || undefined}
-                aria-describedby={lpOver ? lpBalanceErrorId : undefined}
               />
               <div className="swap-panel__token">
                 <strong>{lpSymbol}</strong>
               </div>
             </div>
-            {lpOver ? (
-              <FieldError id={lpBalanceErrorId}>{common.insufficientBalance}</FieldError>
-            ) : null}
           </div>
 
           <span className="pol-mint__arrow" aria-hidden="true">
@@ -533,15 +674,26 @@ export function PoolRemoveLiquidityDialog({
             locale={locale}
             connected={connected}
             onConnect={toggle}
-            onAction={() => void startRemoveReview()}
-            label={copy.removeLiquidity}
+            onAction={() => {
+              if (arming || resolving) return
+              setArming(true)
+              void (async () => {
+                try {
+                  // A prewarmed spec for this draft and chain is used as-is; anything else
+                  // is built now inside startRemoveReview(). A failed prewarm never blocks.
+                  // Resolved after startRemoveReview aligned the wallet: a cold build must
+                  // read the chain the send executes on.
+                  await startRemoveReview(() => prewarm.resolve())
+                } finally {
+                  setArming(false)
+                }
+              })()
+            }}
+            // The blocking reason rides the CTA's text (unified swap-panel convention).
+            label={lpOver ? common.insufficientBalanceCta : copy.removeLiquidity}
             connectLabel={copy.swapCta}
+            busy={arming || resolving || confirm.preparing}
             disabled={!valid || lpOver || lpBalanceUnknown || slippageIssue != null || !executionReady || resolving || tx.running || confirm.preparing || confirm.open}
-            switchChainTo={
-              wrongChain
-                ? { execChain, chainName: governanceChainName, onSwitch: switchChain }
-                : undefined
-            }
           />
           {resolveFailed ? <FieldError>{common.degrade.errorBody}</FieldError> : null}
       </ActionDialogShell>
@@ -559,6 +711,10 @@ export function PoolRemoveLiquidityDialog({
         locale={locale}
         title={copy.removeLiquidityDialogTitle}
         state={tx.display}
+        txHash={tx.context.txHash}
+        txChainId={tx.context.chainId}
+        errorKind={tx.context.errorKind}
+        submitted={tx.context.submitted}
         open={tx.active && !successOpen}
         onDismiss={tx.reset}
       />
@@ -570,6 +726,7 @@ export function PoolRemoveLiquidityDialog({
         rows={removeRows}
         txHash={receipt?.hash}
         txChainId={receipt?.chainId}
+        receiptLogs={receipt?.logs ?? null}
         open={successOpen}
         onOpenChange={(next) => {
           setSuccessOpen(next)

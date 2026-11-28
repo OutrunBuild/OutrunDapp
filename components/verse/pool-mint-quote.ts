@@ -4,15 +4,13 @@
  * Live Mint POL quote: the main pool's required uAsset/memecoin for one reference POL.
  * The page's `price` is a snapshot; the launcher quotes the exact composition at execution,
  * so the form derives its POL output and linked amount from the same live quote.
+ * Rides the chain-scoped browser RPC — the view chain's quote is a wallet-independent read.
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Hex } from 'viem'
 
-import { useActiveEip1193Provider } from '@/lib/web3/active-provider'
-
-import { readLiquidityQuote } from '../global/execution-reads'
-import { useAccountCenter } from '../global/use-account-center'
-import { getTokenDecimals, getVerseSession } from '../global/write-session'
+import { readLiquidityQuote, resolveBrowserVerseSession } from '../global/execution-reads'
+import { getTokenDecimals } from '../global/write-session'
 
 const REFRESH_MS = 10_000
 
@@ -29,19 +27,20 @@ export type PoolMintQuote = {
 
 export function usePoolMintQuote({
   verseId,
+  chainId,
   enabled,
 }: {
   verseId: string | null
+  /** The page's view chain (execution chain) — the pool lives on its view chain */
+  chainId: number | null
   enabled: boolean
 }) {
-  const center = useAccountCenter()
-  const provider = useActiveEip1193Provider()
   const [quote, setQuote] = useState<PoolMintQuote | null>(null)
   const [pending, setPending] = useState(false)
   const [failed, setFailed] = useState(false)
   const staticRef = useRef<{
     key: string
-    reader: Awaited<ReturnType<typeof getVerseSession>>['reader']
+    reader: Awaited<ReturnType<typeof resolveBrowserVerseSession>>['reader']
     router: Hex
     uAsset: Hex
     memecoin: Hex
@@ -50,16 +49,12 @@ export function usePoolMintQuote({
   const seq = useRef(0)
 
   const read = useCallback(async (): Promise<PoolMintQuote | null> => {
-    const eoa = center.address as Hex | null
-    const chainId = center.chainId
-    if (!provider || !eoa || chainId == null || verseId == null) return null
-    const key = `${chainId}:${eoa.toLowerCase()}:${verseId}`
+    if (chainId == null || verseId == null) return null
+    const key = `${chainId}:${verseId}`
     let stat = staticRef.current?.key === key ? staticRef.current : null
     if (stat == null) {
-      const session = await getVerseSession({
-        provider,
-        chains: [chainId],
-        eoa,
+      const session = await resolveBrowserVerseSession({
+        chainId,
         verseId: BigInt(verseId),
       })
       const router = session.contracts.MemeverseSwapRouter as Hex | undefined
@@ -89,7 +84,7 @@ export function usePoolMintQuote({
       ratio: Number(amountA) / Number(amountB),
       polDecimals: stat.polDecimals,
     }
-  }, [center.address, center.chainId, provider, verseId])
+  }, [chainId, verseId])
 
   useEffect(() => {
     if (!enabled) return

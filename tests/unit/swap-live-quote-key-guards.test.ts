@@ -15,7 +15,7 @@ const mocks = vi.hoisted(() => ({
     MemeverseUniswapHook: '0x00000000000000000000000000000000000000c3',
     'OutrunPSM.UUSD': '0x00000000000000000000000000000000000000f2',
   } as Record<string, string>,
-  getVerseSession: vi.fn(async () => ({
+  resolveBrowserVerseSession: vi.fn(async () => ({
     reader: { read: mocks.readerRead },
     verse: {
       memecoin: '0x00000000000000000000000000000000000000b2',
@@ -23,6 +23,7 @@ const mocks = vi.hoisted(() => ({
       uAsset: '0x00000000000000000000000000000000000000a1',
     },
     contracts: {},
+    hook: '0x00000000000000000000000000000000000000c3',
   })),
 }));
 
@@ -48,10 +49,10 @@ vi.mock('../../components/global/execution-reads', () => ({
   readPTToken: vi.fn(),
   readSwapQuote: vi.fn(),
   readSwapSpotOutPerIn: vi.fn(),
+  resolveBrowserVerseSession: mocks.resolveBrowserVerseSession,
 }));
 vi.mock('../../components/global/write-session', () => ({
   getTokenDecimals: vi.fn(),
-  getVerseSession: mocks.getVerseSession,
 }));
 
 const BASE = {

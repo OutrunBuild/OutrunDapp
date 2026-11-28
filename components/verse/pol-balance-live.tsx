@@ -14,14 +14,15 @@ import { useVerseBalances } from './trade-balances'
 export function PolBalanceLive({
   locale,
   verseId,
-  governanceChain,
+  viewChain,
   fallback,
   market,
   uAssetUsd,
 }: {
   locale: Locale
   verseId: string
-  governanceChain: number
+  /** Detail page view chain for the shared wallet probe (POL is chain-local) */
+  viewChain: number
   /** SSR slot value (sample; null on onchain builds) */
   fallback: number | null
   /** POL/uAsset pool market price; 0=empty pool, null=read failed (unknown — hides the ≈ valuation) */
@@ -29,7 +30,7 @@ export function PolBalanceLive({
   /** uAsset USD sample; null=hides the ≈ valuation */
   uAssetUsd: number | null
 }) {
-  const live = useVerseBalances({ verseId, governanceChain })
+  const live = useVerseBalances({ verseId, chainId: viewChain })
   const myPol = live?.pol ?? fallback
   // Exact read wins for the balance display (the float alias only feeds the ≈ valuation,
   // an estimate by construction)
@@ -47,12 +48,49 @@ export function PolBalanceLive({
           : '--'}
       {estUsd != null ? (
         <span className="pol-card__est">
-          {/* ≈ is the separator (same as the pol-twin USD echo row); a "· ≈"
+          {/* ≈ is the separator; a "· ≈"
               double punctuation would leave a stranded · at line start after
               wrapping on mobile */}
           ≈ {estUsd}
         </span>
       ) : null}
     </strong>
+  )
+}
+
+/** PT/YT twin-well balance row (same probe as PolBalanceLive; the wells' nominal rows are
+ * server-rendered, the wallet's PT/YT holdings land client-side only). Absent PT/YT
+ * deployments read as the probe's zero leg — an honest 0, never '--'. */
+export function PtYtBalanceLive({
+  locale,
+  verseId,
+  viewChain,
+  kind,
+  fallback,
+  symbol,
+}: {
+  locale: Locale
+  verseId: string
+  /** Detail page view chain for the shared wallet probe (PT/YT are chain-local) */
+  viewChain: number
+  /** Which twin-well leg to read */
+  kind: 'pt' | 'yt'
+  /** SSR slot value (null on onchain builds; account-scoped by data boundary) */
+  fallback: number | null
+  /** Unit ticker shown after the amount (PT-/YT-<verse symbol>) */
+  symbol: string
+}) {
+  const live = useVerseBalances({ verseId, chainId: viewChain })
+  const exact = live?.exact[kind] ?? null
+  const alias = live?.[kind] ?? fallback
+  return (
+    <span className="pol-twin__balance-value" data-numeric>
+      {exact != null
+        ? fmtTokenAmountExact(exact.base, exact.decimals, locale)
+        : alias != null
+          ? formatAmount(alias, locale)
+          : '--'}
+      <span className="ax-ticker">{symbol}</span>
+    </span>
   )
 }

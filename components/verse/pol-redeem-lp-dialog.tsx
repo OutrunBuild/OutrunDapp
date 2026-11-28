@@ -1,29 +1,32 @@
 'use client'
 
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 import type { Locale, PolPosition, Verse } from '@/lib/data/site-data'
 
 import { getCopy } from '../global/copy'
-import { ActionDialogShell } from '../global/action-dialogs'
+import { ActionDialogShell, DialogCta } from '../global/action-dialogs'
 import { useVerseBalances } from './trade-balances'
 import { useAccountCenter } from '../global/use-account-center'
+import { useEnsureExecutionChain } from '../global/use-execution-chain'
 import { useTxCenter, useClearOnConfirmed, type WriteSpec } from '../global/use-tx-center'
 import { useTxConfirm, TxConfirmDialog, type ConfirmReview } from '../global/tx-confirm-dialog'
 import { TxProgressDialog } from '../global/tx-progress-dialog'
 import { TxSuccessDialog, type TxSuccessRow } from '../global/tx-success-dialog'
 import { useTxSuccessGate } from '../global/use-tx-success'
-import { readAllowances } from '../global/execution-reads'
+import { readAllowances, readStaticCall, resolvePoolTokens } from '../global/execution-reads'
 import { getTokenDecimals, getVerseSession } from '../global/write-session'
+import { useVerseSessionPrefetchOn } from '../global/use-verse-session-prefetch'
 import { getActiveEip1193Provider } from '@/lib/web3/active-provider'
 import {
   approvalCall,
   buildSessionWrite,
   redeemMemecoinLiquidityCall,
 } from '@/lib/web3/session-actions'
+import { swapRouterAbi } from '@/lib/web3/abis'
 import { useParams } from 'next/navigation'
 import { parseVerseIdParam } from '../global/routes'
-import { SwitchChainCta, useVerseExecChain } from '../global/switch-chain-cta'
+import { useVerseExecChain } from './view-exec-chain'
 import { formatUnits, type Hex } from 'viem'
 import { toBaseUnits } from '@/lib/web3/base-units'
 import { AMOUNT_MAX_CHARS, amountToInputString, sanitizeAmount, trimFractionZeros, typedAmountPositive } from '../global/amount-input'
@@ -64,7 +67,8 @@ export function PolRedeemLpDialog({
   const common = getCopy(locale).common
   const center = useAccountCenter()
   const { connected, connectAction: toggle } = center
-  const { execChain, wrongChain, switchChain } = useVerseExecChain(verse.governanceChain)
+  const { execChain } = useVerseExecChain(verse.chainId)
+  const ensureExecutionChain = useEnsureExecutionChain()
   const tx = useTxCenter()
   const confirm = useTxConfirm(locale, tx)
   const { successOpen, setSuccessOpen, receipt } = useTxSuccessGate(tx)
@@ -73,11 +77,17 @@ export function PolRedeemLpDialog({
   const params = useParams()
   const rawVerseId = params?.verseId
   const verseId = parseVerseIdParam(rawVerseId)
+  // Opening the dialog is the use that warms the write's session static half (never page
+  // mount: a reader-only visit costs no read); the click then lands on a warm cache.
+  const [open, setOpen] = useState(false)
+  useVerseSessionPrefetchOn(open, {
+    chainId: execChain,
+    verseId: verseId != null ? BigInt(verseId) : null,
+  })
   // Opens with empty input (amount input defaults to empty 0.00, not prefilled with balance)
   const [amount, setAmount] = useState('')
   const [resolving, setResolving] = useState(false)
   const [resolveFailed, setResolveFailed] = useState(false)
-  const balanceErrorId = useId()
   useClearOnConfirmed(tx.display, () => setAmount(''))
 
   // Wallet-provider POL balance (onchain builds); re-reads when a redeem confirms here.
@@ -91,7 +101,7 @@ export function PolRedeemLpDialog({
   }, [tx.display])
   const live = useVerseBalances({
     verseId,
-    governanceChain: verse.governanceChain,
+    chainId: verse.chainId,
     refreshKey: settleTick,
   })
   const myPolLive = live?.pol ?? pol.myPol
@@ -123,36 +133,73 @@ export function PolRedeemLpDialog({
   const executionReady =
     center.source === 'real' &&
     connected &&
-    center.chainSupported &&
-    !wrongChain &&
-    center.chainId != null &&
     center.address != null &&
     verseId != null
 
   async function startRedeemReview(): Promise<void> {
     if (!executionReady || !valid || overBalance || balanceUnknown || resolving) return
-    setRedeemRows([
+    const polDisplay = formatAmount(Number(amount), locale)
+    const lpDisplay = lpOut != null ? formatAmount(lpOut, locale) : '—'
+    // Receipt rows for the redeem echo: `streams` enriches legs once the session resolves
+    // (null on the early click call — the confirm stage paints quotes only).
+    const redeemRows = (
+      streams: null | {
+        eoa: Hex
+        polToken: Hex
+        polDecimals: number
+        lpToken: Hex | null
+        lpDecimals: number | null
+      },
+    ): TxSuccessRow[] => [
       {
         label: common.txYouRedeemed,
-        value: formatAmount(Number(amount), locale),
+        value: polDisplay,
         symbol: polSymbol,
+        ...(streams
+          ? {
+              echo: {
+                eoa: streams.eoa,
+                token: streams.polToken,
+                side: 'out' as const,
+                decimals: streams.polDecimals,
+              },
+            }
+          : {}),
       },
       {
         label: common.txReceived,
-        value: lpOut != null ? formatAmount(lpOut, locale) : '—',
+        value: lpDisplay,
         symbol: 'LP',
+        ...(streams && streams.lpToken != null && streams.lpDecimals != null
+          ? {
+              echo: {
+                eoa: streams.eoa,
+                token: streams.lpToken,
+                side: 'in' as const,
+                decimals: streams.lpDecimals,
+              },
+            }
+          : {}),
       },
-    ])
+    ]
+    setRedeemRows(redeemRows(null))
     const provider = getActiveEip1193Provider()
     const eoa = center.address as Hex | null
-    const chainId = center.chainId
+    const chainId = execChain
     if (!provider || !eoa || chainId == null || verseId == null) return
     setResolving(true)
     setResolveFailed(false)
     try {
-      // 静态半命中页面预热缓存（0 往返），点击链路只剩一轮并行 allowance 读
+      // The session static half was warmed when this dialog opened; the alignment above hands
+      // its chain to the resolve, so the session costs no probe and no read.
       // One executable chain: a provider answering another chain is refused (VerseChainError),
       // never silently read — these dialogs' figures are loaded for this chain only.
+      // Submission-time alignment: the wallet silently moves to the view chain before
+      // anything is read or signed.
+      if (!(await ensureExecutionChain(execChain))) {
+        setResolveFailed(true)
+        return
+      }
       const session = await getVerseSession({
         provider,
         chains: [chainId],
@@ -160,12 +207,38 @@ export function PolRedeemLpDialog({
         verseId: BigInt(verseId),
       })
       const launcher = session.launcher
-      const decimals = await getTokenDecimals(session.reader, chainId, session.verse.pol)
+      // Click-path budget (performance.md · 点击链路 RPC 预算): the write needs only the POL
+      // decimals (chain+token cache) and the allowance — one parallel round, nothing serial.
+      const [decimals, allowances] = await Promise.all([
+        getTokenDecimals(session.reader, chainId, session.verse.pol),
+        readAllowances(session.reader, eoa, [{ token: session.verse.pol, spender: launcher }]),
+      ])
+      const router = session.contracts.MemeverseSwapRouter as Hex | undefined
+      // The LP leg's echo needs the LP token contract + its decimals (deployment constants).
+      // The receipt only shows once the write lands seconds later, so this lookup never holds
+      // the click; a missing router/token only drops that echo, never the flow.
+      void (async () => {
+        const poolTokens = router
+          ? await resolvePoolTokens(session.reader, session, 'main', BigInt(verseId))
+          : null
+        const lpToken =
+          router != null && poolTokens != null
+            ? await readStaticCall<Hex>(session.reader, chainId, {
+                address: router,
+                abi: swapRouterAbi,
+                functionName: 'lpToken',
+                args: [poolTokens.base, poolTokens.quote],
+              })
+            : null
+        const lpDecimals =
+          lpToken != null ? await getTokenDecimals(session.reader, chainId, lpToken) : null
+        setRedeemRows(
+          redeemRows({ eoa, polToken: session.verse.pol, polDecimals: decimals, lpToken, lpDecimals }),
+        )
+      })().catch(() => undefined)
       const amountBase = toBaseUnits(amount, decimals)
       if (amountBase === 0n) throw new Error('typed amount below one base unit')
-      const [allowance] = await readAllowances(session.reader, eoa, [
-        { token: session.verse.pol, spender: launcher },
-      ])
+      const allowance = allowances[0] ?? 0n
       const approval =
         allowance < amountBase
           ? approvalCall(session.verse.pol, launcher, amountBase)
@@ -222,7 +295,7 @@ export function PolRedeemLpDialog({
 
   return (
     <>
-      <Dialog>
+      <Dialog open={open} onOpenChange={setOpen}>
       {/* data-slot pinned back to button: same as PolMintDialog — the theme bridge matches skins on [data-slot='button'] */}
       <DialogTrigger data-slot="button" render={<Button variant="outline" size="sm" />}>
         {copy.redeemPol}
@@ -267,15 +340,11 @@ export function PolRedeemLpDialog({
                 onChange={(event) => clean(event.target.value)}
                 aria-label={`${copy.redeemPol} ${polSymbol}`}
                 aria-invalid={overBalance || undefined}
-                aria-describedby={overBalance ? balanceErrorId : undefined}
               />
               <div className="swap-panel__token">
                 <strong>{polSymbol}</strong>
               </div>
             </div>
-            {overBalance ? (
-              <FieldError id={balanceErrorId}>{common.insufficientBalance}</FieldError>
-            ) : null}
           </div>
 
           <dl className="swap-panel__details">
@@ -287,29 +356,17 @@ export function PolRedeemLpDialog({
             </div>
           </dl>
 
-          {connected ? (
-            wrongChain ? (
-              <SwitchChainCta
-                locale={locale}
-                execChain={execChain}
-                chainName={verse.governanceChainName}
-                onSwitch={switchChain}
-                className="swap-panel__cta"
-              />
-            ) : (
-              <Button
-                className="swap-panel__cta"
-                disabled={!valid || overBalance || balanceUnknown || !executionReady || resolving || tx.running || confirm.preparing || confirm.open}
-                onClick={() => void startRedeemReview()}
-              >
-                {copy.redeemPol}
-              </Button>
-            )
-          ) : (
-            <Button className="swap-panel__cta" onClick={toggle}>
-              {copy.swapCta}
-            </Button>
-          )}
+          <DialogCta
+            locale={locale}
+            connected={connected}
+            onConnect={toggle}
+            onAction={() => void startRedeemReview()}
+            // The blocking reason rides the CTA's text (unified swap-panel convention).
+            label={overBalance ? common.insufficientBalanceCta : copy.redeemPol}
+            connectLabel={copy.swapCta}
+            busy={resolving || confirm.preparing}
+            disabled={!valid || overBalance || balanceUnknown || !executionReady || resolving || tx.running || confirm.preparing || confirm.open}
+          />
           {resolveFailed ? <FieldError>{common.degrade.errorBody}</FieldError> : null}
       </ActionDialogShell>
       </Dialog>
@@ -326,6 +383,10 @@ export function PolRedeemLpDialog({
         locale={locale}
         title={copy.redeemPolDialogTitle}
         state={tx.display}
+        txHash={tx.context.txHash}
+        txChainId={tx.context.chainId}
+        errorKind={tx.context.errorKind}
+        submitted={tx.context.submitted}
         open={tx.active && !successOpen}
         onDismiss={tx.reset}
       />
@@ -337,6 +398,7 @@ export function PolRedeemLpDialog({
         rows={redeemRows}
         txHash={receipt?.hash}
         txChainId={receipt?.chainId}
+        receiptLogs={receipt?.logs ?? null}
         open={successOpen}
         onOpenChange={(next) => {
           setSuccessOpen(next)

@@ -16,7 +16,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Hex } from 'viem'
 
-import { useActiveEip1193Provider } from '@/lib/web3/active-provider'
 import { splitterAbi } from '@/lib/web3/abis'
 import { slipDown, slipUp, toBaseUnits } from '@/lib/web3/base-units'
 import {
@@ -31,7 +30,8 @@ import { limitForDirection, type PoolKey } from '@/lib/web3/session-actions'
 
 import { readPoolKey, readSwapQuote, type ContractReader } from '../global/execution-reads'
 import { useAccountCenter } from '../global/use-account-center'
-import { getTokenDecimals, getVerseSession } from '../global/write-session'
+import { getTokenDecimals } from '../global/write-session'
+import { resolveBrowserVerseSession } from '../global/execution-reads'
 
 const REFRESH_MS = 10_000
 const DEBOUNCE_MS = 400
@@ -151,16 +151,15 @@ export async function readFlashQuote(input: {
     slippageBps,
     flash,
     wrapperBase: uAssetOut,
-    wrapper: reqQuote,
+      wrapper: reqQuote,
     flashZeroForOne,
     wrapperZeroForOne,
   })
   return { quote, wrapperKey }
-}
+  }
 
 type FlashStatic = {
   key: string
-  provider: unknown
   reader: ContractReader
   router: Hex
   splitter: Hex
@@ -183,6 +182,7 @@ export type FlashQuoteState = {
 
 export function useFlashQuote({
   verseId,
+  chainId,
   mode,
   asset,
   ytAmount,
@@ -190,6 +190,8 @@ export function useFlashQuote({
   enabled,
 }: {
   verseId: string | null
+  /** The page's view chain (execution chain) — the flash legs live on its view chain */
+  chainId: number | null
   mode: FlashMode
   asset: FlashAsset
   ytAmount: string
@@ -197,7 +199,6 @@ export function useFlashQuote({
   enabled: boolean
 }): FlashQuoteState {
   const center = useAccountCenter()
-  const provider = useActiveEip1193Provider()
   const [quote, setQuote] = useState<FlashQuote | null>(null)
   const [wrapperKey, setWrapperKey] = useState<PoolKey | null>(null)
   const [decimals, setDecimals] = useState<FlashDecimals | null>(null)
@@ -209,18 +210,12 @@ export function useFlashQuote({
 
   const resolveStatic = useCallback(async (): Promise<FlashStatic | null> => {
     const eoa = center.address as Hex | null
-    const chainId = center.chainId
-    if (!provider || !eoa || chainId == null || verseId == null) return null
-    const key = `${chainId}:${eoa.toLowerCase()}:${verseId}`
-    const cached =
-      staticRef.current?.key === key && staticRef.current.provider === provider
-        ? staticRef.current
-        : null
+    if (chainId == null || !eoa || verseId == null) return null
+    const key = `${chainId}:${verseId}`
+    const cached = staticRef.current?.key === key ? staticRef.current : null
     if (cached) return cached
-    const session = await getVerseSession({
-      provider,
-      chains: [chainId],
-      eoa,
+    const session = await resolveBrowserVerseSession({
+      chainId,
       verseId: BigInt(verseId),
     })
     const router = session.contracts.MemeverseSwapRouter as Hex | undefined
@@ -235,13 +230,13 @@ export function useFlashQuote({
     const tuple = Array.isArray(raw) ? raw : Object.values(raw as Record<string, unknown>)
     const [pt, yt, pol] = tuple.map((value) => value as Hex)
     if (!pt || !yt || !pol) return null
-    const [ytDecimals, polDecimals] = await Promise.all([
+    const [ytDecimals, polDecimals, uAssetDecimals] = await Promise.all([
       getTokenDecimals(session.reader, chainId, yt),
       getTokenDecimals(session.reader, chainId, pol),
+      getTokenDecimals(session.reader, chainId, session.verse.uAsset),
     ])
     const stat: FlashStatic = {
       key,
-      provider,
       reader: session.reader,
       router,
       splitter,
@@ -249,12 +244,12 @@ export function useFlashQuote({
       decimals: {
         yt: ytDecimals,
         pol: polDecimals,
-        uAsset: session.uAssetDecimals,
+        uAsset: uAssetDecimals,
       },
     }
     staticRef.current = stat
     return stat
-  }, [center.address, center.chainId, provider, verseId])
+  }, [center.address, chainId, verseId])
 
   const readFull = useCallback(async (): Promise<
     (FlashQuoteRead & { decimals: FlashDecimals; tokens: FlashTokens }) | null

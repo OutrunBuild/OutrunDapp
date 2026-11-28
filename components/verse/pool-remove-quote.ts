@@ -4,18 +4,22 @@
  * Live Remove Liquidity quote: the router's current base/quote out for the typed LP amount.
  * The page data's lpPerQuote / reference ratio are snapshots; the router settles at the
  * pool's current state, so the form displays (and the confirm repeats) the same amount the
- * click will burn for.
+ * click will burn for. Rides the chain-scoped browser RPC — the view chain's quote is a
+ * wallet-independent read.
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Hex } from 'viem'
 
-import { useActiveEip1193Provider } from '@/lib/web3/active-provider'
 import { swapRouterAbi } from '@/lib/web3/abis'
 import { toBaseUnits } from '@/lib/web3/base-units'
 
-import { readLiquidityQuote, resolvePoolTokens } from '../global/execution-reads'
-import { useAccountCenter } from '../global/use-account-center'
-import { getTokenDecimals, getVerseSession } from '../global/write-session'
+import {
+  readLiquidityQuote,
+  readStaticCall,
+  resolveBrowserVerseSession,
+  resolvePoolTokens,
+} from '../global/execution-reads'
+import { getTokenDecimals } from '../global/write-session'
 
 const REFRESH_DEBOUNCE_MS = 400
 
@@ -27,7 +31,7 @@ export type PoolRemoveQuote = {
 
 type RemoveStatic = {
   key: string
-  reader: Awaited<ReturnType<typeof getVerseSession>>['reader']
+  reader: Awaited<ReturnType<typeof resolveBrowserVerseSession>>['reader']
   router: Hex
   base: Hex
   quote: Hex
@@ -41,16 +45,17 @@ type RemoveStatic = {
 export function usePoolRemoveQuote({
   poolId,
   verseId,
+  chainId,
   lpAmount,
   enabled,
 }: {
   poolId: string
   verseId: string | null
+  /** The page's view chain (execution chain) — the pool lives on its view chain */
+  chainId: number | null
   lpAmount: string
   enabled: boolean
 }) {
-  const center = useAccountCenter()
-  const provider = useActiveEip1193Provider()
   const [quote, setQuote] = useState<PoolRemoveQuote | null>(null)
   const [pending, setPending] = useState(false)
   const [failed, setFailed] = useState(false)
@@ -59,16 +64,12 @@ export function usePoolRemoveQuote({
 
   const read = useCallback(
     async (amount: string): Promise<PoolRemoveQuote | null> => {
-      const eoa = center.address as Hex | null
-      const chainId = center.chainId
-      if (!provider || !eoa || chainId == null || verseId == null) return null
-      const key = `${chainId}:${eoa.toLowerCase()}:${verseId}:${poolId}`
+      if (chainId == null || verseId == null) return null
+      const key = `${chainId}:${verseId}:${poolId}`
       let stat = staticRef.current?.key === key ? staticRef.current : null
       if (stat == null) {
-        const session = await getVerseSession({
-          provider,
-          chains: [chainId],
-          eoa,
+        const session = await resolveBrowserVerseSession({
+          chainId,
           verseId: BigInt(verseId),
         })
         const router = session.contracts.MemeverseSwapRouter as Hex | undefined
@@ -86,12 +87,14 @@ export function usePoolRemoveQuote({
         if (poolId === 'main') {
           lpDecimals = await getTokenDecimals(reader, chainId, session.verse.pol)
         } else {
-          const lpToken = (await reader.read({
+          // A pool pair's LP token is a deployment constant: the live quote's read warms the
+          // same cache the submit path uses, so the click never re-reads it.
+          const lpToken = await readStaticCall<Hex>(reader, chainId, {
             address: router,
             abi: swapRouterAbi,
             functionName: 'lpToken',
             args: [base, quote],
-          })) as Hex
+          })
           lpDecimals = await getTokenDecimals(reader, chainId, lpToken)
         }
         const [baseDecimals, quoteDecimals] = await Promise.all([
@@ -117,7 +120,7 @@ export function usePoolRemoveQuote({
         ratio: Number(amountB) / Number(amountA),
       }
     },
-    [center.address, center.chainId, poolId, provider, verseId],
+    [chainId, poolId, verseId],
   )
 
   useEffect(() => {

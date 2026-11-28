@@ -8,16 +8,17 @@
  *
  * Read once on open, then every 10s while the form is open (hidden tabs skip). The click
  * path calls `readRatio()` for a fresh value; a failed/empty-pool read leaves the caller on
- * its reference ratio.
+ * its reference ratio. Rides the chain-scoped browser RPC — the view chain's pool price is
+ * a wallet-independent read.
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Hex } from 'viem'
 
-import { useActiveEip1193Provider } from '@/lib/web3/active-provider'
-
-import { readLiquidityQuote, resolvePoolTokens } from '../global/execution-reads'
-import { getVerseSession } from '../global/write-session'
-import { useAccountCenter } from '../global/use-account-center'
+import {
+  readLiquidityQuote,
+  resolveBrowserVerseSession,
+  resolvePoolTokens,
+} from '../global/execution-reads'
 
 const REFRESH_MS = 10_000
 /** Reference liquidity for the ratio quote: the amounts are linear in liquidity, so a
@@ -36,27 +37,24 @@ export type PoolLiveRatio = {
 export function usePoolLiveRatio({
   poolId,
   verseId,
+  chainId,
   enabled,
 }: {
   poolId: string
   verseId: string | null
+  /** The page's view chain (execution chain) — the pool lives on its view chain */
+  chainId: number | null
   enabled: boolean
 }): PoolLiveRatio {
-  const center = useAccountCenter()
-  const provider = useActiveEip1193Provider()
   const [ratio, setRatio] = useState<number | null>(null)
   const [pending, setPending] = useState(false)
   const [failed, setFailed] = useState(false)
   const seq = useRef(0)
 
   const readRatio = useCallback(async (): Promise<number | null> => {
-    const eoa = center.address as Hex | null
-    const chainId = center.chainId
-    if (!provider || !eoa || chainId == null || verseId == null) return null
-    const session = await getVerseSession({
-      provider,
-      chains: [chainId],
-      eoa,
+    if (chainId == null || verseId == null) return null
+    const session = await resolveBrowserVerseSession({
+      chainId,
       verseId: BigInt(verseId),
     })
     const router = session.contracts.MemeverseSwapRouter as Hex | undefined
@@ -76,7 +74,7 @@ export function usePoolLiveRatio({
     )
     if (amountA <= 0n) return null
     return Number(amountB) / Number(amountA)
-  }, [center.address, center.chainId, poolId, provider, verseId])
+  }, [chainId, poolId, verseId])
 
   useEffect(() => {
     if (!enabled) return

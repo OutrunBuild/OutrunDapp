@@ -5,9 +5,10 @@ import { useEffect, useId, useRef, useState } from 'react'
 import type { Locale, PolPosition, Verse } from '@/lib/data/site-data'
 
 import { getCopy } from '../global/copy'
-import { ActionDialogShell } from '../global/action-dialogs'
+import { ActionDialogShell, DialogCta } from '../global/action-dialogs'
 import { useVerseBalances } from './trade-balances'
 import { useAccountCenter } from '../global/use-account-center'
+import { useEnsureExecutionChain } from '../global/use-execution-chain'
 import { useTxCenter, useClearOnConfirmed, type WriteSpec } from '../global/use-tx-center'
 import { useTxConfirm, TxConfirmDialog, type ConfirmReview } from '../global/tx-confirm-dialog'
 import { TxProgressDialog } from '../global/tx-progress-dialog'
@@ -15,9 +16,11 @@ import { TxSuccessDialog, type TxSuccessRow } from '../global/tx-success-dialog'
 import { useTxSuccessGate } from '../global/use-tx-success'
 import {
   readAllowances,
+  readStaticCall,
   type ContractReader,
 } from '../global/execution-reads'
 import { getTokenDecimals, getVerseSession } from '../global/write-session'
+import { useVerseSessionPrefetchOn } from '../global/use-verse-session-prefetch'
 import { splitterAbi } from '@/lib/web3/abis'
 import { getActiveEip1193Provider } from '@/lib/web3/active-provider'
 import {
@@ -28,7 +31,7 @@ import {
 } from '@/lib/web3/session-actions'
 import { useParams } from 'next/navigation'
 import { parseVerseIdParam } from '../global/routes'
-import { SwitchChainCta, useVerseExecChain } from '../global/switch-chain-cta'
+import { useVerseExecChain } from './view-exec-chain'
 import { formatUnits, type Hex } from 'viem'
 import { toBaseUnits } from '@/lib/web3/base-units'
 import { AMOUNT_MAX_CHARS, amountToInputString, sanitizeAmount, trimFractionZeros, typedAmountPositive } from '../global/amount-input'
@@ -85,7 +88,8 @@ export function PolRedeemPtYtDialog({
   const common = getCopy(locale).common
   const center = useAccountCenter()
   const { connected, connectAction: toggle } = center
-  const { execChain, wrongChain, switchChain } = useVerseExecChain(verse.governanceChain)
+  const { execChain } = useVerseExecChain(verse.chainId)
+  const ensureExecutionChain = useEnsureExecutionChain()
   const tx = useTxCenter()
   const confirm = useTxConfirm(locale, tx)
   const { successOpen, setSuccessOpen, receipt } = useTxSuccessGate(tx)
@@ -94,13 +98,19 @@ export function PolRedeemPtYtDialog({
   const params = useParams()
   const rawVerseId = params?.verseId
   const verseId = parseVerseIdParam(rawVerseId)
+  const [open, setOpen] = useState(false)
+  // Opening the dialog is the use that warms the write's session static half (never page
+  // mount: a reader-only visit costs no read); the click then lands on a warm cache.
+  useVerseSessionPrefetchOn(open, {
+    chainId: execChain,
+    verseId: verseId != null ? BigInt(verseId) : null,
+  })
   // Opens with empty input (amount input defaults to empty 0.00, not prefilled with balance);
   // recalculates as usual after clearing/changing the number
   const [amount, setAmount] = useState('')
   const [resolving, setResolving] = useState(false)
   const [resolveFailed, setResolveFailed] = useState(false)
   const receiveLabelId = useId()
-  const balanceErrorId = useId()
   useClearOnConfirmed(tx.display, () => setAmount(''))
 
   // Wallet-provider PT/YT balances (onchain builds); re-reads when a redeem confirms here.
@@ -114,7 +124,7 @@ export function PolRedeemPtYtDialog({
   }, [tx.display])
   const live = useVerseBalances({
     verseId,
-    governanceChain: verse.governanceChain,
+    chainId: verse.chainId,
     refreshKey: settleTick,
   })
 
@@ -154,68 +164,107 @@ export function PolRedeemPtYtDialog({
   const executionReady =
     center.source === 'real' &&
     connected &&
-    center.chainSupported &&
-    !wrongChain &&
-    center.chainId != null &&
     center.address != null &&
     verseId != null
 
   async function startRedeemReview(): Promise<void> {
     if (!executionReady || !valid || overBalance || balanceUnknown || resolving) return
-    setRedeemRows(
+    const redeemedDisplay = formatAmount(parsed, locale)
+    const redeemedSymbol = mode === 'pt' ? ptSymbol : ytSymbol
+    const uAssetDisplay =
       mode === 'pt'
+        ? ptOut != null
+          ? `≈ ${formatAmount(ptOut, locale)}`
+          : null
+        : ytUAssetOut != null
+          ? `≈ ${formatAmount(ytUAssetOut, locale)}`
+          : null
+    const memeDisplay = mode === 'yt' && ytMemeOut != null ? `≈ ${formatAmount(ytMemeOut, locale)}` : null
+    // Receipt rows for the redeem echo: `streams` enriches legs once the session resolves
+    // (null on the early click call — the confirm stage paints quotes only).
+    const redeemRows = (
+      streams: null | {
+        eoa: Hex
+        burnToken: Hex
+        burnDecimals: number
+        uAsset: Hex
+        uAssetDecimals: number
+        meme: Hex
+        memeDecimals: number
+      },
+    ): TxSuccessRow[] => [
+      {
+        label: common.txYouRedeemed,
+        value: redeemedDisplay,
+        symbol: redeemedSymbol,
+        ...(streams
+          ? {
+              echo: {
+                eoa: streams.eoa,
+                token: streams.burnToken,
+                side: 'out' as const,
+                decimals: streams.burnDecimals,
+              },
+            }
+          : {}),
+      },
+      ...(uAssetDisplay != null
         ? [
             {
-              label: common.txYouRedeemed,
-              value: formatAmount(parsed, locale),
-              symbol: ptSymbol,
+              label: common.txReceived,
+              value: uAssetDisplay,
+              symbol: verse.raiseAsset ?? undefined,
+              ...(streams
+                ? {
+                    echo: {
+                      eoa: streams.eoa,
+                      token: streams.uAsset,
+                      side: 'in' as const,
+                      decimals: streams.uAssetDecimals,
+                    },
+                  }
+                : {}),
             },
-            ...(ptOut != null
-              ? [
-                  {
-                    label: common.txReceived,
-                    value: `≈ ${formatAmount(ptOut, locale)}`,
-                    symbol: verse.raiseAsset ?? undefined,
-                  },
-                ]
-              : []),
           ]
-        : [
+        : []),
+      ...(memeDisplay != null
+        ? [
             {
-              label: common.txYouRedeemed,
-              value: formatAmount(parsed, locale),
-              symbol: ytSymbol,
+              label: common.txReceived,
+              value: memeDisplay,
+              symbol: verse.symbol,
+              ...(streams
+                ? {
+                    echo: {
+                      eoa: streams.eoa,
+                      token: streams.meme,
+                      side: 'in' as const,
+                      decimals: streams.memeDecimals,
+                    },
+                  }
+                : {}),
             },
-            ...(ytUAssetOut != null
-              ? [
-                  {
-                    label: common.txReceived,
-                    value: `≈ ${formatAmount(ytUAssetOut, locale)}`,
-                    symbol: verse.raiseAsset ?? undefined,
-                  },
-                ]
-              : []),
-            ...(ytMemeOut != null
-              ? [
-                  {
-                    label: common.txReceived,
-                    value: `≈ ${formatAmount(ytMemeOut, locale)}`,
-                    symbol: verse.symbol,
-                  },
-                ]
-              : []),
-          ],
-    )
+          ]
+        : []),
+    ]
+    setRedeemRows(redeemRows(null))
     const provider = getActiveEip1193Provider()
     const eoa = center.address as Hex | null
-    const chainId = center.chainId
+    const chainId = execChain
     if (!provider || !eoa || chainId == null || verseId == null) return
     setResolving(true)
     setResolveFailed(false)
     try {
-      // 静态半命中页面预热缓存（0 往返），点击链路只剩一轮并行 allowance 读
+      // The session static half was warmed when this dialog opened; the alignment above hands
+      // its chain to the resolve, so the session costs no probe and no read.
       // One executable chain: a provider answering another chain is refused (VerseChainError),
       // never silently read — these dialogs' figures are loaded for this chain only.
+      // Submission-time alignment: the wallet silently moves to the view chain before
+      // anything is read or signed.
+      if (!(await ensureExecutionChain(execChain))) {
+        setResolveFailed(true)
+        return
+      }
       const session = await getVerseSession({
         provider,
         chains: [chainId],
@@ -225,16 +274,39 @@ export function PolRedeemPtYtDialog({
       const splitter = session.contracts.POLSplitter as Hex | undefined
       if (!splitter) throw new Error('outrun: POLSplitter missing')
       const reader: ContractReader = session.reader
-      const burnToken = (await reader.read({
+      // PT/YT deploy once per verse: deployment constants, read once per chain.
+      const burnToken = await readStaticCall<Hex>(reader, chainId, {
         address: splitter,
         abi: splitterAbi,
         functionName: mode === 'pt' ? 'getPT' : 'getYT',
         args: [BigInt(verseId)],
-      })) as Hex
-      const decimals = await getTokenDecimals(reader, chainId, burnToken)
+      })
+      // Click-path budget (performance.md · 点击链路 RPC 预算): the burn token's decimals, the
+      // receipt's other decimals and the allowance do not depend on each other — one round.
+      const [decimals, allowances, echoDecimals] = await Promise.all([
+        getTokenDecimals(reader, chainId, burnToken),
+        readAllowances(reader, eoa, [{ token: burnToken, spender: splitter }]),
+        Promise.all([
+          getTokenDecimals(reader, chainId, session.verse.uAsset),
+          getTokenDecimals(reader, chainId, session.verse.memecoin),
+        ]),
+      ])
+      // Echo streams are now resolvable: the same click-time displays re-set with addresses
+      // so the receipt's real Transfers replace the quotes on the success dialog.
+      setRedeemRows(
+        redeemRows({
+          eoa,
+          burnToken,
+          burnDecimals: decimals,
+          uAsset: session.verse.uAsset,
+          uAssetDecimals: echoDecimals[0] ?? decimals,
+          meme: session.verse.memecoin,
+          memeDecimals: echoDecimals[1] ?? decimals,
+        }),
+      )
       const amountBase = toBaseUnits(amount, decimals)
       if (amountBase === 0n) throw new Error('typed amount below one base unit')
-      const [allowance] = await readAllowances(reader, eoa, [{ token: burnToken, spender: splitter }])
+      const allowance = allowances[0] ?? 0n
       const approval =
         allowance < amountBase
           ? approvalCall(burnToken, splitter, amountBase)
@@ -316,7 +388,7 @@ export function PolRedeemPtYtDialog({
 
   return (
     <>
-      <Dialog>
+      <Dialog open={open} onOpenChange={setOpen}>
       {/* data-slot pinned back to button: same as PolMintDialog — the theme bridge matches skins on [data-slot='button'] */}
       <DialogTrigger data-slot="button" render={<Button variant="outline" size="sm" />}>
         {mode === 'pt' ? copy.redeemPt : copy.redeemYt}
@@ -368,15 +440,11 @@ export function PolRedeemPtYtDialog({
                 onChange={(event) => clean(event.target.value)}
                 aria-label={`${mode === 'pt' ? copy.redeemPt : copy.redeemYt} ${tokenSymbol}`}
                 aria-invalid={overBalance || undefined}
-                aria-describedby={overBalance ? balanceErrorId : undefined}
               />
               <div className="swap-panel__token">
                 <strong>{tokenSymbol}</strong>
               </div>
             </div>
-            {overBalance ? (
-              <FieldError id={balanceErrorId}>{common.insufficientBalance}</FieldError>
-            ) : null}
           </div>
 
           {/* Receive box (same style as the input box,
@@ -443,29 +511,21 @@ export function PolRedeemPtYtDialog({
             </div>
           )}
 
-          {connected ? (
-            wrongChain ? (
-              <SwitchChainCta
-                locale={locale}
-                execChain={execChain}
-                chainName={verse.governanceChainName}
-                onSwitch={switchChain}
-                className="swap-panel__cta"
-              />
-            ) : (
-              <Button
-                className="swap-panel__cta"
-                disabled={!valid || overBalance || balanceUnknown || !executionReady || resolving || tx.running || confirm.preparing || confirm.open}
-                onClick={() => void startRedeemReview()}
-              >
-                {mode === 'pt' ? copy.redeemPt : copy.redeemYt}
-              </Button>
-            )
-          ) : (
-            <Button className="swap-panel__cta" onClick={toggle}>
-              {copy.swapCta}
-            </Button>
-          )}
+          <DialogCta
+            locale={locale}
+            connected={connected}
+            onConnect={toggle}
+            onAction={() => void startRedeemReview()}
+            // The blocking reason rides the CTA's text (unified swap-panel convention).
+            label={overBalance
+              ? common.insufficientBalanceCta
+              : mode === 'pt'
+                ? copy.redeemPt
+                : copy.redeemYt}
+            connectLabel={copy.swapCta}
+            busy={resolving || confirm.preparing}
+            disabled={!valid || overBalance || balanceUnknown || !executionReady || resolving || tx.running || confirm.preparing || confirm.open}
+          />
           {resolveFailed ? <FieldError>{common.degrade.errorBody}</FieldError> : null}
       </ActionDialogShell>
       </Dialog>
@@ -482,6 +542,10 @@ export function PolRedeemPtYtDialog({
         locale={locale}
         title={mode === 'pt' ? copy.redeemPt : copy.redeemYt}
         state={tx.display}
+        txHash={tx.context.txHash}
+        txChainId={tx.context.chainId}
+        errorKind={tx.context.errorKind}
+        submitted={tx.context.submitted}
         open={tx.active && !successOpen}
         onDismiss={tx.reset}
       />
@@ -493,6 +557,7 @@ export function PolRedeemPtYtDialog({
         rows={redeemRows}
         txHash={receipt?.hash}
         txChainId={receipt?.chainId}
+        receiptLogs={receipt?.logs ?? null}
         open={successOpen}
         onOpenChange={(next) => {
           setSuccessOpen(next)

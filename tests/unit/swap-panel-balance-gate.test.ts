@@ -22,6 +22,8 @@ const state = vi.hoisted(() => ({
   quote: 'ok' as 'ok' | 'pending' | 'failed',
   /** Last `active` flag the panel passed to the quote hook (false = no request issued) */
   quoteActive: true as boolean,
+  /** Chain the balance probe was asked to read (the desk's view chain) */
+  probeChainId: 0 as number,
   tx: {
     active: false,
     display: 'idle' as string,
@@ -40,6 +42,7 @@ vi.mock('@/components/global/use-account-center', () => ({
     chainId: 97,
     chainSupported: true,
     connectAction: () => undefined,
+    switchChainAction: async () => false,
   }),
 }));
 
@@ -68,7 +71,14 @@ vi.mock('next/navigation', () => ({
 
 vi.mock('../../components/verse/trade-balances', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../components/verse/trade-balances')>();
-  return { ...actual, useTradeBalances: () => state.balances as VerseBalances | null };
+  return {
+    ...actual,
+    useTradeBalances: (input: { chainId: number }) => {
+      // The probe chain is part of the contract under test: it must be the desk's view chain.
+      state.probeChainId = input.chainId;
+      return state.balances as VerseBalances | null;
+    },
+  };
 });
 
 vi.mock('../../components/verse/swap-live-quote', async (importOriginal) => {
@@ -103,14 +113,6 @@ vi.mock('../../components/verse/swap-live-quote', async (importOriginal) => {
   };
 });
 
-vi.mock('@/components/global/switch-chain-cta', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@/components/global/switch-chain-cta')>();
-  return {
-    ...actual,
-    useVerseExecChain: () => ({ execChain: 97, wrongChain: false, switchChain: () => undefined }),
-  };
-});
-
 // The probe's landed shape for the uAsset sell leg (default direction): exact read 100 UUSD.
 const LANDED: VerseBalances = {
   memecoin: 0,
@@ -119,6 +121,7 @@ const LANDED: VerseBalances = {
   pt: 0,
   yt: 0,
   lp: { main: null, 'pol-uasset': null, 'pt-uasset': null, 'pt-pol': null },
+  lpSupply: { main: null, 'pol-uasset': null, 'pt-uasset': null, 'pt-pol': null },
   vault: null,
   exact: {
     memecoin: null,
@@ -145,11 +148,10 @@ function renderPanel() {
       reserves: [],
       reserveBalance: null,
       pol: null,
-      governanceChain: 97,
-      governanceChainName: 'BSC Testnet',
+      viewChain: 97,
     }),
   );
-  const input = screen.getByLabelText('Sell UUSD');
+  const input = screen.getByLabelText('Pay UUSD');
   const cta = () => document.querySelector<HTMLButtonElement>('.swap-panel__cta');
   return { input, cta };
 }
@@ -159,6 +161,7 @@ beforeEach(() => {
   state.amount = '';
   state.quote = 'ok';
   state.quoteActive = true;
+  state.probeChainId = 0;
 });
 
 afterEach(() => {
@@ -182,6 +185,8 @@ describe('SwapPanel sell-leg balance gate', () => {
     state.amount = '1';
     const { input, cta } = renderPanel();
 
+    // The balance probe must read the desk's chain (viewChain=97), never the header pick.
+    expect(state.probeChainId).toBe(97);
     fireEvent.change(input, { target: { value: '1' } });
     await waitFor(() => {
       expect(cta()?.disabled).toBe(false);

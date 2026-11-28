@@ -1,5 +1,6 @@
 // Live flash quote reads (design §4): three chained quoteSwap calls for uAsset mode, one for
-// POL mode, one slippage application on the user's final amount, and the limit derivation that
+// POL mode, one slippage application on the user's final amount, the limit derivation that
+// must follow PT/POL ordering instead of a hardcoded bound, and the flash-leg limit derivation that
 // must follow PT/POL ordering instead of a hardcoded bound.
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Hex } from 'viem';
@@ -165,7 +166,7 @@ describe('readFlashQuote', () => {
 
   it('re-reads the wrapper for every slippage value (no stale bound)', async () => {
     state.quotes.push(
-      { input: 1000n, output: 900n },
+      { input: 1000n, output: 900n }, // flash
       { input: 200n, output: 100n },
       { input: 201n, output: 101n },
     );
@@ -185,7 +186,7 @@ describe('readFlashQuote', () => {
     const firstCalls = state.calls.length;
 
     state.quotes.push(
-      { input: 1000n, output: 900n },
+      { input: 1000n, output: 900n }, // flash
       { input: 200n, output: 100n },
       { input: 202n, output: 102n },
     );
