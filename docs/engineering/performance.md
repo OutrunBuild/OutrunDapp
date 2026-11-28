@@ -9,25 +9,50 @@
   - 参考实现：`components/faucet/faucet-claims.tsx` 的 `probeRef`（按 symbol 合并、只重读本次领取的币种）。
 - **写后刷新 = 双层管线，禁止裸 `router.refresh()`**：写确认后受影响数字的立即刷新不得依赖单独的 `router.refresh()`。
   - 原因：服务端数据走 30s/60s stale-while-revalidate 缓存（`onchain-source.ts` 的 `cachedConfig`、`graph-repository.ts` 的 `cached()`）——TTL 内当次渲染重放交易前数值，TTL 外也是先发旧值、后台 revalidation 落地后无再渲染；subgraph 聚合另叠加索引滞后。
-  - **显示链口径**：创世逐链结算，聚合类显示（阈值进度表/参与面板聚合/可预购余量）跟随钱包实链（限 verse 落地集内；越集或断连回退 canonical 副本链 SSR 值）。
-    - 基线 = `getVerse` 逐链行 `chainAggregates`；非 canonical 链的余量等即时值只能来自客户端探针。
-    - 个人全链合计（「你的参与」）= 本链钱包 provider 读 + 兄弟链 on-demand server action（`lib/data/verse-reads.ts`）。
+  - **显示链口径**：创世逐链结算，聚合类显示（阈值进度表/参与面板聚合/可预购余量/推进钮标签）跟随**页面渲染链**（`verse.chainId`，即服务端按 `?chain=` 渲染的那条链）——一屏一链，客户端链选择器只写页面链、数据随路由落地一起切；不再按钱包实链或客户端 pick 取值。
+    - 基线 = `getVerse` 逐链行 `chainAggregates`；该链的即时值来自客户端探针（浏览器 RPC，钱包无关）。
+    - 个人全链合计（「你的参与」）= 渲染链的钱包 provider 读 + 兄弟链 on-demand server action（`lib/data/verse-reads.ts`）。
     - 参与地址 = omni 合计（逐链去重计数求和，跨链无身份可用）。
   - **即时层（客户端探针）**：触发 = 写确认（`tx.display === 'confirmed'`）或账号/链切换；数据源 = 钱包 provider（与 receipt 同链同源），定向重读本次写影响的项、直接更新显示位。
     - 参考实现 = `components/verse/genesis-live.tsx`（`VerseLiveProvider` + `writeNonce` 信号）与 faucet `probeRef`。
-    - 确认窗口兜底：`notifyVerseWrite` 除立即 bump 外在 +3s/+8s 各补一次（`verse-write-signal.ts`）——负载均衡公共 RPC 的 read-after-write 不一致会让立即重读撞上未同步节点，而成功的 run 不重试，旧值会钉死到下一个无关触发器；新写清理旧窗口，固定爆发、非轮询。同参数探针共享在途 run（`trade-balances.ts` in-flight map），每次 bump 的成本是每读取形状一份批量读而非每挂载实例一份（同页通常两形状：带/不带 uAssetSymbol）。
+    - 确认窗口兜底：`notifyVerseWrite`（tx center chokepoint 与跨链转账记录模块的到账时刻两个调用方）除立即 bump 外在 +3s/+8s 各补一次（`verse-write-signal.ts`）——负载均衡公共 RPC 的 read-after-write 不一致会让立即重读撞上未同步节点，而成功的 run 不重试，旧值会钉死到下一个无关触发器；新写清理旧窗口，固定爆发、非轮询。同参数探针共享在途 run（`trade-balances.ts` in-flight map），每次 bump 的成本是每读取形状一份批量读而非每挂载实例一份（同页通常两形状：带/不带 uAssetSymbol）。
     - 失败语义 = 只在钱包实链 ∈ 落地集时落值；读失败保持基线值（null 不覆盖）；账号/链/verse 变化清空（全量重置白名单点）。
   - **中央层（服务端收敛，新写面零接线）**：触发 = `use-tx-center` 见 `outcome === 'confirmed'`，统一调 server action `refreshVerseAfterWrite`（`lib/data/write-refresh.ts`，自动携带本笔 tx hash）；作用域 = `WriteSpec.writeScope` 声明：`{ kind: 'verse', chainId, verseId }` 走 server action 收敛；`{ kind: 'portfolio', chainId }` 只触发客户端探针重跑（个人数值全为钱包 provider 读，服务端面无个人状态，无 server refresh 可言）。
     - 顺序 = 先等 subgraph 索引追平写入区块（receipt 区块定位，读不到回退安全头），再失效两层缓存（`GraphRepository.invalidateVerse` + `onchain-source invalidateVerseConfig`，含磁盘 seed），预热 `getVerse` 后 `router.refresh()`。
     - 轮询必须有界：失效早了冷读会把交易前数值重新入缓存并重置 TTL。
     - 收益 = 页面全部服务端数字（进度条/参与地址/门槛/未来新增字段）一次收敛。
   - **新增写面的义务**：spec 带 `writeScope`（凡有服务端渲染依赖）+ 数值面板接探针；漏声明 scope 的面中央层兜不住。
-- **点击链路 RPC 预算**：交易弹窗的点击链路禁止串行静态读与展示读。
-  - 静态半（verse 元组、部署表、token decimals）在首次交互时由 `prefetchVerseSession` 预热；点击时 `getVerseSession` / `getTokenDecimals` 命中缓存（`components/global/write-session.ts`）。
-  - 会话按「同落地链 + verse + account」合并：只有一个在途解析；调用必带 `chains` 允许集；会话按 provider 探到的实链缓存。
+- **点击链路 RPC 预算**（2026-11-28 修订）：交易弹窗的点击链路禁止串行静态读与展示读。硬指标：**点击到 `confirm.request` 之间 = 恰好 1 次探链 + 每个真实依赖层至多 1 轮并行读**。预算测试（`tests/unit/click-path-*.test.ts`，假链 RPC 数轮次，工具 `tests/support/click-path.ts`，计数器自身由 `click-path-harness.test.ts` 钉住）目前守护 8 条：赎回 LP、赎回 PT·YT、拆分合并、金库同链质押、CDP 赎回、USR 存入、保护期 Exit、领取中心手续费领取。其余入口靠共享件的单测与类型检查，尚无预算测试。
+  - 读数分三级：
+    - **可提前准备**——由使用触发，不在页面挂载时（只读页面的访客不付读数）：
+      - 会话静态半（verse 元组、部署表、uAsset decimals）：写弹窗打开时预热（`useVerseSessionPrefetchOn`，已接 7 个 verse 弹窗与保护期 Exit）；按 tab 挂载的面板（领取中心、金库）在面板内首次指针 / 焦点交互时预热（`useVerseSessionPrefetchOnInteract`——`?tab=` 深链会在页面加载时挂载面板，挂载不是使用）；参与表单保留悬停 / 聚焦预热。预热失败按 2s 退避在下一次渲染重试。
+      - 部署期常量（LP 代币地址、PT/YT 地址、SP 的 SY）走 `readStaticCall`（`execution-reads.ts`，键 = 链 + 目标 + calldata；失败与零地址不缓存）。已接：赎回 LP、赎回 PT·YT、拆分合并、撤池、撤池报价、领取中心、CDP 赎回。
+      - token decimals 走 `getTokenDecimals`（链 + 代币缓存，`components/global/write-session.ts`；会话解析时顺带把 uAsset decimals 写进同一缓存）。已接：上述弹窗，以及保护期 Exit、金库、领取中心。未接：铸造 / 赎回与水龙头兑换（`use-psm-swap` 自带 `pairCache`，宿主传 `previewQuote: false`，点击链路上不读精度）、创世参与表单、退款结算。
+    - **点击时现做**——与金额相关的报价、授权额度、组包：彼此不依赖就读在同一轮（例：CDP 赎回 = `positions` ‖ decimals ‖ `SY` ‖ allowance，再 `previewRedeem`——授权额度 = 报价 + 合约 duty 上限在该报价窗口内的利息裕量，批内 `approve→redeem→approve(0)` 清零，见 `cdpRedeemApprovalOf`；金库同链质押 = decimals ‖ allowance）。
+    - **开窗后补**——网络费估算（见下条）。
+  - 一次点击只探一次链：`useEnsureExecutionChain` 确认后 `handOffAlignedChain`，紧随其后的 `getVerseSession` 复用结论（同 provider、`ALIGNED_HAND_OFF_TTL_MS` 内、取用即作废）；预热与不自带对齐的调用（参与领取弹窗）传 `useAlignedHandOff: false`，既不取用也不消耗交接；跨点击不缓存「已对齐」，错链闸门仍每次点击现读。
+  - 只服务回执的读数不占点击链路：赎回 LP 的 LP 代币地址 + 精度在点击后后台补（查询失败只是回执少一条真实转账流水，不影响交易）。赎回 PT·YT 的回执精度与授权读在同一轮。
+  - 会话的在途合并分两级：链探测按「`chains` 允许集 + verse + account」去重（预热与点击、预热与预热共享唯一一次 `eth_chainId`），会话解析按「实链 + verse + account」——与落库缓存同键。允许集相同但实链不同时绝不合并（预热在兄弟链起飞、点击对齐到页面链：合并会让点击拿到 reader 绑定兄弟链的会话，链闸门与 5792 的 chainId 都对着错链发）；实链相同时仍合并，预热的一次探测与一次解析收益不丢。预热因此传点击自己的链集（领取中心）或两条链（金库：跨链质押解析页面链，其余解析治理链），落库后点击直接命中。
+  - 阶段推进（`changeStage`）后按 verse 作废未部署会话与静态部署读（`invalidateUndeployedVerseSession` / `invalidateStaticReads`）：创世前预热的会话带着零 `yieldVault`/`governor`，不能跨到锁定阶段继续用。两个触发都是事件驱动、无 TTL——本页写确认走 `notifyVerseWrite`；别的账号/标签页推进时，页面一旦渲染出 locked/unlocked（服务端刷新或 SPA 返回），`VerseSessionStageSync` 立即清掉。已部署会话不动：地址一次性部署后不可变，重复阶段信号不应把点击链路变冷读。
   - 5792 能力探测（`wallet_getCapabilities`，部分钱包构建上要数秒）按 provider 连接 + 链 + 账号缓存正向结果，连接建立时预热（`use-tx-center`）；`wallet_sendCalls` 报方法不可用时清缓存、下次点击重探。
-  - 弹窗 SSR 已有的数据（费率、余额、headroom）点击时不重读；`quote/estimateGas` 只进渲染的面板才读（免审阅面板不读）；点击链路只留 `allowance` 这类必须现查的读（`readAllowances`，腿之间并行）。
+  - 弹窗 SSR 已有的数据（费率、余额、headroom）点击时不重读；`quote/estimateGas` 只进渲染的面板才读（免审阅面板不读）；点击链路只留必须现查的读（`readAllowances`，腿之间并行）。
   - 新增/改造交易弹窗照此接入，不要另建会话解析——组件直连 `resolveVerseSession` 由 `check-architecture-compliance` 拦截。
-- **数据齐了再开窗，一次渲染**：点确认先探 `eth_chainId`（错链闸门 + 执行链选址：钱包在 verse 落地集的哪条链就在哪条链执行），再组 spec（allowance）并取完弹窗要画的报价（网络费行），全部到手才 `setReviewing(true)`。
-  - 原因：弹窗打开后出现的后到行/数值会把已渲染的卡片顶一下（Network Fee 后到最典型）。
-  - 链路等待放在表单态：`resolving` 持续置位挡住重复提交，失败走降级错误行；禁止把等待搬进弹窗。
+  - 耗时打点：`components/global/tx-timing.ts` 在开发环境记录「点击→开窗」「开窗→网络费落地」两段（`performance.measure`：`outrun:tx click→open` / `outrun:tx open→fee`；费用落地时 dev 控制台打印一行）。「点击」= 最近一次按钮激活（指针或键盘；点进输入框不算），早于 10s 的激活不算本次点击，此时只报费用等待。生产环境不挂监听、不打点。
+- **输入时预热（第二层，2026-11-28）**：草稿静止时就把整笔写与网络费备好，点击复用；没备好就退回第一层（点击现组 + 开窗占位），确认窗不新增状态。
+  - 写预热：`useWritePrewarm`（`components/global/write-prewarm.ts`）在草稿键不变 400ms 后调用宿主注入的 `build`（只做链上读与组包，**不得换链、不改宿主展示状态**；PSM 的 `pairCache` 属于缓存）。准备期间受影响表单冻结输入：Mint 的 `formLocked` 含 arming，水龙头方向 chip 与池删金额在 arming/resolving 时不可改（spec 是点击时快照，审阅标签不得漂移）。点击复用该产物的条件全部满足才成立：同一草稿键、同一链 + 同一付款账号（两者都在 hook 键里；宿主键另含 verse / 资产等组包输入）、未超过宿主的新鲜度上限（默认 `WRITE_PREWARM_TTL_MS` = 10s；spec 带报价或冻结授权判断的宿主（Swap / POL 铸造 / 池删 / 铸造赎回 / 水龙头）传 3s）、钱包仍停在构建时那条链（构建前后各探一次）、期间本钱包没有发送。任一不满足即在点击时现组；产物到期或被发送清空后，hook 按有界退避（到期即重建、失败后 2s）自动补一次，长时间停顿也不会退回冷态。**点击在链对齐之后才解析产物**——冷缺失时 `build` 必须读交易将执行的那条链；产物还要通过 `specMatches` 的独立校验才会被采用：spec 自己的链、付款账号、verse 作用域必须与本次点击一致——即使宿主键或缓存键以后被改错，这一层也拦得住。
+  - 网络费预热：`prewarmGasQuote`（`use-gas-quote.ts`）按「链 + 付款人 + calldata」计一次费用（在途去重、上限 8 条、10s）；测量前先探 `eth_chainId`，钱包不在该链上就不测不存；开窗时若同一指纹的测量仍在途，窗口等待并复用它，不会再测一遍；开窗那次渲染同步读种子，首帧即 `ready`（无需占位帧），随后的轮询只刷新费用行情。`embedded` 改为渲染期派生，正是为此。未委托账户**不预热**：为它定价必须先签一笔用户尚未要求的 7702 预览授权，这笔签名只在点击后由窗口自己做（预热阶段先读 `eth_getCode`，没有委托就直接跳过）；已委托账户的预热不需要签名。直写（`spec.direct`）也不预热 gas——它在 `request()` 里直接执行，没有确认窗可播种。外部钱包同样不预热。
+  - 失效：任何一次发送**开始**（`useTxCenter.run` 进入执行前）与结束（finally）都调用 `invalidateGasPrewarms` + `invalidateWritePrewarms` —— nonce / 余额 / 授权在发送期间就已改变，等回执才清会让别的弹窗继续用旧产物。换账号、换链由键（链 + 账号）与探链隔离。
+  - **确认时重报价（2026-11-28，对齐市场做法）**：行情类宿主（Swap / POL 铸造 / 池删 / Bridge）在 Confirm 时重取一次报价，与暂存的 spec 比对——仍然满足（掉价未超滑点、桥费未涨）就签原 spec；变差则把新 spec 换进窗口（宿主同步刷新自己的数字）并提示「报价已刷新，请核对最新数字后再确认」，用户再点一次 Confirm；重取失败则提示「报价刷新失败，请重试」，窗口保持打开、绝不盲签。文案键 `common.txPriceRefreshed` / `common.txPriceUnavailable`（中文字体子集已重切）。代价是确认时多 1–3 次只读往返，属行业惯例（确认前不签旧报价）。
+  - 已接入：全部写入口——水龙头兑换与铸造 / 赎回弹窗（`usePsmSwap.prepare`）、Swap（`prepareSwap`）、POL 铸造（`prepareMint`）、池删（`prepareRemove`）、池增（`prepareAdd`）、Bridge（`prepareBridge`）、创世参与（`prepareParticipation`）、Launch（`prepareLaunch`）。spec 带报价的（Swap / POL 铸造 / 池删 / 池增的池报价地板、Bridge 逐字签进 `msg.value` 的 LZ 费用）用 3s 新鲜度上限；创世参与、Launch 沿用 10s。
+- **开窗即渲染结构，一次成形**（2026-11-27 修订，原「数据齐了再开窗」）：点确认先对齐执行链（`useEnsureExecutionChain` 静默把钱包移到页面链；执行链=页面渲染链，不再按钱包链选址），再组 spec（allowance）——spec 就位即开窗（`useTxConfirm` 的 `pendingSpec` 一置位就 `opened`）。网络费行自首帧就在：`TxConfirmDialog` 画 `gas-row--pending` 占位（与成品行同一 `.gas-row` 盒子，label / 数值格 / chevron 宽度都占住，内容是转圈 +「正在计算费用」），报价落地后数值原位填入，卡片不动。
+  - 原因（不变）：后到的行/数值不能把已渲染的卡片顶一下——所以靠「占位行与成品行同结构」保证，而不是靠推迟开窗。
+  - 为什么改：实测慢链路单次 RPC 往返约 1.5s，等报价读齐（最多 4s 兜底）才开窗，用户看到的是「点了没反应、几秒后突然弹出」。
+  - Confirm 的闸只有一份：壳算出 `confirmLocked`（spec 未就位 / 正在发送 / gas 估算失败 / 自定义 gas 无效 / 网络费未落地且未过兜底），默认 Confirm 与宿主自绘的动作行共用——`actions` 传函数时拿到 `{ disabled, feePending }`（`ConfirmLock`），宿主自己的 Confirm 不可能比默认的松。网络费未落地时禁用；超过 `TX_FEE_FALLBACK_MS`（6s）放行——发送路径没有报价时自行定价，RPC 卡死不能把窗口锁死（与旧 4s 兜底后的行为一致）。
+  - 没有 spec 的窗口没有费用行：占位行只在 `pendingSpec != null` 时画。准备失败后打开的降级窗里没有任何报价在跑，一行永远在算的费用只会误导。
+  - 链路等待的可见性：点击瞬间动作按钮进入准备态（`DialogCta` 的 `busy`；自绘按钮用同一对 `ctaBusyProps` + `CtaBusyLabel`）——转圈 +「正在准备交易」，`aria-busy` / `aria-disabled`，皮肤保持各自的静息态不置灰；busy 时按钮 `pointer-events: none`，任何变体都不响应 hover / 按压 / 点击；可访问名保留动作词（动作名以 `sr-only` 留在按钮里）。
+  - busy 不用原生 `disabled`（会读成「表单不可用」），所以重复提交由处理器自己挡，且要在第一个 await 之前：每个写入口的 `setResolving(true)` 都在首次链上等待（对齐链）之前置位，后面的出口全在 try/finally 里；两个 `type="submit"` 的表单（Launch、创世参与）在 `onSubmit` 顶部、任何副作用之前就 return——Launch 的提交处理器会给准备轮次编号加一，在途的那轮看到编号变了会自行放弃。
+  - 点击链路不重读已读过的静态量：铸造（Mint）弹窗（`MintDialog`）传 `previewQuote: false`（面板已自算到账数，省两次往返）；Bridge 弹窗复用费用预览刚读过的 decimals（`decimalsSeen`，键 = 链 + 代币）。
+  - 跨链重试的点击链路：源链回执一次读（重建包）＋ 目的链 `endpoint()` 与 payloadHash 两次读（并行，且 `endpoint()` 可按目标链缓存在记录侧）；只在这两轮都成功后才组 spec，按钮从点击到开窗一直是准备态。按钮本身不靠点击时才发现能不能用：轮询在跨过重试门槛后多读一次目的链的 payloadHash 槽位，只有槽位仍被占用才把 `retryReady` 置真，打开弹窗时立即补一轮读数，所以出现的按钮都点得通。
+- **切链延迟只靠客户端路由缓存**：页面数据按 URL 的 `?chain=` 服务端渲染，切链成本一次路由往返；削减它不许靠让余额/报价抢跑（那会造出“余额已切新链、池价还是旧链”的混合屏）。
+  - `next.config.ts` `experimental.staleTimes.dynamic = 30`：动态段进客户端路由缓存，30s 内重复切链 / 前进后退 0 次服务端渲染；窗口与数据层 `CONFIG_TTL_MS`（30s）同档，不新增过期层级；写后 `router.refresh()` 照常失效（段缓存 + bfcache 一并清）。
+  - **首次切到某条链仍是一次冷渲染，这是已知成本**。不要用 `router.prefetch()` 假装消除它：AUTO 预取走 PPR 策略，本项目无 PPR/无 `loading.tsx`，调度器会直接 bail、不发页面数据请求（`next/dist/client/components/segment-cache/scheduler.js` 的 LoadingBoundary 分支），只会让人误以为已经预热。要真正消除需要 PPR 或 loading 边界 + 完整 RSC 预热，属独立改造。

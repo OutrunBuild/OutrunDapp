@@ -24,6 +24,11 @@ export async function refreshVerseAfterWrite(input: {
   verseId: string;
   /** The write's tx hash — gates subgraph freshness on the receipt's own block. */
   txHash?: string;
+  /** Stage-advance write (changeStage): no subgraph-aggregated value moves, so the refresh
+   *  gates on the launcher's served stage instead of the subgraph index and skips the graph
+   *  tier. The value is the stage the write is expected to have entered (latency hint only —
+   *  a misprediction burns the bounded gate; the render always shows the true head read). */
+  stageOnly?: 'locked' | 'refund';
 }): Promise<void> {
   await orchestrateVerseRefresh(
     {
@@ -37,6 +42,10 @@ export async function refreshVerseAfterWrite(input: {
         return block.status === 'ok' ? block.data : null;
       },
       getIndexedBlock: (chainId) => getGraphRepository().getIndexedBlock(chainId),
+      getStageHead: async (chainId, verseId) => {
+        const stage = await getOnchainRepository().getVerseStage(chainId, verseId);
+        return stage.status === 'ok' ? stage.data : null;
+      },
       invalidateVerse: (verseId) => getGraphRepository().invalidateVerse(verseId),
       invalidateLists: (chainId) => {
         getGraphRepository().invalidateLists(chainId);

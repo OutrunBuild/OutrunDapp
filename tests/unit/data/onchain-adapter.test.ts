@@ -178,12 +178,13 @@ describe('getChainVerses chain-scoped rows', () => {
       expect(row.governanceChain).toBe(11155111);
       expect(row.omniRaised).toBe(8);
       expect(row.omniParticipantCount).toBe(10);
-      // `participationSize` is the ranked size key: normal + leverage, preorder excluded.
-      expect(row.participationSize).toBe(row.normalRaised + row.leverageInterest);
+      // `participationSize` is the ranked size key: the cross-chain normal + leverage sum
+      // (preorder excluded) — per-chain legs stay in normalRaised/leverageInterest.
+      expect(row.participationSize).toBe(8);
     }
   });
 
-  it('snapshot: a failed chain read leaves the omni total unknown (never a partial sum)', async () => {
+  it('snapshot: a failed chain read is skipped — the omni totals stay partial sums', async () => {
     const adapter = await import('../../../lib/data/onchain-source');
     perChain({
       421614: [view(421614, 1n, { genesis: 1n * E, leveraged: 0n, preorder: 0n }, 1)],
@@ -191,8 +192,10 @@ describe('getChainVerses chain-scoped rows', () => {
       11155111: [view(11155111, 1n, { genesis: 3n * E, leveraged: 0n, preorder: 0n }, 1)],
     });
     const rows = await adapter.getChainVerses();
-    expect(rows[0]!.omniRaised).toBeNull();
-    expect(rows[0]!.omniParticipantCount).toBeNull();
+    // 84532 failed; the verse still read on 421614 (1) and 11155111 (3): raised 1 + 3,
+    // participants 1 + 1 — one outage never blanks the all-chain slots.
+    expect(rows[0]!.omniRaised).toBe(4);
+    expect(rows[0]!.omniParticipantCount).toBe(2);
   });
 
   it('snapshot keeps one canonical row per verse (governance chain); chain ids list the indexed chains', async () => {
@@ -300,7 +303,7 @@ describe('getChainVersePage server page', () => {
     expect(page.chainIds).toEqual([421614, 84532, 11155111]);
   });
 
-  it('any sibling leg unread → omniRaised null, never a partial sum', async () => {
+  it('a failed sibling read is skipped: omniRaised keeps the readable partial sum', async () => {
     const adapter = await import('../../../lib/data/onchain-source');
     graphMock.getVersePage.mockResolvedValue(
       ok({ chainId: 11155111, verses: [summary(11155111, 7n, 3n * E, 2)], hasMore: false }),
@@ -313,9 +316,12 @@ describe('getChainVersePage server page', () => {
       ),
     );
     const page = await adapter.getChainVersePage(11155111, { stage: 'genesis' }, 24, 0);
-    expect(page.rows[0]!.omniRaised).toBeNull();
+    // 421614 unread: the verse's own legs (3) and count (2) stand — never blanked.
+    expect(page.rows[0]!.omniRaised).toBe(3);
+    expect(page.rows[0]!.omniParticipantCount).toBe(2);
+    // The fixture's uAsset address is outside the deployment tables: the cap slot stays null
+    // because the raise asset is unresolvable, not because a sibling failed.
     expect(page.rows[0]!.marketCapUsd).toBeNull();
-    // The paged row keeps its chain-local count by design; only the cross-chain total degrades.
   });
 
   it('derived sort reads the full list and slices the global order', async () => {
@@ -349,6 +355,26 @@ describe('getChainVersePage server page', () => {
     );
     expect(second.rows.map((row) => row.id)).toEqual(['1']);
     expect(second.hasMore).toBe(false);
+  });
+
+  it('applySizeUsdKey prices each raise asset once; unpriced/unresolved rows keep null', async () => {
+    const adapter = await import('../../../lib/data/onchain-source');
+    const calls: string[] = [];
+    const rows = [
+      { raiseAsset: 'UUSD', participationSize: 100, participationSizeUsd: null },
+      { raiseAsset: 'UUSD', participationSize: 50, participationSizeUsd: null },
+      { raiseAsset: 'UETH', participationSize: 10, participationSizeUsd: null },
+      { raiseAsset: 'UBNB', participationSize: 7, participationSizeUsd: null },
+      { raiseAsset: null, participationSize: 9, participationSizeUsd: null },
+    ] as unknown as Parameters<typeof adapter.applySizeUsdKey>[0];
+    await adapter.applySizeUsdKey(rows, async (asset) => {
+      calls.push(asset);
+      return asset === 'UUSD' ? 1 : asset === 'UETH' ? 2000 : null;
+    });
+    // One price read per distinct asset (Set order); UBNB unpriced and the unresolved
+    // address keep the null key — those rows sink in the size sort.
+    expect(calls).toEqual(['UUSD', 'UETH', 'UBNB']);
+    expect(rows.map((row) => row.participationSizeUsd)).toEqual([100, 50, 20_000, null, null]);
   });
 
   it('chain-0 probe returns the static option set with zero reads', async () => {
@@ -436,7 +462,7 @@ describe('getVerse wallet-chain rows + omni participant count', () => {
     expect(verse!.omniRaised).toBe(7);
   });
 
-  it('a failed chain read makes the omni total unknown (never a partial sum)', async () => {
+  it('a failed chain read is skipped: the omni totals stay partial sums', async () => {
     const adapter = await import('../../../lib/data/onchain-source');
     graphMock.getVerseDetail.mockImplementation((chainId: number, id: bigint) =>
       Promise.resolve(
@@ -454,8 +480,9 @@ describe('getVerse wallet-chain rows + omni participant count', () => {
       ),
     );
     const verse = await adapter.getVerse('77');
-    expect(verse!.omniRaised).toBeNull();
-    expect(verse!.omniParticipantCount).toBeNull();
+    // 421614 failed; the verse still read on 11155111 (1 raised, 2 count) and 84532 (6, 5).
+    expect(verse!.omniRaised).toBe(7);
+    expect(verse!.omniParticipantCount).toBe(7);
   });
 });
 
@@ -463,7 +490,7 @@ describe('getVerse wallet-chain rows + omni participant count', () => {
 //  genesis  = ((Σ normal + leverage) × 7 / 10 + Σ preorder) × uAsset USD price
 //  deployed = Σ per chain (local main-pool price × local supply) × uAsset USD price
 //  refund   = 0 (an all-refund verse is 0, not null)
-//  any testnet chain read failed → null (never a partial sum)
+//  any testnet chain read failed → its contribution is skipped; the cap sums the rest
 describe('getVerse detail market cap', () => {
   const E = 10n ** 18n;
   const UUSD = '0x2f5aEebaD7A7273d48fC1418bFDf61a3B0966D44';
@@ -607,7 +634,7 @@ describe('getVerse detail market cap', () => {
     expect(verse!.omniParticipantCount).toBe(2);
   });
 
-  it('a failed sibling chain read nulls the whole cap (never the surviving subtotal)', async () => {
+  it('a failed sibling chain read is skipped: the cap sums the readable chains', async () => {
     const adapter = await import('../../../lib/data/onchain-source');
     graphMock.getVerseDetail.mockImplementation((chainId: number, id: bigint) => {
       if (String(id) !== '91') return Promise.resolve({ status: 'ok' as const, data: null });
@@ -632,9 +659,10 @@ describe('getVerse detail market cap', () => {
       });
     });
     const verse = await adapter.getVerse('91');
-    // The landed read alone would be 5 × 7 / 10 = 3.5; the missing chain makes the sum unknowable.
-    expect(verse!.omniRaised).toBeNull();
-    expect(verse!.marketCapUsd).toBeNull();
+    // 421614 failed; the two readable genesis chains stand: raised 5 + 5, cap (5 + 5) × 7/10
+    // = 7 at UUSD $1 — a partial sum, never a blanked slot.
+    expect(verse!.omniRaised).toBe(10);
+    expect(verse!.marketCapUsd).toBe(7);
   });
 
   it('refund contributes 0, not null (spec §3.4 #1)', async () => {
@@ -791,11 +819,11 @@ describe('getChainVersePage verse-wide card metrics', () => {
     expect(detail!.omniParticipantCount).toBe(row.omniParticipantCount);
   });
 
-  it('a landed sibling with an unknown participant count nulls the omni count', async () => {
+  it('a landed sibling with an unknown participant count contributes 0 — the slot never blanks', async () => {
     const adapter = await import('../../../lib/data/onchain-source');
     graphMock.getRaisedSums.mockReset().mockImplementation((chainId: number) => {
       if (chainId === 421614) {
-        // Landed (present has the id) but its count is unknown — not zero.
+        // Landed (present has the id) but its count is unknown — contributes 0, never voids.
         return Promise.resolve(
           ok({
             sums: new Map([['88', { genesis: 10n * E, leveraged: 2n * E, preorder: 5n * E }]]),
@@ -816,16 +844,18 @@ describe('getChainVersePage verse-wide card metrics', () => {
     });
     const page = await adapter.getChainVersePage(11155111, {}, 10, 0);
     const row = page.rows[0]!;
-    expect(row.omniParticipantCount).toBeNull();
-    // The raised total only needs sums, so it stays a real sum.
+    // Own chain's 3 stands (the sibling's unknown count is skipped, not voided); the raised
+    // total only needs sums, so it keeps the full sibling sum.
+    expect(row.omniParticipantCount).toBe(3);
     expect(row.omniRaised).toBe(12);
   });
 
-  it('a landed sibling with an unknown stage nulls the whole cap', async () => {
+  it('a landed sibling with an unknown stage is skipped: the cap keeps the readable chains', async () => {
     const adapter = await import('../../../lib/data/onchain-source');
     graphMock.getRaisedSums.mockReset().mockImplementation((chainId: number) => {
       if (chainId === 421614) {
-        // Landed but its stage is unknown — the cap cannot skip or guess this chain.
+        // Landed but its stage is unknown — its contribution cannot be computed, so the
+        // cap falls back to the readable chains instead of blanking.
         return Promise.resolve(
           ok({
             sums: new Map([['88', { genesis: 10n * E, leveraged: 2n * E, preorder: 5n * E }]]),
@@ -845,7 +875,8 @@ describe('getChainVersePage verse-wide card metrics', () => {
       );
     });
     const page = await adapter.getChainVersePage(11155111, {}, 10, 0);
-    expect(page.rows[0]!.marketCapUsd).toBeNull();
+    // Own locked chain alone: 1 uAsset/meme × 100 supply = 100 at UUSD $1.
+    expect(page.rows[0]!.marketCapUsd).toBe(100);
   });
 
   it('batches market reads once per chain and issues none on a cache hit', async () => {
@@ -913,7 +944,7 @@ describe('getChainVersePage verse-wide card metrics', () => {
     expect(rpcMock.getTokenStats).toHaveBeenCalledTimes(3);
   });
 
-  it('a failed sibling read leaves the card totals null, never this chain ascendant', async () => {
+  it('a failed sibling read collapses the totals to the readable chains, never to null', async () => {
     const adapter = await import('../../../lib/data/onchain-source');
     graphMock.getRaisedSums.mockReset().mockImplementation((chainId: number) =>
       chainId === 421614
@@ -934,9 +965,12 @@ describe('getChainVersePage verse-wide card metrics', () => {
     const page = await adapter.getChainVersePage(11155111, {}, 10, 0);
     const row = page.rows[0]!;
     expect(row.participantCount).toBe(3);
-    expect(row.omniParticipantCount).toBeNull();
-    expect(row.omniRaised).toBeNull();
-    expect(row.marketCapUsd).toBeNull();
+    // 421614 (the genesis sibling with the raise) is unread: the totals fall back to the
+    // readable chains — own locked row raises 0 with 3 participants — instead of blanking.
+    expect(row.omniParticipantCount).toBe(3);
+    expect(row.omniRaised).toBe(0);
+    // The cap is the readable chains' sum too: own locked chain alone = 1 × 100 = 100.
+    expect(row.marketCapUsd).toBe(100);
   });
 
   it('uses the same hour-aligned 24h window as the DB rank path', async () => {

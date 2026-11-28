@@ -84,6 +84,7 @@ describe('write-refresh with the recompute endpoint down', () => {
   }): WriteRefreshDeps => ({
     getWriteBlock: async () => null,
     getIndexedBlock: async () => null,
+    getStageHead: async () => null,
     invalidateVerse: (verseId) => {
       state.invalidatedVerse = verseId;
     },
@@ -135,11 +136,12 @@ describe('write-refresh with the recompute endpoint down', () => {
       },
     };
 
-    const started = Date.now();
+    // Monotonic clock: a host clock adjustment must not fabricate a negative elapsed.
+    const started = performance.now();
     await expect(
       orchestrateVerseRefresh(depsOf(state), { chainId: 421614, verseId: '21' }),
     ).resolves.toBeUndefined();
-    const elapsed = Date.now() - started;
+    const elapsed = performance.now() - started;
 
     expect(recomputed).toBe(false);
     expect(elapsed).toBeLessThanOrEqual(3_000);

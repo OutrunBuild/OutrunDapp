@@ -63,6 +63,7 @@ const graphMock = vi.hoisted(() => ({
   getVerseLockedAt: vi.fn(),
   getVaultAccrualBefore: vi.fn(),
   getVaultAprStates: vi.fn(),
+  getPoolLpFeesSince: vi.fn().mockResolvedValue({ status: 'ok', data: new Map() }),
 }));
 vi.mock('@/lib/data/graph/graph-repository', () => ({
   getGraphRepository: () => graphMock,
@@ -79,6 +80,7 @@ const rpcMock = vi.hoisted(() => ({
   getTokenTotalSupply: vi.fn(),
   getPoolLpSupply: vi.fn(),
   getPoolReserveAmounts: vi.fn(),
+  getSwapQuote: vi.fn(),
   getVerseSplitInfo: vi.fn(),
   getPreviewRedeemYtUAsset: vi.fn(),
   getVaultState: vi.fn(),
@@ -123,6 +125,16 @@ async function wireAllReadsOk(verseId: bigint) {
   rpcMock.getTokenTotalSupply.mockResolvedValue(ok(1_000_000n * E));
   rpcMock.getPoolLpSupply.mockResolvedValue(ok(1_000n * E));
   rpcMock.getPoolReserveAmounts.mockResolvedValue(ok([200_000n * E, 1_000n * E]));
+  rpcMock.getSwapQuote.mockResolvedValue(
+    ok({
+      feeBps: 100n,
+      estimatedUserInputAmount: 1_000_000n,
+      estimatedUserOutputAmount: 990_000n,
+      estimatedProtocolFeeAmount: 0n,
+      estimatedLpFeeAmount: 0n,
+      protocolFeeOnInput: true,
+    }),
+  );
   rpcMock.getVerseSplitInfo.mockResolvedValue(
     ok({
       settled: true,
@@ -185,6 +197,9 @@ beforeEach(() => {
   // The detail cap derives each deployed chain's local value; an empty price/supply answer
   // leaves the cap null (these suites assert the trade/staking/gov surfaces, not the cap).
   graphMock.getVersePoolPrices.mockResolvedValue(ok(new Map()));
+  // getVerseTrade reads the 7d fee legs before building the pools; an empty fee answer
+  // keeps apr7d slotted (these suites assert the trade surfaces, not the fee APR)
+  graphMock.getPoolLpFeesSince.mockResolvedValue(ok(new Map()));
   rpcMock.getTokenStats.mockResolvedValue(ok(new Map()));
 });
 

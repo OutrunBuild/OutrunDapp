@@ -2,7 +2,9 @@
 // subgraph index passes the write's own block (receipt lookup by hash; safe head as the
 // fallback) — invalidating early would let the cold re-fetch re-cache PRE-write aggregates
 // under a fresh timestamp and reset the stale value's TTL clock. Past the bounded gate
-// deadline the refresh proceeds anyway (best-effort).
+// deadline the refresh proceeds anyway (best-effort). Stage-only writes (changeStage) gate
+// on the SERVED stage instead — a write that moves no subgraph-aggregated value must not
+// wait on the graph index, and its graph tier stays untouched when the gate matches.
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -12,19 +14,27 @@ import {
 
 type DepState = {
   head: number;
-  indexed: number[]; // per-poll answers (last one repeats)
+  indexed: Array<number | null>; // per-poll answers (last one repeats); null = meta read failed
   sleeps: number;
   invalidatedVerse: bigint | null;
   invalidatedLists: number | null;
   invalidatedConfig: string | null;
   primed: string | null;
   primeFails: boolean;
+  // Stage-only gate: per-poll served stages (last one repeats); unused by the block gate.
+  stageHead?: Array<'genesis' | 'refund' | 'locked' | 'unlocked' | null>;
+  recomputed?: number;
 };
 
 const depsOf = (state: DepState): WriteRefreshDeps => ({
   getWriteBlock: async () => state.head,
   getIndexedBlock: async () => {
-    const next = state.indexed.length > 1 ? (state.indexed.shift() as number) : state.indexed[0]!;
+    const next = state.indexed.length > 1 ? state.indexed.shift() : state.indexed[0];
+    return next ?? null;
+  },
+  getStageHead: async () => {
+    const answers = state.stageHead ?? [];
+    const next = answers.length > 1 ? (answers.shift() as 'locked') : (answers[0] ?? null);
     return next;
   },
   invalidateVerse: (verseId) => {
@@ -40,7 +50,10 @@ const depsOf = (state: DepState): WriteRefreshDeps => ({
     if (state.primeFails) throw new Error('prime rpc down');
     state.primed = verseId;
   },
-  recompute: async () => true,
+  recompute: async () => {
+    state.recomputed = (state.recomputed ?? 0) + 1;
+    return true;
+  },
   sleep: async () => {
     state.sleeps += 1;
   },
@@ -84,7 +97,7 @@ describe('orchestrateVerseRefresh', () => {
     expect(state.primed).toBe('21');
   });
 
-  it('gate deadline: a stuck index still gets the refresh through (bounded 6 attempts)', async () => {
+  it('gate deadline: a stuck index still gets the refresh through (bounded 18 attempts)', async () => {
     const state: DepState = {
       head: 100,
       indexed: [50],
@@ -96,7 +109,7 @@ describe('orchestrateVerseRefresh', () => {
       primeFails: false,
     };
     await orchestrateVerseRefresh(depsOf(state), { chainId: 97, verseId: '21' });
-    expect(state.sleeps).toBe(6);
+    expect(state.sleeps).toBe(18);
     expect(state.invalidatedVerse).toBe(21n);
     expect(state.primed).toBe('21');
   });
@@ -116,6 +129,64 @@ describe('orchestrateVerseRefresh', () => {
     await orchestrateVerseRefresh(deps, { chainId: 97, verseId: '21' });
     expect(state.sleeps).toBe(0);
     expect(state.invalidatedVerse).toBe(21n);
+  });
+
+  it('meta read failing (graph tier unreadable): short-circuits after 2 attempts, not 6', async () => {
+    // The 84532 live failure mode: `_meta` returns garbage on every poll, so the gate can
+    // never confirm — burning the full 9s before every write's refresh made the post-write
+    // repaint land mid-next-task. A tier that cannot even serve its index head is not the
+    // lagging tier the gate protects against; a short ride-out covers transient blips.
+    const state: DepState = {
+      head: 100,
+      indexed: [null],
+      sleeps: 0,
+      invalidatedVerse: null,
+      invalidatedLists: null,
+      invalidatedConfig: null,
+      primed: null,
+      primeFails: false,
+    };
+    await orchestrateVerseRefresh(depsOf(state), { chainId: 97, verseId: '21' });
+    expect(state.sleeps).toBe(2);
+    expect(state.invalidatedVerse).toBe(21n);
+    expect(state.primed).toBe('21');
+  });
+
+  it('a number arriving after a blip keeps the gate enforcing until the index catches up', async () => {
+    const state: DepState = {
+      head: 100,
+      indexed: [null, 99, 100],
+      sleeps: 0,
+      invalidatedVerse: null,
+      invalidatedLists: null,
+      invalidatedConfig: null,
+      primed: null,
+      primeFails: false,
+    };
+    await orchestrateVerseRefresh(depsOf(state), { chainId: 97, verseId: '21' });
+    // attempt 0: null → sleep; attempt 1: 99 < 100 → sleep; attempt 2: 100 ≥ target → break
+    expect(state.sleeps).toBe(2);
+    expect(state.invalidatedVerse).toBe(21n);
+    expect(state.primed).toBe('21');
+  });
+
+  it('a tier that reported once then died keeps the full 6-attempt window (sawIndexed sticky)', async () => {
+    const state: DepState = {
+      head: 100,
+      indexed: [99, null],
+      sleeps: 0,
+      invalidatedVerse: null,
+      invalidatedLists: null,
+      invalidatedConfig: null,
+      primed: null,
+      primeFails: false,
+    };
+    await orchestrateVerseRefresh(depsOf(state), { chainId: 97, verseId: '21' });
+    // It reported an index head, so it is a lagging tier, not an unreadable one — the
+    // short-circuit must never fire; the deadline fall-through reclaims the refresh.
+    expect(state.sleeps).toBe(18);
+    expect(state.invalidatedVerse).toBe(21n);
+    expect(state.primed).toBe('21');
   });
 
   it('the write’s tx hash rides through to the target resolver (receipt-block gate)', async () => {
@@ -159,5 +230,105 @@ describe('orchestrateVerseRefresh', () => {
     ).resolves.toBeUndefined();
     expect(state.invalidatedVerse).toBe(21n);
     expect(state.primed).toBeNull();
+  });
+
+  it('stage-only, served stage already fresh: zero waits, graph tier untouched', async () => {
+    const state: DepState = {
+      head: 100,
+      indexed: [],
+      sleeps: 0,
+      invalidatedVerse: null,
+      invalidatedLists: null,
+      invalidatedConfig: null,
+      primed: null,
+      primeFails: false,
+      stageHead: ['locked'],
+      recomputed: 0,
+    };
+    await orchestrateVerseRefresh(depsOf(state), {
+      chainId: 97,
+      verseId: '21',
+      stageOnly: 'locked',
+    });
+    expect(state.sleeps).toBe(0);
+    // A stage advance moves no graph value — dropping its caches would only reset TTLs on
+    // identical rows, and the recompute lanes would read a not-yet-indexed stage.
+    expect(state.invalidatedVerse).toBeNull();
+    expect(state.invalidatedLists).toBeNull();
+    expect(state.recomputed).toBe(0);
+    expect(state.invalidatedConfig).toBe('21');
+    expect(state.primed).toBe('21');
+  });
+
+  it('stage-only, stale served stage: polls until it flips, then skips the graph tier', async () => {
+    const state: DepState = {
+      head: 100,
+      indexed: [],
+      sleeps: 0,
+      invalidatedVerse: null,
+      invalidatedLists: null,
+      invalidatedConfig: null,
+      primed: null,
+      primeFails: false,
+      stageHead: ['genesis', 'genesis', 'locked'],
+      recomputed: 0,
+    };
+    await orchestrateVerseRefresh(depsOf(state), {
+      chainId: 97,
+      verseId: '21',
+      stageOnly: 'locked',
+    });
+    expect(state.sleeps).toBe(2);
+    expect(state.invalidatedVerse).toBeNull();
+    expect(state.invalidatedLists).toBeNull();
+    expect(state.recomputed).toBe(0);
+    expect(state.primed).toBe('21');
+  });
+
+  it('stage-only, wrong expectation: burns the bounded gate and falls to the full tail', async () => {
+    const state: DepState = {
+      head: 100,
+      indexed: [],
+      sleeps: 0,
+      invalidatedVerse: null,
+      invalidatedLists: null,
+      invalidatedConfig: null,
+      primed: null,
+      primeFails: false,
+      stageHead: ['refund'],
+    };
+    await orchestrateVerseRefresh(depsOf(state), {
+      chainId: 97,
+      verseId: '21',
+      stageOnly: 'locked',
+    });
+    expect(state.sleeps).toBe(18);
+    // Outcome unknown → the graph tier converges via the standard tail (today's semantics).
+    expect(state.invalidatedVerse).toBe(21n);
+    expect(state.invalidatedLists).toBe(97);
+    expect(state.recomputed).toBe(1);
+    expect(state.primed).toBe('21');
+  });
+
+  it('stage-only, unreadable head read: keeps polling until the bounded fall-through', async () => {
+    const state: DepState = {
+      head: 100,
+      indexed: [],
+      sleeps: 0,
+      invalidatedVerse: null,
+      invalidatedLists: null,
+      invalidatedConfig: null,
+      primed: null,
+      primeFails: false,
+      stageHead: [null],
+    };
+    await orchestrateVerseRefresh(depsOf(state), {
+      chainId: 97,
+      verseId: '21',
+      stageOnly: 'refund',
+    });
+    expect(state.sleeps).toBe(18);
+    expect(state.invalidatedVerse).toBe(21n);
+    expect(state.primed).toBe('21');
   });
 });

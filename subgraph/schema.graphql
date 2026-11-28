@@ -228,6 +228,19 @@ type PoolFee @entity(immutable: true) {
   tx: Bytes!
 }
 
+# Index-time hourly rollup of the LP fee accrual stream (PoolFee kind=lp): one row per
+# pool-hour-currency. The verse detail page's pool-card 7d fee APR sums window buckets —
+# rows scale with the window (O(hours)), never with swap volume; the raw-event pagination
+# it replaces is O(events) and its page cap would understate a busy pool's APR.
+type PoolFeeHourData @entity(immutable: false) {
+  id: ID! # {chainId}-{poolId}-{hourStart}-{currency}
+  chainId: Int!
+  poolId: Bytes! @index
+  hourStart: BigInt! @index
+  currency: Bytes!
+  amountLp: BigInt!
+}
+
 type ReferralRebate @entity(immutable: true) {
   id: ID! # {chainId}-{blockNumber}-{logIndex}
   chainId: Int!

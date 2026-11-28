@@ -40,6 +40,7 @@ export function sampleVerse(overrides: Partial<Verse> = {}): Verse {
     leverageInterest: 0,
     preorderRaised: 0,
     participationSize: 0,
+    participationSizeUsd: null,
     raiseAsset: 'UUSD',
     normalProgress: 0,
     leverageProgress: 0,

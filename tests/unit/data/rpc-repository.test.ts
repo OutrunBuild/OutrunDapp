@@ -712,3 +712,74 @@ describe('getVerseLockedAt (ChangeStage event log)', () => {
     });
   });
 });
+
+describe('getVerseUnlockedAt (the protection window opens at the Unlocked transition)', () => {
+  const LOG = (blockNumber: number, currentStage: number) => ({
+    blockNumber,
+    args: { verseId: 9001n, currentStage },
+  });
+
+  it('reads the header timestamp of the Unlocked emission, not the earlier Locked one', async () => {
+    const { repo, port } = setup();
+    const p = port(11155111);
+    p.enqueueLogs('ChangeStage', [LOG(140, 2), LOG(900, 3)]);
+    p.state.blockTimestamps.set(900, 1_825_226_760n);
+    await expect(repo.getVerseUnlockedAt(11155111, 9001n)).resolves.toMatchObject({
+      status: 'ok',
+      data: 1_825_226_760,
+    });
+    expect(p.logSpecs[0]).toMatchObject({ eventName: 'ChangeStage', args: { verseId: 9001n } });
+  });
+
+  it('null data when the verse never unlocked (head truth, not a failure)', async () => {
+    const { repo, port } = setup();
+    port(11155111).enqueueLogs('ChangeStage', [LOG(140, 2)]);
+    await expect(repo.getVerseUnlockedAt(11155111, 9001n)).resolves.toMatchObject({
+      status: 'ok',
+      data: null,
+    });
+  });
+});
+
+describe('getInterestRefundClaimed (the only on-chain record of a claimed interest refund)', () => {
+  const ACCOUNT = '0x1111111111111111111111111111111111111111';
+
+  it('a hit on either event = already claimed, both filtered to the verse AND the user', async () => {
+    const { repo, port } = setup();
+    port(11155111);
+    const p = port(11155111);
+    p.enqueueLogs('ClaimRefund', []);
+    p.enqueueLogs('CreditRefunded', [{ blockNumber: 10, args: {} }]);
+    await expect(repo.getInterestRefundClaimed(11155111, 9001n, ACCOUNT)).resolves.toEqual({
+      status: 'ok',
+      data: true,
+    });
+    expect(p.logSpecs.map((spec) => spec.eventName).sort()).toEqual([
+      'ClaimRefund',
+      'CreditRefunded',
+    ]);
+    for (const spec of p.logSpecs) {
+      expect(spec.args).toEqual({ verseId: 9001n, user: ACCOUNT });
+    }
+  });
+
+  it('both events empty = not claimed yet', async () => {
+    const { repo, port } = setup();
+    const p = port(11155111);
+    p.enqueueLogs('ClaimRefund', []);
+    p.enqueueLogs('CreditRefunded', []);
+    await expect(repo.getInterestRefundClaimed(11155111, 9001n, ACCOUNT)).resolves.toEqual({
+      status: 'ok',
+      data: false,
+    });
+  });
+
+  it('a provider log-range cap degrades to rpc-error (the caller leaves the leg out)', async () => {
+    const { repo, port } = setup();
+    port(11155111); // no queued logs → the stub throws on getLogs
+    await expect(repo.getInterestRefundClaimed(11155111, 9001n, ACCOUNT)).resolves.toMatchObject({
+      status: 'unavailable',
+      reason: 'rpc-error',
+    });
+  });
+});

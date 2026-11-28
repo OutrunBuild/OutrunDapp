@@ -48,14 +48,13 @@ export type Verse = SourceRecord & {
   chainId: number;
   chainName: string;
   /** Cross-chain totals for the fact row (same uAsset denomination on every chain): the verse's
-   * raised sums across all registered chains. Single-chain Progress/Success-threshold meters
-   * never use these — each chain settles its own genesis independently. null = at least one
-   * chain's read failed, so the total is unknown; the fact-row slot degrades instead of
-   * presenting the known legs as the all-chain total. */
+   *  raised sums across all landed chains. Single-chain Progress/Success-threshold meters
+   *  never use these — each chain settles its own genesis independently. Partial sum: a
+   *  chain whose read failed is skipped, not voided — the slot shows the sum over the chains
+   *  that answered (mirrors the rank table's sum over stored rows). */
   omniRaised: number | null;
-  /** Same completeness contract as omniRaised: null = at least one chain's read failed, so the
-   *  all-chain count is unknown; the participants slot degrades instead of showing a partial
-   *  sum as the cross-chain total. */
+  /** Same partial-sum contract as omniRaised: the count over every chain that answered; a
+   *  failed chain read is skipped instead of degrading the slot. */
   omniParticipantCount: number | null;
   /** Registered omnichain chain ids, first = governance chain (on-chain registration truth).
    * This is the registration request set — not every chain necessarily landed the verse. */
@@ -79,16 +78,24 @@ export type Verse = SourceRecord & {
   /** Verse-wide cap in USD, per-chain contribution summed (the discovery card's rank-table
    *  derivation): genesis chain = (normal + leverage) × 7 / 10 + preorder; locked/unlocked
    *  chain = local memecoin supply × local main-pool price; refund chain = 0 (an all-refund
-   *  verse is 0, not null). Contributions are summed in uAsset, then priced by the uAsset USD sample. Any
-   *  missing input → null (never a partial sum) -> cap slots do not render */
+   *  verse is 0, not null). Contributions are summed in uAsset, then priced by the uAsset USD
+   *  sample. A chain whose read failed is skipped — the cap is the sum over the chains that
+   *  answered; null only when nothing is readable (never a fabricated 0). */
   marketCapUsd: number | null;
   minSuccessThreshold: number;
   normalRaised: number;
   leverageInterest: number;
   preorderRaised: number;
   /** Ranked size key = normal + leverage only; preorder is its own capacity slot and never
-   *  counted as raised size (matches the rank table's `size_uasset`) */
+   *  counted as raised size. Cross-chain: the sum of every readable landed chain's legs —
+   *  same metric as the rank table's `verse_totals.size_uasset` (sum over stored rows), so
+   *  db and live rungs rank one verse identically. List assemblies overwrite the
+   *  single-chain placeholder from `toVerse` with the cross-chain sum. */
   participationSize: number;
+  /** participationSize × the raise asset's USD price — the `size` sort compares this (uAsset
+   *  sums of different assets are only comparable priced, same axis as the rank table's
+   *  cross-asset merge). null = unpriced; the size sort sinks nulls. */
+  participationSizeUsd: number | null;
   /** Raise uAsset symbol resolved from the on-chain address via the deployment tables
    *  (onchain build); null = address outside the tables — every raise-asset slot degrades
    *  (cap/labels hide, participation and swap lookups fail closed) instead of borrowing a
@@ -277,14 +284,25 @@ export type PolPosition = {
   polAddress: string;
   /** POL totalSupply; 0=honestly zero supply, null=totalSupply read failed (unknown) */
   polSupply: number | null;
-  /** uAsset-side amount of the main pool per 1 POL */
+  /** PT's fixed redemption anchor: uAsset per 1 POL registered once at bootstrap (splitter
+   *  ratio; immutable by contract). NOT the current composition — the main pool price can
+   *  drift away from it, which is exactly why dialogs derive from live quotes instead. */
   uAssetPerPol: number;
-  /** Nominal value = 2 × uAssetPerPol (full-range simplification; derived) */
-  nominalValuePerPol: number;
+  /** POL nominal = current burn value: 2 × (main-pool uAsset reserve ÷ POL supply) — moves
+   *  with the memecoin price as the LP composition shifts; null=pool read failed (unknown —
+   *  the gauge slots, never pins to the frozen anchor) */
+  nominalValuePerPol: number | null;
   /** POL/uAsset pool market price; 0=honestly empty pool (no LP), null=pool read failed (unknown, not worthless — gauge slots) */
   marketPricePerPol: number | null;
-  /** PT/POL pool market price per 1 PT (YT implied price=1−this value, from the "1 POL=1 PT+1 YT" identity); 0=empty pool, null=read failed */
-  ptPricePerPol: number | null;
+  /** PT/uAsset pool market price (uAsset per 1 PT — the market PT actually trades on,
+   *  pol-splitter.md); 0=empty pool, null=read failed. NOT a POL-route composite: the
+   *  PT/POL×POL/uAsset derivation prices PT through a pool users don't trade PT on. */
+  marketPricePerPt: number | null;
+  /** YT market price = the Flash Swap channel's BUY-side price (2026-11-06 用户裁定，两轮):
+   *  (1 − PT/POL 池 dust 边际价) × POL 的 uAsset 市价 —— mint 1 POL、把 PT 半边按边际价卖
+   *  回的成本，费已含（买入方付）。废跨池相减（PT/uAsset 与 POL/uAsset 不给 YT 定价）与
+   *  储备比恒等式（1:1 种子池把 YT 价坍缩成 0，读作「免费」）。null=读失败/空池/PT≥1。 */
+  marketPricePerYt: number | null;
   /** Flash Swap user fee-rate sample (sample band 0.3%-85% of the user's payment; spectrum <1% to very high); null=no static sample → the dialog's fee row slots */
   flashUserFeeRate: number | null;
   /** Connected-account balances; null=accountless/unknown → '--' slots (never fake zeros: a 0 would gate dialogs' input checks) */
@@ -438,6 +456,9 @@ export type UsrSavings = {
 };
 
 export type VaultRow = {
+  /** The chain this holding lives on (every landed chain contributes its own row — the same
+   *  verse's vault is a different contract per chain); null/absent on SSR sample rows */
+  chainId?: number | null;
   verse: { id: string; symbol: string; name: string };
   shareSymbol: string;
   myShares: number;
@@ -451,10 +472,16 @@ export type VaultRow = {
   readyUsd: number | null;
 };
 
-export type PortfolioActionKind = 'protection' | 'incentive' | 'vault-ready' | 'refund';
+/** The to-do zone carries the protection-window reminder alone (user ruling 2026-11-22) —
+ *  refunds, matured vault withdrawals and cycle incentives are not to-dos and live in their own
+ *  zones. */
+export type PortfolioActionKind = 'protection';
 
 export type PortfolioAction = {
   kind: PortfolioActionKind;
+  /** The chain the reminder lives on — the card's link targets it. The to-do zone is
+   *  all-chain (every landed chain is scanned); null/absent on SSR sample rows. */
+  chainId?: number | null;
   /** Single-verse target (aggregate card=null) */
   verse: { id: string; symbol: string; name: string; raiseAsset: string | null } | null;
   /** Deep-link target for the action row; null when the action has no single-verse destination (currently unconsumed -- incentive rows carry their own verse) */
@@ -474,6 +501,58 @@ export type PortfolioAction = {
   amountUsd: number | null;
   bridgeMessageId: string | null;
 };
+
+/** Participation mode of one locked verse — both can coexist on the same wallet+verse. */
+export type ParticipationMode = 'standard' | 'leverage';
+
+/** One landed chain's slice of a locked verse's position. Quantities are per-chain
+ *  (POL/PT/YT on different chains are different tokens — never summed across chains);
+ *  only valueUAsset folds into the row's omnichain USD total. */
+export type ParticipationChainPosition = {
+  chainId: number;
+  /** Resolved on-chain stage for this chain (gates which entitlement rows appear) */
+  stage: VerseStage;
+  /** Which participation modes the wallet holds on this chain (drives the mode rows) */
+  modes: ParticipationMode[];
+  holdings: {
+    pol: number;
+    pt: number;
+    yt: number;
+    claimableYt: number | null;
+  } | null;
+  /** Memecoin voucher balance (18 decimals) */
+  memecoinBalance: number;
+  /** uAsset-denominated subtotal of every priced leg on this chain (partial sums) */
+  valueUAsset: number | null;
+  entitlements: {
+    feeUAsset: number | null;
+    feePt: number | null;
+    /** User's three-pool aux LP share folded to uAsset value (null = unpriced) */
+    lpSharesValueUAsset: number | null;
+    /** User-owned LP maker fees across the four pools (pending, claimable from Locked):
+     *  token-denominated display legs (null = the fee read failed) + folded uAsset value */
+    lpFeesLegs: Array<{ unit: string; amount: number }> | null;
+    lpFeesValueUAsset: number | null;
+    /** Aux-pool LP the wallet added itself (distinct from the genesis entitlement share),
+     *  folded to uAsset value (null = unpriced; 0/absent = none held) */
+    ownAuxLpValueUAsset: number | null;
+    leveragedPendingYt: number | null;
+    settlementResidualUAsset: number | null;
+    /** Preorder position on this chain (the ledger is chain-local): null = the wallet never
+     *  preordered this verse here. claimableMemecoin = linear-unlock claimable preview
+     *  (msg.sender-scoped read); null inside = the preview read failed. */
+    preorder: { claimableMemecoin: number | null } | null;
+  };
+  prices: {
+    uAssetUsd: number | null;
+    memecoinUAsset: number | null;
+    polUAsset: number | null;
+    ptUAsset: number | null;
+    ytUAsset: number | null;
+  };
+};
+
+export type ParticipationPosition = ParticipationChainPosition;
 
 export type ParticipationRow = {
   verse: {
@@ -500,6 +579,11 @@ export type ParticipationRow = {
     /** true when any normal participation used the stake route -> shows the "Stake participation" badge + section (3) position cross-link */
     stakeRoute: boolean;
   } | null;
+  /** Refund-stage rows: the unrefunded principal portion (genesis + preorder legs gated by
+   *  the chain ledger's isRefunded flags — the contract never zeroes refunded funds).
+   *  Leveraged refund value stays out (POLend's claim flag is private); null = no holding
+   *  chain could assert an unrefunded portion. Absent on non-refund rows. */
+  unrefundedTotal?: number | null;
   /** POL/PT/YT/LP holdings (locked/unlocked); null=genesis stage has no vouchers; per-field
    *  null=accountless slot (mirrors PolPosition — sample snapshots fill every field) */
   holdings: {
@@ -509,4 +593,10 @@ export type ParticipationRow = {
     /** Claimable YT (one-time pro rata by contribution once Stage≥Locked) */
     claimableYt: number | null;
   } | null;
+  /** Locked-stage per-chain positions (mode entitlements + pricing per landed chain).
+   *  Absent/null on genesis and sample rows; unlocked rows carry holdings-only sections. */
+  chains?: ParticipationChainPosition[] | null;
+  /** Omnichain USD-foldable value: Σ over chains of valueUAsset (uAsset units), priced
+   *  per chain; null = nothing priced anywhere (partial sums) */
+  totalUAsset?: number | null;
 };

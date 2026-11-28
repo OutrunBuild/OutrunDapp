@@ -411,6 +411,15 @@ export interface GraphOnchainRepository {
     verseIds: readonly bigint[],
     sinceSec: number,
   ): Promise<DataResult<Map<string, bigint>>>;
+  /** LP fee accruals since `sinceSec` for every pool whose two currencies both sit in
+   *  `currencies` (the verse's token set discovers its own four pools; `Pool.verseId` is
+   *  main-pool-only so pairs are the verse-agnostic key). Key = sorted `currency0:currency1`
+   *  lowercase pair, value = per-currency fee sums — the pool cards' 7d fee APR source. */
+  getPoolLpFeesSince(
+    chainId: number,
+    currencies: readonly string[],
+    sinceSec: number,
+  ): Promise<DataResult<Map<string, Map<string, bigint>>>>;
   getHomeMetrics(chainId: number): Promise<DataResult<HomeMetricsView>>;
   /** Verse ids currently deployed (locked/unlocked) on one chain. The home metric dedupes
    *  these across chains; `complete` is false at the subgraph's 1000-row window so the caller
@@ -436,6 +445,8 @@ export interface GraphOnchainRepository {
    *  Null = not locked yet, chain not configured, or graph failure — the caller degrades,
    *  never fabricates. */
   getVerseLockedAt(chainId: number, verseId: bigint): Promise<number | null>;
+  /** Same record for the Unlocked transition — the start of the liquidity protection window. */
+  getVerseUnlockedAt(chainId: number, verseId: bigint): Promise<number | null>;
   /** Share price at a realized-return window's cutoff: the exchange rate of the last
    *  `AccumulateYields` at or before `cutoffSec` (null rate = no accrual before it → par). */
   getVaultAccrualBefore(
@@ -450,13 +461,6 @@ export interface GraphOnchainRepository {
     chainId: number,
     vaults: readonly string[],
   ): Promise<DataResult<Map<string, VaultAprStateView>>>;
-  /** Share price at a realized-return window's cutoff: the exchange rate of the last
-   *  `AccumulateYields` at or before `cutoffSec` (null rate = no accrual before it → par). */
-  getVaultAccrualBefore(
-    chainId: number,
-    vault: string,
-    cutoffSec: number,
-  ): Promise<DataResult<{ timestamp: number; rate: string } | null>>;
   /** Live index head of one chain's subgraph (uncached `_meta` read) — the freshness gate
    * for post-write refreshes: the caller waits until this reaches the write's block. */
   getIndexedBlock(chainId: number): Promise<number | null>;
@@ -1042,6 +1046,138 @@ class GraphRepository implements GraphOnchainRepository {
     return ok(out);
   }
 
+  async getPoolLpFeesSince(
+    chainId: number,
+    currencies: readonly string[],
+    sinceSec: number,
+  ): Promise<DataResult<Map<string, Map<string, bigint>>>> {
+    if (currencies.length === 0) return ok(new Map());
+    const cur = [...new Set(currencies.map((c) => c.toLowerCase()))];
+    // Step 1 — discover the pools by currency pair (both sides within the verse's token
+    // set); the poolId (PoolManager key) is not derivable client-side
+    const poolsR = await this.querySilently<{
+      pools: Array<{ poolId: string; currency0: string; currency1: string }>;
+    }>(
+      chainId,
+      `query PoolIdsByCurrencies($c0: [Bytes!], $c1: [Bytes!]) {
+        pools(first: 1000, where: { currency0_in: $c0, currency1_in: $c1 }) {
+          poolId currency0 currency1
+        }
+        ${META_FRAGMENT}
+      }`,
+      { c0: cur, c1: cur },
+    );
+    if (poolsR.status !== 'ok') return poolsR;
+    const pools = poolsR.data.pools ?? [];
+    const out = new Map<string, Map<string, bigint>>();
+    if (pools.length === 0) return ok(out);
+    // Pair keys are order-insensitive (sorted lowercase join) so the caller matches a pool
+    // from its own token pair without knowing the subgraph's token ordering
+    const pairKey = (a: string, b: string) =>
+      [a, b]
+        .map((x) => x.toLowerCase())
+        .sort()
+        .join(':');
+    const pairByPoolId = new Map<string, string>();
+    for (const pool of pools) {
+      const key = pairKey(pool.currency0, pool.currency1);
+      pairByPoolId.set(pool.poolId, key);
+      if (!out.has(key)) out.set(key, new Map());
+    }
+    // Step 2 — hourly lp-fee rollup buckets (index-time aggregation over the PoolFee(lp)
+    // stream): rows scale with the window (pools × currencies × 168h ≤ ~1.3k), never with
+    // swap volume; the raw-event pagination below is O(events) with a page cap a busy pool
+    // would hit, silently understating APR. The since-cutoff floors to the whole hour
+    // containing it (hourStart_gte) — at most one extra partial bucket at the window's old
+    // edge, same aligned-hour semantics as the volume rollup
+    const sinceHour = Math.floor(sinceSec / 3600) * 3600;
+    const poolIds = [...pairByPoolId.keys()];
+    const buckets = await this.queryLpFeeBuckets(chainId, poolIds, sinceHour, pairByPoolId, out);
+    if (buckets.status === 'ok') return ok(out);
+    // Pre-rollup deployments reject the bucket entity (unknown field) — fall back to the
+    // raw windowed event pagination so the APR keeps working until the subgraph upgrade
+    // lands; the fallback self-retires the moment the rollup answers
+    return this.queryLpFeeEvents(chainId, poolIds, sinceSec, pairByPoolId, out);
+  }
+
+  /** Rollup-bucket leg of getPoolLpFeesSince; folds rows into `out` in place */
+  private async queryLpFeeBuckets(
+    chainId: number,
+    poolIds: string[],
+    sinceHour: number,
+    pairByPoolId: Map<string, string>,
+    out: Map<string, Map<string, bigint>>,
+  ): Promise<DataResult<unknown>> {
+    for (let page = 0; page < 25; page++) {
+      const r = await this.querySilently<{
+        poolFeeHourDatas: Array<{ poolId: string; currency: string; amountLp: string }>;
+      }>(
+        chainId,
+        `query PoolLpFeeBuckets($ids: [Bytes!], $since: BigInt!, $skip: Int!) {
+          poolFeeHourDatas(
+            first: 1000
+            skip: $skip
+            where: { poolId_in: $ids, hourStart_gte: $since }
+          ) {
+            poolId currency amountLp
+          }
+          ${META_FRAGMENT}
+        }`,
+        { ids: poolIds, since: String(sinceHour), skip: page * 1000 },
+      );
+      if (r.status !== 'ok') return r;
+      for (const bucket of r.data.poolFeeHourDatas ?? []) {
+        const pair = pairByPoolId.get(bucket.poolId);
+        if (pair == null) continue;
+        const fees = out.get(pair)!;
+        const currency = bucket.currency.toLowerCase();
+        fees.set(currency, (fees.get(currency) ?? 0n) + BigInt(bucket.amountLp));
+      }
+      if ((r.data.poolFeeHourDatas ?? []).length < 1000) break;
+    }
+    return ok<unknown>(null);
+  }
+
+  /** Raw-event fallback leg of getPoolLpFeesSince (pre-rollup deployments); folds rows
+   * into `out` in place — same output shape, O(events) cost, kept only until the
+   * PoolFeeHourData rollup deploys */
+  private async queryLpFeeEvents(
+    chainId: number,
+    poolIds: string[],
+    sinceSec: number,
+    pairByPoolId: Map<string, string>,
+    out: Map<string, Map<string, bigint>>,
+  ): Promise<DataResult<Map<string, Map<string, bigint>>>> {
+    for (let page = 0; page < 25; page++) {
+      const r = await this.querySilently<{
+        poolFees: Array<{ poolId: string; currency: string; amount: string }>;
+      }>(
+        chainId,
+        `query PoolLpFees($ids: [Bytes!], $since: BigInt!, $skip: Int!) {
+          poolFees(
+            first: 1000
+            skip: $skip
+            where: { poolId_in: $ids, kind: "lp", blockTimestamp_gte: $since }
+          ) {
+            poolId currency amount
+          }
+          ${META_FRAGMENT}
+        }`,
+        { ids: poolIds, since: String(sinceSec), skip: page * 1000 },
+      );
+      if (r.status !== 'ok') return r;
+      for (const fee of r.data.poolFees ?? []) {
+        const pair = pairByPoolId.get(fee.poolId);
+        if (pair == null) continue;
+        const bucket = out.get(pair)!;
+        const currency = fee.currency.toLowerCase();
+        bucket.set(currency, (bucket.get(currency) ?? 0n) + BigInt(fee.amount));
+      }
+      if ((r.data.poolFees ?? []).length < 1000) break;
+    }
+    return ok(out);
+  }
+
   async getHomeMetrics(chainId: number): Promise<DataResult<HomeMetricsView>> {
     // Chain-wide totals come from the single ProtocolStats row the mappings maintain — O(1),
     // independent of verse/participation volume. An endpoint without the row (pre-stats
@@ -1252,10 +1388,24 @@ class GraphRepository implements GraphOnchainRepository {
   }
 
   async getVerseLockedAt(chainId: number, verseId: bigint): Promise<number | null> {
+    return this.getVerseStageChangeAt(chainId, verseId, 'locked');
+  }
+
+  async getVerseUnlockedAt(chainId: number, verseId: bigint): Promise<number | null> {
+    return this.getVerseStageChangeAt(chainId, verseId, 'unlocked');
+  }
+
+  /** Newest `VerseStageChange` block time for the verse's transition into `stage` (the
+   *  mapping records the event's own block timestamp — the transaction that moved the verse). */
+  private async getVerseStageChangeAt(
+    chainId: number,
+    verseId: bigint,
+    stage: 'locked' | 'unlocked',
+  ): Promise<number | null> {
     try {
       const r = await this.querySilently<{ verseStageChanges: Array<{ blockTimestamp: string }> }>(
         chainId,
-        'query VerseLockedAt($id: BigInt!) { verseStageChanges(where: { verseId: $id, stage: "locked" }, orderBy: blockTimestamp, orderDirection: desc, first: 1) { blockTimestamp } }',
+        `query VerseStageChangeAt($id: BigInt!) { verseStageChanges(where: { verseId: $id, stage: "${stage}" }, orderBy: blockTimestamp, orderDirection: desc, first: 1) { blockTimestamp } }`,
         { id: verseId.toString() },
       );
       if (r.status !== 'ok') return null;
@@ -1265,7 +1415,7 @@ class GraphRepository implements GraphOnchainRepository {
       // §13: a failure folded to null here must still leave a retrievable record
       const detail = e instanceof Error ? e.message : String(e);
       console.warn(
-        `[graph] locked-at read failed class=${graphFailureClass(detail)} chain=${chainId} detail=${detail}`,
+        `[graph] stage-change-at read failed class=${graphFailureClass(detail)} chain=${chainId} stage=${stage} detail=${detail}`,
       );
       return null;
     }
@@ -1360,10 +1510,13 @@ class GraphRepository implements GraphOnchainRepository {
     const resolved = this.configFor(chainId);
     if (resolved.status !== 'ok' || !resolved.config.subgraphEndpoint) return null;
     try {
-      // The port hoists the query's `_meta` block into the top-level response meta.
+      // The port hoists the query's `_meta` block into the top-level response meta. The
+      // document MUST be wrapped in `query`: a bare selection set is not a valid document —
+      // the gateway rejects it at column 1 (quoting garbage for the token), so the freshness
+      // gate never sees an index head and every post-write refresh burns its full deadline.
       const response = await this.port.query<unknown>(
         resolved.config.subgraphEndpoint,
-        '_meta { block { number } }',
+        'query { _meta { block { number } } }',
       );
       const block = Number(response.meta?.block?.number);
       return Number.isFinite(block) ? block : null;

@@ -11,7 +11,7 @@
 // scratch database only. `DATABASE_URL_TEST=''` skips the suite (the setup file defaults it
 // to the local socket database, which is why a plain `pnpm test` runs it on a dev machine).
 import { Pool } from 'pg';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { decodeCursor } from '../../lib/data/cursor';
 import { createMetricsRepository, type MetricsPool } from '../../lib/data/metrics-repository';
@@ -30,7 +30,7 @@ CREATE TABLE verse_totals (
   flash_genesis       boolean       NOT NULL DEFAULT false,
   landed_chain_ids    integer[]     NOT NULL DEFAULT '{}',
   market_cap_uasset   numeric(78,0),
-  size_uasset         numeric(78,0) NOT NULL DEFAULT 0,
+  size_uasset         numeric(78,0),
   omni_raised         numeric(78,0),
   omni_holders        integer,
   omni_supply         numeric(78,0),
@@ -44,7 +44,8 @@ CREATE TABLE verse_totals (
 );
 CREATE INDEX verse_totals_market_cap ON verse_totals (raise_asset, market_cap_uasset DESC, verse_id DESC)
   WHERE market_cap_uasset IS NOT NULL;
-CREATE INDEX verse_totals_size ON verse_totals (raise_asset, size_uasset DESC, verse_id DESC);
+CREATE INDEX verse_totals_size ON verse_totals (raise_asset, size_uasset DESC, verse_id DESC)
+  WHERE size_uasset IS NOT NULL;
 CREATE INDEX verse_totals_volume ON verse_totals (raise_asset, volume_uasset_24h DESC, verse_id DESC)
   WHERE volume_uasset_24h IS NOT NULL;
 CREATE INDEX verse_totals_holders ON verse_totals (omni_holders DESC, verse_id DESC);
@@ -418,6 +419,74 @@ describe.skipIf(!DATABASE_URL_TEST)('metrics repository (real Postgres)', () => 
     expect(degraded.source).not.toBe('db');
   });
 
+  it('serves the default order when the sort key is null on every row of a non-empty stage (spec §15②)', async () => {
+    await insertSeed([
+      { id: 31, asset: 'UUSD', stage: 'locked', createdAt: '2026-10-03T00:00:00Z' },
+      { id: 32, asset: 'UUSD', stage: 'locked', createdAt: '2026-10-02T00:00:00Z' },
+      { id: 33, asset: 'UUSD', stage: 'locked', createdAt: '2026-10-01T00:00:00Z' },
+    ]);
+    const repo = makeRepository();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const page = await repo.getRankedVerseRows({
+        chainId: 421614,
+        stage: 'locked',
+        mode: 'all',
+        sort: 'marketcap',
+        order: 'desc',
+        limit: 24,
+      });
+
+      // market_cap is NULL on every row: the empty ranked page falls back to created_at order
+      expect(page.source).toBe('db');
+      expect(page.rows.map((row) => row.id)).toEqual(['31', '32', '33']);
+      expect(page.nextCursor).toBeNull();
+      expect(warn).toHaveBeenCalledTimes(1);
+      const probe = calls.find((call) => call.text.includes('SELECT 1 FROM verse_metrics m'))!;
+      expect(probe.values).toEqual([421614, 'locked']);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it('keeps a never-computed size a null omni slot instead of a fabricated 0 (F-007 fallback)', async () => {
+    await insertSeed([
+      { id: 41, asset: 'UUSD', stage: 'locked', createdAt: '2026-10-02T00:00:00Z' },
+      {
+        id: 42,
+        asset: 'UUSD',
+        stage: 'locked',
+        createdAt: '2026-10-01T00:00:00Z',
+        size: '3000000000000000000',
+      },
+    ]);
+    // omni not yet written for either verse; verse 41 additionally has a totals row the
+    // price lane created before any lane computed a size (migration 008's target state)
+    await pgPool.query(
+      `UPDATE verse_totals SET omni_raised = NULL, omni_holders = NULL,
+         size_uasset = NULL WHERE verse_id = 41::numeric`,
+    );
+    await pgPool.query(
+      `UPDATE verse_totals SET omni_raised = NULL, omni_holders = NULL WHERE verse_id = 42::numeric`,
+    );
+
+    const repo = makeRepository();
+    const page = await repo.getRankedVerseRows({
+      chainId: 421614,
+      stage: 'locked',
+      mode: 'all',
+      sort: 'createtime',
+      order: 'desc',
+      limit: 24,
+    });
+
+    const byId = new Map(page.rows.map((row) => [row.id, row]));
+    // computed size → the readable-chain fallback publishes it
+    expect(byId.get('42')!.omniRaised).toBe(3);
+    // never-computed size → null slot, not 0
+    expect(byId.get('41')!.omniRaised).toBeNull();
+  });
+
   it('round-trips a 2^200 verse id through the cursor', async () => {
     const huge = (2n ** 200n).toString();
     await insertSeed([
@@ -621,6 +690,44 @@ describe.skipIf(!DATABASE_URL_TEST)('metrics repository (real Postgres)', () => 
     // Per-chain slots come from verse_metrics (the viewed chain's own row).
     expect(row.participantCount).toBe(3);
     expect(row.normalRaised).toBe(100);
+  });
+
+  it('falls back to partial verse-level sums when the lane has not completed the omni write', async () => {
+    await pgPool.query(
+      `INSERT INTO verse_totals
+         (verse_id, raise_asset, landed_chain_ids, size_uasset, market_cap_uasset)
+       VALUES ($1::numeric, 'UUSD', ARRAY[421614, 84532], $2::numeric, $3::numeric)`,
+      ['78', '700000000000000000000', '100000000000000000000'],
+    );
+    await pgPool.query(
+      `INSERT INTO verse_metrics
+         (verse_id, chain_id, stage, created_at, genesis_raised, leverage_interest,
+          preorder_raised, local_holders, progress_sort)
+       VALUES
+         ($1::numeric, 421614, 'genesis', '2026-10-01T00:00:00Z',
+          '100000000000000000000', '0', '0', 3, '50.000000'),
+         ($1::numeric, 84532, 'genesis', '2026-10-01T00:00:00Z',
+          '500000000000000000000', '100000000000000000000', '0', 4, '50.000000')`,
+      ['78'],
+    );
+
+    const result = await makeRepository({ priceOf: async () => 1 }).getRankedVerseRows({
+      chainId: 421614,
+      stage: 'genesis',
+      mode: 'all',
+      sort: 'marketcap',
+      order: 'desc',
+      limit: 24,
+    });
+
+    const row = result.rows.find((entry) => entry.id === '78')!;
+    // One stale chain never blanks the slot (user ruling): the raised total falls back to the
+    // unconditional size_uasset sum, the count to the stored per-chain holders sum, and the
+    // size sort key keeps its USD value.
+    expect(row.omniRaised).toBe(700);
+    expect(row.omniParticipantCount).toBe(7);
+    expect(row.participationSize).toBe(700);
+    expect(row.participationSizeUsd).toBe(700);
   });
 
   it('counts distinct deployed verse ids in the index, not the 1000-row Graph window', async () => {

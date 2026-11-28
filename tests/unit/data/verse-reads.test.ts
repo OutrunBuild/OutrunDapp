@@ -6,23 +6,36 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
   getAccountGenesisFunds: vi.fn(),
+  getInterestRefundClaimed: vi.fn(),
   getVerseLockedAt: vi.fn(),
+  getVerseUnlockedAt: vi.fn(),
 }));
 
 vi.mock('@/lib/data/repository', () => ({
-  getOnchainRepository: () => ({ getAccountGenesisFunds: mocks.getAccountGenesisFunds }),
+  getOnchainRepository: () => ({
+    getAccountGenesisFunds: mocks.getAccountGenesisFunds,
+    getInterestRefundClaimed: mocks.getInterestRefundClaimed,
+  }),
 }));
 vi.mock('@/lib/data/onchain-source', () => ({
   getVerseLockedAt: mocks.getVerseLockedAt,
+  getVerseUnlockedAt: mocks.getVerseUnlockedAt,
 }));
 
-import { readGenesisFundsByChain, readVerseLockedAt } from '../../../lib/data/verse-reads';
+import {
+  readGenesisFundsByChain,
+  readInterestRefundClaimed,
+  readVerseLockedAt,
+  readVerseUnlockedAt,
+} from '../../../lib/data/verse-reads';
 
 const ACCOUNT = '0x1111111111111111111111111111111111111111';
 
 beforeEach(() => {
   mocks.getAccountGenesisFunds.mockReset();
+  mocks.getInterestRefundClaimed.mockReset();
   mocks.getVerseLockedAt.mockReset();
+  mocks.getVerseUnlockedAt.mockReset();
 });
 
 describe('readGenesisFundsByChain', () => {
@@ -71,5 +84,45 @@ describe('readVerseLockedAt', () => {
     mocks.getVerseLockedAt.mockResolvedValue(1_770_000_000);
     expect(await readVerseLockedAt({ chainId: 97, verseId: '12' })).toBe(1_770_000_000);
     expect(mocks.getVerseLockedAt).toHaveBeenCalledWith(97, 12n);
+  });
+});
+
+describe('readVerseUnlockedAt', () => {
+  it('rejects a non-numeric verse id without any read', async () => {
+    expect(await readVerseUnlockedAt({ chainId: 97, verseId: 'x' })).toBeNull();
+    expect(mocks.getVerseUnlockedAt).not.toHaveBeenCalled();
+  });
+
+  it('delegates the numeric verse id as a bigint', async () => {
+    mocks.getVerseUnlockedAt.mockResolvedValue(1_825_226_760);
+    expect(await readVerseUnlockedAt({ chainId: 97, verseId: '12' })).toBe(1_825_226_760);
+    expect(mocks.getVerseUnlockedAt).toHaveBeenCalledWith(97, 12n);
+  });
+});
+
+describe('readInterestRefundClaimed', () => {
+  it('rejects a pseudo address before any RPC read', async () => {
+    expect(
+      await readInterestRefundClaimed({ chainId: 97, verseId: '7', account: '0x1234' }),
+    ).toBeNull();
+    expect(mocks.getInterestRefundClaimed).not.toHaveBeenCalled();
+  });
+
+  it('a failed log read folds to null — the caller decides, never a fabricated "not claimed"', async () => {
+    mocks.getInterestRefundClaimed.mockResolvedValue({
+      status: 'unavailable',
+      reason: 'rpc-error',
+    });
+    expect(
+      await readInterestRefundClaimed({ chainId: 97, verseId: '7', account: ACCOUNT }),
+    ).toBeNull();
+  });
+
+  it('passes the on-chain answer through', async () => {
+    mocks.getInterestRefundClaimed.mockResolvedValue({ status: 'ok', data: true });
+    expect(await readInterestRefundClaimed({ chainId: 97, verseId: '7', account: ACCOUNT })).toBe(
+      true,
+    );
+    expect(mocks.getInterestRefundClaimed).toHaveBeenCalledWith(97, 7n, ACCOUNT);
   });
 });

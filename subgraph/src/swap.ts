@@ -22,6 +22,7 @@ import {
   Pool,
   PoolStartPrice,
   PoolFee,
+  PoolFeeHourData,
   PoolLiquidity,
   PoolSwap,
   ReferralRebate,
@@ -145,6 +146,22 @@ export function handleFeesClaimed(event: HookFeesClaimed): void {
 
 export function handleLPFeeCollected(event: HookLPFeeCollected): void {
   savePoolFee(event.params.poolId, 'lp', null, event.params.currency, event.params.amount, event.params.feePerShare, null, null, null, event);
+  // Hourly LP fee rollup (VerseHourData's bucket pattern): the pool cards' 7d fee APR reads
+  // these buckets at O(window) rows; paginating the raw event stream instead is O(events)
+  // and its page cap would understate a busy pool's APR.
+  const hourStart = event.block.timestamp.div(BigInt.fromI32(3600)).times(BigInt.fromI32(3600));
+  const rollupId = chainId() + '-' + event.params.poolId.toHexString() + '-' + hourStart.toString() + '-' + event.params.currency.toHexString();
+  let bucket = PoolFeeHourData.load(rollupId);
+  if (bucket === null) {
+    bucket = new PoolFeeHourData(rollupId);
+    bucket.chainId = chainIdInt();
+    bucket.poolId = event.params.poolId;
+    bucket.hourStart = hourStart;
+    bucket.currency = event.params.currency;
+    bucket.amountLp = BigInt.fromI32(0);
+  }
+  bucket.amountLp = bucket.amountLp.plus(event.params.amount);
+  bucket.save();
 }
 
 export function handleProtocolFeeCollected(event: HookProtocolFeeCollected): void {

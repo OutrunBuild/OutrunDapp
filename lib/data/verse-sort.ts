@@ -23,7 +23,9 @@ function dateValue(value: string | null) {
   return Number.isNaN(ms) ? null : ms;
 }
 
-/** Comparator for the ten list sort keys (`size` and unknown keys share participationSize). */
+/** Comparator for the ten list sort keys. `size` ranks the raise's USD value
+ * (`participationSizeUsd` — same axis as the rank table's cross-asset merge); unknown keys
+ * share raw participationSize. */
 export function compareVerses(a: Verse, b: Verse, sort: string, order: VerseSortOrder) {
   const direction = order === 'asc' ? 1 : -1;
   if (sort === 'endtime')
@@ -39,6 +41,13 @@ export function compareVerses(a: Verse, b: Verse, sort: string, order: VerseSort
   if (sort === 'progress') return direction * (progressValue(a) - progressValue(b));
   if (sort === 'createtime')
     return nullableNumberOrder(direction, dateValue(a.createdAt), dateValue(b.createdAt));
+  if (sort === 'size') {
+    // Both unpriced (price feed down): fall back to the raw sum so the order never collapses
+    // to input order; a single unpriced row still sinks — it is genuinely incomparable.
+    if (a.participationSizeUsd == null && b.participationSizeUsd == null)
+      return direction * (a.participationSize - b.participationSize);
+    return nullableNumberOrder(direction, a.participationSizeUsd, b.participationSizeUsd);
+  }
   return direction * (a.participationSize - b.participationSize);
 }
 

@@ -342,6 +342,7 @@ function blankVerse(id: string, chainId: number, stage: VerseStage): Verse {
     leverageInterest: 0,
     preorderRaised: 0,
     participationSize: 0,
+    participationSizeUsd: null,
     raiseAsset: null,
     normalProgress: 0,
     leverageProgress: 0,
@@ -392,6 +393,7 @@ function hydrateRow(
   const marketCapBase = displayDecimal(asText(row.market_cap_uasset), E18_DECIMALS);
   const volumeBase = displayDecimal(asText(row.volume_uasset_24h), E18_DECIMALS);
   const aprRatio = displayScaledDecimal(asText(row.staking_apr), USD_DECIMALS);
+  const sizeBase = displayDecimal(asText(row.size_uasset), E18_DECIMALS);
   const normal = displayDecimal(asText(row.genesis_raised), E18_DECIMALS) ?? 0;
   const leverage = displayDecimal(asText(row.leverage_interest), E18_DECIMALS) ?? 0;
   const preorder = displayDecimal(asText(row.preorder_raised), E18_DECIMALS) ?? 0;
@@ -416,13 +418,17 @@ function hydrateRow(
     createdAt: asIso(row.created_at),
     endsAt: asIso(row.ends_at),
     unlockTimeAt: asIso(row.unlocks_at),
-    omniRaised: displayDecimal(asText(row.omni_raised), E18_DECIMALS),
-    omniParticipantCount: asInteger(row.omni_holders),
+    // omni slots are partial sums: the lane writes omni_raised/omni_holders only when
+    // every landed chain answered; one stale chain must not blank the slot, so fall back to
+    // the unconditional verse-level sum (size_uasset / stored local_holders rows).
+    omniRaised: displayDecimal(asText(row.omni_raised), E18_DECIMALS) ?? sizeBase,
+    omniParticipantCount: asInteger(row.omni_holders) ?? asInteger(row.partial_holders),
     participantCount: asInteger(row.local_holders) ?? base.participantCount,
     normalRaised: normal,
     leverageInterest: leverage,
     preorderRaised: preorder,
-    participationSize: displayDecimal(asText(row.size_uasset), E18_DECIMALS) ?? 0,
+    participationSize: sizeBase ?? 0,
+    participationSizeUsd: sizeBase != null && usdPrice != null ? sizeBase * usdPrice : null,
     minSuccessThreshold: threshold ?? base.minSuccessThreshold,
     normalProgress: threshold != null ? (normal / threshold) * 100 : base.normalProgress,
     leverageProgress: threshold != null ? (leverage / threshold) * 100 : base.leverageProgress,
@@ -494,6 +500,15 @@ function selectColumns(alias: string, columns: readonly string[]): string {
   return columns.map((column) => `${alias}.${column}`).join(', ');
 }
 
+/** Participant fallback: the verse-level sum of stored local_holders (omni_holders is written
+ *  only when every landed chain answered — one stale chain must not blank the slot). The CASE
+ *  makes the subquery lazy: the normal path (omni_holders present) never runs it, whatever
+ *  plan shape the sorter takes. */
+const PARTIAL_HOLDERS_COLUMN =
+  '(CASE WHEN t.omni_holders IS NOT NULL THEN NULL ELSE' +
+  ' (SELECT sum(mm.local_holders) FROM verse_metrics mm WHERE mm.verse_id = m.verse_id) END)' +
+  ' AS partial_holders';
+
 /**
  * Card columns ordered by the table that drives the scan: the driving table's columns first
  * (including `verse_id`), the joined table's columns after it. No column name repeats, so the
@@ -501,9 +516,10 @@ function selectColumns(alias: string, columns: readonly string[]): string {
  * per-chain copy.
  */
 function cardColumns(driver: SortTable): string {
+  const holders = `, ${PARTIAL_HOLDERS_COLUMN}`;
   return driver === 'totals'
-    ? `${selectColumns('t', TOTALS_CARD_COLUMNS)}, ${selectColumns('m', METRICS_CARD_COLUMNS)}`
-    : `m.verse_id, ${selectColumns('m', METRICS_CARD_COLUMNS)}, ${selectColumns('t', TOTALS_JOIN_COLUMNS)}`;
+    ? `${selectColumns('t', TOTALS_CARD_COLUMNS)}, ${selectColumns('m', METRICS_CARD_COLUMNS)}${holders}`
+    : `m.verse_id, ${selectColumns('m', METRICS_CARD_COLUMNS)}, ${selectColumns('t', TOTALS_JOIN_COLUMNS)}${holders}`;
 }
 
 /** The join, written so the sort owner is the leading (driving) relation. */
@@ -830,30 +846,37 @@ export function createMetricsRepository(deps: MetricsRepositoryDeps): MetricsRep
     }
   }
 
-  /** Does this chain/stage hold any row for `asset` that can take part in this sort? Index
-   *  prefix `(raise_asset, <col> DESC)` on totals answers the asset part and the join answers the
-   *  per-chain filter, with `LIMIT 1`. Cached per asset + sort column so paging does not re-probe
-   *  a structural gap (e.g. no BNB feed). */
+  /** Does this chain/stage/mode hold any row for `asset` that can take part in this sort?
+   *  Index prefix `(raise_asset, <col> DESC)` on totals answers the asset part and the join
+   *  answers the per-chain filter, with `LIMIT 1`. The mode filter matches the ranking legs:
+   *  rows that only exist in another genesis mode do not compete in this page. Cached per
+   *  mode + asset + sort column so paging does not re-probe a structural gap (e.g. no BNB
+   *  feed). */
   async function assetHasRows(
     pool: MetricsPool,
     params: NormalizedRankedParams,
     column: string,
     asset: string,
   ): Promise<{ present: boolean; queried: boolean }> {
-    const key = `${params.chainId}|${params.stage}|${asset}|${column}`;
+    const key = `${params.chainId}|${params.stage}|${params.mode}|${asset}|${column}`;
     const cached = probeCache.get(key);
     // A cached answer is not database evidence, so it must never consume a half-open probe:
     // only a closed breaker may use the cache.
     if (rankedBreaker.state === 'closed' && cached && now() - cached.at < probeTtlMs) {
       return { present: cached.present, queried: false };
     }
+    const builder = createBuilder();
+    const chainId = builder.param(params.chainId, 'int');
+    const stage = builder.param(params.stage, 'text');
+    const assetParam = builder.param(asset, 'text');
+    const mode = modeClause(params, builder);
     const result = await pool.query(
       `SELECT 1 FROM verse_totals t
        JOIN verse_metrics m ON m.verse_id = t.verse_id
-       WHERE m.chain_id = $1::int AND m.stage = $2::text AND t.raise_asset = $3::text
-         AND t.${column} IS NOT NULL
+       WHERE m.chain_id = ${chainId} AND m.stage = ${stage} AND t.raise_asset = ${assetParam}
+         AND t.${column} IS NOT NULL${mode}
        LIMIT 1`,
-      [params.chainId, params.stage, asset],
+      builder.values,
     );
     const present = result.rows.length > 0;
     probeCache.set(key, { at: now(), present });
@@ -862,6 +885,68 @@ export function createMetricsRepository(deps: MetricsRepositoryDeps): MetricsRep
       if (oldest !== undefined) probeCache.delete(oldest);
     }
     return { present, queried: true };
+  }
+
+  /** Does this (chain, stage, mode) hold any verse row at all, ignoring sort-key nulls (spec
+   *  §15②)? Only then is an empty ranked page a derived-key data gap instead of a real empty
+   *  list. Shares the asset probes' cache + TTL so paging does not re-probe a structural gap. */
+  async function stageHasRows(pool: MetricsPool, params: NormalizedRankedParams): Promise<boolean> {
+    const key = `${params.chainId}|${params.stage}|${params.mode}|rows`;
+    const cached = probeCache.get(key);
+    if (rankedBreaker.state === 'closed' && cached && now() - cached.at < probeTtlMs) {
+      return cached.present;
+    }
+    const builder = createBuilder();
+    const chainId = builder.param(params.chainId, 'int');
+    const stage = builder.param(params.stage, 'text');
+    const mode = modeClause(params, builder);
+    const result = await pool.query(
+      `SELECT 1 FROM verse_metrics m
+       JOIN verse_totals t ON t.verse_id = m.verse_id
+       WHERE m.chain_id = ${chainId} AND m.stage = ${stage}${mode}
+       LIMIT 1`,
+      builder.values,
+    );
+    const present = result.rows.length > 0;
+    probeCache.set(key, { at: now(), present });
+    if (probeCache.size > 64) {
+      const oldest = probeCache.keys().next().value;
+      if (oldest !== undefined) probeCache.delete(oldest);
+    }
+    return present;
+  }
+
+  /** Spec §15②: a ranked sort that returns an empty page while the stage still has verses is a
+   *  derived-key data gap, not "no matches" — silently serve the default (created_at) order for
+   *  this page and log one classified line, so the gap never renders as an empty list. First
+   *  page only, no cursor: a created_at cursor must never enter this sort's pagination chain.
+   *  Best-effort by design: any probe or re-query failure keeps the original empty page. */
+  async function emptyPageFallback(
+    pool: MetricsPool,
+    params: NormalizedRankedParams,
+  ): Promise<RankedVerseResult | null> {
+    if (params.sort === DEFAULT_SORT) return null;
+    try {
+      if (!(await stageHasRows(pool, params))) return null;
+      const fallback = await queryDb(
+        pool,
+        params,
+        SORT_DEFINITIONS[DEFAULT_SORT]!,
+        null,
+        null,
+        null,
+      );
+      if (fallback.rows.length === 0) return null;
+      console.warn('[metrics] ranked sort empty on a non-empty stage: serving default order', {
+        chainId: params.chainId,
+        stage: params.stage,
+        sort: params.sort,
+        order: params.order,
+      });
+      return { rows: fallback.rows, nextCursor: null, source: 'db' };
+    } catch {
+      return null;
+    }
   }
 
   async function priceLookup(): Promise<Map<string, number | null>> {
@@ -1005,7 +1090,9 @@ export function createMetricsRepository(deps: MetricsRepositoryDeps): MetricsRep
     try {
       const rows = await loader(params);
       const result: RankedVerseResult = { rows, nextCursor: null, source: 'live' };
-      lastGood.set(key, result, now());
+      // An empty page is not "last good data": replaying it after a later outage would let the
+      // discovery empty state claim there is no Verse while the chain is merely unreadable.
+      if (rows.length > 0) lastGood.set(key, result, now());
       return result;
     } catch {
       return lastGood.getStale(key) ?? EMPTY_RESULT;
@@ -1017,7 +1104,7 @@ export function createMetricsRepository(deps: MetricsRepositoryDeps): MetricsRep
     try {
       const rows = await loader(params);
       const result: RankedVerseResult = { rows, nextCursor: null, source: 'graph' };
-      lastGood.set(key, result, now());
+      if (rows.length > 0) lastGood.set(key, result, now());
       return result;
     } catch {
       return live(params, key, true);
@@ -1083,7 +1170,13 @@ export function createMetricsRepository(deps: MetricsRepositoryDeps): MetricsRep
       }
       rankedAssets = new Set(CROSS_ASSETS.filter((asset) => !unpriced.includes(asset)));
       if (rankedAssets.size === 0) {
-        // Every asset is unpriced and every probe found nothing to rank: a genuinely empty page.
+        // Every asset is unpriced and every probe found nothing to rank: an empty page for this
+        // sort. Still offer the default order when the stage itself has rows (spec §15②).
+        const fallback = await emptyPageFallback(pool, params);
+        if (fallback) {
+          lastGood.set(key, fallback, now());
+          return fallback;
+        }
         return { rows: [], nextCursor: null, source: 'db' };
       }
     }
@@ -1091,6 +1184,15 @@ export function createMetricsRepository(deps: MetricsRepositoryDeps): MetricsRep
     try {
       const result = await queryDb(pool, params, definition, cursor, prices, rankedAssets);
       noteDbSuccess(rankedBreaker, 'ranked-page');
+      if (result.rows.length === 0 && firstPage) {
+        // A successful empty first page on a non-empty stage is a derived-key gap, not "no
+        // verses" — fall back to the default order instead of surfacing an empty list (§15②).
+        const fallback = await emptyPageFallback(pool, params);
+        if (fallback) {
+          lastGood.set(key, fallback, now());
+          return fallback;
+        }
+      }
       lastGood.set(key, result, now());
       return result;
     } catch (error) {
@@ -1102,6 +1204,13 @@ export function createMetricsRepository(deps: MetricsRepositoryDeps): MetricsRep
           try {
             const result = await queryDb(pool, params, definition, null, prices, rankedAssets);
             noteDbSuccess(rankedBreaker, 'ranked-page');
+            if (result.rows.length === 0) {
+              const fallback = await emptyPageFallback(pool, params);
+              if (fallback) {
+                lastGood.set(key, fallback, now());
+                return fallback;
+              }
+            }
             lastGood.set(key, result, now());
             return result;
           } catch (retryError) {
@@ -1132,6 +1241,10 @@ export function createMetricsRepository(deps: MetricsRepositoryDeps): MetricsRep
 
     invalidatePages(): void {
       pageCache.clear();
+      // Existence probes (stage rows, unpriced assets) answer "is there anything to rank";
+      // a write can change that answer, and a stale `false` pins the pre-write answer past
+      // the pages' freshness point.
+      probeCache.clear();
     },
 
     async getMetricTotals(): Promise<MetricTotals | null> {
@@ -1305,6 +1418,21 @@ function graphListFilter(params: NormalizedRankedParams) {
   return filter;
 }
 
+/** Ranked rows from one chain page. `getChainVersePage` degrades an unavailable chain page to an
+ *  empty result with an empty chain option set: that must surface as a hard failure (the caller
+ *  then reports `none`), never as "no rows" — the discovery empty state would otherwise claim no
+ *  Verse exists while the data path is down. */
+function rowsFromChainPage(page: { rows: Verse[]; chainIds: number[] }): Verse[] {
+  if (page.chainIds.length === 0) throw new Error('chain page unavailable');
+  return page.rows;
+}
+
+/** Source label for a direct chain-page read (keyword search): an unavailable page must surface
+ *  as `none`, so the discovery empty state stays silent instead of asserting "no matches". */
+export function chainPageSource(page: { chainIds: number[] }): RankedVerseSource {
+  return page.chainIds.length === 0 ? 'none' : 'graph';
+}
+
 async function pageFromGraph(params: NormalizedRankedParams): Promise<Verse[]> {
   const { getChainVersePage } = await import('./onchain-source');
   const page = await getChainVersePage(
@@ -1315,7 +1443,7 @@ async function pageFromGraph(params: NormalizedRankedParams): Promise<Verse[]> {
     params.sort,
     params.order,
   );
-  return page.rows;
+  return rowsFromChainPage(page);
 }
 
 function defaultLivePage(params: NormalizedRankedParams): Promise<Verse[]> {

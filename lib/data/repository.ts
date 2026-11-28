@@ -7,6 +7,8 @@
 // RPC facts come from the frozen ABI set (contracts/abi/<abiVersion>) + deployments/{chainId}.json
 // addresses via lib/web3; the RpcPort seam is the interface-level mock point for unit tests
 // (§11.1: mock the RPC edge, never the domain mapping rules).
+import 'server-only';
+
 import type { Abi } from 'viem';
 import {
   getChainConfig,
@@ -314,6 +316,18 @@ export interface OnchainRepository {
   /** R-04 verse: settlement (Locked) timestamp off the launcher's ChangeStage event log at
    *  head; null = the verse never locked. A provider log-range cap degrades to rpc-error. */
   getVerseLockedAt(chainId: number, verseId: bigint): Promise<DataResult<number | null>>;
+  /** R-04 verse: unlock (Unlocked) timestamp off the same ChangeStage log — the start of the
+   *  24-hour liquidity protection window (the scheduled unlockTime is only the eligibility
+   *  gate); null = the verse never unlocked. */
+  getVerseUnlockedAt(chainId: number, verseId: bigint): Promise<DataResult<number | null>>;
+  /** Whether `account` already claimed its leverage-interest refund on the verse. POLend keeps
+   *  the per-user claim flag private (no view exposes it), so the ClaimRefund / CreditRefunded
+   *  logs are the only on-chain record. */
+  getInterestRefundClaimed(
+    chainId: number,
+    verseId: bigint,
+    account: string,
+  ): Promise<DataResult<boolean>>;
   /** R-04 verse: genesis financial params (preorder ratio / min success / leverage rate+cap) */
   getVerseFinancials(
     chainId: number,
@@ -335,13 +349,17 @@ export interface OnchainRepository {
   ): Promise<DataResult<CdpPositionView>>;
   /** R-04 stake route: SP instances bound to the family uAsset + their SY depositable tokens */
   getStakeSources(chainId: number, uAsset: string): Promise<DataResult<StakeSourceView[]>>;
-  /** R-04 trade desk quote via MemeverseUniswapHookLens (pool key comes from verse metadata) */
+  /** R-04 trade desk quote via MemeverseUniswapHookLens (pool key comes from verse metadata).
+   *  `sqrtPriceLimitX96` defaults to 0n (no limit — the trade desk's use); the hook rejects
+   *  a zero limit on pools whose current tick sits against it, so directional callers (the
+   *  flash-channel dust read) pass MIN+1/MAX−1 like the client quote path does. */
   getSwapQuote(
     chainId: number,
     pool: SwapQuotePool,
     zeroForOne: boolean,
     amountSpecified: bigint,
     trader: string,
+    sqrtPriceLimitX96?: bigint,
   ): Promise<DataResult<SwapQuoteView>>;
   /** Trade-desk pool composition (Router.quoteAmountsForLiquidity): the (tokenA, tokenB)
    *  full-range reserve amounts backing `liquidity` at the pool's current price. */
@@ -846,6 +864,21 @@ class RpcOnchainRepository implements OnchainRepository {
   }
 
   async getVerseLockedAt(chainId: number, verseId: bigint): Promise<DataResult<number | null>> {
+    return this.getVerseStageAt(chainId, verseId, 2);
+  }
+
+  async getVerseUnlockedAt(chainId: number, verseId: bigint): Promise<DataResult<number | null>> {
+    return this.getVerseStageAt(chainId, verseId, 3);
+  }
+
+  /** Header timestamp of the LAST ChangeStage emission that decodes to `stage` (IMemeverseLauncher
+   *  Stage ordinal: 2 = Locked, 3 = Unlocked) — the re-emissions of the other stage must not
+   *  shadow it. null = the verse never reached that stage. */
+  private async getVerseStageAt(
+    chainId: number,
+    verseId: bigint,
+    stage: 2 | 3,
+  ): Promise<DataResult<number | null>> {
     const c = this.chain(chainId);
     if (c.status !== 'ok') return c;
     const launcher = this.requireContract(c.data.config, 'MemeverseLauncher');
@@ -858,15 +891,40 @@ class RpcOnchainRepository implements OnchainRepository {
         eventName: 'ChangeStage',
         args: { verseId },
       });
-      // The Locked transition is the last emission whose data word decodes to enum 2 — the
-      // later Unlocked advance re-emits ChangeStage and must not shadow the settlement time
-      let lockedBlock: number | null = null;
+      let stageBlock: number | null = null;
       for (const log of logs) {
-        if (Number(log.args.currentStage) === 2) lockedBlock = log.blockNumber;
+        if (Number(log.args.currentStage) === stage) stageBlock = log.blockNumber;
       }
-      if (lockedBlock == null) return null;
-      const ts = await port.getBlockTimestamp(lockedBlock);
+      if (stageBlock == null) return null;
+      const ts = await port.getBlockTimestamp(stageBlock);
       return ts > 0n ? Number(ts) : null;
+    });
+  }
+
+  async getInterestRefundClaimed(
+    chainId: number,
+    verseId: bigint,
+    account: string,
+  ): Promise<DataResult<boolean>> {
+    const c = this.chain(chainId);
+    if (c.status !== 'ok') return c;
+    const polend = this.requireContract(c.data.config, 'POLend');
+    if (polend.status !== 'ok') return polend;
+    const { port } = c.data;
+    return this.guard(async () => {
+      // A credit-only participant emits no ClaimRefund at all (IPOLend.sol:105) — both events
+      // are consulted, filtered to this verse AND this user (both indexed).
+      const logs = await Promise.all(
+        (['ClaimRefund', 'CreditRefunded'] as const).map((eventName) =>
+          port.getLogs({
+            address: polend.data,
+            abi: polendAbi,
+            eventName,
+            args: { verseId, user: account },
+          }),
+        ),
+      );
+      return logs.some((entries) => entries.length > 0);
     });
   }
 
@@ -1070,6 +1128,7 @@ class RpcOnchainRepository implements OnchainRepository {
     zeroForOne: boolean,
     amountSpecified: bigint,
     trader: string,
+    sqrtPriceLimitX96 = 0n,
   ): Promise<DataResult<SwapQuoteView>> {
     const c = this.chain(chainId);
     if (c.status !== 'ok') return c;
@@ -1080,13 +1139,17 @@ class RpcOnchainRepository implements OnchainRepository {
         spec(lens.data, hookLensAbi, 'quoteSwap', [
           pool.hooks,
           [pool.currency0, pool.currency1, pool.fee, pool.tickSpacing, pool.hooks],
-          [zeroForOne, amountSpecified, 0n],
+          [zeroForOne, amountSpecified, sqrtPriceLimitX96],
           trader,
         ]),
       ),
     );
     if (raw.status !== 'ok') return raw;
-    const [feeBps, inAmount, outAmount, protocolFee, lpFee, protocolFeeOnInput] = raw.data as [
+    // The lens returns ONE named struct (`quote`): the port hands back either the struct's
+    // field-keyed object or a {quote: …} wrapper — normalize to the positional tuple the
+    // same way splitInfos does (fields are ABI-ordered: bps, in, out, protocolFee, lpFee,
+    // onInput).
+    const decoded = asTupleArray((raw.data as { quote?: unknown } | null)?.quote ?? raw.data) as [
       bigint,
       bigint,
       bigint,
@@ -1094,6 +1157,7 @@ class RpcOnchainRepository implements OnchainRepository {
       bigint,
       boolean,
     ];
+    const [feeBps, inAmount, outAmount, protocolFee, lpFee, protocolFeeOnInput] = decoded;
     return ok({
       feeBps,
       estimatedUserInputAmount: inAmount,

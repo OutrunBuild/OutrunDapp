@@ -47,10 +47,19 @@ import {
 import { getPublicClient } from '@/lib/web3/public-client';
 import { readNativeUsdPrice } from '@/lib/web3/native-price';
 import { hookPoolKey, lpPerQuoteUnit, poolIdOf, priceQuotePerBase } from '@/lib/web3/pool-quote';
+import { MAX_SQRT_PRICE_X96, MIN_SQRT_PRICE_X96 } from '@/lib/web3/session-actions';
 import { cache } from 'react';
 import { sortVerses } from './verse-sort';
-import type { Hex } from 'viem';
+import { formatUnits, toHex, type Hex } from 'viem';
 import type { ChainInfo } from '@/lib/data/types';
+import {
+  swapRouterAbi,
+  feePreviewReaderAbi,
+  launcherAbi,
+  polendAbi,
+  splitterAbi,
+} from '@/lib/web3/abis';
+import { executorRewardRateSlot } from '@/components/verse/claim-slots';
 
 // 24h liquidity protection window — single source in lib/data/types (client-safe)
 export { PROTECTION_WINDOW_MS } from '@/lib/data/types';
@@ -325,7 +334,8 @@ async function loadChainMarketData(
  *  genesis = (normal + leverage) × 7 / 10 + preorder (the main pool is seeded with 70% of
  *  totalGenesisFunds at fundBasedAmount memecoin per uAsset, so FDV = 0.7 × funds +
  *  preorder); locked/unlocked = local supply × local main-pool price; refund = 0.
- *  Missing price/supply for a deployed chain → null (never a partial sum). */
+ *  null = this chain's contribution is unknown (missing price/supply); the caller skips
+ *  it and sums the readable chains. */
 function chainMarketCapContribution(
   chain: MarketCapChainInput,
   data: Map<number, ChainMarketData>,
@@ -354,26 +364,27 @@ function chainMarketCapContribution(
 
 /** Verse-wide market cap in USD with the rank table's per-chain formula (spec §3.2):
  *  genesis chain = (normal + leverage) × 7 / 10 + preorder; locked/unlocked chain = local
- *  memecoin supply × local main-pool price; refund chain = 0. Contributions are summed in uAsset and priced
- *  once. A single deployed chain whose price/supply is unreadable yields null — the sum is
- *  never partial. A failed chain read (`allChainsRead === false`) makes the landed set and
- *  therefore the sum unknown: null, never the surviving chains' subtotal. */
+ *  memecoin supply × local main-pool price; refund chain = 0. Contributions are summed in
+ *  uAsset and priced once. A chain whose read failed is skipped — the cap is the sum over
+ *  the readable chains; null only when no chain answered with a computable contribution
+ *  (never a fabricated 0). */
 async function verseMarketCapUsdFromChains(
   chains: readonly MarketCapChainInput[],
   raiseAsset: string | null,
-  allChainsRead = true,
 ): Promise<number | null> {
-  if (!allChainsRead || raiseAsset == null || chains.length === 0) return null;
+  if (raiseAsset == null || chains.length === 0) return null;
   const usd = await getAssetUsdPrice(raiseAsset);
   if (usd == null) return null;
   const data = await loadChainMarketData(chains);
   let totalUasset = 0;
+  let readable = 0;
   for (const chain of chains) {
     const contribution = chainMarketCapContribution(chain, data);
-    if (contribution == null) return null;
+    if (contribution == null) continue;
     totalUasset += contribution;
+    readable += 1;
   }
-  return totalUasset * usd;
+  return readable > 0 ? totalUasset * usd : null;
 }
 
 /** One sibling chain's sidecar for a page window (see `VerseRaisedSums`). */
@@ -385,41 +396,28 @@ type VerseSiblingSidecar = {
   present: Map<string, string | null> | null;
 };
 
-/** Per-id completeness: a chain that landed the verse (`present.has(id)`) must also carry the
- *  field the figure reads. A missing map entry is unknown, never 0 — a landed sibling with no
- *  count/stage must void the verse-wide figure instead of contributing a partial sum. */
-function siblingSumsComplete(siblings: readonly VerseSiblingSidecar[], id: string): boolean {
-  return siblings.every(
-    (sibling) =>
-      sibling.present != null &&
-      sibling.sums != null &&
-      (!sibling.present.has(id) || sibling.sums.has(id)),
-  );
-}
-
-function siblingCountsComplete(siblings: readonly VerseSiblingSidecar[], id: string): boolean {
-  return siblings.every(
-    (sibling) =>
-      sibling.present != null &&
-      sibling.participants != null &&
-      (!sibling.present.has(id) || sibling.participants.has(id)),
-  );
-}
-
-function siblingCapsComplete(siblings: readonly VerseSiblingSidecar[], id: string): boolean {
-  return siblings.every(
-    (sibling) =>
-      sibling.present != null &&
-      sibling.sums != null &&
-      sibling.stages != null &&
-      (!sibling.present.has(id) || (sibling.sums.has(id) && sibling.stages.has(id))),
-  );
+/** The `size` axis ranks the raise's USD value (same axis as the rank table's cross-asset
+ *  merge): uAsset sums of different raise assets are only comparable priced. An unpriced or
+ *  unresolved asset leaves the key null and the size sort sinks those rows. */
+export async function applySizeUsdKey(
+  rows: Verse[],
+  priceOf: (asset: string) => Promise<number | null>,
+): Promise<void> {
+  for (const asset of new Set(rows.map((row) => row.raiseAsset))) {
+    if (asset == null) continue;
+    const usd = await priceOf(asset);
+    if (usd == null) continue;
+    for (const row of rows) {
+      if (row.raiseAsset === asset) row.participationSizeUsd = row.participationSize * usd;
+    }
+  }
 }
 
 /** Fill `marketCapUsd` for one page window with the detail page's per-chain derivation, batched
  *  by chain: at most one price read and one token-stats read per chain for the whole window.
- *  Rows whose landed set or inputs are unknown stay null. Called only on a derived-list cache
- *  miss, so a cached page issues zero reads. */
+ *  A chain whose read failed is skipped — the row shows the readable chains' sum; it stays
+ *  null only when no chain answered. Called only on a derived-list cache miss, so a cached
+ *  page issues zero reads. */
 async function fillPageMarketCaps(
   views: readonly VerseSummaryView[],
   siblings: readonly VerseSiblingSidecar[],
@@ -436,7 +434,7 @@ async function fillPageMarketCaps(
     if (!row) continue;
     const id = String(view.verseId);
     const raiseAsset = uAssetSymbol(view.uAsset);
-    if (raiseAsset == null || !siblingCapsComplete(siblings, id)) continue;
+    if (raiseAsset == null) continue;
     const chains: MarketCapChainInput[] = [
       {
         chainId: view.chainId,
@@ -479,16 +477,14 @@ async function fillPageMarketCaps(
     const usd = usdByAsset.get(plan.raiseAsset);
     if (usd == null) continue;
     let totalUasset = 0;
-    let complete = true;
+    let readable = false;
     for (const chain of plan.chains) {
       const contribution = chainMarketCapContribution(chain, data);
-      if (contribution == null) {
-        complete = false;
-        break;
-      }
+      if (contribution == null) continue;
       totalUasset += contribution;
+      readable = true;
     }
-    if (complete) plan.row.marketCapUsd = totalUasset * usd;
+    if (readable) plan.row.marketCapUsd = totalUasset * usd;
   }
   return data;
 }
@@ -506,7 +502,9 @@ function toVerse(view: VerseSummaryView): Verse {
   const omnichainIds = view.omnichainIds.map(Number);
   const governanceChain = omnichainIds[0] ?? REGISTRATION_HUB;
   // Ranked size key: normal + leverage only. Preorder is its own capacity slot and never
-  // counted as raised size (same contract as the rank table's `size_uasset`).
+  // counted as raised size. Single-chain placeholder — list assemblies overwrite it with the
+  // cross-chain sum (the rank-table contract: `verse_totals.size_uasset` = Σ every landed
+  // chain's legs), so db and live rungs rank one verse identically.
   const participationSize = normalRaised + leverageInterest;
   return {
     id: String(view.verseId),
@@ -535,6 +533,8 @@ function toVerse(view: VerseSummaryView): Verse {
     leverageInterest,
     preorderRaised,
     participationSize,
+    // Filled where the page price pass runs (participationSize × the asset's USD price)
+    participationSizeUsd: null,
     // Filled by the chain-rows builder below (cross-chain totals of the same verse)
     omniRaised: participationSize,
     omniParticipantCount: view.participantCount,
@@ -688,7 +688,9 @@ function canonicalViewOf(group: VerseSummaryView[]): VerseSummaryView {
 export type ChainVersePage = {
   rows: Verse[];
   hasMore: boolean;
-  /** all indexed chain ids (filter options; derived from the same fetch, never a second pull) */
+  /** Chain filter options for this read. `[]` means the chain page was unavailable (the read
+   *  degrades to an empty result); a successful read always carries the static testnet set, so
+   *  emptiness is the availability signal callers must not read as "no rows". */
   chainIds: number[];
 };
 
@@ -703,9 +705,9 @@ async function buildChainRows(): Promise<{
 }> {
   // three per-chain subgraph round trips are independent — fan out instead of serializing
   const results = await Promise.all(TESTNETS.map((chainId) => graph().getVerseSummaries(chainId)));
-  // A failed chain read is not "this chain has no verse" — the cross-chain totals below are
-  // unknown unless every chain answered.
-  const allChainsRead = results.every((result) => result.status === 'ok');
+  // A failed chain read is not "this chain has no verse" — every cross-chain total below
+  // (raised, participants, cap) is the partial sum over the chains that answered: one
+  // indexer outage never blanks an all-chain slot.
   const byVerseId = new Map<string, VerseSummaryView[]>();
   for (const result of results) {
     const list = unwrap(result);
@@ -729,23 +731,18 @@ async function buildChainRows(): Promise<{
   // like the per-chain reads above so the per-symbol feed round trips overlap.
   const buildVerseRows = async ([id, group]: [string, VerseSummaryView[]]) => {
     const canonicalView = canonicalViewOf(group);
-    const omniRaised = allChainsRead
-      ? group.reduce(
-          (sum, view) => sum + Number(view.raised.genesis + view.raised.leveraged) / E18,
-          0,
-        )
-      : null;
-    const omniParticipantCount = allChainsRead
-      ? group.reduce((sum, view) => sum + view.participantCount, 0)
-      : null;
+    const omniRaised = group.reduce(
+      (sum, view) => sum + Number(view.raised.genesis + view.raised.leveraged) / E18,
+      0,
+    );
+    const omniParticipantCount = group.reduce((sum, view) => sum + view.participantCount, 0);
     // Genesis cap seed: BigInt legs so the 7/10 seeding ratio is applied multiply-then-divide,
-    // with preorder added unscaled (see `verseMarketCapUsd`).
-    const omniNormalLeverage = allChainsRead
-      ? group.reduce((sum, view) => sum + view.raised.genesis + view.raised.leveraged, 0n)
-      : null;
-    const omniPreorder = allChainsRead
-      ? group.reduce((sum, view) => sum + view.raised.preorder, 0n)
-      : null;
+    // with preorder added unscaled (see `verseMarketCapUsd`). Summed over the answered chains.
+    const omniNormalLeverage = group.reduce(
+      (sum, view) => sum + view.raised.genesis + view.raised.leveraged,
+      0n,
+    );
+    const omniPreorder = group.reduce((sum, view) => sum + view.raised.preorder, 0n);
     // The group is exactly the set of chains whose subgraph holds this verse — the landed set.
     // The requested omnichainIds can name chains that never received the registration message.
     const deployedChainIds = group.map((view) => view.chainId);
@@ -759,7 +756,14 @@ async function buildChainRows(): Promise<{
     let canonicalRow: Verse | null = null;
     for (const view of group) {
       const row = withListProgress(
-        { ...toVerse(view), omniRaised, omniParticipantCount, deployedChainIds, marketCapUsd },
+        {
+          ...toVerse(view),
+          participationSize: omniRaised,
+          omniRaised,
+          omniParticipantCount,
+          deployedChainIds,
+          marketCapUsd,
+        },
         thresholds.get(`${view.chainId}:${view.uAsset.toLowerCase()}`),
       );
       groupRows.push(row);
@@ -768,6 +772,7 @@ async function buildChainRows(): Promise<{
     const fallbackRow = toVerse(canonicalView);
     const canonicalVerse = canonicalRow ?? {
       ...fallbackRow,
+      participationSize: omniRaised,
       omniRaised,
       deployedChainIds,
       marketCapUsd: await verseMarketCapUsd(
@@ -974,6 +979,36 @@ export function mainPoolPrice(
   return memecoinIs0 ? humanToken1PerToken0 : 1 / humanToken1PerToken0;
 }
 
+export type DiscoveryChainOption = {
+  chainId: number;
+  /** Chain subgraph configured: false keeps the option listed but disabled (brief B2) */
+  available: boolean;
+};
+
+/** Pure mapper for the chain filter options: the option set is static config, availability comes
+ *  from the same resolver the subgraph reader uses, so an unindexed chain never reads as an
+ *  empty result set. */
+export function toDiscoveryChainOptions(
+  ids: readonly number[],
+  resolve: (chainId: number) => {
+    status: 'ok' | 'not-configured';
+    config?: { subgraphEndpoint: string | null };
+  },
+): DiscoveryChainOption[] {
+  return ids.map((chainId) => {
+    const resolved = resolve(chainId);
+    return {
+      chainId,
+      available: resolved.status === 'ok' && (resolved.config?.subgraphEndpoint ?? null) !== null,
+    };
+  });
+}
+
+/** Discovery chain filter options (zero reads: static chain config + cached env resolution). */
+export function getDiscoveryChainOptions(): DiscoveryChainOption[] {
+  return toDiscoveryChainOptions(TESTNETS, resolveOutrunChain);
+}
+
 /** One discovery page on one chain: the paged subgraph read keeps server memory and the RSC
  *  payload bounded at any verse volume; the sidecar covers only the page's verses. */
 export async function getChainVersePage(
@@ -1047,26 +1082,24 @@ export async function getChainVersePage(
       : Promise.resolve(null),
   ]);
   // A null sidecar is a failed sibling read, not an absent verse (an absent verse answers ok
-  // with empty maps) — completeness is judged per verse id below, so a landed sibling with an
-  // unknown field voids that figure instead of contributing 0.
+  // with empty maps). Every verse-wide total — raised, participants, cap — is a partial sum:
+  // a failed sibling read is skipped, not voided, so one indexer outage never blanks an
+  // all-chain slot (mirrors the rank table's sum over stored rows).
   const rows = await Promise.all(
     list.verses.map(async (view) => {
       const id = String(view.verseId);
       const own = Number(view.raised.genesis + view.raised.leveraged) / E18;
-      const omniRaised = !siblingSumsComplete(siblings, id)
-        ? null
-        : own +
-          siblings.reduce((sum, { sums }) => {
-            const raised = sums?.get(id);
-            return sum + (raised ? Number(raised.genesis + raised.leveraged) / E18 : 0);
-          }, 0);
-      // Cross-chain count = this chain's distinct count plus each landed sibling's. A sibling
-      // that does not hold the verse contributes 0; a landed sibling without a count (or an
-      // unread sibling) leaves the total unknown.
-      const omniParticipantCount = !siblingCountsComplete(siblings, id)
-        ? null
-        : view.participantCount +
-          siblings.reduce((sum, { participants }) => sum + (participants?.get(id) ?? 0), 0);
+      const omniRaised =
+        own +
+        siblings.reduce((sum, { sums }) => {
+          const raised = sums?.get(id);
+          return sum + (raised ? Number(raised.genesis + raised.leveraged) / E18 : 0);
+        }, 0);
+      // Cross-chain count = this chain's distinct count plus each answered sibling's. A
+      // sibling that does not hold the verse (or failed to answer) contributes 0.
+      const omniParticipantCount =
+        view.participantCount +
+        siblings.reduce((sum, { participants }) => sum + (participants?.get(id) ?? 0), 0);
       // Landed set = this chain plus every sibling whose subgraph returned a Verse row for the id.
       const deployedChainIds = TESTNETS.filter(
         (id) =>
@@ -1079,6 +1112,8 @@ export async function getChainVersePage(
       return withListProgress(
         {
           ...toVerse(view),
+          // Ranked size key = the cross-chain sum (rank-table contract; see toVerse)
+          participationSize: omniRaised,
           omniRaised,
           omniParticipantCount,
           deployedChainIds,
@@ -1126,6 +1161,7 @@ export async function getChainVersePage(
     // the sort below needs the cap values.
     const pageMarketData = await fillPageMarketCaps(list.verses, siblings, rows);
     await fillDeployedStageMetrics(chainId, list.verses, rows, pageMarketData.get(chainId));
+    await applySizeUsdKey(rows, getAssetUsdPrice);
     // Derived keys (progress/size/marketcap/volume/treasury/APR) are not subgraph-orderable, so
     // the full filtered list (bounded 1000 by the subgraph) is read and sorted here; the page is
     // a slice of that global order. Past 1000 verses a derived sort needs an indexed rollup.
@@ -1158,9 +1194,9 @@ async function loadVerse(verseId: string, chainId?: number): Promise<Verse | nul
       result: await graph().getVerseDetail(chainId, id),
     })),
   );
-  // Absence is ok(null); a non-ok status is a failed read. The latter leaves the landed set
-  // and the omni totals unknown — never a silently shorter sum.
-  const allChainsRead = details.every((entry) => entry.result.status === 'ok');
+  // Absence is ok(null); a non-ok status is a failed read. The failed chain simply never
+  // enters `found`, so every cross-chain total below (raised, participants, cap) is the
+  // partial sum over the chains that answered.
   const found = details
     .map((entry) => ({ chainId: entry.chainId, view: unwrap(entry.result) }))
     .filter((entry): entry is { chainId: number; view: VerseSummaryView } => entry.view != null);
@@ -1187,10 +1223,9 @@ async function loadVerse(verseId: string, chainId?: number): Promise<Verse | nul
       .map(async (entry) => entry.view.raised),
   );
   const own = Number(view.raised.genesis + view.raised.leveraged) / E18;
-  const omniRaised = allChainsRead
-    ? own +
-      siblings.reduce((sum, raised) => sum + Number(raised.genesis + raised.leveraged) / E18, 0)
-    : null;
+  const omniRaised =
+    own +
+    siblings.reduce((sum, raised) => sum + Number(raised.genesis + raised.leveraged) / E18, 0);
   // Per-chain rows power the wallet-chain-following displays (meters, panel aggregates) —
   // found already holds every landed chain's copy, so this adds no round trip. The omni
   // participant count sums per-chain distinct counts (cross-chain dedup needs an identity the
@@ -1259,14 +1294,12 @@ async function loadVerse(verseId: string, chainId?: number): Promise<Verse | nul
       uAsset: entry.view.uAsset,
     })),
     uAssetSymbol(stageView.uAsset),
-    allChainsRead,
   );
   const verse: Verse = {
     ...toVerse(stageView),
+    participationSize: omniRaised,
     omniRaised,
-    omniParticipantCount: allChainsRead
-      ? found.reduce((sum, entry) => sum + entry.view.participantCount, 0)
-      : null,
+    omniParticipantCount: found.reduce((sum, entry) => sum + entry.view.participantCount, 0),
     deployedChainIds: found.map((entry) => entry.chainId).sort((a, b) => a - b),
     chainAggregates,
     marketCapUsd,
@@ -1694,6 +1727,9 @@ const POOL_SIDES: Record<PoolKind, [VerseTokenKind, VerseTokenKind]> = {
 };
 
 const ZERO_ADDRESS = '0x0000000000000000000000000000000000000000';
+/** Dust size for the flash-channel marginal read: near-zero size carries ~no slippage, so
+ *  the fee-net out/in IS the tick price (1e6 wei of an 18-dec token = 1e-12 — sub-cent). */
+const FLASH_DUST_AMOUNT = 1_000_000n;
 
 /** Trade desk with no pool data yet (genesis/refund verse, or every composition read failed):
  *  pools empty, stats slotted — never fabricated values. */
@@ -1729,6 +1765,10 @@ type VersePoolComposition = {
     amountBase: bigint | null;
     amountQuote: bigint | null;
   }>;
+  /** Fee-net POL out per 1 PT in at dust size on the PT/POL (flash) pool — the channel's
+   *  MARGINAL price. The full-range reserve ratio cannot stand in: a 1:1-seeded pool keeps
+   *  ratio exactly 1 whatever the tick price, which collapses the YT identity to 0. */
+  flashPtPolDust: number | null;
 };
 
 /** Governance contracts (vault/governor/incentivizer) off the Verse row. The row is rewritten
@@ -1803,7 +1843,36 @@ async function readVersePoolComposition(
       return { kind, supply, amountBase: amounts[0], amountQuote: amounts[1] };
     }),
   );
-  return { chainId, tokens, decimals, polSupply, legs };
+  // Flash-channel marginal price (PT→POL dust, fee-net): what the PT half actually fetches
+  // at the tick — the buy-side YT price derives from it (1 − dust). Fail-soft by contract:
+  // this is an OPTIONAL enrichment on top of the composition — a failed read must degrade
+  // only the YT market slot to '--', never take the whole composition (and every downstream
+  // pool price) down with it. The limit must sit past the tick in the swap's direction (the
+  // hook reverts on a zero limit).
+  const ptIsCurrency0 = tokens.pt.toLowerCase() < tokens.pol.toLowerCase();
+  const flashDust = await rpc()
+    .getSwapQuote(
+      chainId,
+      hookPoolKey(tokens.pt, tokens.pol, hook as Hex),
+      ptIsCurrency0,
+      -FLASH_DUST_AMOUNT,
+      ZERO_ADDRESS,
+      ptIsCurrency0 ? MIN_SQRT_PRICE_X96 + 1n : MAX_SQRT_PRICE_X96 - 1n,
+    )
+    .then((result) => unwrap(result))
+    .catch((error) => {
+      if (process.env.NODE_ENV !== 'production') {
+        console.error('[flash-dust] marginal read failed', error);
+      }
+      return null;
+    });
+  const flashPtPolDust =
+    flashDust != null &&
+    flashDust.estimatedUserInputAmount > 0n &&
+    flashDust.estimatedUserOutputAmount > 0n
+      ? Number(flashDust.estimatedUserOutputAmount) / Number(flashDust.estimatedUserInputAmount)
+      : null;
+  return { chainId, tokens, decimals, polSupply, legs, flashPtPolDust };
 }
 
 /** Display price of one pool from the composition legs (quote per base). Shared by the trade
@@ -1827,6 +1896,42 @@ function polPricePerPol(comp: VersePoolComposition, kind: PoolKind): number | nu
   return poolPriceOf(comp, kind);
 }
 
+/** YT market price = the Flash Swap channel's BUY-side price (2026-11-06 用户裁定，两轮：
+ *  先废跨池相减、再废储备比恒等式——1:1 种子池储备比恒为 1，把 YT 价坍缩成 0，读作
+ *  「免费」)：买 1 极小 YT 的成本 = mint 1 POL、把 PT 半边按池子边际价卖回 ≈ (1 −
+ *  dust) POL（dust 已含费——买入方付），× POL 的 uAsset 市价折本位。dust 缺失/PT≥1
+ *  （套利态无诚实参照）→ null → '--'。 */
+function flashYtPrice(ptPolDust: number | null, polUAssetPrice: number | null): number | null {
+  if (ptPolDust == null || ptPolDust >= 1 || polUAssetPrice == null) return null;
+  return (1 - ptPolDust) * polUAssetPrice;
+}
+
+/** 7-day LP fee APR for one pool (market fee-APR convention): fees (per-currency sums from
+ *  the subgraph's windowed PoolFee events, kind=lp) valued in uAsset through each
+ *  currency's own pool price, ÷ the pool's TVL in the same uAsset terms, annualized ×365/7
+ *  — a ratio of two uAsset-denominated quantities, so no USD sample rides the math.
+ *  Fail-closed: a currency the caller cannot price, or an unknown/zero TVL, nulls the
+ *  whole figure — a partial fee sum must not dress up as APR. A landed-but-zero fee window
+ *  is the honest 0, not null. Exported for the unit tests. */
+export function poolFeeApr7d(input: {
+  fees: Map<string, bigint>;
+  /** uAsset-equivalent price per currency (lowercase address); null = unpriceable */
+  priceUAsset: (currency: string) => number | null;
+  /** lowercased address -> token decimals */
+  decimals: (currency: string) => number;
+  tvlUAsset: number | null;
+}): number | null {
+  const { fees, priceUAsset, decimals, tvlUAsset } = input;
+  if (tvlUAsset == null || tvlUAsset <= 0) return null;
+  let feeUAsset = 0;
+  for (const [currency, amount] of fees) {
+    const price = priceUAsset(currency);
+    if (amount > 0n && price == null) return null;
+    feeUAsset += (Number(amount) / 10 ** decimals(currency)) * (price ?? 0);
+  }
+  return (feeUAsset / tvlUAsset) * (365 / 7);
+}
+
 /** Price/TVL mapping over the raw composition. Every display value derives from the pool
  *  reserves: pool price = quote/base reserve ratio; TVL = uAsset leg at face + other leg
  *  converted through its own pool's price (PT/POL pool legs convert via the PT and POL
@@ -1838,6 +1943,7 @@ function buildVerseTrade(
   comp: VersePoolComposition,
   uAssetUsd: number | null,
   omniSupply: bigint | null,
+  poolFees: Map<string, Map<string, bigint>> | null = null,
 ): VerseTrade {
   const legOf = (kind: PoolKind) => comp.legs.find((leg) => leg.kind === kind)!;
   const dec = (kind: VerseTokenKind) => comp.decimals[comp.tokens[kind].toLowerCase()] ?? 18;
@@ -1874,21 +1980,62 @@ function buildVerseTrade(
           : // unknown raise asset: the uAsset pool side renders symbol-less (slot degrade);
             // its price read is null so USD-derived stats stay null too
             (verse.raiseAsset ?? '');
+  // Fee-APR context: pair key (sorted lowercase join) matching the graph reader's keying,
+  // and each currency priced in uAsset through its own pool (uAsset itself at face)
+  const pairKeyOf = (kind: PoolKind) => {
+    const [base, quote] = POOL_SIDES[kind];
+    return [comp.tokens[base], comp.tokens[quote]]
+      .map((a) => a.toLowerCase())
+      .sort()
+      .join(':');
+  };
+  const priceUAssetOf = (kind: VerseTokenKind): number | null =>
+    kind === 'uAsset'
+      ? 1
+      : kind === 'memecoin'
+        ? priceMeme
+        : kind === 'pol'
+          ? pricePol
+          : kind === 'pt'
+            ? pricePt
+            : null;
+  const kindByAddress = new Map(
+    (Object.keys(comp.tokens) as VerseTokenKind[]).map((kind) => [
+      comp.tokens[kind].toLowerCase(),
+      kind,
+    ]),
+  );
   const pools: VerseTrade['pools'] = comp.legs.map((leg) => {
     const [baseKind, quoteKind] = POOL_SIDES[leg.kind];
     const uAssetValue = uAssetEq(leg.kind);
+    // 7d LP fee APR: the subgraph's windowed fee sums for THIS pool's pair; a missing pair
+    // row (no fee event yet / graph degraded) leaves the slot — the graph reader only
+    // creates rows for pools it discovered
+    const fees = poolFees?.get(pairKeyOf(leg.kind)) ?? null;
+    const apr7d =
+      fees != null
+        ? poolFeeApr7d({
+            fees,
+            priceUAsset: (currency) => {
+              const kind = kindByAddress.get(currency);
+              return kind != null ? priceUAssetOf(kind) : null;
+            },
+            decimals: (currency) => comp.decimals[currency] ?? 18,
+            tvlUAsset: uAssetValue,
+          })
+        : null;
     return {
       id: `${verse.id}-${leg.kind}`,
       sourceRef: `rpc:${comp.chainId}:${leg.kind}`,
       verseId: verse.id,
       pool: leg.kind,
       tvl: uAssetValue != null && uAssetUsd != null ? uAssetValue * uAssetUsd : null,
-      // dynamic fee is swap-context dependent; 24h volume and APR need the indexed PoolSwap
-      // history — all three stay slotted until those reads land
+      // dynamic fee is swap-context dependent; 24h volume needs the indexed PoolSwap
+      // history — both stay slotted until those reads land
       feeState: 'normal',
       feeRate: null,
       volume24h: null,
-      apr7d: null,
+      apr7d,
       lpPerQuote:
         leg.supply != null && leg.amountQuote != null
           ? lpPerQuoteUnit(leg.supply, leg.amountQuote)
@@ -1933,7 +2080,29 @@ export async function getVerseTrade(verseId: string, chainId?: number): Promise<
     getAssetUsdPrice(verse.raiseAsset),
     omniMemecoinSupply(verse.id, landedMemecoins.get(verse.id) ?? []),
   ]);
-  return buildVerseTrade(verse, comp, uAssetUsd, omniSupply);
+  // 7d LP fee APR legs: the verse's token set discovers its four pools on the subgraph, the
+  // windowed PoolFee(lp) sums ride the same bucketed cutoff convention as the vault APR
+  const feeCurrencies = [
+    ...new Set(
+      (Object.values(comp.tokens) as string[]).filter(
+        (token) => token != null && token !== ZERO_ADDRESS,
+      ),
+    ),
+  ];
+  const feeSince =
+    Math.floor(Date.now() / 1000 / APR_CUTOFF_BUCKET_SEC) * APR_CUTOFF_BUCKET_SEC - 7 * 24 * 3600;
+  const feesR = await getGraphRepository().getPoolLpFeesSince(
+    view.chainId,
+    feeCurrencies,
+    feeSince,
+  );
+  return buildVerseTrade(
+    verse,
+    comp,
+    uAssetUsd,
+    omniSupply,
+    feesR.status === 'ok' ? feesR.data : null,
+  );
 }
 
 /** Cutoffs are bucketed to keep the graph cache key stable while the window slides: shifting a
@@ -1979,6 +2148,19 @@ export async function getVerseLockedAt(chainId: number, verseId: bigint): Promis
     const fromChain = await rpc().getVerseLockedAt(chainId, verseId);
     if (fromChain.status === 'ok') return fromChain.data;
     return graph().getVerseLockedAt(chainId, verseId);
+  });
+}
+
+/** Verse unlock (Unlocked) timestamp — the start of the 24-hour liquidity protection window.
+ *  Same two sources as getVerseLockedAt (the launcher's ChangeStage log at head first, the
+ *  subgraph stage-change entity as fallback): the window opens at the transaction that moved
+ *  the verse to Unlocked, which neither the struct's scheduled unlockTime nor any storage slot
+ *  records (genesis.md:59). Null = never unlocked on the queried chain, or both sources failed. */
+export async function getVerseUnlockedAt(chainId: number, verseId: bigint): Promise<number | null> {
+  return cachedConfig(`verse-unlockedat-${chainId}-${verseId}`, async () => {
+    const fromChain = await rpc().getVerseUnlockedAt(chainId, verseId);
+    if (fromChain.status === 'ok') return fromChain.data;
+    return graph().getVerseUnlockedAt(chainId, verseId);
   });
 }
 
@@ -2100,16 +2282,29 @@ export async function getPolPosition(
     return { info, ytLeg, memeLegPerUnit };
   });
   if (!split || split.info.ptBackingDenominator <= 0n) return null;
+  // PT's fixed redemption anchor: the splitter ratio is registered ONCE at bootstrap
+  // (MemeverseLiquidityImpl recordPTBackingRatio) and immutable by contract — it is NOT the
+  // current composition, so it must not feed burn-value or residual derivations.
   const uAssetPerPol =
     Number(split.info.ptBackingNumerator) / Number(split.info.ptBackingDenominator);
   const polDecimals = comp.decimals[comp.tokens.pol.toLowerCase()] ?? 18;
+  // POL nominal = current burn value (pol-splitter.md): POL is minted 1:1 with main-pool LP
+  // raw, so the main pool's uAsset reserve over POL supply is the uAsset side behind one POL,
+  // and the full-range twin is exactly twice that. The pool legs are null on a failed read —
+  // the nominal slots (unknown) instead of pinning to the frozen anchor.
+  const mainLeg = comp.legs.find((entry) => entry.kind === 'main');
+  const nominalValuePerPol =
+    mainLeg && mainLeg.amountQuote != null && comp.polSupply != null && comp.polSupply > 0n
+      ? (Number(mainLeg.amountQuote) / Number(comp.polSupply)) * 2
+      : null;
   return {
     polAddress: view.pol,
     polSupply: comp.polSupply != null ? Number(comp.polSupply) / 10 ** polDecimals : null,
     uAssetPerPol,
-    nominalValuePerPol: uAssetPerPol * 2,
+    nominalValuePerPol,
     marketPricePerPol: polPricePerPol(comp, 'pol-uasset'),
-    ptPricePerPol: polPricePerPol(comp, 'pt-pol'),
+    marketPricePerPt: polPricePerPol(comp, 'pt-uasset'),
+    marketPricePerYt: flashYtPrice(comp.flashPtPolDust, polPricePerPol(comp, 'pol-uasset')),
     // The flash fee is swap-context dependent (dynamic fee on the PT full-leg notional) — no
     // static view exists; the dialog's fee row slots until an execution-time quote lands
     flashUserFeeRate: null,
@@ -2285,6 +2480,271 @@ export async function getAssetUsdPrice(symbol: string | null): Promise<number | 
     if (!feed || !client) return null;
     return readNativeUsdPrice(client, feed as Hex);
   });
+}
+
+// --- DAO-panel protocol fee settle (redeemAndDistributeFees preview) -----------------------
+
+export type PendingProtocolFees = {
+  /** Launcher-held pool fees pending the settle sweep, per token, display units;
+   *  null leg = undeployed token (PT exists only after the first POL split) — the USD
+   *  fold skips it, never treats it as zero */
+  meme: number | null;
+  uAsset: number | null;
+  pol: number | null;
+  pt: number | null;
+  /** Native cross-chain distribution fee (wei string, FeePreviewReader.quoteDistributionLzFee);
+   *  null = quote failed → the fee row drops (the write path re-quotes at click time) */
+  lzFeeNative: string | null;
+  /** Executor reward in uAsset display units = MAIN-pool uAsset fee × executorRewardRate bps
+   *  (MemeverseLauncherLib.splitExecutorReward bases the reward on the main pool's uAsset leg
+   *  only — aux-pool uAsset fees route elsewhere); null = rate or leg read failed */
+  executorRewardUAsset: number | null;
+  /** Per-destination amounts, contract-routed (MemeverseSettlementImpl
+   *  _distributeRedeemedFeesSameChain + MemeverseLauncherLib.splitAuxiliaryGovFees):
+   *  main-pool memecoin → yield vault; main-pool uAsset minus the executor reward, plus the
+   *  aux gov share (PT-converted), → treasury; the aux normal share → genesis participants
+   *  (uAsset + PT legs, claim center); POL fee → burn. Each slot null = its read failed
+   *  (null 不渲染); splitUnknown = the gov/participant split could not be derived, so the
+   *  treasury slot carries the merged aux total and participants slots stay null. */
+  destinations: {
+    vaultMeme: number | null;
+    treasuryUAsset: number | null;
+    treasuryPt: number | null;
+    participantsUAsset: number | null;
+    participantsPt: number | null;
+    burnPol: number | null;
+    splitUnknown: boolean;
+  };
+};
+
+/** Four-pool pending fees on the LAUNCHER's LP positions (the genesis-deployed liquidity —
+ *  what redeemAndDistributeFees sweeps: treasury / yield vault / genesis participants' share
+ *  into the claim pool / POL burn). Read on the rendered page chain, same single-chain scope
+ *  as the claim center; fee-tuple currency order comes from the local pure pool key
+ *  (pool-quote.hookPoolKey — same math as the contract's pure pair key), so each lane costs
+ *  exactly one preview read. */
+async function readPendingProtocolFees(
+  chainId: number,
+  view: VerseSummaryView,
+): Promise<PendingProtocolFees | null> {
+  const contracts = deployedContracts(chainId);
+  const router = contracts.MemeverseSwapRouter;
+  const launcher = contracts.MemeverseLauncher;
+  const splitter = contracts.POLSplitter;
+  const hook = contracts.MemeverseUniswapHook;
+  if (!router || !launcher || !splitter || !hook || !view.memecoin || !view.pol || !view.uAsset) {
+    return null;
+  }
+  const ptRaw = unwrap(await rpc().getVersePtAddress(chainId, splitter, view.verseId));
+  const pt = ptRaw && ptRaw !== ZERO_ADDRESS ? (ptRaw as Hex) : null;
+  const tokens = {
+    memecoin: view.memecoin as Hex,
+    pol: view.pol as Hex,
+    uAsset: view.uAsset as Hex,
+  };
+  const meta = unwrap(
+    await rpc().getTokenBalances(chainId, ZERO_ADDRESS, [
+      tokens.memecoin,
+      tokens.pol,
+      tokens.uAsset,
+      ...(pt ? [pt] : []),
+    ]),
+  );
+  if (!meta) return null;
+  const decimals = new Map(meta.map((row) => [row.address.toLowerCase(), row.decimals] as const));
+  const pairs: Array<[Hex, Hex]> = [
+    [tokens.memecoin, tokens.uAsset],
+    [tokens.pol, tokens.uAsset],
+    ...(pt
+      ? ([
+          [pt, tokens.uAsset],
+          [pt, tokens.pol],
+        ] as Array<[Hex, Hex]>)
+      : []),
+  ];
+  // Direct public-client multicall (getAssetUsdPrice's client precedent — the repository
+  // port exposes no generic multicall): allowFailure:false keeps the row atomic — a failed
+  // lane is an environment failure, not a degradeable slot (the row drops entirely).
+  const client = getPublicClient(chainId);
+  if (!client) return null;
+  const fees = (await client.multicall({
+    contracts: pairs.map(([a, b]) => ({
+      address: router as Hex,
+      abi: swapRouterAbi,
+      functionName: 'previewClaimableFees',
+      args: [a, b, launcher as Hex],
+    })),
+    allowFailure: false,
+  })) as unknown[];
+  // Sum per token across lanes (currency order from the local pool key, mirroring the
+  // contract's pure pair math); a lane's fees are the pair [fee0, fee1] in that order.
+  const sums = new Map<string, bigint>();
+  // MAIN-pool legs (lane 0): the executor-reward basis (uAsset) and the vault leg (memecoin).
+  let mainUAssetBase = 0n;
+  let mainMemeBase = 0n;
+  pairs.forEach(([a, b], i) => {
+    const lane = fees[i];
+    if (lane == null) return;
+    const pair = Array.isArray(lane) ? lane : Object.values(lane as Record<string, unknown>);
+    if (pair.length < 2) return;
+    const key = hookPoolKey(a, b, hook as Hex);
+    for (const [token, side] of [
+      [a, key.currency0 === a ? 0 : 1],
+      [b, key.currency0 === b ? 0 : 1],
+    ] as Array<[Hex, number]>) {
+      const tokenKey = token.toLowerCase();
+      const amount = BigInt(String(pair[side]));
+      sums.set(tokenKey, (sums.get(tokenKey) ?? 0n) + amount);
+      if (i === 0 && tokenKey === tokens.uAsset.toLowerCase()) mainUAssetBase += amount;
+      if (i === 0 && tokenKey === tokens.memecoin.toLowerCase()) mainMemeBase += amount;
+    }
+  });
+  const display = (token: Hex): number | null => {
+    const dec = decimals.get(token.toLowerCase());
+    return dec != null ? Number(formatUnits(sums.get(token.toLowerCase()) ?? 0n, dec)) : null;
+  };
+  // Sweep cost & incentive (settle-decision inputs): the cross-chain distribution quote and
+  // the executor reward rate (storage slot — no public getter), each degrading alone.
+  const feeReader = contracts.MemeverseFeePreviewReader;
+  const [lzFeeRaw, rateRaw] = await Promise.all([
+    feeReader
+      ? await client
+          .readContract({
+            address: feeReader as Hex,
+            abi: feePreviewReaderAbi,
+            functionName: 'quoteDistributionLzFee',
+            args: [view.verseId],
+          })
+          .catch(() => null)
+      : null,
+    client
+      .getStorageAt({
+        address: launcher as Hex,
+        slot: toHex(executorRewardRateSlot(), { size: 32 }),
+      })
+      .then((word) => BigInt(word ?? 0n))
+      .catch(() => null),
+  ]);
+  // ── Per-destination split (the dialog's data face) ────────────────────────────────
+  // Aux legs = totals minus the main lane; PT and POL exist only on aux pools.
+  const uAssetTotalBase = sums.get(tokens.uAsset.toLowerCase()) ?? 0n;
+  const auxUAssetBase = uAssetTotalBase - mainUAssetBase;
+  const auxPtBase = pt ? (sums.get(pt.toLowerCase()) ?? 0n) : 0n;
+  const polBase = sums.get(tokens.pol.toLowerCase()) ?? 0n;
+  const uAssetDec = decimals.get(tokens.uAsset.toLowerCase());
+  const ptDec = pt ? decimals.get(pt.toLowerCase()) : undefined;
+  const memeDec = decimals.get(tokens.memecoin.toLowerCase());
+  const polDec = decimals.get(tokens.pol.toLowerCase());
+  const polend = contracts.POLend;
+  // Split inputs: total genesis funds (launcher view) + leveraged debt (POLend). The aux
+  // fee splits gov = fee × leveragedDebt ÷ totalGenesisFunds (MemeverseLauncherLib
+  // .splitAuxiliaryGovFees); after unlock preserveNormalShare is false and gov takes all.
+  const [normalFundsRaw, debtRaw] = await Promise.all([
+    client
+      .readContract({
+        address: launcher as Hex,
+        abi: launcherAbi,
+        functionName: 'totalNormalFunds',
+        args: [view.verseId],
+      })
+      .then((value) => BigInt(String(value)))
+      .catch(() => null),
+    polend
+      ? client
+          .readContract({
+            address: polend as Hex,
+            abi: polendAbi,
+            functionName: 'getTotalLeveragedDebt',
+            args: [view.verseId],
+          })
+          .then((value) => BigInt(String(value)))
+          .catch(() => null)
+      : null,
+  ]);
+  const rewardBase = rateRaw != null ? (mainUAssetBase * rateRaw) / 10_000n : null;
+  const mainGovBase = rewardBase != null ? mainUAssetBase - rewardBase : null;
+  const locked = view.stage === 'locked';
+  const totalFunds = normalFundsRaw != null && debtRaw != null ? normalFundsRaw + debtRaw : null;
+  // Contract edge: totalFunds == 0 routes the whole aux fee to gov, and so does unlock.
+  let auxGovUBase: bigint | null = null;
+  let auxGovPtBase: bigint | null = null;
+  if (totalFunds == null) {
+    auxGovUBase = null;
+  } else if (!locked || totalFunds === 0n) {
+    auxGovUBase = auxUAssetBase;
+    auxGovPtBase = auxPtBase;
+  } else {
+    auxGovUBase = (auxUAssetBase * (debtRaw as bigint)) / totalFunds;
+    auxGovPtBase = (auxPtBase * (debtRaw as bigint)) / totalFunds;
+  }
+  // Treasury PT share is redeemed to uAsset on the way out; the preview is the same
+  // conversion the contract runs. A failed preview keeps the PT denomination visible.
+  let govPtAsUAsset: bigint | null = 0n;
+  if (auxGovPtBase != null && auxGovPtBase > 0n) {
+    govPtAsUAsset = await client
+      .readContract({
+        address: splitter as Hex,
+        abi: splitterAbi,
+        functionName: 'previewPTToUAsset',
+        args: [view.verseId, auxGovPtBase],
+      })
+      .then((value) => BigInt(String(value)))
+      .catch(() => null);
+  }
+  const toNum = (base: bigint | null, dec: number | undefined): number | null =>
+    base != null && dec != null ? Number(formatUnits(base, dec)) : null;
+  const splitKnown =
+    auxGovUBase != null && auxGovPtBase != null && govPtAsUAsset != null && mainGovBase != null;
+  const treasuryUBase =
+    mainGovBase == null
+      ? null
+      : splitKnown && auxGovUBase != null && govPtAsUAsset != null
+        ? mainGovBase + auxGovUBase + govPtAsUAsset
+        : // Split unknown: carry the merged aux total (main gov + all aux uAsset) so the
+          // row stays informative; the component labels it "treasury & participants".
+          mainGovBase + auxUAssetBase;
+  const participantsUBase = splitKnown && auxGovUBase != null ? auxUAssetBase - auxGovUBase : null;
+  const participantsPtBase = splitKnown && auxGovPtBase != null ? auxPtBase - auxGovPtBase : null;
+  return {
+    meme: display(tokens.memecoin),
+    uAsset: display(tokens.uAsset),
+    pol: display(tokens.pol),
+    pt: pt ? display(pt) : null,
+    lzFeeNative: lzFeeRaw != null ? lzFeeRaw.toString() : null,
+    executorRewardUAsset: toNum(rewardBase, uAssetDec),
+    destinations: {
+      vaultMeme: toNum(mainMemeBase, memeDec),
+      // Split unknown: the treasury slot carries the merged aux uAsset (honest total) and
+      // the PT leg stays in its own slot so nothing is silently dropped.
+      treasuryUAsset: toNum(treasuryUBase, uAssetDec),
+      treasuryPt:
+        !splitKnown && auxPtBase > 0n
+          ? toNum(auxPtBase, ptDec)
+          : splitKnown && govPtAsUAsset == null
+            ? toNum(auxGovPtBase, ptDec)
+            : null,
+      participantsUAsset: toNum(participantsUBase, uAssetDec),
+      participantsPt: toNum(participantsPtBase, ptDec),
+      burnPol: toNum(polBase, polDec),
+      splitUnknown: !splitKnown,
+    },
+  };
+}
+
+/** DAO-panel settle row input: page-render snapshot of the launcher-held pending fees
+ *  (null = environment failure or a genesis/refund verse — pools do not exist). */
+export async function getPendingProtocolFees(
+  verseId: string,
+  chainId?: number,
+): Promise<PendingProtocolFees | null> {
+  const verse = await getVerse(verseId, chainId);
+  if (!verse) return null;
+  if (verse.stage === 'genesis' || verse.stage === 'refund') return null;
+  const view = readSnapshotView(snapshotKey(verse.id, verse.chainId));
+  if (!view?.memecoin || !view.pol || !view.uAsset) return null;
+  return cachedConfig(`pending-protocol-fees-${view.chainId}-${verse.id}`, () =>
+    readPendingProtocolFees(view.chainId, view),
+  );
 }
 
 // --- portfolio sections (aggregates; empty until per-account wiring lands) ------------

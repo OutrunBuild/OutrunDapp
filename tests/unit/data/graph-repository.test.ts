@@ -131,6 +131,18 @@ class StubGraphPort implements GraphPort {
         meta: { block: { number: this.metaBlock, hasIndexingErrors: false } },
       };
     }
+    // Stage-change point read: one Unlocked transition for verse 5, none for any other
+    if (document.includes('query VerseStageChangeAt(')) {
+      return {
+        data: {
+          verseStageChanges:
+            String(variables?.id ?? '') === '5' && document.includes('stage: "unlocked"')
+              ? [{ blockTimestamp: '1825226760' }]
+              : [],
+        } as unknown as T,
+        meta: { block: { number: this.metaBlock, hasIndexingErrors: false } },
+      };
+    }
     const data = document.includes('ParticipationHistory')
       ? HISTORY_DATA
       : document.includes('ReferralHistory')
@@ -224,6 +236,15 @@ describe('③ failures collapse to structured unavailable', () => {
     }
   });
 
+  it('the Unlocked transition reads the stage-change entity by its own stage', async () => {
+    const port = new StubGraphPort();
+    const repo = buildGraphRepository(port, (chainId) => resolveOutrunChain(chainId, ENV));
+    expect(await repo.getVerseUnlockedAt(11155111, 5n)).toBe(1_825_226_760);
+    expect(port.requests.at(-1)?.document).toContain('stage: "unlocked"');
+    expect(port.requests.at(-1)?.variables).toEqual({ id: '5' });
+    expect(await repo.getVerseUnlockedAt(11155111, 6n)).toBeNull();
+  });
+
   it('a config-resolution failure leaves a one-line locked-at record (§13)', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     try {
@@ -236,7 +257,7 @@ describe('③ failures collapse to structured unavailable', () => {
       expect(await repo.getVerseLockedAt(11155111, 1n)).toBeNull();
       expect(warn).toHaveBeenCalledTimes(1);
       const line = String(warn.mock.calls[0]![0]);
-      expect(line).toContain('locked-at read failed');
+      expect(line).toContain('stage-change-at read failed');
       expect(line).toContain('chain=11155111');
       expect(line).toContain('detail=config resolver down');
     } finally {

@@ -63,6 +63,7 @@ const graphMock = vi.hoisted(() => ({
   getVerseLockedAt: vi.fn(),
   getVaultAccrualBefore: vi.fn(),
   getVaultAprStates: vi.fn(),
+  getPoolLpFeesSince: vi.fn().mockResolvedValue({ status: 'ok', data: new Map() }),
 }));
 vi.mock('@/lib/data/graph/graph-repository', () => ({
   getGraphRepository: () => graphMock,
@@ -79,6 +80,7 @@ const rpcMock = vi.hoisted(() => ({
   getTokenTotalSupply: vi.fn(),
   getPoolLpSupply: vi.fn(),
   getPoolReserveAmounts: vi.fn(),
+  getSwapQuote: vi.fn(),
   getVerseSplitInfo: vi.fn(),
   getPreviewRedeemYtUAsset: vi.fn(),
   getVaultState: vi.fn(),
@@ -173,6 +175,17 @@ beforeEach(() => {
   rpcMock.getTokenTotalSupply.mockReset();
   rpcMock.getPoolLpSupply.mockReset();
   rpcMock.getPoolReserveAmounts.mockReset();
+  // Flash-channel dust marginal (PT→POL 0.99, fee-net) — the YT buy-price reference.
+  rpcMock.getSwapQuote.mockReset().mockResolvedValue(
+    ok({
+      feeBps: 100n,
+      estimatedUserInputAmount: 1_000_000n,
+      estimatedUserOutputAmount: 990_000n,
+      estimatedProtocolFeeAmount: 0n,
+      estimatedLpFeeAmount: 0n,
+      protocolFeeOnInput: true,
+    }),
+  );
   rpcMock.getVerseSplitInfo.mockReset();
   rpcMock.getPreviewRedeemYtUAsset.mockReset();
   rpcMock.getVaultState.mockReset();
@@ -342,10 +355,11 @@ describe('getPolPosition onchain', () => {
     expect(pol).not.toBeNull();
     // POL/uAsset pool: 1000 uAsset backing 800 POL -> 1.25 per POL; PT/POL pool: 400 POL per 500 PT
     expect(pol!.marketPricePerPol).toBeCloseTo(1.25, 12);
-    expect(pol!.ptPricePerPol).toBeCloseTo(0.8, 12);
-    // backing 0.62 uAsset per POL; nominal = 2× (full-range convention)
+    expect(pol!.marketPricePerPt).toBeCloseTo(0.625, 12);
+    // backing 0.62 uAsset per POL stays PT's fixed redemption anchor; the NOMINAL is the live
+    // burn value: main reserves 1_000 UUSD ÷ 1_000_000 POL × 2 = 0.002 (full-range convention)
     expect(pol!.uAssetPerPol).toBeCloseTo(0.62, 12);
-    expect(pol!.nominalValuePerPol).toBeCloseTo(1.24, 12);
+    expect(pol!.nominalValuePerPol).toBeCloseTo(0.002, 12);
     expect(pol!.polSupply).toBeCloseTo(1_000_000, 6);
     expect(pol!.ytRedeemUAssetPerUnit).toBeCloseTo(0.0281, 12);
     // account half: every slot null — no fabricated zeros, no fabricated fee
@@ -368,6 +382,19 @@ describe('getPolPosition onchain', () => {
     expect(pol).not.toBeNull();
     expect(pol!.ytRedeemUAssetPerUnit).toBeNull();
     expect(pol!.uAssetPerPol).toBeCloseTo(0.62, 12);
+    // the nominal rides the live composition regardless of the preview leg
+    expect(pol!.nominalValuePerPol).toBeCloseTo(0.002, 12);
+  });
+
+  it('a failed main-pool leg slots the nominal (unknown, never the frozen anchor)', async () => {
+    await wireComposition(9108n, { failKinds: ['main'] });
+    wireSplit(9108n);
+    const adapter = await import('../../../lib/data/onchain-source');
+    const pol = await adapter.getPolPosition('9108');
+    expect(pol).not.toBeNull();
+    expect(pol!.nominalValuePerPol).toBeNull();
+    // the PT anchor is splitter truth and survives the pool read failure
+    expect(pol!.uAssetPerPol).toBeCloseTo(0.62, 12);
   });
 
   it('a failed splitter read collapses to null (panel hidden, never half-real)', async () => {
@@ -384,7 +411,7 @@ describe('getPolPosition onchain', () => {
     const pol = await adapter.getPolPosition('9105');
     expect(pol).not.toBeNull();
     expect(pol!.marketPricePerPol).toBeNull();
-    expect(pol!.ptPricePerPol).toBeCloseTo(0.8, 12);
+    expect(pol!.marketPricePerPt).toBeCloseTo(0.625, 12);
   });
 
   it('a failed totalSupply read slots polSupply null (unknown, not 0) and keeps the position', async () => {
@@ -405,7 +432,7 @@ describe('getPolPosition onchain', () => {
     const pol = await adapter.getPolPosition('9106');
     expect(pol).not.toBeNull();
     expect(pol!.marketPricePerPol).toBe(0);
-    expect(pol!.ptPricePerPol).toBeCloseTo(0.8, 12);
+    expect(pol!.marketPricePerPt).toBeCloseTo(0.625, 12);
   });
 
   it('genesis verses have no POL position', async () => {

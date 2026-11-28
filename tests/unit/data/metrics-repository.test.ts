@@ -319,6 +319,198 @@ describe('ranked repository', () => {
     expect(locked.calls.find((call) => isRanking(call))!.text).not.toContain('flash_genesis = $');
   });
 
+  it('serves the default order with one classified line when a derived sort page is empty but the stage has rows (spec §15)', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      // 40 rows ≥ limit + overfetch + 1, so the fallback query alone would emit a cursor
+      const fallbackRows = Array.from({ length: 40 }, (_, i) =>
+        metricsRow({ verse_id: String(i + 1), raise_asset: 'UUSD' }),
+      );
+      const { repo, calls } = repository((call) => {
+        if (isRanking(call)) {
+          // the derived key (market_cap) is NULL on every row: an empty page for this sort
+          if (call.text.includes('t.market_cap_uasset IS NOT NULL')) return { rows: [] };
+          return { rows: fallbackRows };
+        }
+        if (call.text.includes('SELECT 1 FROM verse_metrics m')) return { rows: [{ one: 1 }] };
+        return { rows: [] };
+      });
+
+      const result = await repo.getRankedVerseRows({ ...baseParams, stage: 'locked' });
+
+      expect(result.source).toBe('db');
+      expect(result.rows).toHaveLength(baseParams.limit ?? 24);
+      const rankings = calls.filter((call) => isRanking(call));
+      expect(rankings).toHaveLength(2);
+      expect(rankings[1]!.text).toContain('m.created_at IS NOT NULL');
+      // first-page semantics: a created_at cursor must never enter this sort's pagination chain
+      expect(result.nextCursor).toBeNull();
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(warn.mock.calls[0]![0]).toBe(
+        '[metrics] ranked sort empty on a non-empty stage: serving default order',
+      );
+      expect(warn.mock.calls[0]![1]).toMatchObject({
+        chainId: CHAIN,
+        stage: 'locked',
+        sort: 'marketcap',
+      });
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it('keeps the empty page when the stage itself has no rows: the fallback covers only derived-key gaps', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const { repo, calls } = repository(() => ({ rows: [] }));
+
+      const result = await repo.getRankedVerseRows({ ...baseParams, stage: 'locked' });
+
+      expect(result).toEqual({ rows: [], nextCursor: null, source: 'db' });
+      expect(calls.filter((call) => isRanking(call))).toHaveLength(1);
+      expect(warn).not.toHaveBeenCalled();
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it('never re-queries when the default order itself returns the empty page', async () => {
+    const { repo, calls } = repository(() => ({ rows: [] }));
+
+    const result = await repo.getRankedVerseRows({ ...baseParams, sort: 'createtime' });
+
+    expect(result).toEqual({ rows: [], nextCursor: null, source: 'db' });
+    expect(calls.filter((call) => isRanking(call))).toHaveLength(1);
+  });
+
+  it('also serves the default order when every cross asset is unpriced and no leg has rows', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const { repo } = repository(
+        (call) => {
+          if (isRanking(call)) {
+            return { rows: [metricsRow({ verse_id: '5', raise_asset: 'UUSD' })] };
+          }
+          if (call.text.includes('SELECT 1 FROM verse_metrics m')) {
+            return { rows: [{ one: 1 }] };
+          }
+          return { rows: [] };
+        },
+        { priceOf: async () => null },
+      );
+
+      const result = await repo.getRankedVerseRows({ ...baseParams, stage: 'locked' });
+
+      expect(result.source).toBe('db');
+      expect(result.rows.map((row) => row.id)).toEqual(['5']);
+      expect(result.nextCursor).toBeNull();
+      expect(warn).toHaveBeenCalledTimes(1);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it('re-probes the stage after a write invalidation instead of serving the cached empty answer', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      let stageEmpty = true;
+      const { repo, calls } = repository((call) => {
+        if (isRanking(call)) {
+          if (call.text.includes('t.market_cap_uasset IS NOT NULL')) return { rows: [] };
+          return { rows: [metricsRow({ verse_id: '9', raise_asset: 'UUSD' })] };
+        }
+        if (call.text.includes('SELECT 1 FROM verse_metrics m')) {
+          return { rows: stageEmpty ? [] : [{ one: 1 }] };
+        }
+        return { rows: [] };
+      });
+
+      // empty stage: no fallback, and the probe answer enters the cache
+      const empty = await repo.getRankedVerseRows({ ...baseParams, stage: 'locked' });
+      expect(empty.rows).toHaveLength(0);
+      expect(warn).not.toHaveBeenCalled();
+
+      // the first verses of the stage land; the write hook must drop the stale probe answer,
+      // or the 60 s probe cache keeps suppressing the fallback past the pages' freshness point
+      stageEmpty = false;
+      repo.invalidatePages();
+      const page = await repo.getRankedVerseRows({ ...baseParams, stage: 'locked' });
+      expect(page.source).toBe('db');
+      expect(page.rows.map((row) => row.id)).toEqual(['9']);
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(
+        calls.filter((call) => call.text.includes('SELECT 1 FROM verse_metrics m')),
+      ).toHaveLength(2);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it('scopes the unpriced-asset probe to the page mode: rows in another genesis mode do not degrade', async () => {
+    const priceOf = async (symbol: string) => (symbol === 'UBNB' ? null : 1);
+    const { repo, calls } = repository(
+      (call) => {
+        if (isRanking(call)) {
+          return { rows: [metricsRow({ verse_id: '7', raise_asset: 'UUSD', size_uasset: '5' })] };
+        }
+        if (call.text.includes('SELECT 1 FROM verse_totals t')) {
+          // the unpriced asset only has sort-key rows in the other genesis mode: the
+          // mode-scoped probe must answer "not present", not degrade the whole page
+          return { rows: call.text.includes('flash_genesis') ? [] : [metricsRow()] };
+        }
+        return { rows: [] };
+      },
+      { priceOf },
+    );
+
+    const result = await repo.getRankedVerseRows({ ...baseParams, sort: 'size', mode: 'fast' });
+
+    expect(result.source).toBe('db');
+    expect(result.rows.map((row) => row.id)).toEqual(['7']);
+    const probe = calls.find((call) => call.text.includes('SELECT 1 FROM verse_totals t'))!;
+    expect(probe.text).toContain('t.flash_genesis = $');
+    expect(calls.filter((call) => isRanking(call))).toHaveLength(1);
+  });
+
+  it('caches the unpriced-asset probe per mode: fast and normal each get their own answer', async () => {
+    const priceOf = async (symbol: string) => (symbol === 'UBNB' ? null : 1);
+    const probes: boolean[] = [];
+    const { repo } = repository(
+      (call) => {
+        if (isRanking(call)) return { rows: [] };
+        if (call.text.includes('SELECT 1 FROM verse_totals t')) {
+          probes.push(call.values.includes(true));
+          return { rows: [] };
+        }
+        return { rows: [] };
+      },
+      { priceOf },
+    );
+
+    await repo.getRankedVerseRows({ ...baseParams, sort: 'size', mode: 'fast' });
+    await repo.getRankedVerseRows({ ...baseParams, sort: 'size', mode: 'normal' });
+
+    // same chain/stage/asset/column, different mode: two probes, not one cached answer
+    expect(probes).toHaveLength(2);
+    expect(probes[0]).toBe(true);
+    expect(probes[1]).toBe(false);
+  });
+
+  it('hydrates the omni slots through the F-007 fallback and keeps an uncomputed size null', async () => {
+    const { repo } = repository(() => ({
+      rows: [
+        metricsRow({ verse_id: '1', omni_raised: null, size_uasset: '3000000000000000000' }),
+        metricsRow({ verse_id: '2', omni_raised: null, size_uasset: null }),
+      ],
+    }));
+
+    const page = await repo.getRankedVerseRows({ ...baseParams, sort: 'createtime' });
+    const byId = new Map(page.rows.map((row) => [row.id, row]));
+
+    expect(byId.get('1')!.omniRaised).toBe(3);
+    expect(byId.get('2')!.omniRaised).toBeNull();
+  });
+
   it('opens the breaker on the first database failure and recovers after a half-open probe', async () => {
     let now = 1_000;
     let fail = true;
