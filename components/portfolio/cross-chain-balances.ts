@@ -9,7 +9,8 @@
 // into one Multicall3 batch); a failing chain contributes no legs (per-chain error isolation,
 // brief §8) and is not cached — the next run retries. Raw balances cache per chain+account with
 // a short TTL; rows rebuild against the current price table at read time. CDP/savings/vault/
-// participations stay current-chain (their actions are execution-chain-bound).
+// participations read every chain through the all-chain ledger; their writes stay bound to the
+// row chain (the portfolio is not scoped to the header page chain).
 
 import { useEffect, useRef, useState } from 'react'
 import { formatUnits, type Hex } from 'viem'
@@ -19,7 +20,9 @@ import { erc20ReadAbi } from '@/lib/web3/abis'
 import { getBrowserReadClient } from '@/lib/web3/browser-rpc'
 import { getClientChainConfig } from '@/lib/web3/chains'
 
+import { executionChainId } from '@/lib/web3/chains'
 import { useAccountCenter } from '../global/use-account-center'
+import { usePageChain } from '../global/page-chain-provider'
 import { publishLiveCrossChainAssets } from '../global/live-presence'
 import { useVerseWriteNonce } from '../global/verse-write-signal'
 import {
@@ -194,14 +197,15 @@ export function useCrossChainAssetLegs(
   usdPrices: UsdPriceTable,
 ): WalletAsset[] {
   const center = useAccountCenter()
+  const { pageChainId } = usePageChain()
   const writeNonce = useVerseWriteNonce()
   const active =
     center.source === 'real' &&
     center.connected &&
     center.address != null &&
-    center.chainId != null
+    pageChainId != null
   const account = center.address
-  const currentChainId = center.chainId
+  const currentChainId = executionChainId(pageChainId)
   const [rows, setRows] = useState<WalletAsset[]>([])
   const chainsKey = JSON.stringify(chains.map((chain) => chain.chainId).sort((a, b) => a - b))
   const pricesRef = useRef(usdPrices)
@@ -263,10 +267,11 @@ export function useCrossChainAssetLegs(
   return rows
 }
 
-/** Bridge dialog's per-chain balance face: one asset family's amount per selectable chain, the
- *  wallet chain skipped (its leg rides the ledger probe through BridgeDialog's balancesByChain
- *  prop). null = unreadable (the dialog renders its existing '--' slot); 0 is a real onchain
- *  read and renders. Shares the legs cache with the assets-section prefilter. */
+/** Bridge dialog's per-chain balance face: one asset family's amount on every selectable
+ *  chain. The bridge owns its From chain (the portfolio is all-chain), so nothing is skipped;
+ *  BridgeDialog's base table still wins when both sources carry the same chain. null =
+ *  unreadable (the dialog renders its existing '--' slot); 0 is a real onchain read and
+ *  renders. Shares the legs cache with the assets-section prefilter. */
 export function useCrossChainBalancesFor(input: {
   symbol: string
   kind: 'uasset' | 'credit'
@@ -278,21 +283,17 @@ export function useCrossChainBalancesFor(input: {
   const { symbol, kind, chainIds, enabled } = input
   const [balances, setBalances] = useState<Record<number, number | null>>({})
   const account = center.address
-  const currentChainId = center.chainId
   const chainIdsKey = JSON.stringify(chainIds)
 
   // Sanctioned reset on scope move (same discipline as useCrossChainAssetLegs)
   useEffect(() => {
     setBalances({})
-  }, [account, currentChainId])
+  }, [account])
 
   const active =
     center.source === 'real' &&
     center.connected &&
     account != null &&
-    // parity with useCrossChainAssetLegs: a connected wallet with a transient null chain
-    // reads zero chains, not all three (its own leg would be skipped the wrong way round)
-    center.chainId != null &&
     enabled
 
   useEffect(() => {
@@ -302,9 +303,7 @@ export function useCrossChainBalancesFor(input: {
     }
     let cancelled = false
     void (async () => {
-      const targets = (JSON.parse(chainIdsKey) as number[]).filter(
-        (chainId) => chainId !== currentChainId,
-      )
+      const targets = JSON.parse(chainIdsKey) as number[]
       const entries = await Promise.all(
         targets.map(async (chainId) => {
           const legs = await legsFor(chainId, account, writeNonce)
@@ -322,7 +321,7 @@ export function useCrossChainBalancesFor(input: {
     return () => {
       cancelled = true
     }
-  }, [active, account, currentChainId, chainIdsKey, symbol, kind, writeNonce])
+  }, [active, account, chainIdsKey, symbol, kind, writeNonce])
 
   return balances
 }

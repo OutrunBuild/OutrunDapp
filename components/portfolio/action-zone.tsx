@@ -1,14 +1,24 @@
 'use client'
 
 /**
- * (1) To-do zone: the zone's shape follows where navigation
- * lands — card layer = in-page anchors / time-limited alerts (protection-window card countdown
- * hero + vault-withdrawal card in-page signpost); claim layer = two independent Data surface
- * panels (periodic incentives, one row per verse, ascending by window remaining / genesis refund
- * rows, descending by amount); all row actions jump to the verse page — the two groups stay in
- * separate panels because a single mixed panel lacked readability and each row's semantics are
- * homogeneous after the split. Card grammar = kind nameplate / hero number / KV+CTA footer
- * (hairline, equal-height pinned bottom); one yellow primary button per screen.
+ * (1) To-do zone — two kinds of content, nothing else (user ruling 2026-11-22):
+ *
+ * - The protection-window reminder, first. It is the one item on this page where missing the
+ *   deadline has consequences — once the 24-hour window after unlock closes, price and
+ *   liquidity risk are the user's. Shape = floating alert cards on the canvas (urgent content
+ *   sits off containers): kind nameplate / countdown hero / verse + chain / window-remaining
+ *   meter / principal KV + Exit. One button style on every card — two cards side by side must
+ *   not read as different ranks.
+ * - Refunds, when there are any: a refund may sit in the to-do, but it is a ledger, not an
+ *   alert — it rides a Data-surface panel under the cards and is claimed in place.
+ *
+ * Matured vault withdrawals live in the vault table's redeem column and cycle incentives on
+ * the verse page's claim center; neither is a to-do.
+ *
+ * All-chain (brief portfolio.md A3): rows arrive from every landed chain, each carrying its
+ * chain, and the verse links carry `?chain=` so the verse page opens where the funds are.
+ *
+ * The zone hides entirely when it has nothing to show.
  */
 import Link from 'next/link'
 import { useEffect, useRef, useState } from 'react'
@@ -16,11 +26,19 @@ import { useEffect, useRef, useState } from 'react'
 import type { PortfolioAction, Locale } from '@/lib/data/site-data'
 import { PROTECTION_WINDOW_MS } from '@/lib/data/types'
 
+import { Button } from '@/components/ui/button'
+import { FieldError } from '@/components/ui/field'
+
 import { getCopy } from '../global/copy'
 import { verseHref } from '../global/routes'
+import { RowChainMark, rowChainParam } from './row-chain'
 import { formatAmount, SectionHeading } from '../global/signal-ui'
-import { Button } from '@/components/ui/button'
+import { useAccountCenter } from '../global/use-account-center'
+import { RefundClaimDialogs, useRefundClaim } from '../verse/refund-claim'
+import type { RefundHolding } from './live-balances'
 import { ProtectionExitDialog, type ProtectionExitContext } from './protection-exit-dialog'
+import { protectionExitKey } from './protection-exit-key'
+import { RefundPanel } from './refund-panel'
 
 const HOUR_MS = 3_600_000
 
@@ -79,211 +97,144 @@ function deadlineTone(remainingMs: number | null): Tone {
 export function ActionZone({
   locale,
   actions,
+  refunds = [],
   protectionExits,
 }: {
   locale: Locale
   actions: PortfolioAction[]
+  /** Refund-stage holdings from the ledger (SSR sample builds carry none) */
+  refunds?: RefundHolding[]
   /** Protection-window card Exit context (keyed by verseId; missing row = Exit falls back to
    *  jumping to the verse page) */
   protectionExits?: Record<string, ProtectionExitContext>
 }) {
-  const copy = getCopy(locale).portfolio.action
-  if (actions.length === 0) return null
+  const copy = getCopy(locale)
+  const center = useAccountCenter()
+  // One claim flow for the whole zone. It lives HERE, above the section's empty return: the
+  // claimed row retires as soon as the ledger re-read sees the flipped flags, and a flow owned
+  // by the row (or the section) would unmount its own receipt the moment the claim landed.
+  const claim = useRefundClaim(locale)
+  const [claimed, setClaimed] = useState<RefundHolding | null>(null)
+  const cards = actions.filter((action) => action.kind === 'protection')
+  const rows = refunds.filter((row) => row.chainId != null)
+  const actionCopy = copy.portfolio.action
 
-  const cards = actions.filter(
-    (action) => action.kind === 'protection' || action.kind === 'vault-ready',
-  )
-  // Dual claim tables: incentives = ascending by
-  // window remaining; refunds = descending by amount
-  const incentiveRows = actions
-    .filter((action) => action.kind === 'incentive')
-    .sort((a, b) => (a.remainingMs ?? 0) - (b.remainingMs ?? 0))
-  const refundRows = actions
-    .filter((action) => action.kind === 'refund')
-    .sort((a, b) => (b.amount ?? 0) - (a.amount ?? 0))
+  async function startClaim(row: RefundHolding): Promise<void> {
+    if (row.chainId == null) return
+    setClaimed(row)
+    await claim.startClaim({ chainId: row.chainId, verseId: row.verse.id, legs: row.legs })
+  }
 
-  return (
-    <section className="pf-actions" id="pf-actions">
-      <SectionHeading title={copy.title} description={copy.sub} />
-
-      {cards.length > 0 ? (
-        <ul className="pf-actions__list">
-          {cards.map((action) => {
-            if (action.kind === 'vault-ready') {
-              // Vault withdrawal card: in-page signpost (CTA anchors #pf-vault), hero = total USD
-              // pending withdrawal
+  const body =
+    cards.length === 0 && rows.length === 0 ? null : (
+      <section className="pf-actions" id="pf-actions">
+        <SectionHeading title={actionCopy.title} description={actionCopy.sub} />
+        {cards.length > 0 ? (
+          <ul className="pf-actions__list">
+            {cards.map((action) => {
+              // Protection-window card: countdown hero + window-remaining bar + genesis principal KV
+              const tone = deadlineTone(action.remainingMs)
+              const exitContext = action.verse
+                ? protectionExits?.[protectionExitKey(action.verse.id, action.chainId)]
+                : undefined
+              const remainingMs = action.remainingMs ?? 0
+              const windowLeft = Math.min(100, Math.round((remainingMs / PROTECTION_WINDOW_MS) * 100))
+              const clock =
+                remainingMs < PROTECTION_WINDOW_MS ? (
+                  <DeadlineClock
+                    deadline={action.deadline}
+                    remainingMs={remainingMs}
+                    template={actionCopy.deadlineWithin}
+                  />
+                ) : (
+                  <span data-numeric>
+                    {actionCopy.deadlineWithin.replace('{t}', staticDuration(remainingMs, locale))}
+                  </span>
+                )
+              // The card speaks for a standard Genesis participant who has not yet claimed at
+              // unlock: the exit starts on the verse page's claim center, on the card's chain.
+              const verseLink = verseHref(
+                locale,
+                action.verse?.id ?? '',
+                'claim',
+                undefined,
+                rowChainParam(action.chainId),
+              )
               return (
-                <li key="vault-ready">
-                  <article className="pf-action" data-kind="vault">
+                <li key={`protection:${action.chainId}:${action.verse?.id}`}>
+                  <article className="pf-action" data-tone={tone}>
                     <div className="pf-action__head">
-                      <h3 className="pf-action__kind">{copy.vaultReadyTitle}</h3>
+                      <h3 className="pf-action__kind">{actionCopy.protectionTitle}</h3>
+                      <span className="pf-action__clock">{clock}</span>
                     </div>
-                    <div className="pf-action__hero">
-                      {action.amountUsd != null ? (
-                        <strong data-numeric>≈ ${formatAmount(action.amountUsd, locale)}</strong>
-                      ) : null}
+                    <p className="pf-action__who">
+                      <Link href={verseLink}>
+                        <strong className="ax-ticker">{action.verse?.symbol}</strong>
+                      </Link>
+                      <span>
+                        <RowChainMark chainId={action.chainId} /> {action.verse?.name}
+                      </span>
+                    </p>
+                    <div className="pf-action__meter" aria-hidden="true">
+                      <span style={{ inlineSize: `${windowLeft}%` }} />
                     </div>
                     <div className="pf-action__foot">
-                      <p className="pf-action__hint">{copy.vaultReadyHint}</p>
-                      <Button
-                        variant="outline"
-                        nativeButton={false}
-                        render={<a href="#pf-vault" />}
-                      >
-                        {copy.ctaVault}
-                      </Button>
+                      {action.amount != null ? (
+                        <div className="pf-action__kv">
+                          <span className="pf-action__kv-label">{actionCopy.principalLabel}</span>
+                          <strong className="pf-action__kv-value" data-numeric>
+                            {formatAmount(action.amount, locale)}
+                            <em className="ax-ticker"> {action.verse?.raiseAsset}</em>
+                          </strong>
+                        </div>
+                      ) : null}
+                      {/* Exit button: with a POL position sample = in-page dialog (LP direct
+                          conversion / splitting into two tokens on the spot, the two
+                          redeemMemecoinLiquidity overloads); sample row missing = keep jumping to
+                          the verse page */}
+                      {protectionExits && exitContext ? (
+                        <ProtectionExitDialog
+                          locale={locale}
+                          context={exitContext}
+                          triggerLabel={actionCopy.ctaProtection}
+                        />
+                      ) : (
+                        <Button
+                          variant="outline"
+                          nativeButton={false}
+                          render={<Link href={verseLink} />}
+                        >
+                          {actionCopy.ctaProtection}
+                        </Button>
+                      )}
                     </div>
                   </article>
                 </li>
               )
-            }
+            })}
+          </ul>
+        ) : null}
+        {rows.length > 0 ? (
+          <RefundPanel
+            locale={locale}
+            rows={rows}
+            claimable={center.source === 'real'}
+            busy={claim.busy}
+            onClaim={(row) => void startClaim(row)}
+          />
+        ) : null}
+      </section>
+    )
 
-            // Protection-window card: countdown hero + window-remaining bar + genesis principal KV
-            const tone = deadlineTone(action.remainingMs)
-            const exitContext = action.verse ? protectionExits?.[action.verse.id] : undefined
-            const remainingMs = action.remainingMs ?? 0
-            const windowLeft = Math.min(100, Math.round((remainingMs / PROTECTION_WINDOW_MS) * 100))
-            const clock =
-              remainingMs < PROTECTION_WINDOW_MS ? (
-                <DeadlineClock
-                  deadline={action.deadline}
-                  remainingMs={remainingMs}
-                  template={copy.deadlineWithin}
-                />
-              ) : (
-                <span data-numeric>
-                  {copy.deadlineWithin.replace('{t}', staticDuration(remainingMs, locale))}
-                </span>
-              )
-            return (
-              <li key={action.verse?.id}>
-                <article className="pf-action" data-tone={tone}>
-                  <div className="pf-action__head">
-                    <h3 className="pf-action__kind">{copy.protectionTitle}</h3>
-                    <span className="pf-action__clock">{clock}</span>
-                  </div>
-                  <p className="pf-action__who">
-                    <Link href={verseHref(locale, action.verse?.id ?? '')}>
-                      <strong className="ax-ticker">{action.verse?.symbol}</strong>
-                    </Link>
-                    <span>{action.verse?.name}</span>
-                  </p>
-                  <div className="pf-action__meter" aria-hidden="true">
-                    <span style={{ inlineSize: `${windowLeft}%` }} />
-                  </div>
-                  <div className="pf-action__foot">
-                    {action.amount != null ? (
-                      <div className="pf-action__kv">
-                        <span className="pf-action__kv-label">{copy.principalLabel}</span>
-                        <strong className="pf-action__kv-value" data-numeric>
-                          {formatAmount(action.amount, locale)}
-                          <em className="ax-ticker"> {action.verse?.raiseAsset}</em>
-                        </strong>
-                      </div>
-                    ) : null}
-                    {/* Exit button: with a POL position sample = in-page dialog (LP
-                        direct conversion / splitting into two tokens on the spot, the two
-                        redeemMemecoinLiquidity overloads); sample row missing = keep jumping to
-                        the verse page */}
-                    {protectionExits && exitContext ? (
-                      <ProtectionExitDialog
-                        locale={locale}
-                        context={exitContext}
-                        triggerLabel={copy.ctaProtection}
-                      />
-                    ) : (
-                      <Button
-                        variant="outline"
-                        nativeButton={false}
-                        render={<Link href={verseHref(locale, action.verse?.id ?? '')} />}
-                      >
-                        {copy.ctaProtection}
-                      </Button>
-                    )}
-                  </div>
-                </article>
-              </li>
-            )
-          })}
-        </ul>
-      ) : null}
-
-      {incentiveRows.length > 0 || refundRows.length > 0 ? (
-        <div className="pf-claims">
-          {incentiveRows.length > 0 ? (
-            <div className="pf-panel">
-              <header className="pf-panel__bar">
-                <span>{copy.incentiveTitle}</span>
-                <span data-numeric>{incentiveRows.length}</span>
-              </header>
-              <ul className="pf-claim__list">
-                {incentiveRows.map((action) => (
-                  <li key={action.verse?.id} className="pf-claim-row">
-                    <div className="pf-claim-row__id">
-                      <strong className="ax-ticker">{action.verse?.symbol}</strong>
-                      {action.remainingMs != null ? (
-                        <span>
-                          {copy.deadlineWithin.replace('{t}', staticDuration(action.remainingMs, locale))}
-                        </span>
-                      ) : null}
-                    </div>
-                    <div className="pf-claim-row__amount">
-                      {action.amountUsd != null ? (
-                        <strong data-numeric>≈ ${formatAmount(action.amountUsd, locale)}</strong>
-                      ) : action.amount != null ? (
-                        <strong data-numeric>{formatAmount(action.amount, locale)}</strong>
-                      ) : null}
-                      {action.amountUsd == null && action.verse != null ? (
-                        <span className="ax-ticker">{action.verse.symbol}</span>
-                      ) : null}
-                    </div>
-                    <div className="pf-claim-row__actions">
-                      <Link
-                        className="pf-action__link"
-                        href={verseHref(locale, action.verse?.id ?? '')}
-                      >
-                        {copy.ctaIncentive}
-                      </Link>
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ) : null}
-          {refundRows.length > 0 ? (
-            <div className="pf-panel">
-              <header className="pf-panel__bar">
-                <span>{copy.refundTitle}</span>
-                <span data-numeric>{refundRows.length}</span>
-              </header>
-              <ul className="pf-claim__list">
-                {refundRows.map((action) => (
-                  <li key={action.verse?.id} className="pf-claim-row">
-                    <div className="pf-claim-row__id">
-                      <strong className="ax-ticker">{action.verse?.symbol}</strong>
-                      <span>{copy.refundSub}</span>
-                    </div>
-                    <div className="pf-claim-row__amount">
-                      {action.amount != null ? (
-                        <strong data-numeric>{formatAmount(action.amount, locale)}</strong>
-                      ) : null}
-                      <span className="ax-ticker">{action.verse?.raiseAsset}</span>
-                    </div>
-                    <div className="pf-claim-row__actions">
-                      <Link
-                        className="pf-action__link"
-                        href={verseHref(locale, action.verse?.id ?? '')}
-                      >
-                        {copy.ctaRefund}
-                      </Link>
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ) : null}
-        </div>
-      ) : null}
-    </section>
+  return (
+    <>
+      {body}
+      {claim.resolveFailed ? <FieldError>{copy.common.degrade.errorBody}</FieldError> : null}
+      <RefundClaimDialogs
+        locale={locale}
+        claim={claim}
+        raiseAsset={claimed?.raiseAsset ?? null}
+      />
+    </>
   )
 }

@@ -1,13 +1,14 @@
 'use client'
 
 // Portfolio personal ledger (onchain builds): the asset rows (uAsset + GenesisCredit), the USR
-// savings cards, the CDP staked-position rows and the net-worth hero's wallet/savings legs read
-// through the wallet provider on the wallet's CURRENT chain — the same seam as the
-// participations scan (personal values never ride the server path; the SSR getters stay
-// accountless). Cross-chain totals are therefore current-chain scoped: the wallet provider
-// serves exactly one chain, and the row's chain badge reflects that chain until the wallet
-// switches. Without a connected wallet the hook returns null and the SSR samples keep
-// rendering.
+// savings cards, the CDP staked-position rows, the yield-vault rows and the to-do rows read
+// through credential-free browser RPC clients — one probe per landed chain, merged by
+// useAllChainLedger into ONE all-chain face (the same seam as the participations scan: personal
+// values never ride the server path; the SSR getters stay accountless). The page is all-chain
+// by contract (brief portfolio.md A3 「本页跨链只读」; user ruling 2026-11-22): what it shows
+// never depends on the chain selector — every row carries the chain it lives on, and a
+// chain-bound action executes on its row's chain (the wallet follows silently). Without a
+// connected wallet the hook lands nothing and the SSR samples keep rendering.
 //
 // Transport discipline mirrors trade-balances/participations-scan: every read rides
 // Multicall3 batches (≤50 calls per eth_call), dependency-ordered — static legs first, then the
@@ -18,7 +19,7 @@
 // sequential (AutoIncrementIdUpgradeable._nextId) and never reused, so a 16-deep chunked sweep
 // of positions(id) walks the table per staking contract and stops at the first zero owner —
 // bounded by CDP_SWEEP_MAX_CHUNKS rounds so a runaway table cannot pin the page.
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { formatUnits, type Abi, type Hex } from 'viem'
 
 import type {
@@ -33,18 +34,30 @@ import {
   erc20ReadAbi,
   incentivizerAbi,
   launcherAbi,
+  polendAbi,
   psmAbi,
   stakingPositionAbi,
   usrVaultAbi,
   yieldVaultAbi,
 } from '@/lib/web3/abis'
+import { PROTECTION_WINDOW_MS } from '@/lib/data/types'
 import { useActiveEip1193Provider } from '@/lib/web3/active-provider'
+import { browserReadChainIds } from '@/lib/web3/browser-rpc'
 
 import { useAccountCenter } from '../global/use-account-center'
+import { usePageChain } from '../global/page-chain-provider'
 import { useVerseWriteNonce } from '../global/verse-write-signal'
 import { publishLiveLedgerZones } from '../global/live-presence'
 import { fetchOpenCdpPositions } from './cdp-position-hints'
-import { useWalletProviderReader, type WalletProviderReader } from '../global/wallet-provider-reader'
+import { browserReaderFor, type WalletProviderReader } from '../global/wallet-provider-reader'
+import type { VerseHead } from './verse-scan-heads'
+import {
+  readInterestRefundClaimed as readInterestRefundClaimedOnChain,
+  readVerseUnlockedAt,
+} from '@/lib/data/verse-reads'
+import type { RefundLeg } from '../verse/refund-claim'
+
+export type { VerseHead }
 
 const ZERO_ADDRESS = '0x0000000000000000000000000000000000000000'
 /** uAsset families the probe walks; missing deployment legs skip their family rows. Exported for
@@ -65,22 +78,14 @@ export const VAULT_QUEUE_DEPTH = 5
 /** MemecoinYieldVault REDEEM_DELAY fallback when the constant read fails (1 day on-chain) */
 const REDEEM_DELAY_FALLBACK_MS = 24 * 3_600_000
 
-/** Server-side verse head (subgraph row, chain-invariant scan fields + execution chain) */
-export type VerseHead = {
-  id: string
-  symbol: string
-  name: string
-  execChain: number
-}
-
 export type PortfolioLedger = {
   chainId: number
   chainName: string
   /** uAsset + credit rows, zero balances excluded (no zero-value placeholders) */
   assets: WalletAsset[]
-  /** PSM pair per uAsset symbol (Convert entry); families without a readable pair are absent */
+  /** PSM pair per uAsset symbol (Mint entry); families without a readable pair are absent */
   psmBySymbol: Record<string, PsmPair>
-  /** Wallet's reserve-token balances by symbol (Convert dialog Redeem-side Max) */
+  /** Wallet's reserve-token balances by symbol (Mint dialog Redeem-side Max) */
   reserveBalances: Record<string, number>
   /** Wallet's uAsset balances by symbol (dialog balance legs) */
   uAssetBalances: Record<string, number>
@@ -91,11 +96,117 @@ export type PortfolioLedger = {
   /** Yield-vault holdings per settled verse on this chain (shares/waiting/ready; apr7d has no
    *  chain source → null renders '--', readyUsd has no memecoin price source → null) */
   vaultRows: VaultRow[]
-  /** To-do rows derived from the same probe (vault-ready card legs, incentive claim rows,
-   *  refund rows on Refund-stage verses); protection windows stay unwired (see contract §42) */
+  /** To-do rows — the protection-window reminder alone (the zone's only content): an
+   *  Unlocked verse whose 24-hour window is open while this wallet's standard Genesis
+   *  principal is still unclaimed */
   actions: PortfolioAction[]
-  /** KPI strip counts: to-do rows + verses with a live claimable (matured redeem/claim) */
-  signals: { actionCount: number; claimableVerses: number }
+  /** Refund-stage verses where this wallet still has funds to claim back */
+  refunds: RefundHolding[]
+  /** KPI strip counts: to-do rows + verses with a live claimable (matured redeem/claim). The
+   *  ids ride along so the all-chain merge can count a verse claimable on two chains once. */
+  signals: { actionCount: number; claimableVerses: number; claimableVerseIds: readonly string[] }
+}
+
+/** One verse's refundable funds on one chain (the portfolio's dedicated refund zone). */
+export type RefundHolding = {
+  /** The chain the funds sit on — null until the all-chain merge tags the row */
+  chainId: number | null
+  verse: { id: string; symbol: string; name: string }
+  raiseAsset: string
+  /** Unrefunded legs in claim order: standard funds, leverage interest, preorder funds */
+  legs: RefundLeg[]
+  /** Σ legs */
+  amount: number
+  usdPrice: number | null
+}
+
+/** One settled verse leg as the two derivations below consume it (the probe resolves the reads). */
+type SettledLeg = {
+  verse: VerseHead
+  raiseAsset: string
+  decimals: number
+  /** launcher userGenesisData: (genesisFund, isRefunded, isRedeemed) */
+  genesis: [bigint, boolean, boolean] | null
+  /** launcher userPreorderData: (funds, claimedMemecoin, isRefunded) */
+  preorder: [bigint, bigint, boolean] | null
+}
+
+/** Refund holdings from the probe's Refund-stage legs. The launcher legs drop out once their
+ *  one-shot isRefunded flag flips; the leverage-interest leg has no flag in any view, so it is
+ *  armed only by a confirmed "not yet claimed" log read — an unreadable read (null) leaves the
+ *  leg out rather than risking a batch that reverts one-shot. Pure — pinned by the suite. */
+export function refundHoldingsFromLegs(
+  legs: ReadonlyArray<
+    SettledLeg & {
+      /** POLend totalInterestPaid for this wallet on the verse */
+      interest: bigint
+      /** ClaimRefund / CreditRefunded log hit: true = already claimed, null = unreadable */
+      interestClaimed: boolean | null
+    }
+  >,
+  usdPrices: UsdPriceTable,
+): RefundHolding[] {
+  const holdings: RefundHolding[] = []
+  for (const leg of legs) {
+    const { genesis, preorder, decimals } = leg
+    if (genesis == null || preorder == null) continue
+    const asAmount = (value: bigint) => Number(formatUnits(value, decimals))
+    const refundLegs: RefundLeg[] = []
+    if (genesis[0] > 0n && !genesis[1]) refundLegs.push({ kind: 'normal', amount: asAmount(genesis[0]) })
+    if (leg.interest > 0n && leg.interestClaimed === false) {
+      refundLegs.push({ kind: 'leverage', amount: asAmount(leg.interest) })
+    }
+    if (preorder[0] > 0n && !preorder[2]) refundLegs.push({ kind: 'preorder', amount: asAmount(preorder[0]) })
+    if (refundLegs.length === 0) continue
+    holdings.push({
+      chainId: null,
+      verse: { id: leg.verse.id, symbol: leg.verse.symbol, name: leg.verse.name },
+      raiseAsset: leg.raiseAsset,
+      legs: refundLegs,
+      amount: refundLegs.reduce((sum, entry) => sum + entry.amount, 0),
+      usdPrice: usdPrices[leg.raiseAsset] ?? null,
+    })
+  }
+  return holdings
+}
+
+/** Protection-window reminders from the probe's Unlocked-stage legs. The reminder speaks for a
+ *  standard Genesis participant whose principal is still unclaimed: `isRedeemed` flips on
+ *  redeemAuxiliaryLiquidity (MemeverseLiquidityImpl.sol:664), the first step of the exit, and
+ *  the conserved principal is exactly the committed genesis fund (genesis.md:32-43). A wallet
+ *  that has already claimed has engaged with the exit and gets no reminder. The window runs
+ *  PROTECTION_WINDOW_MS from the transaction that moved the verse to Unlocked — a leg with no
+ *  transition on record, or a closed window, yields nothing. Pure — pinned by the suite. */
+export function protectionActionsFromLegs(
+  legs: ReadonlyArray<
+    SettledLeg & {
+      /** Block time of the ChangeStage → Unlocked transaction; null = none on record */
+      unlockedAt: number | null
+    }
+  >,
+  input: { nowMs: number; usdPrices: UsdPriceTable },
+): PortfolioAction[] {
+  const actions: PortfolioAction[] = []
+  for (const leg of legs) {
+    const genesis = leg.genesis
+    if (genesis == null || genesis[0] <= 0n || genesis[2] || leg.unlockedAt == null) continue
+    const deadlineMs = leg.unlockedAt * 1000 + PROTECTION_WINDOW_MS
+    if (deadlineMs <= input.nowMs) continue
+    const amount = Number(formatUnits(genesis[0], leg.decimals))
+    const usdPrice = input.usdPrices[leg.raiseAsset]
+    actions.push({
+      kind: 'protection',
+      verse: { id: leg.verse.id, symbol: leg.verse.symbol, name: leg.verse.name, raiseAsset: leg.raiseAsset },
+      focusVerseId: leg.verse.id,
+      count: null,
+      deadline: new Date(deadlineMs).toISOString(),
+      remainingMs: deadlineMs - input.nowMs,
+      amount,
+      amountUsd: usdPrice != null ? amount * usdPrice : null,
+      bridgeMessageId: null,
+    })
+  }
+  return actions
 }
 
 /** Page-level presence predicate for the all-zones-empty gate (live-presence.ts): mirrors the
@@ -105,6 +216,7 @@ export function ledgerZonesPresent(ledger: PortfolioLedger): boolean {
   return (
     ledger.assets.length > 0 ||
     ledger.savings.length > 0 ||
+    ledger.refunds.length > 0 ||
     ledger.cdpPositions.length > 0 ||
     ledger.vaultRows.length > 0 ||
     ledger.actions.length > 0
@@ -358,60 +470,6 @@ export function vaultRowFromLegs(legs: {
   }
 }
 
-/** To-do rows from the probe's settled-verse legs: one vault-ready card per verse with a
- *  matured redeem (amountUsd has no memecoin price source → the card's hero degrades), one
- *  incentive row per verse with a non-empty claimable set (multi-token rewards sum to no
- *  single number → amount stays null), one refund row per Refund-stage verse with unrefunded
- *  genesis/preorder legs. */
-export function deriveLiveActions(input: {
-  vaultReady: ReadonlyArray<{ verse: VerseHead; readyTotal: number }>
-  incentive: ReadonlyArray<{ verse: VerseHead }>
-  refund: ReadonlyArray<{ verse: VerseHead; raiseAsset: string | null; amount: number; usdPrice: number | null }>
-}): PortfolioAction[] {
-  const actions: PortfolioAction[] = []
-  for (const leg of input.vaultReady) {
-    if (leg.readyTotal <= 0) continue
-    actions.push({
-      kind: 'vault-ready',
-      verse: { id: leg.verse.id, symbol: leg.verse.symbol, name: leg.verse.name, raiseAsset: null },
-      focusVerseId: leg.verse.id,
-      count: null,
-      deadline: null,
-      remainingMs: null,
-      amount: leg.readyTotal,
-      amountUsd: null,
-      bridgeMessageId: null,
-    })
-  }
-  for (const leg of input.incentive) {
-    actions.push({
-      kind: 'incentive',
-      verse: { id: leg.verse.id, symbol: leg.verse.symbol, name: leg.verse.name, raiseAsset: null },
-      focusVerseId: leg.verse.id,
-      count: null,
-      deadline: null,
-      remainingMs: null,
-      amount: null,
-      amountUsd: null,
-      bridgeMessageId: null,
-    })
-  }
-  for (const leg of input.refund) {
-    actions.push({
-      kind: 'refund',
-      verse: { id: leg.verse.id, symbol: leg.verse.symbol, name: leg.verse.name, raiseAsset: leg.raiseAsset },
-      focusVerseId: leg.verse.id,
-      count: null,
-      deadline: null,
-      remainingMs: null,
-      amount: leg.amount,
-      amountUsd: leg.usdPrice != null ? leg.amount * leg.usdPrice : null,
-      bridgeMessageId: null,
-    })
-  }
-  return actions
-}
-
 /** getMemeverseByVerseId tuple view (positional field slice; viem may decode named structs to
  *  objects — Object.values restores the positional order either way) */
 type MemeverseView = {
@@ -484,6 +542,7 @@ async function probePortfolioLedger(
   verses: VerseHead[],
   subgraphEndpoint: string | null,
   writeNonce: number,
+  logDeps: ProbeLogDeps,
 ): Promise<PortfolioLedger> {
   const client = reader.client
   const addresses = reader.addresses as Record<string, string>
@@ -652,7 +711,7 @@ async function probePortfolioLedger(
     const netMinted = asBigint(resolvedAt(`psm:${psm.symbol}:netUAssetMinted`))
     const reserveAvailable = reserveAvailableBySymbol.get(psm.symbol)
     // An unreadable reserve stock would render as "0 redeemable" — an unreadable leg drops the
-    // whole pair (the Convert entry disappears) instead of fabricating a zero
+    // whole pair (the Mint entry disappears) instead of fabricating a zero
     if (
       reserveSymbol == null || tin == null || tout == null || stockCap == null ||
       netMinted == null || reserveAvailable == null
@@ -964,35 +1023,87 @@ async function probePortfolioLedger(
     }
   }
 
-  // Refund legs: Refund-stage verses with unrefunded genesis/preorder funds (one-shot flags on
-  //  the launcher ledgers)
-  const refundLegs: Array<{ verse: VerseHead; raiseAsset: string | null; amount: number; usdPrice: number | null }> = []
-  for (const leg of verseLegs) {
-    if (leg.view.stage !== 1 || leg.genesis == null || leg.preorder == null) continue
-    if (leg.genesis[1] && leg.preorder[2]) continue
-    const uAssetSymbol = leg.view.uAsset != null ? (uAssetByAddress.get(leg.view.uAsset.toLowerCase()) ?? null) : null
-    const uAssetDec = uAssetSymbol != null ? asNumber(balanceAt(`uasset:${uAssetSymbol}:dec`)) : null
-    if (uAssetSymbol == null || uAssetDec == null) continue
-    const totalBase = (leg.genesis[1] ? 0n : leg.genesis[0]) + (leg.preorder[2] ? 0n : leg.preorder[0])
-    if (totalBase <= 0n) continue
-    refundLegs.push({
-      verse: leg.verse,
-      raiseAsset: uAssetSymbol,
-      amount: Number(formatUnits(totalBase, uAssetDec)),
-      usdPrice: usdPrices[uAssetSymbol] ?? null,
-    })
+  // Refund holdings: Refund-stage verses where this wallet still has funds to claim back. The
+  // launcher legs carry one-shot flags; the leverage-interest leg has none in any view, so its
+  // claim record is read from POLend's ClaimRefund / CreditRefunded logs — an unreadable log
+  // read leaves the leg out rather than arming a batch that reverts one-shot.
+  const polend = (addresses.POLend ?? null) as Hex | null
+  const refundMeta = (leg: VerseLeg): { raiseAsset: string; decimals: number } | null => {
+    if (leg.view.uAsset == null) return null
+    const raiseAsset = uAssetByAddress.get(leg.view.uAsset.toLowerCase())
+    const decimals = raiseAsset != null ? asNumber(balanceAt(`uasset:${raiseAsset}:dec`)) : null
+    return raiseAsset != null && decimals != null ? { raiseAsset, decimals } : null
   }
-  const actions = deriveLiveActions({
-    vaultReady,
-    incentive: incentiveVerses.map((verse) => ({ verse })),
-    refund: refundLegs,
-  })
-  const signals = {
-    actionCount: actions.length,
-    claimableVerses: new Set([
+  const refundVerses = verseLegs.filter(
+    (leg) => leg.view.stage === 1 && leg.genesis != null && leg.preorder != null && refundMeta(leg) != null,
+  )
+  let interestBase: bigint[] = []
+  if (polend != null && refundVerses.length > 0) {
+    const round = await batchOf(
+      client,
+      refundVerses.map((leg) => ({
+        address: polend,
+        abi: polendAbi,
+        functionName: 'totalInterestPaid',
+        args: [BigInt(leg.verse.id), account],
+      })),
+    )
+    interestBase = refundVerses.map((_, index) => asBigint(slotValue(round, index)) ?? 0n)
+  }
+  const interestClaimed = await Promise.all(
+    refundVerses.map((leg, index) =>
+      (interestBase[index] ?? 0n) > 0n
+        ? logDeps.readInterestRefundClaimed(chain.chainId, BigInt(leg.verse.id), account)
+        : Promise.resolve(null),
+    ),
+  )
+  const refunds = refundHoldingsFromLegs(
+    refundVerses.map((leg, index) => ({
+      verse: leg.verse,
+      ...(refundMeta(leg) as { raiseAsset: string; decimals: number }),
+      genesis: leg.genesis,
+      preorder: leg.preorder,
+      interest: interestBase[index] ?? 0n,
+      interestClaimed: interestClaimed[index] ?? null,
+    })),
+    usdPrices,
+  )
+
+  // Protection-window reminders: an Unlocked verse whose 24-hour window is open while this
+  // wallet's standard Genesis principal is still unclaimed (see protectionActionsFromLegs).
+  const nowMs = Date.now()
+  const protectionVerses = verseLegs.filter(
+    (leg) =>
+      launcher != null &&
+      leg.view.stage === 3 &&
+      leg.genesis != null &&
+      leg.genesis[0] > 0n &&
+      !leg.genesis[2] &&
+      refundMeta(leg) != null,
+  )
+  const openedAt = await Promise.all(
+    protectionVerses.map((leg) => logDeps.readUnlockedAt(chain.chainId, BigInt(leg.verse.id))),
+  )
+  const actions = protectionActionsFromLegs(
+    protectionVerses.map((leg, index) => ({
+      verse: leg.verse,
+      ...(refundMeta(leg) as { raiseAsset: string; decimals: number }),
+      genesis: leg.genesis,
+      preorder: leg.preorder,
+      unlockedAt: openedAt[index] ?? null,
+    })),
+    { nowMs, usdPrices },
+  )
+  const claimableVerseIds = [
+    ...new Set([
       ...vaultReady.filter((leg) => leg.readyTotal > 0).map((leg) => leg.verse.id),
       ...incentiveVerses.map((verse) => verse.id),
-    ]).size,
+    ]),
+  ]
+  const signals = {
+    actionCount: actions.length,
+    claimableVerses: claimableVerseIds.length,
+    claimableVerseIds,
   }
 
   return {
@@ -1006,6 +1117,7 @@ async function probePortfolioLedger(
     cdpPositions,
     vaultRows,
     actions,
+    refunds,
     signals,
   }
 }
@@ -1017,6 +1129,37 @@ async function probePortfolioLedger(
 // start a FRESH run, not join the stale one — joining would swallow the refresh. The map
 // self-cleans on settle — same discipline as the verse probe's shared runs.
 const inflightLedgers = new Map<string, Promise<PortfolioLedger>>()
+
+/** Event-log facts the probe needs that a credential-free browser RPC cannot serve (an
+ *  open-ended `eth_getLogs` is rejected or range-capped on public endpoints): both come back
+ *  through server actions on the site's own RPC access. */
+export type ProbeLogDeps = {
+  /** Block time of the transaction that moved the verse to Unlocked (the protection window's
+   *  start); null = none on record / unreadable */
+  readUnlockedAt: (chainId: number, verseId: bigint) => Promise<number | null>
+  /** ClaimRefund / CreditRefunded log hit for the account: true = already claimed,
+   *  null = unreadable */
+  readInterestRefundClaimed: (chainId: number, verseId: bigint, account: string) => Promise<boolean | null>
+}
+
+// The unlock instant never changes: memoized per page life so a re-probe (every confirmed
+// write) never re-asks for it. Only landed values are kept — null retries.
+const unlockedAtMemo = new Map<string, number>()
+const PROBE_LOG_DEPS: ProbeLogDeps = {
+  readUnlockedAt: async (chainId, verseId) => {
+    const key = `${chainId}:${verseId.toString()}`
+    const memo = unlockedAtMemo.get(key)
+    if (memo != null) return memo
+    const unlockedAt = await readVerseUnlockedAt({ chainId, verseId: verseId.toString() })
+    if (unlockedAt != null) {
+      if (unlockedAtMemo.size >= 256) unlockedAtMemo.delete(unlockedAtMemo.keys().next().value as string)
+      unlockedAtMemo.set(key, unlockedAt)
+    }
+    return unlockedAt
+  },
+  readInterestRefundClaimed: (chainId, verseId, account) =>
+    readInterestRefundClaimedOnChain({ chainId, verseId: verseId.toString(), account }),
+}
 
 function sharedLedgerProbe(
   reader: WalletProviderReader,
@@ -1031,36 +1174,121 @@ function sharedLedgerProbe(
   const key = `${reader.client.chain?.id ?? 0}:${account.toLowerCase()}:${pricesKey}:${versesKey}:${writeNonce}:${subgraphEndpoint ?? ''}`
   const existing = inflightLedgers.get(key)
   if (existing) return existing
-  const run = probePortfolioLedger(reader, account, usdPrices, verses, subgraphEndpoint, writeNonce).finally(() => {
+  const run = probePortfolioLedger(
+    reader,
+    account,
+    usdPrices,
+    verses,
+    subgraphEndpoint,
+    writeNonce,
+    PROBE_LOG_DEPS,
+  ).finally(() => {
     if (inflightLedgers.get(key) === run) inflightLedgers.delete(key)
   })
   inflightLedgers.set(key, run)
   return run
 }
 
-/** Live portfolio ledger for the connected wallet on its current chain. Null = no connected wallet,
- *  wallet not connected, or the probe not landed yet (zones keep their SSR faces). One probe
- *  instance serves every zone wrapper through the shared-run dedup; a confirmed write anywhere
- *  on the page (Convert/Bridge/CDP/USR dialogs ride the tx-center chokepoint) re-reads the
- *  batch, including its settle-window bumps. graphEndpoints = SSR-resolved subgraph URLs per
- *  chain (client builds never carry endpoints — chains.ts); the CDP discovery leg degrades to
- *  the full-table sweep for chains whose entry is null. */
-export function usePortfolioLedger(
+/** All-chain face of the portfolio's personal zones: every landed chain's ledger merged, each
+ *  row tagged with the chain it lives on. */
+export type AllChainLedger = {
+  /** Landed per-chain ledgers by chain id — a chain whose probe has not landed (or failed) is
+   *  absent; per-chain error isolation keeps one dead RPC from blanking the whole page */
+  byChain: Readonly<Record<number, PortfolioLedger>>
+  /** Protection-window reminders from every landed chain (`chainId` on each row), soonest
+   *  deadline first */
+  actions: PortfolioAction[]
+  /** Refund holdings from every landed chain (`chainId` on each row) */
+  refunds: RefundHolding[]
+  /** KPI strip counts: to-do rows across chains (protection reminders + refund holdings —
+   *  the zone's own row count) + distinct verses with a live claimable */
+  signals: { actionCount: number; claimableVerses: number }
+  savings: UsrSavings[]
+  cdpPositions: CdpPosition[]
+  /** Yield-vault rows from every landed chain (`chainId` on each row — the same verse's vault
+   *  is a different contract per chain) */
+  vaultRows: VaultRow[]
+  /** Wallet uAsset balances per chain: dialog balance legs are chain-local, so a row on
+   *  another chain must read its own chain's balance, never the page chain's */
+  uAssetBalancesByChain: Readonly<Record<number, Record<string, number>>>
+  /** Σ savings assets × usd price over the landed chains (unpriced legs stay out) */
+  savingsUsd: number
+  /** At least one chain's ledger has landed */
+  landed: boolean
+}
+
+/** Merge per-chain ledgers into the all-chain face. Pure — the suites pin it without a probe.
+ *  Chains sort ascending so row order is stable regardless of probe landing order; savings and
+ *  CDP rows already carry their chain (and chain-unique ids), to-do and vault rows get tagged
+ *  here. */
+export function mergeChainLedgers(
+  ledgers: ReadonlyArray<PortfolioLedger>,
+): Omit<AllChainLedger, 'byChain'> {
+  const ordered = [...ledgers].sort((a, b) => a.chainId - b.chainId)
+  const actions: PortfolioAction[] = []
+  const refunds: RefundHolding[] = []
+  const savings: UsrSavings[] = []
+  const cdpPositions: CdpPosition[] = []
+  const vaultRows: VaultRow[] = []
+  const uAssetBalancesByChain: Record<number, Record<string, number>> = {}
+  const claimableVerseIds = new Set<string>()
+  let savingsUsd = 0
+  for (const ledger of ordered) {
+    for (const action of ledger.actions) actions.push({ ...action, chainId: ledger.chainId })
+    for (const holding of ledger.refunds) refunds.push({ ...holding, chainId: ledger.chainId })
+    for (const row of ledger.savings) {
+      savings.push(row)
+      if (row.usdPrice != null) savingsUsd += row.myAssets * row.usdPrice
+    }
+    cdpPositions.push(...ledger.cdpPositions)
+    for (const row of ledger.vaultRows) vaultRows.push({ ...row, chainId: ledger.chainId })
+    uAssetBalancesByChain[ledger.chainId] = ledger.uAssetBalances
+    for (const id of ledger.signals.claimableVerseIds) claimableVerseIds.add(id)
+  }
+  return {
+    actions: [...actions].sort((a, b) => (a.remainingMs ?? 0) - (b.remainingMs ?? 0)),
+    refunds,
+    signals: {
+      actionCount: actions.length + refunds.length,
+      claimableVerses: claimableVerseIds.size,
+    },
+    savings,
+    cdpPositions,
+    vaultRows,
+    uAssetBalancesByChain,
+    savingsUsd,
+    landed: ordered.length > 0,
+  }
+}
+
+/** All-chain portfolio ledger for the connected wallet. Every landed chain is probed in
+ *  parallel through its browser read client and the results merge into one face, so the page's
+ *  data never depends on the chain selector (the selector still governs chain-bound asset
+ *  actions — Mint acts on the current chain — and the wallet-side of Bridge). A confirmed
+ *  write anywhere on the page (Mint/Bridge/CDP/USR dialogs ride the tx-center chokepoint)
+ *  re-reads every chain; a chain that fails simply contributes no rows until it lands.
+ *  graphEndpoints = SSR-resolved subgraph URLs per chain (client builds never carry endpoints —
+ *  chains.ts); the CDP discovery leg degrades to the full-table sweep for chains whose entry is
+ *  null. Also the zone-presence publisher for the page-level all-zones-empty gate. */
+export function useAllChainLedger(
   usdPrices: UsdPriceTable,
   verseHeads: VerseHead[],
   graphEndpoints: Record<number, string | null>,
-): PortfolioLedger | null {
+): AllChainLedger {
   const center = useAccountCenter()
+  const { pageChainId } = usePageChain()
+  const writeNonce = useVerseWriteNonce()
+  const activeWalletProvider = useActiveEip1193Provider()
+
+  // The page chain only gates liveness (parity with the former single-chain hook: a connected
+  // wallet whose page chain is transiently null reads zero chains) — it never selects what is
+  // read.
   const active =
     center.source === 'real' &&
     center.connected &&
-    center.chainSupported &&
     center.address != null &&
-    center.chainId != null
-  const providerReader = useWalletProviderReader(active ? (center.chainId as number) : null)
-  const [ledger, setLedger] = useState<PortfolioLedger | null>(null)
-  const writeNonce = useVerseWriteNonce()
-  const activeWalletProvider = useActiveEip1193Provider()
+    pageChainId != null
+  const account = center.address
 
   // The price table and verse heads arrive as fresh objects per SSR render; their serialized
   // identity (not the references) decides whether a landed probe is stale
@@ -1080,49 +1308,57 @@ export function usePortfolioLedger(
     endpointsRef.current = graphEndpoints
   }, [graphEndpoints])
 
-  // Identity/scope move = sanctioned reset (the landed values describe the previous scope)
-  const account = center.address
-  const chainId = center.chainId
-  useEffect(() => {
-    setLedger(null)
-  }, [account, chainId])
+  const [ledgers, setLedgers] = useState<Record<number, PortfolioLedger>>({})
 
-  // Latest-wins: a rapid chain/account switch must not overwrite the newer scope's read
-  const seq = useRef(0)
+  // Identity move = sanctioned reset (the landed rows describe the previous account, and the
+  // state resets on disconnect when the account becomes null, so a stale "present" never
+  // survives a wallet switch). A chain switch is NOT a scope move: the face is all-chain, so
+  // nothing resets on it.
   useEffect(() => {
-    if (!active || providerReader == null || account == null) return
-    const run = ++seq.current
-    const subgraphEndpoint = endpointsRef.current[chainId as number] ?? null
-    void (async () => {
-      try {
-        const next = await sharedLedgerProbe(
-          providerReader,
-          account as Hex,
-          pricesRef.current,
-          versesRef.current,
-          pricesKey,
-          versesKey,
-          writeNonce,
-          subgraphEndpoint,
-        )
-        if (run !== seq.current) return
-        setLedger(next)
-      } catch (error) {
-        if (run !== seq.current) return
-        // The pin renders as the disconnected face (zones hidden/SSR); without the logged
-        // error a dead probe is undebuggable after the fact — same discipline as the verse probe
-        console.error('[portfolio-ledger] probe run failed', error)
-      }
-    })()
-  }, [active, providerReader, account, pricesKey, versesKey, writeNonce, activeWalletProvider, endpointsKey, chainId])
+    setLedgers({})
+  }, [account])
 
-  // Zone presence for the page-level all-zones-empty gate: the landed rows decide "not empty"
-  // exactly like the SSR hasZoneData face. A scope reset or a failed run holds null → publishes
-  // false; the state also resets on disconnect (account → null), so a stale "present" never
-  // survives a wallet switch. No connected wallet, nothing to publish.
+  // Latest-wins per generation: a rapid account switch, or a re-read (a confirmed write, an SSR
+  // price refresh), must not let an older run's continuation land over the newer scope. Unlike
+  // the reset, a re-read keeps the previous rows on screen until each chain's fresh ledger lands.
+  const generation = useRef(0)
   useEffect(() => {
-    publishLiveLedgerZones(ledger != null && ledgerZonesPresent(ledger))
-  }, [ledger])
+    if (!active || account == null) return
+    const run = ++generation.current
+    for (const chainId of browserReadChainIds()) {
+      const reader = browserReaderFor(chainId)
+      if (reader == null) continue
+      void sharedLedgerProbe(
+        reader,
+        account as Hex,
+        pricesRef.current,
+        versesRef.current,
+        pricesKey,
+        versesKey,
+        writeNonce,
+        endpointsRef.current[chainId] ?? null,
+      )
+        .then((next) => {
+          if (run !== generation.current) return
+          setLedgers((current) => ({ ...current, [chainId]: next }))
+        })
+        .catch((error) => {
+          if (run !== generation.current) return
+          // That chain stays absent (its rows simply do not show); without the logged error a
+          // dead chain is undebuggable after the fact
+          console.error('[portfolio-ledger] probe run failed', { chainId, error })
+        })
+    }
+  }, [active, account, pricesKey, versesKey, writeNonce, activeWalletProvider, endpointsKey])
 
-  return active ? ledger : null
+  const merged = useMemo(() => mergeChainLedgers(Object.values(ledgers)), [ledgers])
+
+  // Zone presence for the page-level all-zones-empty gate: a landed ledger with any zone's rows
+  // decides "not empty" exactly like the SSR hasZoneData face (zero rows are already filtered at
+  // the row builders). No connected wallet, nothing to publish.
+  useEffect(() => {
+    publishLiveLedgerZones(Object.values(ledgers).some(ledgerZonesPresent))
+  }, [ledgers])
+
+  return { ...merged, byChain: ledgers }
 }

@@ -16,13 +16,17 @@ import {
   getWalletAssets,
   type Locale,
 } from '@/lib/data/site-data'
-import { executionChainId, getChainConfig } from '@/lib/web3/chains'
+import { getChainConfig } from '@/lib/web3/chains'
 
 import { OutrunShell } from '../global/app-shell'
 import { getCopy } from '../global/copy'
 import { ConnectWalletCta, ExploreCta } from '../global/connect-wallet-cta'
+import { TransferArrivalToast } from '../global/transfer-arrival-toast'
+import { TransferWindow } from '../global/transfer-status-dialog'
+import { PortfolioSectionAnchorCleanup } from './section-anchor-cleanup'
 import { UserDataGate } from '../global/user-data-gate'
 import type { ProtectionExitContext } from './protection-exit-dialog'
+import { protectionExitKey } from './protection-exit-key'
 import type { AssetRowView } from './assets-zone'
 import {
   LiveActionZone,
@@ -34,19 +38,20 @@ import {
   LiveVaultZone,
 } from './live-zones'
 import { PortfolioZoneTabs } from './portfolio-zone-tabs'
+import { verseScanHeads } from './verse-scan-heads'
 import { ParticipationsZone } from './participations-zone'
 
 /**
  * /portfolio, four sections: (1) to-do (only overdue items with consequences,
- * aggregated by kind) (2) assets & cross-chain (balances per chain + bridge / 1:1 convert /
+ * aggregated by kind) (2) assets & cross-chain (balances per chain + bridge / 1:1 mint /
  * deposit-to-savings dialogs; stranded items are not rendered) (3) positions & savings (CDP
  * staked positions + USR savings card + yield vault holdings table) (4) participations
  * (stage-grouped tables + client-side claimable filter). The signal status row = the page-level
  * signature (summary doubles as navigation, anchors jump straight to sections).
- * Page-head net-worth hero (wallet + savings + vault ready, converted at sample prices + a
- * three-segment allocation bar); the whole six-section
+ * Page-head total-assets hero (wallet + savings legs live via the probe; the participation
+ * legs publish from the zone's scan); the whole six-section
  * sequence sits at space-7 48px. No-user-participation state: when disconnected,
- * the KPI row / net-worth hero / four sections hide entirely (UserDataGate — cards without data
+ * the KPI row / total-assets hero / four sections hide entirely (UserDataGate — cards without data
  * do not show, no zero-value placeholders), leaving only the page-head title + subtitle;
  * when disconnected, a yellow connect-wallet CTA appears below
  * the page head (ConnectWalletCta).
@@ -100,9 +105,10 @@ export async function PortfolioPage({ locale }: { locale: Locale }) {
     const verse = await getVerse(action.verse.id)
     const pol = verse ? await getPolPosition(verse.id) : null
     if (!verse || !pol) continue
-    protectionExits[verse.id] = {
+    protectionExits[protectionExitKey(verse.id, action.chainId)] = {
       verse,
       pol,
+      chainId: action.chainId,
       price: verse.currentPrice,
       uAssetUsd:
         assets.find((asset) => asset.kind === 'uasset' && asset.symbol === verse.raiseAsset)
@@ -110,8 +116,7 @@ export async function PortfolioPage({ locale }: { locale: Locale }) {
     }
   }
 
-  // Net-worth hero: wallet + savings + vault ready, converted at sample prices
-  // (snapshot semantics)
+  // Net-worth hero: wallet + savings legs, converted at sample prices (snapshot semantics)
   const walletUsd = assets.reduce(
     (sum, asset) => sum + (asset.usdPrice != null ? asset.total * asset.usdPrice : 0),
     0,
@@ -121,30 +126,14 @@ export async function PortfolioPage({ locale }: { locale: Locale }) {
     0,
   )
   const vaultRows = await getVaultRows()
-  const vaultReadyUsd = vaultRows.reduce((sum, row) => sum + (row.readyUsd ?? 0), 0)
   const cdpPositions = await getCdpPositions()
   const participationRows = await getParticipationRows()
   // Verse heads for every stage: the participation zone's client scan groups rows by the head's
   // stage (genesis/locked/unlocked), and the ledger probe walks the same heads for the vault
   // clusters and refund legs of settled verses (stage on the head is a subgraph hint — the
-  // probe re-reads the struct before trusting it). getChainVerses is one row per verse per
-  // chain — dedupe by id, the scan fields are chain-invariant.
-  const verseHeads = Array.from(
-    new Map(
-      (await getChainVerses())
-        .map((verse) => [verse.id, verse] as const),
-    ).values(),
-  ).map((verse) => ({
-    id: verse.id,
-    symbol: verse.symbol,
-    name: verse.name,
-    stage: verse.stage,
-    raiseAsset: verse.raiseAsset,
-    endsAt: verse.endsAt,
-    unlockAt: verse.unlockTimeAt,
-    unlockedAt: verse.unlockedAt,
-    execChain: executionChainId(verse.governanceChain),
-  }))
+  // probe re-reads the struct before trusting it). One head per (verse, chain) row — user
+  // ledgers are chain-local, so each row scans on its own chain (verseScanHeads).
+  const verseHeads = verseScanHeads(await getChainVerses())
   const participationCandidates = verseHeads
   const hasZoneData =
     actions.length > 0 ||
@@ -191,7 +180,6 @@ export async function PortfolioPage({ locale }: { locale: Locale }) {
             locale={locale}
             ssrWalletUsd={walletUsd}
             ssrSavingsUsd={savingsUsd}
-            vaultReadyUsd={vaultReadyUsd}
             usdPrices={usdPrices}
             verseHeads={verseHeads}
             graphEndpoints={graphEndpoints}
@@ -216,10 +204,13 @@ export async function PortfolioPage({ locale }: { locale: Locale }) {
         {hasZoneData || participationCandidates.length > 0 ? (
         <PortfolioZoneTabs
         locale={locale}
-        initialZone={actions.length > 0 ? 'action' : 'money'}
-        hasAction={actions.length > 0}
-        badges={{ action: signals.actionCount, participations: signals.claimableVerses }}
-      >
+          initialZone={actions.length > 0 ? 'action' : 'money'}
+          ssrActions={actions}
+          ssrSignals={signals}
+          usdPrices={usdPrices}
+          verseHeads={verseHeads}
+          graphEndpoints={graphEndpoints}
+        >
         {{
           action: (
             <LiveActionZone
@@ -278,6 +269,11 @@ export async function PortfolioPage({ locale }: { locale: Locale }) {
         </PortfolioZoneTabs>
         ) : null}
       </UserDataGate>
+      {/* Page-level overlays: the notice and the status window must survive the mobile deck
+          hiding a zone wrap, and an empty zone must stay collapsed. */}
+      <TransferWindow locale={locale} />
+      <TransferArrivalToast locale={locale} />
+      <PortfolioSectionAnchorCleanup />
     </OutrunShell>
   )
 }

@@ -12,10 +12,14 @@ import type { ParticipationRow } from '@/lib/data/site-data';
 
 // harness source keeps the zone on the SSR sample rows (no live scan on the server)
 vi.mock('@/components/global/use-account-center', () => ({
-  useAccountCenter: () => ({ source: 'harness', connected: false, address: null, chainId: null }),
+  useAccountCenter: () => ({ source: 'harness', connected: false, address: null }),
+}));
+// The live scan's chain scope is the page chain; the harness source never reaches it.
+vi.mock('@/components/global/page-chain-provider', () => ({
+  usePageChain: () => ({ pageChainId: 11155111, setPageChain: vi.fn() }),
 }));
 vi.mock('@/components/global/wallet-provider-reader', () => ({
-  useWalletProviderReader: () => null,
+  useBrowserReader: () => null,
 }));
 
 function head(overrides: Partial<ParticipationRow['verse']> = {}): ParticipationRow['verse'] {

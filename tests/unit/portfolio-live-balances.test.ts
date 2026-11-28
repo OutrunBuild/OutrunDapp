@@ -9,10 +9,11 @@ import { describe, expect, it } from 'vitest';
 import {
   assetRowsFromLegs,
   cdpRowFromLegs,
-  deriveLiveActions,
   ledgerZonesPresent,
   planCdpDiscovery,
+  protectionActionsFromLegs,
   psmPairFromLegs,
+  refundHoldingsFromLegs,
   savingsRowFromLegs,
   settledClusterLayout,
   splitRedeemQueue,
@@ -239,6 +240,11 @@ describe('vaultRowFromLegs', () => {
         id: '52837714424155436352242994144496188832833587031649586216523996295503828439311',
         symbol: 'OSMK',
         name: 'Outrun Smoke Verse',
+        stage: 'unlocked',
+        raiseAsset: 'UUSD',
+        endsAt: null,
+        unlockAt: null,
+        unlockedAt: null,
         execChain: 97,
       },
       shareSymbol: 'stOSMK',
@@ -257,42 +263,166 @@ describe('vaultRowFromLegs', () => {
   });
 });
 
-describe('deriveLiveActions', () => {
-  const verse = { id: '1', symbol: 'OSMK', name: 'Outrun Smoke Verse', execChain: 97 };
+describe('refundHoldingsFromLegs', () => {
+  const verse = {
+    id: '1',
+    symbol: 'OSMK',
+    name: 'Outrun Smoke Verse',
+    stage: 'refund' as const,
+    raiseAsset: 'UUSD',
+    endsAt: null,
+    unlockAt: null,
+    unlockedAt: null,
+    execChain: 97,
+  };
+  const E = 10n ** 18n;
+  const leg = (overrides: Record<string, unknown> = {}) => ({
+    verse,
+    raiseAsset: 'UUSD',
+    decimals: 18,
+    genesis: [30_000n * E, false, false] as [bigint, boolean, boolean],
+    preorder: [1_000n * E, 0n, false] as [bigint, bigint, boolean],
+    interest: 0n,
+    interestClaimed: null,
+    ...overrides,
+  });
+  const kinds = (entry: ReturnType<typeof leg>) =>
+    refundHoldingsFromLegs(
+      [entry as Parameters<typeof refundHoldingsFromLegs>[0][number]],
+      {},
+    )[0]?.legs.map((refundLeg) => refundLeg.kind);
 
-  it('emits a vault-ready card only for a positive matured redeem', () => {
-    const actions = deriveLiveActions({
-      vaultReady: [
-        { verse, readyTotal: 12.5 },
-        { verse: { ...verse, id: '2' }, readyTotal: 0 },
+  it('lists the unrefunded launcher legs in claim order and sums them', () => {
+    expect(
+      refundHoldingsFromLegs([leg() as Parameters<typeof refundHoldingsFromLegs>[0][number]], {
+        UUSD: 1,
+      })[0],
+    ).toMatchObject({
+      chainId: null,
+      raiseAsset: 'UUSD',
+      legs: [
+        { kind: 'normal', amount: 30_000 },
+        { kind: 'preorder', amount: 1_000 },
       ],
-      incentive: [],
-      refund: [],
+      amount: 31_000,
+      usdPrice: 1,
     });
-    expect(actions).toHaveLength(1);
-    expect(actions[0].kind).toBe('vault-ready');
-    expect(actions[0].amount).toBe(12.5);
-    expect(actions[0].amountUsd).toBeNull();
-    expect(actions[0].verse?.id).toBe('1');
   });
 
-  it('keeps incentive amounts null (multi-token rewards sum to no single number)', () => {
-    const actions = deriveLiveActions({ vaultReady: [], incentive: [{ verse }], refund: [] });
-    expect(actions[0].kind).toBe('incentive');
-    expect(actions[0].amount).toBeNull();
-    expect(actions[0].amountUsd).toBeNull();
+  it('drops a launcher leg once its one-shot refund flag flipped', () => {
+    expect(kinds(leg({ genesis: [30_000n * E, true, false] }))).toEqual(['preorder']);
+    expect(kinds(leg({ preorder: [1_000n * E, 0n, true] }))).toEqual(['normal']);
   });
 
-  it('prices refund rows through the uAsset table and passes the raise asset through', () => {
-    const actions = deriveLiveActions({
-      vaultReady: [],
-      incentive: [],
-      refund: [{ verse, raiseAsset: 'UUSD', amount: 47_440.5, usdPrice: 1 }],
+  it('arms the leverage-interest leg only on a confirmed not-yet-claimed log read', () => {
+    const interest = 500n * E;
+    expect(kinds(leg({ interest, interestClaimed: false }))).toEqual([
+      'normal',
+      'leverage',
+      'preorder',
+    ]);
+    expect(kinds(leg({ interest, interestClaimed: true }))).toEqual(['normal', 'preorder']);
+    // Unreadable logs: the leg stays out rather than risking a batch that reverts one-shot
+    expect(kinds(leg({ interest, interestClaimed: null }))).toEqual(['normal', 'preorder']);
+  });
+
+  it('a leverage-only wallet still sees its refund (no launcher legs at all)', () => {
+    const [holding] = refundHoldingsFromLegs(
+      [
+        leg({
+          genesis: [0n, false, false],
+          preorder: [0n, 0n, false],
+          interest: 500n * E,
+          interestClaimed: false,
+        }) as Parameters<typeof refundHoldingsFromLegs>[0][number],
+      ],
+      {},
+    );
+    expect(holding?.legs).toEqual([{ kind: 'leverage', amount: 500 }]);
+    expect(holding?.amount).toBe(500);
+  });
+
+  it('nothing left to claim = no holding', () => {
+    expect(
+      refundHoldingsFromLegs(
+        [
+          leg({
+            genesis: [30_000n * E, true, false],
+            preorder: [1_000n * E, 0n, true],
+          }) as Parameters<typeof refundHoldingsFromLegs>[0][number],
+        ],
+        {},
+      ),
+    ).toEqual([]);
+  });
+});
+
+describe('protectionActionsFromLegs', () => {
+  const verse = {
+    id: '1',
+    symbol: 'OSMK',
+    name: 'Outrun Smoke Verse',
+    stage: 'unlocked' as const,
+    raiseAsset: 'UUSD',
+    endsAt: null,
+    unlockAt: null,
+    unlockedAt: null,
+    execChain: 97,
+  };
+  const E = 10n ** 18n;
+  const NOW = Date.parse('2026-01-10T12:00:00Z');
+  const HOUR = 3_600_000;
+  const leg = (overrides: Record<string, unknown> = {}) => ({
+    verse,
+    raiseAsset: 'UUSD',
+    decimals: 18,
+    genesis: [30_000n * E, false, false] as [bigint, boolean, boolean],
+    preorder: [0n, 0n, false] as [bigint, bigint, boolean],
+    // The window opened three hours ago
+    unlockedAt: (NOW - 3 * HOUR) / 1000,
+    ...overrides,
+  });
+  type Leg = Parameters<typeof protectionActionsFromLegs>[0][number];
+  const derive = (
+    entry: ReturnType<typeof leg>,
+    usdPrices: Record<string, number | null> = { UUSD: 1 },
+  ) => protectionActionsFromLegs([entry as Leg], { nowMs: NOW, usdPrices });
+
+  it('reminds an unclaimed standard Genesis participant while the window is open', () => {
+    expect(derive(leg())[0]).toMatchObject({
+      kind: 'protection',
+      verse: { id: '1', symbol: 'OSMK', name: 'Outrun Smoke Verse', raiseAsset: 'UUSD' },
+      focusVerseId: '1',
+      count: null,
+      amount: 30_000,
+      amountUsd: 30_000,
+      remainingMs: 21 * HOUR,
+      deadline: new Date(NOW + 21 * HOUR).toISOString(),
+      bridgeMessageId: null,
     });
-    expect(actions[0].kind).toBe('refund');
-    expect(actions[0].amount).toBe(47_440.5);
-    expect(actions[0].amountUsd).toBe(47_440.5);
-    expect(actions[0].verse?.raiseAsset).toBe('UUSD');
+  });
+
+  it('the window ends 24 hours after the actual transition — at that instant the reminder is gone', () => {
+    expect(derive(leg({ unlockedAt: (NOW - 24 * HOUR) / 1000 + 1 }))).toHaveLength(1);
+    expect(derive(leg({ unlockedAt: (NOW - 24 * HOUR) / 1000 }))).toEqual([]);
+    expect(derive(leg({ unlockedAt: (NOW - 24 * HOUR) / 1000 - 7 * 24 * HOUR }))).toEqual([]);
+  });
+
+  it('a wallet that already claimed at unlock (isRedeemed) gets no reminder', () => {
+    expect(derive(leg({ genesis: [30_000n * E, false, true] }))).toEqual([]);
+  });
+
+  it('no standard Genesis principal = no reminder', () => {
+    expect(derive(leg({ genesis: [0n, false, false] }))).toEqual([]);
+    expect(derive(leg({ genesis: null }))).toEqual([]);
+  });
+
+  it('no transition on record (unreadable log) = no reminder', () => {
+    expect(derive(leg({ unlockedAt: null }))).toEqual([]);
+  });
+
+  it('an unpriced raise asset leaves the USD slot null, never zero', () => {
+    expect(derive(leg(), {})[0]).toMatchObject({ amount: 30_000, amountUsd: null });
   });
 });
 
@@ -311,13 +441,21 @@ describe('ledgerZonesPresent', () => {
     cdpPositions: [],
     vaultRows: [],
     actions: [],
-    signals: { actionCount: 0, claimableVerses: 0 },
+    refunds: [],
+    signals: { actionCount: 0, claimableVerses: 0, claimableVerseIds: [] },
   };
 
   it('every zone empty = absent, any zone row = present (mirrors the SSR hasZoneData face)', () => {
     expect(ledgerZonesPresent(emptyLedger)).toBe(false);
     const oneRow = {} as unknown;
-    for (const zone of ['assets', 'savings', 'cdpPositions', 'vaultRows', 'actions'] as const) {
+    for (const zone of [
+      'assets',
+      'savings',
+      'cdpPositions',
+      'vaultRows',
+      'actions',
+      'refunds',
+    ] as const) {
       expect(ledgerZonesPresent({ ...emptyLedger, [zone]: [oneRow] })).toBe(true);
     }
   });

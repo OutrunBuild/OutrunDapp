@@ -9,6 +9,12 @@
  * incentives belong to GovernanceCycleIncentivizerUpgradeable.claimReward and appear only in the
  * (1) to-do aggregation card). Vault row actions deep-link to the verse vault tab (Memeverse
  * domain actions live on the verse page).
+ *
+ * All-chain (brief portfolio.md A3; user ruling 2026-11-22): rows arrive from every landed
+ * chain. Savings cards and CDP rows already carry their chain; a chain-bound action (CDP
+ * redeem, USR deposit/withdraw) executes on ITS row's chain — the dialog takes the row's chain
+ * and the wallet follows silently — and a row's uAsset balance leg reads that same chain.
+ * Vault rows carry the chain mark and their links open the verse page on it.
  */
 import Link from 'next/link'
 import { Fragment, useState } from 'react'
@@ -24,9 +30,22 @@ import { getCopy } from '../global/copy'
 import { ChainLogoMark } from '../global/chain-icons'
 import { hasSourceIcon, SourceIconMark, TokenIconMark } from '../global/token-icons'
 import { verseHref } from '../global/routes'
+import { RowChainMark, rowChainParam } from './row-chain'
 import { formatAmount, formatMarketCap, formatPercent, SectionHeading } from '../global/signal-ui'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { CdpRedeemDialog, UsrSavingsDialog } from './portfolio-dialogs'
+
+/** Balance maps a zone reads a row's uAsset leg from: the flat SSR map, plus the live
+ *  all-chain face's per-chain maps (dialog balance legs are chain-local). */
+type BalanceMaps = {
+  uAssetBalances: Record<string, number>
+  uAssetBalancesByChain?: Readonly<Record<number, Record<string, number>>>
+}
+
+/** A row's uAsset balance on ITS chain; the flat map only serves SSR sample rows. */
+function balanceOn(maps: BalanceMaps, chainId: number, symbol: string): number | null {
+  return maps.uAssetBalancesByChain?.[chainId]?.[symbol] ?? maps.uAssetBalances[symbol] ?? null
+}
 
 /**
  * (3) Staked positions (panel + table layout): position fact sets
@@ -41,10 +60,10 @@ export function StakedPositionsZone({
   locale,
   cdpPositions,
   uAssetBalances,
-}: {
+  uAssetBalancesByChain,
+}: BalanceMaps & {
   locale: Locale
   cdpPositions: CdpPosition[]
-  uAssetBalances: Record<string, number>
 }) {
   const copy = getCopy(locale).portfolio.positions
   const [chainFilter, setChainFilter] = useState<number | null>(null)
@@ -144,7 +163,11 @@ export function StakedPositionsZone({
             </thead>
             <tbody>
               {rows.map((position) => {
-                const balance = uAssetBalances[position.uAssetSymbol] ?? null
+                const balance = balanceOn(
+                  { uAssetBalances, uAssetBalancesByChain },
+                  position.chainId,
+                  position.uAssetSymbol,
+                )
                 return (
                   <tr key={position.id}>
                     <th scope="row">
@@ -198,6 +221,7 @@ export function StakedPositionsZone({
                           uAssetBalance={balance}
                           positionId={position.positionId}
                           spAddress={position.spAddress}
+                          chainId={position.chainId}
                         />
                       </div>
                     </td>
@@ -229,9 +253,14 @@ export function StakedPositionsZone({
                   collateralSymbol={position.collateralSymbol}
                   collateralAmount={position.collateralAmount}
                   debt={position.debt}
-                  uAssetBalance={uAssetBalances[position.uAssetSymbol] ?? null}
+                  uAssetBalance={balanceOn(
+                    { uAssetBalances, uAssetBalancesByChain },
+                    position.chainId,
+                    position.uAssetSymbol,
+                  )}
                   positionId={position.positionId}
                   spAddress={position.spAddress}
+                  chainId={position.chainId}
                 />
               </div>
               <dl className="pf-mrow__facts">
@@ -271,10 +300,10 @@ export function SavingsZone({
   locale,
   usrSavings,
   uAssetBalances,
-}: {
+  uAssetBalancesByChain,
+}: BalanceMaps & {
   locale: Locale
   usrSavings: UsrSavings[]
-  uAssetBalances: Record<string, number>
 }) {
   const copy = getCopy(locale).portfolio.savings
   if (usrSavings.length === 0) return null
@@ -326,14 +355,24 @@ export function SavingsZone({
                 triggerLabel={copy.depositCta}
                 mode="deposit"
                 vault={vault}
-                uAssetBalance={uAssetBalances[vault.uAssetSymbol] ?? null}
+                uAssetBalance={balanceOn(
+                  { uAssetBalances, uAssetBalancesByChain },
+                  vault.chainId,
+                  vault.uAssetSymbol,
+                )}
+                chainId={vault.chainId}
               />
               <UsrSavingsDialog
                 locale={locale}
                 triggerLabel={copy.withdrawCta}
                 mode="withdraw"
                 vault={vault}
-                uAssetBalance={uAssetBalances[vault.uAssetSymbol] ?? null}
+                uAssetBalance={balanceOn(
+                  { uAssetBalances, uAssetBalancesByChain },
+                  vault.chainId,
+                  vault.uAssetSymbol,
+                )}
+                chainId={vault.chainId}
               />
             </div>
           </article>
@@ -383,11 +422,21 @@ export function VaultZone({ locale, vaultRows }: { locale: Locale; vaultRows: Va
             </thead>
             <tbody>
               {vaultRows.map((row) => (
-                <tr key={row.verse.id}>
+                <tr key={`${row.chainId}:${row.verse.id}`}>
                   <th scope="row">
-                    {/* Stage badges stay out of the holdings table: the row
-                        identity = the verse symbol suffices */}
-                    <Link href={verseHref(locale, row.verse.id)}>
+                    {/* Stage badges stay out of the holdings table: the row identity = the
+                        chain mark + verse symbol (the same verse's vault is a different
+                        contract per chain) */}
+                    <RowChainMark chainId={row.chainId} />{' '}
+                    <Link
+                      href={verseHref(
+                        locale,
+                        row.verse.id,
+                        undefined,
+                        undefined,
+                        rowChainParam(row.chainId),
+                      )}
+                    >
                       <strong className="ax-ticker">{row.verse.symbol}</strong>
                     </Link>
                   </th>
@@ -428,13 +477,13 @@ export function VaultZone({ locale, vaultRows }: { locale: Locale; vaultRows: Va
                     <div className="pf-vault__act">
                       {row.readyTotal > 0 ? (
                         <Link
-                          href={verseHref(locale, row.verse.id, 'vault', 'withdraw')}
+                          href={verseHref(locale, row.verse.id, 'vault', 'withdraw', rowChainParam(row.chainId))}
                           className="pf-table__link"
                         >
                           {copy.withdrawCta}
                         </Link>
                       ) : null}
-                      <Link href={verseHref(locale, row.verse.id, 'vault')} className="pf-table__link">
+                      <Link href={verseHref(locale, row.verse.id, 'vault', undefined, rowChainParam(row.chainId))} className="pf-table__link">
                         {copy.stakeCta}
                       </Link>
                     </div>
@@ -449,21 +498,31 @@ export function VaultZone({ locale, vaultRows }: { locale: Locale; vaultRows: Va
             on desktop */}
         <ul className="pf-mrows">
           {vaultRows.map((row) => (
-            <li key={row.verse.id} className="pf-mrow">
+            <li key={`${row.chainId}:${row.verse.id}`} className="pf-mrow">
               <div className="pf-mrow__head">
-                <Link href={verseHref(locale, row.verse.id)} className="pf-mrow__verse">
+                <RowChainMark chainId={row.chainId} />{' '}
+                <Link
+                  href={verseHref(
+                    locale,
+                    row.verse.id,
+                    undefined,
+                    undefined,
+                    rowChainParam(row.chainId),
+                  )}
+                  className="pf-mrow__verse"
+                >
                   <strong className="ax-ticker">{row.verse.symbol}</strong>
                 </Link>
                 <span className="pf-mrow__act">
                   {row.readyTotal > 0 ? (
                     <Link
-                      href={verseHref(locale, row.verse.id, 'vault', 'withdraw')}
+                      href={verseHref(locale, row.verse.id, 'vault', 'withdraw', rowChainParam(row.chainId))}
                       className="pf-table__link"
                     >
                       {copy.withdrawCta}
                     </Link>
                   ) : null}
-                  <Link href={verseHref(locale, row.verse.id, 'vault')} className="pf-table__link">
+                  <Link href={verseHref(locale, row.verse.id, 'vault', undefined, rowChainParam(row.chainId))} className="pf-table__link">
                     {copy.stakeCta}
                   </Link>
                 </span>

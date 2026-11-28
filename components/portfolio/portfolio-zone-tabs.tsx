@@ -9,18 +9,26 @@
  * and the four zones show sequentially in full (spacing rhythm unified, see globals.css) — the
  * deck is only a layout wrapper, adding one transparent block to
  * the DOM hierarchy with zero visual change.
- * All zones stay resident in the DOM (RSC straight-out); without JS no zone is hidden (graceful
- * degradation); #pf-* in-page anchors inside the deck (the vault signpost card CTA etc.) may
+ * All zones stay resident in the DOM (RSC straight-out). The to-do zone's own face follows
+ * the live ledger — the zone component renders nothing when it has no rows — but its wrap is
+ * never unmounted: the zone owns a write flow (the in-place refund claim), and the claimed row
+ * retires the moment the ledger re-read sees the flipped flags; unmounting the wrap with the
+ * last row would tear down the receipt the user is still reading. The to-do TAB does follow
+ * the row count. Without JS no zone is hidden (graceful degradation); #pf-* in-page anchors inside the deck (the vault
+ * signpost card CTA etc.) may
  * target hidden zones — a native anchor cannot scroll without a box in the layout, so the deck
  * takes over as zone switch + scroll into place; page-head KPI anchors sit outside the deck and
  * keep native behavior.
  */
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 
-import type { Locale } from '@/lib/data/site-data'
+import type { Locale, PortfolioAction } from '@/lib/data/site-data'
 
 import { getCopy } from '../global/copy'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
+import { useAllChainLedger, type UsdPriceTable, type VerseHead } from './live-balances'
+import type { GraphEndpoints } from './live-zones'
+import { clearPortfolioHash } from './section-anchor'
 
 export type PfZoneKey = 'action' | 'money' | 'positions' | 'participations'
 
@@ -37,23 +45,46 @@ const ANCHOR_ZONES: Record<string, PfZoneKey> = {
 export function PortfolioZoneTabs({
   locale,
   initialZone,
-  hasAction,
-  badges,
+  ssrActions,
+  ssrSignals,
+  usdPrices,
+  verseHeads,
+  graphEndpoints,
   children,
 }: {
   locale: Locale
   initialZone: PfZoneKey
-  hasAction: boolean
-  badges: { action: number; participations: number }
+  /** Server-rendered to-do rows — the face before the ledger probe lands (sample builds:
+   *  populated; onchain builds: always empty, personal data never rides the server path) */
+  ssrActions: PortfolioAction[]
+  /** Server-rendered KPI counts, same face contract as `ssrActions` */
+  ssrSignals: { actionCount: number; claimableVerses: number }
+  usdPrices: UsdPriceTable
+  verseHeads: VerseHead[]
+  graphEndpoints: GraphEndpoints
   children: Record<PfZoneKey, ReactNode>
 }) {
   const copy = getCopy(locale).portfolio.tabs
+  // To-do presence follows the live ledger — the same face contract as every Live*Zone
+  // wrapper on this page. SSR personal data is always empty on onchain builds, so a gate on
+  // `ssrActions` alone hid the to-do tab there while the probe's rows were computed but
+  // stranded. The ledger is all-chain, so a to-do on any chain shows the tab regardless of the
+  // chain selector. The count is the zone's own (protection reminders + refund rows), the same
+  // number the KPI chip shows. It drives the tab only — the wrap below stays mounted.
+  const all = useAllChainLedger(usdPrices, verseHeads, graphEndpoints)
+  const signals = all.landed ? all.signals : ssrSignals
+  const hasAction = all.landed ? all.signals.actionCount > 0 : ssrActions.length > 0
   const [zone, setZone] = useState<PfZoneKey>(initialZone)
   // data-js lands in the DOM only after mount: SSR/no-JS output lacks it, so the CSS zone hiding
   // never takes effect
   const [js, setJs] = useState(false)
   const deckRef = useRef<HTMLDivElement>(null)
   useEffect(() => setJs(true), [])
+  // The to-do wrap leaves with the last to-do row (a confirmed claim retires it). A deck left
+  // selected on a zone with no box shows nothing at ≤54rem — fall back to Assets.
+  useEffect(() => {
+    if (!hasAction) setZone((current) => (current === 'action' ? 'money' : current))
+  }, [hasAction])
 
   // Scroll after zone switch: a double rAF waits for React's commit before positioning (the
   // scroll-margin sticky offset lives on the CSS side)
@@ -82,6 +113,7 @@ export function PortfolioZoneTabs({
       const target = id ? document.getElementById(id) : null
       if (!next || !target) return
       event.preventDefault()
+      clearPortfolioHash()
       reveal(next, target)
     }
     deck.addEventListener('click', onClick)
@@ -101,9 +133,9 @@ export function PortfolioZoneTabs({
           {hasAction ? (
             <ToggleGroupItem value="action">
               {copy.action}
-              {badges.action > 0 ? (
+              {signals.actionCount > 0 ? (
                 <strong className="pf-zone-tabs__badge" data-tone="warning" data-numeric>
-                  {badges.action}
+                  {signals.actionCount}
                 </strong>
               ) : null}
             </ToggleGroupItem>
@@ -112,15 +144,15 @@ export function PortfolioZoneTabs({
           <ToggleGroupItem value="positions">{copy.positions}</ToggleGroupItem>
           <ToggleGroupItem value="participations">
             {copy.participations}
-            {badges.participations > 0 ? (
+            {signals.claimableVerses > 0 ? (
               <strong className="pf-zone-tabs__badge" data-tone="success" data-numeric>
-                {badges.participations}
+                {signals.claimableVerses}
               </strong>
             ) : null}
           </ToggleGroupItem>
         </ToggleGroup>
       </nav>
-      {hasAction ? <div data-zone-wrap="action">{children.action}</div> : null}
+      <div data-zone-wrap="action">{children.action}</div>
       <div data-zone-wrap="money" className="pf-zone-group">
         {children.money}
       </div>

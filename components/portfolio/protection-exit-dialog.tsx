@@ -10,6 +10,8 @@ import type {
 
 import { getCopy } from '../global/copy'
 import { useAccountCenter } from '../global/use-account-center'
+import { usePageChain } from '../global/page-chain-provider'
+import { useEnsureExecutionChain } from '../global/use-execution-chain'
 import { useTxCenter, useClearOnConfirmed, type WriteSpec } from '../global/use-tx-center'
 import { useTxConfirm, TxConfirmDialog, type ConfirmReview } from '../global/tx-confirm-dialog'
 import { TxProgressDialog } from '../global/tx-progress-dialog'
@@ -20,7 +22,9 @@ import {
   readLiquidityQuote,
   resolvePoolTokens,
 } from '../global/execution-reads'
+import { protectionExitChain } from './protection-exit-key'
 import { getTokenDecimals, getVerseSession } from '../global/write-session'
+import { useVerseSessionPrefetchOn } from '../global/use-verse-session-prefetch'
 import { parseVerseIdParam } from '../global/routes'
 import { getActiveEip1193Provider } from '@/lib/web3/active-provider'
 import {
@@ -34,6 +38,7 @@ import { formatUnits, type Hex } from 'viem'
 import { toBaseUnits } from '@/lib/web3/base-units'
 import { ActionDialogShell, AmountField, DetailRows, DialogCta } from '../global/action-dialogs'
 import { slippageToNumber, getSlippageIssue } from '../global/slippage-input'
+import { evaluateAmountBalance } from '../global/amount-input'
 import { formatAmount } from '../global/signal-ui'
 import { SwapSettings } from '../global/swap-settings'
 import { Button } from '@/components/ui/button'
@@ -46,6 +51,9 @@ import { usePoolRemoveQuote } from '../verse/pool-remove-quote'
 export type ProtectionExitContext = {
   verse: Verse
   pol: PolPosition
+  /** The chain this protection card lives on (the portfolio is all-chain): the exit quote and
+   *  execution target it; absent = the page chain. */
+  chainId?: number | null
   /** Main pool price (uAsset per memecoin, last candles close semantics); null = the memecoin
    *  leg renders as 0.00 */
   price: number | null
@@ -85,6 +93,8 @@ export function ProtectionExitDialog({
   const assetsCopy = getCopy(locale).portfolio.assets
   const common = getCopy(locale).common
   const center = useAccountCenter()
+  const { pageChainId } = usePageChain()
+  const ensureExecutionChain = useEnsureExecutionChain()
   const { connected, connectAction: toggle } = center
   const tx = useTxCenter()
   const confirm = useTxConfirm(locale, tx)
@@ -99,10 +109,21 @@ export function ProtectionExitDialog({
   const legacyId = legacy ? legacy[1].replace(/^0+(?=\d)/, '') : null
   const verseId = parseVerseIdParam(rawVerseId) ?? legacyId
   const { verse, pol, price, uAssetUsd } = context
+  // The card carries its own chain (same verse may have cards on several chains); the page
+  // chain is only a fallback for contexts built without one.
+  const exitChainId = protectionExitChain(context.chainId, pageChainId)
 
   const [mode, setMode] = useState<'lp' | 'split'>('lp')
   const [amount, setAmount] = useState('')
   const [open, setOpen] = useState(false)
+  // Opening the dialog is the use that warms the write's session static half; the card's own
+  // chain keys it (the same verse may have cards on several chains).
+  useVerseSessionPrefetchOn(
+    open,
+    exitChainId != null
+      ? { chainId: exitChainId, verseId: verseId != null ? BigInt(verseId) : null }
+      : null,
+  )
   const [resolving, setResolving] = useState(false)
   const [resolveFailed, setResolveFailed] = useState(false)
   const [slippageText, setSlippageText] = useState('0.5')
@@ -116,11 +137,12 @@ export function ProtectionExitDialog({
   const lpSymbol = verse.raiseAsset ? `${verse.symbol}/${verse.raiseAsset} LP` : `${verse.symbol} LP`
   const parsed = Number(amount)
   const valid = Number.isFinite(parsed) && parsed > 0
+  // Over-balance rides the CTA (unified swap-panel convention): the exit spends the
+  // wallet's own POL, gated against the same balance the AmountField displays.
+  const { overBalance } = evaluateAmountBalance(amount, pol.myPol)
   const executionReady =
     center.source === 'real' &&
     connected &&
-    center.chainSupported &&
-    center.chainId != null &&
     center.address != null &&
     verseId != null
 
@@ -129,6 +151,7 @@ export function ProtectionExitDialog({
   const liveExit = usePoolRemoveQuote({
     poolId: 'main',
     verseId,
+    chainId: exitChainId,
     lpAmount: amount,
     enabled:
       open &&
@@ -140,29 +163,74 @@ export function ProtectionExitDialog({
 
   async function startExitReview(): Promise<void> {
     if (!executionReady || !valid || resolving) return
-    setExitRows(
-      [
-        mOut != null
-          ? { label: common.txReceived, value: formatAmount(mOut, locale), symbol: verse.symbol }
-          : null,
-        uOut != null
+    // Receipt rows for the exit echo: `streams` enriches the receive legs once the session
+    // resolves (null on the early click call — the confirm stage paints quotes only).
+    const mDisplay = mOut != null ? formatAmount(mOut, locale) : null
+    const uDisplay = uOut != null ? formatAmount(uOut, locale) : null
+    const exitRows = (
+      streams: null | {
+        eoa: Hex
+        meme: Hex
+        memeDecimals: number
+        uAsset: Hex
+        uAssetDecimals: number
+      },
+    ): TxSuccessRow[] => {
+      const drafts: Array<TxSuccessRow | null> = [
+        mDisplay != null
           ? {
               label: common.txReceived,
-              value: formatAmount(uOut, locale),
-              symbol: verse.raiseAsset ?? undefined,
+              value: mDisplay,
+              symbol: verse.symbol,
+              ...(streams
+                ? {
+                    echo: {
+                      eoa: streams.eoa,
+                      token: streams.meme,
+                      side: 'in' as const,
+                      decimals: streams.memeDecimals,
+                    },
+                  }
+                : {}),
             }
           : null,
-      ].filter((row) => row != null),
-    )
+        uDisplay != null
+          ? {
+              label: common.txReceived,
+              value: uDisplay,
+              symbol: verse.raiseAsset ?? undefined,
+              ...(streams
+                ? {
+                    echo: {
+                      eoa: streams.eoa,
+                      token: streams.uAsset,
+                      side: 'in' as const,
+                      decimals: streams.uAssetDecimals,
+                    },
+                  }
+                : {}),
+            }
+          : null,
+      ]
+      return drafts.filter((row): row is TxSuccessRow => row != null)
+    }
+    setExitRows(exitRows(null))
     if (mode === 'split' && slippageIssue != null) return
     const provider = getActiveEip1193Provider()
     const eoa = center.address as Hex | null
-    const chainId = center.chainId
+    const chainId = exitChainId
     if (!provider || !eoa || chainId == null || verseId == null) return
+    // Locked and visibly busy from here: the alignment below is a chain round trip too, and a
+    // second click must not start a second preparation. Every exit past this point releases it.
     setResolving(true)
     setResolveFailed(false)
     try {
-      // 静态半命中页面预热缓存（0 往返），点击链路只剩一轮并行 allowance 读
+      if (!(await ensureExecutionChain(chainId))) {
+        setResolveFailed(true)
+        return
+      }
+      // The session static half was warmed when this dialog opened; the alignment above hands
+      // its chain to the resolve, so the session costs no probe and no read.
       // One executable chain: a provider answering another chain is refused (VerseChainError),
       // never silently read — these dialogs' figures are loaded for this chain only.
       const session = await getVerseSession({
@@ -172,12 +240,15 @@ export function ProtectionExitDialog({
         verseId: BigInt(verseId),
       })
       const launcher = session.launcher
-      const decimals = await getTokenDecimals(session.reader, chainId, session.verse.pol)
+      // Click-path budget (performance.md · 点击链路 RPC 预算): the POL decimals (chain+token
+      // cache) and the allowance do not depend on each other — one parallel round.
+      const [decimals, allowances] = await Promise.all([
+        getTokenDecimals(session.reader, chainId, session.verse.pol),
+        readAllowances(session.reader, eoa, [{ token: session.verse.pol, spender: launcher }]),
+      ])
       const amountBase = toBaseUnits(amount, decimals)
       if (amountBase === 0n) throw new Error('typed amount below one base unit')
-      const [allowance] = await readAllowances(session.reader, eoa, [
-        { token: session.verse.pol, spender: launcher },
-      ])
+      const allowance = allowances[0] ?? 0n
       const approval =
         allowance < amountBase
           ? approvalCall(session.verse.pol, launcher, amountBase)
@@ -206,6 +277,17 @@ export function ProtectionExitDialog({
             getTokenDecimals(session.reader, chainId, session.verse.uAsset),
             getTokenDecimals(session.reader, chainId, session.verse.memecoin),
           ])
+        // Echo streams resolvable now: the same click-time displays re-set with addresses
+        // so the receipt's real Transfers replace the quotes on the success dialog.
+        setExitRows(
+          exitRows({
+            eoa,
+            meme: session.verse.memecoin,
+            memeDecimals,
+            uAsset: session.verse.uAsset,
+            uAssetDecimals: uDecimals,
+          }),
+        )
         const slippageBps = Math.round(slippage * 100)
         const uMinBase = (quotedUAsset * BigInt(10000 - slippageBps)) / 10000n
         const mMinBase = (quotedMeme * BigInt(10000 - slippageBps)) / 10000n
@@ -477,8 +559,9 @@ export function ProtectionExitDialog({
           connected={connected}
           onConnect={toggle}
           onAction={() => void startExitReview()}
-          label={action.exitCta}
-          disabled={!valid || !executionReady || resolving || tx.running || confirm.preparing || confirm.open}
+          label={overBalance ? common.insufficientBalanceCta : action.exitCta}
+          busy={resolving || confirm.preparing}
+          disabled={!valid || overBalance || !executionReady || resolving || tx.running || confirm.preparing || confirm.open}
         />
         {resolveFailed ? <FieldError>{common.degrade.errorBody}</FieldError> : null}
       </ActionDialogShell>
@@ -496,6 +579,10 @@ export function ProtectionExitDialog({
         locale={locale}
         title={action.exitTitle}
         state={tx.display}
+        txHash={tx.context.txHash}
+        txChainId={tx.context.chainId}
+        errorKind={tx.context.errorKind}
+        submitted={tx.context.submitted}
         open={tx.active && !successOpen}
         onDismiss={tx.reset}
       />
@@ -507,6 +594,7 @@ export function ProtectionExitDialog({
         rows={exitRows}
         txHash={receipt?.hash}
         txChainId={receipt?.chainId}
+        receiptLogs={receipt?.logs ?? null}
         open={successOpen}
         onOpenChange={(next) => {
           setSuccessOpen(next)

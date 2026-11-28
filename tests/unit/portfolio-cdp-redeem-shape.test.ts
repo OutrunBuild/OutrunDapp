@@ -1,0 +1,264 @@
+// CDP redeem shape (pure): the position standing read decodes by position, and the SY to burn
+// follows the ENTERED amount. Both were latent defects in the committed flow — the named read
+// of a positional tuple threw "Cannot mix BigInt and other types" (the redeem was dead on every
+// chain), and the full-repay classification compared the row's outstanding debt with the
+// on-chain debt, so once alive it would have taken the WHOLE position for any entered amount.
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import { describe, expect, it } from 'vitest';
+
+import {
+  CDP_REDEEM_APPROVAL_WINDOW_SECONDS,
+  cdpRedeemApprovalOf,
+  cdpRedeemShape,
+  cdpStandingOf,
+} from '../../components/portfolio/portfolio-dialogs';
+
+const E18 = 10n ** 18n;
+const OWNER = '0xd769abf765b492c02b0eb633efba5456ba89b429';
+
+// OutStake's cumulative-rate unit and duty cap (OutrunStakingPositionUpgradeable.sol): the cap is
+// 15%/yr expressed as a per-second rate, the only regime in which the redeem pull grows.
+const RAY = 10n ** 27n;
+const DUTY_CAP = 1000000004431822129783699001n;
+
+// The cap has no getter (`DUTY_CAP` is private), so the frontend mirrors it. Read the spec
+// source back when the sibling checkout is present: an upgrade that lifts the cap must move the
+// mirror, and this is the alarm that says so. Absent checkout (CI) = skipped.
+const SPEC_SOURCE = join(
+  process.env.OUTSTAKE_DIR ?? fileURLToPath(new URL('../../../OutStake', import.meta.url)),
+  'src/position/OutrunStakingPositionUpgradeable.sol',
+);
+
+const ceilDiv = (a: bigint, b: bigint): bigint => (a + b - 1n) / b;
+
+/** The contract's `_rpow` (half-up per squaring step), ported so the model below is the
+ *  executor's accrual and not a float approximation of it. */
+function rpow(x: bigint, n: bigint): bigint {
+  let z = RAY;
+  while (n > 0n) {
+    if (n & 1n) z = (z * x + RAY / 2n) / RAY;
+    x = (x * x + RAY / 2n) / RAY;
+    n >>= 1n;
+  }
+  return z;
+}
+
+/** What `redeem` pulls, mirrored from the contract: pending interest keeps compounding for
+ *  `seconds` since the position's last settlement (÷ RAY, floored), then `_computeRedeemLegs`
+ *  splits the legs (full = exact, partial = ceil pro-rata). */
+function pullAfter(input: {
+  principalDebt: bigint;
+  accruedInterest: bigint;
+  syStaked: bigint;
+  syRedeemed: bigint;
+  duty: bigint;
+  seconds: number;
+}): bigint {
+  const pending = (input.principalDebt * (rpow(input.duty, BigInt(input.seconds)) - RAY)) / RAY;
+  const interest = input.accruedInterest + pending;
+  if (input.syRedeemed === input.syStaked) return input.principalDebt + interest;
+  return (
+    ceilDiv(input.principalDebt * input.syRedeemed, input.syStaked) +
+    ceilDiv(interest * input.syRedeemed, input.syStaked)
+  );
+}
+
+describe('cdpStandingOf', () => {
+  it('reads the viem positional tuple (owner, syStaked, principalDebt, accruedInterest, lastRate)', () => {
+    expect(cdpStandingOf([OWNER, 30_000n * E18, 30_000n * E18, 0n, 10n ** 27n])).toEqual({
+      syStaked: 30_000n * E18,
+      principalDebt: 30_000n * E18,
+      accruedInterest: 0n,
+    });
+  });
+
+  it('reads a named-struct decode (object) in ABI order', () => {
+    expect(
+      cdpStandingOf({
+        owner: OWNER,
+        syStaked: 10n * E18,
+        principalDebt: 10n * E18,
+        accruedInterest: 2n * E18,
+        lastRate: 10n ** 27n,
+      }),
+    ).toEqual({ syStaked: 10n * E18, principalDebt: 10n * E18, accruedInterest: 2n * E18 });
+  });
+
+  it('an unreadable value decodes as a zero standing (the empty-position guard rejects it)', () => {
+    expect(cdpStandingOf(null)).toEqual({ syStaked: 0n, principalDebt: 0n, accruedInterest: 0n });
+    expect(cdpStandingOf(undefined)).toEqual({
+      syStaked: 0n,
+      principalDebt: 0n,
+      accruedInterest: 0n,
+    });
+  });
+});
+
+describe('cdpRedeemShape', () => {
+  const syStaked = 30_000n * E18;
+
+  it('an entered 1 UUSD against a 30,000 debt burns 1 UUSD worth of SY — never the whole position', () => {
+    const shape = cdpRedeemShape({
+      amount: '1',
+      syStaked,
+      principalDebt: 30_000n * E18,
+      accruedInterest: 0n,
+      decimals: 18,
+    });
+    expect(shape.totalDebt).toBe(30_000n * E18);
+    expect(shape.syRedeemed).toBe(E18);
+  });
+
+  it('an entry equal to the standing debt resolves to the whole position through the pro-rata', () => {
+    expect(
+      cdpRedeemShape({
+        amount: '30000',
+        syStaked,
+        principalDebt: 30_000n * E18,
+        accruedInterest: 0n,
+        decimals: 18,
+      }).syRedeemed,
+    ).toBe(syStaked);
+  });
+
+  it('an entry past the standing debt takes the whole standing', () => {
+    expect(
+      cdpRedeemShape({
+        amount: '30000.5',
+        syStaked,
+        principalDebt: 30_000n * E18,
+        accruedInterest: 0n,
+        decimals: 18,
+      }).syRedeemed,
+    ).toBe(syStaked);
+  });
+
+  it('the standing debt includes accrued interest, and a partial leg pro-rates ceil', () => {
+    const shape = cdpRedeemShape({
+      amount: '15000',
+      syStaked,
+      principalDebt: 20_000n * E18,
+      accruedInterest: 10_000n * E18,
+      decimals: 18,
+    });
+    expect(shape.totalDebt).toBe(30_000n * E18);
+    expect(shape.syRedeemed).toBe(15_000n * E18);
+  });
+
+  it('a fractional entry rounds the burned SY up to whole base units', () => {
+    expect(
+      cdpRedeemShape({
+        amount: '0.000000000000000001',
+        syStaked,
+        principalDebt: 60_000n * E18,
+        accruedInterest: 0n,
+        decimals: 18,
+      }).syRedeemed,
+    ).toBe(1n);
+  });
+});
+
+// `previewRedeem` prices the legs at the read's block; `redeem` settles them at ITS block. Once
+// `duty > RAY` the interest leg compounds every second, so an allowance equal to the quote is
+// already short when the batch lands and the redeem reverts on the shared allowance.
+describe('cdpRedeemApprovalOf', () => {
+  // 6-decimal uAsset debt against 18-decimal SY collateral: the decimals mix the live position
+  // has, so the leg split runs on the real domains.
+  const principalDebt = 1_000n * 10n ** 6n;
+  const syStaked = 1_000n * E18;
+  const accruedInterest = 5n * 10n ** 6n;
+
+  it('the quoted pull is already short one minute later at a non-zero duty', () => {
+    const shape = {
+      principalDebt,
+      accruedInterest,
+      syStaked,
+      syRedeemed: 500n * E18,
+      duty: DUTY_CAP,
+    };
+    expect(pullAfter({ ...shape, seconds: 60 })).toBeGreaterThan(
+      pullAfter({ ...shape, seconds: 0 }),
+    );
+  });
+
+  it('the allowance covers the partial-redeem pull at inclusion', () => {
+    const shape = {
+      principalDebt,
+      accruedInterest,
+      syStaked,
+      syRedeemed: 500n * E18,
+      duty: DUTY_CAP,
+    };
+    const quote = pullAfter({ ...shape, seconds: 0 });
+    expect(cdpRedeemApprovalOf({ pullAmount: quote, principalDebt })).toBeGreaterThanOrEqual(
+      pullAfter({ ...shape, seconds: 60 }),
+    );
+  });
+
+  it('the allowance covers a full redeem that lands after the whole spec window', () => {
+    const shape = {
+      principalDebt,
+      accruedInterest,
+      syStaked,
+      syRedeemed: syStaked,
+      duty: DUTY_CAP,
+    };
+    const quote = pullAfter({ ...shape, seconds: 0 });
+    expect(cdpRedeemApprovalOf({ pullAmount: quote, principalDebt })).toBeGreaterThanOrEqual(
+      pullAfter({ ...shape, seconds: CDP_REDEEM_APPROVAL_WINDOW_SECONDS }),
+    );
+  });
+
+  it('the margin is priced at the duty cap, so no live rate can outrun it', () => {
+    const atCap = (seconds: number): bigint =>
+      pullAfter({
+        principalDebt,
+        accruedInterest,
+        syStaked,
+        syRedeemed: 500n * E18,
+        duty: DUTY_CAP,
+        seconds,
+      });
+    const approval = cdpRedeemApprovalOf({ pullAmount: atCap(0), principalDebt });
+    expect(approval).toBeGreaterThanOrEqual(atCap(CDP_REDEEM_APPROVAL_WINDOW_SECONDS));
+    // Every duty `setDuty` can install sits at or below the cap, so a rate change landing
+    // between the quote and the redeem (old duty, then new) accrues no faster than this.
+    expect(approval).toBeGreaterThanOrEqual(
+      pullAfter({
+        principalDebt,
+        accruedInterest,
+        syStaked,
+        syRedeemed: 500n * E18,
+        duty: RAY + (DUTY_CAP - RAY) / 2n,
+        seconds: CDP_REDEEM_APPROVAL_WINDOW_SECONDS,
+      }),
+    );
+  });
+
+  it('the margin stays a dust fraction of the debt, never a blanket headroom', () => {
+    const quote = 502_500_000n;
+    const approval = cdpRedeemApprovalOf({ pullAmount: quote, principalDebt });
+    expect(approval - quote).toBeGreaterThan(0n);
+    expect(approval - quote).toBeLessThan(principalDebt / 1_000n);
+  });
+});
+
+describe('duty-cap mirror', () => {
+  it.skipIf(!existsSync(SPEC_SOURCE))(
+    'matches the OutStake spec source (an upgraded cap must move the mirror)',
+    () => {
+      const source = readFileSync(SPEC_SOURCE, 'utf8');
+      const match = /DUTY_CAP\s*=\s*(\d+)/.exec(source);
+      expect(match?.[1]).toBeTypeOf('string');
+      const specCap = BigInt(match?.[1] ?? '0');
+      // principal = RAY makes the one-second margin exactly `cap − RAY`: a black-box read of
+      // the mirrored constant, without exporting it.
+      expect(cdpRedeemApprovalOf({ pullAmount: 0n, principalDebt: RAY, seconds: 1 })).toBe(
+        specCap - RAY,
+      );
+    },
+  );
+});

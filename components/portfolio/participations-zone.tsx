@@ -1,35 +1,110 @@
 /**
- * (4) Participations zone: stage-grouped panels + row-style list —
- * rows follow the same ledger
- * rhythm as asset rows: tile visual anchor / identity + breakdown line (unit inline "15.25K POL",
- * zeros omitted) / right-edge main number + date subline / end-of-row action; the claimable
- * magenta number = the holdings row's main number (locked stage's voice), the locked row's
- * subline = projected unlock
- * date (genesis deadline + 365d fixed lockup, a contract
- * constant). The claimable filter = in-component client-state buttons
- * (URL navigation would cause a full page refresh, same precedent as the
- * positions-zone chain filter); actions deep-link to the verse detail:
- * claim actions deep-link to each row's own verse.
+ * (4) Participations zone: stage-grouped panels + row-style list — settled rows are
+ * omnichain position cards: compact line (tile / identity + chain logos + mode chips /
+ * ≈$ total / claimable voice / unlock date / manage + handle) over an expandable drawer
+ * with one section per landed chain (chain head with logo + per-chain ≈$ subtotal, then
+ * bounded ledger rows: per-mode entitlements, LP positions, the chain's four-token
+ * holdings). POL/PT/YT on different chains are different tokens — quantities never sum
+ * across chains, only the uAsset-denominated USD value does (partial sums). Genesis rows
+ * keep the legacy anatomy. Valuation math lives in participation-valuation.ts (pure);
+ * claimable magenta = the locked stage's voice (user ruling); the locked row's date =
+ * projected unlock (genesis deadline + 365d fixed lockup, a contract constant). The
+ * claimable filter = in-component client-state buttons (URL navigation would cause a full
+ * page refresh, same precedent as the positions-zone chain filter); actions deep-link to
+ * the verse detail.
  */
 'use client'
 import Link from 'next/link'
-import { useEffect, useState } from 'react'
-import { formatUnits, type Hex } from 'viem'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { ChevronDown, Info } from 'lucide-react'
+import { formatUnits, parseAbi, type Hex } from 'viem'
 
-import type { ParticipationRow, Locale, VerseStage } from '@/lib/data/site-data'
-import { erc20ReadAbi, launcherAbi, polendAbi, splitterAbi } from '@/lib/web3/abis'
-import { resolveOutrunChain } from '@/lib/web3/chains'
+import type {
+  ParticipationChainPosition,
+  ParticipationMode,
+  ParticipationRow,
+  Locale,
+  VerseStage,
+} from '@/lib/data/site-data'
+import { erc20ReadAbi, launcherAbi, polendAbi, splitterAbi, swapRouterAbi } from '@/lib/web3/abis'
+import { browserReadChainIds, getBrowserReadClient } from '@/lib/web3/browser-rpc'
+import { getClientChainConfig } from '@/lib/web3/chains'
+import { readNativeUsdPrice } from '@/lib/web3/native-price'
 
+import { ChainLogoMark } from '../global/chain-icons'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { fmtUsd } from '../global/amount-format'
+import {
+  ParticipationClaimDialog,
+  type ParticipationClaimIntent,
+  type ParticipationClaimKind,
+} from './participation-claim-dialog'
 import { getCopy } from '../global/copy'
 import { publishLiveParticipations } from '../global/live-presence'
 import { parseVerseIdParam, verseHref } from '../global/routes'
 import { formatAmount, formatDay, SectionHeading, StageBadge } from '../global/signal-ui'
 import { useAccountCenter } from '../global/use-account-center'
-import { useWalletProviderReader } from '../global/wallet-provider-reader'
 
-const GROUP_ORDER: VerseStage[] = ['genesis', 'locked', 'unlocked']
+import {
+  auxLpShares,
+  impliedYtPriceUAsset,
+  leveragedLpShares,
+  leveragedYtEntitlement,
+  lpBurnValueUAsset,
+  normalFeeEntitlement,
+  participationTotalUsd,
+  participationValueUAsset,
+  settlementResidualEstimateUAsset,
+  sumUsd,
+  toUsd,
+} from './participation-valuation'
+import { publishParticipationUsdTotal } from './participation-total'
+
+const GROUP_ORDER: VerseStage[] = ['genesis', 'locked', 'unlocked', 'refund']
 
 const ZERO_ADDRESS = '0x0000000000000000000000000000000000000000'
+
+/** Reference base amount for pool-price quotes (linear in liquidity, small unit keeps
+ *  rounding noise negligible — pool-live-ratio precedent). */
+const REFERENCE_BASE = 10n ** 18n
+/** Legs per multicall batch: the three-chain scan stays ceil(legs/100) RPC calls per chain,
+ *  not one call whose gas would blow the provider's cap. */
+const MULTICALL_BATCH_SIZE = 100
+
+/** POLend settlement stage gate: leveraged YT claims open in Locked/Settled
+ *  (POLendUpgradeable.sol:571; MarketState None=0 Genesis=1 Locked=2 Settled=3 Refund=4). */
+const CLAIMABLE_LEND_STATES = new Set([2, 3])
+
+/** Aux-pool LP token addresses are deployment-stable per (verse, pool) — resolved once via
+ *  the router view, cached for every later scan */
+const auxLpTokenCache = new Map<string, Hex>()
+
+const CLAIM_LEVERAGED_YT_EVENT = parseAbi([
+  'event ClaimLeveragedYT(uint256 indexed verseId, address indexed user, address indexed to, uint256 amount)',
+])
+
+/** Chain-scoped reader bundle (browser RPC — wallet-independent display reads). */
+type ChainReader = {
+  client: Parameters<typeof readNativeUsdPrice>[0] & {
+    multicall: (args: { contracts: never; allowFailure: boolean }) => Promise<unknown>
+    getLogs: (args: never) => Promise<unknown>
+  }
+  addresses: Record<string, string>
+}
+
+/** Per-chain reader built from the browser RPC endpoints + that chain's deployment
+ *  manifest (mirrors useBrowserReader without the hook constraint — the scan needs one
+ *  reader per landed chain). */
+function chainReader(chainId: number): ChainReader | null {
+  const client = getBrowserReadClient(chainId)
+  const resolved = getClientChainConfig(chainId)
+  if (!client || resolved.status !== 'ok' || resolved.config.contracts.status !== 'deployed')
+    return null
+  return {
+    client: client as ChainReader['client'],
+    addresses: resolved.config.contracts.addresses as Record<string, string>,
+  }
+}
 
 /** viem decodes named struct outputs as objects keyed by field name (insertion-ordered) or
  *  plain arrays — normalize both to the positional tuple; anything else reads as empty */
@@ -54,7 +129,7 @@ export function stageFromChain(raw: unknown): VerseStage | null {
 /** Chain display name by wallet-execution chain id (same vocabulary as the positions-zone
  *  chain filter); unknown id degrades to no chip */
 function chainLabelOf(chainId: number): string | null {
-  const resolved = resolveOutrunChain(chainId)
+  const resolved = getClientChainConfig(chainId)
   return resolved.status === 'ok' ? resolved.config.viemChain.name : null
 }
 
@@ -122,11 +197,56 @@ export function multicallLeg(entry: { status: string; result?: unknown } | undef
 }
 
 /** uAsset decimals by token address: token metadata is deployment-stable, so one on-chain read
- *  per token serves every later scan — steady-state scan pays a single ledger round */
+ *  per token serves every later scan — addresses are per-chain tokens, so the cache key
+ *  spans chains safely */
 const uAssetDecimalsCache = new Map<string, number>()
 
-/** Breakdown line: unit inline, zeros omitted (LP = four-pool total not shown);
- *  returns null when all zero */
+type MulticallContract = {
+  address: Hex
+  abi: unknown
+  functionName: string
+  args?: readonly unknown[]
+}
+
+/** Chunked multicall: viem issues one eth_call per chunk, so the multi-chain scan pays
+ *  ceil(legs/100) RPC calls per chain instead of a single gas-capped call. */
+async function multicallChunked(
+  client: { multicall: (args: { contracts: never; allowFailure: boolean }) => Promise<unknown> },
+  contracts: MulticallContract[],
+  size = MULTICALL_BATCH_SIZE,
+): Promise<Array<{ status: string; result?: unknown }>> {
+  const results: Array<{ status: string; result?: unknown }> = []
+  for (let start = 0; start < contracts.length; start += size) {
+    const chunk = (await client.multicall({
+      contracts: contracts.slice(start, start + size) as never,
+      allowFailure: true,
+    })) as Array<{ status: string; result?: unknown }>
+    results.push(...chunk)
+  }
+  return results
+}
+
+/** uAsset → USD snapshot for one chain: UUSD rides the PSM face-value parity (1:1,
+ *  onchain-source precedent), native-fed uAssets read the Chainlink feed through the same
+ *  browser client (use-gas-quote precedent); chains without a feed → null (partial sums). */
+async function readUAssetUsd(
+  client: Parameters<typeof readNativeUsdPrice>[0],
+  chainId: number,
+  raiseAsset: string | null,
+): Promise<number | null> {
+  if (raiseAsset === 'UUSD') return 1
+  const resolved = getClientChainConfig(chainId)
+  if (resolved.status !== 'ok') return null
+  const feed = resolved.config.nativeUsdFeed
+  if (!feed) return null
+  try {
+    return await readNativeUsdPrice(client, feed as Hex)
+  } catch {
+    return null
+  }
+}
+
+/** Breakdown line for legacy sample rows: unit inline, zeros omitted. */
 function MakeupLine({
   locale,
   holdings,
@@ -143,7 +263,7 @@ function MakeupLine({
     <span className="pf-participation-row__makeup">
       {legs.map((leg, index) => (
         <span key={leg.unit}>
-          {index > 0 ? ' · ' : ''}
+          {index > 0 ? ' | ' : ''}
           {formatAmount(leg.amount, locale, true)} <span className="ax-ticker">{leg.unit}</span>
         </span>
       ))}
@@ -151,15 +271,497 @@ function MakeupLine({
   )
 }
 
-function ParticipationRow({ locale, row }: { locale: Locale; row: ParticipationRow }) {
-  const copy = getCopy(locale).portfolio.participations
-  const href = verseHref(locale, row.verse.id)
-  const claimable = row.holdings?.claimableYt ?? 0
-  const chainLabel = row.verse.execChain != null ? chainLabelOf(row.verse.execChain) : null
+type DrawerRow = {
+  key: string
+  label: string
+  /** Concise plain-language hint shown in an info tooltip (jargon debrief) */
+  hint?: string
+  value: string
+  /** Structured value: amounts stay data-ink, token symbols wear the site ticker face
+   *  (display face + cyan echo) — the same symbol voice the holdings row uses */
+  valueParts?: Array<{ amount: string; symbol?: string }>
+  tone?: 'claimable'
+  /** Inline claim action for this tile — the button sends the claim on the current page */
+  claim?: ParticipationClaimKind
+}
 
-  // Right-edge main number: genesis = participation amount; holdings = claimable YT (magenta —
-  // the locked stage's voice); nothing claimable = -- (same language as a zero holdings value)
-  const state =
+/** One landed chain's drawer section: chain head (logo + name + ≈$ subtotal) over bounded
+ *  ledger rows — mode-tagged entitlements, LP positions, and the chain's own holdings. */
+function ChainSection({
+  locale,
+  chain,
+  verseSymbol,
+  raiseAsset,
+  headless = false,
+  onClaimTile,
+  claimResolving,
+}: {
+  locale: Locale
+  chain: ParticipationChainPosition
+  verseSymbol: string
+  raiseAsset: string | null
+  /** multi-chain drawers: the chain switcher already carries logo/name/subtotal */
+  headless?: boolean
+  onClaimTile?: (kind: ParticipationClaimKind) => void
+  claimResolving?: boolean
+}) {
+  const copy = getCopy(locale).portfolio.participations
+  const { entitlements, prices } = chain
+  const usd = (valueUAsset: number | null): string | null => {
+    const value = toUsd(valueUAsset, prices.uAssetUsd)
+    return value == null ? null : `≈ $${fmtUsd(value, locale)}`
+  }
+  // Two categories only (user ruling): display rows first (position facts, shown as-is),
+  // claimable rows second (money you can take now, each with its Claim button)
+  const groups: Array<{ key: string; label: string, rows: DrawerRow[] }> = [
+    { key: 'display', label: copy.groupDisplay, rows: [] },
+    { key: 'claimable', label: copy.groupClaimable, rows: [] },
+  ]
+  // Display order (user ruling): primary-pool LP → aux-pool LP → own aux LP → residual
+  const DISPLAY_ORDER: Record<string, number> = { 'main-lp': 0, lp: 1, 'own-lp': 2, residual: 3 }
+  const byKey = (key: string): DrawerRow[] =>
+    groups.find((group) => group.key === key)?.rows ?? []
+  const pushRow = (groupKey: string, row: DrawerRow): void => {
+    byKey(groupKey).push(row)
+  }
+
+  if (chain.modes.includes('standard')) {
+    const pendingYt = chain.holdings?.claimableYt ?? null
+    const levPending = chain.entitlements.leveragedPendingYt ?? null
+    const ytTotal = (pendingYt ?? 0) + (levPending ?? 0)
+    // One YT tile (user ruling): initial and leveraged YT are the same token on this
+    // chain — one marker, one amount, one Claim that batches both legs
+    if ((pendingYt != null && pendingYt > 0) || (levPending != null && levPending > 0))
+      pushRow('claimable', {
+        key: 'yt',
+        claim: 'yt' as const,
+        label: copy.chipClaimYt,
+        hint: copy.hintInitialYt,
+        value: `${formatAmount(ytTotal, locale, true)} YT`,
+        valueParts: [{ amount: formatAmount(ytTotal, locale, true), symbol: 'YT' }],
+        tone: 'claimable',
+      })
+    const lpUsd = usd(entitlements.lpSharesValueUAsset)
+    if (lpUsd != null)
+      pushRow('display', {
+        key: 'lp',
+        label: copy.auxLpShare,
+        hint: copy.hintAuxLpShare,
+        value: lpUsd,
+      })
+  }
+  // Preorder rides no mode (its own participation kind): the linear-unlock claimable shows
+  // here whenever the compact voice is taken by a YT claimable
+  const preorderClaimable = entitlements.preorder?.claimableMemecoin ?? null
+  if (preorderClaimable != null && preorderClaimable > 0)
+    pushRow('claimable', {
+      key: 'preorder',
+      claim: 'preorder' as const,
+      label: copy.pendingPreorder,
+      hint: copy.hintPreorder,
+      value: `${formatAmount(preorderClaimable, locale, true)} ${verseSymbol}`,
+      valueParts: [
+        { amount: formatAmount(preorderClaimable, locale, true), symbol: verseSymbol },
+      ],
+      tone: 'claimable',
+    })
+  if (chain.modes.includes('leverage')) {
+    const residual = usd(entitlements.settlementResidualUAsset)
+    if (residual != null)
+      pushRow('display', {
+        key: 'residual',
+        label: copy.estSettlementResidual,
+        hint: copy.hintSettlementResidual,
+        value: residual,
+      })
+  }
+  // LP positions: the POL receipt IS the primary-pool liquidity position, and the maker
+  // fees the wallet's own LP positions accrued across all four pools (claimable now)
+  const polAmount = chain.holdings?.pol ?? 0
+  const mainLpUsd = usd(polAmount > 0 && prices.polUAsset != null ? polAmount * prices.polUAsset : null)
+  if (mainLpUsd != null)
+    pushRow('display', {
+      key: 'main-lp',
+      label: copy.mainPoolLp,
+      hint: copy.hintMainPoolLp,
+      value: mainLpUsd,
+    })
+  const feeLegs = entitlements.lpFeesLegs ?? []
+  const ownAuxLpUsd = usd(entitlements.ownAuxLpValueUAsset)
+  if (ownAuxLpUsd != null)
+    pushRow('display', {
+      key: 'own-lp',
+      label: copy.ownAuxLp,
+      hint: copy.hintOwnAuxLp,
+      value: ownAuxLpUsd,
+    })
+  // One fees tile (user ruling): the genesis-share fee split and the own-LP maker fees are
+  // both "fees owed to you" — one marker, one amount run, one Claim batching both kinds
+  const feeValue: Array<{ amount: string; symbol?: string }> = []
+  if (entitlements.feeUAsset != null && entitlements.feeUAsset > 0)
+    feeValue.push({
+      amount: formatAmount(entitlements.feeUAsset, locale, true),
+      symbol: raiseAsset ?? undefined,
+    })
+  if (entitlements.feePt != null && entitlements.feePt > 0)
+    feeValue.push({ amount: formatAmount(entitlements.feePt, locale, true), symbol: 'PT' })
+  feeLegs.forEach((leg) =>
+    feeValue.push({ amount: formatAmount(leg.amount, locale, true), symbol: leg.unit }),
+  )
+  if (feeValue.length > 0)
+    pushRow('claimable', {
+      key: 'fees',
+      claim: 'fees-all' as const,
+      label: copy.pendingFees,
+      hint: copy.hintFees,
+      value: feeValue
+        .map((part) => `${part.amount}${part.symbol != null ? ` ${part.symbol}` : ''}`)
+        .join(' | '),
+      valueParts: feeValue,
+      tone: 'claimable',
+    })
+
+  byKey('display').sort((a, b) => (DISPLAY_ORDER[a.key] ?? 9) - (DISPLAY_ORDER[b.key] ?? 9))
+
+  const holdingsLegs: Array<{ amount: number; ticker: string }> = []
+  if (chain.holdings?.pol != null) holdingsLegs.push({ amount: chain.holdings.pol, ticker: 'POL' })
+  if (chain.holdings?.pt != null) holdingsLegs.push({ amount: chain.holdings.pt, ticker: 'PT' })
+  if (chain.holdings?.yt != null) holdingsLegs.push({ amount: chain.holdings.yt, ticker: 'YT' })
+  if (chain.memecoinBalance != null)
+    holdingsLegs.push({ amount: chain.memecoinBalance, ticker: verseSymbol })
+
+  const chainName = chainLabelOf(chain.chainId)
+  const chainUsdValue = toUsd(chain.valueUAsset, prices.uAssetUsd)
+
+  return (
+    <section className="pf-participation-card__chain">
+      {!headless && (
+      <header className="pf-participation-card__chain-head">
+        {chainName != null && (
+          <Tooltip>
+            <TooltipTrigger>
+              <span className="pf-participation-card__chain-logo" aria-label={chainName}>
+                <ChainLogoMark chainId={chain.chainId} size={16} />
+              </span>
+            </TooltipTrigger>
+            <TooltipContent>{chainName}</TooltipContent>
+          </Tooltip>
+        )}
+        <span className="pf-participation-card__chain-name">{chainName}</span>
+        {chainUsdValue != null && (
+          <span className="pf-participation-card__chain-total" data-numeric>
+            {`${copy.chainTotal} ≈ $${fmtUsd(chainUsdValue, locale)}`}
+          </span>
+        )}
+      </header>
+      )}
+      {groups
+        .filter((group) => group.rows.length > 0)
+        .map((group) => (
+          <div key={group.key} className="pf-participation-card__group">
+            {group.label != null && (
+              <h4 className="pf-participation-card__group-label">{group.label}</h4>
+            )}
+            <div className="pf-participation-card__tiles">
+              {group.rows.map((fact) => (
+                <div
+                  key={fact.key}
+                  className={`pf-participation-card__tile${fact.key === 'fees' ? ' pf-participation-card__tile--flow' : ''}`}
+                >
+                  <span className="pf-participation-card__tile-head">
+                    <span className="pf-participation-card__tile-label">{fact.label}</span>
+                    {fact.hint != null && (
+                      <Tooltip>
+                        <TooltipTrigger
+                          className="pf-participation-card__hint"
+                          aria-label={fact.hint}
+                        >
+                          <Info aria-hidden="true" size={12} />
+                        </TooltipTrigger>
+                        <TooltipContent>{fact.hint}</TooltipContent>
+                      </Tooltip>
+                    )}
+                  </span>
+                  <span className="pf-participation-card__tile-row">
+                    <span
+                      className="pf-participation-card__tile-value"
+                      data-numeric
+                      data-tone={fact.tone === 'claimable' ? 'claimable' : undefined}
+                    >
+                      {fact.valueParts != null
+                        ? fact.valueParts.map((part, index) => (
+                            <span key={`${part.amount}-${index}`}>
+                              {index > 0 ? (
+                                <span
+                                  className="pf-participation-card__fact-sep"
+                                  aria-hidden="true"
+                                >
+                                  {' | '}
+                                </span>
+                              ) : null}
+                              {part.amount}
+                              {part.symbol != null ? (
+                                <>
+                                  {' '}
+                                  <span className="ax-ticker">{part.symbol}</span>
+                                </>
+                              ) : null}
+                            </span>
+                          ))
+                        : fact.value}
+                    </span>
+                    {fact.claim != null && onClaimTile != null && (
+                      <button
+                        type="button"
+                        className="pf-participation-card__tile-claim"
+                        disabled={claimResolving}
+                        onClick={() => onClaimTile(fact.claim!)}
+                      >
+                        {copy.claimTile}
+                      </button>
+                    )}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+        ))}
+      {holdingsLegs.length > 0 && (
+        <div className="pf-participation-card__row pf-participation-card__row--holdings">
+          <span className="pf-participation-card__row-label">{copy.holdingsLabel}</span>
+          <span className="pf-participation-card__row-value" data-numeric>
+            {holdingsLegs.map((leg, index) => (
+              <span key={leg.ticker} data-zero={leg.amount <= 0 || undefined}>
+                {index > 0 ? ' | ' : ''}
+                {formatAmount(leg.amount, locale, true)}{' '}
+                <span className="ax-ticker">{leg.ticker}</span>
+              </span>
+            ))}
+          </span>
+        </div>
+      )}
+    </section>
+  )
+}
+
+/** Build the inline-claim intent for one tile: the ledger shows exactly what this claim
+ *  pays out on this chain (amounts preformatted at the tile's own decimals). */
+function buildClaimIntent(
+  locale: Locale,
+  row: ParticipationRow,
+  chain: ParticipationChainPosition,
+  kind: ParticipationClaimKind,
+): ParticipationClaimIntent {
+  const copy = getCopy(locale).portfolio.participations
+  const legs: Array<{ symbol: string; amount: string }> = []
+  let label = ''
+  const subkinds: Array<'initial-yt' | 'leveraged-yt'> = []
+  if (kind === 'yt') {
+    label = copy.chipClaimYt
+    const normal = chain.holdings?.claimableYt
+    const leveraged = chain.entitlements.leveragedPendingYt
+    if (normal != null && normal > 0) {
+      subkinds.push('initial-yt')
+      legs.push({ symbol: 'YT', amount: formatAmount(normal, locale, true) })
+    }
+    if (leveraged != null && leveraged > 0) {
+      subkinds.push('leveraged-yt')
+      legs.push({ symbol: 'YT', amount: formatAmount(leveraged, locale, true) })
+    }
+  } else if (kind === 'initial-yt') {
+    label = copy.pendingInitialYt
+    const amount = chain.holdings?.claimableYt
+    if (amount != null) legs.push({ symbol: 'YT', amount: formatAmount(amount, locale, true) })
+  } else if (kind === 'leveraged-yt') {
+    label = copy.pendingLeveragedYt
+    const amount = chain.entitlements.leveragedPendingYt
+    if (amount != null) legs.push({ symbol: 'YT', amount: formatAmount(amount, locale, true) })
+  } else if (kind === 'preorder') {
+    label = copy.pendingPreorder
+    const amount = chain.entitlements.preorder?.claimableMemecoin
+    if (amount != null && amount > 0)
+      legs.push({ symbol: row.verse.symbol, amount: formatAmount(amount, locale, true) })
+  } else if (kind === 'fees-all') {
+    label = copy.pendingFees
+    if ((chain.entitlements.feeUAsset ?? 0) > 0)
+      legs.push({
+        symbol: row.verse.raiseAsset ?? '',
+        amount: formatAmount(chain.entitlements.feeUAsset ?? 0, locale, true),
+      })
+    if ((chain.entitlements.feePt ?? 0) > 0)
+      legs.push({ symbol: 'PT', amount: formatAmount(chain.entitlements.feePt ?? 0, locale, true) })
+    ;(chain.entitlements.lpFeesLegs ?? []).forEach((leg) => {
+      legs.push({ symbol: leg.unit, amount: formatAmount(leg.amount, locale, true) })
+    })
+  } else {
+    label = copy.pendingLpFees
+    ;(chain.entitlements.lpFeesLegs ?? []).forEach((leg) => {
+      legs.push({ symbol: leg.unit, amount: formatAmount(leg.amount, locale, true) })
+    })
+  }
+  return {
+    chainId: chain.chainId,
+    verseId: row.verse.id,
+    kind,
+    label,
+    legs,
+    ...(kind === 'yt'
+      ? { subkinds }
+      : kind === 'fees-all'
+        ? {
+            subkinds: (
+              (chain.entitlements.feeUAsset ?? 0) > 0 || (chain.entitlements.feePt ?? 0) > 0
+                ? ['normal-fees']
+                : []
+            ) as Array<'normal-fees'>,
+          }
+        : {}),
+  }
+}
+
+/** The expanded drawer: per-chain sections over an omnichain allocation mini-bar (chain
+ *  composition of the row's priced total — pf-hero bar grammar, ChainLogoMark legend). */
+function PositionDrawer({
+  locale,
+  row,
+  onClaimTile,
+  claimResolving,
+}: {
+  locale: Locale
+  row: ParticipationRow
+  onClaimTile: (intent: ParticipationClaimIntent) => void
+  claimResolving: boolean
+}) {
+  const copy = getCopy(locale).portfolio.participations
+  const chains = row.chains ?? []
+  const [activeChain, setActiveChain] = useState(0)
+  const safeActive = Math.min(activeChain, Math.max(chains.length - 1, 0))
+  // Chain panes differ in height by design (chains hold different data). The active pane
+  // alone drives the card height (no reserved space for hidden chains); switching then
+  // animates from the previous height to the new one instead of snapping.
+  const swapRef = useRef<HTMLDivElement | null>(null)
+  const lastSwapHeight = useRef<number | null>(null)
+  useLayoutEffect(() => {
+    const el = swapRef.current
+    if (el == null) return
+    const next = el.scrollHeight
+    const prev = lastSwapHeight.current
+    lastSwapHeight.current = next
+    if (prev == null || Math.abs(prev - next) < 2) return
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    el.style.height = `${prev}px`
+    el.style.overflow = 'hidden'
+    const raf = requestAnimationFrame(() => {
+      el.style.transition = 'height var(--motion-base) var(--ease-out)'
+      el.style.height = `${next}px`
+    })
+    const done = () => {
+      el.style.transition = ''
+      el.style.height = ''
+      el.style.overflow = ''
+    }
+    const timer = window.setTimeout(done, 280)
+    return () => {
+      cancelAnimationFrame(raf)
+      window.clearTimeout(timer)
+      done()
+    }
+  }, [safeActive])
+  return (
+    <div className="pf-participation-card" id={`pf-participation-card-${row.verse.id}`}>
+      {chains.length > 1 && (
+        <div className="pf-participation-card__chain-tabs">
+          {chains.map((chain, index) => {
+            const name = chainLabelOf(chain.chainId)
+            return (
+              <button
+                key={chain.chainId}
+                type="button"
+                className="pf-participation-card__chain-tab"
+                aria-pressed={index === safeActive}
+                data-on={index === safeActive || undefined}
+                onClick={() => setActiveChain(index)}
+              >
+                <ChainLogoMark chainId={chain.chainId} size={14} />
+                {name}
+              </button>
+            )
+          })}
+          <span className="pf-participation-card__chain-total" data-numeric>
+            {`${copy.chainTotal} ≈ $${fmtUsd(
+              toUsd(
+                chains[safeActive].valueUAsset,
+                chains[safeActive].prices.uAssetUsd,
+              ) ?? 0,
+              locale,
+            )}`}
+          </span>
+        </div>
+      )}
+      <div ref={swapRef} className="pf-participation-card__swap">
+        {chains.map((chain, index) => (
+          <div
+            key={chain.chainId}
+            id={`pf-participation-card-${row.verse.id}-chain-${chain.chainId}`}
+            className="pf-participation-card__swap-pane"
+            data-active={index === safeActive || undefined}
+            aria-hidden={index !== safeActive || undefined}
+          >
+            <ChainSection
+              locale={locale}
+              chain={chain}
+              verseSymbol={row.verse.symbol}
+              raiseAsset={row.verse.raiseAsset}
+              headless={chains.length > 1}
+              claimResolving={claimResolving}
+              onClaimTile={(kind) =>
+                onClaimTile(buildClaimIntent(locale, row, chain, kind))
+              }
+            />
+          </div>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+export function ParticipationRowItem({
+  locale,
+  row,
+  defaultExpanded = false,
+  onClaimTile,
+  claimResolving = false,
+}: {
+  locale: Locale
+  row: ParticipationRow
+  /** Initial expansion state (deep-link/harness affordance; user toggles override) */
+  defaultExpanded?: boolean
+  /** Inline claim: opens the claim dialog for one tile's intent */
+  onClaimTile?: (intent: ParticipationClaimIntent) => void
+  claimResolving?: boolean
+}) {
+  const copy = getCopy(locale).portfolio.participations
+  const chains = row.chains ?? []
+  const isPositionRow = chains.length > 0
+  const claimable = chains.reduce((sum, chain) => sum + (chain.holdings?.claimableYt ?? 0), 0)
+  const chainIds = [...new Set(chains.map((chain) => chain.chainId))]
+  const [expanded, setExpanded] = useState(defaultExpanded)
+
+  // Legacy (genesis/sample) anatomy: genesis = participation amount; unlocked holdings =
+  // claimable YT (magenta) or the lead leg; nothing readable = the "--" null slot
+  const leadLeg =
+    row.holdings != null && claimable <= 0
+      ? ((): { unit: 'POL' | 'PT' | 'YT'; amount: number } | null => {
+          if (row.holdings?.pol != null && row.holdings.pol > 0)
+            return { unit: 'POL', amount: row.holdings.pol }
+          if (row.holdings?.pt != null && row.holdings.pt > 0)
+            return { unit: 'PT', amount: row.holdings.pt }
+          if (row.holdings?.yt != null && row.holdings.yt > 0)
+            return { unit: 'YT', amount: row.holdings.yt }
+          return null
+        })()
+      : null
+  const legacyState =
     row.genesis != null ? (
       <span className="pf-participation-row__amount">
         {formatAmount(row.genesis.total, locale, true)}
@@ -168,9 +770,14 @@ function ParticipationRow({ locale, row }: { locale: Locale; row: ParticipationR
     ) : claimable > 0 ? (
       <span className="pf-claimable">
         <span className="pf-participation-row__amount">
-          +{formatAmount(claimable, locale, true)}
+          {formatAmount(claimable, locale, true)}
           <span className="pf-participation-row__unit ax-ticker">YT</span>
         </span>
+      </span>
+    ) : leadLeg != null ? (
+      <span className="pf-participation-row__amount">
+        {formatAmount(leadLeg.amount, locale, true)}
+        <span className="pf-participation-row__unit ax-ticker">{leadLeg.unit}</span>
       </span>
     ) : (
       <span className="pf-participation-row__none" aria-hidden="true">
@@ -187,63 +794,899 @@ function ParticipationRow({ locale, row }: { locale: Locale; row: ParticipationR
       </span>
     ) : null
 
-  // Breakdown line: genesis = deadline date; holdings = POL/PT/YT breakdown
+  // Breakdown line (legacy rows only — chain rows carry the strips in the drawer)
   const makeup =
-    row.holdings != null ? (
+    !isPositionRow && row.holdings != null ? (
       <MakeupLine locale={locale} holdings={row.holdings} />
-    ) : row.verse.endsAt != null ? (
+    ) : !isPositionRow && row.holdings == null && row.verse.endsAt != null ? (
       <span className="pf-participation-row__note">
         {copy.endsOn.replace('{d}', formatDay(row.verse.endsAt, locale))}
       </span>
     ) : null
 
-  const cta = claimable > 0 ? copy.claim : copy.manage
+  // Cross-chain claimable sums (quantities never merge across chains — only these claim
+  // aggregates and the USD total do)
+  const levPending = chains.reduce((sum, chain) => sum + (chain.entitlements.leveragedPendingYt ?? 0), 0)
+  const feesPending = chains.some(
+    (chain) =>
+      (chain.entitlements.feeUAsset ?? 0) > 0 || (chain.entitlements.feePt ?? 0) > 0,
+  )
+  const lpFeesPending = chains.some((chain) =>
+    (chain.entitlements.lpFeesLegs ?? []).some((leg) => leg.amount > 0),
+  )
+  const modes: ParticipationChainPosition['modes'] = []
+  if (chains.some((chain) => chain.modes.includes('standard'))) modes.push('standard')
+  if (chains.some((chain) => chain.modes.includes('leverage'))) modes.push('leverage')
+  // Preorder entitlement on settled chains: the claims sub-line marks the position, the
+  // voice carries the linear-unlock claimable memecoin (same voice slot pending YT rides)
+  const preorderClaimable = chains.reduce(
+    (sum, chain) => sum + (chain.entitlements.preorder?.claimableMemecoin ?? 0),
+    0,
+  )
+  // Claim markers sit on their own sub-line, apart from the capital-composition flags:
+  // magenta = something to claim now, neutral outline = what the position is made of
+  const claimMarkers: string[] = []
+  if (claimable > 0 || levPending > 0) claimMarkers.push(copy.chipClaimYt)
+  if (feesPending || lpFeesPending) claimMarkers.push(copy.pendingFees)
+  if (preorderClaimable > 0) claimMarkers.push(copy.pendingPreorder)
+  // Claims execute inline on the drawer tiles — the row link stays the plain verse
+  // detail (no claim-tab deep link: that jump was the confusing part)
+  const href = verseHref(locale, row.verse.id)
+  const cta = copy.manage
+  const rowUsd = sumUsd(chains.map((chain) => toUsd(chain.valueUAsset, chain.prices.uAssetUsd)))
 
   return (
-    <li className="pf-participation-row">
-      <span className="pf-participation-row__tile" aria-hidden="true">
-        <span className="pf-participation-row__glyph">{row.verse.symbol[0]}</span>
-      </span>
-      <div className="pf-participation-row__id">
-        <Link href={href} className="pf-participation-row__verse">
-          <strong className="ax-ticker">{row.verse.symbol}</strong>
-          {chainLabel != null || row.genesis != null ? (
-            <span className="pf-participations__flags">
-              {chainLabel != null ? (
-                <span className="pf-participations__flag" title={chainLabel}>
-                  {chainLabel}
+    <li
+      className="pf-participation-row"
+      data-kind={isPositionRow ? 'position' : 'legacy'}
+      // The whole row toggles the drawer (user ruling) — except anything with its own
+      // click behaviour (links, the claim-marker/chevron buttons, the drawer's tiles).
+      onClick={
+        isPositionRow
+          ? (event) => {
+              const target = event.target as HTMLElement
+              if (target.closest('a, button, [role="button"], .pf-participation-card')) return
+              setExpanded((value) => !value)
+            }
+          : undefined
+      }
+    >
+      <div className="pf-participation-row__line">
+        <span className="pf-participation-row__tile" aria-hidden="true">
+          <span className="pf-participation-row__glyph">{row.verse.symbol[0]}</span>
+        </span>
+        <div className="pf-participation-row__id">
+          <Link href={href} className="pf-participation-row__verse">
+            <strong className="ax-ticker">{row.verse.symbol}</strong>
+            {chainIds.length > 0 || row.genesis != null || modes.length > 0 ? (
+              <span className="pf-participations__flags">
+                {chainIds.length > 0 && (
+                  <span className="pf-participations__chain-logos">
+                    {chainIds.map((cid) => {
+                      const name = chainLabelOf(cid)
+                      return (
+                        <Tooltip key={cid}>
+                          <TooltipTrigger>
+                            <span className="pf-participations__chain-logo" aria-label={name ?? ''}>
+                              <ChainLogoMark chainId={cid} size={14} />
+                            </span>
+                          </TooltipTrigger>
+                          <TooltipContent>{name}</TooltipContent>
+                        </Tooltip>
+                      )
+                    })}
+                  </span>
+                )}
+                {modes.includes('standard') ? (
+                  <span className="pf-participations__flag">{copy.modeStandard}</span>
+                ) : null}
+                {modes.includes('leverage') ? (
+                  <span className="pf-participations__flag">{copy.modeLeverage}</span>
+                ) : null}
+                {row.genesis?.stakeRoute ? (
+                  <span className="pf-participations__flag">{copy.routeStake}</span>
+                ) : null}
+                {(row.genesis?.leverage ?? 0) > 0 ? (
+                  <span className="pf-participations__flag">{copy.kindLeverage}</span>
+                ) : null}
+                {(row.genesis?.preorder ?? 0) > 0 ? (
+                  <span className="pf-participations__flag">{copy.kindPreorder}</span>
+                ) : null}
+              </span>
+            ) : null}
+          </Link>
+          {claimMarkers.length > 0 ? (
+            <span className="pf-participations__claims">
+              {claimMarkers.map((label) => (
+                <span key={label} className="pf-participations__claim">
+                  {label}
                 </span>
-              ) : null}
-              {row.genesis?.stakeRoute ? (
-                <span className="pf-participations__flag">{copy.routeStake}</span>
-              ) : null}
-              {(row.genesis?.leverage ?? 0) > 0 ? (
-                <span className="pf-participations__flag">{copy.kindLeverage}</span>
-              ) : null}
-              {(row.genesis?.preorder ?? 0) > 0 ? (
-                <span className="pf-participations__flag">{copy.kindPreorder}</span>
-              ) : null}
+              ))}
             </span>
           ) : null}
-        </Link>
         {makeup}
+        </div>
+        {isPositionRow ? (
+          <>
+            <div className="pf-participation-row__total">
+              {rowUsd == null ? (
+                <span
+                  className="pf-participation-row__none"
+                  title={copy.totalUnavailable}
+                  aria-label={copy.totalUnavailable}
+                >
+                  --
+                </span>
+              ) : (
+                <span
+                  className="pf-participation-row__amount"
+                  data-numeric
+                  title={copy.totalValueLabel}
+                >
+                  ≈ ${fmtUsd(rowUsd, locale)}
+                </span>
+              )}
+            </div>
+            <div className="pf-participation-row__unlock">{dateLine}</div>
+            <div className="pf-participation-row__action">
+              <button
+                type="button"
+                className="pf-participation-row__toggle"
+                aria-expanded={expanded}
+                aria-controls={`pf-participation-card-${row.verse.id}`}
+                aria-label={expanded ? copy.collapseEntitlements : copy.expandEntitlements}
+                onClick={() => setExpanded((value) => !value)}
+              >
+                <ChevronDown aria-hidden="true" />
+              </button>
+            </div>
+          </>
+        ) : (
+          <>
+            <div className="pf-participation-row__state">
+              {legacyState}
+              {dateLine}
+            </div>
+            <div className="pf-participation-row__action">
+              <Link href={href} className="pf-table__link">
+                {cta}
+              </Link>
+            </div>
+          </>
+        )}
       </div>
-      <div className="pf-participation-row__state">
-        {state}
-        {dateLine}
-      </div>
-      <div className="pf-participation-row__action">
-        <Link href={href} className="pf-table__link">
-          {cta}
-        </Link>
-      </div>
+      {isPositionRow && expanded ? (
+        <PositionDrawer
+          locale={locale}
+          row={row}
+          claimResolving={claimResolving}
+          onClaimTile={(intent) => onClaimTile?.(intent)}
+        />
+      ) : null}
     </li>
   )
 }
 
-/** Genesis-stage verse head for the client-side participation scan (onchain builds: the
- *  connected wallet's legs read through the wallet provider on the wallet's current chain) */
+/** Genesis-stage verse head for the client-side participation scan (onchain builds: one
+ *  head per (verse, landed chain) — each head scans on its own chain) */
 export type ParticipationCandidate = ParticipationRow['verse'] & { execChain: number }
+
+type ChainScanPiece = {
+  chainId: number
+  stage: VerseStage
+  /** per-chain genesis totals (legacy genesis rows; null on settled chains) */
+  genesis: ParticipationRow['genesis'] | null
+  /** Refund-claim flags from the same ledger tuples (null = the ledger read failed; the
+   *  contract never zeroes refunded funds, so the flags are the only unrefunded truth) */
+  refundFlags: { normal: boolean; preorder: boolean } | null
+  holdings: ParticipationRow['holdings'] | null
+  position: ParticipationChainPosition | null
+  /** settled-chain preorder entitlement (null = no preorder position on this chain) */
+  preorder: ParticipationChainPosition['entitlements']['preorder']
+}
+
+/** Scan one landed chain's ledgers for the given (verse, chain) heads. All rounds ride the
+ *  chain's own browser client + deployment addresses; failures null their own leg only. */
+async function scanVerseChain(
+  chainId: number,
+  scopes: Array<{ head: ParticipationCandidate; id: string }>,
+  reader: ChainReader,
+  account: Hex,
+): Promise<Map<string, ChainScanPiece>> {
+  const pieces = new Map<string, ChainScanPiece>()
+  if (scopes.length === 0) return pieces
+  const makePiece = (): ChainScanPiece => ({
+    chainId,
+    stage: 'locked',
+    genesis: null,
+    refundFlags: null,
+    holdings: null,
+    position: null,
+    preorder: null,
+  })
+  const { client, addresses } = reader
+  const launcher = addresses.MemeverseLauncher as Hex | undefined
+  const polend = addresses.POLend as Hex | undefined
+  const splitter = addresses.POLSplitter as Hex | undefined
+  const router = addresses.MemeverseSwapRouter as Hex | undefined
+  if (!launcher || !polend) return pieces
+
+  // Round 1 — genesis ledger: the participation basis on this chain
+  const ledgerCalls = scopes.flatMap(({ id }) => {
+    const verseId = BigInt(id as string)
+    return [
+      { address: launcher, abi: launcherAbi, functionName: 'userGenesisData', args: [verseId, account] },
+      { address: launcher, abi: launcherAbi, functionName: 'userPreorderData', args: [verseId, account] },
+      { address: polend, abi: polendAbi, functionName: 'getUserLeveragedDebt', args: [verseId, account] },
+      { address: launcher, abi: launcherAbi, functionName: 'getUAssetByVerseId', args: [verseId] },
+    ]
+  })
+  const ledgerResults = (await multicallChunked(client, ledgerCalls)) as Array<{
+    status: string
+    result?: unknown
+  }>
+  const uAssetByVerse = scopes.map((_, index) => multicallLeg(ledgerResults[index * 4 + 3]))
+  const uniqueUAssets = [
+    ...new Set(
+      uAssetByVerse.filter(
+        (value): value is string => typeof value === 'string' && value.startsWith('0x'),
+      ),
+    ),
+  ]
+  const uncachedAssets = uniqueUAssets.filter((address) => !uAssetDecimalsCache.has(address))
+  // Round 2 — stage re-read (the head's stage is a subgraph hint; the launcher struct is
+  // the truth) mixed with uncached uAsset decimals. Tuple order
+  // (IMemeverseLauncher.Memeverse, IMemeverseLauncher.sol:44-60): 4=uAsset, 5=currentStage,
+  // 7=memecoin, 8=pol — the pricing legs ride the same read for free.
+  const stageCalls = scopes.map(({ id }) => ({
+    address: launcher,
+    abi: launcherAbi,
+    functionName: 'getMemeverseByVerseId',
+    args: [BigInt(id as string)],
+  }))
+  const stageResults =
+    uncachedAssets.length > 0 || stageCalls.length > 0
+      ? ((await multicallChunked(
+          client,
+          [
+            ...uncachedAssets.map((address) => ({
+              address: address as Hex,
+              abi: erc20ReadAbi,
+              functionName: 'decimals',
+            })),
+            ...stageCalls,
+          ],
+        )) as Array<{ status: string; result?: unknown }>)
+      : []
+  uncachedAssets.forEach((address, index) => {
+    const value = multicallLeg(stageResults[index])
+    if (typeof value === 'number') uAssetDecimalsCache.set(address, value)
+  })
+  const stageByVerse = new Map<string, VerseStage>()
+  const tokensByVerse = new Map<string, { uAsset: string; memecoin: string; pol: string }>()
+  scopes.forEach(({ head }, i) => {
+    const leg = multicallLeg(stageResults[uncachedAssets.length + i])
+    const tuple = leg == null ? [] : tupleArray(leg)
+    stageByVerse.set(head.id, stageFromChain(tuple[5]) ?? head.stage)
+    tokensByVerse.set(head.id, {
+      uAsset: typeof tuple[4] === 'string' ? tuple[4] : ZERO_ADDRESS,
+      memecoin: typeof tuple[7] === 'string' ? tuple[7] : ZERO_ADDRESS,
+      pol: typeof tuple[8] === 'string' ? tuple[8] : ZERO_ADDRESS,
+    })
+  })
+  // Settled-chain preorder entitlements: the claimable preview is msg.sender-scoped (inside a
+  // multicall aggregate the msg.sender is the multicall contract — claim-center precedent), so
+  // each settled verse with a Round-1 preorder position rides its own eth_call with the
+  // account as from; no preorder funds → no call. Memecoin is 18 decimals (OutrunERC20Init
+  // default, same as the voucher legs).
+  const preorderByVerse = new Map<string, { claimable: number | null }>()
+  await Promise.all(
+    scopes.map(async ({ head, id }, index) => {
+      const stage = stageByVerse.get(head.id) ?? head.stage
+      if (stage !== 'locked' && stage !== 'unlocked') return
+      const preorder = multicallLeg(ledgerResults[index * 4 + 1]) as [bigint, bigint, boolean] | null
+      if (preorder == null || (preorder[0] <= 0n && preorder[1] <= 0n)) return
+      const claimable = (await client
+        .readContract({
+          address: launcher,
+          abi: launcherAbi,
+          functionName: 'claimablePreorderMemecoin',
+          args: [BigInt(id as string)],
+          account,
+        })
+        .catch(() => null)) as bigint | null
+      preorderByVerse.set(head.id, {
+        claimable: claimable == null ? null : Number(formatUnits(claimable, 18)),
+      })
+    }),
+  )
+  // Rounds 3-4 — settled-verse voucher wiring + balances (splitter trio, pro-rata legs)
+  const voucherScopes = splitter
+    ? scopes
+        .map((entry, index) => ({ ...entry, index }))
+        .filter(({ head }) => {
+          const stage = stageByVerse.get(head.id) ?? head.stage
+          return stage === 'locked' || stage === 'unlocked'
+        })
+    : []
+  const voucherInfoCalls = voucherScopes.flatMap(({ id }) => {
+    const verseId = BigInt(id as string)
+    return [
+      { address: splitter as Hex, abi: splitterAbi, functionName: 'getPTAndYTAndPOL', args: [verseId] },
+      { address: launcher, abi: launcherAbi, functionName: 'totalNormalFunds', args: [verseId] },
+      { address: launcher, abi: launcherAbi, functionName: 'totalNormalClaimableYT', args: [verseId] },
+      { address: launcher, abi: launcherAbi, functionName: 'normalYTClaimed', args: [verseId, account] },
+    ]
+  })
+  const infoResults = (await multicallChunked(
+    client,
+    voucherInfoCalls,
+  )) as Array<{ status: string; result?: unknown }>
+  const voucherWiring = voucherScopes.map(({ id, index }, i) => {
+    const base = i * 4
+    return {
+      id: id as string,
+      index,
+      trio: multicallLeg(infoResults[base]) as [string, string, string] | null,
+      totalNormalFunds: multicallLeg(infoResults[base + 1]) as bigint | null,
+      totalNormalClaimableYT: multicallLeg(infoResults[base + 2]) as bigint | null,
+      ytClaimed: multicallLeg(infoResults[base + 3]) as boolean | null,
+    }
+  })
+  const wired = voucherWiring.filter(
+    ({ trio }) => trio != null && trio.every((token) => token && token !== ZERO_ADDRESS),
+  )
+  const balanceResults = (await multicallChunked(
+    client,
+    wired.flatMap(({ trio }) => {
+      // getPTAndYTAndPOL returns (pt, yt, pol) — keep the balance legs named in the same
+      // order, never positional into pol/pt/yt
+      const [ptToken, ytToken, polToken] = trio as [string, string, string]
+      return [
+        { address: ptToken as Hex, abi: erc20ReadAbi, functionName: 'balanceOf', args: [account] },
+        { address: ytToken as Hex, abi: erc20ReadAbi, functionName: 'balanceOf', args: [account] },
+        { address: polToken as Hex, abi: erc20ReadAbi, functionName: 'balanceOf', args: [account] },
+      ]
+    }),
+  )) as Array<{ status: string; result?: unknown }>
+  const holdingsByVerse = new Map<string, NonNullable<ParticipationRow['holdings']>>()
+  wired.forEach(({ id, index, totalNormalFunds, totalNormalClaimableYT, ytClaimed }, i) => {
+    const genesis = multicallLeg(ledgerResults[index * 4]) as [bigint, boolean, boolean] | null
+    const holdings = participationHoldings({
+      ptBalance: multicallLeg(balanceResults[i * 3]) as bigint | null,
+      ytBalance: multicallLeg(balanceResults[i * 3 + 1]) as bigint | null,
+      polBalance: multicallLeg(balanceResults[i * 3 + 2]) as bigint | null,
+      userFund: genesis ? genesis[0] : null,
+      totalNormalFunds,
+      totalNormalClaimableYT,
+      ytClaimed,
+    })
+    if (holdings) holdingsByVerse.set(id, holdings)
+  })
+
+  // Rounds 5-6 — locked-position entitlements + pricing/balances (chunked)
+  const positionsByVerse = new Map<string, ParticipationChainPosition>()
+  const lockedScopes = wired.filter(({ id }) => (stageByVerse.get(id) ?? 'locked') === 'locked')
+  if (lockedScopes.length > 0 && router && splitter) {
+    const entitlementResults = (await multicallChunked(
+      client,
+      lockedScopes.flatMap(({ id }) => {
+        const verseId = BigInt(id as string)
+        return [
+          { address: launcher, abi: launcherAbi, functionName: 'normalFeeStates', args: [verseId] },
+          { address: launcher, abi: launcherAbi, functionName: 'userNormalFeeClaims', args: [verseId, account] },
+          { address: polend, abi: polendAbi, functionName: 'getLendMarket', args: [verseId] },
+          { address: polend, abi: polendAbi, functionName: 'totalInterestPaid', args: [verseId, account] },
+          { address: polend, abi: polendAbi, functionName: 'getTotalLeveragedInterest', args: [verseId] },
+          { address: polend, abi: polendAbi, functionName: 'getTotalLeveragedDebt', args: [verseId] },
+          { address: launcher, abi: launcherAbi, functionName: 'auxiliaryLiquidities', args: [verseId] },
+        ]
+      }),
+    )) as Array<{ status: string; result?: unknown }>
+    type EntitlementLegs = {
+      userFund: bigint
+      totalNormalFunds: bigint
+      accUAssetFee: bigint | null
+      accPTFee: bigint | null
+      claimedUAssetFee: bigint | null
+      claimedPTFee: bigint | null
+      totalLeveragedYT: bigint | null
+      totalLeveragedInterest: bigint | null
+      interestPaid: bigint | null
+      totalLeveragedDebt: bigint | null
+      claimableState: boolean
+      auxLp: [bigint, bigint, bigint] | null
+    }
+    const legsByVerse = new Map<string, EntitlementLegs>()
+    lockedScopes.forEach(({ id, index }, i) => {
+      const base = i * 7
+      const feeState = tupleArray(multicallLeg(entitlementResults[base]))
+      const feeClaims = tupleArray(multicallLeg(entitlementResults[base + 1]))
+      const market = tupleArray(multicallLeg(entitlementResults[base + 2]))
+      // getLendMarket field order (IPOLend.sol:19-34): 3=totalLeveragedInterest,
+      // 5=totalLeveragedYT, 6=state
+      const auxLpRaw = tupleArray(multicallLeg(entitlementResults[base + 6]))
+      const genesis = multicallLeg(ledgerResults[index * 4]) as [bigint, boolean, boolean] | null
+      const normalFunds = voucherWiring.find(({ id: vid }) => vid === id)?.totalNormalFunds ?? null
+      const isBigint = (value: unknown): value is bigint => typeof value === 'bigint'
+      legsByVerse.set(id, {
+        userFund: genesis ? genesis[0] : 0n,
+        totalNormalFunds: normalFunds ?? 0n,
+        accUAssetFee: isBigint(feeState[0]) ? feeState[0] : null,
+        accPTFee: isBigint(feeState[1]) ? feeState[1] : null,
+        claimedUAssetFee: isBigint(feeClaims[0]) ? feeClaims[0] : null,
+        claimedPTFee: isBigint(feeClaims[1]) ? feeClaims[1] : null,
+        totalLeveragedYT: isBigint(market[5]) ? market[5] : null,
+        totalLeveragedInterest: isBigint(market[3]) ? market[3] : null,
+        interestPaid: (multicallLeg(entitlementResults[base + 3]) as bigint | null) ?? null,
+        totalLeveragedDebt: (multicallLeg(entitlementResults[base + 5]) as bigint | null) ?? null,
+        claimableState: isBigint(market[6]) && CLAIMABLE_LEND_STATES.has(Number(market[6])),
+        auxLp:
+          auxLpRaw.length >= 3 &&
+          typeof auxLpRaw[0] === 'bigint' &&
+          typeof auxLpRaw[1] === 'bigint' &&
+          typeof auxLpRaw[2] === 'bigint'
+            ? [auxLpRaw[0], auxLpRaw[1], auxLpRaw[2]]
+            : null,
+      })
+    })
+
+    // Leverage-claimed flag: no public getter (claimFlags is private) — one log scan per
+    // user per chain answers it for every verse; a provider-range failure leaves the flags
+    // unknown (scanOk=false → slots null, never a fabricated pending figure).
+    const leverageClaimedByVerse = new Map<string, boolean>()
+    let leverageClaimScanOk = false
+    try {
+      const claimLogs = (await client.getLogs({
+        address: polend,
+        event: CLAIM_LEVERAGED_YT_EVENT[0],
+        args: { user: account },
+        fromBlock: 0n,
+        toBlock: 'latest',
+      } as never)) as unknown as Array<{ args: { verseId?: bigint } }>
+      claimLogs.forEach((log) => {
+        if (log.args.verseId != null) leverageClaimedByVerse.set(log.args.verseId.toString(), true)
+      })
+      leverageClaimScanOk = true
+    } catch {
+      // range/limit failure: slots stay null
+    }
+
+    // Round 6 — pricing + memecoin balance, slot-keyed. PT rides the PT/uAsset pool market
+    // price (2026-11-05 user ruling: YT = POL market − PT market, floor 0).
+    const scopedHeads = new Map(lockedScopes.map(({ id }) => [id, scopes.find(({ id: vid }) => vid === id)?.head]))
+    const raiseAsset = scopedHeads.get(lockedScopes[0].id)?.raiseAsset ?? null
+    const uAssetUsd = await readUAssetUsd(client, chainId, raiseAsset)
+    const pricingContracts: MulticallContract[] = []
+    const pricingSlots: Array<{ id: string; kind: string }> = []
+    const pushPricing = (id: string, kind: string, contract: MulticallContract) => {
+      pricingContracts.push(contract)
+      pricingSlots.push({ id, kind })
+    }
+    const lpSharesByVerse = new Map<string, { std: [bigint, bigint, bigint] | null; lev: [bigint, bigint, bigint] | null }>()
+    const poolFeeTokensByVerse = new Map<string, Array<[string, string]>>()
+    const ownLpPairsByVerse = new Map<string, Array<[string, Hex, Hex]>>()
+    lockedScopes.forEach(({ id }) => {
+      const tokens = tokensByVerse.get(id)
+      const legs = legsByVerse.get(id)
+      if (tokens == null || legs == null) return
+      const { uAsset, memecoin, pol } = tokens
+      const pt = voucherWiring.find(({ id: vid }) => vid === id)?.trio?.[0] ?? ZERO_ADDRESS
+      poolFeeTokensByVerse.set(id, [
+        [memecoin, uAsset],
+        [pol, uAsset],
+        [pt, uAsset],
+        [pt, pol],
+      ])
+      if (memecoin !== ZERO_ADDRESS)
+        pushPricing(id, 'memecoinBalance', {
+          address: memecoin as Hex,
+          abi: erc20ReadAbi,
+          functionName: 'balanceOf',
+          args: [account],
+        })
+      if (memecoin !== ZERO_ADDRESS && uAsset !== ZERO_ADDRESS)
+        pushPricing(id, 'priceMain', {
+          address: router,
+          abi: swapRouterAbi,
+          functionName: 'quoteExactAmountsForLiquidity',
+          args: [memecoin as Hex, uAsset as Hex, REFERENCE_BASE],
+        })
+      if (pol !== ZERO_ADDRESS && uAsset !== ZERO_ADDRESS)
+        pushPricing(id, 'pricePol', {
+          address: router,
+          abi: swapRouterAbi,
+          functionName: 'quoteExactAmountsForLiquidity',
+          args: [pol as Hex, uAsset as Hex, REFERENCE_BASE],
+        })
+      if (pt !== ZERO_ADDRESS && uAsset !== ZERO_ADDRESS)
+        pushPricing(id, 'pricePt', {
+          address: router,
+          abi: swapRouterAbi,
+          functionName: 'quoteExactAmountsForLiquidity',
+          args: [pt as Hex, uAsset as Hex, REFERENCE_BASE],
+        })
+      // LP maker fees across all four pools, owner-keyed (router previewClaimableFees →
+      // hookLens.claimableFees; claimable from Locked, lifecycle.md:15)
+      const feePoolPairs: Array<[Hex, Hex]> = [
+        [memecoin as Hex, uAsset as Hex],
+        [pol as Hex, uAsset as Hex],
+        [pt as Hex, uAsset as Hex],
+        [pt as Hex, pol as Hex],
+      ]
+      feePoolPairs.forEach(([tokenA, tokenB], pool) => {
+        if (tokenA === ZERO_ADDRESS || tokenB === ZERO_ADDRESS) return
+        pushPricing(id, `lpFee${pool}`, {
+          address: router,
+          abi: swapRouterAbi,
+          functionName: 'previewClaimableFees',
+          args: [tokenA, tokenB, account],
+        })
+      })
+      // Own-added aux-pool LP: per-pool LP token views (deployment-stable addresses, cached
+      // across scans) + the wallet's balanceOf legs in the same batch
+      const ownLpPairs: Array<[string, Hex, Hex]> = [
+        ['0', pol as Hex, uAsset as Hex],
+        ['1', pt as Hex, uAsset as Hex],
+        ['2', pt as Hex, pol as Hex],
+      ]
+      ownLpPairsByVerse.set(id, ownLpPairs)
+      ownLpPairs.forEach(([pool, tokenA, tokenB]) => {
+        if (tokenA === ZERO_ADDRESS || tokenB === ZERO_ADDRESS) return
+        const cacheKey = `${chainId}:${id}:${pool}`
+        if (!auxLpTokenCache.has(cacheKey))
+          pushPricing(id, `ownLpToken${pool}`, {
+            address: router,
+            abi: swapRouterAbi,
+            functionName: 'lpToken',
+            args: [tokenA, tokenB],
+          })
+      })
+      const stdLp = auxLpShares(legs.auxLp, legs.userFund, legs.totalNormalFunds)
+      const levLp = leveragedLpShares(legs.auxLp, legs.totalLeveragedDebt, legs.totalNormalFunds)
+      lpSharesByVerse.set(id, { std: stdLp, lev: levLp })
+      const poolPairs: Array<[Hex, Hex]> = [
+        [pol as Hex, uAsset as Hex],
+        [pt as Hex, uAsset as Hex],
+        [pt as Hex, pol as Hex],
+      ]
+      const poolTokensReady = pol !== ZERO_ADDRESS && uAsset !== ZERO_ADDRESS && pt !== ZERO_ADDRESS
+      stdLp?.forEach((units, pool) => {
+        if (!poolTokensReady || units <= 0n) return
+        const [tokenA, tokenB] = poolPairs[pool]
+        pushPricing(id, `stdLp${pool}`, {
+          address: router,
+          abi: swapRouterAbi,
+          functionName: 'quoteExactAmountsForLiquidity',
+          args: [tokenA, tokenB, units],
+        })
+      })
+      levLp?.forEach((units, pool) => {
+        if (!poolTokensReady || units <= 0n) return
+        const [tokenA, tokenB] = poolPairs[pool]
+        pushPricing(id, `levLp${pool}`, {
+          address: router,
+          abi: swapRouterAbi,
+          functionName: 'quoteExactAmountsForLiquidity',
+          args: [tokenA, tokenB, units],
+        })
+      })
+    })
+    const pricingResults = (await multicallChunked(
+      client,
+      pricingContracts,
+    )) as Array<{ status: string; result?: unknown }>
+    const priceByVerse = new Map<string, Map<string, unknown>>()
+    pricingSlots.forEach(({ id, kind }, i) => {
+      const leg = multicallLeg(pricingResults[i])
+      // lpToken views return the per-pool LP token address — deployment-stable, cached for
+      // the balanceOf batch below and every later scan (chain-scoped: per-chain LP tokens
+      // are different contracts)
+      if (kind.startsWith('ownLpToken') && typeof leg === 'string' && leg !== ZERO_ADDRESS) {
+        auxLpTokenCache.set(`${chainId}:${id}:${kind.slice('ownLpToken'.length)}`, leg as Hex)
+      }
+      let byKind = priceByVerse.get(id)
+      if (!byKind) {
+        byKind = new Map()
+        priceByVerse.set(id, byKind)
+      }
+      byKind.set(kind, leg)
+    })
+
+    // Batch B — own-added aux LP: balances (via the LP token addresses cached above) and
+    // their burn quotes, folded per pool in the valuation pass below
+    const ownBalContracts: MulticallContract[] = []
+    const ownBalSlots: Array<{ id: string; pool: string }> = []
+    lockedScopes.forEach(({ id }) => {
+      const pairs = ownLpPairsByVerse.get(id) ?? []
+      pairs.forEach(([pool, , ]) => {
+        const lpAddr = auxLpTokenCache.get(`${chainId}:${id}:${pool}`)
+        if (lpAddr == null) return
+        ownBalContracts.push({
+          address: lpAddr,
+          abi: erc20ReadAbi,
+          functionName: 'balanceOf',
+          args: [account],
+        })
+        ownBalSlots.push({ id, pool })
+      })
+    })
+    if (ownBalContracts.length > 0) {
+      const ownBalResults = (await multicallChunked(
+        client,
+        ownBalContracts,
+      )) as Array<{ status: string; result?: unknown }>
+      const ownUnitsByVerse = new Map<string, Array<number | null>>()
+      ownBalSlots.forEach(({ id, pool }, i) => {
+        const bal = multicallLeg(ownBalResults[i])
+        let units = ownUnitsByVerse.get(id)
+        if (!units) {
+          units = [null, null, null]
+          ownUnitsByVerse.set(id, units)
+        }
+        units[Number(pool)] = typeof bal === 'bigint' ? Number(formatUnits(bal, 18)) : null
+      })
+      const burnContracts: MulticallContract[] = []
+      const burnSlots: Array<{ id: string; pool: number }> = []
+      ownUnitsByVerse.forEach((units, id) => {
+        const pairs = ownLpPairsByVerse.get(id) ?? []
+        units.forEach((unit, pool) => {
+          if (unit == null || unit <= 0) return
+          const pair = pairs[pool]
+          if (pair == null) return
+          burnContracts.push({
+            address: router,
+            abi: swapRouterAbi,
+            functionName: 'quoteExactAmountsForLiquidity',
+            args: [pair[1], pair[2], BigInt(Math.round(unit * 1e18))],
+          })
+          burnSlots.push({ id, pool })
+        })
+      })
+      if (burnContracts.length > 0) {
+        const burnResults = (await multicallChunked(
+          client,
+          burnContracts,
+        )) as Array<{ status: string; result?: unknown }>
+        burnSlots.forEach(({ id, pool }, i) => {
+          let byKind = priceByVerse.get(id)
+          if (!byKind) {
+            byKind = new Map()
+            priceByVerse.set(id, byKind)
+          }
+          byKind.set(`ownBurn${pool}`, multicallLeg(burnResults[i]))
+        })
+      }
+      ownUnitsByVerse.forEach((units, id) => {
+        let byKind = priceByVerse.get(id)
+        if (!byKind) {
+          byKind = new Map()
+          priceByVerse.set(id, byKind)
+        }
+        units.forEach((unit, pool) => {
+          if (unit != null) byKind.set(`ownLpBal${pool}`, unit)
+        })
+      })
+    }
+
+    lockedScopes.forEach(({ id }) => {
+      const legs = legsByVerse.get(id)
+      const tokens = tokensByVerse.get(id)
+      const prices = priceByVerse.get(id)
+      if (legs == null || tokens == null || prices == null) return
+      const n18 = (raw: unknown): number | null =>
+        typeof raw === 'bigint' ? Number(formatUnits(raw, 18)) : null
+      const pairBigints = (raw: unknown): [bigint, bigint] | null => {
+        const tuple = tupleArray(raw)
+        return tuple.length >= 2 && typeof tuple[0] === 'bigint' && typeof tuple[1] === 'bigint'
+          ? [tuple[0], tuple[1]]
+          : null
+      }
+      const ratioOf = (raw: unknown): number | null => {
+        const pair = pairBigints(raw)
+        if (pair == null || pair[0] <= 0n) return null
+        return Number(pair[1]) / Number(pair[0])
+      }
+      const polUAsset = ratioOf(prices.get('pricePol'))
+      const memecoinUAsset = ratioOf(prices.get('priceMain'))
+      const ptUAsset = ratioOf(prices.get('pricePt'))
+      const ytUAsset = impliedYtPriceUAsset(polUAsset, ptUAsset)
+      const uAssetAddrLower = tokens.uAsset.toLowerCase()
+      const memecoinAddrLower = tokens.memecoin.toLowerCase()
+      const ptLower = (voucherWiring.find(({ id: vid }) => vid === id)?.trio?.[0] ?? ZERO_ADDRESS).toLowerCase()
+      const rowSymbol = scopedHeads.get(id)?.symbol ?? ''
+      const fees = normalFeeEntitlement(legs)
+      const leveragedPendingYt = leveragedYtEntitlement({
+        totalLeveragedYT: legs.totalLeveragedYT,
+        totalLeveragedInterest: legs.totalLeveragedInterest,
+        interestPaid: legs.interestPaid,
+        claimed: leverageClaimScanOk ? leverageClaimedByVerse.has(id) : null,
+        claimableState: legs.claimableState,
+      })
+      const shares = lpSharesByVerse.get(id) ?? { std: null, lev: null }
+      const pairPrices: Array<[number | null, number | null]> = [
+        [polUAsset, 1],
+        [ptUAsset, 1],
+        [ptUAsset, polUAsset],
+      ]
+      const poolValue = (pool: number, kindPrefix: string): number | null => {
+        const pair = pairBigints(prices.get(`${kindPrefix}${pool}`))
+        if (pair == null) return null
+        const [basePrice, quotePrice] = pairPrices[pool]
+        return lpBurnValueUAsset(
+          {
+            baseOut: Number(formatUnits(pair[0], 18)),
+            quoteOut: Number(formatUnits(pair[1], 18)),
+          },
+          basePrice,
+          quotePrice,
+        )
+      }
+      const stdValues = shares.std ? [0, 1, 2].map((pool) => poolValue(pool, 'stdLp')) : null
+      const lpSharesValueUAsset =
+        stdValues && stdValues.every((v) => v != null)
+          ? (stdValues as number[]).reduce((sum, v) => sum + (v as number), 0)
+          : null
+      const levValues = shares.lev ? [0, 1, 2].map((pool) => poolValue(pool, 'levLp')) : null
+      const leveragedLpValueUAsset =
+        levValues && levValues.every((v) => v != null)
+          ? (levValues as number[]).reduce((sum, v) => sum + (v as number), 0)
+          : null
+      // Own-added aux LP (wallet-held LP tokens): priced like the std/lev burns
+      const ownUnits = [0, 1, 2].map((pool) => n18(prices.get(`ownLpBal${pool}`)))
+      const ownHasPosition = ownUnits.some((unit) => unit != null && unit > 0)
+      const ownValues = ownHasPosition
+        ? [0, 1, 2].map((pool) => poolValue(pool, 'ownBurn'))
+        : null
+      const ownAuxLpValueUAsset =
+        ownValues && ownValues.every((v) => v != null)
+          ? (ownValues as number[]).reduce((sum, v) => sum + (v as number), 0)
+          : null
+      const settlementResidualUAsset = settlementResidualEstimateUAsset({
+        leveragedLpValueUAsset,
+        totalLeveragedDebt: n18(legs.totalLeveragedDebt),
+        interestPaid: n18(legs.interestPaid),
+        totalLeveragedInterest: n18(legs.totalLeveragedInterest),
+      })
+
+      const modes: ParticipationChainPosition['modes'] = []
+      if (legs.userFund > 0n) modes.push('standard')
+      if ((n18(legs.interestPaid) ?? 0) > 0) modes.push('leverage')
+      if (modes.length === 0) return
+
+      // LP maker fees fold into token-denominated legs (an unpriced leg keeps its token row
+      // but stays out of the folded value — partial sums)
+      const feeTokenPrices: Record<string, number | null> = {
+        [uAssetAddrLower]: 1,
+        [tokens.pol.toLowerCase()]: polUAsset,
+        [ptLower]: ptUAsset,
+        [memecoinAddrLower]: memecoinUAsset,
+      }
+      const unitByAddr: Record<string, string> = {
+        [uAssetAddrLower]: raiseAsset ?? '',
+        [tokens.pol.toLowerCase()]: 'POL',
+        [ptLower]: 'PT',
+        [memecoinAddrLower]: rowSymbol,
+      }
+      const lpFeeLegs: Array<{ unit: string; amount: number }> = []
+      let lpFeesValueUAsset: number | null = null
+      const feePairs = [0, 1, 2, 3].map((pool) => pairBigints(prices.get(`lpFee${pool}`)))
+      const poolFeeTokens = poolFeeTokensByVerse.get(id) ?? []
+      feePairs.forEach((pair, pool) => {
+        const tokenPair = poolFeeTokens[pool]
+        if (pair == null || tokenPair == null) return
+        ;[tokenPair[0], tokenPair[1]].forEach((tokenAddr, side) => {
+          const amount = Number(formatUnits(pair[side], 18))
+          if (amount <= 0) return
+          const lower = tokenAddr.toLowerCase()
+          const unit = unitByAddr[lower] ?? ''
+          const price = feeTokenPrices[lower] ?? null
+          const existing = lpFeeLegs.find((leg) => leg.unit === unit)
+          if (existing) existing.amount += amount
+          else lpFeeLegs.push({ unit, amount })
+          if (price != null && price > 0)
+            lpFeesValueUAsset = (lpFeesValueUAsset ?? 0) + amount * price
+        })
+      })
+      if (lpFeeLegs.length === 0) {
+        lpFeeLegs.length = 0
+        lpFeesValueUAsset = null
+      }
+
+      const memecoinBalance = n18(prices.get('memecoinBalance')) ?? 0
+      const holdings = holdingsByVerse.get(id)
+      const valueUAsset = participationValueUAsset({
+        balances: {
+          pol: holdings?.pol ?? 0,
+          pt: holdings?.pt ?? 0,
+          yt: holdings?.yt ?? 0,
+          memecoin: memecoinBalance,
+        },
+        prices: { memecoinUAsset, polUAsset, ptUAsset, ytUAsset },
+        pendingYt: holdings?.claimableYt ?? null,
+        leveragedPendingYt:
+          leveragedPendingYt == null ? null : Number(formatUnits(leveragedPendingYt, 18)),
+        feeUAsset: fees ? Number(formatUnits(fees.uAsset, 18)) : null,
+        feePt: fees ? Number(formatUnits(fees.pt, 18)) : null,
+        lpSharesValueUAsset,
+        settlementResidualUAsset,
+        lpFeesValueUAsset,
+        ownAuxLpValueUAsset,
+      })
+      positionsByVerse.set(id, {
+        chainId,
+        stage: 'locked',
+        modes,
+        memecoinBalance,
+        valueUAsset,
+        holdings: holdings
+          ? {
+              pol: holdings.pol ?? 0,
+              pt: holdings.pt ?? 0,
+              yt: holdings.yt ?? 0,
+              claimableYt: holdings.claimableYt,
+            }
+          : null,
+        entitlements: {
+          feeUAsset: fees ? Number(formatUnits(fees.uAsset, 18)) : null,
+          feePt: fees ? Number(formatUnits(fees.pt, 18)) : null,
+          lpSharesValueUAsset,
+          lpFeesLegs: lpFeeLegs.length > 0 ? lpFeeLegs : null,
+          lpFeesValueUAsset,
+          ownAuxLpValueUAsset,
+          leveragedPendingYt:
+            leveragedPendingYt == null ? null : Number(formatUnits(leveragedPendingYt, 18)),
+          settlementResidualUAsset,
+          preorder: (() => {
+            const entry = preorderByVerse.get(id)
+            return entry != null ? { claimableMemecoin: entry.claimable } : null
+          })(),
+        },
+        prices: { uAssetUsd, memecoinUAsset, polUAsset, ptUAsset, ytUAsset },
+      })
+    })
+  }
+
+  // Piece assembly: every scanned (verse, chain) head lands one piece
+  scopes.forEach(({ head }, index) => {
+    const stage = stageByVerse.get(head.id) ?? head.stage
+    let piece = pieces.get(head.id)
+    if (piece == null) {
+      piece = makePiece()
+      pieces.set(head.id, piece)
+    }
+    piece.stage = stage
+    if (stage === 'locked' || stage === 'unlocked') {
+      const holdings = holdingsByVerse.get(head.id)
+      if (holdings) piece.holdings = holdings
+      const position = positionsByVerse.get(head.id)
+      if (position) {
+        piece.position = { ...position, chainId, stage }
+        piece.stage = stage
+      } else if (stage === 'locked') {
+        // locked chain without a priced position still surfaces its holdings section
+        piece.position = null
+      }
+      const preorderEntry = preorderByVerse.get(head.id)
+      piece.preorder =
+        preorderEntry != null ? { claimableMemecoin: preorderEntry.claimable } : null
+      return
+    }
+    const genesis = multicallLeg(ledgerResults[index * 4]) as [bigint, boolean, boolean] | null
+    const preorder = multicallLeg(ledgerResults[index * 4 + 1]) as [bigint, bigint, boolean] | null
+    const leveragedDebt = multicallLeg(ledgerResults[index * 4 + 2]) as bigint | null
+    const uAsset = uAssetByVerse[index]
+    if (!genesis || !preorder || leveragedDebt == null || typeof uAsset !== 'string') return
+    const decimals = uAssetDecimalsCache.get(uAsset)
+    if (decimals == null) return
+    // stakeRoute is not derivable on-chain (the ledger records uAsset regardless of the pay
+    // route) — the stake badge stays a sample-only marker
+    const totals = participationTotals(genesis[0], preorder[0], leveragedDebt, decimals)
+    piece.genesis = totals ? { ...totals, stakeRoute: false } : null
+    piece.refundFlags = { normal: Boolean(genesis[1]), preorder: Boolean(preorder[2]) }
+  })
+  return pieces
+}
 
 export function ParticipationsZone({
   locale,
@@ -253,22 +1696,23 @@ export function ParticipationsZone({
   locale: Locale
   /** SSR sample rows (SSR participations; empty on onchain builds) */
   rows: ParticipationRow[]
-  /** Genesis-stage verse heads eligible for the live scan (empty legs never render rows) */
+  /** One head per (verse, landed chain) — each head scans on its own chain */
   candidates: ParticipationCandidate[]
 }) {
   const copy = getCopy(locale).portfolio.participations
   const [claimableOnly, setClaimableOnly] = useState(false)
+  // Inline claim: the tile's intent opens the claim dialog; the write happens on this page
+  const [claimIntent, setClaimIntent] = useState<ParticipationClaimIntent | null>(null)
   const center = useAccountCenter()
   const real = center.source === 'real'
-  const walletReady = real && center.connected && center.address != null && center.chainId != null
-  const providerReader = useWalletProviderReader(walletReady ? (center.chainId as number) : null)
+  const walletReady = real && center.connected && center.address != null
   const [liveRows, setLiveRows] = useState<ParticipationRow[] | null>(null)
   // Focus re-read: participations confirmed elsewhere (verse page in this tab included) bump
   // the on-chain ledgers without remounting this zone.
   const [readNonce, setReadNonce] = useState(0)
 
   useEffect(() => {
-    if (!walletReady || providerReader == null) return
+    if (!walletReady) return
     const onFocus = () => {
       if (document.visibilityState === 'visible') setReadNonce((nonce) => nonce + 1)
     }
@@ -278,228 +1722,232 @@ export function ParticipationsZone({
       document.removeEventListener('visibilitychange', onFocus)
       window.removeEventListener('focus', onFocus)
     }
-  }, [walletReady, providerReader])
+  }, [walletReady])
 
-  // Live scan (onchain builds): the wallet's genesis legs for every genesis-stage verse on the
-  // wallet's current chain — one ledger multicall round (4 reads per verse); the decimals round
-  // only runs for uAssets missing from the session cache (steady state = one round trip), never
-  // one RPC per verse per read.
+  // Live scan (onchain builds): every landed chain scans in parallel on its own browser
+  // client (three chains ≈ 3× the single-chain RPC budget, all chunked at 100 legs); the
+  // per-chain pieces then fold back into one row per verse.
   useEffect(() => {
-    if (!walletReady || providerReader == null) return
+    if (!walletReady) return
     const account = center.address as Hex
-    const chainId = center.chainId as number
-    const launcher = providerReader.addresses.MemeverseLauncher as Hex | undefined
-    const polend = providerReader.addresses.POLend as Hex | undefined
-    const splitter = providerReader.addresses.POLSplitter as Hex | undefined
-    if (!launcher || !polend) return
-    const scoped = candidates
-      .map((head) => ({ head, id: parseVerseIdParam(head.id) }))
-      .filter((entry) => entry.id != null && entry.head.execChain === chainId)
-    if (scoped.length === 0) {
+    const chainIds = browserReadChainIds()
+    const readers = chainIds
+      .map((cid) => ({ cid, reader: chainReader(cid) }))
+      .filter((entry): entry is { cid: number; reader: ChainReader } => entry.reader != null)
+    const scopesByChain = new Map<number, Array<{ head: ParticipationCandidate; id: string }>>()
+    candidates.forEach((head) => {
+      const id = parseVerseIdParam(head.id)
+      if (id == null) return
+      if (!readers.some((entry) => entry.cid === head.execChain)) return
+      let list = scopesByChain.get(head.execChain)
+      if (!list) {
+        list = []
+        scopesByChain.set(head.execChain, list)
+      }
+      list.push({ head, id })
+    })
+    const scopedCount = [...scopesByChain.values()].reduce((sum, list) => sum + list.length, 0)
+    if (scopedCount === 0) {
       setLiveRows([])
       publishLiveParticipations(false)
+      publishParticipationUsdTotal(account, null)
       return
     }
     let cancelled = false
     void (async () => {
       try {
-        const ledgerCalls = scoped.flatMap(({ id }) => {
-          const verseId = BigInt(id as string)
-          return [
-            { address: launcher, abi: launcherAbi, functionName: 'userGenesisData', args: [verseId, account] },
-            { address: launcher, abi: launcherAbi, functionName: 'userPreorderData', args: [verseId, account] },
-            // Leverage leg = the on-chain participation basis (interest → debt principal at
-            // the verse rate); totalInterestPaid is the refund-cost ledger
-            { address: polend, abi: polendAbi, functionName: 'getUserLeveragedDebt', args: [verseId, account] },
-            { address: launcher, abi: launcherAbi, functionName: 'getUAssetByVerseId', args: [verseId] },
-          ]
-        })
-        const ledgerResults = (await providerReader.client.multicall({
-          contracts: ledgerCalls,
-          allowFailure: true,
-        })) as Array<{ status: string; result?: unknown }>
-        const uAssetByVerse = scoped.map((_, index) => multicallLeg(ledgerResults[index * 4 + 3]))
-        const uniqueUAssets = [
+        // Raise-uAsset USD rates price the genesis-stage principal (UUSD rides PSM par;
+        // native-fed symbols read one landed chain's feed — one rate per symbol, resolved
+        // alongside the scans)
+        const uAssetSymbols = [
           ...new Set(
-            uAssetByVerse.filter(
-              (value): value is string => typeof value === 'string' && value.startsWith('0x'),
-            ),
+            candidates
+              .map((head) => head.raiseAsset)
+              .filter((symbol): symbol is string => symbol != null),
           ),
         ]
-        const uncachedAssets = uniqueUAssets.filter((address) => !uAssetDecimalsCache.has(address))
-        // Round 2 mixes every leg that depends only on the ledger round: uncached uAsset
-        // decimals plus the on-chain stage re-read — the head's stage is a subgraph hint
-        // (portfolio-page comment) and the indexer can lag or regress (2026-10-31: OSMK
-        // on-chain Stage=2 while the subgraph entity read genesis), so the voucher scope
-        // is decided on the launcher struct, not the head. Index 5 = currentStage
-        // (execution-reads readVerseAddresses tuple-order precedent).
-        const stageCalls = scoped.map(({ id }) => ({
-          address: launcher,
-          abi: launcherAbi,
-          functionName: 'getMemeverseByVerseId',
-          args: [BigInt(id as string)],
-        }))
-        const stageResults =
-          uncachedAssets.length > 0 || stageCalls.length > 0
-            ? ((await providerReader.client.multicall({
-                contracts: [
-                  ...uncachedAssets.map((address) => ({
-                    address: address as Hex,
-                    abi: erc20ReadAbi,
-                    functionName: 'decimals',
-                  })),
-                  ...stageCalls,
-                ],
-                allowFailure: true,
-              })) as Array<{ status: string; result?: unknown }>)
-            : []
-        uncachedAssets.forEach((address, index) => {
-          const value = multicallLeg(stageResults[index])
-          if (typeof value === 'number') uAssetDecimalsCache.set(address, value)
-        })
-        const stageByVerse = new Map<string, VerseStage>()
-        scoped.forEach(({ head }, i) => {
-          const leg = multicallLeg(stageResults[uncachedAssets.length + i])
-          const tuple = leg == null ? [] : tupleArray(leg)
-          stageByVerse.set(head.id, stageFromChain(tuple[5]) ?? head.stage)
-        })
-        // Settled-verse voucher rows (locked/unlocked): holdings come from the splitter token
-        // trio + balances, not the genesis ledger — scoped with their ledger index for the
-        // pro-rata leg
-        const voucherScopes = splitter
-          ? scoped
-              .map((entry, index) => ({ ...entry, index }))
-              .filter(({ head }) => {
-                const stage = stageByVerse.get(head.id) ?? head.stage
-                return stage === 'locked' || stage === 'unlocked'
-              })
-          : []
-        // Round 3, only resolved settled verses: splitter token trio + the YT pro-rata legs
-        // (explicit-arg reads, claim-center's batch shape)
-        const voucherInfoCalls = voucherScopes.flatMap(({ id }) => {
-          const verseId = BigInt(id as string)
-          return [
-            { address: splitter as Hex, abi: splitterAbi, functionName: 'getPTAndYTAndPOL', args: [verseId] },
-            { address: launcher, abi: launcherAbi, functionName: 'totalNormalFunds', args: [verseId] },
-            { address: launcher, abi: launcherAbi, functionName: 'totalNormalClaimableYT', args: [verseId] },
-            { address: launcher, abi: launcherAbi, functionName: 'normalYTClaimed', args: [verseId, account] },
-          ]
-        })
-        const infoResults =
-          voucherInfoCalls.length > 0
-            ? ((await providerReader.client.multicall({
-                contracts: voucherInfoCalls,
-                allowFailure: true,
-              })) as Array<{ status: string; result?: unknown }>)
-            : []
-        const voucherWiring = voucherScopes.map(({ id, index }, i) => {
-          const base = i * 4
-          return {
-            id: id as string,
-            index,
-            trio: multicallLeg(infoResults[base]) as [string, string, string] | null,
-            totalNormalFunds: multicallLeg(infoResults[base + 1]) as bigint | null,
-            totalNormalClaimableYT: multicallLeg(infoResults[base + 2]) as bigint | null,
-            ytClaimed: multicallLeg(infoResults[base + 3]) as boolean | null,
-          }
-        })
-        // Round 4, only verses whose trio resolved to deployed tokens: three balanceOf legs.
-        // POL/PT/YT share the OutrunERC20 fixed 18 decimals, so no per-token decimals round.
-        const wired = voucherWiring.filter(
-          ({ trio }) => trio != null && trio.every((token) => token && token !== ZERO_ADDRESS),
-        )
-        const balanceResults =
-          wired.length > 0
-            ? ((await providerReader.client.multicall({
-                contracts: wired.flatMap(({ trio }) => {
-                  // getPTAndYTAndPOL returns (pt, yt, pol) — keep the balance legs named in
-                  // the same order, never positional into pol/pt/yt
-                  const [ptToken, ytToken, polToken] = trio as [string, string, string]
-                  return [
-                    { address: ptToken as Hex, abi: erc20ReadAbi, functionName: 'balanceOf', args: [account] },
-                    { address: ytToken as Hex, abi: erc20ReadAbi, functionName: 'balanceOf', args: [account] },
-                    { address: polToken as Hex, abi: erc20ReadAbi, functionName: 'balanceOf', args: [account] },
-                  ]
-                }),
-                allowFailure: true,
-              })) as Array<{ status: string; result?: unknown }>)
-            : []
-        const holdingsByVerse = new Map<string, NonNullable<ParticipationRow['holdings']>>()
-        wired.forEach(({ id, index, totalNormalFunds, totalNormalClaimableYT, ytClaimed }, i) => {
-          // The pro-rata base is the round-1 genesis leg (claim-center's userFund slot); a
-          // failed ledger leg nulls it and skips the row
-          const genesis = multicallLeg(ledgerResults[index * 4]) as [bigint, boolean, boolean] | null
-          const holdings = participationHoldings({
-            ptBalance: multicallLeg(balanceResults[i * 3]) as bigint | null,
-            ytBalance: multicallLeg(balanceResults[i * 3 + 1]) as bigint | null,
-            polBalance: multicallLeg(balanceResults[i * 3 + 2]) as bigint | null,
-            userFund: genesis ? genesis[0] : null,
-            totalNormalFunds,
-            totalNormalClaimableYT,
-            ytClaimed,
+        const [chainResults, uAssetUsdBySymbol] = await Promise.all([
+          Promise.all(
+            readers
+              .filter(({ cid }) => scopesByChain.has(cid))
+              .map(async ({ cid, reader }) => ({
+                cid,
+                pieces: await scanVerseChain(cid, scopesByChain.get(cid) ?? [], reader, account),
+              })),
+          ),
+          (async () => {
+            const rates: Record<string, number | null> = {}
+            for (const symbol of uAssetSymbols) {
+              rates[symbol] = null
+              for (const { cid, reader } of readers) {
+                const rate = await readUAssetUsd(reader.client, cid, symbol)
+                if (rate != null) {
+                  rates[symbol] = rate
+                  break
+                }
+              }
+            }
+            return rates
+          })(),
+        ])
+        if (cancelled) return
+
+        // Fold the per-chain pieces back into one row per verse
+        const byVerse = new Map<
+          string,
+          { head: ParticipationCandidate; pieces: ChainScanPiece[] }
+        >()
+        chainResults.forEach(({ pieces }) => {
+          pieces.forEach((piece, vid) => {
+            let entry = byVerse.get(vid)
+            if (!entry) {
+              // The verse-level head fields (symbol/raiseAsset/dates) are chain-invariant
+              const head = candidates.find((candidate) => parseVerseIdParam(candidate.id) === vid)
+              if (head == null) return
+              entry = { head, pieces: [] }
+              byVerse.set(vid, entry)
+            }
+            entry.pieces.push(piece)
           })
-          if (holdings) holdingsByVerse.set(id, holdings)
         })
+
         const next: ParticipationRow[] = []
-        scoped.forEach(({ head }, index) => {
-          // Grouping rides the on-chain stage (fallback: the head's subgraph stage when the
-          // struct leg failed) — a verse the indexer shows as genesis can already be locked
-          const stage = stageByVerse.get(head.id) ?? head.stage
+        byVerse.forEach(({ head, pieces }) => {
+          // Group assignment: any locked chain pins the row to Locked (the funds are still
+          // locked there); refund outranks genesis (the one-shot refund claim is the
+          // time-sensitive leg); all-genesis stays Genesis; otherwise Unlocked
+          const stage: VerseStage = pieces.some((piece) => piece.stage === 'locked')
+            ? 'locked'
+            : pieces.some((piece) => piece.stage === 'refund')
+              ? 'refund'
+              : pieces.some((piece) => piece.stage === 'genesis')
+                ? 'genesis'
+                : 'unlocked'
           const verse: ParticipationRow['verse'] = { ...head, stage }
-          // Settled rows show voucher holdings; a verse whose wiring or balances failed has
-          // no row (null 不渲染) — never a genesis-style fallback row
-          if (stage === 'locked' || stage === 'unlocked') {
-            const holdings = holdingsByVerse.get(head.id)
-            if (holdings) next.push({ verse, genesis: null, holdings })
+          if (stage === 'genesis' || stage === 'refund') {
+            // Legacy genesis anatomy: the per-chain participation totals fold in uAsset
+            // units (same raiseAsset across chains)
+            const totals = pieces
+              .map((piece) => piece.genesis)
+              .filter((t): t is NonNullable<ParticipationRow['genesis']> => t != null)
+            if (totals.length === 0) return
+            const sum = (pick: (t: NonNullable<ParticipationRow['genesis']>) => number): number =>
+              totals.reduce((sum, t) => sum + pick(t), 0)
+            // Refund rows fold the unrefunded portion per chain: the contract never zeroes
+            // refunded funds, so the ledger's isRefunded flags are the only truth — a chain
+            // whose flag read failed contributes nothing (never asserts unrefunded)
+            const unrefunded =
+              stage === 'refund'
+                ? sumUsd(
+                    pieces.map((piece) => {
+                      if (piece.genesis == null || piece.refundFlags == null) return null
+                      return (
+                        (piece.refundFlags.normal ? 0 : piece.genesis.normal) +
+                        (piece.refundFlags.preorder ? 0 : piece.genesis.preorder)
+                      )
+                    }),
+                  )
+                : null
+            next.push({
+              verse,
+              genesis: {
+                total: sum((t) => t.total),
+                normal: sum((t) => t.normal),
+                leverage: sum((t) => t.leverage),
+                preorder: sum((t) => t.preorder),
+                stakeRoute: false,
+              },
+              holdings: null,
+              chains: null,
+              totalUAsset: null,
+              unrefundedTotal: stage === 'refund' ? unrefunded : undefined,
+            })
             return
           }
-          const genesis = multicallLeg(ledgerResults[index * 4]) as [bigint, boolean, boolean] | null
-          const preorder = multicallLeg(ledgerResults[index * 4 + 1]) as [bigint, bigint, boolean] | null
-          const leveragedDebt = multicallLeg(ledgerResults[index * 4 + 2]) as bigint | null
-          const uAsset = uAssetByVerse[index]
-          if (!genesis || !preorder || leveragedDebt == null || typeof uAsset !== 'string') return
-          const decimals = uAssetDecimalsCache.get(uAsset)
-          if (decimals == null) return
-          const totals = participationTotals(genesis[0], preorder[0], leveragedDebt, decimals)
-          if (!totals) return
+          const chainPositions: ParticipationChainPosition[] = pieces
+            .filter((piece) => piece.holdings != null || piece.position != null)
+            .map((piece) =>
+              piece.position != null
+                ? piece.position
+                : {
+                    chainId: piece.chainId,
+                    stage: piece.stage,
+                    modes: [] as ParticipationMode[],
+                    holdings: piece.holdings
+                      ? {
+                          pol: piece.holdings.pol ?? 0,
+                          pt: piece.holdings.pt ?? 0,
+                          yt: piece.holdings.yt ?? 0,
+                          claimableYt: piece.holdings.claimableYt,
+                        }
+                      : null,
+                    memecoinBalance: 0,
+                    valueUAsset: null,
+                    entitlements: {
+                      feeUAsset: null,
+                      feePt: null,
+                      lpSharesValueUAsset: null,
+                      lpFeesLegs: null,
+                      lpFeesValueUAsset: null,
+                      ownAuxLpValueUAsset: null,
+                      leveragedPendingYt: null,
+                      settlementResidualUAsset: null,
+                      preorder: piece.preorder ?? null,
+                    },
+                    prices: {
+                      uAssetUsd: null,
+                      memecoinUAsset: null,
+                      polUAsset: null,
+                      ptUAsset: null,
+                      ytUAsset: null,
+                    },
+                  },
+            )
+          if (chainPositions.length === 0) return
+          const totalUAsset = sumUsd(chainPositions.map((chain) => chain.valueUAsset))
           next.push({
             verse,
-            // stakeRoute is not derivable on-chain (the ledger records uAsset regardless of the
-            // pay route) — the stake badge stays a sample-sample marker
-            genesis: {
-              total: totals.total,
-              normal: totals.normal,
-              leverage: totals.leverage,
-              preorder: totals.preorder,
-              stakeRoute: false,
-            },
+            genesis: null,
             holdings: null,
+            chains: chainPositions,
+            totalUAsset,
           })
         })
         next.sort((a, b) => a.verse.id.localeCompare(b.verse.id))
         if (!cancelled) {
           setLiveRows(next)
           publishLiveParticipations(next.length > 0)
+          publishParticipationUsdTotal(account, participationTotalUsd(next, uAssetUsdBySymbol))
         }
       } catch {
-        // wholesale read failure → keep the list hidden (no fabricated rows)
+        // wholesale read failure → keep the list hidden (no fabricated rows, no fabricated totals)
         if (!cancelled) {
           setLiveRows(null)
           publishLiveParticipations(false)
+          publishParticipationUsdTotal(account, null)
         }
       }
     })()
     return () => {
       cancelled = true
     }
-  }, [walletReady, center.address, center.chainId, providerReader, candidates, readNonce])
+  }, [walletReady, center.address, candidates, readNonce])
 
   const displayRows = !real ? rows : (liveRows ?? [])
   const rowsToRender = displayRows
-  const claimableCount = rowsToRender.filter((row) => (row.holdings?.claimableYt ?? 0) > 0).length
-  const visible = claimableOnly
-    ? rowsToRender.filter((row) => (row.holdings?.claimableYt ?? 0) > 0)
-    : rowsToRender
+  const hasClaimable = (row: ParticipationRow): boolean =>
+    (row.holdings?.claimableYt ?? 0) > 0 ||
+    (row.chains ?? []).some(
+      (chain) =>
+        (chain.holdings?.claimableYt ?? 0) > 0 ||
+        (chain.entitlements.leveragedPendingYt ?? 0) > 0 ||
+        (chain.entitlements.preorder?.claimableMemecoin ?? 0) > 0 ||
+        (chain.entitlements.feeUAsset ?? 0) > 0 ||
+        (chain.entitlements.feePt ?? 0) > 0 ||
+        (chain.entitlements.lpFeesLegs ?? []).some((leg) => leg.amount > 0),
+    )
+  const claimableCount = rowsToRender.filter(hasClaimable).length
+  const visible = claimableOnly ? rowsToRender.filter(hasClaimable) : rowsToRender
 
   const filterToggle = claimableCount > 0 && (
     <nav className="pf-participations__filter" aria-label={copy.filterClaimable}>
@@ -528,10 +1976,31 @@ export function ParticipationsZone({
   return (
     <section className="pf-participations" id="pf-participations">
       <SectionHeading title={copy.title} description={copy.sub} aside={filterToggle} />
+      {claimIntent != null && (
+        <ParticipationClaimDialog
+          locale={locale}
+          open
+          intent={claimIntent}
+          onSuccess={() => setReadNonce((nonce) => nonce + 1)}
+          onDismiss={() => setClaimIntent(null)}
+        />
+      )}
       <div className="pf-participations__groups">
         {GROUP_ORDER.map((stage) => {
           const group = visible.filter((row) => row.verse.stage === stage)
           if (group.length === 0) return null
+          // Stage summary (the scale anchor): the omnichain priced total across the group's
+          // rows, sub-hero tier (components.md:88 — the page total-assets hero stays the only
+          // hero readout)
+          const groupUsd = sumUsd(
+            group.map((row) =>
+              sumUsd(
+                (row.chains ?? []).map((chain) =>
+                  toUsd(chain.valueUAsset, chain.prices.uAssetUsd),
+                ),
+              ),
+            ),
+          )
           return (
             <div key={stage} className="pf-participations__group" data-stage={stage}>
               {/* Panelization: material/shadow follow the .pf-panel primitive; the stage line =
@@ -540,11 +2009,22 @@ export function ParticipationsZone({
                 <i className="pf-participations__stage-line" aria-hidden="true" />
                 <header className="pf-participations__group-head">
                   <StageBadge stage={stage} locale={locale} />
+                  {groupUsd != null ? (
+                    <span className="pf-participations__group-total" data-numeric>
+                      {`${copy.groupTotal} ≈ $${fmtUsd(groupUsd, locale)}`}
+                    </span>
+                  ) : null}
                   <span data-numeric>{group.length}</span>
                 </header>
                 <ul className="pf-participations__list">
                   {group.map((row) => (
-                    <ParticipationRow key={row.verse.id} locale={locale} row={row} />
+                    <ParticipationRowItem
+                      key={row.verse.id}
+                      locale={locale}
+                      row={row}
+                      claimResolving={claimIntent != null}
+                      onClaimTile={setClaimIntent}
+                    />
                   ))}
                 </ul>
               </div>

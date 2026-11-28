@@ -14,8 +14,6 @@ const redeemState = vi.hoisted(() => ({
   account: {
     source: 'real' as string,
     connected: true,
-    chainId: 97 as number | null,
-    chainSupported: true,
     address: '0xabc' as string | null,
   },
   tx: {
@@ -36,6 +34,9 @@ vi.mock('@/components/global/use-account-center', () => ({
     connectAction: () => undefined,
     switchChainAction: async () => false,
   }),
+}));
+vi.mock('@/components/global/page-chain-provider', () => ({
+  usePageChain: () => ({ pageChainId: 11155111, setPageChain: vi.fn() }),
 }));
 vi.mock('@/components/global/use-tx-center', () => ({
   useTxCenter: () => redeemState.tx,
