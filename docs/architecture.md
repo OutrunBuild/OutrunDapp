@@ -347,7 +347,7 @@ contracts/abi/<abiVersion>/*.json
 contracts/abi/<abiVersion>/manifest.json
 ```
 
-`<abiVersion>` 由 `scripts/deployment-schema.mjs` 的 `CURRENT_ABI_VERSION` 决定（取值随该常量，本节不重复登记）；当前发布目录为 `v1-rc3/`，被取代的 RC 目录按 §36 口径移除。
+`<abiVersion>` 由 `scripts/deployment-schema.mjs` 的 `CURRENT_ABI_VERSION` 决定（取值随该常量，本节不重复登记）；当前发布目录为 `v1-rc4/`，被取代的 RC 目录按 §36 口径移除。
 
 manifest 记录：
 
@@ -767,3 +767,12 @@ B6-FR-P3-002（首页生命周期段 14px 品红信号标题与「正文与小�
 fixture 第二数据源整体退场：删除 `fixtures/**`、`lib/data/{fixture-repository,source-flag,source-resolver}.ts`、`scripts/` 下的 fixture 生成与边界脚本、`next.config.ts` 的 `OUTRUN_DATA_SOURCE` 构建别名以及 `dev:fixture`/`build:fixture`；页面与领域组件统一经 `lib/data/site-data.ts` 取数，测试用 `tests/support/verse.ts` 这类显式样本工厂构造行（§1、§8、§9 与 AGENTS/页面 brief 同步改写）。e2e 随之收缩为「测试网冒烟 + axe」：`e2e/visual.spec.ts` 与像素基线删除，`e2e/smoke.spec.ts` 承接路由冒烟，弹窗态覆盖移交 `agent-browser` 人工验收。
 
 ABI 版本从 `v1-rc2` 升到 `v1-rc3`（Memeverse `3aaa71668ab8001e75b2cbbe0a15200c8ed38e42`、OutStake `4326369266c1cdee4c7fc78820f038f5b0091e59`、Kernel `cd697c7e21715d015e0643af22310a99aa17433b`）：`contracts/abi/v1-rc3/` 为 38 份 ABI + manifest，三链 `deployments/*.json` 的 `abiVersion` 同步为 `v1-rc3` 并随重部署更新地址与 codehash。本轮同时改变目录保留口径：`v1-rc/` 与 `v1-rc2/` 不再随树保留（§30 的「整目录冻结不动」只描述该轮做法，对之后的 RC 轮不再适用），被取代目录的移除条件是该版本已被 `deployments/*.json` 整体取代、且 git 历史保留原字节；回滚依据为 git 历史 + manifest 的 `abiVersion`/commit 登记。`ABI_VERSIONS` 仍保留历史版本名，使以旧版本号记录的产物可解析。§8 的发布目录表述同步为 `v1-rc3/`；主网 `v1` 冻结后的保留纪律（§8「生产前端保留旧 ABI」）不受本轮影响。
+
+## 37. 架构修订记录（2026-11-29，nonce-8 地址切换 + ABI v1-rc4 轮 + subgraph 守卫轮）
+
+合约整体换代到 nonce-8（Ethereum/Base/Arbitrum Sepolia，CENTER_CHAIN=sepolia）后，前端产物按 §2.2/§36 流程整体重生成。要点：
+
+- ABI 版本从 `v1-rc3` 升到 `v1-rc4`（Memeverse `bf272713c5504ce75394f44023397d60d6b6427d`、OutStake `9ff17a7a7f11903ee828f26bae11873c8ec524c5`、Kernel 引脚不变）：`contracts/abi/v1-rc4/` 为 38 份 ABI + manifest。38 份中 36 份与 rc3 字节一致；语义变化仅两处——registrar 本轮换代为 UUPS 形态，`MemeverseRegistrarOmnichain.json` 由 `MemeverseRegistrarOmnichainUpgradeable.json` 取代（新增 upgradeToAndCall/proxiableUUID/initialize 与升级守卫错误面），`MemeverseRegistrationCenterUpgradeable.json` 增加 `lzDecodeParam(bytes)` 与 5 参 `RegistrationFailed`（纯增量，前端与 subgraph 均无既有消费点）。`v1-rc3/` 已按 §36 口径移除。
+- `deployments/{11155111,84532,421614}.json` 全量指向 nonce-8 地址（deploymentBlock 12057870/54093157/325761454），`abiVersion=v1-rc4`；`lib/web3/abis.ts` 26 个 import 同步切目录并随 registrar 改名。
+- subgraph 三网（outrun-eth/base/arbitrum-sepolia）以 v1.9 重部署，yaml 由 `gen-subgraph-config.mjs` 从新 deployments 重生成。本轮修复两处映射缺陷：(1) 部署清单实例键曾被 sweep 的 `(impl)` 实现行污染（`OutrunPSM.UBNB) (impl` 类垃圾键，进而生成引用不存在 handler 的 datasource，会在首个 CDP 事件处冻结索引）——generator 的实例过滤器现在排除 `(impl)` 行；(2) StakingPosition 家族改为按链映射文件（eth `src/outstake-eth.ts`：UETH/UUSD/aUSDC/sUSDS；base `src/outstake-base.ts`：aUSDC/aUSDC(AaveV3)/sUSDS；arb 共享 `src/outstake.ts`：aUSDC/sUSDS；BSC slisBNB 先例不变），并在 `gen-subgraph-config.mjs` 增加 fail-closed 守卫：任何 datasource 引用的 handler 未被其映射文件 export 时直接拒绝生成 yaml。
+- 运行时参数随换代同步：interop `oftReceiveGasLimit/omnichainStakingGasLimit` = 450000/1250000、launcher `oftReceiveGasLimit/yieldDispatcherGasLimit` = 500000/500000（测试网升级后 115k/135k 预算会令 executor 投递 OOG；见 Memeverse 仓 docs/operations.md gas 表）。

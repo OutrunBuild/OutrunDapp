@@ -17,8 +17,22 @@ const repo = join(dirname(fileURLToPath(import.meta.url)), '..');
 // accepts these, aliases like bnb-testnet/bsc-testnet are rejected as "network is not supported");
 // file = the manifest file name, decoupled so repo naming stays independent of registry ids
 const NETWORKS = [
-  { key: 'sepolia', chainId: '11155111', file: 'ethereum-sepolia' },
-  { key: 'base-sepolia', chainId: '84532', file: 'base-sepolia' },
+  // stakingPositionMapping: per-chain StakingPosition mapping file — codegen event classes are
+  // nominal per datasource name and each chain's manifest only emits the SP families deployed
+  // there, so a shared file cannot import chain-specific families (same reason outstake-slisbnb
+  // exists for BSC Testnet)
+  {
+    key: 'sepolia',
+    chainId: '11155111',
+    file: 'ethereum-sepolia',
+    stakingPositionMapping: 'src/outstake-eth.ts',
+  },
+  {
+    key: 'base-sepolia',
+    chainId: '84532',
+    file: 'base-sepolia',
+    stakingPositionMapping: 'src/outstake-base.ts',
+  },
   { key: 'arbitrum-sepolia', chainId: '421614', file: 'arbitrum-sepolia' },
 ];
 const deployment = (chainId) =>
@@ -28,7 +42,11 @@ const deployment = (chainId) =>
 // deployment manifest — a slightly earlier start only re-scans empty blocks, never misses events.
 
 const camel = (s) => {
-  const cased = s.replace(/[^A-Za-z0-9]+(.)/g, (_, c) => c.toUpperCase());
+  // case-boundary promotion first, then strip residual non-alphanumerics (e.g. the trailing ')'
+  // of an instance key like "aUSDC(AaveV3)") — identifiers must be clean [A-Za-z0-9]
+  const cased = s
+    .replace(/[^A-Za-z0-9]+(.)/g, (_, c) => c.toUpperCase())
+    .replace(/[^A-Za-z0-9]/g, '');
   return cased.charAt(0).toUpperCase() + cased.slice(1).toLowerCase();
 };
 
@@ -394,12 +412,13 @@ for (const net of NETWORKS) {
     for (const key of keys.filter((k) => k.startsWith(prefix))) {
       const suffix = camel(key.slice(prefix.length)); // UETH -> Ueth, slisBNB -> Slisbnb
       // StakingPosition variants split per chain: slisBNB exists on BSC Testnet only and gets its
-      // own mapping file so remote manifests never compile its generated imports
+      // own mapping file so remote manifests never compile its generated imports; the remaining
+      // families differ per chain (eth UETH/UUSD, base aUSDC(AaveV3), default aUSDC/sUSDS)
       const resolvedFile =
         file === null
           ? suffix === 'Slisbnb'
             ? 'src/outstake-slisbnb.ts'
-            : 'src/outstake.ts'
+            : (net.stakingPositionMapping ?? 'src/outstake.ts')
           : file;
       const sourceName =
         prefix === 'OutrunPSM.'
@@ -413,6 +432,18 @@ for (const net of NETWORKS) {
                 : `UAsset${suffix}`;
       // one handler per family instance (codegen event types are per-source nominal classes)
       const scopedHandlers = handlers.map(([event, handler]) => [event, `${handler}${suffix}`]);
+      // fail-closed: every scoped handler must be exported by its mapping file — a manifest
+      // referencing a missing export passes `graph build` (wasm is shared/deduped per source
+      // name) but fatal-errors indexing on the first matching event, freezing the subgraph.
+      const mappingSrc = readFileSync(join(repo, 'subgraph', resolvedFile), 'utf8');
+      const missingHandlers = scopedHandlers
+        .map(([, h]) => h)
+        .filter((h) => !new RegExp(`export function ${h}\\b`).test(mappingSrc));
+      if (missingHandlers.length > 0) {
+        throw new Error(
+          `${net.file}: ${sourceName} handlers not exported by ${resolvedFile}: ${missingHandlers.join(', ')}`,
+        );
+      }
       sources.push(
         yamlDataSource(
           sourceName,

@@ -132,6 +132,14 @@ const instanceDetailSchema = z.object({
   runtimeCodehash: codehash.nullable().optional(),
 });
 
+// Contract-table keys are identifiers consumed downstream (subgraph datasource suffixes,
+// frontend multicall loops): `Name`, or `Family.Instance` / `Family.Instance(Suffix)` for
+// instance families. Whitespace or stray bracket pairs are generation bugs (e.g. the
+// `Family.UBNB) (impl` leak of the v1-rc4 round) and must fail the schema, not ship.
+const contractKey = z
+  .string()
+  .regex(/^[A-Za-z0-9]+(\.[A-Za-z0-9]+)*(\([A-Za-z0-9]+\))?$/, 'malformed contract key');
+
 export const contractEntrySchema = z.object({
   abi: z.string().min(1),
   address: checksummedAddress.nullable(),
@@ -140,7 +148,7 @@ export const contractEntrySchema = z.object({
   deploymentTx: txHash.nullable().optional(),
   deploymentBlock: z.number().int().nonnegative().nullable().optional(),
   runtimeCodehash: codehash.nullable().optional(),
-  instances: z.record(z.string(), instanceDetailSchema).optional(),
+  instances: z.record(contractKey, instanceDetailSchema).optional(),
   note: z.string().optional(),
 });
 
@@ -150,8 +158,8 @@ export const contractEntrySchema = z.object({
 // directory is removed once deployments/*.json points at the new version (docs/architecture.md
 // §36), and rolling back to a pruned release uses git history. The enum keeps historical names
 // parseable; new artifacts are always written with CURRENT_ABI_VERSION.
-export const ABI_VERSIONS = ['v1-rc', 'v1-rc2', 'v1-rc3'];
-export const CURRENT_ABI_VERSION = 'v1-rc3';
+export const ABI_VERSIONS = ['v1-rc', 'v1-rc2', 'v1-rc3', 'v1-rc4'];
+export const CURRENT_ABI_VERSION = 'v1-rc4';
 
 export const manifestSchema = z.object({
   abiVersion: z.enum(ABI_VERSIONS),
@@ -167,7 +175,7 @@ export const manifestSchema = z.object({
         runtimeCodehash: codehash,
         observedBlock: z.number().int().nonnegative().nullable(),
       }),
-      contracts: z.record(z.string(), contractEntrySchema),
+      contracts: z.record(contractKey, contractEntrySchema),
     }),
   ),
 });
@@ -179,7 +187,7 @@ export const chainConfigSchema = z.object({
   explorer: z.string().url(),
   layerZeroEid: z.number().int().nonnegative(),
   finalityPolicy: z.object({ safeBlockLag: z.number().int().nonnegative() }),
-  contracts: z.record(z.string(), checksummedAddress),
+  contracts: z.record(contractKey, checksummedAddress),
   deploymentBlock: z.number().int().nonnegative(),
   abiVersion: z.enum(ABI_VERSIONS),
   implementationCodehashes: z.record(z.string(), codehash),

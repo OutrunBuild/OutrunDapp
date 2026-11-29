@@ -141,6 +141,30 @@ for (const file of [
     fail(`plaintext API key pattern in ${file}`);
 }
 
+// ⑥ subgraph manifests ↔ mapping exports: every `handler:` referenced by any subgraph/*.yaml
+// must be exported by some subgraph/src/*.ts mapping — a missing export passes `graph build`
+// (per-source wasm dedup) but fatal-errors indexing on the first matching event, freezing the
+// subgraph. Generation time enforces this in gen-subgraph-config.mjs; this is the CI twin.
+try {
+  const subgraphDir = join(REPO, 'subgraph');
+  const srcDir = join(subgraphDir, 'src');
+  const exported = new Set();
+  for (const f of readdirSync(srcDir).filter((f) => f.endsWith('.ts'))) {
+    for (const m of readFileSync(join(srcDir, f), 'utf8').matchAll(
+      /export function ([A-Za-z0-9_]+)/g,
+    ))
+      exported.add(m[1]);
+  }
+  for (const f of readdirSync(subgraphDir).filter((f) => f.endsWith('.yaml'))) {
+    const text = readFileSync(join(subgraphDir, f), 'utf8');
+    for (const m of text.matchAll(/^\s*handler:\s*([A-Za-z0-9_]+)\s*$/gm))
+      if (!exported.has(m[1]))
+        fail(`subgraph ${f}: handler ${m[1]} not exported by any src mapping`);
+  }
+} catch (e) {
+  fail(`subgraph handler cross-check could not run: ${e.message}`);
+}
+
 if (problems.length > 0) {
   console.error(`abi/manifest integrity FAIL (${problems.length}):`);
   for (const p of problems) console.error(` - ${p}`);

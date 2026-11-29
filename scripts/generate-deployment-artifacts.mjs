@@ -22,8 +22,8 @@ const REPO = fileURLToPath(new URL('.', import.meta.url)) + '../';
 const full = JSON.parse(readFileSync('/tmp/outrun-deploy-full.json', 'utf8'));
 
 const COMMITS = {
-  memeverse: '3aaa71668ab8001e75b2cbbe0a15200c8ed38e42',
-  outstake: '4326369266c1cdee4c7fc78820f038f5b0091e59',
+  memeverse: 'bf272713c5504ce75394f44023397d60d6b6427d',
+  outstake: '9ff17a7a7f11903ee828f26bae11873c8ec524c5',
   kernel: 'cd697c7e21715d015e0643af22310a99aa17433b',
 };
 const KERNEL = {
@@ -184,11 +184,11 @@ function manifestContracts(chain) {
     }),
     MemeverseRegistrarOmnichain: isSep
       ? undeployedEntry(
-          'MemeverseRegistrarOmnichain',
+          'MemeverseRegistrarOmnichainUpgradeable',
           'center chain (11155111) uses MemeverseRegistrarAtLocal; user entry there is MemeverseRegistrationCenter',
         )
       : deployedEntry({
-          abi: 'MemeverseRegistrarOmnichain',
+          abi: 'MemeverseRegistrarOmnichainUpgradeable',
           row: row(chain, 'MemeverseRegistrarAtLocal'),
           note: 'same CREATE3 address hosts the Omnichain registrar form on remote chains',
         }),
@@ -263,7 +263,7 @@ function manifestContracts(chain) {
       abi: 'OutrunStakingPositionUpgradeable',
       instances: Object.fromEntries(
         full[String(chain)]
-          .filter((e) => e.name.startsWith('OutrunStakingPosition ('))
+          .filter((e) => e.name.startsWith('OutrunStakingPosition (') && !e.name.endsWith('(impl)'))
           .map((e) => [e.name.slice(e.name.indexOf('(') + 1, -1), e]),
       ),
     }),
@@ -271,7 +271,7 @@ function manifestContracts(chain) {
       abi: 'OutrunPSMUpgradeable',
       instances: Object.fromEntries(
         full[String(chain)]
-          .filter((e) => e.name.startsWith('OutrunPSM ('))
+          .filter((e) => e.name.startsWith('OutrunPSM (') && !e.name.endsWith('(impl)'))
           .map((e) => [e.name.slice(e.name.indexOf('(') + 1, -1), e]),
       ),
     }),
@@ -279,7 +279,7 @@ function manifestContracts(chain) {
       abi: 'OutrunUSRVaultUpgradeable',
       instances: Object.fromEntries(
         full[String(chain)]
-          .filter((e) => e.name.startsWith('OutrunUSRVault ('))
+          .filter((e) => e.name.startsWith('OutrunUSRVault (') && !e.name.endsWith('(impl)'))
           .map((e) => [e.name.slice(e.name.indexOf('(') + 1, -1), e]),
       ),
     }),

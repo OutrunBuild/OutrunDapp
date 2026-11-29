@@ -8,9 +8,9 @@ dataSources:
     name: Launcher
     network: base-sepolia
     source:
-      address: "0xA496ee49885648ac2B42162a37F3Df002be41702"
+      address: "0x203E650C48f17B81B64cbcaF80c0856bDcf76A6E"
       abi: Launcher
-      startBlock: 52899278
+      startBlock: 54093157
     mapping:
       kind: ethereum/events
       apiVersion: 0.0.7
@@ -26,7 +26,7 @@ dataSources:
       - ParticipationClaim
       abis:
         - name: Launcher
-          file: ../contracts/abi/v1-rc3/MemeverseLauncherUpgradeable.json
+          file: ../contracts/abi/v1-rc4/MemeverseLauncherUpgradeable.json
       eventHandlers:
       - event: RegisterMemeverse(indexed uint256,(string,string,string,string,address,uint8,bool,address,address,address,address,address,uint128,uint128,uint32[]))
         handler: handleRegisterMemeverse
@@ -53,9 +53,9 @@ dataSources:
     name: Polend
     network: base-sepolia
     source:
-      address: "0x694c0F0674776C46F54b2843B67824F3884419c0"
+      address: "0x83dcF7AC3F2142B29C4De0C63dbd58429561ed5f"
       abi: Polend
-      startBlock: 52899278
+      startBlock: 54093157
     mapping:
       kind: ethereum/events
       apiVersion: 0.0.7
@@ -69,7 +69,7 @@ dataSources:
       - ParticipationClaim
       abis:
         - name: Polend
-          file: ../contracts/abi/v1-rc3/POLendUpgradeable.json
+          file: ../contracts/abi/v1-rc4/POLendUpgradeable.json
       eventHandlers:
       - event: LeveragedGenesis(indexed uint256,indexed address,indexed address,uint256)
         handler: handleLeveragedGenesis
@@ -88,9 +88,9 @@ dataSources:
     name: PolSplitter
     network: base-sepolia
     source:
-      address: "0x08878e06190129368F825815d72d5D12D8902f78"
+      address: "0x30e0D23FF642C690AE18DAbcA4D52582fBf82cBE"
       abi: PolSplitter
-      startBlock: 52899278
+      startBlock: 54093157
     mapping:
       kind: ethereum/events
       apiVersion: 0.0.7
@@ -99,7 +99,7 @@ dataSources:
       - ParticipationClaim
       abis:
         - name: PolSplitter
-          file: ../contracts/abi/v1-rc3/POLSplitterUpgradeable.json
+          file: ../contracts/abi/v1-rc4/POLSplitterUpgradeable.json
       eventHandlers:
       - event: Split(indexed uint256,indexed address,uint256,uint256,uint256)
         handler: handleSplit
@@ -114,9 +114,9 @@ dataSources:
     name: Hook
     network: base-sepolia
     source:
-      address: "0xa9aB84AD2B7106f387356cb7e286C998339Fa8Cc"
+      address: "0x084616F76d0B1AC969997f15Aa3Dd22f44c0e8Cc"
       abi: Hook
-      startBlock: 52899278
+      startBlock: 54093157
     mapping:
       kind: ethereum/events
       apiVersion: 0.0.7
@@ -128,7 +128,7 @@ dataSources:
       - ReferralRebate
       abis:
         - name: Hook
-          file: ../contracts/abi/v1-rc3/MemeverseUniswapHookUpgradeable.json
+          file: ../contracts/abi/v1-rc4/MemeverseUniswapHookUpgradeable.json
       eventHandlers:
       - event: PoolInitialized(indexed bytes32,indexed address,indexed address,address,bool)
         handler: handlePoolInitialized
@@ -155,7 +155,7 @@ dataSources:
     source:
       address: "0x05E73354cFDd6745C338b50BcFDfA3Aa6fA03408"
       abi: PoolManager
-      startBlock: 52899278
+      startBlock: 54093157
     mapping:
       kind: ethereum/events
       apiVersion: 0.0.7
@@ -173,9 +173,9 @@ dataSources:
     name: YTFlashSwapRouter
     network: base-sepolia
     source:
-      address: "0x2e332905718a1a7FaCF9ADC66240cBc131f686F3"
+      address: "0x8fb46425CF097972264F7A3b1790B25e8a472eaf"
       abi: YTFlashSwapRouter
-      startBlock: 52899278
+      startBlock: 54093157
     mapping:
       kind: ethereum/events
       apiVersion: 0.0.7
@@ -184,7 +184,7 @@ dataSources:
       - YTFlashSwap
       abis:
         - name: YTFlashSwapRouter
-          file: ../contracts/abi/v1-rc3/MemeverseYTFlashSwapRouter.json
+          file: ../contracts/abi/v1-rc4/MemeverseYTFlashSwapRouter.json
       eventHandlers:
       - event: YTFlashSwapPOLForYT(indexed uint256,indexed address,indexed address,uint256,uint256,address)
         handler: handleYTFlashSwapPOLForYT
@@ -195,9 +195,9 @@ dataSources:
     name: Interoperation
     network: base-sepolia
     source:
-      address: "0x661c74C9c6a5E7Deeb9f0E8c9e063B9ae1Ba8901"
+      address: "0x5BF5EC5B6D953f9eA6BcD82621547B744E64C75E"
       abi: Interoperation
-      startBlock: 52899278
+      startBlock: 54093157
     mapping:
       kind: ethereum/events
       apiVersion: 0.0.7
@@ -206,7 +206,7 @@ dataSources:
       - LayerZeroMessage
       abis:
         - name: Interoperation
-          file: ../contracts/abi/v1-rc3/MemeverseOmnichainInteroperation.json
+          file: ../contracts/abi/v1-rc4/MemeverseOmnichainInteroperation.json
       eventHandlers:
       - event: OmnichainMemecoinStaking(indexed bytes32,indexed address,address,indexed address,uint256,uint256,uint256)
         handler: handleInteroperationStaking
@@ -215,9 +215,9 @@ dataSources:
     name: Staker
     network: base-sepolia
     source:
-      address: "0xaA288D2A89F2BfE86D14a34DF64Da3Cdf0a24773"
+      address: "0x8faAdF9041fa2403911420D26D246Af11C488E5f"
       abi: Staker
-      startBlock: 52899278
+      startBlock: 54093157
     mapping:
       kind: ethereum/events
       apiVersion: 0.0.7
@@ -226,7 +226,7 @@ dataSources:
       - LayerZeroMessage
       abis:
         - name: Staker
-          file: ../contracts/abi/v1-rc3/OmnichainMemecoinStakerUpgradeable.json
+          file: ../contracts/abi/v1-rc4/OmnichainMemecoinStakerUpgradeable.json
       eventHandlers:
       - event: OmnichainMemecoinStakingProcessed(indexed bytes32,indexed address,indexed address,address,uint256)
         handler: handleStakingProcessed
@@ -239,9 +239,9 @@ dataSources:
     name: ProxyDeployer
     network: base-sepolia
     source:
-      address: "0x86631aedabEeC91Ce5dd91d698E97eb9E7BbD4AB"
+      address: "0x61a9A7D4A3393f6ebCdecD4B776761ce7b4dA82d"
       abi: ProxyDeployer
-      startBlock: 52899278
+      startBlock: 54093157
     mapping:
       kind: ethereum/events
       apiVersion: 0.0.7
@@ -262,9 +262,9 @@ dataSources:
     name: PsmUbnb
     network: base-sepolia
     source:
-      address: "0x11f1f33c7b155F98F83009df65a0058DCbeE07Bf"
+      address: "0x8476392EB24bd02D32c9433aD2b1571EFc230809"
       abi: PsmUbnb
-      startBlock: 52899278
+      startBlock: 54093157
     mapping:
       kind: ethereum/events
       apiVersion: 0.0.7
@@ -273,7 +273,7 @@ dataSources:
       - PsmSwap
       abis:
         - name: PsmUbnb
-          file: ../contracts/abi/v1-rc3/OutrunPSMUpgradeable.json
+          file: ../contracts/abi/v1-rc4/OutrunPSMUpgradeable.json
       eventHandlers:
       - event: SwapMintForUAsset(indexed address,indexed address,uint256,uint256,uint256)
         handler: handlePsmMintUbnb
@@ -281,34 +281,12 @@ dataSources:
         handler: handlePsmRedeemUbnb
       file: src/outstake.ts
   - kind: ethereum
-    name: PsmUusd
-    network: base-sepolia
-    source:
-      address: "0xf971337fB3B813453AC0E2ef639A9abB91b02676"
-      abi: PsmUusd
-      startBlock: 52899278
-    mapping:
-      kind: ethereum/events
-      apiVersion: 0.0.7
-      language: wasm/assemblyscript
-      entities:
-      - PsmSwap
-      abis:
-        - name: PsmUusd
-          file: ../contracts/abi/v1-rc3/OutrunPSMUpgradeable.json
-      eventHandlers:
-      - event: SwapMintForUAsset(indexed address,indexed address,uint256,uint256,uint256)
-        handler: handlePsmMintUusd
-      - event: SwapRedeemForReserve(indexed address,indexed address,uint256,uint256,uint256)
-        handler: handlePsmRedeemUusd
-      file: src/outstake.ts
-  - kind: ethereum
     name: PsmUeth
     network: base-sepolia
     source:
-      address: "0xFcb9F9D002eE4AD994A589427F64E37FC09D9EC1"
+      address: "0x06bc36bf8ED075468758961E60781c4181486bd0"
       abi: PsmUeth
-      startBlock: 52899278
+      startBlock: 54093157
     mapping:
       kind: ethereum/events
       apiVersion: 0.0.7
@@ -317,7 +295,7 @@ dataSources:
       - PsmSwap
       abis:
         - name: PsmUeth
-          file: ../contracts/abi/v1-rc3/OutrunPSMUpgradeable.json
+          file: ../contracts/abi/v1-rc4/OutrunPSMUpgradeable.json
       eventHandlers:
       - event: SwapMintForUAsset(indexed address,indexed address,uint256,uint256,uint256)
         handler: handlePsmMintUeth
@@ -325,12 +303,34 @@ dataSources:
         handler: handlePsmRedeemUeth
       file: src/outstake.ts
   - kind: ethereum
+    name: PsmUusd
+    network: base-sepolia
+    source:
+      address: "0x4f58e9Cd5daF27fCD3e343043C806844B0A96826"
+      abi: PsmUusd
+      startBlock: 54093157
+    mapping:
+      kind: ethereum/events
+      apiVersion: 0.0.7
+      language: wasm/assemblyscript
+      entities:
+      - PsmSwap
+      abis:
+        - name: PsmUusd
+          file: ../contracts/abi/v1-rc4/OutrunPSMUpgradeable.json
+      eventHandlers:
+      - event: SwapMintForUAsset(indexed address,indexed address,uint256,uint256,uint256)
+        handler: handlePsmMintUusd
+      - event: SwapRedeemForReserve(indexed address,indexed address,uint256,uint256,uint256)
+        handler: handlePsmRedeemUusd
+      file: src/outstake.ts
+  - kind: ethereum
     name: UsrVaultUbnb
     network: base-sepolia
     source:
-      address: "0x12559b7e18Fa6563d8DE65207c90403f0B9d87aA"
+      address: "0x5623F457184920DEd117551d47e6525B7E6354a2"
       abi: UsrVaultUbnb
-      startBlock: 52899278
+      startBlock: 54093157
     mapping:
       kind: ethereum/events
       apiVersion: 0.0.7
@@ -339,7 +339,7 @@ dataSources:
       - UsrVaultActivity
       abis:
         - name: UsrVaultUbnb
-          file: ../contracts/abi/v1-rc3/OutrunUSRVaultUpgradeable.json
+          file: ../contracts/abi/v1-rc4/OutrunUSRVaultUpgradeable.json
       eventHandlers:
       - event: Deposit(indexed address,indexed address,uint256,uint256)
         handler: handleUsrDepositUbnb
@@ -347,34 +347,12 @@ dataSources:
         handler: handleUsrWithdrawUbnb
       file: src/outstake.ts
   - kind: ethereum
-    name: UsrVaultUusd
-    network: base-sepolia
-    source:
-      address: "0x18AbA763228222042030CE98015f23AB5396AB96"
-      abi: UsrVaultUusd
-      startBlock: 52899278
-    mapping:
-      kind: ethereum/events
-      apiVersion: 0.0.7
-      language: wasm/assemblyscript
-      entities:
-      - UsrVaultActivity
-      abis:
-        - name: UsrVaultUusd
-          file: ../contracts/abi/v1-rc3/OutrunUSRVaultUpgradeable.json
-      eventHandlers:
-      - event: Deposit(indexed address,indexed address,uint256,uint256)
-        handler: handleUsrDepositUusd
-      - event: Withdraw(indexed address,indexed address,indexed address,uint256,uint256)
-        handler: handleUsrWithdrawUusd
-      file: src/outstake.ts
-  - kind: ethereum
     name: UsrVaultUeth
     network: base-sepolia
     source:
-      address: "0x67f8Aa0730e66b47E58fae1ddaeD5e849436D20C"
+      address: "0x3b2D9122BEb0C3Fe351fE681f26A750B7B55b271"
       abi: UsrVaultUeth
-      startBlock: 52899278
+      startBlock: 54093157
     mapping:
       kind: ethereum/events
       apiVersion: 0.0.7
@@ -383,7 +361,7 @@ dataSources:
       - UsrVaultActivity
       abis:
         - name: UsrVaultUeth
-          file: ../contracts/abi/v1-rc3/OutrunUSRVaultUpgradeable.json
+          file: ../contracts/abi/v1-rc4/OutrunUSRVaultUpgradeable.json
       eventHandlers:
       - event: Deposit(indexed address,indexed address,uint256,uint256)
         handler: handleUsrDepositUeth
@@ -391,37 +369,34 @@ dataSources:
         handler: handleUsrWithdrawUeth
       file: src/outstake.ts
   - kind: ethereum
-    name: StakingPositionAusdcaavev3)
+    name: UsrVaultUusd
     network: base-sepolia
     source:
-      address: "0xeF0999cEC7ef21A329A2c000b5AEb84C11C61b66"
-      abi: StakingPositionAusdcaavev3)
-      startBlock: 52899278
+      address: "0xe804FA8Ded6CdE2790555373369f38c5f0a59219"
+      abi: UsrVaultUusd
+      startBlock: 54093157
     mapping:
       kind: ethereum/events
       apiVersion: 0.0.7
       language: wasm/assemblyscript
       entities:
-      - CdpPositionEvent
-      - CdpPosition
+      - UsrVaultActivity
       abis:
-        - name: StakingPositionAusdcaavev3)
-          file: ../contracts/abi/v1-rc3/OutrunStakingPositionUpgradeable.json
+        - name: UsrVaultUusd
+          file: ../contracts/abi/v1-rc4/OutrunUSRVaultUpgradeable.json
       eventHandlers:
-      - event: Stake(indexed uint256,indexed address,uint256,uint256)
-        handler: handleCdpStakeAusdcaavev3)
-      - event: StakeForGenesis(indexed uint256,indexed address,uint256,uint256)
-        handler: handleCdpStakeForGenesisAusdcaavev3)
-      - event: Redeem(indexed uint256,indexed address,uint256,uint256,uint256,indexed address,address,uint256)
-        handler: handleCdpRedeemAusdcaavev3)
+      - event: Deposit(indexed address,indexed address,uint256,uint256)
+        handler: handleUsrDepositUusd
+      - event: Withdraw(indexed address,indexed address,indexed address,uint256,uint256)
+        handler: handleUsrWithdrawUusd
       file: src/outstake.ts
   - kind: ethereum
-    name: StakingPositionSusds
+    name: StakingPositionAusdcaavev3
     network: base-sepolia
     source:
-      address: "0x77a4E3Ac02B1C43dF13016429472F8740aeB6368"
-      abi: StakingPositionSusds
-      startBlock: 52899278
+      address: "0x8FE9D37D3163963d650C2e516Bc0a1b896AA63c7"
+      abi: StakingPositionAusdcaavev3
+      startBlock: 54093157
     mapping:
       kind: ethereum/events
       apiVersion: 0.0.7
@@ -430,23 +405,23 @@ dataSources:
       - CdpPositionEvent
       - CdpPosition
       abis:
-        - name: StakingPositionSusds
-          file: ../contracts/abi/v1-rc3/OutrunStakingPositionUpgradeable.json
+        - name: StakingPositionAusdcaavev3
+          file: ../contracts/abi/v1-rc4/OutrunStakingPositionUpgradeable.json
       eventHandlers:
       - event: Stake(indexed uint256,indexed address,uint256,uint256)
-        handler: handleCdpStakeSusds
+        handler: handleCdpStakeAusdcaavev3
       - event: StakeForGenesis(indexed uint256,indexed address,uint256,uint256)
-        handler: handleCdpStakeForGenesisSusds
+        handler: handleCdpStakeForGenesisAusdcaavev3
       - event: Redeem(indexed uint256,indexed address,uint256,uint256,uint256,indexed address,address,uint256)
-        handler: handleCdpRedeemSusds
-      file: src/outstake.ts
+        handler: handleCdpRedeemAusdcaavev3
+      file: src/outstake-base.ts
   - kind: ethereum
     name: StakingPositionAusdc
     network: base-sepolia
     source:
-      address: "0xfDFd59FacadF93F5FaB399a6Bec7f651e471034F"
+      address: "0x12EE10143A208B282De0eeeDBEDC904F59a13A57"
       abi: StakingPositionAusdc
-      startBlock: 52899278
+      startBlock: 54093157
     mapping:
       kind: ethereum/events
       apiVersion: 0.0.7
@@ -456,7 +431,7 @@ dataSources:
       - CdpPosition
       abis:
         - name: StakingPositionAusdc
-          file: ../contracts/abi/v1-rc3/OutrunStakingPositionUpgradeable.json
+          file: ../contracts/abi/v1-rc4/OutrunStakingPositionUpgradeable.json
       eventHandlers:
       - event: Stake(indexed uint256,indexed address,uint256,uint256)
         handler: handleCdpStakeAusdc
@@ -464,14 +439,39 @@ dataSources:
         handler: handleCdpStakeForGenesisAusdc
       - event: Redeem(indexed uint256,indexed address,uint256,uint256,uint256,indexed address,address,uint256)
         handler: handleCdpRedeemAusdc
-      file: src/outstake.ts
+      file: src/outstake-base.ts
+  - kind: ethereum
+    name: StakingPositionSusds
+    network: base-sepolia
+    source:
+      address: "0xdBA4Ffb2826Fa45358704140947Aaf6Eef6f3eD4"
+      abi: StakingPositionSusds
+      startBlock: 54093157
+    mapping:
+      kind: ethereum/events
+      apiVersion: 0.0.7
+      language: wasm/assemblyscript
+      entities:
+      - CdpPositionEvent
+      - CdpPosition
+      abis:
+        - name: StakingPositionSusds
+          file: ../contracts/abi/v1-rc4/OutrunStakingPositionUpgradeable.json
+      eventHandlers:
+      - event: Stake(indexed uint256,indexed address,uint256,uint256)
+        handler: handleCdpStakeSusds
+      - event: StakeForGenesis(indexed uint256,indexed address,uint256,uint256)
+        handler: handleCdpStakeForGenesisSusds
+      - event: Redeem(indexed uint256,indexed address,uint256,uint256,uint256,indexed address,address,uint256)
+        handler: handleCdpRedeemSusds
+      file: src/outstake-base.ts
   - kind: ethereum
     name: GenesisCreditUeth
     network: base-sepolia
     source:
-      address: "0xd4696EFC4Fbf41F554c88e6De12d3Fc3cb8642da"
+      address: "0x74e7dFEA50C5eD0654e649ab59f460881A18fbD6"
       abi: GenesisCreditUeth
-      startBlock: 52899278
+      startBlock: 54093157
     mapping:
       kind: ethereum/events
       apiVersion: 0.0.7
@@ -480,7 +480,7 @@ dataSources:
       - GenesisCreditClaim
       abis:
         - name: GenesisCreditUeth
-          file: ../contracts/abi/v1-rc3/GenesisCredit.json
+          file: ../contracts/abi/v1-rc4/GenesisCredit.json
       eventHandlers:
       - event: Claimed(indexed address,uint256)
         handler: handleGenesisCreditClaimedUeth
@@ -489,9 +489,9 @@ dataSources:
     name: GenesisCreditUusd
     network: base-sepolia
     source:
-      address: "0x22582459e2c3CFCCb1A520d81B2A2289A2F40100"
+      address: "0xb9b1ae1c8c78d0E18820c4D14f3642899064E6A3"
       abi: GenesisCreditUusd
-      startBlock: 52899278
+      startBlock: 54093157
     mapping:
       kind: ethereum/events
       apiVersion: 0.0.7
@@ -500,7 +500,7 @@ dataSources:
       - GenesisCreditClaim
       abis:
         - name: GenesisCreditUusd
-          file: ../contracts/abi/v1-rc3/GenesisCredit.json
+          file: ../contracts/abi/v1-rc4/GenesisCredit.json
       eventHandlers:
       - event: Claimed(indexed address,uint256)
         handler: handleGenesisCreditClaimedUusd
@@ -509,9 +509,9 @@ dataSources:
     name: GenesisCreditUbnb
     network: base-sepolia
     source:
-      address: "0x48019565601e01c1A8016112F5B5B90E07c7ebF3"
+      address: "0xf60eA84454d85a5B2007F808f5357D66b974b16d"
       abi: GenesisCreditUbnb
-      startBlock: 52899278
+      startBlock: 54093157
     mapping:
       kind: ethereum/events
       apiVersion: 0.0.7
@@ -520,7 +520,7 @@ dataSources:
       - GenesisCreditClaim
       abis:
         - name: GenesisCreditUbnb
-          file: ../contracts/abi/v1-rc3/GenesisCredit.json
+          file: ../contracts/abi/v1-rc4/GenesisCredit.json
       eventHandlers:
       - event: Claimed(indexed address,uint256)
         handler: handleGenesisCreditClaimedUbnb
@@ -529,9 +529,9 @@ dataSources:
     name: UAssetUeth
     network: base-sepolia
     source:
-      address: "0x111644088892a3475920f34197413DF4e5330571"
+      address: "0x7dD6511202482Dd21f546F1a7f72ba5b1e5F785d"
       abi: UAssetUeth
-      startBlock: 52899278
+      startBlock: 54093157
     mapping:
       kind: ethereum/events
       apiVersion: 0.0.7
@@ -540,7 +540,7 @@ dataSources:
       - LayerZeroMessage
       abis:
         - name: UAssetUeth
-          file: ../contracts/abi/v1-rc3/OutrunUniversalAssetsUpgradeable.json
+          file: ../contracts/abi/v1-rc4/OutrunUniversalAssetsUpgradeable.json
       eventHandlers:
       - event: OFTSent(indexed bytes32,uint32,indexed address,uint256,uint256)
         handler: handleUAssetOftSentUeth
@@ -551,9 +551,9 @@ dataSources:
     name: UAssetUusd
     network: base-sepolia
     source:
-      address: "0x2f5aEebaD7A7273d48fC1418bFDf61a3B0966D44"
+      address: "0x4d137F48b56a8C2F25E82Ca60f67612b0963b0A9"
       abi: UAssetUusd
-      startBlock: 52899278
+      startBlock: 54093157
     mapping:
       kind: ethereum/events
       apiVersion: 0.0.7
@@ -562,7 +562,7 @@ dataSources:
       - LayerZeroMessage
       abis:
         - name: UAssetUusd
-          file: ../contracts/abi/v1-rc3/OutrunUniversalAssetsUpgradeable.json
+          file: ../contracts/abi/v1-rc4/OutrunUniversalAssetsUpgradeable.json
       eventHandlers:
       - event: OFTSent(indexed bytes32,uint32,indexed address,uint256,uint256)
         handler: handleUAssetOftSentUusd
@@ -573,9 +573,9 @@ dataSources:
     name: UAssetUbnb
     network: base-sepolia
     source:
-      address: "0xb8dD7f57bfBd59BaBa3786b0CBA2344CC832347C"
+      address: "0xc69DcBfA2b99E03CBEfE4a22aFe4b8c5C95EdDCE"
       abi: UAssetUbnb
-      startBlock: 52899278
+      startBlock: 54093157
     mapping:
       kind: ethereum/events
       apiVersion: 0.0.7
@@ -584,7 +584,7 @@ dataSources:
       - LayerZeroMessage
       abis:
         - name: UAssetUbnb
-          file: ../contracts/abi/v1-rc3/OutrunUniversalAssetsUpgradeable.json
+          file: ../contracts/abi/v1-rc4/OutrunUniversalAssetsUpgradeable.json
       eventHandlers:
       - event: OFTSent(indexed bytes32,uint32,indexed address,uint256,uint256)
         handler: handleUAssetOftSentUbnb
@@ -606,7 +606,7 @@ templates:
       - LayerZeroMessage
       abis:
         - name: Memecoin
-          file: ../contracts/abi/v1-rc3/Memecoin.json
+          file: ../contracts/abi/v1-rc4/Memecoin.json
       eventHandlers:
       - event: OFTSent(indexed bytes32,uint32,indexed address,uint256,uint256)
         handler: handleMemecoinOftSent
@@ -629,7 +629,7 @@ templates:
       - VaultRateDay
       abis:
         - name: MemecoinYieldVault
-          file: ../contracts/abi/v1-rc3/MemecoinYieldVault.json
+          file: ../contracts/abi/v1-rc4/MemecoinYieldVault.json
       eventHandlers:
       - event: Deposit(indexed address,indexed address,uint256,uint256)
         handler: handleVaultDeposit
@@ -656,7 +656,7 @@ templates:
       - GovernanceVote
       abis:
         - name: MemecoinDaoGovernor
-          file: ../contracts/abi/v1-rc3/MemecoinDaoGovernorUpgradeable.json
+          file: ../contracts/abi/v1-rc4/MemecoinDaoGovernorUpgradeable.json
       eventHandlers:
       - event: ProposalCreated(uint256,address,address[],uint256[],string[],bytes[],uint256,uint256,string)
         handler: handleProposalCreated
@@ -684,7 +684,7 @@ templates:
       - TreasuryActivity
       abis:
         - name: GovernanceCycleIncentivizer
-          file: ../contracts/abi/v1-rc3/GovernanceCycleIncentivizerUpgradeable.json
+          file: ../contracts/abi/v1-rc4/GovernanceCycleIncentivizerUpgradeable.json
       eventHandlers:
       - event: CycleStarted(indexed uint128,uint128,uint128,address[],uint256[])
         handler: handleCycleStarted

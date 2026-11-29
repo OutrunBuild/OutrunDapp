@@ -18,10 +18,10 @@
 |---|---|---|
 | ZeroDev Kernel V3.3 tag commit | `cd697c7e21715d015e0643af22310a99aa17433b`（`v3.3`） | `docs/architecture/kernel-v3.3-evidence.md`（sha256 `01e0ebc67c9e9662…`） |
 | CSP origin 注册表 | `docs/security/csp-origins.json` | sha256 `358c92043d3c9ded…`（v4：`directives` 收缩为 proxy 实际消费的三组 connect/frame/child，其余指令以 `proxy.ts` 为唯一所有者；v3 曾增 BSC dataseed origin，Origin 先登记再放行 §14） |
-| 唯一架构真相 | `docs/architecture.md` | sha256 `4234b7485dd58cb1…`（§36 单一数据源收口 + ABI v1-rc3 轮；2026-11-01 退役 runbook 文档、清悬空引用并补 §30 地址勘误后重算） |
+| 唯一架构真相 | `docs/architecture.md` | sha256 `c42cfee755bd8439…`（§37 nonce-8 地址切换 + ABI v1-rc4 轮 + subgraph 守卫轮；2026-11-29 重算） |
 | pnpm-lock | `pnpm-lock.yaml` | `docs/page-briefs/pnpm-lock.sha256`（`scripts/write-file-hash.mjs` 重出） |
-| ABI 冻结 manifest（阶段 4） | `contracts/abi/v1-rc3/manifest.json`（38 份 ABI + 三链合约/codehash/Kernel） | sha256 `dcade2011b5fee76…`（`scripts/write-file-hash.mjs`；CI=check-abi-manifest.mjs；`v1-rc/`、`v1-rc2/` 已按 §36 移除） |
-| deployments 链配置（阶段 4） | `deployments/{421614,84532,97}.json` | sha256 `00acf2f1e4865bc5…`(421614)/`5e670613c8194d23…`(84532)/`f717f1049d16f938…`(97)（`scripts/write-file-hash.mjs`） |
+| ABI 冻结 manifest（阶段 4） | `contracts/abi/v1-rc4/manifest.json`（38 份 ABI + 三链合约/codehash/Kernel） | sha256 `e9dfc2192e9b34c9…`（CI=check-abi-manifest.mjs；`v1-rc/`、`v1-rc2/`、`v1-rc3/` 已按 §36 口径移除） |
+| deployments 链配置（阶段 4） | `deployments/{11155111,84532,421614}.json` | sha256 `f8183de071cea401…`(11155111)/`77ffec826b1062cc…`(84532)/`af3e5296f8f7ce90…`(421614)（nonce-8；2026-11-29 重算） |
 
 ## 3. 引用规则（brief 强制）
 

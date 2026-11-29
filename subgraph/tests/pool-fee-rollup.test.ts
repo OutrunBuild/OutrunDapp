@@ -17,7 +17,7 @@ import { handleLPFeeCollected } from '../src/swap';
 const POOL = Bytes.fromHexString(
   '0x577eec766b8153810c12c9f34bf3c67822c00d35cff4adac2386605fb284fd1f',
 );
-const UUSD = Bytes.fromHexString('0x2f5aeebad7a7273d48fc1418bfdf61a3b0966d44');
+const UUSD = Bytes.fromHexString('0x4d137f48b56a8c2f25e82ca60f67612b0963b0a9');
 const MEME = Bytes.fromHexString('0x1111111111111111111111111111111111111111');
 /** 2024-01-01T00:00:00Z — hour-aligned */
 const HOUR0 = BigInt.fromString('1704067200');

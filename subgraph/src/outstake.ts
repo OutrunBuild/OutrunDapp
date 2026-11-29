@@ -19,7 +19,7 @@ import {
 import { openCdpPosition } from './cdp-position';
 import { chainIdInt, scopedId } from './utils';
 
-function writeStake(positionId: BigInt, owner: Bytes, amountInSY: BigInt, mintedUAsset: BigInt, event: ethereum.Event): void {
+export function writeStake(positionId: BigInt, owner: Bytes, amountInSY: BigInt, mintedUAsset: BigInt, event: ethereum.Event): void {
   const e = new CdpPositionEvent(scopedId(positionId.toString() + '-stake', event));
   e.chainId = chainIdInt();
   e.positionId = positionId;
@@ -33,7 +33,7 @@ function writeStake(positionId: BigInt, owner: Bytes, amountInSY: BigInt, minted
   openCdpPosition(event.address, positionId, owner, event.block.timestamp);
 }
 
-function writeStakeForGenesis(positionId: BigInt, owner: Bytes, verseId: BigInt, mintedUAsset: BigInt, event: ethereum.Event): void {
+export function writeStakeForGenesis(positionId: BigInt, owner: Bytes, verseId: BigInt, mintedUAsset: BigInt, event: ethereum.Event): void {
   const e = new CdpPositionEvent(scopedId(positionId.toString() + '-stake-genesis', event));
   e.chainId = chainIdInt();
   e.positionId = positionId;
@@ -47,7 +47,7 @@ function writeStakeForGenesis(positionId: BigInt, owner: Bytes, verseId: BigInt,
   openCdpPosition(event.address, positionId, owner, event.block.timestamp);
 }
 
-function writeRedeem(positionId: BigInt, owner: Bytes, syRedeemed: BigInt, principalBurned: BigInt, interestPaid: BigInt, receiver: Bytes, tokenOut: Bytes, amountTokenOut: BigInt, event: ethereum.Event): void {
+export function writeRedeem(positionId: BigInt, owner: Bytes, syRedeemed: BigInt, principalBurned: BigInt, interestPaid: BigInt, receiver: Bytes, tokenOut: Bytes, amountTokenOut: BigInt, event: ethereum.Event): void {
   const e = new CdpPositionEvent(scopedId(positionId.toString() + '-redeem', event));
   e.chainId = chainIdInt();
   e.positionId = positionId;
@@ -112,7 +112,6 @@ export function handleCdpStakeForGenesisAusdc(event: StakeForGenesisAusdc): void
 export function handleCdpRedeemAusdc(event: RedeemAusdc): void {
   writeRedeem(event.params.positionId, event.params.owner, event.params.syRedeemed, event.params.principalBurned, event.params.interestPaid, event.params.receiver, event.params.tokenOut, event.params.amountTokenOut, event);
 }
-
 // --- PSM family handlers -------------------------------------------------------------
 
 export function handlePsmMintUeth(event: SwapMintUeth): void {
