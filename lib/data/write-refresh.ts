@@ -60,6 +60,7 @@ export async function refreshVerseAfterWrite(input: {
       primeVerse: (verseId) => Promise.all([getVerse(verseId), getVerse(verseId, input.chainId)]),
       // Spec §7.4: materialise the derived-index row now instead of waiting for the lanes.
       recompute: (chainId, verseId) => recomputeVerse({ chainId, verseId }),
+      invalidateRanked: () => invalidateRankedPages(),
       sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
     },
     input,

@@ -24,6 +24,9 @@ type DepState = {
   // Stage-only gate: per-poll served stages (last one repeats); unused by the block gate.
   stageHead?: Array<'genesis' | 'refund' | 'locked' | 'unlocked' | null>;
   recomputed?: number;
+  invalidatedRanked?: number;
+  /** Call order of the derived-index steps, for the post-recompute invalidation contract. */
+  order?: string[];
 };
 
 const depsOf = (state: DepState): WriteRefreshDeps => ({
@@ -52,7 +55,12 @@ const depsOf = (state: DepState): WriteRefreshDeps => ({
   },
   recompute: async () => {
     state.recomputed = (state.recomputed ?? 0) + 1;
+    state.order?.push('recompute');
     return true;
+  },
+  invalidateRanked: () => {
+    state.invalidatedRanked = (state.invalidatedRanked ?? 0) + 1;
+    state.order?.push('invalidateRanked');
   },
   sleep: async () => {
     state.sleeps += 1;
@@ -77,6 +85,49 @@ describe('orchestrateVerseRefresh', () => {
     expect(state.invalidatedLists).toBe(97);
     expect(state.invalidatedConfig).toBe('21');
     expect(state.primed).toBe('21');
+  });
+
+  it('re-drops the ranked pages after a successful recompute lands the derived row', async () => {
+    const state: DepState = {
+      head: 100,
+      indexed: [105],
+      sleeps: 0,
+      invalidatedVerse: null,
+      invalidatedLists: null,
+      invalidatedConfig: null,
+      primed: null,
+      primeFails: false,
+      order: [],
+    };
+    await orchestrateVerseRefresh(depsOf(state), { chainId: 97, verseId: '21' });
+    // the first drop happens before the write is materialised; the second one follows it, so
+    // a page read between the two cannot pin the pre-recompute row past the invalidation
+    expect(state.invalidatedRanked).toBe(1);
+    expect(state.order).toEqual(['recompute', 'invalidateRanked']);
+  });
+
+  it('leaves the ranked pages alone when the recompute is skipped', async () => {
+    const state: DepState = {
+      head: 100,
+      indexed: [],
+      sleeps: 0,
+      invalidatedVerse: null,
+      invalidatedLists: null,
+      invalidatedConfig: null,
+      primed: null,
+      primeFails: false,
+      stageHead: ['locked'],
+      recomputed: 0,
+      invalidatedRanked: 0,
+      order: [],
+    };
+    await orchestrateVerseRefresh(depsOf(state), {
+      chainId: 97,
+      verseId: '21',
+      stageOnly: 'locked',
+    });
+    expect(state.recomputed).toBe(0);
+    expect(state.invalidatedRanked).toBe(0);
   });
 
   it('index behind: waits per poll, then invalidates only once the gate passes', async () => {

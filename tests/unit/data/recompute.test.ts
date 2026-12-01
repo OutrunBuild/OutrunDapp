@@ -94,6 +94,7 @@ describe('write-refresh with the recompute endpoint down', () => {
       state.primed = verseId;
     },
     recompute: state.recompute,
+    invalidateRanked: () => {},
     sleep: async () => {},
   });
 

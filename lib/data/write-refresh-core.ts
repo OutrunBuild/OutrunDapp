@@ -62,6 +62,9 @@ export type WriteRefreshDeps = {
   /** Ask the worker to materialise this verse's derived row now (POST /recompute). Failures are
    *  expected and silent: the lanes converge on their own cadence. */
   recompute: (chainId: number, verseId: string) => Promise<boolean>;
+  /** Drop the ranked discovery pages once the derived row is materialised (see the tail of
+   *  `orchestrateVerseRefresh`); the pre-write drop in `invalidateLists` is not enough. */
+  invalidateRanked: () => void;
   sleep: (ms: number) => Promise<void>;
 };
 
@@ -133,5 +136,8 @@ export async function orchestrateVerseRefresh(
     // A failed prime leaves the caches cold — the next render's own blocking read fetches
     // fresh data, so the refresh still lands, one render later.
   }
-  await recompute;
+  // The first drop ran before the derived row existed; a read landing in that window pinned the
+  // pre-recompute row under a fresh timestamp. Once the row is materialised, drop the ranked
+  // pages again so no reader sits out the full page TTL on the old ordering.
+  if (await recompute) deps.invalidateRanked();
 }
