@@ -7,7 +7,7 @@
 | 壳 | 触发 | 结构 | 密度 | 模式（impeccable） |
 |---|---|---|---|---|
 | 营销壳 | `current="home"` | `.marketing-header`（字标 + `.marketing-nav` 四入口 ≥1024 + 状态簇/语言/钱包）→ `main.marketing-main.ax-hud-inner` | 可放宽到 T3（56px） | Persuade |
-| 产品壳 | 其它 | `.product-sidebar` + `.product-canvas`（`.product-topbar` + `main.product-main`）+ `.mobile-navigation` | T2 默认 44px；/pol、/portfolio 可收 T1 | Operate |
+| 产品壳 | 其它 | `.product-sidebar` + `.product-canvas`（`.product-topbar` + `main.product-main`）+ `.mobile-navigation`（≤54rem 显示）；连接钱包后侧栏与底部栏都追加第 6 项 Portfolio——账户页，未连接时该页只有登录按钮，故不显示；账户菜单保留同一入口 | T2 默认 44px；/pol、/portfolio 可收 T1 | Operate |
 
 ## 2. 产品页标准骨架
 
@@ -31,7 +31,7 @@
 
 ### 3.1 Explore（`components/discovery/discovery-page.tsx` + `discovery-browser.tsx`）
 
-`.discovery-intro` → `.lifecycle-tabs`（genesis / locked / unlocked 三档，无「全部」档、无计数）→ `.discovery-tools`（`.discovery-search` 搜索表单 + `.discovery-filters`：创世模式 Select（仅 genesis 档）/ 链 Select（单链单选）/ 排序 Select + 升降序按钮 / 有筛选时的「清除」链接）→ `.discovery-results`（`.economy-grid` 卡片，无计数头）→ 无结果 `.empty-state`。
+`.discovery-intro` → `.lifecycle-tabs`（genesis / locked / unlocked 三档，无「全部」档、无计数）→ `.discovery-tools`（`.discovery-search` 搜索表单 + `.discovery-filters`：创世模式 Select（仅 genesis 档）/ 链 Select（单链单选）/ 排序 Select + 升降序按钮 / 有筛选时的「清除」链接）→ `.discovery-results`（`.economy-grid` 卡片，无计数头）→ 无结果 `.empty-state`；读取失败（数据梯 `source='none'`）在区块顶部渲染 error 态（`.empty-state[data-tone="danger"]` + Retry + 其余可选链链接，`role="alert"` 只包文案），不渲染「无匹配」。
 - 全部筛选轴进 URL（`?stage=`、`?sort=`、`?order=`、`?chain=`、`?mode=`、`?query=`），位置轴互斥：排序列表写 `?cursor=`、关键词搜索写 `?page=`；tab 是 `<a aria-current>`，可分享、可后退。
 - `aria-busy` 挂在 `.discovery-browser` 根，过渡期内不用骨架替换整页。
 

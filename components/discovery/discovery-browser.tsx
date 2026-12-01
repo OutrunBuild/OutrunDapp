@@ -252,6 +252,9 @@ export function DiscoveryBrowser({
       disabled: unavailableChainIds.includes(id),
     }))
     .filter((item, index, items) => items.findIndex((candidate) => candidate.value === item.value) === index)
+  // Adjustment path out of a failed read: the other selectable chains (the failure is often one
+  // chain's subgraph), offered as plain links so the block keeps a single primary CTA
+  const otherChainItems = chainItems.filter((item) => !item.disabled && item.value !== initialChain)
   const modeItems = [
     { value: 'all', label: copy.discovery.allModes },
     { value: 'normal', label: copy.discovery.normalMode },
@@ -281,9 +284,10 @@ export function DiscoveryBrowser({
           href: stageTabHref(pathname, currentParams, 'genesis'),
         }
   // 'none' = the ladder could not answer (an unavailable chain subgraph surfaces as a hard failure
-  // on the ranked loader): render no assertion at all. Claiming "no matches" would dress an outage
-  // as a result set (brief §8: silent degradation, no visible retry).
-  const showEmptyState = visibleVerses.length === 0 && source !== 'none'
+  // on the ranked loader): the block renders the error state — a human reason plus recovery
+  // actions (patterns.md §5, state-matrix D3) — and never a result-shaped "no matches" claim.
+  const showLoadFailed = source === 'none'
+  const showEmptyState = visibleVerses.length === 0 && !showLoadFailed
 
   return (
     <div className="discovery-browser" aria-busy={pending}>
@@ -466,6 +470,33 @@ export function DiscoveryBrowser({
       ) : null}
 
       <section className="discovery-results">
+        {showLoadFailed ? (
+          <div className="empty-state" data-tone="danger">
+            {/* The alert holds only the copy: the actions stay outside so the announcement is the
+                cause, not a focusable control read into the message. */}
+            <div role="alert" className="flex flex-col items-center gap-3">
+              <h3>{copy.discovery.loadFailedTitle}</h3>
+              <p>{copy.discovery.loadFailedBody}</p>
+            </div>
+            <Button
+              className="ax-ghost-cta"
+              size="lg"
+              type="button"
+              onClick={() => startTransition(() => router.refresh())}
+            >
+              {copy.common.routeFallback.retry}
+            </Button>
+            {otherChainItems.length > 0 ? (
+              <div className="flex flex-wrap items-center justify-center gap-3">
+                {otherChainItems.map((item) => (
+                  <Link key={item.value} href={makeHref({ chain: item.value, page: 1 })}>
+                    {item.label}
+                  </Link>
+                ))}
+              </div>
+            ) : null}
+          </div>
+        ) : null}
         {visibleVerses.length > 0 ? (
           <ul className="economy-grid">
             {shownVerses.map((verse) => (

@@ -144,7 +144,7 @@ export async function PortfolioPage({ locale }: { locale: Locale }) {
     participationRows.length > 0
 
   return (
-    <OutrunShell locale={locale} accountAddress={displayAccount.address}>
+    <OutrunShell locale={locale} current="portfolio" accountAddress={displayAccount.address}>
       <header className="page-intro">
         <div>
           <h1 className="ax-fault-title">

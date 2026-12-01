@@ -34,9 +34,10 @@
 - `--shadow-{raised,header,dialog}` 抬升层接触阴影（dialog=弹窗/卡片堆叠档；数据层文本零 glow 边界见 §2.1）
 - `--swatch-well` 样张井（design-system showcase 色样恒定背衬，P1-2 修复；亮度窗口实算取值，深色系样张对井 ≥3:1 显形）
 - `--logo-*`/`--or-cyan`/`--site-black` 品牌锚（只读）
-- `--font-{display,body,data,num}`、`--text-{xs..xl}`、`--space-{1..9}`、`--row-height*`、`--topbar-height`、`--z-*`
+- `--font-{display,body,data,num}`、`--text-{xs..xl}`、`--space-{1..9}`、`--row-height*`、`--topbar-height`、`--icon-nav`、`--z-*`
 - `--font-num`：展示级数字角色 = `var(--font-body)`（IBM Plex Sans，默认 tabular lining），消费位=字号 ≥ `--text-lg` 的金额/数量读数（价格 hero、余额/KPI 大数字、结算大数，决议 2026-11-23）；不新增字体文件，复用 body 栈
 - `--text-num-lg 22`：数字读数语义档（展示级金额用 `--font-num` 消费；组合页头总资产 hero 读数用 `--text-lg`）
+- `--icon-nav 22`：导航图标盒语义档——移动端底部栏 `.mobile-navigation` 的图标尺寸（与 `--text-xs` 标签约 1.8:1，六格下每格 65px 仍留 20px 余量；lucide 24 单位字形自带留白，掩膜图标如 `.nav-spark` 取 0.9× 与之视觉等大）；桌面侧栏图标仍借用 `--text-md`（T2 密度，未迁移）
 - `--color-surface-{header,navigation,kpi}`：顶栏（≈90%）/侧栏导航（≈95%）/KPI 卡面（≈88%）三个专用半透明面；KPI 卡面的 marketing proof band 消费位（`.home-proof-band`）按用户裁定 2026-10-31 以 48% color-mix 稀释至有效 ≈42% 为定稿观感，其余 KPI 消费位不稀释
 - `--color-warning`：警示语义黄（AA 档，value 见 tokens.css）；消费位=状态点 `data-tone='warning'`、价格冲击警示档、<72h 倒计时、state-matrix A8 错误网络（链选择触发器警示+窗内对照说明）
 - `--color-surface-notice`：临时通知的成功语义面（16% success 混 surface-raised，用户裁定 2026-11-25：要与站点深色 HUD 一致又比普通面醒目）；正文 `--color-text`（10.14:1）、1px `--color-success` 描边，消费位仅 `.cc-toast`

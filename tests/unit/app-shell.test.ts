@@ -18,15 +18,27 @@ vi.mock('@/components/global/locale-menu', () => ({
   LocaleMenu: () => createElement('div', { 'data-testid': 'locale-stub' }),
 }));
 
+// Connection state reaches the server through the account cookie (use-account-center writes it on
+// connect and clears it on disconnect): drive it from the test instead of a request scope.
+const { accountCookie } = vi.hoisted(() => ({ accountCookie: { value: '' as string } }));
+vi.mock('next/headers', () => ({
+  cookies: async () => ({
+    get: (name: string) =>
+      name === 'outrun_account' && accountCookie.value ? { value: accountCookie.value } : undefined,
+  }),
+}));
+
 // Regression guard for nav-ownership semantics: the e2e visual baselines are
 // insensitive to aria/data attribute dimensions (attribute flips measured
 // 0 pixel diff), so assert at the SSR HTML layer here.
 async function renderShell(
   props: {
-    current?: 'home' | 'discover' | 'create' | 'referral' | 'faucet';
+    current?: 'home' | 'discover' | 'create' | 'referral' | 'faucet' | 'portfolio';
     locale?: 'en' | 'zh';
+    connected?: boolean;
   } = {},
 ) {
+  accountCookie.value = props.connected ? '0x1111111111111111111111111111111111111111' : '';
   // OutrunShell is an async server component: resolve it first,
   // then SSR the returned element -- same output the server renders
   const element = await OutrunShell({
@@ -102,5 +114,48 @@ describe('OutrunShell nav-ownership semantics', () => {
     const homeHtml = await renderShell({ locale: 'zh', current: 'home' });
     expect(count(homeHtml, 'aria-label="主导航"')).toBe(1);
     expect(homeHtml).not.toContain('aria-label="Primary"');
+  });
+
+  // Portfolio is an account page (a bare login CTA before a wallet is connected): both the desktop
+  // sidebar and the mobile bottom bar take it as a sixth item only once connected.
+  const sidebarItems = (html: string) =>
+    count(html.match(/<nav class="product-nav".*?<\/nav>/s)?.[0] ?? '', '<a ');
+
+  it('connected: desktop sidebar and mobile bottom bar both gain Portfolio as the sixth item', async () => {
+    const html = await renderShell({ current: 'discover', connected: true });
+    const [desktop, mobile] = html.split('mobile-navigation');
+    expect(count(html, 'href="/portfolio"')).toBe(2);
+    expect(desktop).toContain('href="/portfolio"');
+    expect(mobile).toContain('href="/portfolio"');
+    expect(mobile).toContain('>Portfolio<');
+    expect(sidebarItems(html)).toBe(6);
+    expect(count(mobile, '<a ')).toBe(6);
+  });
+
+  it('disconnected: sidebar and bottom bar keep five items and no Portfolio', async () => {
+    const html = await renderShell({ current: 'discover' });
+    expect(html).not.toContain('href="/portfolio"');
+    expect(html).not.toContain('>Portfolio<');
+    expect(sidebarItems(html)).toBe(5);
+    expect(count(html.split('mobile-navigation')[1], '<a ')).toBe(5);
+  });
+
+  it('current="portfolio": one active state each in the sidebar item and the mobile slot', async () => {
+    const html = await renderShell({ current: 'portfolio', connected: true });
+    expect(count(html, 'aria-current="page"')).toBe(2);
+    expect(count(html, 'data-active="true"')).toBe(2);
+    const portfolioLinks = html.match(/<a [^>]*href="\/portfolio"[^>]*>/g) ?? [];
+    expect(portfolioLinks).toHaveLength(2);
+    for (const link of portfolioLinks) {
+      expect(link).toContain('aria-current="page"');
+      expect(link).toContain('data-active="true"');
+    }
+  });
+
+  it('zh: the sixth item reads from the copy dictionary in both shells', async () => {
+    const html = await renderShell({ locale: 'zh', current: 'discover', connected: true });
+    const [desktop, mobile] = html.split('mobile-navigation');
+    expect(desktop).toContain('>资产组合<');
+    expect(mobile).toContain('>资产组合<');
   });
 });

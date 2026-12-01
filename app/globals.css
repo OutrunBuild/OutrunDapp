@@ -2735,6 +2735,13 @@ div > .wallet-select__note:last-child {
   block-size: var(--text-md);
 }
 
+/* Optical parity: the launch spark fills its box while lucide glyphs keep a unit of padding inside
+   their viewBox, so the spark box takes 0.9x of the sidebar icon size (same rule as the bottom bar) */
+.product-nav__item .nav-spark {
+  inline-size: calc(var(--text-md) * 0.9);
+  block-size: calc(var(--text-md) * 0.9);
+}
+
 /* Launch ✨ outlined bitmap: the mask eats currentColor so it recolors with nav state (same
    behavior as the lucide family).
    Box scaled 1.2× the slot: the PNG ships with 10%
@@ -3353,6 +3360,19 @@ div > .wallet-select__note:last-child {
 
 .empty-state p {
   color: var(--color-text-secondary);
+}
+
+/* Read failure (patterns.md §5 error tone): the empty-state language with a danger frame — a
+   human reason plus recovery actions, never a result-shaped "no matches" block */
+.empty-state[data-tone='danger'] {
+  border: 1px solid var(--color-destructive);
+  clip-path: polygon(
+    0 0,
+    calc(100% - var(--chamfer-panel)) 0,
+    100% var(--chamfer-panel),
+    100% 100%,
+    0 100%
+  );
 }
 
 /* Gate copy is body text: one sentence must not stretch the full panel width */
@@ -11463,15 +11483,29 @@ button.verse-identity__spoke-label:hover {
       border-color var(--motion-fast) var(--ease-out);
   }
 
-  .mobile-navigation svg {
-    inline-size: var(--text-md);
-    block-size: var(--text-md);
+  .mobile-navigation svg,
+  .mobile-navigation .nav-spark {
+    inline-size: var(--icon-nav);
+    block-size: var(--icon-nav);
+  }
+
+  /* The launch spark is a mask image that fills its box; lucide glyphs keep a unit of padding
+     inside their 24-unit viewBox, so the spark box takes 0.9x for the same optical size */
+  .mobile-navigation .nav-spark {
+    inline-size: calc(var(--icon-nav) * 0.9);
+    block-size: calc(var(--icon-nav) * 0.9);
   }
 
   .mobile-navigation [data-active='true'] {
     border-block-start-color: var(--accent-primary);
     background: var(--inset-light-yellow);
     color: var(--accent-primary);
+  }
+
+  /* The bar sits on the viewport edge, so the site-wide 2px outer ring is clipped at the bottom
+     (and on the right for the last slot): the same ring, drawn inset, stays fully visible */
+  .mobile-navigation a:focus-visible {
+    outline-offset: calc(var(--space-1) * -1);
   }
 
   .page-intro {
@@ -14366,7 +14400,10 @@ button.pf-action__link {
   }
 }
 
-.discovery-filters__clear {
+/* Text links outside the primary CTA share one treatment: the filter bar's Clear link and the
+   error state's chain links (the adjustment path) — cyan link color and a full-height hit area */
+.discovery-filters__clear,
+.empty-state[data-tone='danger'] a {
   display: inline-flex;
   min-block-size: var(--control-height);
   align-items: center;

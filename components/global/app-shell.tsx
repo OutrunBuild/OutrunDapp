@@ -1,11 +1,11 @@
 import Image from 'next/image'
 import Link from 'next/link'
 import type { SVGProps } from 'react'
-import { Compass, Droplets, Home, Users } from 'lucide-react'
+import { Compass, Droplets, Home, PieChart, Users } from 'lucide-react'
 
 import { ChainSelectorDialog } from './chain-selector-dialog'
 
-import { getChains, type Locale, type ChainInfo } from '@/lib/data/site-data'
+import { getChains, getConnectedAccount, type Locale, type ChainInfo } from '@/lib/data/site-data'
 
 import { getCopy } from './copy'
 import { LocaleMenu } from './locale-menu'
@@ -40,9 +40,20 @@ const navItems = [
   { key: 'faucet', href: '/faucet', icon: Droplets, available: true },
 ] as const
 
+// Portfolio is an account page (a bare login CTA before a wallet is connected): the sidebar and the
+// mobile bottom bar both take it as a sixth item only once a wallet is connected; the connected
+// account menu keeps its entry too.
+const portfolioNavItem = { key: 'portfolio', href: '/portfolio', icon: PieChart, available: true } as const
+
+// What a nav surface renders: the available entries, plus Portfolio once it is reachable
+function shellNavItems(portfolioReachable: boolean) {
+  const items = navItems.filter((item) => item.available)
+  return portfolioReachable ? [...items, portfolioNavItem] : items
+}
+
 // Valid values of current are taken directly from the nav key list: NavKey is derived
 // from navItems, so the key set and the current prop cannot drift
-type NavKey = (typeof navItems)[number]['key']
+type NavKey = (typeof navItems)[number]['key'] | (typeof portfolioNavItem)['key']
 
 function Brand({ compact = false, alt }: { compact?: boolean; alt: string }) {
   return compact ? (
@@ -112,7 +123,11 @@ function MarketingHeader({
   )
 }
 
-function ProductSidebar({ locale, current }: Omit<ShellProps, 'children'>) {
+function ProductSidebar({
+  locale,
+  current,
+  portfolioReachable,
+}: Omit<ShellProps, 'children'> & { portfolioReachable: boolean }) {
   const copy = getCopy(locale)
 
   return (
@@ -121,7 +136,7 @@ function ProductSidebar({ locale, current }: Omit<ShellProps, 'children'>) {
         <Brand alt={copy.common.brandOutrun} />
       </Link>
       <nav className="product-nav" aria-label={copy.common.primaryNav}>
-        {navItems.map((item) => {
+        {shellNavItems(portfolioReachable).map((item) => {
           const Icon = item.icon
           const isActive = item.key === current
           const label = copy.common[item.key]
@@ -148,18 +163,28 @@ function ProductSidebar({ locale, current }: Omit<ShellProps, 'children'>) {
   )
 }
 
-function MobileNavigation({ locale, current }: { locale: Locale; current?: NavKey }) {
+function MobileNavigation({
+  locale,
+  current,
+  portfolioReachable,
+}: {
+  locale: Locale
+  current?: NavKey
+  /** a wallet is connected on this request (account cookie) */
+  portfolioReachable: boolean
+}) {
   const copy = getCopy(locale)
   // Bottom-bar short labels: referral uses its short form;
   // keys not listed fall back to the full label
   const shortLabels: Partial<Record<NavKey, string>> = {
     referral: copy.common.referralShort,
   }
-  // All available items; disabled placeholder items stay off the bottom bar
-  const items = navItems.filter((item) => item.available)
+  // Disabled placeholder items stay off the bottom bar; Portfolio joins as the sixth slot only
+  // once a wallet is connected
+  const shown = shellNavItems(portfolioReachable)
   return (
     <nav className="mobile-navigation" aria-label={copy.common.mobilePrimaryNav}>
-      {items.map((item) => {
+      {shown.map((item) => {
         const Icon = item.icon
         const active = item.key === current
         const label = shortLabels[item.key] ?? copy.common[item.key]
@@ -199,6 +224,10 @@ export async function OutrunShell({
     )
   }
 
+  // The account cookie is the server's connection signal (written on connect, cleared on
+  // disconnect, each followed by router.refresh()), so the bar re-renders with the right slots
+  const portfolioReachable = (await getConnectedAccount()) !== null
+
   return (
     <div className="outrun-site product-shell ax-hud" data-glow="on" lang={locale === 'zh' ? 'zh-CN' : 'en'}>
       <a className="skip-link" href="#main-content">{copy.common.skip}</a>
@@ -206,6 +235,7 @@ export async function OutrunShell({
         locale={locale}
         current={current}
         accountAddress={accountAddress}
+        portfolioReachable={portfolioReachable}
       />
       <div className="product-canvas ax-hud-inner">
         <header className="product-topbar">
@@ -220,7 +250,7 @@ export async function OutrunShell({
         </header>
         <main className="product-main" id="main-content">{children}</main>
       </div>
-      <MobileNavigation locale={locale} current={current} />
+      <MobileNavigation locale={locale} current={current} portfolioReachable={portfolioReachable} />
     </div>
   )
 }

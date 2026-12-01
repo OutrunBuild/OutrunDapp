@@ -120,9 +120,9 @@
 |---|---|
 | 用途 | 全站空态统一（零余额/零仓位/无历史/无提案/搜索无结果） |
 | 结构 | 标题 + 一句引导 + 主行动按钮（无装饰方块；`::before` 槽不入结构） |
-| 文案例 | `No POL positions yet` + `Provide liquidity to earn fees` + `Browse memeverse`；错误恢复不归本组件（用 TransactionReview/error 块） |
+| 文案例 | `No POL positions yet` + `Provide liquidity to earn fees` + `Browse memeverse`；交易类错误恢复不归本组件（用 TransactionReview/error 块）；区块级读取失败走 patterns.md §5 error 态——同一结构挂 `data-tone="danger"` + `role="alert"` + Retry（见 components.md「空态 / 读取失败态」行） |
 | 状态 | default；loading 期间不显示（骨架先行）；i18n 双语各自完整 |
-| 成因分叉 | 同一空态可被多种成因触达时必须分因，每支独立的标题+引导+主行动；数据不可用支不得断言结果为空（发现页三支：筛选无结果/阶段零数据/数据梯失败）；数据结果空态按 A14 挂 polite 播报区，只包标题+引导，行动留在区域外 |
+| 成因分叉 | 同一空态可被多种成因触达时必须分因，每支独立的标题+引导+主行动；数据不可用支渲染 error 态（danger 色调 + 人话原因 + Retry），不得断言结果为空（发现页三支：筛选无结果/阶段零数据/数据梯失败）；数据结果空态按 A14 挂 polite 播报区，只包标题+引导，行动留在区域外 |
 | 例外 | 治理链尚未结算创世时，Yield Vault / DAO 标签用 §46 PendingDeployment：这是等待态而非用户可恢复空态，无用户可执行动作，不带主行动按钮 |
 
 ## 11. LifecycleTabs（生命周期导航 · 已落地）

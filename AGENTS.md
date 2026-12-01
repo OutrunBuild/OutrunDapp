@@ -31,7 +31,7 @@
 
 - `lib/data/site-data.ts` 是页面与领域组件的唯一取数入口（转出 `onchain-source` 的读取与 `types/view-models/domain` 的类型）；禁止组件直接连 RPC/subgraph，禁止再引入第二数据源。
 - **派生索引例外**：独立后端仓库 `OutrunBackend`（`Web3Project/` 下，与本仓平级）维护的 `verse_metrics`（每链一行：本链量与本链排序键）与 `verse_totals`（每 verse 一行：跨链排序键与聚合卡片值）是链上读数的派生索引——可由 `backfill` 从链上重建、不持有独立口径、冲突以链上/子图为准，因此不算第二数据源。站点仍只经 `site-data.ts` 读取；两表只存链上读数的派生量（排序键、卡片数值与身份/状态标志），名称/图片/搜索字段不进库。
-- 组件不自造领域数值：数值口径从产品真源取（§3），读数来自链上；缺字段一律 null（不渲染），禁止用 0 或近似值顶替。跨链聚合槽（全链筹集、参与人数、市值、供应量 `omni_supply`）为**可读链部分和**：任一链读失败跳过该链、显示已有链汇总，禁止因缺链整槽 null（db 路径回退 `size_uasset`/Σ`local_holders` 同口径；`omni_supply` 同规则，只在零可读供应时才保留库内旧值）。零可读链时：live 路径不渲染该槽，db 路径显示库内上一份值。「累计募集」排序口径=全链 Σ(normal+leverage)×uAsset 美元价。代码注释所称「口径裁定 F-007」即本条口径，`F-008`（`omni_supply` 的运行时写者是结构车道，聚合口径已被本条吸收）同属前一轮裁定编号，与审查 findings 的 `F-00x` 是两个编号空间、互不相指。
+- 组件不自造领域数值：数值口径从产品真源取（§3），读数来自链上；缺字段一律 null，禁止用 0 或近似值顶替。null 槽位有两种合法呈现，都不显示数字：整槽不渲染（默认），或保留槽位并显示 unavailable 占位（`copy.discovery.unavailable`，只用于需要保持结构的读数位——经济体卡信号区与首页 KPI 带，登记见 `component-contract.md` 经济体卡行）。跨链聚合槽（全链筹集、参与人数、市值、供应量 `omni_supply`）为**可读链部分和**：任一链读失败跳过该链、显示已有链汇总，禁止因缺链整槽 null（db 路径回退 `size_uasset`/Σ`local_holders` 同口径；`omni_supply` 同规则，只在零可读供应时才保留库内旧值）。零可读链时：live 路径该槽为 null（按上述两种呈现之一），db 路径显示库内上一份值。「累计募集」排序口径=全链 Σ(normal+leverage)×uAsset 美元价。代码注释所称「口径裁定 F-007」即本条口径，`F-008`（`omni_supply` 的运行时写者是结构车道，聚合口径已被本条吸收）同属前一轮裁定编号，与审查 findings 的 `F-00x` 是两个编号空间、互不相指。
 - 展示逻辑按真实读数设计：测试用 `tests/support/verse.ts` 这类显式样本工厂构造行，不再有全局样本快照。
 
 ### 1.3 生产命名
@@ -276,7 +276,7 @@ BSC Testnet 已弃用：测试网链集合 = Arbitrum Sepolia / Base Sepolia / E
 
 ### 9.3 Anvil fork 集成套件：变更触发式节奏
 
-`tests/integration/`（batch 形态 + Type-4 会话）默认被 `ANVIL_URL` 门控跳过，CI 与 pre-push 都不跑（CI 是先导子集，见 `docs/architecture.md` §12）。涉及 ABI、chain、account、Privy、external wallet、EIP-7702、Kernel、交易、subgraph 或 `deployments/` 的变更，以及发布候选，必须跑一次；普通样式 PR 不跑（无外部网络硬依赖，§11.3）。
+`tests/integration/`（batch 形态 + Type-4 会话）默认被 `ANVIL_URL` 门控跳过，CI 与 pre-push 都不跑（CI 是先导子集，见 `docs/architecture.md` §12）。pre-push 会按推送区间检查 `lib/web3/`、`contracts/abi/`、`deployments/`、`subgraph/`、`tests/integration/` 是否有变更：命中时打印必跑命令，并在终端交互下要求确认后才继续（`scripts/push-integration-reminder.sh`；无终端时只提醒不拦截）。涉及 ABI、chain、account、Privy、external wallet、EIP-7702、Kernel、交易、subgraph 或 `deployments/` 的变更，以及发布候选，必须跑一次；普通样式 PR 不跑（无外部网络硬依赖，§11.3）。
 
 前置：Foundry `1.8.5`（`anvil` + `cast`；type4 用 `cast wallet sign-auth`），`deployments/<chainId>.json` 存在。
 

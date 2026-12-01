@@ -27,7 +27,7 @@
 
 ## 3. 数据依赖
 
-排序列表/计数/进度主路径=Postgres 排名表（`verse_totals`/`verse_metrics` 派生索引，db→graph（仅关键词搜索）→live（仅列表第 1 页 24 行）→none 静默降级——数据稍旧无可见状态，口径见 architecture.md §9.2 与 spec §7/§10）；关键词搜索与卡片展示字段补齐=Graph（RSC，短缓存+去重）；交易热度（已解锁 tab）=排名表 `volume_uasset_24h`（db 主档），live/搜索档=Graph 按小时桶现算。
+排序列表/计数/进度主路径=Postgres 排名表（`verse_totals`/`verse_metrics` 派生索引，db→graph（仅关键词搜索）→live（仅列表第 1 页 24 行），三跳之内静默降级——数据稍旧无可见状态；none（三跳都不可答）→结果区 error 态（danger 描边 + 原因 + Retry / 换链），口径见 architecture.md §9.2 与 spec §7/§10）；关键词搜索与卡片展示字段补齐=Graph（RSC，短缓存+去重）；交易热度（已解锁 tab）=排名表 `volume_uasset_24h`（db 主档），live/搜索档=Graph 按小时桶现算。
 
 ## 4. URL 状态
 
@@ -39,7 +39,7 @@
 
 ## 6. 全状态标注
 
-A1 rendered-here（未连接完全可读）；A2 delegated（钱包选择器）；A3 N/A（本页无写操作——错链语境由目标页承载）；A4–A12 N/A（本页无写操作）→ 链接交易中心/钱包面；A13 rendered-here（过渡态：根 `.discovery-browser` 挂 `aria-busy`、结果区调暗，`loading.tsx` 不做——patterns.md §3.1）；A14 rendered-here（按成因分三支：筛选无结果→「没有匹配的社区」+清除筛选；创世中零数据→「还没有创世中的 Verse」+去创建 CTA；锁定/已解锁零数据→「这个阶段还没有 Verse」+查看创世中；零数据文案只在数据梯给出可读页时渲染——硬失败 `source='none'`（含链子图不可用，`rowsFromChainPage` 上报）静默不渲染，不冒充无匹配——§8 降级口径）；A15 rendered-here（RSC 抛错→error 边界重试）；B1 N/A（页面级）；B2 rendered-here（某链未部署→过滤项禁用）；B3 rendered-here（静默降级——数据路径承载，无横幅）；B4 N/A。
+A1 rendered-here（未连接完全可读）；A2 delegated（钱包选择器）；A3 N/A（本页无写操作——错链语境由目标页承载）；A4–A12 N/A（本页无写操作）→ 链接交易中心/钱包面；A13 rendered-here（过渡态：根 `.discovery-browser` 挂 `aria-busy`、结果区调暗，`loading.tsx` 不做——patterns.md §3.1）；A14 rendered-here（按成因分三支：筛选无结果→「没有匹配的社区」+清除筛选；创世中零数据→「还没有创世中的 Verse」+去创建 CTA；锁定/已解锁零数据→「这个阶段还没有 Verse」+查看创世中；零数据文案只在数据梯给出可读页时渲染——硬失败 `source='none'`（含链子图不可用，`rowsFromChainPage` 上报）渲染 error 态（`.empty-state[data-tone="danger"]` + Retry + 其余可选链链接，`role="alert"` 只包文案），不冒充无匹配——§8 降级口径）；A15 rendered-here（RSC 抛错→error 边界重试）；B1 N/A（页面级）；B2 rendered-here（某链未部署→过滤项禁用）；B3 rendered-here（静默降级——数据路径承载，无横幅）；B4 N/A。
 
 ## 7. 可点击主流程
 
@@ -47,7 +47,7 @@ A1 rendered-here（未连接完全可读）；A2 delegated（钱包选择器）�
 
 ## 8. 错误恢复
 
-Postgres 挂：熔断 30 s→live（Graph 前 1000 行内排序）→再失败回落 Graph 存储键排序，全程静默降级（无可见重试）；The Graph 挂：搜索空、列表数字仍在（DB）、卡片字段空槽；worker 停：用库里最后一轮值，心跳停超 1 h→live；RSC 抛错→error 边界重试（不清空 URL 参数）；单行数据缺字段：该行降级显示，不阻塞列表。
+Postgres 挂：熔断 30 s→live（Graph 前 1000 行内排序）→再失败回落 Graph 存储键排序，前两跳静默降级；三跳全部失败时结果区渲染 error 态（danger 描边 + 原因 + Retry / 换链），不渲染「无匹配」；The Graph 挂：搜索空、列表数字仍在（DB）、卡片字段空槽；worker 停：用库里最后一轮值，心跳停超 1 h→live；RSC 抛错→error 边界重试（不清空 URL 参数）；单行数据缺字段：该行降级显示，不阻塞列表。
 
 ## 9. 视觉证据
 

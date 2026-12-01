@@ -1,17 +1,24 @@
 // @vitest-environment jsdom
 // Empty-state cause split: a filtered miss, an empty stage and an unreadable data path must not
 // share one "No Matches" copy — with no filters its Clear action serializes the current URL back.
-// next/link + next/navigation are stubbed (unit scope: empty-state rendering, not routing).
+// An unreadable data path renders the error state (danger tone + Retry + the other chains), never
+// silence and never a result-shaped assertion (patterns.md §5).
+// next/link + next/navigation are stubbed (unit scope: state rendering, not routing).
 import { createElement } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 
 vi.mock('next/link', () => ({
   default: (props: Record<string, unknown>) => createElement('a', props),
 }));
+// The error-state Retry re-reads through router.refresh(): share the router instance so the
+// click can be asserted.
+const { router } = vi.hoisted(() => ({
+  router: { replace: vi.fn(), prefetch: vi.fn(), push: vi.fn(), refresh: vi.fn() },
+}));
 vi.mock('next/navigation', () => ({
   usePathname: () => '/memeverse/explore',
-  useRouter: () => ({ replace: vi.fn(), prefetch: vi.fn(), push: vi.fn() }),
+  useRouter: () => router,
 }));
 
 class StubObserver {
@@ -21,10 +28,11 @@ class StubObserver {
 vi.stubGlobal('IntersectionObserver', StubObserver);
 
 import { DiscoveryBrowser } from '../../components/discovery/discovery-browser';
-import { sampleChains } from '../support/verse';
+import { sampleChains, sampleVerse } from '../support/verse';
 
 afterEach(() => {
   cleanup();
+  router.refresh.mockClear();
 });
 
 type BrowserProps = Parameters<typeof DiscoveryBrowser>[0];
@@ -118,15 +126,75 @@ describe('DiscoveryBrowser empty state', () => {
     expect(empty?.querySelector('a')?.getAttribute('href')).toBe('/zh/memeverse/launch');
   });
 
-  it('renders no assertion when every data rung failed', () => {
+  it('renders an error state, never a no-match assertion, when every data rung failed', () => {
     const { container } = render(createElement(DiscoveryBrowser, emptyProps({ source: 'none' })));
-    expect(emptyState(container)).toBeNull();
+    const alert = container.querySelector('[role="alert"]');
+    expect(alert?.querySelector('h3')?.textContent).toBe('Could Not Load Communities');
+    expect(alert?.querySelector('p')?.textContent).toBe(
+      'We could not read the list right now. Retry in a moment, or try another chain.',
+    );
+    expect(container.querySelector('.empty-state:not([data-tone="danger"])')).toBeNull();
+    expect(container.textContent).not.toContain('No Matches');
   });
 
-  it('renders no assertion on a hard failure even while a filter is active', () => {
+  it('retries the read from the error state without leaving the page', () => {
+    render(createElement(DiscoveryBrowser, emptyProps({ source: 'none' })));
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(router.refresh).toHaveBeenCalledOnce();
+    expect(router.push).not.toHaveBeenCalled();
+  });
+
+  it('offers the other chains as the adjustment path out of a failed read', () => {
+    const { container } = render(
+      createElement(
+        DiscoveryBrowser,
+        emptyProps({ source: 'none', chainIds: sampleChains.map((chain) => chain.chainId) }),
+      ),
+    );
+    const links = [...container.querySelectorAll('.discovery-results a')].map((anchor) => ({
+      label: anchor.textContent?.trim(),
+      href: anchor.getAttribute('href') ?? '',
+    }));
+    expect(links).toEqual([
+      { label: 'Base Sepolia', href: expect.stringContaining('chain=84532') },
+      { label: 'BNB Testnet', href: expect.stringContaining('chain=97') },
+    ]);
+  });
+
+  it('keeps the error state on a hard failure even while a filter is active', () => {
     const { container } = render(
       createElement(DiscoveryBrowser, emptyProps({ source: 'none', initialQuery: 'doge' })),
     );
-    expect(emptyState(container)).toBeNull();
+    expect(container.querySelector('[role="alert"]')).not.toBeNull();
+    expect(container.textContent).not.toContain('No Matches');
+  });
+
+  it('localizes the error state', () => {
+    const { container } = render(
+      createElement(DiscoveryBrowser, emptyProps({ locale: 'zh', source: 'none' })),
+    );
+    expect(container.querySelector('[role="alert"] h3')?.textContent).toBe('无法加载社区列表');
+    expect(screen.getByRole('button', { name: '重试' })).toBeTruthy();
+  });
+
+  it('surfaces the error above the rows kept from earlier windows when a continuation fails', () => {
+    const page1 = [
+      sampleVerse({ id: '1', symbol: 'AAA' }),
+      sampleVerse({ id: '2', symbol: 'BBB' }),
+    ];
+    const { container, rerender } = render(
+      createElement(DiscoveryBrowser, emptyProps({ verses: page1, nextCursor: 'CURSOR-2' })),
+    );
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+    rerender(
+      createElement(
+        DiscoveryBrowser,
+        emptyProps({ verses: [], initialCursor: 'CURSOR-2', nextCursor: null, source: 'none' }),
+      ),
+    );
+    expect(container.querySelectorAll('.economy-card')).toHaveLength(2);
+    expect(container.querySelector('[role="alert"] h3')?.textContent).toBe(
+      'Could Not Load Communities',
+    );
   });
 });

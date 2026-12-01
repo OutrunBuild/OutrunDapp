@@ -90,6 +90,7 @@
   --row-height-relaxed: 56px;  /* relaxed grade: discovery stage tabs / filter rail offset, verse-table rows, home proof band */
   --control-height: 40px; /* buttons/inputs */
   --topbar-height: 52px;  /* topbar height, unified across both shells = 36px control + 8px grid above and below */
+  --icon-nav: 22px;      /* navigation icon box (mobile bottom bar); mask icons take 0.9x for optical parity with lucide glyphs */
 
   /* ---------- Spacing (8px baseline grid) ---------- */
   --space-1: 4px;

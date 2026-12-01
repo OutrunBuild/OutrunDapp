@@ -87,11 +87,12 @@ function unwrap<T>(r: DataResult<T>): T | null {
 // --- connected account ---------------------------------------------------------------------
 // The client writes this cookie on wallet connect/disconnect (use-account-center) and calls
 // router.refresh(); account-scoped reads below follow it, so a demo account's data becomes
-// real-wallet data — never persisted (no disk seed on these paths).
+// real-wallet data — never persisted (no disk seed on these paths). The shell also reads it to
+// decide whether account-only navigation (Portfolio) is reachable.
 
 const ACCOUNT_COOKIE = 'outrun_account';
 
-async function connectedAccount(): Promise<string | null> {
+export async function getConnectedAccount(): Promise<string | null> {
   try {
     const { cookies } = await import('next/headers');
     const value = (await cookies()).get(ACCOUNT_COOKIE)?.value;
@@ -2948,7 +2949,7 @@ export async function getWalletAssets(): Promise<WalletAsset[]> {
 }
 
 export async function getReserveBalances(): Promise<Record<string, number>> {
-  const account = await connectedAccount();
+  const account = await getConnectedAccount();
   if (!account) return {};
   // Per-request reads (account-scoped, no disk seed); symbols summed cross-chain like the
   // sample map (balances.json 按符号跨链合计). Chains fan out; within a chain the PSM states
