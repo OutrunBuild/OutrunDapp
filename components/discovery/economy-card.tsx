@@ -77,24 +77,30 @@ export function EconomyCard({ locale, verse, chains, viewChain, onOpen }: Econom
                   <div className="economy-progress__item">
                     <div>
                       <span>{signal.label}</span>
-                      <b data-numeric>{formatPercent(signal.value, locale)}%</b>
+                      {signal.value == null ? (
+                        <b>{copy.discovery.unavailable}</b>
+                      ) : (
+                        <b data-numeric>{formatPercent(signal.value, locale)}%</b>
+                      )}
                     </div>
-                    {/* aria-valuenow is clamped to [0,100] per spec; the overflowing true value is
-                        announced via aria-valuetext (same semantics as the visual number) */}
-                    <span
-                      className="economy-progress__track"
-                      role="progressbar"
-                      aria-label={signal.label}
-                      aria-valuemin={0}
-                      aria-valuemax={100}
-                      aria-valuenow={Math.round(boundedProgress(signal.value))}
-                      aria-valuetext={`${formatPercent(signal.value, locale)}%`}
-                    >
+                    {signal.value == null ? null : (
+                      /* aria-valuenow is clamped to [0,100] per spec; the overflowing true value is
+                         announced via aria-valuetext (same semantics as the visual number) */
                       <span
-                        data-reached={signal.value >= 100 ? 'true' : undefined}
-                        style={{ inlineSize: `${boundedProgress(signal.value)}%` }}
-                      />
-                    </span>
+                        className="economy-progress__track"
+                        role="progressbar"
+                        aria-label={signal.label}
+                        aria-valuemin={0}
+                        aria-valuemax={100}
+                        aria-valuenow={Math.round(boundedProgress(signal.value))}
+                        aria-valuetext={`${formatPercent(signal.value, locale)}%`}
+                      >
+                        <span
+                          data-reached={signal.value >= 100 ? 'true' : undefined}
+                          style={{ inlineSize: `${boundedProgress(signal.value)}%` }}
+                        />
+                      </span>
+                    )}
                   </div>
                 </Fragment>
               ))}
@@ -151,7 +157,7 @@ export function EconomyCard({ locale, verse, chains, viewChain, onOpen }: Econom
                 {verse.volume24h === null ? (
                   <b>{copy.discovery.unavailable}</b>
                 ) : (
-                  <b data-numeric>{formatMarketCap(verse.volume24h)}</b>
+                  <b data-numeric>${formatMarketCap(verse.volume24h)}</b>
                 )}
               </div>
             </div>
@@ -272,7 +278,7 @@ export function EconomyCard({ locale, verse, chains, viewChain, onOpen }: Econom
             <dt>{copy.discovery.unlockTime}</dt>
             <dd data-numeric={verse.unlockTimeAt != null ? true : undefined}>
               {verse.unlockTimeAt != null
-                ? `${formatStamp(verse.unlockTimeAt)} UTC+8`
+                ? `${formatStamp(verse.unlockTimeAt)} ${copy.discovery.stampZone}`
                 : copy.discovery.unavailable}
             </dd>
           </div>
@@ -292,7 +298,7 @@ export function EconomyCard({ locale, verse, chains, viewChain, onOpen }: Econom
           <div>
             <dt>{copy.discovery.genesisEndtime}</dt>
             <dd data-numeric={verse.endsAt != null ? true : undefined}>
-              {verse.endsAt != null ? `${formatStamp(verse.endsAt)} UTC+8` : copy.discovery.unavailable}
+              {verse.endsAt != null ? `${formatStamp(verse.endsAt)} ${copy.discovery.stampZone}` : copy.discovery.unavailable}
             </dd>
           </div>
         </dl>

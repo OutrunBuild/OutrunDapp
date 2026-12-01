@@ -192,4 +192,27 @@ describe('EndGenesisButton rendered-chain verdict', () => {
     expect(html).toContain('Enter Refund');
     expect(html).not.toContain('Advance To The Next Stage');
   });
+
+  it('an unread threshold yields no chain verdict, even when the server fallback says met', () => {
+    // The view chain has rows, so the chain-scoped branch answers; with no threshold there is
+    // no comparison to make and the answer must stay false — returning `thresholdMet` here
+    // would label an unknown verse "Enter Locked" on a Fast page.
+    const html = renderToString(
+      createElement(VerseLiveProvider, {
+        verseIdParam: '21',
+        dataChainId: 11155111,
+        deployedChainIds: [11155111, 84532, 421614],
+        chainAggregates: CHAIN_ROWS,
+        children: createElement(EndGenesisButton, {
+          ...BASE,
+          threshold: null,
+          thresholdMet: true,
+          fastGenesis: true,
+          endsAt: new Date(NOW + 2 * 86_400_000).toISOString(),
+        }),
+      }),
+    );
+    expect(html).toContain('Advance in');
+    expect(html).not.toContain('Enter Locked');
+  });
 });

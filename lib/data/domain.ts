@@ -84,7 +84,10 @@ export type Verse = SourceRecord & {
    *  (or whose leveraged principal is unknown) is skipped — the cap is the sum over the
    *  chains that answered; null only when nothing is readable (never a fabricated 0). */
   marketCapUsd: number | null;
-  minSuccessThreshold: number;
+  /** null = the min success threshold could not be read (the rank table does not store it and
+   *  the RPC fallback failed); the panels hide the threshold and its ratios instead of
+   *  claiming a 0 minimum */
+  minSuccessThreshold: number | null;
   normalRaised: number;
   leverageInterest: number;
   preorderRaised: number;
@@ -103,8 +106,10 @@ export type Verse = SourceRecord & {
    *  (cap/labels hide, participation and swap lookups fail closed) instead of borrowing a
    *  known symbol with a real price */
   raiseAsset: string | null;
-  normalProgress: number;
-  leverageProgress: number;
+  /** null = the threshold needed to compute the ratio is unavailable; the card renders its
+   *  unavailable slot instead of an invented 0% (same rule as preorder below) */
+  normalProgress: number | null;
+  leverageProgress: number | null;
   /** null = the min success threshold needed to compute the ratio is unavailable; the card
    *  renders its unavailable slot instead of an invented 0% */
   preorderProgress: number | null;
@@ -136,7 +141,7 @@ export type Verse = SourceRecord & {
   unlockedAt: string | null;
   currentPrice: number | null;
   change24h: number | null;
-  /** Memecoin CA (markets main-pool tokenStats sample); null=undeployed/no sample -> address search does not match (deployed only after genesis succeeds) */
+  /** Memecoin CA (subgraph verse.memecoin, deployed at registration and carried in every stage); null=source row omitted it -> address search does not match */
   memecoinAddress: string | null;
   markets: Market[];
 };

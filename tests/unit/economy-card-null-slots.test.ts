@@ -31,7 +31,7 @@ describe('EconomyCard date null slots degrade to the unavailable copy', () => {
     // The bare <dd> anchors THIS slot: every other null slot on the card keeps its
     // data-numeric attribute, so sample drift cannot satisfy the assertion for it.
     expect(html).toContain(`<dd>${copy.discovery.unavailable}</dd>`);
-    expect(html).not.toContain('UTC+8');
+    expect(html).not.toContain(copy.discovery.stampZone);
   });
 
   it('genesis card: unrepresentable endsAt degrades the genesis-endtime dd', () => {
@@ -39,7 +39,7 @@ describe('EconomyCard date null slots degrade to the unavailable copy', () => {
     const html = renderCard({ ...genesis, endsAt: null, deployedChainIds: null });
     expect(html).toContain(copy.discovery.genesisEndtime);
     expect(html).toContain(`<dd>${copy.discovery.unavailable}</dd>`);
-    expect(html).not.toContain('UTC+8');
+    expect(html).not.toContain(copy.discovery.stampZone);
   });
 });
 
@@ -71,6 +71,19 @@ describe('EconomyCard signal/facts null slots degrade to the unavailable copy', 
     expect(html).toContain(`<b>${copy.discovery.unavailable}</b>`);
   });
 
+  it('locked card: a non-null volume24h renders with the USD prefix', () => {
+    const locked = sampleVerse({ stage: 'locked' });
+    const html = renderCard({
+      ...locked,
+      stakingApr: 5,
+      volume24h: 1_000_000,
+      deployedChainIds: null,
+    });
+    // React SSRs the text "$" and the interpolated figure as adjacent text nodes, so the
+    // serialization carries the `<!-- -->` delimiter — anchor that exact form.
+    expect(html).toContain(`<b data-numeric="true">$<!-- -->1.00\u2009M</b>`);
+  });
+
   it('locked card: null treasuryFundUsd degrades the treasury dd', () => {
     const locked = sampleVerse({ stage: 'locked' });
     const html = renderCard({ ...locked, treasuryFundUsd: null, deployedChainIds: null });
@@ -91,5 +104,32 @@ describe('EconomyCard signal/facts null slots degrade to the unavailable copy', 
     });
     expect(html).toContain(copy.discovery.omniRaised);
     expect(html).toContain(`<dd>${copy.discovery.unavailable}</dd>`);
+  });
+});
+
+describe('EconomyCard genesis progress null slots', () => {
+  it('unknown progress renders the unavailable copy instead of a fabricated 0%', () => {
+    const genesis = sampleVerse({ stage: 'genesis' });
+    const html = renderCard({
+      ...genesis,
+      // Unread threshold: both ratios and the minimum are unknown, while the raised amounts
+      // are real readings.
+      normalProgress: null,
+      leverageProgress: null,
+      preorderProgress: null,
+      minSuccessThreshold: null,
+      omniRaised: 1_000,
+      endsAt: '2027-01-15T00:00:00Z',
+      deployedChainIds: null,
+    });
+    expect(html).toContain(copy.discovery.normal);
+    expect(html).toContain(copy.discovery.leverage);
+    // One degraded slot per threshold leg: normal, leverage and the preorder capacity slot
+    // (the latter already had this branch; the two new ones must match it).
+    const degraded = html.match(new RegExp(`<b>${copy.discovery.unavailable}</b>`, 'g')) ?? [];
+    expect(degraded).toHaveLength(3);
+    // No fabricated percentage and no empty meter: an unavailable ratio renders no bar.
+    expect(html).not.toContain('0%');
+    expect(html).not.toContain('role="progressbar"');
   });
 });

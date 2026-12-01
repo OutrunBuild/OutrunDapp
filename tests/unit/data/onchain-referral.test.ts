@@ -2,8 +2,8 @@
 // (zero-address read via the config cache); the short code has no on-chain source at all.
 // Both degrade to null slots — a failed read must never surface as a fabricated 0% and the
 // missing code never as an empty-code /ref/ link.
-import { describe, expect, it, vi, beforeEach } from 'vitest';
-import { deleteSeed } from '../../../lib/data/persisted-swr';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { deleteSeed, writeSeed } from '../../../lib/data/persisted-swr';
 
 // Chain resolution fails closed without RPC env placeholders — provision before the adapter import.
 process.env.ALCHEMY_KEY_BSC_TESTNET ??= 'test-key';
@@ -37,6 +37,12 @@ describe('getReferral degradation', () => {
     vi.resetModules();
   });
 
+  afterEach(() => {
+    // The stale-seed case writes a real disk seed; clean it even when an assertion fails so
+    // a later file/test cannot inherit the 99% sample.
+    deleteSeed(CONFIG_SEED_NS, 'referral-hub');
+  });
+
   it('a failed snapshot read degrades the rate to null (never a fabricated 0%)', async () => {
     rpcMock.getReferralSnapshot.mockResolvedValue(unavailable);
     const adapter = await import('../../../lib/data/onchain-source');
@@ -52,5 +58,29 @@ describe('getReferral degradation', () => {
     const referral = await adapter.getReferral();
     expect(referral!.ratePercent).toBe(10);
     expect(referral!.referralCode).toBeNull();
+  });
+
+  it('does not serve a config seed older than 2× TTL on a cold start', async () => {
+    writeSeed(CONFIG_SEED_NS, 'referral-hub', Date.now() - 62_000, {
+      ratePercent: 99,
+      pending: [],
+    });
+    rpcMock.getReferralSnapshot.mockResolvedValue(ok({ ratePercent: 10, pending: [] }));
+    const adapter = await import('../../../lib/data/onchain-source');
+    const referral = await adapter.getReferral();
+    expect(referral!.ratePercent).toBe(10);
+  });
+
+  it('serves a seed inside the 2× stale window instead of waiting for the refresh', async () => {
+    writeSeed(CONFIG_SEED_NS, 'referral-hub', Date.now() - 45_000, {
+      ratePercent: 99,
+      pending: [],
+    });
+    rpcMock.getReferralSnapshot.mockResolvedValue(ok({ ratePercent: 10, pending: [] }));
+    const adapter = await import('../../../lib/data/onchain-source');
+    const referral = await adapter.getReferral();
+    // 45s is past the 30s TTL but inside the 60s stale window: the cached seed must answer
+    // immediately. Discarding seed.at makes the gate wait for the 10% refresh instead.
+    expect(referral!.ratePercent).toBe(99);
   });
 });

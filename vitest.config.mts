@@ -16,8 +16,9 @@ export default defineConfig({
     },
   },
   test: {
-    // Integration suites live beside unit tests but only activate with ANVIL_URL set, so a
-    // plain `pnpm test` never needs a local fork (architecture.md §11.3 runs them explicitly).
+    // Integration suites live beside unit tests but self-gate: the two fork suites skip without
+    // ANVIL_URL, the Postgres suite skips without DATABASE_URL_TEST, so a plain `pnpm test` needs
+    // neither a local fork nor a database (architecture.md §11.3 runs them explicitly).
     include: ['tests/unit/**/*.test.ts', 'tests/integration/**/*.test.ts'],
     setupFiles: ['./tests/setup.ts'],
   },

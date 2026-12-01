@@ -364,15 +364,16 @@ function blankVerse(id: string, chainId: number, stage: VerseStage): Verse {
     description: null,
     socials: [],
     marketCapUsd: null,
-    minSuccessThreshold: 0,
+    // The rank table does not store the threshold; a blank row has no derivable one yet.
+    minSuccessThreshold: null,
     normalRaised: 0,
     leverageInterest: 0,
     preorderRaised: 0,
     participationSize: 0,
     participationSizeUsd: null,
     raiseAsset: null,
-    normalProgress: 0,
-    leverageProgress: 0,
+    normalProgress: null,
+    leverageProgress: null,
     preorderProgress: null,
     endsAt: null,
     preorderCapacityRatio: null,
@@ -445,9 +446,11 @@ function hydrateRow(
     createdAt: asIso(row.created_at),
     endsAt: asIso(row.ends_at),
     unlockTimeAt: asIso(row.unlocks_at),
-    // omni slots are partial sums: the lane writes omni_raised/omni_holders only when
-    // every landed chain answered; one stale chain must not blank the slot, so fall back to
-    // the unconditional verse-level sum (size_uasset / stored local_holders rows).
+    // omni slots are readable-chain partial sums: the structure lane writes them every round,
+    // summing the chains that answered — a landed chain never blanks the slot. A null only
+    // survives on a row that backfill/price/reconcile created before the lane reached it, so
+    // the unconditional verse-level fallback (size_uasset / stored local_holders rows) still
+    // has to carry those rows.
     omniRaised: displayDecimal(asText(row.omni_raised), E18_DECIMALS) ?? sizeBase,
     omniParticipantCount: asInteger(row.omni_holders) ?? asInteger(row.partial_holders),
     participantCount: asInteger(row.local_holders) ?? base.participantCount,
@@ -456,9 +459,10 @@ function hydrateRow(
     preorderRaised: preorder,
     participationSize: sizeBase ?? 0,
     participationSizeUsd: sizeBase != null && usdPrice != null ? sizeBase * usdPrice : null,
-    minSuccessThreshold: threshold ?? base.minSuccessThreshold,
-    normalProgress: threshold != null ? (normal / threshold) * 100 : base.normalProgress,
-    leverageProgress: threshold != null ? (leverage / threshold) * 100 : base.leverageProgress,
+    minSuccessThreshold: threshold,
+    // No derivable threshold -> the ratio is unknown, not 0% (the slot renders unavailable).
+    normalProgress: threshold != null ? (normal / threshold) * 100 : null,
+    leverageProgress: threshold != null ? (leverage / threshold) * 100 : null,
     // Same threshold formula as the live list path (withListProgress): preorder over the
     // verse's minimum success threshold. Without a derivable threshold the slot stays null —
     // a seeded 0 would be a fabricated "0% preorder capacity".
@@ -527,10 +531,10 @@ function selectColumns(alias: string, columns: readonly string[]): string {
   return columns.map((column) => `${alias}.${column}`).join(', ');
 }
 
-/** Participant fallback: the verse-level sum of stored local_holders (omni_holders is written
- *  only when every landed chain answered — one stale chain must not blank the slot). The CASE
- *  makes the subquery lazy: the normal path (omni_holders present) never runs it, whatever
- *  plan shape the sorter takes. */
+/** Participant fallback: the verse-level sum of stored local_holders, for rows the structure
+ *  lane has not written yet (omni_holders is a readable-chain sum written every round — a
+ *  landed chain never blanks it). The CASE makes the subquery lazy: the normal path
+ *  (omni_holders present) never runs it, whatever plan shape the sorter takes. */
 const PARTIAL_HOLDERS_COLUMN =
   '(CASE WHEN t.omni_holders IS NOT NULL THEN NULL ELSE' +
   ' (SELECT sum(mm.local_holders) FROM verse_metrics mm WHERE mm.verse_id = m.verse_id) END)' +
@@ -1158,8 +1162,10 @@ export function createMetricsRepository(deps: MetricsRepositoryDeps): MetricsRep
     if (cutIndex < 0) return null;
     const seg: Record<string, VerseCursorSegment | null> = {};
     for (const asset of CROSS_ASSETS) {
-      // A null segment means "this asset has no more rows". Excluded (unpriced, provably empty)
-      // assets keep a null segment; a price blip must never rewrite an existing boundary.
+      // A null segment means this asset emitted no row this round: excluded (unpriced, provably
+      // empty) assets keep one and their leg is not queried; an included asset with no boundary
+      // yet is read from the top next page. Exhaustion is `nextCursor === null`, never a null
+      // segment. A price blip must never rewrite an existing boundary.
       seg[asset] = rankedAssets.has(asset) ? (previous?.seg[asset] ?? null) : null;
     }
     for (let index = 0; index <= cutIndex; index += 1) {
@@ -1571,11 +1577,41 @@ function readSourceMode(): 'auto' | 'db' | 'live' {
 
 type MetricsGlobal = typeof globalThis & { __outrunMetricsPool?: import('pg').Pool };
 
+/** Server-side cap: an overloaded database cancels the statement itself (SQLSTATE 57014), so
+ *  the timeout-streak accounting still sees a database that answered. */
+const READ_ONLY_STATEMENT_TIMEOUT_MS = 5_000;
+/** Client-side deadline, 1 s above the server cap: a socket that stops answering settles the
+ *  statement instead of waiting out the kernel's retransmit budget. Looser than the server cap
+ *  so an ordinary overload still surfaces as 57014; far inside one breaker cooldown. */
+const READ_ONLY_QUERY_TIMEOUT_MS = READ_ONLY_STATEMENT_TIMEOUT_MS + 1_000;
+
+/** Options for the read-only metrics pool. Pure (no env read, no pg import) so the deadline
+ *  wiring is unit-testable without a live database. */
+export function readOnlyPoolOptions(url: string) {
+  return {
+    connectionString: url,
+    max: 2,
+    statement_timeout: READ_ONLY_STATEMENT_TIMEOUT_MS,
+    query_timeout: READ_ONLY_QUERY_TIMEOUT_MS,
+    connectionTimeoutMillis: 1_000,
+    application_name: 'outrun-site-metrics',
+    options: '-c default_transaction_read_only=on',
+  };
+}
+
 /**
  * Read-only pool on `globalThis` (server hot reloads keep one pool): two connections, a 5 s
- * statement timeout, a 1 s connect timeout. `DATABASE_URL` is server-only and read here only.
- * A statement that hits the timeout comes back as SQLSTATE 57014 and degrades only the page it
- * belonged to — the breaker rule sits at the top of this file.
+ * server-side statement timeout, a 6 s client-side query deadline, a 1 s connect timeout.
+ * `DATABASE_URL` is server-only and read here only. A statement that hits the server timeout
+ * comes back as SQLSTATE 57014 and degrades only the page it belonged to — the breaker rule
+ * sits at the top of this file.
+ *
+ * `query_timeout` is what makes that rule hold when the host stops answering: a server-side
+ * `statement_timeout` only fires once the statement reached the backend, so a blackholed socket
+ * would leave the promise unsettled for the kernel's retransmit budget (minutes) — long enough
+ * for a half-open probe to pin `probing` and keep the whole site on the live rung. pg's client
+ * deadline rejects with a bare `Error` (no SQLSTATE), which the callers classify as a connection
+ * failure, so the probe settles and the breaker opens on schedule.
  */
 async function getReadOnlyPool(): Promise<MetricsPool | null> {
   const url = process.env.DATABASE_URL;
@@ -1584,14 +1620,7 @@ async function getReadOnlyPool(): Promise<MetricsPool | null> {
   if (!scope.__outrunMetricsPool) {
     try {
       const { Pool } = await import('pg');
-      const pool = new Pool({
-        connectionString: url,
-        max: 2,
-        statement_timeout: 5_000,
-        connectionTimeoutMillis: 1_000,
-        application_name: 'outrun-site-metrics',
-        options: '-c default_transaction_read_only=on',
-      });
+      const pool = new Pool(readOnlyPoolOptions(url));
       // idle-client errors must not crash the process; the next query surfaces the failure
       pool.on('error', () => {});
       scope.__outrunMetricsPool = pool;

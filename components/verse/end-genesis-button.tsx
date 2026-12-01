@@ -54,8 +54,9 @@ export function EndGenesisButton({
    *  `threshold`) and keeps this value when no chain-specific row applies */
   thresholdMet: boolean
   /** Min success threshold in uAsset units — the live verdict denominator over the
-   *  view-chain funds (meters' threshold is the same number) */
-  threshold: number
+   *  view-chain funds (meters' threshold is the same number); null = unread, so the server
+   *  verdict stands */
+  threshold: number | null
   /** ISO timestamp; the non-Fast gate is wall clock against it. null = unrepresentable
    *  source timestamp (dirty row): no countdown, the on-chain gate still decides */
   endsAt: string | null

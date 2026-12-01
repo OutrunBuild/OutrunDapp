@@ -14,6 +14,7 @@ import type { GraphPort, GraphResponse } from '../../../lib/data/graph/graph-por
 import { buildGraphRepository } from '../../../lib/data/graph/graph-repository';
 import {
   createMetricsRepository,
+  readOnlyPoolOptions,
   type MetricsPool,
   type RankedVerseParams,
 } from '../../../lib/data/metrics-repository';
@@ -315,7 +316,9 @@ describe('ranked repository', () => {
     expect(ranking.text).toContain('t.verse_id) < (');
     expect(ranking.values).toContain('100');
     expect(ranking.values).toContain('9');
-    // a null segment means "no more rows for this asset": that leg is not queried
+    // A null segment is "no row emitted this round", not exhaustion: UETH is priced, so its leg
+    // is still built (whether an asset gets a leg is rankedAssets' call). The literal below can
+    // never appear for any asset — every asset reaches the SQL as a $n parameter.
     expect(ranking.text).not.toContain(`raise_asset = 'UETH'`);
   });
 
@@ -895,6 +898,38 @@ describe('ranked repository', () => {
 
     const result = await repo.getRankedVerseRows(baseParams);
     expect(result.rows.map((row) => row.preorderProgress)).toEqual([null, null]);
+  });
+
+  it('keeps the threshold and both progress slots null when progress_sort is not derivable', async () => {
+    const { repo } = repository(
+      () => ({
+        rows: [
+          // Raised above zero, threshold unknown: the row must not claim "0% raised".
+          metricsRow({
+            verse_id: '1',
+            genesis_raised: '70000000000000000000',
+            leverage_interest: '10000000000000000000',
+            progress_sort: null,
+          }),
+          // A zero ratio is indistinguishable from "no ratio": the inverse needs > 0.
+          metricsRow({
+            verse_id: '2',
+            genesis_raised: '70000000000000000000',
+            leverage_interest: '10000000000000000000',
+            progress_sort: '0.000000',
+          }),
+        ],
+      }),
+      { sourceMode: 'db', pageCacheTtlMs: 0 },
+    );
+
+    const result = await repo.getRankedVerseRows(baseParams);
+    expect(result.rows.map((row) => row.normalProgress)).toEqual([null, null]);
+    expect(result.rows.map((row) => row.leverageProgress)).toEqual([null, null]);
+    // A threshold of 0 would claim a readable "0 minimum"; the raised amounts stay real.
+    expect(result.rows.map((row) => row.minSuccessThreshold)).toEqual([null, null]);
+    expect(result.rows.map((row) => row.normalRaised)).toEqual([70, 70]);
+    expect(result.rows.map((row) => row.leverageInterest)).toEqual([10, 10]);
   });
 
   it('clears the page cache after a write but keeps the last-good page', async () => {
@@ -2381,5 +2416,21 @@ describe('signed cursors', () => {
     await repo.getRankedVerseRows({ ...ascending, cursor: signedAsc('key-b') });
 
     expect(calls.filter(isRanking).at(-1)!.text).not.toContain('m.verse_id) > (');
+  });
+});
+
+// The read pool's deadlines are the only defence against a host that stops answering: the
+// server-side statement timeout cannot fire on a statement that never arrives, and an
+// unsettled statement would pin the half-open probe. The pool itself needs a live database,
+// so its option set is asserted directly.
+describe('read-only pool deadlines', () => {
+  it('bounds every statement client-side, looser than the server cap', () => {
+    const options = readOnlyPoolOptions('postgres://user@db.example/outrun');
+
+    expect(options.query_timeout).toBeGreaterThan(options.statement_timeout);
+    // A wedged socket must settle well inside one breaker cooldown (30 s), or `probing`
+    // stays pinned and the site serves the live rung long after the database recovered.
+    expect(options.query_timeout).toBeLessThanOrEqual(30_000);
+    expect(options.connectionTimeoutMillis).toBeLessThan(options.query_timeout);
   });
 });

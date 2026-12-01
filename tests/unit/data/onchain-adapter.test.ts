@@ -1098,6 +1098,170 @@ describe('getChainVersePage verse-wide card metrics', () => {
     }
   });
 
+  it('sums 24h volume over the verse landed chains (db rank-table parity)', async () => {
+    const adapter = await import('../../../lib/data/onchain-source');
+    // The rank table's volume_uasset_24h is the all-chain sum; the live card must read every
+    // landed chain, not just the viewed one.
+    graphMock.getRaisedSums.mockReset().mockImplementation((chainId: number) =>
+      Promise.resolve(
+        ok(
+          chainId === 421614
+            ? {
+                sums: new Map([
+                  ['88', { genesis: 0n, leveraged: 0n, leveragedDebt: 0n, preorder: 0n }],
+                ]),
+                participants: new Map([['88', 1]]),
+                stages: new Map([['88', 'locked' as const]]),
+                present: new Map([['88', MEME]]),
+              }
+            : { sums: new Map(), participants: new Map(), stages: new Map(), present: new Map() },
+        ),
+      ),
+    );
+    graphMock.getVerseVolumes
+      .mockReset()
+      .mockImplementation((chainId: number) =>
+        Promise.resolve(ok(new Map([['88', chainId === 11155111 ? 100n * E : 250n * E]]))),
+      );
+
+    const page = await adapter.getChainVersePage(11155111, {}, 10, 0);
+    // 100 + 250 uAsset at the UUSD $1 sample — same number the db card reads from verse_totals.
+    expect(page.rows[0]!.volume24h).toBeCloseTo(350, 10);
+    expect(graphMock.getVerseVolumes).toHaveBeenCalledWith(11155111, [88n], expect.any(Number));
+    expect(graphMock.getVerseVolumes).toHaveBeenCalledWith(421614, [88n], expect.any(Number));
+  });
+
+  it('keeps the readable chains volume when a sibling volume read fails (partial sum)', async () => {
+    const adapter = await import('../../../lib/data/onchain-source');
+    graphMock.getRaisedSums.mockReset().mockImplementation((chainId: number) =>
+      Promise.resolve(
+        ok(
+          chainId === 421614
+            ? {
+                sums: new Map([
+                  ['88', { genesis: 0n, leveraged: 0n, leveragedDebt: 0n, preorder: 0n }],
+                ]),
+                participants: new Map([['88', 1]]),
+                stages: new Map([['88', 'locked' as const]]),
+                present: new Map([['88', MEME]]),
+              }
+            : { sums: new Map(), participants: new Map(), stages: new Map(), present: new Map() },
+        ),
+      ),
+    );
+    graphMock.getVerseVolumes.mockReset().mockImplementation((chainId: number) =>
+      chainId === 11155111
+        ? Promise.resolve(ok(new Map([['88', 100n * E]])))
+        : Promise.resolve({
+            status: 'unavailable' as const,
+            reason: 'rpc-error' as const,
+            detail: 'timeout',
+          }),
+    );
+
+    const page = await adapter.getChainVersePage(11155111, {}, 10, 0);
+    // A failed sibling is skipped, never blanking the slot (same rule as the other omni sums).
+    expect(page.rows[0]!.volume24h).toBeCloseTo(100, 10);
+  });
+
+  it('falls back to the readable sibling when the viewed chains volume read fails', async () => {
+    const adapter = await import('../../../lib/data/onchain-source');
+    graphMock.getRaisedSums.mockReset().mockImplementation((chainId: number) =>
+      Promise.resolve(
+        ok(
+          chainId === 421614
+            ? {
+                sums: new Map([
+                  ['88', { genesis: 0n, leveraged: 0n, leveragedDebt: 0n, preorder: 0n }],
+                ]),
+                participants: new Map([['88', 1]]),
+                stages: new Map([['88', 'locked' as const]]),
+                present: new Map([['88', MEME]]),
+              }
+            : { sums: new Map(), participants: new Map(), stages: new Map(), present: new Map() },
+        ),
+      ),
+    );
+    graphMock.getVerseVolumes.mockReset().mockImplementation((chainId: number) =>
+      chainId === 11155111
+        ? Promise.resolve({
+            status: 'unavailable' as const,
+            reason: 'rpc-error' as const,
+            detail: 'timeout',
+          })
+        : Promise.resolve(ok(new Map([['88', 250n * E]]))),
+    );
+
+    const page = await adapter.getChainVersePage(11155111, {}, 10, 0);
+    // The unread viewed chain contributes nothing; the slot keeps the sibling's readable value.
+    expect(page.rows[0]!.volume24h).toBeCloseTo(250, 10);
+  });
+
+  it('leaves the volume slot null when no landed chain read answers', async () => {
+    const adapter = await import('../../../lib/data/onchain-source');
+    graphMock.getRaisedSums.mockReset().mockImplementation((chainId: number) =>
+      Promise.resolve(
+        ok(
+          chainId === 421614
+            ? {
+                sums: new Map([
+                  ['88', { genesis: 0n, leveraged: 0n, leveragedDebt: 0n, preorder: 0n }],
+                ]),
+                participants: new Map([['88', 1]]),
+                stages: new Map([['88', 'locked' as const]]),
+                present: new Map([['88', MEME]]),
+              }
+            : { sums: new Map(), participants: new Map(), stages: new Map(), present: new Map() },
+        ),
+      ),
+    );
+    graphMock.getVerseVolumes.mockReset().mockResolvedValue({
+      status: 'unavailable' as const,
+      reason: 'rpc-error' as const,
+      detail: 'timeout',
+    });
+
+    const page = await adapter.getChainVersePage(11155111, {}, 10, 0);
+    // Not a fabricated zero: an unread window renders the unavailable slot.
+    expect(page.rows[0]!.volume24h).toBeNull();
+  });
+
+  it('reports a real zero for a verse with no buckets, querying only deployed chains', async () => {
+    const adapter = await import('../../../lib/data/onchain-source');
+    // The default sidecar holds the verse on 421614 in genesis only: no main pool, no volume
+    // read — a genesis copy can never have traded. The readable chain answered with no buckets,
+    // which spec §7 defines as a real 0 (the card renders $0.00 and the value can be ranked).
+    const page = await adapter.getChainVersePage(11155111, {}, 10, 0);
+
+    expect(page.rows[0]!.volume24h).toBe(0);
+    expect(graphMock.getVerseVolumes).toHaveBeenCalledTimes(1);
+    expect(graphMock.getVerseVolumes).toHaveBeenCalledWith(11155111, [88n], expect.any(Number));
+  });
+
+  it('keeps the slot null when a sibling sidecar is unreadable, even with no buckets', async () => {
+    const adapter = await import('../../../lib/data/onchain-source');
+    graphMock.getRaisedSums.mockReset().mockImplementation((chainId: number) =>
+      chainId === 421614
+        ? Promise.resolve({
+            status: 'unavailable' as const,
+            reason: 'rpc-error' as const,
+            detail: 'timeout',
+          })
+        : Promise.resolve(
+            ok({
+              sums: new Map(),
+              participants: new Map(),
+              stages: new Map(),
+              present: new Map(),
+            }),
+          ),
+    );
+    // Both volume reads answer with no buckets; the unread sibling may still be landed with
+    // volume, so the window is not known to be complete — null, never a fabricated zero.
+    const page = await adapter.getChainVersePage(11155111, {}, 10, 0);
+    expect(page.rows[0]!.volume24h).toBeNull();
+  });
+
   it('values a spoke page card from the governance-chain governor (live treasury scope)', async () => {
     const adapter = await import('../../../lib/data/onchain-source');
     const GOVERNOR = '0x00000000000000000000000000000000000000b2';

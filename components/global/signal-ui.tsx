@@ -197,15 +197,28 @@ export function ProgressMeter({
   locale,
 }: {
   label: string
-  value: number
+  /** null = the threshold needed for the ratio is unavailable → the unavailable slot, never
+   *  a fabricated 0% (AGENTS §1.2: a missing field stays null) */
+  value: number | null
   amount: number
-  threshold: number
+  threshold: number | null
   /** Quote unit: display the specific uAsset symbol (e.g. UETH), not the generic name;
    * null = raise asset unresolved (deployment-table miss) → the generic name; default =
    * the generic name (used only by the design-system showcase) */
   unit?: string | null
   locale: Locale
 }) {
+  const copy = getCopy(locale)
+  if (value == null || threshold == null) {
+    return (
+      <div className="progress-meter">
+        <div className="progress-meter__label">
+          <span>{label}</span>
+          <span>{copy.verse.unavailable}</span>
+        </div>
+      </div>
+    )
+  }
   const bounded = Math.min(Math.max(value, 0), 100)
   const unitLabel = unit ?? 'uAsset'
 

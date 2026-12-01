@@ -108,10 +108,22 @@ async function connectedAccount(): Promise<string | null> {
 // (60s) since detail pages show capacity/rate numbers. A null/failed read is never cached as
 // fresh; the next request retries while callers keep seeing the last good value.
 const CONFIG_TTL_MS = 30_000;
+/** Past 2× TTL the last value stops returning blind: the request waits this long for the
+ *  refreshing read, then falls back to it (same bounded degradation as the graph tier). */
+const CONFIG_STALE_WAIT_MAX_MS = 2_000;
+/** Seed-file safety cap; config seeds are chain-level keys, far below this. */
+const CONFIG_SEED_MAX_ENTRIES = 256;
 /** Bound: keys are per verse × per group, so an unbounded Map would retain every verse a
  *  long-lived process ever read (the million-verse target). */
 const CONFIG_CACHE_LIMIT = 2_000;
-type ConfigEntry = { at: number; value: unknown; inflight: Promise<unknown> | null };
+type ConfigEntry = {
+  at: number;
+  value: unknown;
+  inflight: Promise<unknown> | null;
+  /** Last rejected read; the stale gate returns last-good immediately for one TTL after a
+   *  failure instead of making every request wait the 2s refresh bound (graph-tier parity). */
+  lastFailedAt: number | null;
+};
 const configCache = new LruMap<string, ConfigEntry>(CONFIG_CACHE_LIMIT);
 
 /** Post-write invalidation: drop every verse-scoped config-cache group for one verse across
@@ -127,12 +139,16 @@ export function invalidateVerseConfig(verseId: string): void {
   const match = /^(?:verse-)?(\d+)$/i.exec(verseId);
   if (!match) return;
   const id = match[1].replace(/^0+(?=\d)/, '');
-  // All seven per-verse cachedConfig groups rerun after a confirmed verse write: swaps/LP
-  // move the trade composition, stakes move vault totals, POL moves the split legs, and a
-  // stage advance moves both the stage head read and the settlement timestamp
+  // All per-verse cachedConfig groups rerun after a confirmed verse write: swaps/LP move the
+  // trade composition, stakes move vault totals, POL moves the split legs, a stage advance
+  // moves the stage head read and the settlement timestamp, and the DAO panel's pending-fee
+  // snapshot moves as the launcher-held fees settle. The legacy `pending-protocol-fees-*`
+  // spelling is matched too so old seeds are swept, not just the `verse-` form.
   dropConfigKeys(
     (key) =>
-      /^verse-(fin|trade|split|gov|vault|stage|lockedat)-\d+-/.test(key) && key.endsWith(`-${id}`),
+      (/^verse-(fin|trade|split|gov|vault|stage|lockedat|pending-protocol-fees)-\d+-/.test(key) ||
+        /^pending-protocol-fees-\d+-/.test(key)) &&
+      key.endsWith(`-${id}`),
   );
   dropConfigKeys((key) => key === `verse-meme-supply-${id}`);
 }
@@ -147,6 +163,10 @@ function dropConfigKeys(matches: (key: string) => boolean): void {
   for (const key of configCache.keys()) {
     if (!matches(key)) continue;
     configCache.delete(key);
+    // Keep this process's disk entry in lockstep with the Map delete; the sweep below also
+    // covers restart leftovers the Map never materialized. The config namespace is bounded
+    // (chain-level keys; per-verse pending fees are no longer persisted), so the per-key
+    // rewrite is not the unbounded path this fix addresses.
     deleteSeed(CONFIG_SEED_NS, key);
   }
   // Seeds survive restarts, so the seed file holds matching keys this process's Map never
@@ -164,14 +184,25 @@ export function clearHomeMetricsCache(): void {
   dropConfigKeys((key) => key === HOME_SUPPLY_KEY);
 }
 
+/** Config keys admitted to the seed file. `pending-protocol-fees-*` is per verse despite not
+ *  carrying the `verse-` prefix; the prefix is kept here so legacy keys are pruned too. */
+function isPersistableConfigKey(key: string): boolean {
+  return !key.startsWith('verse-') && !key.startsWith('pending-protocol-fees-');
+}
+
 function cachedConfig<T>(key: string, run: () => Promise<T | null>): Promise<T | null> {
   let created = configCache.get(key);
   if (created === undefined) {
-    created = { at: 0, value: undefined, inflight: null };
+    created = { at: 0, value: undefined, inflight: null, lastFailedAt: null };
     // cold process (fresh boot or restart): seed the last ok value from disk (null seeds are skipped —
     // a degraded read must not stick across restarts)
-    const seed = readSeed<T | null>(CONFIG_SEED_NS, key);
-    if (seed?.value != null) created.value = seed.value;
+    const seed = readSeed<T | null>(CONFIG_SEED_NS, key, CONFIG_TTL_MS * 2);
+    if (seed?.value != null) {
+      created.value = seed.value;
+      // Keep the seed's settle time so the 2× stale gate below applies to a restart value
+      // instead of treating it as "no timestamp" (which returned it blind forever).
+      created.at = seed.at;
+    }
     configCache.set(key, created);
   }
   const entry = created;
@@ -179,17 +210,23 @@ function cachedConfig<T>(key: string, run: () => Promise<T | null>): Promise<T |
   if (!fresh && entry.inflight === null) {
     entry.inflight = run().then(
       (value) => {
-        // A post-write invalidation detaches this entry (Map delete + deleteSeed); a detached
+        // A post-write invalidation detaches this entry (Map delete + seed sweep); a detached
         // settle must not re-publish pre-write data into the disk seed.
         if (configCache.get(key) !== entry) return value;
         entry.inflight = null;
+        entry.lastFailedAt = null;
         entry.value = value;
         entry.at = value == null ? 0 : Date.now();
         // Per-verse keys are not persisted: the seed file rewrites its whole namespace per
         // write, and one JSON rewrite per verse read is unbounded at the million-verse target.
-        // Chain-config/list seeds (create config, thresholds, home supplies) still persist.
-        if (value != null && !key.startsWith('verse-')) {
-          writeSeed(CONFIG_SEED_NS, key, entry.at, value);
+        // Chain-config/list seeds (create config, thresholds, home supplies) still persist;
+        // the predicate also prunes legacy `pending-protocol-fees-*` keys in the same rewrite.
+        if (value != null && isPersistableConfigKey(key)) {
+          writeSeed(CONFIG_SEED_NS, key, entry.at, value, {
+            maxAgeMs: CONFIG_TTL_MS * 2,
+            maxEntries: CONFIG_SEED_MAX_ENTRIES,
+            keep: isPersistableConfigKey,
+          });
         }
         return value;
       },
@@ -197,11 +234,30 @@ function cachedConfig<T>(key: string, run: () => Promise<T | null>): Promise<T |
         // config-read failures degrade to null (§9) and expire immediately for a retry
         entry.inflight = null;
         entry.at = 0;
+        entry.lastFailedAt = Date.now();
         return null;
       },
     );
   }
-  if (entry.value !== undefined) return Promise.resolve(entry.value as T | null);
+  if (entry.value !== undefined) {
+    const age = entry.at === 0 ? Infinity : Date.now() - entry.at;
+    const staleOk = entry.at !== 0 && age <= CONFIG_TTL_MS * 2;
+    const failedRecently =
+      entry.lastFailedAt != null && Date.now() - entry.lastFailedAt < CONFIG_TTL_MS;
+    if (staleOk || failedRecently || entry.inflight === null)
+      return Promise.resolve(entry.value as T | null);
+    // Past 2× the last value is no longer returned blind: wait for the refreshing read,
+    // bounded, then fall back to it when the refresh fails (degradation keeps the page).
+    const settled = entry.value as T | null;
+    const wait = entry.inflight.then((value) => (value ?? settled) as T | null);
+    return new Promise<T | null>((resolve) => {
+      const timer = setTimeout(() => resolve(settled), CONFIG_STALE_WAIT_MAX_MS);
+      void wait.then((value) => {
+        clearTimeout(timer);
+        resolve(value);
+      });
+    });
+  }
   return entry.inflight as Promise<T | null>;
 }
 
@@ -542,7 +598,10 @@ function toVerse(view: VerseSummaryView): Verse {
     // principal) × 7/10 + preorder; deployed: supply × pool price)
     marketCapUsd: null,
     raiseAsset,
-    minSuccessThreshold: 0,
+    // Threshold and its ratios are not subgraph fields: null until a caller that knows the
+    // chain group reads them (list overlay / detail financials). A 0 here would claim a
+    // readable "0 UUSD minimum" and a "0%" progress on an unknown base.
+    minSuccessThreshold: null,
     normalRaised,
     leverageInterest,
     preorderRaised,
@@ -552,8 +611,8 @@ function toVerse(view: VerseSummaryView): Verse {
     // Filled by the chain-rows builder below (cross-chain totals of the same verse)
     omniRaised: participationSize,
     omniParticipantCount: view.participantCount,
-    normalProgress: 0,
-    leverageProgress: 0,
+    normalProgress: null,
+    leverageProgress: null,
     preorderProgress: null,
     endsAt: iso(view.endTime),
     preorderCapacityRatio: null,
@@ -843,10 +902,12 @@ export async function getSnapshot() {
   };
 }
 
-/** Chain-scoped verse rows: one row per (verse, registered chain), each row carrying that
- * chain's own local genesis state. The discovery browser filters rows by the selected chain —
- * no 'all chains' merged view exists because each chain settles its own genesis independently.
- * A chain whose subgraph failed simply contributes no rows. */
+/** Chain-scoped verse rows: one row per (verse, registered chain). The row's local legs
+ * (normalRaised/leverageInterest/preorderRaised/participantCount/progress) are that chain's own
+ * genesis state; the card's all-chain slots (omniRaised/omniParticipantCount/participationSize/
+ * marketCapUsd) are the landed-set sums every caller writes onto each row. The discovery browser
+ * filters rows by the selected chain — no single merged row exists here because each chain
+ * settles its own genesis independently. A chain whose subgraph failed contributes no rows. */
 export async function getChainVerses(): Promise<Verse[]> {
   return (await buildChainRows()).rows;
 }
@@ -883,14 +944,76 @@ const SUBGRAPH_ORDER_FIELDS: Record<
   participants: 'participantCount',
 };
 
+/** 24h main-pool volume per verse, summed over the verse's landed chains. The rank table's
+ *  `volume_uasset_24h` is the same all-chain sum (the rollup lane sums every chain's hourly
+ *  buckets), so the live row must read each landed chain instead of the viewed one only.
+ *  A chain whose read failed is skipped — the slot keeps the readable chains' sum (the same
+ *  partial-sum rule as the market cap and the omni slots); a verse with no bucket in the window
+ *  is a real 0 (spec §7: zero trade belongs in the volume ranking), while a verse whose landed
+ *  chain never answered stays absent so the card keeps its unavailable slot. Base units are
+ *  summed in BigInt and converted once by the caller: every landed chain's uAsset shares one
+ *  symbol and 18 decimals by contract design (spec §3.2 单位假设). */
+async function loadLandedVolumes(
+  deployedViews: readonly VerseSummaryView[],
+  rows: readonly Verse[],
+  siblings: readonly VerseSiblingSidecar[],
+  volumeSince: number,
+): Promise<Map<string, bigint>> {
+  const rowById = new Map(rows.map((row) => [row.id, row]));
+  const idsByChain = new Map<number, Set<bigint>>();
+  for (const view of deployedViews) {
+    const id = String(view.verseId);
+    const landed = rowById.get(id)?.deployedChainIds ?? [view.chainId];
+    for (const landedChain of landed) {
+      // Only a deployed copy has a main pool; a genesis/refund copy cannot contribute volume.
+      const stage =
+        landedChain === view.chainId
+          ? view.stage
+          : siblings.find((entry) => entry.chainId === landedChain)?.stages?.get(id);
+      if (stage !== 'locked' && stage !== 'unlocked') continue;
+      const idsOnChain = idsByChain.get(landedChain) ?? new Set<bigint>();
+      idsOnChain.add(view.verseId);
+      idsByChain.set(landedChain, idsOnChain);
+    }
+  }
+  const legs = await Promise.all(
+    [...idsByChain].map(async ([landedChain, idsOnChain]) => ({
+      ids: idsOnChain,
+      volumes: unwrap(await graph().getVerseVolumes(landedChain, [...idsOnChain], volumeSince)),
+    })),
+  );
+  const sums = new Map<string, bigint>();
+  const unknown = new Set<string>();
+  for (const leg of legs) {
+    if (leg.volumes == null) {
+      for (const id of leg.ids) unknown.add(String(id));
+      continue;
+    }
+    for (const [id, volume] of leg.volumes) sums.set(id, (sums.get(id) ?? 0n) + volume);
+  }
+  // An unreadable sibling may still hold the verse (and its volume), so its presence being
+  // unknown makes every page verse conservative — no fabricated zero from a partial scan.
+  const siblingUnreadable = siblings.some((entry) => entry.present == null || entry.stages == null);
+  if (!siblingUnreadable) {
+    for (const view of deployedViews) {
+      const id = String(view.verseId);
+      // No bucket on any readable landed chain is a real zero, not an unreadable field.
+      if (!sums.has(id) && !unknown.has(id)) sums.set(id, 0n);
+    }
+  }
+  return sums;
+}
+
 /** Deployed-stage card metrics (current price / 24h volume / treasury). Market cap is NOT
  *  computed here: the verse-wide cap derives each chain's own contribution in
  *  `verseMarketCapUsdFromChains` (same formula as the detail page), so this function must
  *  never mix one chain's price with a cross-chain supply.
- *  - price + 24h volume: one graph read each (main-pool latest swap; hourly rollup buckets)
- *  - treasury: one batched balanceOf per uAsset (governor holdings)
- *  Every leg is all-or-nothing per field: an unread leg leaves the field null (the card renders
- *  its unavailable slot) instead of a partial or fabricated number. */
+ *  - price: the viewed chain's main-pool latest swap — a per-chain slot
+ *  - 24h volume: every landed chain's hourly buckets, summed per verse (the rank table's
+ *    `verse_totals.volume_uasset_24h` is the same all-chain sum, so db and live must agree)
+ *  - treasury: one batched balanceOf per uAsset (governance-chain holdings)
+ *  A per-chain read that fails leaves its field null (the card renders the unavailable slot)
+ *  instead of a fabricated number; a cross-chain sum follows the readable-chains rule. */
 async function fillDeployedStageMetrics(
   chainId: number,
   views: VerseSummaryView[],
@@ -906,16 +1029,17 @@ async function fillDeployedStageMetrics(
   );
   if (deployedViews.length === 0) return;
   const ids = deployedViews.map((view) => view.verseId);
-  // Aligned hourly buckets (spec §6): the DB path sums the same 25 hour buckets, so the live
-  // cutoff must land on the bucket boundary instead of a rolling 24 h window — otherwise the
-  // same verse reports a different 24 h volume depending on which rung served the page.
+  // Aligned hourly buckets (spec §6): the DB path sums the same 25 hour buckets across every
+  // landed chain, so the live cutoff must land on the bucket boundary instead of a rolling 24 h
+  // window — otherwise the same verse reports a different 24 h volume depending on which rung
+  // served the page.
   const nowSec = Math.floor(Date.now() / 1000);
   const volumeSince = Math.floor(nowSec / 3600) * 3600 - 24 * 60 * 60;
   const [prices, volumes, ownStats] = await Promise.all([
     marketData
       ? Promise.resolve(marketData.prices)
       : graph().getVersePoolPrices(chainId, ids).then(unwrap),
-    graph().getVerseVolumes(chainId, ids, volumeSince).then(unwrap),
+    loadLandedVolumes(deployedViews, rows, siblings, volumeSince),
     marketData
       ? Promise.resolve(marketData.stats)
       : rpc()
@@ -998,7 +1122,7 @@ async function fillDeployedStageMetrics(
       uAssetDecimals,
     );
     if (price != null) row.currentPrice = price;
-    const volume = volumes?.get(String(view.verseId));
+    const volume = volumes.get(String(view.verseId));
     if (volume != null && uAssetUsd != null) {
       row.volume24h = (Number(volume) / 10 ** uAssetDecimals) * uAssetUsd;
     }
@@ -1386,17 +1510,20 @@ async function loadVerse(verseId: string, chainId?: number): Promise<Verse | nul
   );
   const fin = await finPromise;
   if (!fin) return verse;
+  // A zero threshold carries no ratio (the contract has none configured, or the read came
+  // back empty): every percent slot stays null instead of claiming "0 UUSD minimum / 0%".
+  const threshold = fin.minSuccessThreshold > 0 ? fin.minSuccessThreshold : null;
   // Progress bars share the sample semantics (sample-repository progress()): each raised
   // pool vs the min success threshold, percent, unclamped — the meter bounds display
-  const pct = (raised: number) =>
-    fin.minSuccessThreshold > 0 ? (raised / fin.minSuccessThreshold) * 100 : 0;
+  const pct = (raised: number) => (threshold != null ? (raised / threshold) * 100 : null);
   return {
     ...verse,
     ...fin,
+    minSuccessThreshold: threshold,
     normalProgress: pct(verse.normalRaised),
     leverageProgress: pct(verse.leverageInterest),
     // no threshold -> no ratio; 0 would claim "0% preorder capacity" on an unknown base
-    preorderProgress: fin.minSuccessThreshold > 0 ? pct(verse.preorderRaised) : null,
+    preorderProgress: pct(verse.preorderRaised),
   };
 }
 
@@ -2809,7 +2936,7 @@ export async function getPendingProtocolFees(
   if (verse.stage === 'genesis' || verse.stage === 'refund') return null;
   const view = readSnapshotView(snapshotKey(verse.id, verse.chainId));
   if (!view?.memecoin || !view.pol || !view.uAsset) return null;
-  return cachedConfig(`pending-protocol-fees-${view.chainId}-${verse.id}`, () =>
+  return cachedConfig(`verse-pending-protocol-fees-${view.chainId}-${verse.id}`, () =>
     readPendingProtocolFees(view.chainId, view),
   );
 }

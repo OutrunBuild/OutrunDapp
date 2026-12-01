@@ -5,9 +5,14 @@ import type { Verse } from './domain';
 
 export type VerseSortOrder = 'asc' | 'desc';
 
-/** progress sort key takes the larger of the two thresholds (reaching either one counts) */
+/** progress sort key takes the larger of the two thresholds (reaching either one counts).
+ *  An unknown leg contributes nothing to the max; both unknown = a missing key, which sinks
+ *  like every other nullable numeric key instead of ranking as 0. */
 function progressValue(verse: Verse) {
-  return Math.max(verse.normalProgress, verse.leverageProgress);
+  const normal = verse.normalProgress;
+  const leverage = verse.leverageProgress;
+  if (normal == null && leverage == null) return null;
+  return Math.max(normal ?? 0, leverage ?? 0);
 }
 
 /** Nullable numeric field sort: null always sinks, never flipping with asc/desc */
@@ -38,7 +43,8 @@ export function compareVerses(a: Verse, b: Verse, sort: string, order: VerseSort
   if (sort === 'treasury')
     return nullableNumberOrder(direction, a.treasuryFundUsd, b.treasuryFundUsd);
   if (sort === 'participants') return direction * (a.participantCount - b.participantCount);
-  if (sort === 'progress') return direction * (progressValue(a) - progressValue(b));
+  if (sort === 'progress')
+    return nullableNumberOrder(direction, progressValue(a), progressValue(b));
   if (sort === 'createtime')
     return nullableNumberOrder(direction, dateValue(a.createdAt), dateValue(b.createdAt));
   if (sort === 'size') {

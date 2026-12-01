@@ -84,8 +84,10 @@ function CurrentAction({
   // advances the verse); missed deadline = the advance goes to Refund (lifecycle.md:51-55).
   // The met verdict itself is chain-scoped (per-chain settlement), so the genesis lead
   // re-derives it client-side from the wallet-chain sources (genesis-verdict.tsx); this
-  // server value is the canonical fallback.
-  const thresholdMet = verse.normalProgress >= 100 || verse.leverageProgress >= 100
+  // server value is the canonical fallback. Unknown progress contributes no verdict.
+  const thresholdMet =
+    (verse.normalProgress != null && verse.normalProgress >= 100) ||
+    (verse.leverageProgress != null && verse.leverageProgress >= 100)
   // One clock read per render: the copy below and the advance CTA's hydration-safe start value
   // must come from the same instant, or the card can disagree with its own button.
   const now = Date.now()
@@ -333,8 +335,11 @@ export async function VersePage({
   ])
   // locked/unlocked trade desk and four-tab data (missing → panel slot state)
   if (!trade) notFound()
-  // Fast Genesis threshold check: either of the two scopes met (preorder and debt principal do not count toward the threshold)
-  const thresholdMet = verse.normalProgress >= 100 || verse.leverageProgress >= 100
+  // Fast Genesis threshold check: either of the two scopes met (preorder and debt principal do not count toward the threshold).
+  // Unknown progress (unread threshold) contributes no verdict instead of comparing against 0.
+  const thresholdMet =
+    (verse.normalProgress != null && verse.normalProgress >= 100) ||
+    (verse.leverageProgress != null && verse.leverageProgress >= 100)
   // Refund is the settlement state: no participation workbench/pools/generic timeline rendered;
   // collapses to a single refund settlement panel
   const isRefund = verse.stage === 'refund'
@@ -433,7 +438,11 @@ export async function VersePage({
           <dl>
             <div>
               <dt>{copy.verse.minimum}</dt>
-              <dd data-numeric>{formatAmount(verse.minSuccessThreshold, locale)} {verse.raiseAsset}</dd>
+              {verse.minSuccessThreshold == null ? (
+                <dd>{copy.verse.unavailable}</dd>
+              ) : (
+                <dd data-numeric>{formatAmount(verse.minSuccessThreshold, locale)} {verse.raiseAsset}</dd>
+              )}
             </div>
           </dl>
         </div>

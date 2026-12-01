@@ -98,6 +98,18 @@ const seedMock = vi.hoisted(() => ({
 }));
 vi.mock('@/lib/data/persisted-swr', () => seedMock);
 
+// Pending-fee reads reach the viem client directly for the fee previews; the real client
+// would hold the test open on a network call. Zero/empty reads keep the branch fast and let
+// the test observe the seed guard rather than the contract math.
+const publicClientMock = vi.hoisted(() => ({
+  getPublicClient: vi.fn(() => ({
+    multicall: vi.fn(async () => []),
+    readContract: vi.fn(async () => 0n),
+    getStorageAt: vi.fn(async () => '0x'),
+  })),
+}));
+vi.mock('@/lib/web3/public-client', () => publicClientMock);
+
 async function wireAllReadsOk(verseId: bigint) {
   graphMock.getVerseDetail.mockImplementation((chainId: number, id: bigint) =>
     Promise.resolve(chainId === 11155111 && id === verseId ? ok(view(verseId)) : ok(null)),
@@ -311,44 +323,21 @@ describe('invalidateVerseConfig', () => {
     }
   });
 
-  it('a settle that lands after invalidation does not rewrite the disk seed', async () => {
-    const verseId = 9101n;
-    await wireAllReadsOk(verseId);
-    // Hold the verse-fin read open across the invalidation: a refresh that started before the
-    // confirmed write settles only after the key was dropped.
-    let releaseFin: (value: unknown) => void = () => {};
-    const finGate = new Promise<unknown>((resolve) => {
-      releaseFin = resolve;
-    });
-    rpcMock.getVerseFinancials.mockReturnValueOnce(
-      finGate.then(() =>
-        ok({
-          minTotalFund: 100n * E,
-          interestRate: 5n * E,
-          debtCap: 50n * E,
-          preorderCapRatioBps: 5000n,
-        }),
-      ),
-    );
-
+  it('sweeps both pending-fee key spellings for the written verse', async () => {
     const adapter = await import('../../../lib/data/onchain-source');
-    const pending = adapter.getVerse('9101');
-    await vi.waitFor(() => expect(rpcMock.getVerseFinancials).toHaveBeenCalled());
+    seedMock.deleteSeedsMatching.mockClear();
 
-    seedMock.writeSeed.mockClear();
-    seedMock.deleteSeed.mockClear();
-    adapter.invalidateVerseConfig('9101');
-    expect(seedMock.deleteSeed.mock.calls.map((call) => call[1])).toContain(
-      'verse-fin-11155111-9101',
+    adapter.invalidateVerseConfig('9001');
+
+    const predicates = seedMock.deleteSeedsMatching.mock.calls.map(
+      (call) => call[1] as (key: string) => boolean,
     );
-
-    releaseFin(undefined);
-    await pending;
-
-    // The detached settle still answers the read that was already in flight, but it must not
-    // re-publish the pre-write value into the seed the invalidation just cleared.
-    expect(seedMock.writeSeed.mock.calls.map((call) => call[1])).not.toContain(
-      'verse-fin-11155111-9101',
+    expect(predicates.some((matches) => matches('pending-protocol-fees-11155111-9001'))).toBe(true);
+    expect(predicates.some((matches) => matches('verse-pending-protocol-fees-11155111-9001'))).toBe(
+      true,
+    );
+    expect(predicates.some((matches) => matches('pending-protocol-fees-11155111-9002'))).toBe(
+      false,
     );
   });
 });
@@ -418,5 +407,34 @@ describe('loadVerse stage overlay (RPC head truth over the subgraph entity)', ()
 
     const persisted = seedMock.writeSeed.mock.calls.map((call) => String(call[1]));
     expect(persisted.filter((key) => key.startsWith('verse-'))).toEqual([]);
+    // The cold read must carry the config tier's 2× age window; dropping the third arg
+    // would make a restart serve an arbitrarily old seed again.
+    expect(seedMock.readSeed).toHaveBeenCalledWith(
+      'adapter-config-v2',
+      expect.stringContaining('verse-fin-'),
+      60_000,
+    );
+  });
+
+  it('never persists the per-verse pending-fee seed', async () => {
+    await wireAllReadsOk(9006n);
+    const adapter = await import('../../../lib/data/onchain-source');
+    await adapter.getVerse('9006'); // warm the snapshot view getPendingProtocolFees reads
+    seedMock.readSeed.mockClear();
+    seedMock.writeSeed.mockClear();
+
+    const fees = await adapter.getPendingProtocolFees('9006');
+    // A non-null result makes the no-write assertion discriminating: with a null run the
+    // `value != null` guard would suppress the write regardless of the key predicate.
+    expect(fees).not.toBeNull();
+
+    // Reaching the config cache with the verse-prefixed key is what proves the guard ran.
+    expect(seedMock.readSeed).toHaveBeenCalledWith(
+      'adapter-config-v2',
+      expect.stringContaining('verse-pending-protocol-fees-'),
+      60_000,
+    );
+    const persisted = seedMock.writeSeed.mock.calls.map((call) => String(call[1]));
+    expect(persisted.filter((key) => key.includes('pending-protocol-fees'))).toEqual([]);
   });
 });

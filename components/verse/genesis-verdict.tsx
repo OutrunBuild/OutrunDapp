@@ -24,8 +24,8 @@ export function GenesisActionLead({
   /** Server render snapshot (wall clock vs endsAt) — the same instant the page's advance
    *  CTA hydrated with; deadline is chain-agnostic so no per-chain re-derivation. */
   deadlinePassed: boolean
-  /** Min success threshold in uAsset units; 0 = no percent to derive */
-  threshold: number
+  /** Min success threshold in uAsset units; null = unread (no per-chain verdict to derive) */
+  threshold: number | null
   /** Server verdict over the canonical chain's row (either progress ≥ 100) */
   fallbackMet: boolean
 }) {
@@ -49,7 +49,8 @@ export function GenesisFastNote({
   fallbackMet,
 }: {
   locale: Locale
-  threshold: number
+  /** null = unread threshold; the server fallback verdict stands */
+  threshold: number | null
   fallbackMet: boolean
 }) {
   const copy = getCopy(locale)

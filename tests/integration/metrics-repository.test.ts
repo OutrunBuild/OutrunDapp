@@ -8,8 +8,8 @@
 //   DATABASE_URL_TEST=postgres:///outrun_test?host=/var/run/postgresql pnpm exec vitest run tests/integration/metrics-repository.test.ts
 //
 // The suite owns its schema (DROP/CREATE verse_metrics + sync_state), so point it at a
-// scratch database only. `DATABASE_URL_TEST=''` skips the suite (the setup file defaults it
-// to the local socket database, which is why a plain `pnpm test` runs it on a dev machine).
+// scratch database only. Without DATABASE_URL_TEST the whole file is skipped
+// (`describe.skipIf` on it), so a plain `pnpm test` never touches Postgres.
 import { Pool } from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 

@@ -6,7 +6,7 @@
 // partial sum (domain.ts:82-84).
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { deleteSeed } from '../../../lib/data/persisted-swr';
+import { deleteSeed, readSeed } from '../../../lib/data/persisted-swr';
 import {
   clearHomeMetricsCache,
   CONFIG_SEED_NS,
@@ -102,6 +102,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllEnvs();
 });
 
@@ -110,6 +111,42 @@ describe('getHomeMetrics', () => {
     const metrics = await getHomeMetrics();
     expect(metrics.deployedVerseCount).toBe(1);
     expect(graphMock.getDeployedVerseIds).toHaveBeenCalledTimes(3);
+  });
+
+  it('a cleared in-flight supply settle does not rewrite the seed', async () => {
+    let release: (value: unknown) => void = () => {};
+    const gate = new Promise<unknown>((resolve) => {
+      release = resolve;
+    });
+    rpcMock.getTokenStats.mockReturnValueOnce(gate);
+
+    const pending = getHomeMetrics();
+    await vi.waitFor(() => expect(rpcMock.getTokenStats).toHaveBeenCalled());
+    clearHomeMetricsCache();
+    release(tokenStats({ UUSD: 100n * E }));
+    await pending;
+
+    // home-uasset-supplies is persistable; only the cachedConfig detach guard keeps this
+    // pre-invalidation settle off the disk.
+    expect(readSeed(CONFIG_SEED_NS, 'home-uasset-supplies')).toBeNull();
+  });
+
+  it('returns last-good immediately after a rejected supply refresh', async () => {
+    vi.useFakeTimers();
+    const base = Date.now();
+    await getHomeMetrics(); // warm home-uasset-supplies at base
+
+    vi.setSystemTime(base + 31_000); // past the 30s TTL, inside the 60s stale window
+    rpcMock.getTokenStats.mockRejectedValueOnce(new Error('down'));
+    await getHomeMetrics(); // stale value returns; the background refresh rejects
+    await Promise.resolve();
+    await Promise.resolve();
+
+    // A hanging refresh after the rejection must not add the 2s wait: the recent failure
+    // makes the gate return last-good immediately (graph-tier failedRecently parity).
+    rpcMock.getTokenStats.mockReturnValueOnce(new Promise(() => {}));
+    const metrics = await getHomeMetrics();
+    expect(metrics).not.toBeNull();
   });
 
   it('dedupes economies by verse id, not by chain row', async () => {

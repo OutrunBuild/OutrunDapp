@@ -113,6 +113,13 @@ function fill(template: string, values: { asset: string; raise?: string; fee?: s
     .replace(/\{fee\}/g, values.fee ?? '')
 }
 
+/** Used/capacity needs a positive denominator: a zero-capacity verse (no genesis funds yet, or
+ *  a zero configured ratio) has no percentage to show — null is not a fabricated 0%. A known
+ *  0% against a positive capacity stays the number 0. */
+export function preorderCapacityPercent(cap: number | null, used: number): number | null {
+  return cap != null && cap > 0 ? (used / cap) * 100 : null
+}
+
 export function ParticipationPanel({
   locale,
   viewChain,
@@ -617,10 +624,7 @@ export function ParticipationPanel({
       : versePreorderCap != null
         ? Math.max(versePreorderCap - preorderRaisedB, 0)
         : null
-  const versePreorderPercent =
-    versePreorderCap != null && versePreorderCap > 0
-      ? (preorderRaisedE / versePreorderCap) * 100
-      : 0
+  const versePreorderPercent = preorderCapacityPercent(versePreorderCap, preorderRaisedE)
   // ---- Exact money math (integer, mirrors the contracts) -------------------------------------
   // Everything quoted, gated or executed is computed in base units from the typed string. The
   // float figures below stay only as fallbacks for chain sources that are unread (rate/tin/
@@ -1882,8 +1886,8 @@ export function ParticipationPanel({
           ) : null}
 
           {/* Preorder tab: Verse-level capacity progress bar (used/cap), placed before payment asset + amount as constraint context;
-              snapshot missing → capacity area not rendered, CTA disabled (null renders nothing) */}
-          {preorderOnly && versePreorderCap != null ? (
+              snapshot missing or zero capacity → no ratio to render, so the capacity area is hidden (CTA gating unchanged) */}
+          {preorderOnly && versePreorderPercent != null ? (
             <Field>
               <ProgressMeter
                 label={copy.verse.preorderCapacityLabel}

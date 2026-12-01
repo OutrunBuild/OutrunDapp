@@ -196,10 +196,13 @@ function useViewChainFunds(fallback: { normal: number; leverage: number }) {
  *  an advance tx would target, never another chain's row (a governance-chain 0-raise row used
  *  to flip a met spoke into an "Enter Refund" label). No chain-specific source = the server
  *  verdict over the canonical row stands. */
-export function useVerseThresholdMet(threshold: number, fallbackMet: boolean): boolean {
+export function useVerseThresholdMet(threshold: number | null, fallbackMet: boolean): boolean {
   const { normal, leverage, chainScoped } = useViewChainFunds({ normal: 0, leverage: 0 })
   if (!chainScoped) return fallbackMet
-  return threshold > 0 && (normal >= threshold || leverage >= threshold)
+  // An unread threshold supports no verdict: the chain-scoped answer is false, exactly as the
+  // pre-nullable threshold = 0 behaved. `fallbackMet` stays the answer only for the branch
+  // above (no chain-scoped source at all).
+  return threshold != null && threshold > 0 && (normal >= threshold || leverage >= threshold)
 }
 
 /** Threshold-panel meters over the rendered chain's aggregates: the SSR row for the view chain is
@@ -220,20 +223,20 @@ export function GenesisLiveMeters({
   labels: { standard: string; leverage: string }
   /** null = raise asset unresolved from the deployment tables; meters render unit-less */
   unit: string | null
-  threshold: number
+  threshold: number | null
   normalRaised: number
-  normalProgress: number
+  normalProgress: number | null
   leverageInterest: number
-  leverageProgress: number
+  leverageProgress: number | null
 }) {
   const { normal: normalAmount, leverage: leverageAmount, chainScoped } = useViewChainFunds({
     normal: normalRaised,
     leverage: leverageInterest,
   })
-  // A chain-specific baseline (or probe) recomputes the percent from the threshold; the
-  // canonical fallback keeps the SSR progress value (threshold 0 has no percent to derive).
-  const percentOf = (amount: number, fallback: number) =>
-    threshold > 0 ? (amount / threshold) * 100 : fallback
+  // A chain-specific baseline (or probe) recomputes the percent from the threshold; without a
+  // threshold there is no percent to derive, so both slots stay null (unavailable).
+  const percentOf = (amount: number, fallback: number | null) =>
+    threshold != null && threshold > 0 ? (amount / threshold) * 100 : fallback
   return (
     <>
       <ProgressMeter
