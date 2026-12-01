@@ -47,6 +47,8 @@ const AGGREGATE_DATA = {
       registeredAtTimestamp: '1768000000',
       totalGenesisFunds: '3000000000000000000',
       totalLeveragedInterest: '250000000000000000',
+      // The principal borrowed behind the 0.25 of interest (a 10% rate).
+      totalLeveragedDebt: '2500000000000000000',
       totalPreorderFunds: '500000000000000000',
       participantCount: 4,
     },
@@ -288,6 +290,7 @@ describe('mapping correctness (interface-mocked port)', () => {
     expect(verse.raised).toEqual({
       genesis: 3_000_000_000_000_000_000n,
       leveraged: 250_000_000_000_000_000n,
+      leveragedDebt: 2_500_000_000_000_000_000n,
       preorder: 500_000_000_000_000_000n,
     });
     expect(verse.participantCount).toBe(4); // 0xa 0xb via genesis + 0xc via preorder + 0xd via leveraged
@@ -353,6 +356,7 @@ describe('mapping correctness (interface-mocked port)', () => {
                   registeredAtTimestamp: '1768000000',
                   totalGenesisFunds: null,
                   totalLeveragedInterest: null,
+                  totalLeveragedDebt: null,
                   totalPreorderFunds: null,
                   participantCount: null,
                 },
@@ -385,9 +389,11 @@ describe('mapping correctness (interface-mocked port)', () => {
     const summaries = await repo.getVerseSummaries(421614);
     expect(summaries.status).toBe('ok');
     if (summaries.status !== 'ok') return;
+    // The leg rows carry the interest only: the borrowed principal stays unknown.
     expect(summaries.data[0]!.raised).toEqual({
       genesis: 3n * E,
       leveraged: 1n * E,
+      leveragedDebt: null,
       preorder: 1n * E,
     });
     expect(summaries.data[0]!.participantCount).toBe(3); // 0xa genesis + 0xc preorder + 0xd leveraged
@@ -410,7 +416,12 @@ describe('mapping correctness (interface-mocked port)', () => {
     expect(detail.status).toBe('ok');
     if (detail.status !== 'ok') return;
     expect(detail.data).not.toBeNull();
-    expect(detail.data!.raised).toEqual({ genesis: 3n * E, leveraged: 1n * E, preorder: 1n * E });
+    expect(detail.data!.raised).toEqual({
+      genesis: 3n * E,
+      leveraged: 1n * E,
+      leveragedDebt: null,
+      preorder: 1n * E,
+    });
     expect(detail.data!.participantCount).toBe(3);
     // aggregate + legs + home-metrics probe + detail point read (legs reused from cache)
     expect(calls).toHaveLength(4);
@@ -531,10 +542,17 @@ describe('short cache + in-flight dedup (§9)', () => {
 describe('④ paged verse listing (no full pulls at any volume)', () => {
   const E = 10n ** 18n;
   // `totals` = the mapping-accumulated fields the redeployed subgraphs now serve; omitting it
-  // models a pre-totals endpoint (null fields), which must fall back to the scoped legs.
+  // models a pre-totals endpoint (null fields), which must fall back to the scoped legs. The
+  // borrowed principal defaults to ten times the interest (a 10% rate).
   const row = (
     verseId: string,
-    totals?: { genesis: bigint; leveraged: bigint; preorder: bigint; participants: number },
+    totals?: {
+      genesis: bigint;
+      leveraged: bigint;
+      debt?: bigint;
+      preorder: bigint;
+      participants: number;
+    },
   ) => ({
     verseId,
     name: `Verse ${verseId}`,
@@ -545,7 +563,7 @@ describe('④ paged verse listing (no full pulls at any volume)', () => {
     memecoin: null,
     pol: null,
     yieldVault: null,
-    governor: null,
+    governor: null as string | null,
     incentivizer: null,
     endTime: '1800000000',
     unlockTime: '1831536000',
@@ -556,12 +574,14 @@ describe('④ paged verse listing (no full pulls at any volume)', () => {
       ? {
           totalGenesisFunds: String(totals.genesis),
           totalLeveragedInterest: String(totals.leveraged),
+          totalLeveragedDebt: String(totals.debt ?? totals.leveraged * 10n),
           totalPreorderFunds: String(totals.preorder),
           participantCount: totals.participants,
         }
       : {
           totalGenesisFunds: null,
           totalLeveragedInterest: null,
+          totalLeveragedDebt: null,
           totalPreorderFunds: null,
           participantCount: null,
         }),
@@ -616,11 +636,13 @@ describe('④ paged verse listing (no full pulls at any volume)', () => {
     expect(page.data.verses[0]!.raised).toEqual({
       genesis: 5n * E,
       leveraged: 1n * E,
+      leveragedDebt: 10n * E,
       preorder: 2n * E,
     });
     expect(page.data.verses[0]!.participantCount).toBe(7);
     expect(port.calls).toHaveLength(1);
     expect(port.calls[0]!.document).toContain('totalGenesisFunds');
+    expect(port.calls[0]!.document).toContain('totalLeveragedDebt');
   });
 
   it('falls back to scoped legs only for pre-totals rows', async () => {
@@ -633,6 +655,7 @@ describe('④ paged verse listing (no full pulls at any volume)', () => {
     expect(page.data.verses[0]!.raised).toEqual({
       genesis: 2n * E,
       leveraged: 0n,
+      leveragedDebt: null, // the legs carry no borrowed principal
       preorder: 0n,
     });
     expect(page.data.verses[0]!.participantCount).toBe(1);
@@ -656,9 +679,48 @@ describe('④ paged verse listing (no full pulls at any volume)', () => {
     const sidecar = await repo.getRaisedSums(11155111, [1n, 2n]);
     expect(sidecar.status).toBe('ok');
     if (sidecar.status !== 'ok') return;
-    expect(sidecar.data.sums.get('1')).toEqual({ genesis: 2n * E, leveraged: 0n, preorder: 0n });
-    expect(sidecar.data.sums.get('2')).toEqual({ genesis: 1n * E, leveraged: 0n, preorder: 0n });
+    expect(sidecar.data.sums.get('1')).toEqual({
+      genesis: 2n * E,
+      leveraged: 0n,
+      leveragedDebt: null,
+      preorder: 0n,
+    });
+    expect(sidecar.data.sums.get('2')).toEqual({
+      genesis: 1n * E,
+      leveraged: 0n,
+      leveragedDebt: null,
+      preorder: 0n,
+    });
     expect([...sidecar.data.present.keys()].sort()).toEqual(['1', '2']);
+  });
+
+  it('getRaisedSums carries the stored leveraged principal next to the interest', async () => {
+    const { repo } = paged([
+      row('1', { genesis: 5n * E, leveraged: 1n * E, preorder: 2n * E, participants: 7 }),
+    ]);
+    const sidecar = await repo.getRaisedSums(11155111, [1n]);
+    expect(sidecar.status).toBe('ok');
+    if (sidecar.status !== 'ok') return;
+    expect(sidecar.data.sums.get('1')).toEqual({
+      genesis: 5n * E,
+      leveraged: 1n * E,
+      leveragedDebt: 10n * E,
+      preorder: 2n * E,
+    });
+  });
+
+  it('getRaisedSums carries the governor and uAsset for the governance-scoped treasury read', async () => {
+    const GOVERNOR = '0x00000000000000000000000000000000000000b2';
+    const { repo, port } = paged([{ ...row('1'), governor: GOVERNOR }]);
+    const sidecar = await repo.getRaisedSums(11155111, [1n]);
+    expect(sidecar.status).toBe('ok');
+    if (sidecar.status !== 'ok') return;
+    // The governor and its uAsset ride the same governance-chain row so the live card can read
+    // the balance there instead of the viewed (spoke) chain.
+    expect(sidecar.data.governors?.get('1')).toBe(GOVERNOR);
+    expect(sidecar.data.uAssets?.get('1')).toBe('0xuusd');
+    expect(port.calls[0]!.document).toContain('governor');
+    expect(port.calls[0]!.document).toContain('uAsset');
   });
 });
 
@@ -840,12 +902,14 @@ describe('⑤ list-path query shapes', () => {
                   verseId: '1',
                   totalGenesisFunds: null,
                   totalLeveragedInterest: null,
+                  totalLeveragedDebt: null,
                   totalPreorderFunds: null,
                 },
                 {
                   verseId: '2',
                   totalGenesisFunds: '5',
                   totalLeveragedInterest: '0',
+                  totalLeveragedDebt: '0',
                   totalPreorderFunds: '0',
                 },
               ],

@@ -211,10 +211,10 @@ export function EconomyCard({ locale, verse, chains, viewChain, onOpen }: Econom
         {verse.marketCapUsd != null ? (
           <div className="economy-card__cap">
             <span>{copy.discovery.marketCapShort}</span>
-            {/* Derived per chain (genesis = (normal + leverage) × 7 / 10 + preorder,
-                deployed = local supply × local pool price, refund = 0), summed over the
-                readable chains and priced once with the uAsset USD sample — same source
-                as the detail-page metrics row */}
+            {/* Derived per chain (genesis = (normal + leveraged principal) × 7 / 10 +
+                preorder, deployed = local supply × local pool price, refund = 0), summed
+                over the readable chains and priced once with the uAsset USD sample — same
+                source as the detail-page metrics row */}
             <b data-numeric>${formatMarketCap(verse.marketCapUsd)}</b>
           </div>
         ) : null}

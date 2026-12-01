@@ -76,11 +76,13 @@ export type Verse = SourceRecord & {
   /** Social links (registration-phase metadata); source missing=empty array -> UI does not render */
   socials: Social[];
   /** Verse-wide cap in USD, per-chain contribution summed (the discovery card's rank-table
-   *  derivation): genesis chain = (normal + leverage) × 7 / 10 + preorder; locked/unlocked
-   *  chain = local memecoin supply × local main-pool price; refund chain = 0 (an all-refund
-   *  verse is 0, not null). Contributions are summed in uAsset, then priced by the uAsset USD
-   *  sample. A chain whose read failed is skipped — the cap is the sum over the chains that
-   *  answered; null only when nothing is readable (never a fabricated 0). */
+   *  derivation): genesis chain = (normal + leveraged principal) × 7 / 10 + preorder — the
+   *  principal POLend lent (`totalLeveragedDebt`), not the interest the user paid, which only
+   *  sizes `leverageInterest`; locked/unlocked chain = local memecoin supply × local
+   *  main-pool price; refund chain = 0 (an all-refund verse is 0, not null). Contributions
+   *  are summed in uAsset, then priced by the uAsset USD sample. A chain whose read failed
+   *  (or whose leveraged principal is unknown) is skipped — the cap is the sum over the
+   *  chains that answered; null only when nothing is readable (never a fabricated 0). */
   marketCapUsd: number | null;
   minSuccessThreshold: number;
   normalRaised: number;
@@ -236,6 +238,8 @@ export type VerseTrade = {
     /** Main-pool 24h volume; null=main-pool volume missing */
     volume24h: number | null;
     holders: number | null;
+    /** Omnichain memecoin supply = Σ readable landed chains' totalSupply (a chain whose read
+     *  failed contributes nothing); null only when no chain's read answered */
     totalSupply: number | null;
     /** Memecoin CA (sample); null=no sample */
     tokenAddress: string | null;

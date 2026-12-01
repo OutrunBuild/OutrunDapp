@@ -49,6 +49,7 @@ const DETAIL_DATA = {
       registeredAtTimestamp: '1768000000',
       totalGenesisFunds: '3000000000000000000',
       totalLeveragedInterest: '250000000000000000',
+      totalLeveragedDebt: '2500000000000000000',
       totalPreorderFunds: '500000000000000000',
       participantCount: 4,
     },

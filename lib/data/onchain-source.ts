@@ -252,9 +252,23 @@ function chainNameOf(chainId: number): string {
   );
 }
 
+/** Leveraged principal behind a chain's leveraged leg, for the genesis market cap. The pool
+ *  is funded from normal funds + this principal (`totalGenesisFunds`), never from the
+ *  interest the user paid. null only when the endpoint served no `totalLeveragedDebt`
+ *  (pre-fix deployment, or the participation-legs fallback): nothing leveraged borrows
+ *  nothing, so that resolves to exactly 0; leveraged interest without a known principal
+ *  stays unknown and the chain contributes no genesis cap. */
+function leveragedDebtOf(raised: VerseSummaryView['raised']): bigint | null {
+  if (raised.leveragedDebt != null) return raised.leveragedDebt;
+  return raised.leveraged === 0n ? 0n : null;
+}
+
 /** Genesis market cap in USD for the row builders: the main pool is seeded with
  *  `totalGenesisFunds × 7 / 10` uAsset at `fundBasedAmount` memecoin per uAsset
- *  (MemeverseLiquidityImpl.sol:57,69-70), so FDV = (normal + leverage) × 7 / 10 + preorder.
+ *  (MemeverseLiquidityImpl.sol:57,69-70), so FDV = (normal + leveraged principal) × 7 / 10
+ *  + preorder. `totalGenesisFunds` is the genesis participation capital: normal funds plus
+ *  the principal POLend lent (`getTotalLeveragedDebt` = interest × 1e18 ÷ interestRate) —
+ *  not the interest, which is only the price of borrowing that principal.
  *  BigInt multiply-then-divide keeps the seeding ratio exact; preorder is added unscaled.
  *  Deployed stages are filled separately by `fillDeployedStageMetrics`; the detail getter
  *  uses `verseMarketCapUsdFromChains` so both sides agree with the rank table's per-chain
@@ -262,19 +276,14 @@ function chainNameOf(chainId: number): string {
 async function verseMarketCapUsd(
   stage: string,
   raiseAsset: string | null,
-  normalLeverageBase: bigint | null,
+  genesisDebtBase: bigint | null,
   preorderBase: bigint | null,
 ): Promise<number | null> {
-  if (
-    stage !== 'genesis' ||
-    raiseAsset == null ||
-    normalLeverageBase == null ||
-    preorderBase == null
-  )
+  if (stage !== 'genesis' || raiseAsset == null || genesisDebtBase == null || preorderBase == null)
     return null;
   const usd = await getAssetUsdPrice(raiseAsset);
   if (usd == null) return null;
-  const contribution = (normalLeverageBase * 7n) / 10n + preorderBase;
+  const contribution = (genesisDebtBase * 7n) / 10n + preorderBase;
   return (Number(contribution) / E18) * usd;
 }
 
@@ -282,9 +291,9 @@ type MarketCapChainInput = {
   chainId: number;
   verseId: bigint;
   stage: string;
-  /** Local fundraising legs in uAsset base units (genesis + leveraged seed the pool,
-   *  preorder is added to FDV unscaled). */
-  raised: { genesis: bigint; leveraged: bigint; preorder: bigint };
+  /** Local fundraising legs in uAsset base units (genesis + the leveraged principal seed the
+   *  pool, preorder is added to FDV unscaled; `leveragedDebt` null = principal unknown). */
+  raised: VerseSummaryView['raised'];
   memecoin: string | null;
   uAsset: string;
 };
@@ -331,17 +340,21 @@ async function loadChainMarketData(
 }
 
 /** One chain's contribution in uAsset base units, purely from loaded data.
- *  genesis = (normal + leverage) × 7 / 10 + preorder (the main pool is seeded with 70% of
- *  totalGenesisFunds at fundBasedAmount memecoin per uAsset, so FDV = 0.7 × funds +
- *  preorder); locked/unlocked = local supply × local main-pool price; refund = 0.
- *  null = this chain's contribution is unknown (missing price/supply); the caller skips
- *  it and sums the readable chains. */
+ *  genesis = (normal + leveraged principal) × 7 / 10 + preorder (the main pool is seeded
+ *  with 70% of totalGenesisFunds — normal funds + the principal POLend lent — at
+ *  fundBasedAmount memecoin per uAsset, so FDV = 0.7 × funds + preorder);
+ *  locked/unlocked = local supply × local main-pool price; refund = 0.
+ *  null = this chain's contribution is unknown (missing price/supply, or a leveraged
+ *  principal the endpoint does not carry); the caller skips it and sums the readable
+ *  chains — the interest paid never stands in for the principal the pool receives. */
 function chainMarketCapContribution(
   chain: MarketCapChainInput,
   data: Map<number, ChainMarketData>,
 ): number | null {
   if (chain.stage === 'genesis') {
-    const seeded = (chain.raised.genesis + chain.raised.leveraged) * 7n;
+    const debt = leveragedDebtOf(chain.raised);
+    if (debt == null) return null;
+    const seeded = (chain.raised.genesis + debt) * 7n;
     return Number(seeded / 10n + chain.raised.preorder) / E18;
   }
   if (chain.stage === 'refund') return 0;
@@ -363,11 +376,11 @@ function chainMarketCapContribution(
 }
 
 /** Verse-wide market cap in USD with the rank table's per-chain formula (spec §3.2):
- *  genesis chain = (normal + leverage) × 7 / 10 + preorder; locked/unlocked chain = local
- *  memecoin supply × local main-pool price; refund chain = 0. Contributions are summed in
- *  uAsset and priced once. A chain whose read failed is skipped — the cap is the sum over
- *  the readable chains; null only when no chain answered with a computable contribution
- *  (never a fabricated 0). */
+ *  genesis chain = (normal + leveraged principal) × 7 / 10 + preorder; locked/unlocked chain
+ *  = local memecoin supply × local main-pool price; refund chain = 0. Contributions are summed
+ *  in uAsset and priced once. A chain whose read failed (or whose leveraged principal is
+ *  unknown) is skipped — the cap is the sum over the readable chains; null only when no
+ *  chain answered with a computable contribution (never a fabricated 0). */
 async function verseMarketCapUsdFromChains(
   chains: readonly MarketCapChainInput[],
   raiseAsset: string | null,
@@ -394,6 +407,11 @@ type VerseSiblingSidecar = {
   participants: Map<string, number> | null;
   stages: Map<string, VerseSummaryView['stage']> | null;
   present: Map<string, string | null> | null;
+  /** That chain's governor per verse (only the governance chain's row carries a deployed
+   *  governor; the treasury read uses it instead of the viewed chain's zero row). */
+  governors?: Map<string, string | null> | null;
+  /** That chain's uAsset token address per verse — the token to read on the governance chain. */
+  uAssets?: Map<string, string> | null;
 };
 
 /** The `size` axis ranks the raise's USD value (same axis as the rank table's cross-asset
@@ -440,11 +458,7 @@ async function fillPageMarketCaps(
         chainId: view.chainId,
         verseId: view.verseId,
         stage: view.stage,
-        raised: {
-          genesis: view.raised.genesis,
-          leveraged: view.raised.leveraged,
-          preorder: view.raised.preorder,
-        },
+        raised: view.raised,
         memecoin: view.memecoin,
         uAsset: view.uAsset,
       },
@@ -458,7 +472,7 @@ async function fillPageMarketCaps(
         chainId: sibling.chainId,
         verseId: view.verseId,
         stage,
-        raised: { genesis: raised.genesis, leveraged: raised.leveraged, preorder: raised.preorder },
+        raised,
         memecoin: sibling.present.get(id) ?? null,
         uAsset: view.uAsset,
       });
@@ -524,8 +538,8 @@ function toVerse(view: VerseSummaryView): Verse {
     participantCount: view.participantCount,
     description: view.description ?? null,
     socials: [],
-    // Filled by the callers that know the cross-chain group (genesis: (normal + leverage) × 7/10
-    // + preorder; deployed: supply × pool price)
+    // Filled by the callers that know the cross-chain group (genesis: (normal + leveraged
+    // principal) × 7/10 + preorder; deployed: supply × pool price)
     marketCapUsd: null,
     raiseAsset,
     minSuccessThreshold: 0,
@@ -652,18 +666,22 @@ const landedMemecoins = new LruMap<string, Array<{ chainId: number; memecoin: He
   SNAPSHOT_VIEWS_LIMIT,
 );
 
-/** Global supply is all-or-nothing: one unread leg collapses the total to null. A partial sum
- *  would under-report circulation with no downstream signal that a leg went missing. */
-export function sumCompleteSupplies(rows: ReadonlyArray<bigint | null>): bigint | null {
-  if (rows.length === 0) return null;
-  if (!rows.every((row): row is bigint => row != null)) return null;
-  return rows.reduce((sum, row) => sum + row, 0n);
+/** Omnichain supply is the readable-chain sum, like every other cross-chain slot: a leg whose
+ *  read failed contributes nothing. null only when no leg is readable (an empty set included) —
+ *  nothing answered must not render as a circulation of 0. */
+export function sumReadableSupplies(rows: ReadonlyArray<bigint | null>): bigint | null {
+  let sum: bigint | null = null;
+  for (const row of rows) {
+    if (row == null) continue;
+    sum = (sum ?? 0n) + row;
+  }
+  return sum;
 }
 
 /** Omnichain memecoin supply: the OFT burns on the source chain and mints on the
  *  destination, so each chain's totalSupply() is that chain's local circulation — the
- *  global total is the sum over the landed set. Any leg unread → null (never a partial
- *  sum); cached per verse, invalidated with the verse config tier. */
+ *  global total is the sum over the landed set (readable chains only, see
+ *  `sumReadableSupplies`); cached per verse, invalidated with the verse config tier. */
 async function omniMemecoinSupply(
   verseId: string,
   legs: ReadonlyArray<{ chainId: number; memecoin: Hex }>,
@@ -673,7 +691,7 @@ async function omniMemecoinSupply(
     const rows = await Promise.all(
       legs.map((leg) => rpc().getTokenTotalSupply(leg.chainId, leg.memecoin).then(unwrap)),
     );
-    return sumCompleteSupplies(rows);
+    return sumReadableSupplies(rows);
   });
 }
 
@@ -737,19 +755,24 @@ async function buildChainRows(): Promise<{
     );
     const omniParticipantCount = group.reduce((sum, view) => sum + view.participantCount, 0);
     // Genesis cap seed: BigInt legs so the 7/10 seeding ratio is applied multiply-then-divide,
-    // with preorder added unscaled (see `verseMarketCapUsd`). Summed over the answered chains.
-    const omniNormalLeverage = group.reduce(
-      (sum, view) => sum + view.raised.genesis + view.raised.leveraged,
-      0n,
-    );
-    const omniPreorder = group.reduce((sum, view) => sum + view.raised.preorder, 0n);
+    // with preorder added unscaled (see `verseMarketCapUsd`). Summed over the answered chains
+    // whose borrowed principal is known — a chain with leveraged interest but no known
+    // principal contributes nothing here, exactly as in `chainMarketCapContribution`.
+    let omniGenesisDebt = 0n;
+    let omniPreorder = 0n;
+    for (const view of group) {
+      const debt = leveragedDebtOf(view.raised);
+      if (debt == null) continue;
+      omniGenesisDebt += view.raised.genesis + debt;
+      omniPreorder += view.raised.preorder;
+    }
     // The group is exactly the set of chains whose subgraph holds this verse — the landed set.
     // The requested omnichainIds can name chains that never received the registration message.
     const deployedChainIds = group.map((view) => view.chainId);
     const marketCapUsd = await verseMarketCapUsd(
       canonicalView.stage,
       uAssetSymbol(canonicalView.uAsset),
-      omniNormalLeverage,
+      omniGenesisDebt,
       omniPreorder,
     );
     const groupRows: Verse[] = [];
@@ -778,7 +801,7 @@ async function buildChainRows(): Promise<{
       marketCapUsd: await verseMarketCapUsd(
         fallbackRow.stage,
         fallbackRow.raiseAsset,
-        omniNormalLeverage,
+        omniGenesisDebt,
         omniPreorder,
       ),
     };
@@ -875,6 +898,8 @@ async function fillDeployedStageMetrics(
   /** Page-level batched market data for this chain (see fillPageMarketCaps) — reuse instead of
    *  re-reading the same pool prices / token stats. */
   marketData?: ChainMarketData,
+  /** Sibling sidecars for this page — the governance chain's row carries the governor. */
+  siblings: VerseSiblingSidecar[] = [],
 ): Promise<void> {
   const deployedViews = views.filter(
     (view) => view.stage === 'locked' || view.stage === 'unlocked',
@@ -903,20 +928,54 @@ async function fillDeployedStageMetrics(
           ])
           .then(unwrap),
   ]);
-  // Governor uAsset holdings, grouped by token so each group is one multicall.
-  const treasuryGroups = new Map<string, string[]>();
+  // Governor uAsset holdings. Governance is governance-scoped: the governor deploys only on
+  // the verse's governance chain (`omnichainIds[0]`), so a spoke page's own Verse row carries a
+  // zero governor. Resolve the governor and its uAsset from the governance-chain row — the
+  // page's own view when this page is that chain, the sibling sidecar otherwise — and read the
+  // balance on that chain, the same scope the detail page's DAO read uses.
+  const rowById = new Map(rows.map((row) => [row.id, row]));
+  const governanceByVerse = new Map<
+    string,
+    { chainId: number; governor: string; uAsset: string }
+  >();
   for (const view of deployedViews) {
-    if (!view.governor || view.governor === ZERO_ADDRESS) continue;
-    const token = view.uAsset.toLowerCase();
-    const list = treasuryGroups.get(token) ?? [];
-    list.push(view.governor.toLowerCase());
-    treasuryGroups.set(token, list);
+    const row = rowById.get(String(view.verseId));
+    if (!row) continue;
+    if (view.chainId === row.governanceChain) {
+      const governor = view.governor?.toLowerCase();
+      if (governor && governor !== ZERO_ADDRESS) {
+        governanceByVerse.set(String(view.verseId), {
+          chainId: view.chainId,
+          governor,
+          uAsset: view.uAsset,
+        });
+        continue;
+      }
+    }
+    const sidecar = siblings.find((entry) => entry.chainId === row.governanceChain);
+    const governor = sidecar?.governors?.get(row.id)?.toLowerCase();
+    const uAsset = sidecar?.uAssets?.get(row.id);
+    if (governor && governor !== ZERO_ADDRESS && uAsset) {
+      governanceByVerse.set(row.id, {
+        chainId: row.governanceChain,
+        governor,
+        uAsset,
+      });
+    }
+  }
+  const treasuryGroups = new Map<string, { chainId: number; token: string; owners: string[] }>();
+  for (const reference of governanceByVerse.values()) {
+    const token = reference.uAsset.toLowerCase();
+    const key = `${reference.chainId}:${token}`;
+    const group = treasuryGroups.get(key) ?? { chainId: reference.chainId, token, owners: [] };
+    if (!group.owners.includes(reference.governor)) group.owners.push(reference.governor);
+    treasuryGroups.set(key, group);
   }
   const treasuries = new Map<string, Map<string, bigint>>();
   await Promise.all(
-    [...treasuryGroups].map(async ([token, owners]) => {
-      const balances = unwrap(await rpc().getBalancesOf(chainId, token, owners));
-      if (balances) treasuries.set(token, balances);
+    [...treasuryGroups].map(async ([key, group]) => {
+      const balances = unwrap(await rpc().getBalancesOf(group.chainId, group.token, group.owners));
+      if (balances) treasuries.set(key, balances);
     }),
   );
   const usdByAsset = new Map<string | null, number | null>();
@@ -924,7 +983,6 @@ async function fillDeployedStageMetrics(
     const symbol = uAssetSymbol(view.uAsset);
     if (!usdByAsset.has(symbol)) usdByAsset.set(symbol, await getAssetUsdPrice(symbol));
   }
-  const rowById = new Map(rows.map((row) => [row.id, row]));
   for (const view of deployedViews) {
     const row = rowById.get(String(view.verseId));
     if (!row) continue;
@@ -944,8 +1002,12 @@ async function fillDeployedStageMetrics(
     if (volume != null && uAssetUsd != null) {
       row.volume24h = (Number(volume) / 10 ** uAssetDecimals) * uAssetUsd;
     }
-    const governor = view.governor?.toLowerCase() ?? null;
-    const balance = governor ? treasuries.get(view.uAsset.toLowerCase())?.get(governor) : null;
+    const reference = governanceByVerse.get(String(view.verseId));
+    const balance = reference
+      ? treasuries
+          .get(`${reference.chainId}:${reference.uAsset.toLowerCase()}`)
+          ?.get(reference.governor)
+      : null;
     if (balance != null && uAssetUsd != null) {
       row.treasuryFundUsd = (Number(balance) / 10 ** uAssetDecimals) * uAssetUsd;
     }
@@ -1065,6 +1127,8 @@ export async function getChainVersePage(
             participants: sidecar?.participants ?? null,
             stages: sidecar?.stages ?? null,
             present: sidecar?.present ?? null,
+            governors: sidecar?.governors ?? null,
+            uAssets: sidecar?.uAssets ?? null,
           };
         }
         const present = unwrap(await graph().getVersePresence(sibling, verseIds));
@@ -1160,7 +1224,13 @@ export async function getChainVersePage(
     // issues zero graph/RPC reads); the deployed-stage metrics reuse the same chain read and
     // the sort below needs the cap values.
     const pageMarketData = await fillPageMarketCaps(list.verses, siblings, rows);
-    await fillDeployedStageMetrics(chainId, list.verses, rows, pageMarketData.get(chainId));
+    await fillDeployedStageMetrics(
+      chainId,
+      list.verses,
+      rows,
+      pageMarketData.get(chainId),
+      siblings,
+    );
     await applySizeUsdKey(rows, getAssetUsdPrice);
     // Derived keys (progress/size/marketcap/volume/treasury/APR) are not subgraph-orderable, so
     // the full filtered list (bounded 1000 by the subgraph) is read and sorted here; the page is
@@ -1285,11 +1355,7 @@ async function loadVerse(verseId: string, chainId?: number): Promise<Verse | nul
       chainId: entry.chainId,
       verseId: entry.view.verseId,
       stage: entry.chainId === canonical.chainId ? stageView.stage : entry.view.stage,
-      raised: {
-        genesis: entry.view.raised.genesis,
-        leveraged: entry.view.raised.leveraged,
-        preorder: entry.view.raised.preorder,
-      },
+      raised: entry.view.raised,
       memecoin: entry.view.memecoin,
       uAsset: entry.view.uAsset,
     })),
@@ -1444,12 +1510,13 @@ async function deployedVerseCountFromGraph(): Promise<number | null> {
 
 /** Home KPI band (spec §3.4). TVL is the protocol-absorbed value — Σ per chain per uAsset
  *  totalSupply × its USD sample; genesis/preorder funds and pool balances are already inside
- *  that supply, so participation totals are never added. v1 has no in-pool memecoin/POL
- *  inventory term (spec §3.4 defers it), and the treasury's non-uAsset whitelist subset is
- *  empty on the current chain set — both are absent rather than approximated. Economies come
- *  from the derived index's COUNT(DISTINCT verse_id), with the Graph union as fallback;
- *  participantCount stays the sum of per-chain distinct counts (cross-chain identity does not
- *  exist on-chain) and is null if any chain's stats are unreadable. */
+ *  that supply, so participation totals are never added. v1 has two declared gaps (spec §3.4):
+ *  the in-pool memecoin/POL inventory term, and the treasury's non-uAsset whitelist assets —
+ *  the current chain set's whitelist is uAsset-only, so both are absent rather than
+ *  approximated. Economies come from the derived index's COUNT(DISTINCT verse_id), with the
+ *  Graph union as fallback; participantCount stays the sum of per-chain distinct counts
+ *  (cross-chain identity does not exist on-chain) and is null if any chain's stats are
+ *  unreadable. */
 export async function getHomeMetrics() {
   const [indexTotals, perChain, supplies] = await Promise.all([
     getMetricTotals().catch(() => null),

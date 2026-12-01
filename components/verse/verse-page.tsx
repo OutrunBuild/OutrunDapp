@@ -515,7 +515,7 @@ export async function VersePage({
                 <div>
                   <dt>{copy.verse.estMarketCap}</dt>
                   {/* Per-chain cap summed in the data layer (same derivation as the discovery
-                      card): genesis chain = (normal + leverage) × 7 / 10 + preorder,
+                      card): genesis chain = (normal + leveraged principal) × 7 / 10 + preorder,
                       deployed chain = local supply × local pool price, refund = 0 */}
                   <dd data-numeric>${formatMarketCap(verse.marketCapUsd)}</dd>
                 </div>

@@ -4,6 +4,7 @@
 //  (2) the async page-consumer pattern is sound (getters are awaited, never assumed sync)
 //  (3) shared constants come from the neutral type leaves, not from a data module
 import { describe, expect, it, vi, beforeEach } from 'vitest';
+import baseDeploy from '../../../deployments/84532.json';
 const graphMock = vi.hoisted(() => ({
   getVerseSummaries: vi.fn(),
   getVersePage: vi.fn(),
@@ -113,10 +114,17 @@ describe('getChainVerses chain-scoped rows', () => {
   const okList = (data: unknown[]) => ({ status: 'ok' as const, data });
   const unavailable = { status: 'unavailable' as const, reason: 'rpc-error', detail: 'test' };
 
+  /** Raised legs for a view; the borrowed principal defaults to ten times the interest (a 10%
+   *  rate) unless `leveragedDebt` is passed (null = the endpoint served none). */
   function view(
     chainId: number,
     verseId: bigint,
-    raised: { genesis: bigint; leveraged: bigint; preorder: bigint },
+    raised: {
+      genesis: bigint;
+      leveraged: bigint;
+      leveragedDebt?: bigint | null;
+      preorder: bigint;
+    },
     participantCount: number,
     endTime = 1800000000n,
   ) {
@@ -138,7 +146,7 @@ describe('getChainVerses chain-scoped rows', () => {
       omnichainIds: [11155111n, 421614n, 84532n],
       communities: [],
       registeredAt: 1790000000n,
-      raised,
+      raised: { leveragedDebt: raised.leveraged * 10n, ...raised },
       participantCount,
     };
   }
@@ -261,7 +269,7 @@ describe('getChainVersePage server page', () => {
       omnichainIds: [11155111n, 421614n],
       communities: [],
       registeredAt: 1790000000n,
-      raised: { genesis, leveraged: 0n, preorder: 0n },
+      raised: { genesis, leveraged: 0n, leveragedDebt: 0n, preorder: 0n },
       participantCount: participants,
     };
   }
@@ -282,7 +290,9 @@ describe('getChainVersePage server page', () => {
       Promise.resolve(
         chainId === 421614
           ? ok({
-              sums: new Map([['7', { genesis: 1n * E, leveraged: 0n, preorder: 0n }]]),
+              sums: new Map([
+                ['7', { genesis: 1n * E, leveraged: 0n, leveragedDebt: 0n, preorder: 0n }],
+              ]),
               present: new Set(['7']),
             })
           : ok({ sums: new Map(), present: new Set() }),
@@ -388,9 +398,16 @@ describe('getChainVersePage server page', () => {
 describe('getVerse wallet-chain rows + omni participant count', () => {
   const E = 10n ** 18n;
 
+  /** Raised legs for a detail view; the borrowed principal defaults to ten times the interest
+   *  unless `leveragedDebt` is passed (null = the endpoint served none). */
   function detailView(
     chainId: number,
-    raised: { genesis: bigint; leveraged: bigint; preorder: bigint },
+    raised: {
+      genesis: bigint;
+      leveraged: bigint;
+      leveragedDebt?: bigint | null;
+      preorder: bigint;
+    },
     participantCount: number,
   ) {
     return {
@@ -411,7 +428,7 @@ describe('getVerse wallet-chain rows + omni participant count', () => {
       omnichainIds: [11155111n, 84532n, 421614n],
       communities: [],
       registeredAt: 1790000000n,
-      raised,
+      raised: { leveragedDebt: raised.leveraged * 10n, ...raised },
       participantCount,
     };
   }
@@ -487,13 +504,16 @@ describe('getVerse wallet-chain rows + omni participant count', () => {
 });
 
 // Detail market cap (spec §3.2): one formula shared with the discovery card.
-//  genesis  = ((Σ normal + leverage) × 7 / 10 + Σ preorder) × uAsset USD price
+//  genesis  = ((Σ normal + leveraged principal) × 7 / 10 + Σ preorder) × uAsset USD price
+//             (the principal POLend lent = interest × 1e18 / rate, never the interest itself)
 //  deployed = Σ per chain (local main-pool price × local supply) × uAsset USD price
 //  refund   = 0 (an all-refund verse is 0, not null)
 //  any testnet chain read failed → its contribution is skipped; the cap sums the rest
 describe('getVerse detail market cap', () => {
   const E = 10n ** 18n;
-  const UUSD = '0x2f5aEebaD7A7273d48fC1418bFDf61a3B0966D44';
+  // Read from the deployment table rather than pinned: the raise-asset symbol resolves by
+  // exact address, so a redeploy would otherwise null every cap under test.
+  const UUSD = baseDeploy.contracts['UAsset.UUSD'];
 
   // The raise-asset symbol is resolved from the deployment tables, whose RPC templates require
   // env values. Stub them so the registry resolves here without real endpoints (kept by the
@@ -519,6 +539,8 @@ describe('getVerse detail market cap', () => {
     stage: Stage;
     genesis: bigint;
     leveraged: bigint;
+    /** Borrowed principal; defaults to ten times the interest, null = the endpoint served none. */
+    leveragedDebt?: bigint | null;
     preorder: bigint;
     memecoin: string | null;
   }) {
@@ -541,7 +563,14 @@ describe('getVerse detail market cap', () => {
       omnichainIds: [11155111n, 84532n, 421614n],
       communities: [],
       registeredAt: 1790000000n,
-      raised: { genesis: input.genesis, leveraged: input.leveraged, preorder: input.preorder },
+      raised: {
+        genesis: input.genesis,
+        leveraged: input.leveraged,
+        // `undefined` takes the default; an explicit null must survive as "unknown"
+        leveragedDebt:
+          input.leveragedDebt === undefined ? input.leveraged * 10n : input.leveragedDebt,
+        preorder: input.preorder,
+      },
       participantCount: 1,
     };
   }
@@ -553,7 +582,7 @@ describe('getVerse detail market cap', () => {
     });
   }
 
-  it('genesis = per-chain (normal + leverage) × 7 / 10 + preorder, then USD price', async () => {
+  it('genesis = per-chain (normal + leveraged principal) × 7 / 10 + preorder, then USD price', async () => {
     const adapter = await import('../../../lib/data/onchain-source');
     land([
       view({
@@ -576,9 +605,64 @@ describe('getVerse detail market cap', () => {
       }),
     ]);
     const verse = await adapter.getVerse('89');
+    // Raised size keeps counting the interest the user paid (10 + 2 + 4).
     expect(verse!.omniRaised).toBe(16);
-    // (10 + 2) × 7 / 10 + 5 = 13.4; (4 + 0) × 7 / 10 + 100 = 102.8; UUSD at $1.
-    expect(verse!.marketCapUsd).toBeCloseTo(116.2, 10);
+    // The 2 of interest borrows 20 of principal: (10 + 20) × 7 / 10 + 5 = 26;
+    // (4 + 0) × 7 / 10 + 100 = 102.8; UUSD at $1. (The interest-based 13.4 is not added.)
+    expect(verse!.marketCapUsd).toBeCloseTo(128.8, 10);
+  });
+
+  it('a leveraged chain without a known principal contributes nothing — the interest never stands in', async () => {
+    const adapter = await import('../../../lib/data/onchain-source');
+    land([
+      // A pre-fix endpoint shape: the interest is served, the principal is not.
+      view({
+        chainId: 11155111,
+        verseId: 90n,
+        stage: 'genesis',
+        genesis: 10n * E,
+        leveraged: 2n * E,
+        leveragedDebt: null,
+        preorder: 5n * E,
+        memecoin: null,
+      }),
+      // Nothing leveraged: the unknown principal is exactly 0, so this chain still counts.
+      view({
+        chainId: 84532,
+        verseId: 90n,
+        stage: 'genesis',
+        genesis: 4n * E,
+        leveraged: 0n,
+        leveragedDebt: null,
+        preorder: 100n * E,
+        memecoin: null,
+      }),
+    ]);
+    const verse = await adapter.getVerse('90');
+    // Raised size still counts the interest; only the unknown chain leaves the cap — the
+    // interest-based (10 + 2) × 7 / 10 + 5 = 13.4 is not published in its place.
+    expect(verse!.omniRaised).toBe(16);
+    expect(verse!.marketCapUsd).toBeCloseTo(102.8, 10);
+  });
+
+  it('a verse whose every genesis chain has an unknown principal publishes no cap', async () => {
+    const adapter = await import('../../../lib/data/onchain-source');
+    land([
+      view({
+        chainId: 11155111,
+        verseId: 92n,
+        stage: 'genesis',
+        genesis: 10n * E,
+        leveraged: 2n * E,
+        leveragedDebt: null,
+        preorder: 5n * E,
+        memecoin: null,
+      }),
+    ]);
+    const verse = await adapter.getVerse('92');
+    // null (slot hidden), never a fabricated 0 and never the interest-based 13.4.
+    expect(verse!.marketCapUsd).toBeNull();
+    expect(verse!.omniRaised).toBe(12);
   });
 
   it('locked/unlocked = Σ per-chain price × per-chain supply × USD price', async () => {
@@ -688,7 +772,9 @@ describe('getVerse detail market cap', () => {
 // per-chain raised without stages and promoted this chain's participant count to the omni slot.
 describe('getChainVersePage verse-wide card metrics', () => {
   const E = 10n ** 18n;
-  const UUSD = '0x2f5aEebaD7A7273d48fC1418bFDf61a3B0966D44';
+  // Read from the deployment table rather than pinned: the raise-asset symbol resolves by
+  // exact address, so a redeploy would otherwise null every cap under test.
+  const UUSD = baseDeploy.contracts['UAsset.UUSD'];
   const MEME = '0x00000000000000000000000000000000000000a1';
   const VERSE = 88n;
 
@@ -724,7 +810,13 @@ describe('getChainVersePage verse-wide card metrics', () => {
       omnichainIds: [11155111n, 84532n, 421614n],
       communities: [],
       registeredAt: 1790000000n,
-      raised: { genesis: args.genesis, leveraged: args.leveraged, preorder: args.preorder },
+      raised: {
+        genesis: args.genesis,
+        leveraged: args.leveraged,
+        // the principal borrowed behind the interest (ten times it at a 10% rate)
+        leveragedDebt: args.leveraged * 10n,
+        preorder: args.preorder,
+      },
       participantCount: args.participantCount,
     };
   }
@@ -778,7 +870,12 @@ describe('getChainVersePage verse-wide card metrics', () => {
       }
       return Promise.resolve(
         ok({
-          sums: new Map([['88', { genesis: 10n * E, leveraged: 2n * E, preorder: 5n * E }]]),
+          sums: new Map([
+            [
+              '88',
+              { genesis: 10n * E, leveraged: 2n * E, leveragedDebt: 20n * E, preorder: 5n * E },
+            ],
+          ]),
           participants: new Map([['88', 4]]),
           stages: new Map([['88', 'genesis' as const]]),
           present: new Map([['88', null]]),
@@ -804,11 +901,12 @@ describe('getChainVersePage verse-wide card metrics', () => {
 
   it('matches the detail cap for a mixed-stage multi-chain verse', async () => {
     const adapter = await import('../../../lib/data/onchain-source');
-    // A (locked): 1 uAsset/meme × 100 supply = 100; B (genesis): (10 + 2) × 7 / 10 + 5 = 13.4;
-    // C absent.
+    // A (locked): 1 uAsset/meme × 100 supply = 100; B (genesis): the 2 of interest borrows
+    // 20 of principal, so (10 + 20) × 7 / 10 + 5 = 26; C absent.
     const page = await adapter.getChainVersePage(11155111, {}, 10, 0);
     const row = page.rows[0]!;
-    expect(row.marketCapUsd).toBeCloseTo(113.4, 10);
+    expect(row.marketCapUsd).toBeCloseTo(126, 10);
+    // Raised size still counts the interest (10 + 2).
     expect(row.omniRaised).toBe(12);
     // This chain's 3 is never promoted to the cross-chain total: 3 + 4 = 7.
     expect(row.participantCount).toBe(3);
@@ -826,7 +924,12 @@ describe('getChainVersePage verse-wide card metrics', () => {
         // Landed (present has the id) but its count is unknown — contributes 0, never voids.
         return Promise.resolve(
           ok({
-            sums: new Map([['88', { genesis: 10n * E, leveraged: 2n * E, preorder: 5n * E }]]),
+            sums: new Map([
+              [
+                '88',
+                { genesis: 10n * E, leveraged: 2n * E, leveragedDebt: 20n * E, preorder: 5n * E },
+              ],
+            ]),
             participants: new Map(),
             stages: new Map([['88', 'genesis' as const]]),
             present: new Map([['88', null]]),
@@ -858,7 +961,12 @@ describe('getChainVersePage verse-wide card metrics', () => {
         // cap falls back to the readable chains instead of blanking.
         return Promise.resolve(
           ok({
-            sums: new Map([['88', { genesis: 10n * E, leveraged: 2n * E, preorder: 5n * E }]]),
+            sums: new Map([
+              [
+                '88',
+                { genesis: 10n * E, leveraged: 2n * E, leveragedDebt: 20n * E, preorder: 5n * E },
+              ],
+            ]),
             participants: new Map([['88', 4]]),
             stages: new Map(),
             present: new Map([['88', null]]),
@@ -988,6 +1096,107 @@ describe('getChainVersePage verse-wide card metrics', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('values a spoke page card from the governance-chain governor (live treasury scope)', async () => {
+    const adapter = await import('../../../lib/data/onchain-source');
+    const GOVERNOR = '0x00000000000000000000000000000000000000b2';
+    // The viewed chain is a spoke: its own Verse row carries no governor (registration zero).
+    const spokeView = chainView(421614, 'locked', {
+      genesis: 0n,
+      leveraged: 0n,
+      preorder: 0n,
+      memecoin: MEME,
+      participantCount: 3,
+    });
+    graphMock.getVersePage
+      .mockReset()
+      .mockResolvedValue(ok({ chainId: 421614, verses: [spokeView], hasMore: false }));
+    graphMock.getRaisedSums.mockReset().mockImplementation((sibling: number) => {
+      if (sibling === 11155111) {
+        return Promise.resolve(
+          ok({
+            sums: new Map(),
+            participants: new Map(),
+            stages: new Map([['88', 'locked' as const]]),
+            present: new Map([['88', MEME]]),
+            governors: new Map([['88', GOVERNOR]]),
+            uAssets: new Map([['88', UUSD]]),
+          }),
+        );
+      }
+      return Promise.resolve(
+        ok({
+          sums: new Map(),
+          participants: new Map(),
+          stages: new Map(),
+          present: new Map(),
+        }),
+      );
+    });
+    rpcMock.getBalancesOf
+      .mockReset()
+      .mockImplementation((targetChain: number, token: string, owners: string[]) =>
+        targetChain === 11155111 && token.toLowerCase() === UUSD.toLowerCase()
+          ? Promise.resolve(ok(new Map(owners.map((owner) => [owner, 5n * E]))))
+          : Promise.resolve(ok(new Map())),
+      );
+
+    const page = await adapter.getChainVersePage(421614, {}, 10, 0);
+    const row = page.rows[0]!;
+    // The spoke's own row has no governor; the value comes from the governance chain's governor:
+    // 5 uAsset at the UUSD $1 sample.
+    expect(row.treasuryFundUsd).toBeCloseTo(5, 10);
+  });
+
+  it('reads the governor from the page view when the page chain is the governance chain', async () => {
+    const adapter = await import('../../../lib/data/onchain-source');
+    const GOVERNOR = '0x00000000000000000000000000000000000000b3';
+    const govView = {
+      ...chainView(11155111, 'locked', {
+        genesis: 0n,
+        leveraged: 0n,
+        preorder: 0n,
+        memecoin: MEME,
+        participantCount: 3,
+      }),
+      governor: GOVERNOR,
+    };
+    graphMock.getVersePage
+      .mockReset()
+      .mockResolvedValue(ok({ chainId: 11155111, verses: [govView], hasMore: false }));
+    rpcMock.getBalancesOf
+      .mockReset()
+      .mockImplementation((targetChain: number, token: string, owners: string[]) =>
+        targetChain === 11155111 && token.toLowerCase() === UUSD.toLowerCase()
+          ? Promise.resolve(ok(new Map(owners.map((owner) => [owner, 5n * E]))))
+          : Promise.resolve(ok(new Map())),
+      );
+
+    const page = await adapter.getChainVersePage(11155111, {}, 10, 0);
+    expect(page.rows[0]!.treasuryFundUsd).toBeCloseTo(5, 10);
+  });
+
+  it('leaves the spoke treasury null when the governance-chain sidecar is unreadable', async () => {
+    const adapter = await import('../../../lib/data/onchain-source');
+    const spokeView = chainView(421614, 'locked', {
+      genesis: 0n,
+      leveraged: 0n,
+      preorder: 0n,
+      memecoin: MEME,
+      participantCount: 3,
+    });
+    graphMock.getVersePage
+      .mockReset()
+      .mockResolvedValue(ok({ chainId: 421614, verses: [spokeView], hasMore: false }));
+    graphMock.getRaisedSums.mockReset().mockResolvedValue({
+      status: 'unavailable' as const,
+      reason: 'rpc-error' as const,
+      detail: 'test',
+    });
+
+    const page = await adapter.getChainVersePage(421614, {}, 10, 0);
+    expect(page.rows[0]!.treasuryFundUsd).toBeNull();
   });
 });
 

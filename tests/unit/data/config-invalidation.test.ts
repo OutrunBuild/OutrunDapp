@@ -51,7 +51,7 @@ function view(verseId: bigint) {
     omnichainIds: [11155111n],
     communities: [],
     registeredAt: 1790000000n,
-    raised: { genesis: 0n, leveraged: 0n, preorder: 0n },
+    raised: { genesis: 0n, leveraged: 0n, leveragedDebt: 0n, preorder: 0n },
     participantCount: 0,
   };
 }

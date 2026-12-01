@@ -111,7 +111,7 @@ const LOCKED_VIEW: VerseSummaryView = {
   omnichainIds: [],
   communities: [],
   registeredAt: 1768000000n,
-  raised: { genesis: 1n, leveraged: 1n, preorder: 1n },
+  raised: { genesis: 1n, leveraged: 1n, leveragedDebt: 10n, preorder: 1n },
   participantCount: 0,
 };
 

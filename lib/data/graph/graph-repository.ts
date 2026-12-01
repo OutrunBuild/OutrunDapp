@@ -46,8 +46,12 @@ export type VerseSummaryView = {
   omnichainIds: bigint[];
   communities: string[];
   registeredAt: bigint;
-  /** Aggregate sums over the indexed participation events (display magnitudes, not balances) */
-  raised: { genesis: bigint; leveraged: bigint; preorder: bigint };
+  /** Aggregate sums over the indexed participation events (display magnitudes, not balances).
+   *  `leveraged` is the interest the user paid; `leveragedDebt` is the principal borrowed
+   *  behind it (schema `totalLeveragedDebt` = POLend `getTotalLeveragedDebt`) — only the genesis
+   *  market cap reads the principal, raised size and progress stay on the interest.
+   *  null = the endpoint did not serve the field (pre-fix deployment / legs fallback). */
+  raised: { genesis: bigint; leveraged: bigint; leveragedDebt: bigint | null; preorder: bigint };
   /** Distinct participating addresses on this verse (indexed-event approximation) */
   participantCount: number;
 };
@@ -83,6 +87,12 @@ export type VerseRaisedSums = {
   stages: Map<string, VerseSummaryView['stage']>;
   /** verseId → that chain's memecoin (null when the row carries none) */
   present: Map<string, string | null>;
+  /** verseId → that chain's governor (null = zero at registration or no row). Only the
+   *  governance chain's row carries a deployed governor. */
+  governors?: Map<string, string | null>;
+  /** verseId → that chain's uAsset token address; the governance-chain row supplies the
+   *  governance-scoped treasury read. */
+  uAssets?: Map<string, string>;
 };
 
 /** One mapping-maintained `Vault` row: raw window samples for the realized staking APR. Rates
@@ -172,7 +182,7 @@ const VERSE_AGGREGATE_QUERY = `query VerseAggregates {
   verses(first: 1000, orderBy: verseId) {
     verseId name symbol description stage flashGenesis uAsset memecoin pol yieldVault governor incentivizer
     endTime unlockTime omnichainIds communities registeredAtTimestamp
-    totalGenesisFunds totalLeveragedInterest totalPreorderFunds participantCount
+    totalGenesisFunds totalLeveragedInterest totalLeveragedDebt totalPreorderFunds participantCount
   }
   ${META_FRAGMENT}
 }`;
@@ -192,6 +202,7 @@ const PARTICIPATION_LEGS_QUERY = `query VerseParticipationLegs($ids: [BigInt!]) 
 type VersePageRow = VerseRow & {
   totalGenesisFunds?: string | null;
   totalLeveragedInterest?: string | null;
+  totalLeveragedDebt?: string | null;
   totalPreorderFunds?: string | null;
   participantCount?: number | null;
 };
@@ -260,6 +271,7 @@ function toSummaryView(
     raised: sums?.raised ?? {
       genesis: verse.totalGenesisFunds != null ? BigInt(verse.totalGenesisFunds) : 0n,
       leveraged: verse.totalLeveragedInterest != null ? BigInt(verse.totalLeveragedInterest) : 0n,
+      leveragedDebt: verse.totalLeveragedDebt != null ? BigInt(verse.totalLeveragedDebt) : null,
       preorder: verse.totalPreorderFunds != null ? BigInt(verse.totalPreorderFunds) : 0n,
     },
     participantCount: sums?.participantCount ?? verse.participantCount ?? 0,
@@ -328,6 +340,8 @@ function sumPageRows(
       raised: {
         genesis: genesisSum.get(verse.verseId) ?? 0n,
         leveraged: leveragedSum.get(verse.verseId) ?? 0n,
+        // The leg rows carry the interest only; the borrowed principal is not derivable here.
+        leveragedDebt: null,
         preorder: preorderSum.get(verse.verseId) ?? 0n,
       },
       participantCount: new Set([
@@ -719,7 +733,7 @@ class GraphRepository implements GraphOnchainRepository {
         verses(first: 1, where: { verseId: $id }) {
           verseId name symbol description stage flashGenesis uAsset memecoin pol yieldVault governor incentivizer
           endTime unlockTime omnichainIds communities registeredAtTimestamp
-          totalGenesisFunds totalLeveragedInterest totalPreorderFunds participantCount
+          totalGenesisFunds totalLeveragedInterest totalLeveragedDebt totalPreorderFunds participantCount
         }
         ${META_FRAGMENT}
       }`,
@@ -761,7 +775,7 @@ class GraphRepository implements GraphOnchainRepository {
         verses(first: $first, skip: $skip, orderBy: ${order?.field ?? 'verseId'}, orderDirection: ${order?.direction ?? 'asc'}, where: $where) {
           verseId name symbol description stage flashGenesis uAsset memecoin pol yieldVault governor incentivizer
           endTime unlockTime omnichainIds communities registeredAtTimestamp
-          totalGenesisFunds totalLeveragedInterest totalPreorderFunds participantCount
+          totalGenesisFunds totalLeveragedInterest totalLeveragedDebt totalPreorderFunds participantCount
         }
         ${META_FRAGMENT}
       }`,
@@ -801,7 +815,7 @@ class GraphRepository implements GraphOnchainRepository {
         verses(first: 1000, orderBy: verseId, orderDirection: asc, where: $where) {
           verseId name symbol description stage flashGenesis uAsset memecoin pol yieldVault governor incentivizer
           endTime unlockTime omnichainIds communities registeredAtTimestamp
-          totalGenesisFunds totalLeveragedInterest totalPreorderFunds participantCount
+          totalGenesisFunds totalLeveragedInterest totalLeveragedDebt totalPreorderFunds participantCount
         }
         ${META_FRAGMENT}
       }`,
@@ -872,6 +886,8 @@ class GraphRepository implements GraphOnchainRepository {
         participants: new Map(),
         stages: new Map(),
         present: new Map(),
+        governors: new Map(),
+        uAssets: new Map(),
       });
     }
     const ids = [...new Set(verseIds.map(String))];
@@ -886,9 +902,12 @@ class GraphRepository implements GraphOnchainRepository {
           | 'verseId'
           | 'memecoin'
           | 'stage'
+          | 'governor'
+          | 'uAsset'
           | 'participantCount'
           | 'totalGenesisFunds'
           | 'totalLeveragedInterest'
+          | 'totalLeveragedDebt'
           | 'totalPreorderFunds'
         >
       >;
@@ -896,7 +915,7 @@ class GraphRepository implements GraphOnchainRepository {
       chainId,
       `query VerseRaisedSums($ids: [BigInt!]) {
         verses(first: 1000, where: { verseId_in: $ids }) {
-          verseId memecoin stage participantCount totalGenesisFunds totalLeveragedInterest totalPreorderFunds
+          verseId memecoin stage governor uAsset participantCount totalGenesisFunds totalLeveragedInterest totalLeveragedDebt totalPreorderFunds
         }
         ${META_FRAGMENT}
       }`,
@@ -916,6 +935,8 @@ class GraphRepository implements GraphOnchainRepository {
           {
             genesis: BigInt(verse.totalGenesisFunds as string),
             leveraged: BigInt(verse.totalLeveragedInterest as string),
+            leveragedDebt:
+              verse.totalLeveragedDebt != null ? BigInt(verse.totalLeveragedDebt) : null,
             preorder: BigInt(verse.totalPreorderFunds as string),
           } satisfies VerseSummaryView['raised'],
         ]),
@@ -950,6 +971,8 @@ class GraphRepository implements GraphOnchainRepository {
         r.data.verses.map((verse) => [verse.verseId, verse.stage as VerseSummaryView['stage']]),
       ),
       present: new Map(r.data.verses.map((verse) => [verse.verseId, verse.memecoin])),
+      governors: new Map(r.data.verses.map((verse) => [verse.verseId, verse.governor ?? null])),
+      uAssets: new Map(r.data.verses.map((verse) => [verse.verseId, verse.uAsset])),
     });
   }
 
