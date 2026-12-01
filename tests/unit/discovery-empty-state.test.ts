@@ -39,6 +39,7 @@ function emptyProps(overrides: Partial<BrowserProps> = {}): BrowserProps {
     chainIds: [CHAIN_ID],
     unavailableChainIds: [],
     hasMore: false,
+    truncated: false,
     initialPage: 1,
     initialCursor: null,
     nextCursor: null,

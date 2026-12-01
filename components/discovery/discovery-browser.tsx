@@ -50,6 +50,9 @@ type DiscoveryBrowserProps = {
   unavailableChainIds: number[]
   /** keyword-search page axis: another Graph page exists under the 20-page cap */
   hasMore: boolean
+  /** keyword search only: rows existed past this window and the 20-page cap dropped them —
+   *  the cap notice reads this fact, never the page index alone */
+  truncated: boolean
   /** rank table continuation token (null in search mode / on the last page) */
   nextCursor: string | null
   /** degradation ladder rung that served this window (db / graph / live / none) */
@@ -77,6 +80,7 @@ export function DiscoveryBrowser({
   chainIds,
   unavailableChainIds,
   hasMore,
+  truncated,
   nextCursor,
   source,
   initialPage,
@@ -457,7 +461,7 @@ export function DiscoveryBrowser({
         </div>
       </section>
 
-      {initialQuery && initialPage >= SEARCH_MAX_PAGES ? (
+      {initialQuery && truncated && initialPage >= SEARCH_MAX_PAGES ? (
         <p className="economy-card__signal-note">{copy.discovery.searchExhausted}</p>
       ) : null}
 

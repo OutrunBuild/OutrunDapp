@@ -118,6 +118,12 @@ describe('DiscoveryPage ranked list axis', () => {
       expect.objectContaining({ chainId: indexed }),
     );
   });
+
+  it('never reports keyword truncation on the ranked axis', async () => {
+    const props = await renderPage({ stage: 'locked', chain: String(CHAIN) });
+
+    expect(props.truncated).toBe(false);
+  });
 });
 
 describe('DiscoveryPage keyword search axis', () => {
@@ -150,5 +156,28 @@ describe('DiscoveryPage keyword search axis', () => {
       'desc',
     );
     expect(props.initialPage).toBe(20);
+  });
+
+  it('carries the truncation fact beside the capped continuation flag', async () => {
+    dataMock.getChainVersePage.mockResolvedValueOnce({
+      rows: [],
+      hasMore: true,
+      chainIds: [CHAIN],
+    });
+
+    const props = await renderPage({ query: 'doge', page: '20' });
+
+    expect(props.initialPage).toBe(20);
+    expect(props.truncated).toBe(true);
+    // The continuation flag still folds in the cap so the scroll cannot advance past page 20
+    expect(props.hasMore).toBe(false);
+  });
+
+  it('does not report truncation when the results end at the cap page', async () => {
+    const props = await renderPage({ query: 'doge', page: '20' });
+
+    expect(props.initialPage).toBe(20);
+    expect(props.truncated).toBe(false);
+    expect(props.hasMore).toBe(false);
   });
 });

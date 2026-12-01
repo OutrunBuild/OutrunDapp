@@ -30,6 +30,10 @@ type DiscoveryPageData = {
   nextCursor: string | null
   source: RankedVerseSource
   hasMore: boolean
+  /** Keyword search only: more rows exist past this window and the 20-page cap dropped them.
+   *  Kept beside `hasMore` because that flag also folds in the cap, so at page 20 it can no
+   *  longer say whether anything was truncated. */
+  truncated: boolean
 }
 
 function first(value: QueryValue) {
@@ -80,7 +84,7 @@ export async function DiscoveryPage({ locale, searchParams }: DiscoveryPageProps
       : (chainOptions.find((option) => option.available)?.chainId ?? chainIds[0] ?? 0)
   const page: DiscoveryPageData =
     chainId === 0
-      ? { verses: [], nextCursor: null, source: 'none', hasMore: false }
+      ? { verses: [], nextCursor: null, source: 'none', hasMore: false, truncated: false }
       : query
         ? await getChainVersePage(
             chainId,
@@ -94,6 +98,8 @@ export async function DiscoveryPage({ locale, searchParams }: DiscoveryPageProps
             nextCursor: null,
             source: chainPageSource(result),
             hasMore: result.hasMore && searchPage < SEARCH_MAX_PAGES,
+            // The cap notice reads the raw fact; hasMore stays capped so the scroll stops here
+            truncated: result.hasMore,
           }))
         : await getRankedVerseRows({
             chainId,
@@ -109,6 +115,7 @@ export async function DiscoveryPage({ locale, searchParams }: DiscoveryPageProps
             nextCursor: result.nextCursor,
             source: result.source,
             hasMore: result.nextCursor != null,
+            truncated: false,
           }))
 
   return (
@@ -151,6 +158,7 @@ export async function DiscoveryPage({ locale, searchParams }: DiscoveryPageProps
         chainIds={chainIds}
         unavailableChainIds={unavailableChainIds}
         hasMore={page.hasMore}
+        truncated={page.truncated}
         nextCursor={page.nextCursor}
         source={page.source}
         initialPage={query ? searchPage : 1}
