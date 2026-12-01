@@ -94,7 +94,7 @@ export function VerseShare({ locale, verse }: { locale: Locale; verse: Verse }) 
                   src="/brand/BRAND-01-wordmark-transparent-480.png"
                   width={480}
                   height={123}
-                  alt="Outrun"
+                  alt={common.brandOutrun}
                 />
                 {/* symbol+name on one line: baseline aligned */}
                 <span className="verse-share-card__idrow">

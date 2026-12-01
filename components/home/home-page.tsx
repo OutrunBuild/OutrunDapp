@@ -4,7 +4,7 @@ import { Fragment } from 'react'
 import { ArrowRight, ExternalLink } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
-import { DiscordIcon, GitHubIcon, TelegramIcon, XIcon } from '../global/brand-icons'
+import { GitHubIcon } from '../global/brand-icons'
 import { getDisplayAccount, getHomeMetrics, type Locale } from '@/lib/data/site-data'
 
 import { OutrunShell } from '../global/app-shell'
@@ -30,7 +30,7 @@ function SiteFooter({ locale }: { locale: Locale }) {
               src="/brand/BRAND-01-wordmark-transparent-480.png"
               width={480}
               height={123}
-              alt="Outrun"
+              alt={copy.common.brandOutrun}
             />
           </Link>
           <p className="site-footer__statement">{copy.home.footerStatement}</p>
@@ -50,27 +50,18 @@ function SiteFooter({ locale }: { locale: Locale }) {
             <ExternalLink aria-hidden="true" />
           </a>
           <a href={OUTRUN_GITHUB_URL} target="_blank" rel="noreferrer">
-            GitHub
+            {copy.home.linkGithub}
             <ExternalLink aria-hidden="true" />
           </a>
         </nav>
       </div>
 
       <div className="site-footer__bottom">
-        <span>&copy; 2026 Outrun &middot; {copy.home.footerTagline}</span>
-        {/* X/Discord/Telegram official account links pending (Q); platform root domains used as
-            placeholders for now */}
+        <span>{copy.home.footerCopyright} {copy.home.footerTagline}</span>
+        {/* X/Discord/Telegram official accounts are unpinned (Q): the slot stays off until the
+            accounts are decided rather than sending visitors to platform root domains */}
         <nav className="site-footer__social" aria-label={copy.home.footerSocialLabel}>
-          <a href="https://x.com" target="_blank" rel="noreferrer" aria-label="X (Twitter)">
-            <XIcon />
-          </a>
-          <a href="https://discord.com" target="_blank" rel="noreferrer" aria-label="Discord">
-            <DiscordIcon />
-          </a>
-          <a href="https://t.me" target="_blank" rel="noreferrer" aria-label="Telegram">
-            <TelegramIcon />
-          </a>
-          <a href={OUTRUN_GITHUB_URL} target="_blank" rel="noreferrer" aria-label="GitHub">
+          <a href={OUTRUN_GITHUB_URL} target="_blank" rel="noreferrer" aria-label={copy.home.linkGithub}>
             <GitHubIcon />
           </a>
         </nav>

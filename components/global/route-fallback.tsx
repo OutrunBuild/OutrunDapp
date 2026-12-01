@@ -8,6 +8,10 @@ import type { ReactNode } from 'react';
 // scale — misregistered-echo h1, secondary body, one yellow ghost CTA (passed as
 // children by each caller), optional digest line (production RSC errors are redacted
 // to the digest — the only server-log correlation id the client ever sees).
+// danger (error / global-error) cards carry role="alert": the boundary swaps the crashed
+// subtree for this card dynamically, and without a live region that insertion is silent
+// (state-catalog A15 requires assertive). neutral (not-found) is a navigation result, not a
+// dynamic error, so it stays a plain region.
 export function RouteFallback({
   tone,
   title,
@@ -25,7 +29,7 @@ export function RouteFallback({
 }) {
   return (
     <div className="route-fallback">
-      <div className="route-fallback__card" data-tone={tone}>
+      <div className="route-fallback__card" data-tone={tone} role={tone === 'danger' ? 'alert' : undefined}>
         <h1>{title}</h1>
         <p>{body}</p>
         {children}

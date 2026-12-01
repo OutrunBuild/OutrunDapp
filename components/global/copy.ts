@@ -34,6 +34,7 @@ const en = {
       // Brand proper noun: identical across locales, so the img alt passes the no-hardcode gate
       // without pretending it is translatable copy.
       brandLayerZero: 'LayerZero',
+      brandOutrun: 'Outrun',
       insufficientBalance: 'Insufficient balance.',
       // CTA-label twins of the field-error line, without the trailing period — button
       // copy never carries sentence punctuation (2026-11-12 user ruling)
@@ -309,6 +310,8 @@ const en = {
       footerProtocolLabel: 'Protocol',
       footerResourcesLabel: 'Resources',
       footerSocialLabel: 'Social links',
+      linkGithub: 'GitHub',
+      footerCopyright: '© 2026 Outrun ·',
     },
     discovery: {
       title: 'Explore Communities',
@@ -345,6 +348,7 @@ const en = {
       participants: 'Participants',
       treasuryFund: 'Treasury Fund',
       unlockTime: 'Unlock Time',
+      stampZone: 'UTC+8',
       returningCapital: 'Capital in return path',
       refundSignal: 'Refund stage confirmed',
       unavailable: 'Not available',
@@ -1321,6 +1325,7 @@ const zh: typeof en = {
       close: '关闭',
       back: '返回',
       brandLayerZero: 'LayerZero',
+      brandOutrun: 'Outrun',
       insufficientBalance: '余额不足。',
       insufficientBalanceCta: '余额不足',
       insufficientLiquidityCta: '流动性不足',
@@ -1582,6 +1587,8 @@ const zh: typeof en = {
       footerProtocolLabel: '协议',
       footerResourcesLabel: '资源',
       footerSocialLabel: '社交链接',
+      linkGithub: 'GitHub',
+      footerCopyright: '© 2026 Outrun ·',
     },
     discovery: {
       title: '探索社区',
@@ -1618,6 +1625,7 @@ const zh: typeof en = {
       participants: '参与人数',
       treasuryFund: '国库资金',
       unlockTime: '解锁时间',
+      stampZone: 'UTC+8',
       returningCapital: '退款路径资金',
       refundSignal: '已确认进入退款阶段',
       unavailable: '暂无数据',

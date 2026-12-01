@@ -2,6 +2,8 @@
 // the Next 16 `retry` prop — the only recovery path when a route segment or the root
 // document crashes. jsdom environment: the click needs a real DOM (the locale arms run
 // in route-error-locale.test.ts under node).
+// Also pins the A15 announcement contract: the error card is an assertive live region
+// (role="alert"), the 404 card is not.
 // @vitest-environment jsdom
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -11,10 +13,14 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import RouteError from '../../app/error';
 import GlobalError from '../../app/global-error';
 import { getCopy } from '../../components/global/copy';
+import { RouteFallback } from '../../components/global/route-fallback';
 
 vi.mock('@/components/design-system/fonts', () => ({ productFontClassName: 'font-harness' }));
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
 
 describe('error boundary retry wiring', () => {
   it('RouteError CTA invokes the retry prop and reports the error', () => {
@@ -42,5 +48,31 @@ describe('error boundary retry wiring', () => {
     expect(markup).toContain('<html lang="en">');
     expect(markup).toContain('<body');
     expect(markup).toContain(getCopy('en').common.routeFallback.retry);
+  });
+});
+
+describe('error boundary announcement', () => {
+  it('RouteError announces the fallback as an alert so screen readers hear the failure', () => {
+    // The boundary swaps the crashed subtree for a dynamically inserted card; without a live
+    // region that insertion is silent (state-catalog A15 requires assertive).
+    const reportSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    render(createElement(RouteError, { error: new Error('render boom'), retry: () => undefined }));
+    const alert = screen.getByRole('alert');
+    expect(alert.textContent).toContain(getCopy('en').common.routeFallback.errorTitle);
+    reportSpy.mockRestore();
+  });
+
+  it('neutral fallback (not-found) is not an alert', () => {
+    // 404 is a navigation result, not a dynamic error: the shared card must not leak alert
+    // semantics into it.
+    render(
+      createElement(RouteFallback, {
+        tone: 'neutral',
+        title: 'Not found',
+        body: 'gone',
+        children: null,
+      }),
+    );
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 });

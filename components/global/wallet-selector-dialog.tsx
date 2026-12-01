@@ -143,7 +143,7 @@ function ConfiguredSelectorDialog({
             src="/brand/BRAND-01-wordmark-transparent-480.png"
             width={160}
             height={41}
-            alt="Outrun"
+            alt={getCopy(locale).common.brandOutrun}
           />
           <DialogTitle className="login__tagline">{copy.select.tagline}</DialogTitle>
         </div>

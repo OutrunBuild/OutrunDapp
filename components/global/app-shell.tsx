@@ -44,14 +44,14 @@ const navItems = [
 // from navItems, so the key set and the current prop cannot drift
 type NavKey = (typeof navItems)[number]['key']
 
-function Brand({ compact = false }: { compact?: boolean }) {
+function Brand({ compact = false, alt }: { compact?: boolean; alt: string }) {
   return compact ? (
     <Image
       className="brand-symbol"
       src="/brand/BRAND-04-symbol-transparent-96.png"
       width={96}
       height={72}
-      alt="Outrun"
+      alt={alt}
       priority
     />
   ) : (
@@ -60,7 +60,7 @@ function Brand({ compact = false }: { compact?: boolean }) {
       src="/brand/BRAND-01-wordmark-transparent-480.png"
       width={480}
       height={123}
-      alt="Outrun"
+      alt={alt}
       priority
     />
   )
@@ -83,8 +83,8 @@ function MarketingHeader({
   return (
     <header className="marketing-header">
       <Link className="marketing-brand" href={localePath(locale, '')} aria-label={copy.common.home}>
-        <span className="marketing-brand__wide"><Brand /></span>
-        <span className="marketing-brand__compact"><Brand compact /></span>
+        <span className="marketing-brand__wide"><Brand alt={copy.common.brandOutrun} /></span>
+        <span className="marketing-brand__compact"><Brand compact alt={copy.common.brandOutrun} /></span>
       </Link>
       <nav className="marketing-nav" aria-label={copy.common.primaryNav}>
         {[
@@ -118,7 +118,7 @@ function ProductSidebar({ locale, current }: Omit<ShellProps, 'children'>) {
   return (
     <aside className="product-sidebar ax-echo-rail">
       <Link className="product-sidebar__brand" href={localePath(locale, '')} aria-label={copy.common.home}>
-        <Brand />
+        <Brand alt={copy.common.brandOutrun} />
       </Link>
       <nav className="product-nav" aria-label={copy.common.primaryNav}>
         {navItems.map((item) => {
@@ -210,7 +210,7 @@ export async function OutrunShell({
       <div className="product-canvas ax-hud-inner">
         <header className="product-topbar">
           <Link className="mobile-brand" href={localePath(locale, '')} aria-label={copy.common.home}>
-            <Brand compact />
+            <Brand compact alt={copy.common.brandOutrun} />
           </Link>
           <div className="product-topbar__actions">
             <StatusCluster locale={locale} chains={chains} />
