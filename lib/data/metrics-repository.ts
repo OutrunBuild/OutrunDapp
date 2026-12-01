@@ -10,8 +10,19 @@
 // treated as the first page instead of being rejected.
 //
 // Degradation ladder (spec §10): db → graph (search) → live (first page only) → none. The
-// breaker opens on the first database failure, waits 30 s, then lets exactly one probe through.
-// A 10 s page cache (LRU 200) and a last-good page LRU (128) sit in front of the ladder.
+// breaker opens on the first database failure that is neither bad input (SQLSTATE 22xxx) nor a
+// statement the server cancelled for its own cost (SQLSTATE 57014), waits 30 s, then lets
+// exactly one probe through. Such a timeout only degrades its own page; three in a row with no
+// statement completing between them are overload and open the breaker as well. The auto-mode
+// gate read (sync_state + heartbeat) is the exception: every page needs it before it can read
+// anything, so retrying it per request would only add another timeout to the user's wait.
+// A cursor boundary carries this deployment's HMAC: a boundary nobody here issued is page one,
+// so a forged far boundary never becomes a scan start point. The key is CURSOR_SECRET when set,
+// else DATABASE_URL (see cursorSigningKey); every instance sharing the database shares the key.
+// A cancelled statement still never trips the breaker by itself.
+// A 10 s page cache (LRU 200, one load per key in flight, keyed by the decoded cursor
+// position) and two outage stores (128 first pages, 32 cursor pages) sit in front of the
+// ladder.
 import 'server-only';
 
 import type { Verse } from './domain';
@@ -19,6 +30,7 @@ import type { VerseCardView } from './graph/graph-repository';
 import type { VerseStage } from './types';
 import {
   CURSOR_VERSION,
+  cursorSigningKey,
   decodeCursor,
   encodeCursor,
   verseListFingerprint,
@@ -86,12 +98,15 @@ export type MetricsRepositoryDeps = {
   livePage?: (params: NormalizedRankedParams) => Promise<Verse[]>;
   searchPage?: (params: NormalizedRankedParams) => Promise<Verse[]>;
   now?: () => number;
+  /** HMAC key that makes a cursor unforgeable. Omitted → resolved from the environment
+   *  (`CURSOR_SECRET` then `DATABASE_URL`); explicit null keeps unsigned cursors (tests). */
+  cursorKey?: string | null;
   pageCacheTtlMs?: number;
   breakerCooldownMs?: number;
   gateTtlMs?: number;
   /** In-process cache for the home economy aggregate (default 60 s) */
   metricTotalsTtlMs?: number;
-  /** Existence-probe cache for unpriced assets (default 60 s) */
+  /** Existence-probe cache for stage rows and sort keys (default 60 s) */
   probeTtlMs?: number;
   /** Worker-heartbeat hard-stale window (default 1 h; `METRICS_STALE_MS`) */
   staleMs?: number;
@@ -154,8 +169,16 @@ const DEFAULT_BREAKER_COOLDOWN_MS = 30_000;
 const DEFAULT_GATE_TTL_MS = 30_000;
 const DEFAULT_METRIC_TOTALS_TTL_MS = 60_000;
 const DEFAULT_PROBE_TTL_MS = 60_000;
+/** Statement timeouts in a row, with no statement completing in between, that mean overload. */
+const TIMEOUT_STREAK_LIMIT = 3;
+/** SQLSTATE of a statement the server cancelled (`statement_timeout`, or a cancel request). */
+const QUERY_CANCELED_SQLSTATE = '57014';
 const PAGE_CACHE_LIMIT = 200;
 const LAST_GOOD_LIMIT = 128;
+/** Cursor pages get their own outage store: a page-two URL is one more key per position, and
+ *  sharing the store would let a flood of them evict the first page — the only page every
+ *  entry into the list needs. */
+const LAST_GOOD_CURSOR_LIMIT = 32;
 
 type SortDirection = 'asc' | 'desc';
 
@@ -211,12 +234,14 @@ function validBoundaryValue(value: string, kind: SortKind): boolean {
 }
 
 /** A cursor is usable only when its fingerprint, segment shape and boundary value shapes match
- *  this request. Anything else is treated as the first page (spec §7). */
+ *  this request, and — when the deployment holds a key — when it carries this deployment's
+ *  signature. Anything else is treated as the first page (spec §7). */
 function usableCursor(
   params: NormalizedRankedParams,
   definition: SortDefinition,
+  cursorKey: string | null,
 ): VerseCursor | null {
-  const decoded = decodeCursor(params.cursor);
+  const decoded = decodeCursor(params.cursor, cursorKey);
   if (!decoded) return null;
   if (decoded.fp !== verseListFingerprint(fingerprintFields(params))) return null;
   const keys = expectedSegmentKeys(definition);
@@ -229,6 +254,8 @@ function usableCursor(
   ) {
     return null;
   }
+  // No boundary left in any segment names no position: that request is page one.
+  if (keys.every((key) => decoded.seg[key] == null)) return null;
   return decoded;
 }
 
@@ -706,7 +733,42 @@ export function readMetricsStaleMs(): number {
   return Number.isFinite(parsed) && parsed > 0 ? parsed : DEFAULT_STALE_MS;
 }
 
-function pageKey(sourceMode: string, params: NormalizedRankedParams): string {
+/** One boundary position has several accepted spellings (`5`, `05`, `5.0`). Reduced in string
+ *  space on purpose: verse ids are uint256 and timestamps keep their microseconds — neither
+ *  may become a Number. */
+function boundaryIdentity(value: string, kind: SortKind): string {
+  if (kind === 'timestamp') {
+    return value.replace(/\.0+Z$/, 'Z').replace(/(\.\d*?)0+Z$/, '$1Z');
+  }
+  const [whole, fraction = ''] = value.split('.');
+  const trimmedFraction = fraction.replace(/0+$/, '');
+  const trimmedWhole = whole.replace(/^0+(?=\d)/, '');
+  return trimmedFraction ? `${trimmedWhole}.${trimmedFraction}` : trimmedWhole;
+}
+
+/** Cache identity of a usable cursor: its decoded position in a fixed segment order. The raw
+ *  string is not an identity — base64url and JSON tolerate ignored characters, whitespace and
+ *  key reordering, and one number has several spellings — so every request for the same
+ *  position shares one cache entry. */
+function cursorIdentity(cursor: VerseCursor, definition: SortDefinition): string {
+  return JSON.stringify([
+    cursor.fp,
+    ...expectedSegmentKeys(definition).map((key) => {
+      const segment = cursor.seg[key];
+      return segment
+        ? [key, boundaryIdentity(segment.v, definition.kind), segment.id.replace(/^0+(?=\d)/, '')]
+        : null;
+    }),
+  ]);
+}
+
+/** `cursorKey` is the `cursorIdentity` of the position the page is served for, or null when
+ *  the request resolves to a first page (no cursor, unusable cursor, keyword search). */
+function pageKey(
+  sourceMode: string,
+  params: NormalizedRankedParams,
+  cursorKey: string | null,
+): string {
   return JSON.stringify([
     sourceMode,
     params.chainId,
@@ -715,7 +777,7 @@ function pageKey(sourceMode: string, params: NormalizedRankedParams): string {
     params.query,
     params.sort,
     params.order,
-    params.cursor ?? '',
+    cursorKey ?? '',
     params.limit,
   ]);
 }
@@ -730,6 +792,13 @@ function isDataException(error: unknown): boolean {
   return typeof code === 'string' && code.startsWith('22');
 }
 
+/** A statement the server cancelled for its own cost. The database answered, so this is
+ *  neither a connection failure nor bad input: it must not count against the breaker as either. */
+function isStatementTimeout(error: unknown): boolean {
+  if (typeof error !== 'object' || error === null) return false;
+  return (error as { code?: unknown }).code === QUERY_CANCELED_SQLSTATE;
+}
+
 // --- repository ------------------------------------------------------------------------------
 
 export function createMetricsRepository(deps: MetricsRepositoryDeps): MetricsRepository {
@@ -740,11 +809,25 @@ export function createMetricsRepository(deps: MetricsRepositoryDeps): MetricsRep
     deps.pageCacheTtlMs ?? DEFAULT_PAGE_CACHE_TTL_MS,
   );
   const lastGood = new LruCache<RankedVerseResult>(LAST_GOOD_LIMIT, Number.POSITIVE_INFINITY);
+  const lastGoodCursor = new LruCache<RankedVerseResult>(
+    LAST_GOOD_CURSOR_LIMIT,
+    Number.POSITIVE_INFINITY,
+  );
   const breakerCooldownMs = deps.breakerCooldownMs ?? DEFAULT_BREAKER_COOLDOWN_MS;
   const gateTtlMs = deps.gateTtlMs ?? DEFAULT_GATE_TTL_MS;
   const metricTotalsTtlMs = deps.metricTotalsTtlMs ?? DEFAULT_METRIC_TOTALS_TTL_MS;
   const probeTtlMs = deps.probeTtlMs ?? DEFAULT_PROBE_TTL_MS;
   const staleMs = deps.staleMs ?? readMetricsStaleMs();
+  /** A boundary this deployment did not issue is page one, so a forged far boundary never
+   *  becomes a scan start point. */
+  const cursorKey = deps.cursorKey === undefined ? cursorSigningKey() : deps.cursorKey;
+  /** One load per page key: concurrent requests for a page share the load already in flight. */
+  const inflight = new Map<string, Promise<RankedVerseResult>>();
+  /** Bumped by every write invalidation. A load that started under an earlier value carries
+   *  pre-write rows: its callers still get them, but it must not refill the caches. */
+  let invalidations = 0;
+  /** Statement timeouts in a row; any statement the database completes ends the run. */
+  let timeoutStreak = 0;
   // Two breakers: one slow COUNT for the home KPI band must never degrade the ranked list,
   // and a failing ranked page must not block the home aggregate (item: shared-breaker defect).
   const rankedBreaker: Breaker = { state: 'closed', openedAt: 0, probing: false, changedAt: 0 };
@@ -784,7 +867,8 @@ export function createMetricsRepository(deps: MetricsRepositoryDeps): MetricsRep
     }
   }
 
-  /** `reason` is a classified label ('db-failure' | 'data-exception'), never the error text. */
+  /** `reason` is a classified label ('gate-read-failed' | 'probe-failed' | 'query-failed'
+   *  'query-timeout' | 'aggregate-failed'), never the error text. */
   function noteDbFailure(breaker: Breaker, source: string, reason: string): void {
     const from = breaker.state;
     breaker.state = 'open';
@@ -797,6 +881,31 @@ export function createMetricsRepository(deps: MetricsRepositoryDeps): MetricsRep
     }
   }
 
+  /** A statement cancelled for its own cost. It is weak evidence: it releases a half-open probe
+   *  (the database answered, and the probe must not stay stuck) but never closes a breaker that
+   *  is open — by then the pool is typically saturated, and another request just found it so.
+   *  The breaker opens once nothing completes between timeouts: overload, not one slow page. */
+  function noteStatementTimeout(breaker: Breaker, source: string): void {
+    timeoutStreak += 1;
+    if (timeoutStreak >= TIMEOUT_STREAK_LIMIT) {
+      noteDbFailure(breaker, source, 'query-timeout');
+      return;
+    }
+    if (breaker.state === 'half-open') noteDbSuccess(breaker, source);
+  }
+
+  /** One statement on the read pool. Whatever the database completes proves it is serving, so
+   *  it ends a run of statement timeouts. */
+  async function run(
+    pool: MetricsPool,
+    text: string,
+    values: readonly unknown[] = [],
+  ): Promise<{ rows: readonly Record<string, unknown>[] }> {
+    const result = await pool.query(text, values);
+    timeoutStreak = 0;
+    return result;
+  }
+
   async function expectedChains(): Promise<readonly number[]> {
     if (deps.expectedChainIds) return deps.expectedChainIds;
     const { TESTNET_CHAIN_IDS } = await import('@/lib/web3/chains');
@@ -806,7 +915,8 @@ export function createMetricsRepository(deps: MetricsRepositoryDeps): MetricsRep
   /** Worker liveness: a stopped heartbeat past the hard-stale window means the derived index is
    *  frozen, so the site degrades to live rather than serving hours-old DB values forever. */
   async function heartbeatFresh(pool: MetricsPool, current: number): Promise<boolean> {
-    const result = await pool.query(
+    const result = await run(
+      pool,
       'SELECT beat_at FROM service_heartbeat ORDER BY beat_at DESC LIMIT 1',
     );
     const beatAt = asIso(result.rows[0]?.beat_at);
@@ -826,7 +936,7 @@ export function createMetricsRepository(deps: MetricsRepositoryDeps): MetricsRep
     // A cached gate answer is not database evidence, so it must not consume a half-open probe.
     if (breaker.state === 'closed' && gate && current - gate.at < gateTtlMs) return gate.value;
     try {
-      const result = await pool.query('SELECT chain_id, backfill_done FROM sync_state');
+      const result = await run(pool, 'SELECT chain_id, backfill_done FROM sync_state');
       const done = new Map<number, boolean>();
       for (const row of result.rows) {
         const chainId = asInteger(row.chain_id);
@@ -841,24 +951,44 @@ export function createMetricsRepository(deps: MetricsRepositoryDeps): MetricsRep
       noteDbSuccess(breaker, source);
       return value;
     } catch {
+      // No 57014 exemption here: a read that gates every page cannot answer, so each retry would
+      // only add another statement timeout to the user's wait. Opening degrades at once.
       noteDbFailure(breaker, source, 'gate-read-failed');
       return false;
     }
   }
 
-  /** Does this chain/stage/mode hold any row for `asset` that can take part in this sort?
-   *  Index prefix `(raise_asset, <col> DESC)` on totals answers the asset part and the join
-   *  answers the per-chain filter, with `LIMIT 1`. The mode filter matches the ranking legs:
-   *  rows that only exist in another genesis mode do not compete in this page. Cached per
-   *  mode + asset + sort column so paging does not re-probe a structural gap (e.g. no BNB
-   *  feed). */
-  async function assetHasRows(
+  /** Pins a probe answer for `probeTtlMs` — unless a write invalidated the pages while the probe
+   *  was running: that answer describes the pre-write table and must not be pinned. */
+  function rememberProbe(key: string, present: boolean, epoch: number): void {
+    if (epoch !== invalidations) return;
+    probeCache.set(key, { at: now(), present });
+    if (probeCache.size > 64) {
+      const oldest = probeCache.keys().next().value;
+      if (oldest !== undefined) probeCache.delete(oldest);
+    }
+  }
+
+  /** Does this (chain, stage, mode) hold a verse row whose `column` is non-null — for `asset`
+   *  when one is given, for any asset otherwise — that can take part in this sort? `LIMIT 1`.
+   *  The mode filter matches the ranking legs: rows that only exist in another genesis mode do
+   *  not compete in this page. Cached per mode + asset + sort column so paging does not
+   *  re-probe a structural gap (e.g. no BNB feed).
+   *
+   *  Two statement shapes, by stage. Genesis holds most of the rows, so the probe stays on the
+   *  `(raise_asset, <col>)` prefix of the totals sort index and lets the join answer the
+   *  per-chain filter: cheap while the asset has a row anywhere. Every other stage drives from
+   *  the metrics side instead — when no row of the partition carries the key, the ranking
+   *  statement has no bound, and a totals-driven probe would inherit exactly that scan.
+   *  `CROSS JOIN LATERAL` pins the metrics side: a plain `EXISTS` leaves the join order to the
+   *  planner, which walks the whole totals index when nothing matches. */
+  async function sortKeyHasRows(
     pool: MetricsPool,
     params: NormalizedRankedParams,
     column: string,
-    asset: string,
+    asset: string | null = null,
   ): Promise<{ present: boolean; queried: boolean }> {
-    const key = `${params.chainId}|${params.stage}|${params.mode}|${asset}|${column}`;
+    const key = `${params.chainId}|${params.stage}|${params.mode}|${asset ?? SINGLE_SEGMENT}|${column}`;
     const cached = probeCache.get(key);
     // A cached answer is not database evidence, so it must never consume a half-open probe:
     // only a closed breaker may use the cache.
@@ -868,22 +998,31 @@ export function createMetricsRepository(deps: MetricsRepositoryDeps): MetricsRep
     const builder = createBuilder();
     const chainId = builder.param(params.chainId, 'int');
     const stage = builder.param(params.stage, 'text');
-    const assetParam = builder.param(asset, 'text');
+    const assetParam = asset == null ? null : builder.param(asset, 'text');
     const mode = modeClause(params, builder);
-    const result = await pool.query(
-      `SELECT 1 FROM verse_totals t
-       JOIN verse_metrics m ON m.verse_id = t.verse_id
-       WHERE m.chain_id = ${chainId} AND m.stage = ${stage} AND t.raise_asset = ${assetParam}
-         AND t.${column} IS NOT NULL${mode}
-       LIMIT 1`,
-      builder.values,
-    );
+    const scope = assetParam == null ? '' : ` AND t.raise_asset = ${assetParam}`;
+    // `AS ranked` keeps this statement distinct from the stage-rows probe below, which opens
+    // with `SELECT 1 FROM verse_metrics m`.
+    const text =
+      assetParam != null && params.stage === 'genesis'
+        ? `SELECT 1 FROM verse_totals t
+           JOIN verse_metrics m ON m.verse_id = t.verse_id
+           WHERE m.chain_id = ${chainId} AND m.stage = ${stage} AND t.raise_asset = ${assetParam}
+             AND t.${column} IS NOT NULL${mode}
+           LIMIT 1`
+        : `SELECT 1 AS ranked FROM verse_metrics m
+           CROSS JOIN LATERAL (
+             SELECT 1 FROM verse_totals t
+             WHERE t.verse_id = m.verse_id${scope}
+               AND t.${column} IS NOT NULL${mode}
+             LIMIT 1
+           ) keyed
+           WHERE m.chain_id = ${chainId} AND m.stage = ${stage}
+           LIMIT 1`;
+    const epoch = invalidations;
+    const result = await run(pool, text, builder.values);
     const present = result.rows.length > 0;
-    probeCache.set(key, { at: now(), present });
-    if (probeCache.size > 64) {
-      const oldest = probeCache.keys().next().value;
-      if (oldest !== undefined) probeCache.delete(oldest);
-    }
+    rememberProbe(key, present, epoch);
     return { present, queried: true };
   }
 
@@ -900,7 +1039,9 @@ export function createMetricsRepository(deps: MetricsRepositoryDeps): MetricsRep
     const chainId = builder.param(params.chainId, 'int');
     const stage = builder.param(params.stage, 'text');
     const mode = modeClause(params, builder);
-    const result = await pool.query(
+    const epoch = invalidations;
+    const result = await run(
+      pool,
       `SELECT 1 FROM verse_metrics m
        JOIN verse_totals t ON t.verse_id = m.verse_id
        WHERE m.chain_id = ${chainId} AND m.stage = ${stage}${mode}
@@ -908,11 +1049,7 @@ export function createMetricsRepository(deps: MetricsRepositoryDeps): MetricsRep
       builder.values,
     );
     const present = result.rows.length > 0;
-    probeCache.set(key, { at: now(), present });
-    if (probeCache.size > 64) {
-      const oldest = probeCache.keys().next().value;
-      if (oldest !== undefined) probeCache.delete(oldest);
-    }
+    rememberProbe(key, present, epoch);
     return present;
   }
 
@@ -920,7 +1057,8 @@ export function createMetricsRepository(deps: MetricsRepositoryDeps): MetricsRep
    *  derived-key data gap, not "no matches" — silently serve the default (created_at) order for
    *  this page and log one classified line, so the gap never renders as an empty list. First
    *  page only, no cursor: a created_at cursor must never enter this sort's pagination chain.
-   *  Best-effort by design: any probe or re-query failure keeps the original empty page. */
+   *  Best-effort by design: any probe or re-query failure keeps the original empty page — but a
+   *  cancelled statement still counts toward the breaker's run of timeouts. */
   async function emptyPageFallback(
     pool: MetricsPool,
     params: NormalizedRankedParams,
@@ -944,7 +1082,12 @@ export function createMetricsRepository(deps: MetricsRepositoryDeps): MetricsRep
         order: params.order,
       });
       return { rows: fallback.rows, nextCursor: null, source: 'db' };
-    } catch {
+    } catch (error) {
+      // The page itself still renders, but the failure is classified like any page statement:
+      // a connection failure here is the same evidence it would be one line up the stack.
+      if (isStatementTimeout(error)) noteStatementTimeout(rankedBreaker, 'ranked-page');
+      else if (isDataException(error)) noteDbSuccess(rankedBreaker, 'ranked-page');
+      else noteDbFailure(rankedBreaker, 'ranked-page', 'query-failed');
       return null;
     }
   }
@@ -1026,11 +1169,14 @@ export function createMetricsRepository(deps: MetricsRepositoryDeps): MetricsRep
       const boundary = boundaryOf(row);
       if (boundary) seg[asset] = boundary;
     }
-    return encodeCursor({
-      v: CURSOR_VERSION,
-      fp: verseListFingerprint(fingerprintFields(params)),
-      seg,
-    });
+    return encodeCursor(
+      {
+        v: CURSOR_VERSION,
+        fp: verseListFingerprint(fingerprintFields(params)),
+        seg,
+      },
+      cursorKey,
+    );
   }
 
   function singleKeyCursor(
@@ -1043,14 +1189,17 @@ export function createMetricsRepository(deps: MetricsRepositoryDeps): MetricsRep
     // All fetched rows consumed + the query stopped before its limit = nothing left.
     if (rows.length < fetchLimit && selected.length >= rows.length) return null;
     const boundaryRow = selected.at(-1) ?? rows.at(-1);
-    if (!boundaryRow) return previous ? encodeCursor(previous) : null;
+    if (!boundaryRow) return previous ? encodeCursor(previous, cursorKey) : null;
     const boundary = boundaryOf(boundaryRow);
-    if (!boundary) return previous ? encodeCursor(previous) : null;
-    return encodeCursor({
-      v: CURSOR_VERSION,
-      fp: verseListFingerprint(fingerprintFields(params)),
-      seg: { [SINGLE_SEGMENT]: boundary },
-    });
+    if (!boundary) return previous ? encodeCursor(previous, cursorKey) : null;
+    return encodeCursor(
+      {
+        v: CURSOR_VERSION,
+        fp: verseListFingerprint(fingerprintFields(params)),
+        seg: { [SINGLE_SEGMENT]: boundary },
+      },
+      cursorKey,
+    );
   }
 
   async function queryDb(
@@ -1066,7 +1215,7 @@ export function createMetricsRepository(deps: MetricsRepositoryDeps): MetricsRep
     const query = definition.crossAsset
       ? buildCrossAssetQuery(params, definition, cursor, prices, legs)
       : buildSingleKeyQuery(params, definition, cursor);
-    const result = await pool.query(query.text, query.values);
+    const result = await run(pool, query.text, query.values);
     const rows = result.rows;
     const cards = await loadCardsSafe(params.chainId, rows);
     const selected = selectRows(rows, cards, params.limit);
@@ -1084,8 +1233,9 @@ export function createMetricsRepository(deps: MetricsRepositoryDeps): MetricsRep
     key: string,
     firstPage: boolean,
   ): Promise<RankedVerseResult> {
-    // live degrades to the first page only; a cursor page cannot be reconstructed there
-    if (!firstPage) return lastGood.getStale(key) ?? EMPTY_RESULT;
+    // live degrades to the first page only; a cursor page cannot be reconstructed there. Its
+    // own store keeps a flood of page-two positions from evicting the first page.
+    if (!firstPage) return lastGoodCursor.getStale(key) ?? EMPTY_RESULT;
     const loader = deps.livePage ?? defaultLivePage;
     try {
       const rows = await loader(params);
@@ -1111,13 +1261,36 @@ export function createMetricsRepository(deps: MetricsRepositoryDeps): MetricsRep
     }
   }
 
-  async function load(params: NormalizedRankedParams, key: string): Promise<RankedVerseResult> {
+  /** A failed existence probe. The page cannot be ranked without the answer, so it degrades to
+   *  live — classified like a failed page statement, by the breaker rule at the top of this
+   *  file. */
+  async function probeFailed(
+    error: unknown,
+    params: NormalizedRankedParams,
+    key: string,
+    firstPage: boolean,
+  ): Promise<RankedVerseResult> {
+    if (isStatementTimeout(error)) noteStatementTimeout(rankedBreaker, 'ranked-page');
+    else if (isDataException(error)) noteDbSuccess(rankedBreaker, 'ranked-page');
+    else noteDbFailure(rankedBreaker, 'ranked-page', 'probe-failed');
+    return live(params, key, firstPage);
+  }
+
+  async function load(
+    params: NormalizedRankedParams,
+    key: string,
+    cursor: VerseCursor | null,
+    epoch: number,
+  ): Promise<RankedVerseResult> {
     if (params.query !== '') return search(params, key);
     const definition = SORT_DEFINITIONS[params.sort] ?? SORT_DEFINITIONS[DEFAULT_SORT]!;
-    // A forged/stale cursor is normalized to "first page" here: fp mismatch, wrong segment
-    // shape and invalid boundary values all mean page one, never a rejected request.
-    const cursor = usableCursor(params, definition);
     const firstPage = cursor == null;
+    // A load that straddled a write invalidation carries pre-write rows: callers already
+    // waiting get them, but they must not become the outage fallback.
+    const remember = (result: RankedVerseResult): void => {
+      if (epoch !== invalidations) return;
+      (firstPage ? lastGood : lastGoodCursor).set(key, result, now());
+    };
 
     if (sourceMode === 'live') return live(params, key, firstPage);
     const pool = deps.pool;
@@ -1134,22 +1307,31 @@ export function createMetricsRepository(deps: MetricsRepositoryDeps): MetricsRep
     // it actually has rows competing in this sort: probe existence (cached 60 s). No rows →
     // the asset simply does not join the merge and the priced legs still serve from db; rows
     // present → there is something to compare but no unit, so degrade down the ladder.
+    // Outside genesis every asset is probed: a leg with no row in this partition would walk
+    // its whole slice of the sort index before coming back empty.
     let prices: Map<string, number | null> | null = null;
     let rankedAssets: ReadonlySet<string> | null = null;
     if (definition.crossAsset) {
       const priced = await priceLookup();
       prices = priced;
-      const unpriced = CROSS_ASSETS.filter((asset) => priced.get(asset) == null);
+      const probedAssets =
+        params.stage === 'genesis'
+          ? CROSS_ASSETS.filter((asset) => priced.get(asset) == null)
+          : CROSS_ASSETS;
+      const ranked = new Set<string>();
       try {
         let presentAsset: string | null = null;
         let probed = false;
-        for (const asset of unpriced) {
-          const probe = await assetHasRows(pool, params, definition.column, asset);
+        for (const asset of probedAssets) {
+          const probe = await sortKeyHasRows(pool, params, definition.column, asset);
           probed = probed || probe.queried;
-          if (probe.present) {
-            presentAsset = asset;
-            break;
+          if (!probe.present) continue;
+          if (priced.get(asset) != null) {
+            ranked.add(asset);
+            continue;
           }
+          presentAsset = asset;
+          break;
         }
         // Only an executed probe is database evidence. A cached answer must not consume a
         // half-open probe, and a probe that forces a degradation still proves the connection.
@@ -1162,19 +1344,41 @@ export function createMetricsRepository(deps: MetricsRepositoryDeps): MetricsRep
           return live(params, key, firstPage);
         }
       } catch (error) {
-        // 22xxx means the database answered (bad input, not connectivity): close a half-open
-        // probe instead of leaving it stuck, and never open the breaker for it.
-        if (isDataException(error)) noteDbSuccess(rankedBreaker, 'ranked-page');
-        else noteDbFailure(rankedBreaker, 'ranked-page', 'probe-failed');
-        return live(params, key, firstPage);
+        return probeFailed(error, params, key, firstPage);
       }
-      rankedAssets = new Set(CROSS_ASSETS.filter((asset) => !unpriced.includes(asset)));
+      rankedAssets =
+        params.stage === 'genesis'
+          ? new Set(CROSS_ASSETS.filter((asset) => priced.get(asset) != null))
+          : ranked;
       if (rankedAssets.size === 0) {
-        // Every asset is unpriced and every probe found nothing to rank: an empty page for this
-        // sort. Still offer the default order when the stage itself has rows (spec §15②).
-        const fallback = await emptyPageFallback(pool, params);
+        // Nothing left to rank: unpriced, or provably without a row. A first page still gets
+        // the default order when the stage itself has rows (spec §15②); a cursor page has no
+        // cheaper form than "nothing left".
+        const fallback = firstPage ? await emptyPageFallback(pool, params) : null;
         if (fallback) {
-          lastGood.set(key, fallback, now());
+          remember(fallback);
+          return fallback;
+        }
+        return { rows: [], nextCursor: null, source: 'db' };
+      }
+    } else if (definition.table === 'totals' && params.stage !== 'genesis') {
+      // A single-key verse-level sort has the same unbounded shape: when no verse of the stage
+      // carries the key, the statement walks the whole sort index to return nothing.
+      let present: boolean;
+      try {
+        const probe = await sortKeyHasRows(pool, params, definition.column);
+        // Executed probes are database evidence, exactly like the cross-asset ones above.
+        if (probe.queried) noteDbSuccess(rankedBreaker, 'ranked-page');
+        present = probe.present;
+      } catch (error) {
+        return probeFailed(error, params, key, firstPage);
+      }
+      if (!present) {
+        // A cursor page has no cheaper form than "nothing left"; a first page still gets the
+        // default order when the stage itself has rows (spec §15②).
+        const fallback = firstPage ? await emptyPageFallback(pool, params) : null;
+        if (fallback) {
+          remember(fallback);
           return fallback;
         }
         return { rows: [], nextCursor: null, source: 'db' };
@@ -1189,13 +1393,34 @@ export function createMetricsRepository(deps: MetricsRepositoryDeps): MetricsRep
         // verses" — fall back to the default order instead of surfacing an empty list (§15②).
         const fallback = await emptyPageFallback(pool, params);
         if (fallback) {
-          lastGood.set(key, fallback, now());
+          remember(fallback);
           return fallback;
         }
       }
-      lastGood.set(key, result, now());
+      remember(result);
       return result;
     } catch (error) {
+      if (isStatementTimeout(error)) {
+        // Cancelled for its own cost: the database is serving, so only this page degrades.
+        // Retrying would run the same statement again; a cursor page has no cheaper form.
+        noteStatementTimeout(rankedBreaker, 'ranked-page');
+        console.warn('[metrics] ranked statement timed out: degrading this page', {
+          chainId: params.chainId,
+          stage: params.stage,
+          sort: params.sort,
+          order: params.order,
+        });
+        // The default order is far cheaper, so a first page still gets it from the database —
+        // unless this timeout completed a run and just opened the breaker.
+        if (firstPage && rankedBreaker.state === 'closed') {
+          const fallback = await emptyPageFallback(pool, params);
+          if (fallback) {
+            remember(fallback);
+            return fallback;
+          }
+        }
+        return live(params, key, firstPage);
+      }
       if (isDataException(error)) {
         // 22xxx is bad input (a boundary value), not connectivity, but the database DID answer:
         // close a half-open probe (never leave `probing` stuck) and never open the breaker.
@@ -1207,15 +1432,20 @@ export function createMetricsRepository(deps: MetricsRepositoryDeps): MetricsRep
             if (result.rows.length === 0) {
               const fallback = await emptyPageFallback(pool, params);
               if (fallback) {
-                lastGood.set(key, fallback, now());
+                remember(fallback);
                 return fallback;
               }
             }
-            lastGood.set(key, result, now());
+            remember(result);
             return result;
           } catch (retryError) {
-            if (isDataException(retryError)) noteDbSuccess(rankedBreaker, 'ranked-page');
-            else noteDbFailure(rankedBreaker, 'ranked-page', 'query-failed');
+            if (isStatementTimeout(retryError)) {
+              noteStatementTimeout(rankedBreaker, 'ranked-page');
+            } else if (isDataException(retryError)) {
+              noteDbSuccess(rankedBreaker, 'ranked-page');
+            } else {
+              noteDbFailure(rankedBreaker, 'ranked-page', 'query-failed');
+            }
           }
         } else {
           noteDbSuccess(rankedBreaker, 'ranked-page');
@@ -1230,21 +1460,43 @@ export function createMetricsRepository(deps: MetricsRepositoryDeps): MetricsRep
   return {
     async getRankedVerseRows(input: RankedVerseParams): Promise<RankedVerseResult> {
       const params = normalizeParams(input);
-      const key = pageKey(sourceMode, params);
+      const definition = SORT_DEFINITIONS[params.sort] ?? SORT_DEFINITIONS[DEFAULT_SORT]!;
+      // A forged/stale cursor is normalized to "first page" here: fp mismatch, wrong segment
+      // shape and invalid boundary values all mean page one, never a rejected request. The
+      // cache key follows that position, so every raw string that means page one — or the same
+      // position — shares one entry.
+      const cursor = params.query === '' ? usableCursor(params, definition, cursorKey) : null;
+      const key = pageKey(sourceMode, params, cursor ? cursorIdentity(cursor, definition) : null);
       const cached = pageCache.get(key, now());
       if (cached) return cached;
-      const result = await load(params, key);
-      // a `none` page is not cached: the next request should retry instead of pinning failure
-      if (result.source !== 'none') pageCache.set(key, result, now());
-      return result;
+      const pending = inflight.get(key);
+      if (pending) return pending;
+      const epoch = invalidations;
+      const loading = load(params, key, cursor, epoch).then((result) => {
+        // a `none` page is not cached: the next request should retry instead of pinning failure
+        if (epoch === invalidations && result.source !== 'none') {
+          pageCache.set(key, result, now());
+        }
+        return result;
+      });
+      inflight.set(key, loading);
+      try {
+        return await loading;
+      } finally {
+        if (inflight.get(key) === loading) inflight.delete(key);
+      }
     },
 
     invalidatePages(): void {
       pageCache.clear();
-      // Existence probes (stage rows, unpriced assets) answer "is there anything to rank";
-      // a write can change that answer, and a stale `false` pins the pre-write answer past
-      // the pages' freshness point.
+      // Existence probes (stage rows, sort keys) answer "is there anything to rank"; a write
+      // can change that answer, and a stale `false` pins the pre-write answer past the pages'
+      // freshness point.
       probeCache.clear();
+      // Loads already in flight read pre-write rows: detach them, so later requests start fresh
+      // loads and the stale ones refill no cache when they settle.
+      invalidations += 1;
+      inflight.clear();
     },
 
     async getMetricTotals(): Promise<MetricTotals | null> {
@@ -1283,7 +1535,8 @@ export function createMetricsRepository(deps: MetricsRepositoryDeps): MetricsRep
         // distinct-marker count on one chain, so summing it is only an upper bound on unique
         // users (one address counts once per verse), never chain-wide address dedupe. The home
         // participants KPI keeps the Graph `ProtocolStats` source instead.
-        const result = await pool.query(
+        const result = await run(
+          pool,
           `SELECT count(DISTINCT verse_id)::int AS deployed_verse_count
            FROM verse_metrics
            WHERE stage IN ('locked', 'unlocked')`,
@@ -1296,6 +1549,9 @@ export function createMetricsRepository(deps: MetricsRepositoryDeps): MetricsRep
         return value;
       } catch {
         // A failed refresh never falls back to the cached value: an expired total is not new.
+        // The heavy COUNT gets its own breaker and opens on the first failure, unlike the page
+        // statements: retrying it per request would cost every visitor another 5 s wait on an
+        // already slow database, while the home KPI has a Graph fallback to serve meanwhile.
         noteDbFailure(totalsBreaker, 'home-totals', 'aggregate-failed');
         metricTotalsCache = null;
         return null;
@@ -1318,6 +1574,8 @@ type MetricsGlobal = typeof globalThis & { __outrunMetricsPool?: import('pg').Po
 /**
  * Read-only pool on `globalThis` (server hot reloads keep one pool): two connections, a 5 s
  * statement timeout, a 1 s connect timeout. `DATABASE_URL` is server-only and read here only.
+ * A statement that hits the timeout comes back as SQLSTATE 57014 and degrades only the page it
+ * belonged to — the breaker rule sits at the top of this file.
  */
 async function getReadOnlyPool(): Promise<MetricsPool | null> {
   const url = process.env.DATABASE_URL;

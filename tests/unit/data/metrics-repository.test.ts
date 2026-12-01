@@ -67,6 +67,20 @@ type Result = { rows: readonly Record<string, unknown>[] };
 /** Only ranking statements alias their sort value; the unpriced-asset probe does not. */
 const isRanking = (call: Call) => call.text.includes('AS sort_text');
 
+/** What pg raises when the server cancels a statement past `statement_timeout`. */
+function statementTimeout(): Error & { code: string } {
+  return Object.assign(new Error('canceling statement due to statement timeout'), {
+    code: '57014',
+  });
+}
+
+/** The sort-key existence probe (driven from the metrics side). The stage-rows probe and the
+ *  genesis unpriced-asset probe both start with `SELECT 1 FROM verse_totals` / `FROM verse_metrics m`. */
+const isKeyProbe = (call: Call) => call.text.startsWith('SELECT 1 AS ranked FROM verse_metrics m');
+const isStageProbe = (call: Call) => call.text.includes('SELECT 1 FROM verse_metrics m');
+const isTreasuryRank = (call: Call) => call.text.includes('t.treasury_usd::text AS sort_text');
+const isDefaultOrderRank = (call: Call) => call.text.includes('m.created_at AT TIME ZONE');
+
 function fakePool(handler: (call: Call) => Result | Promise<Result>) {
   const calls: Call[] = [];
   const pool: MetricsPool = {
@@ -140,6 +154,14 @@ const fingerprintFor = (overrides: Partial<RankedVerseParams> = {}) =>
     order: overrides.order ?? baseParams.order ?? 'desc',
   });
 
+/** A page-two cursor for the ascending created_at order on the base axes. */
+const ascCursor = (value: string) =>
+  encodeCursor({
+    v: CURSOR_VERSION,
+    fp: fingerprintFor({ sort: 'createtime', order: 'asc' }),
+    seg: { '*': { v: value, id: '9' } },
+  });
+
 function repository(
   handler: (call: Call) => Result | Promise<Result>,
   overrides: Partial<Parameters<typeof createMetricsRepository>[0]> = {},
@@ -148,6 +170,8 @@ function repository(
   const repo = createMetricsRepository({
     pool,
     sourceMode: 'db',
+    // unsigned cursors unless a test opts into signing: the environment must not decide this
+    cursorKey: null,
     expectedChainIds: STAGES,
     priceOf: async (symbol) => ({ UUSD: 1, UETH: 3000, UBNB: 600 })[symbol] ?? null,
     loadCards: async (_chainId, ids) => cardsFor(ids),
@@ -193,6 +217,35 @@ describe('cursor', () => {
       JSON.stringify({ v: 5, fp: 'abcdef12', seg: { '*': { v: '1', id: '1.5' } } }),
     ).toString('base64url');
     expect(decodeCursor(badId)).toBeNull();
+  });
+
+  it('verifies a signature keyed to this deployment and rejects any other key', () => {
+    const cursor = {
+      v: CURSOR_VERSION,
+      fp: 'abcdef12',
+      seg: { UUSD: { v: '5', id: '9' }, UETH: null, UBNB: { v: '1', id: '3' } },
+    };
+
+    const signed = encodeCursor(cursor, 'key-a');
+
+    expect(decodeCursor(signed, 'key-a')).toEqual(cursor);
+    expect(decodeCursor(signed, 'key-b')).toBeNull();
+    // a reader without a key keeps the pre-signing behaviour
+    expect(decodeCursor(signed)).toEqual(cursor);
+  });
+
+  it('rejects a cursor whose boundary was edited after signing', () => {
+    const signed = encodeCursor(
+      { v: CURSOR_VERSION, fp: 'abcdef12', seg: { '*': { v: '5', id: '9' } } },
+      'key-a',
+    );
+    const envelope = JSON.parse(Buffer.from(signed, 'base64url').toString('utf8')) as {
+      seg: Record<string, { v: string; id: string }>;
+    };
+    envelope.seg['*']!.v = '999';
+    const tampered = Buffer.from(JSON.stringify(envelope)).toString('base64url');
+
+    expect(decodeCursor(tampered, 'key-a')).toBeNull();
   });
 });
 
@@ -332,6 +385,9 @@ describe('ranked repository', () => {
           if (call.text.includes('t.market_cap_uasset IS NOT NULL')) return { rows: [] };
           return { rows: fallbackRows };
         }
+        // the probe answers "present" (a row landed since the answer was cached, say), so the
+        // statement itself runs and comes back empty
+        if (isKeyProbe(call)) return { rows: [{ one: 1 }] };
         if (call.text.includes('SELECT 1 FROM verse_metrics m')) return { rows: [{ one: 1 }] };
         return { rows: [] };
       });
@@ -362,7 +418,10 @@ describe('ranked repository', () => {
   it('keeps the empty page when the stage itself has no rows: the fallback covers only derived-key gaps', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     try {
-      const { repo, calls } = repository(() => ({ rows: [] }));
+      // the probe says the key exists (a stale cached answer, say), but the statement finds nothing
+      const { repo, calls } = repository((call) =>
+        isKeyProbe(call) ? { rows: [{ one: 1 }] } : { rows: [] },
+      );
 
       const result = await repo.getRankedVerseRows({ ...baseParams, stage: 'locked' });
 
@@ -1448,5 +1507,879 @@ describe('getMetricTotals', () => {
       'live',
     );
     expect(await repo.getMetricTotals()).toEqual({ deployedVerseCount: 5000, source: 'db' });
+  });
+});
+
+describe('page cache identity', () => {
+  const created = { ...baseParams, sort: 'createtime' };
+
+  it('serves every unusable cursor from the first page entry instead of one per raw string', async () => {
+    const { repo, calls } = repository(() => ({ rows: [metricsRow({ verse_id: '3' })] }));
+    const otherAxes = encodeCursor({
+      v: CURSOR_VERSION,
+      fp: 'deadbeef',
+      seg: { '*': { v: '1', id: '1' } },
+    });
+
+    for (const cursor of ['junk-a', 'junk-b', 'not-base64-json', otherAxes]) {
+      const page = await repo.getRankedVerseRows({ ...created, cursor });
+      expect(page.rows.map((row) => row.id)).toEqual(['3']);
+    }
+    const first = await repo.getRankedVerseRows(created);
+
+    expect(first.rows.map((row) => row.id)).toEqual(['3']);
+    expect(calls.filter(isRanking)).toHaveLength(1);
+  });
+
+  it('shares one entry between the raw variants of a usable cursor', async () => {
+    const { repo, calls } = repository(() => ({ rows: [metricsRow({ verse_id: '8' })] }));
+    const cursor = ascCursor('2026-10-01T00:00:00.000000Z');
+    // same JSON, other whitespace: decodes to the same position
+    const spaced = Buffer.from(
+      `{ "v": 5, "fp": "${fingerprintFor({ sort: 'createtime', order: 'asc' })}",` +
+        ` "seg": { "*": { "v": "2026-10-01T00:00:00.000000Z", "id": "9" } } }`,
+    ).toString('base64url');
+
+    for (const variant of [cursor, ` ${cursor}`, `${cursor}!`, spaced]) {
+      const page = await repo.getRankedVerseRows({ ...created, order: 'asc', cursor: variant });
+      expect(page.rows.map((row) => row.id)).toEqual(['8']);
+    }
+    // another boundary is another page
+    await repo.getRankedVerseRows({
+      ...created,
+      order: 'asc',
+      cursor: ascCursor('2026-10-02T00:00:00.000000Z'),
+    });
+
+    expect(calls.filter(isRanking)).toHaveLength(2);
+  });
+
+  it('drops the cursor from the keyword-search entry: search never pages by cursor', async () => {
+    let searches = 0;
+    const { repo } = repository(() => ({ rows: [metricsRow()] }), {
+      searchPage: async () => {
+        searches += 1;
+        return [sampleVerse({ id: 'search' })];
+      },
+    });
+    const search = { ...baseParams, query: 'doge' };
+
+    const plain = await repo.getRankedVerseRows({ ...search, cursor: null });
+    const junk = await repo.getRankedVerseRows({ ...search, cursor: 'junk' });
+    const shaped = await repo.getRankedVerseRows({
+      ...search,
+      cursor: encodeCursor({
+        v: CURSOR_VERSION,
+        fp: fingerprintFor({ query: 'doge' }),
+        seg: { UUSD: null, UETH: null, UBNB: null },
+      }),
+    });
+
+    expect([plain, junk, shaped].map((page) => page.source)).toEqual(['graph', 'graph', 'graph']);
+    expect(searches).toBe(1);
+  });
+
+  it('keeps the first page in the last-good LRU across a flood of unusable cursors', async () => {
+    let now = 1_000;
+    let down = false;
+    const { repo } = repository(
+      (call) => {
+        if (down && isRanking(call)) throw new Error('down');
+        return { rows: [metricsRow({ verse_id: '11' })] };
+      },
+      { now: () => now, livePage: async () => Promise.reject(new Error('graph down')) },
+    );
+
+    expect((await repo.getRankedVerseRows(created)).source).toBe('db');
+    // more than the 128-entry last-good LRU holds
+    for (let index = 0; index < 200; index += 1) {
+      await repo.getRankedVerseRows({ ...created, cursor: `junk-${index}` });
+    }
+    now += 10_001;
+    down = true;
+    const outage = await repo.getRankedVerseRows(created);
+
+    expect(outage.source).toBe('db');
+    expect(outage.rows.map((row) => row.id)).toEqual(['11']);
+  });
+
+  it('shares one entry between the accepted spellings of one numeric position', async () => {
+    const { repo, calls } = repository(() => ({ rows: [metricsRow({ verse_id: '4' })] }));
+    const fp = fingerprintFor({ sort: 'progress' });
+    const cursorFor = (v: string, id: string) =>
+      encodeCursor({ v: CURSOR_VERSION, fp, seg: { '*': { v, id } } });
+    const params = { ...baseParams, sort: 'progress' };
+
+    for (const [v, id] of [
+      ['5', '9'],
+      ['05', '9'],
+      ['5.0', '9'],
+      ['5.000000', '09'],
+      ['5.0', '009'],
+    ] as const) {
+      const page = await repo.getRankedVerseRows({ ...params, cursor: cursorFor(v, id) });
+      expect(page.rows.map((row) => row.id)).toEqual(['4']);
+    }
+    // another position is another page
+    await repo.getRankedVerseRows({ ...params, cursor: cursorFor('6', '9') });
+
+    expect(calls.filter(isRanking)).toHaveLength(2);
+  });
+
+  it('shares one entry between the accepted spellings of one timestamp position', async () => {
+    const { repo, calls } = repository(() => ({ rows: [metricsRow({ verse_id: '6' })] }));
+    const fp = fingerprintFor({ sort: 'createtime', order: 'asc' });
+    const params = { ...baseParams, sort: 'createtime', order: 'asc' as const };
+
+    for (const v of [
+      '2026-10-01T00:00:00.100000Z',
+      '2026-10-01T00:00:00.1Z',
+      '2026-10-01T00:00:00.10Z',
+    ]) {
+      await repo.getRankedVerseRows({
+        ...params,
+        cursor: encodeCursor({ v: CURSOR_VERSION, fp, seg: { '*': { v, id: '9' } } }),
+      });
+    }
+
+    expect(calls.filter(isRanking)).toHaveLength(1);
+  });
+
+  it('treats a cursor with no boundary left in any segment as the first page', async () => {
+    const { repo, calls } = repository(() => ({ rows: [metricsRow({ verse_id: '2' })] }));
+    const boundaryless = encodeCursor({
+      v: CURSOR_VERSION,
+      fp: fingerprintFor(),
+      seg: { UUSD: null, UETH: null, UBNB: null },
+    });
+
+    const plain = await repo.getRankedVerseRows(baseParams);
+    const forged = await repo.getRankedVerseRows({ ...baseParams, cursor: boundaryless });
+
+    expect(plain.rows.map((row) => row.id)).toEqual(['2']);
+    expect(forged).toEqual(plain);
+    expect(calls.filter(isRanking)).toHaveLength(1);
+  });
+});
+
+describe('one load per page key in flight', () => {
+  it('collapses concurrent requests for one page into a single load', async () => {
+    let inFlight = 0;
+    let peak = 0;
+    const { repo, calls } = repository(async () => {
+      inFlight += 1;
+      peak = Math.max(peak, inFlight);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      inFlight -= 1;
+      return { rows: [metricsRow({ verse_id: '2' })] };
+    });
+
+    const pages = await Promise.all(
+      Array.from({ length: 10 }, () =>
+        repo.getRankedVerseRows({ ...baseParams, sort: 'createtime' }),
+      ),
+    );
+
+    expect(pages.every((page) => page.rows.map((row) => row.id).join() === '2')).toBe(true);
+    expect(calls.filter(isRanking)).toHaveLength(1);
+    expect(peak).toBe(1);
+  });
+
+  it('does not remember a `none` answer shared by concurrent requests', async () => {
+    let now = 1_000;
+    let fail = true;
+    const { repo } = repository(
+      (call) => {
+        if (isRanking(call) && fail) throw new Error('down');
+        return { rows: [metricsRow({ verse_id: '7' })] };
+      },
+      {
+        pageCacheTtlMs: 0,
+        now: () => now,
+        livePage: async () => Promise.reject(new Error('graph down')),
+      },
+    );
+    const created = { ...baseParams, sort: 'createtime' };
+
+    const during = await Promise.all(
+      Array.from({ length: 5 }, () => repo.getRankedVerseRows(created)),
+    );
+    expect(during.map((page) => page.source)).toEqual(['none', 'none', 'none', 'none', 'none']);
+
+    fail = false;
+    now += 30_000;
+    expect((await repo.getRankedVerseRows(created)).source).toBe('db');
+  });
+
+  it('never refills the caches with a load that straddled a write invalidation', async () => {
+    let now = 1_000;
+    let marketCap = '220000000000000000000';
+    let down = false;
+    let hold = true;
+    let release: () => void = () => {};
+    let announce: () => void = () => {};
+    const held = new Promise<void>((resolve) => {
+      announce = resolve;
+    });
+    const { repo } = repository(
+      async (call) => {
+        if (down && isRanking(call)) throw new Error('down');
+        const row = metricsRow({ market_cap_uasset: marketCap });
+        if (isRanking(call) && hold) {
+          // the write lands while this read is still running
+          hold = false;
+          announce();
+          await new Promise<void>((resolve) => {
+            release = resolve;
+          });
+        }
+        return { rows: [row] };
+      },
+      { now: () => now, livePage: async () => Promise.reject(new Error('graph down')) },
+    );
+
+    const stale = repo.getRankedVerseRows(baseParams);
+    await held;
+    marketCap = '330000000000000000000';
+    repo.invalidatePages();
+    expect((await repo.getRankedVerseRows(baseParams)).rows[0]!.marketCapUsd).toBe(330);
+    release();
+    // the caller that was already waiting still gets the page it asked for
+    expect((await stale).rows[0]!.marketCapUsd).toBe(220);
+
+    // the stale page replaced neither the fresh page cache entry …
+    expect((await repo.getRankedVerseRows(baseParams)).rows[0]!.marketCapUsd).toBe(330);
+    // … nor the last-good page served during an outage
+    now += 10_001;
+    down = true;
+    const outage = await repo.getRankedVerseRows(baseParams);
+    expect(outage.source).toBe('db');
+    expect(outage.rows[0]!.marketCapUsd).toBe(330);
+  });
+});
+
+describe('statement timeouts', () => {
+  it('degrades only the timed-out page: every other sort still reads the database', async () => {
+    const { repo, calls } = repository(
+      (call) => {
+        // a non-default sort, so the timed-out first page can fall back to the default order
+        if (isRanking(call) && call.text.includes('m.progress_sort::text AS sort_text')) {
+          throw statementTimeout();
+        }
+        return { rows: [metricsRow({ verse_id: '42' })] };
+      },
+      { pageCacheTtlMs: 0 },
+    );
+
+    const timedOut = await repo.getRankedVerseRows({ ...baseParams, sort: 'progress' });
+    expect(timedOut.source).toBe('db');
+    expect(timedOut.rows.map((row) => row.id)).toEqual(['42']);
+    // first-page semantics: a created_at cursor never enters this sort's pagination chain
+    expect(timedOut.nextCursor).toBeNull();
+    // the slow statement ran once and was not retried; the default order answered instead
+    expect(calls.filter(isRanking).map(isDefaultOrderRank)).toEqual([false, true]);
+
+    const other = await repo.getRankedVerseRows({ ...baseParams, sort: 'endtime' });
+    expect(other.source).toBe('db');
+    expect(calls.filter(isRanking)).toHaveLength(3);
+  });
+
+  it('gives the live first page when the default order itself times out', async () => {
+    const { repo, calls } = repository(
+      (call) => {
+        // only the default-order statement is too slow here
+        if (isDefaultOrderRank(call)) throw statementTimeout();
+        return { rows: [metricsRow()] };
+      },
+      { pageCacheTtlMs: 0 },
+    );
+    const created = { ...baseParams, sort: 'createtime' };
+
+    const page = await repo.getRankedVerseRows(created);
+    expect(page.source).toBe('live');
+    expect(page.rows.map((row) => row.id)).toEqual(['live']);
+    expect(calls.filter(isRanking)).toHaveLength(1);
+    expect((await repo.getRankedVerseRows({ ...created, sort: 'endtime' })).source).toBe('db');
+  });
+
+  it('releases a half-open probe instead of reopening the breaker', async () => {
+    let now = 1_000;
+    let mode: 'connection' | 'timeout' | 'ok' = 'connection';
+    const { repo } = repository(
+      (call) => {
+        if (isRanking(call)) {
+          if (mode === 'connection') throw new Error('down');
+          if (mode === 'timeout') throw statementTimeout();
+        }
+        return { rows: [metricsRow({ verse_id: '7' })] };
+      },
+      { pageCacheTtlMs: 0, now: () => now },
+    );
+    const created = { ...baseParams, sort: 'createtime' };
+
+    expect((await repo.getRankedVerseRows(created)).source).toBe('live');
+
+    // half-open: the probe request's statement is cancelled for its own cost
+    now += 30_000;
+    mode = 'timeout';
+    expect((await repo.getRankedVerseRows(created)).source).toBe('live');
+
+    mode = 'ok';
+    const recovered = await repo.getRankedVerseRows(created);
+    expect(recovered.source).toBe('db');
+    expect(recovered.rows.map((row) => row.id)).toEqual(['7']);
+  });
+
+  it('does not retry a timed-out cursor page', async () => {
+    const { repo, calls } = repository(
+      (call) => {
+        // only the default-order statement is too slow here
+        if (isDefaultOrderRank(call)) throw statementTimeout();
+        return { rows: [metricsRow()] };
+      },
+      { pageCacheTtlMs: 0 },
+    );
+
+    const page = await repo.getRankedVerseRows({
+      ...baseParams,
+      sort: 'createtime',
+      order: 'asc',
+      cursor: ascCursor('2026-10-01T00:00:00.000000Z'),
+    });
+
+    // a cursor page cannot be served by live: explicit degradation, not page one
+    expect(page.source).toBe('none');
+    expect(calls.filter(isRanking)).toHaveLength(1);
+    expect((await repo.getRankedVerseRows({ ...baseParams, sort: 'endtime' })).source).toBe('db');
+  });
+
+  it('counts the timeouts inside the fallback: a database where every statement times out is caught within two pages', async () => {
+    const { repo, calls } = repository(
+      () => {
+        throw statementTimeout();
+      },
+      { pageCacheTtlMs: 0 },
+    );
+    const page = (sort: string) => repo.getRankedVerseRows({ ...baseParams, sort });
+    const statementsPerRequest: number[] = [];
+    let served = 0;
+
+    for (const sort of ['treasury', 'stakingapr', 'participants']) {
+      expect((await page(sort)).source).toBe('live');
+      statementsPerRequest.push(calls.length - served);
+      served = calls.length;
+    }
+
+    // the page statement and the fallback's stage probe; then the page statement completes the
+    // run of three and nothing else is sent; then the open breaker keeps the pool untouched
+    expect(statementsPerRequest).toEqual([2, 1, 0]);
+  });
+
+  it('ends the timeout run when any statement completes: one slow sort never trips the breaker', async () => {
+    const { repo } = repository(
+      (call) => {
+        if (isRanking(call) && isTreasuryRank(call)) throw statementTimeout();
+        return { rows: [metricsRow({ verse_id: '5' })] };
+      },
+      { pageCacheTtlMs: 0 },
+    );
+
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      const page = await repo.getRankedVerseRows({ ...baseParams, sort: 'treasury' });
+      expect(page.source).toBe('db');
+      expect(page.rows.map((row) => row.id)).toEqual(['5']);
+    }
+    expect((await repo.getRankedVerseRows({ ...baseParams, sort: 'endtime' })).source).toBe('db');
+  });
+
+  it('does not let a timeout from an in-flight request close a breaker another request opened', async () => {
+    let release: () => void = () => {};
+    let announce: () => void = () => {};
+    const held = new Promise<void>((resolve) => {
+      announce = resolve;
+    });
+    const { repo, calls } = repository(
+      async (call) => {
+        if (isTreasuryRank(call)) {
+          // a slow statement on one connection, cancelled by the server at the timeout
+          announce();
+          await new Promise<void>((resolve) => {
+            release = resolve;
+          });
+          throw statementTimeout();
+        }
+        if (isRanking(call)) throw new Error('timeout exceeded when trying to connect');
+        return { rows: [metricsRow()] };
+      },
+      { pageCacheTtlMs: 0 },
+    );
+
+    const slow = repo.getRankedVerseRows({ ...baseParams, sort: 'treasury' });
+    await held;
+    // the pool is saturated: a second request cannot get a connection and opens the breaker
+    expect((await repo.getRankedVerseRows({ ...baseParams, sort: 'stakingapr' })).source).toBe(
+      'live',
+    );
+    release();
+    expect((await slow).source).toBe('live');
+
+    // the breaker another request opened must still be open
+    const opened = calls.length;
+    expect((await repo.getRankedVerseRows({ ...baseParams, sort: 'participants' })).source).toBe(
+      'live',
+    );
+    expect(calls).toHaveLength(opened);
+  });
+
+  it('does not open the breaker when the first-page retry after a data exception times out', async () => {
+    const { repo, calls } = repository(
+      (call) => {
+        // the boundary statement is bad input; the first-page retry of the same sort is too slow
+        if (call.text.includes('m.verse_id) > (')) {
+          const error = new Error('invalid input syntax') as Error & { code?: string };
+          error.code = '22P02';
+          throw error;
+        }
+        if (isDefaultOrderRank(call)) throw statementTimeout();
+        return { rows: [metricsRow({ verse_id: '7' })] };
+      },
+      { pageCacheTtlMs: 0 },
+    );
+
+    const page = await repo.getRankedVerseRows({
+      ...baseParams,
+      sort: 'createtime',
+      order: 'asc',
+      cursor: ascCursor('2026-10-01T00:00:00.000000Z'),
+    });
+
+    // a cursor page cannot be served by live: explicit degradation, not page one
+    expect(page.source).toBe('none');
+    expect(calls.filter(isRanking)).toHaveLength(2);
+    const other = await repo.getRankedVerseRows({ ...baseParams, sort: 'endtime' });
+    expect(other.source).toBe('db');
+    expect(other.rows.map((row) => row.id)).toEqual(['7']);
+  });
+
+  it('degrades only its own page in auto mode as well', async () => {
+    const ready = STAGES.map((chain_id) => ({ chain_id, backfill_done: true }));
+    const { repo } = repository(
+      (call) => {
+        if (call.text.includes('sync_state')) return { rows: ready };
+        if (call.text.includes('service_heartbeat')) {
+          return { rows: [{ beat_at: '9999-12-31T00:00:00.000Z' }] };
+        }
+        if (call.text.includes('m.progress_sort::text AS sort_text')) {
+          throw statementTimeout();
+        }
+        return { rows: [metricsRow({ verse_id: '9' })] };
+      },
+      { sourceMode: 'auto', pageCacheTtlMs: 0 },
+    );
+
+    const timedOut = await repo.getRankedVerseRows({ ...baseParams, sort: 'progress' });
+    expect(timedOut.source).toBe('db');
+    expect(timedOut.rows.map((row) => row.id)).toEqual(['9']);
+    const other = await repo.getRankedVerseRows({ ...baseParams, sort: 'endtime' });
+    expect(other.source).toBe('db');
+    expect(other.rows.map((row) => row.id)).toEqual(['9']);
+  });
+
+  it('re-opens on the half-open probe when that timeout completes a run of three', async () => {
+    let now = 1_000;
+    let mode: 'timeout' | 'connection' = 'timeout';
+    const { repo, calls } = repository(
+      (call) => {
+        if (isRanking(call)) {
+          if (mode === 'timeout') throw statementTimeout();
+          throw new Error('down');
+        }
+        return { rows: [metricsRow()] };
+      },
+      { pageCacheTtlMs: 0, now: () => now },
+    );
+    const created = { ...baseParams, sort: 'createtime' };
+
+    // the default order has no fallback, so nothing completes between these two timeouts
+    expect((await repo.getRankedVerseRows(created)).source).toBe('live');
+    expect((await repo.getRankedVerseRows(created)).source).toBe('live');
+    mode = 'connection';
+    expect((await repo.getRankedVerseRows({ ...created, sort: 'endtime' })).source).toBe('live');
+
+    // half-open: the probe request's statement times out and is the third of the run
+    now += 30_000;
+    mode = 'timeout';
+    expect((await repo.getRankedVerseRows(created)).source).toBe('live');
+    const opened = calls.length;
+    expect((await repo.getRankedVerseRows(created)).source).toBe('live');
+    expect(calls).toHaveLength(opened);
+  });
+});
+
+describe('sort-key existence probe', () => {
+  const unlocked = (overrides: Partial<RankedVerseParams> = {}): RankedVerseParams => ({
+    ...baseParams,
+    stage: 'unlocked',
+    sort: 'treasury',
+    ...overrides,
+  });
+
+  it('skips the ranking statement when no verse of the stage carries the sort key', async () => {
+    const { repo, calls } = repository((call) => {
+      if (isKeyProbe(call)) return { rows: [] };
+      if (isStageProbe(call)) return { rows: [{ one: 1 }] };
+      return { rows: [metricsRow({ verse_id: '6' })] };
+    });
+
+    const page = await repo.getRankedVerseRows(unlocked());
+
+    expect(page.source).toBe('db');
+    expect(page.rows.map((row) => row.id)).toEqual(['6']);
+    expect(page.nextCursor).toBeNull();
+    expect(calls.some(isTreasuryRank)).toBe(false);
+    expect(calls.filter(isRanking).map(isDefaultOrderRank)).toEqual([true]);
+  });
+
+  it('answers the probe from the metrics side, bounded by the partition', async () => {
+    const { repo, calls } = repository(() => ({ rows: [metricsRow()] }));
+
+    await repo.getRankedVerseRows(unlocked());
+
+    const probe = calls.find(isKeyProbe)!;
+    // `CROSS JOIN LATERAL` pins the metrics side as the driving relation: a plain EXISTS leaves
+    // the join order to the planner, which walks the whole totals index when nothing matches
+    expect(probe.text).toContain('CROSS JOIN LATERAL');
+    expect(probe.text).not.toContain('EXISTS');
+    expect(probe.text).toContain('m.chain_id = $1::int AND m.stage = $2::text');
+    expect(probe.text).toContain('t.verse_id = m.verse_id');
+    expect(probe.text).toContain('t.treasury_usd IS NOT NULL');
+    expect(probe.text.endsWith('LIMIT 1')).toBe(true);
+    expect(probe.text).not.toContain('AS sort_text');
+    expect(probe.values).toEqual([CHAIN, 'unlocked']);
+    expect(calls.filter(isRanking).some(isTreasuryRank)).toBe(true);
+  });
+
+  it('keeps an asset with no row out of a cross-asset merge instead of scanning its leg', async () => {
+    const { repo, calls } = repository((call) =>
+      isKeyProbe(call)
+        ? { rows: call.values.includes('UBNB') ? [] : [{ one: 1 }] }
+        : { rows: [metricsRow({ verse_id: '1', raise_asset: 'UUSD' })] },
+    );
+
+    const page = await repo.getRankedVerseRows(unlocked({ sort: 'marketcap' }));
+
+    expect(page.source).toBe('db');
+    const ranking = calls.find((call) => call.text.includes('UNION ALL'))!;
+    expect(ranking.text.match(/UNION ALL/g)).toHaveLength(1);
+    expect(ranking.values).not.toContain('UBNB');
+    expect(ranking.values).toContain('UUSD');
+    expect(ranking.values).toContain('UETH');
+  });
+
+  it('returns an empty page without a statement when a cursor page meets an absent key', async () => {
+    const { repo, calls } = repository((call) =>
+      isKeyProbe(call) ? { rows: [] } : { rows: [metricsRow()] },
+    );
+    const cursor = encodeCursor({
+      v: CURSOR_VERSION,
+      fp: fingerprintFor({ stage: 'unlocked', sort: 'treasury' }),
+      seg: { '*': { v: '5.000000', id: '9' } },
+    });
+
+    const page = await repo.getRankedVerseRows(unlocked({ cursor }));
+
+    expect(page).toEqual({ rows: [], nextCursor: null, source: 'db' });
+    expect(calls.filter(isRanking)).toHaveLength(0);
+  });
+
+  it('never probes the genesis stage', async () => {
+    const { repo, calls } = repository(() => ({ rows: [metricsRow()] }));
+
+    await repo.getRankedVerseRows({ ...baseParams, sort: 'treasury' });
+    await repo.getRankedVerseRows({ ...baseParams, sort: 'marketcap' });
+
+    expect(calls.some(isKeyProbe)).toBe(false);
+    expect(calls.filter(isRanking)).toHaveLength(2);
+  });
+
+  it('caches the probe for 60 s and drops the answer on a write invalidation', async () => {
+    let now = 1_000;
+    const { repo, calls } = repository(() => ({ rows: [metricsRow()] }), {
+      now: () => now,
+      pageCacheTtlMs: 0,
+    });
+
+    await repo.getRankedVerseRows(unlocked());
+    await repo.getRankedVerseRows(unlocked({ order: 'asc' }));
+    expect(calls.filter(isKeyProbe)).toHaveLength(1);
+
+    now += 60_001;
+    await repo.getRankedVerseRows(unlocked());
+    expect(calls.filter(isKeyProbe)).toHaveLength(2);
+
+    repo.invalidatePages();
+    await repo.getRankedVerseRows(unlocked({ order: 'asc' }));
+    expect(calls.filter(isKeyProbe)).toHaveLength(3);
+  });
+
+  it('degrades to live without opening the breaker when the probe times out', async () => {
+    const { repo } = repository(
+      (call) => {
+        if (isKeyProbe(call)) throw statementTimeout();
+        return { rows: [metricsRow({ verse_id: '7' })] };
+      },
+      { pageCacheTtlMs: 0 },
+    );
+
+    expect((await repo.getRankedVerseRows(unlocked())).source).toBe('live');
+    const other = await repo.getRankedVerseRows({ ...baseParams, sort: 'endtime' });
+    expect(other.source).toBe('db');
+    expect(other.rows.map((row) => row.id)).toEqual(['7']);
+  });
+
+  it('releases a half-open probe when the probe answer lets the page skip the statement', async () => {
+    let now = 1_000;
+    let fail = true;
+    const { repo } = repository(
+      (call) => {
+        // the treasury statement can never answer here: only the probe can release the breaker
+        if (isRanking(call) && (fail || isTreasuryRank(call))) throw new Error('down');
+        if (isKeyProbe(call)) return { rows: [] };
+        if (isStageProbe(call)) return { rows: [{ one: 1 }] };
+        return { rows: [metricsRow({ verse_id: '8' })] };
+      },
+      { pageCacheTtlMs: 0, now: () => now },
+    );
+
+    expect((await repo.getRankedVerseRows(unlocked({ sort: 'createtime' }))).source).toBe('live');
+
+    // half-open probe: the key is absent, so the page is served without a ranking statement
+    now += 30_000;
+    fail = false;
+    const probed = await repo.getRankedVerseRows(unlocked());
+    expect(probed.source).toBe('db');
+    expect(probed.rows.map((row) => row.id)).toEqual(['8']);
+
+    // the next page reaches the database again (a stuck probe would keep it on live)
+    expect((await repo.getRankedVerseRows(unlocked({ sort: 'endtime' }))).source).toBe('db');
+  });
+
+  it('returns an empty page for a cursor page when no asset has a row in the stage', async () => {
+    const { repo, calls } = repository((call) =>
+      isKeyProbe(call) ? { rows: [] } : { rows: [metricsRow({ verse_id: '5' })] },
+    );
+    const cursor = encodeCursor({
+      v: CURSOR_VERSION,
+      fp: fingerprintFor({ stage: 'unlocked', sort: 'marketcap' }),
+      seg: { UUSD: { v: '5', id: '5' }, UETH: null, UBNB: null },
+    });
+
+    const page = await repo.getRankedVerseRows(unlocked({ sort: 'marketcap', cursor }));
+
+    expect(page).toEqual({ rows: [], nextCursor: null, source: 'db' });
+    expect(calls.filter(isRanking)).toHaveLength(0);
+  });
+
+  it('does not pin a probe answer that was already in flight when a write invalidated the pages', async () => {
+    let release: () => void = () => {};
+    let announce: () => void = () => {};
+    const held = new Promise<void>((resolve) => {
+      announce = resolve;
+    });
+    let keyed = false;
+    const { repo, calls } = repository(
+      async (call) => {
+        if (!isKeyProbe(call)) return { rows: [metricsRow({ verse_id: '3' })] };
+        if (keyed) return { rows: [{ one: 1 }] };
+        // the probe is still reading when the first keyed row of the stage lands
+        keyed = true;
+        announce();
+        await new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        return { rows: [] };
+      },
+      { pageCacheTtlMs: 0 },
+    );
+
+    const stale = repo.getRankedVerseRows(unlocked());
+    await held;
+    repo.invalidatePages();
+    release();
+    // the caller that was already waiting still gets the default order it asked for
+    expect((await stale).source).toBe('db');
+    await repo.getRankedVerseRows(unlocked());
+
+    // the next request must ask again instead of reusing the pre-write "no row" answer
+    expect(calls.filter(isKeyProbe)).toHaveLength(2);
+    expect(calls.filter(isTreasuryRank)).toHaveLength(1);
+    expect(calls.filter(isDefaultOrderRank)).toHaveLength(1);
+  });
+});
+
+describe('outage fallback store', () => {
+  const created = { ...baseParams, sort: 'createtime' };
+  const pageCursor = (index: number) =>
+    encodeCursor({
+      v: CURSOR_VERSION,
+      fp: fingerprintFor({ sort: 'createtime' }),
+      seg: {
+        '*': {
+          v: `2026-10-01T00:00:00.${String(index).padStart(6, '0')}Z`,
+          id: String(index + 1),
+        },
+      },
+    });
+
+  it('keeps the first page while a flood of cursor pages passes through', async () => {
+    let now = 1_000;
+    let down = false;
+    const { repo } = repository(
+      () => {
+        if (down) throw new Error('down');
+        return { rows: [metricsRow({ verse_id: '11' })] };
+      },
+      { now: () => now, livePage: async () => Promise.reject(new Error('graph down')) },
+    );
+
+    expect((await repo.getRankedVerseRows(created)).source).toBe('db');
+    // more than the 128-entry outage store holds: distinct cursor positions only fill their
+    // own store, so the first page survives as the household fallback
+    for (let index = 0; index < 200; index += 1) {
+      const page = await repo.getRankedVerseRows({ ...created, cursor: pageCursor(index) });
+      expect(page.source).toBe('db');
+    }
+
+    now += 10_001;
+    down = true;
+    const outage = await repo.getRankedVerseRows(created);
+    expect(outage.source).toBe('db');
+    expect(outage.rows.map((row) => row.id)).toEqual(['11']);
+  });
+
+  it('still replays a recently served cursor page during an outage', async () => {
+    let now = 1_000;
+    let down = false;
+    const { repo } = repository(
+      () => {
+        if (down) throw new Error('down');
+        return { rows: [metricsRow({ verse_id: '12' })] };
+      },
+      { now: () => now, livePage: async () => Promise.reject(new Error('graph down')) },
+    );
+    const cursor = pageCursor(1);
+
+    expect((await repo.getRankedVerseRows({ ...created, cursor })).source).toBe('db');
+
+    now += 10_001;
+    down = true;
+    const outage = await repo.getRankedVerseRows({ ...created, cursor });
+    expect(outage.source).toBe('db');
+    expect(outage.rows.map((row) => row.id)).toEqual(['12']);
+  });
+});
+
+describe('fallback failure classification', () => {
+  const lockedTreasury = { ...baseParams, stage: 'locked', sort: 'treasury' };
+
+  it('opens the breaker when the fallback itself hits a connection failure', async () => {
+    const { repo, calls } = repository(
+      (call) => {
+        if (isKeyProbe(call)) return { rows: [{ one: 1 }] };
+        if (isRanking(call)) return { rows: [] };
+        if (isStageProbe(call)) throw new Error('down');
+        return { rows: [] };
+      },
+      { pageCacheTtlMs: 0 },
+    );
+
+    const empty = await repo.getRankedVerseRows(lockedTreasury);
+    expect(empty).toEqual({ rows: [], nextCursor: null, source: 'db' });
+
+    // the stage probe inside the fallback could not reach the database: the next page must not
+    // be sent to it either
+    const before = calls.length;
+    const other = await repo.getRankedVerseRows({ ...baseParams, sort: 'endtime' });
+    expect(other.source).toBe('live');
+    expect(calls).toHaveLength(before);
+  });
+
+  it('never opens the breaker for a data exception inside the fallback', async () => {
+    const { repo } = repository(
+      (call) => {
+        if (isKeyProbe(call)) return { rows: [{ one: 1 }] };
+        if (isRanking(call)) return { rows: [] };
+        if (isStageProbe(call)) {
+          const error = new Error('invalid input syntax') as Error & { code?: string };
+          error.code = '22P02';
+          throw error;
+        }
+        return { rows: [] };
+      },
+      { pageCacheTtlMs: 0 },
+    );
+
+    await repo.getRankedVerseRows(lockedTreasury);
+    expect((await repo.getRankedVerseRows({ ...baseParams, sort: 'endtime' })).source).toBe('db');
+  });
+});
+
+describe('signed cursors', () => {
+  const created = { ...baseParams, sort: 'createtime' as const };
+  const ascending = { ...created, order: 'asc' as const };
+  const boundary = '2026-10-01T00:00:00.000000Z';
+  const signedAsc = (key?: string) =>
+    encodeCursor(
+      {
+        v: CURSOR_VERSION,
+        fp: fingerprintFor({ sort: 'createtime', order: 'asc' }),
+        seg: { '*': { v: boundary, id: '9' } },
+      },
+      key,
+    );
+  const fortyRows = () => ({
+    rows: Array.from({ length: 40 }, (_, index) => metricsRow({ verse_id: String(index + 1) })),
+  });
+
+  it('signs the cursors it issues: only the deployment that issued one can read it back', async () => {
+    const { repo } = repository(fortyRows, { cursorKey: 'key-a' });
+    const first = await repo.getRankedVerseRows(created);
+    expect(first.nextCursor).not.toBeNull();
+
+    expect(decodeCursor(first.nextCursor, 'key-a')).not.toBeNull();
+    expect(decodeCursor(first.nextCursor, 'key-b')).toBeNull();
+  });
+
+  it('accepts a boundary this deployment signed', async () => {
+    const { repo, calls } = repository(() => ({ rows: [metricsRow({ verse_id: '5' })] }), {
+      cursorKey: 'key-a',
+      pageCacheTtlMs: 0,
+    });
+
+    await repo.getRankedVerseRows({ ...ascending, cursor: signedAsc('key-a') });
+
+    expect(calls.filter(isRanking).at(-1)!.text).toContain('(m.created_at, m.verse_id) > (');
+  });
+
+  it('treats an unsigned boundary as the first page: a forged far boundary never reaches SQL', async () => {
+    const { repo, calls } = repository(() => ({ rows: [metricsRow({ verse_id: '5' })] }), {
+      cursorKey: 'key-a',
+      pageCacheTtlMs: 0,
+    });
+
+    await repo.getRankedVerseRows({ ...ascending, cursor: signedAsc() });
+
+    expect(calls.filter(isRanking).at(-1)!.text).not.toContain('m.verse_id) > (');
+  });
+
+  it('treats a boundary signed by another deployment as the first page', async () => {
+    const { repo, calls } = repository(() => ({ rows: [metricsRow({ verse_id: '5' })] }), {
+      cursorKey: 'key-a',
+      pageCacheTtlMs: 0,
+    });
+
+    await repo.getRankedVerseRows({ ...ascending, cursor: signedAsc('key-b') });
+
+    expect(calls.filter(isRanking).at(-1)!.text).not.toContain('m.verse_id) > (');
   });
 });

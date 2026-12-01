@@ -5,7 +5,11 @@
 // The fingerprint pins the cursor to the query axes (chain/stage/mode/query/sort/order). A
 // cursor from a different axis combination is treated as a first page by the repository
 // instead of being rejected, so shared/stale links degrade to page one.
-import { createHash } from 'node:crypto';
+//
+// With a signing key the envelope also carries `sig`, an HMAC over the decoded position. A
+// boundary this deployment did not issue is page one, which is what keeps a forged far boundary
+// from becoming a scan start point on the ranked tables.
+import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 
 export const CURSOR_VERSION = 5;
 
@@ -43,8 +47,42 @@ export function verseListFingerprint(fields: FingerprintFields): string {
     .slice(0, 8);
 }
 
-export function encodeCursor(cursor: VerseCursor): string {
-  return Buffer.from(JSON.stringify(cursor), 'utf8').toString('base64url');
+/** Base64url characters of a 128-bit HMAC tag. */
+const SIGNATURE_CHARS = 22;
+
+/** Canonical body under the signature: segment keys sorted, values as decoded, so JSON key
+ *  order and whitespace never change it. */
+function signatureBody(cursor: VerseCursor): string {
+  const segments = Object.keys(cursor.seg)
+    .sort()
+    .map((key) => {
+      const segment = cursor.seg[key];
+      return segment ? [key, segment.v, segment.id] : [key, null];
+    });
+  return JSON.stringify([cursor.v, cursor.fp, segments]);
+}
+
+function sign(body: string, key: string): string {
+  return createHmac('sha256', key).update(body).digest('base64url').slice(0, SIGNATURE_CHARS);
+}
+
+function signatureMatches(actual: string, expected: string): boolean {
+  const left = Buffer.from(actual, 'utf8');
+  const right = Buffer.from(expected, 'utf8');
+  return left.length === right.length && timingSafeEqual(left, right);
+}
+
+/** The key that makes a cursor unforgeable. `DATABASE_URL` is the fallback so a deployment needs
+ *  no new secret: the derived tier cannot exist without it, and neither value leaves the server.
+ *  `CURSOR_SECRET` exists only to rotate the cursor key independently of the database. Null
+ *  (unit tests) keeps the pre-signing behaviour; a production pool cannot exist without a key. */
+export function cursorSigningKey(): string | null {
+  return process.env.CURSOR_SECRET ?? process.env.DATABASE_URL ?? null;
+}
+
+export function encodeCursor(cursor: VerseCursor, key?: string | null): string {
+  const envelope = key == null ? cursor : { ...cursor, sig: sign(signatureBody(cursor), key) };
+  return Buffer.from(JSON.stringify(envelope), 'utf8').toString('base64url');
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -62,8 +100,13 @@ function isSegment(value: unknown): value is VerseCursorSegment {
 }
 
 /** Parse a cursor envelope. Anything malformed — bad base64, wrong version, non-decimal id,
- *  oversized payload — is null, which callers treat as a first page. */
-export function decodeCursor(raw: string | null | undefined): VerseCursor | null {
+ *  oversized payload — is null, which callers treat as a first page. With a `key` the envelope
+ *  must also carry a signature this deployment produced: a boundary nobody here issued is
+ *  page one, so a forged far boundary never becomes a scan start point. */
+export function decodeCursor(
+  raw: string | null | undefined,
+  key?: string | null,
+): VerseCursor | null {
   if (raw == null || raw.length === 0 || raw.length > 4096) return null;
   let parsed: unknown;
   try {
@@ -84,5 +127,10 @@ export function decodeCursor(raw: string | null | undefined): VerseCursor | null
     if (!isSegment(value)) return null;
     seg[key] = { v: value.v, id: value.id };
   }
-  return { v: CURSOR_VERSION, fp: parsed.fp, seg };
+  const body: VerseCursor = { v: CURSOR_VERSION, fp: parsed.fp, seg };
+  if (key != null) {
+    if (typeof parsed.sig !== 'string') return null;
+    if (!signatureMatches(parsed.sig, sign(signatureBody(body), key))) return null;
+  }
+  return body;
 }

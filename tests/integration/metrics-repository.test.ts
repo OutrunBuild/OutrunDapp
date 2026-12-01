@@ -114,6 +114,8 @@ function makeRepository(overrides: Partial<Parameters<typeof createMetricsReposi
   return createMetricsRepository({
     pool,
     sourceMode: 'db',
+    // The suite hand-builds cursors; signing is covered by the unit suite.
+    cursorKey: null,
     expectedChainIds: EXPECTED_CHAINS,
     priceOf,
     loadCards: async (_chainId, ids) =>
@@ -629,8 +631,9 @@ describe.skipIf(!DATABASE_URL_TEST)('metrics repository (real Postgres)', () => 
           (node['Node Type'] === 'Index Scan' || node['Node Type'] === 'Index Only Scan') &&
           node['Index Name'] === 'verse_totals_market_cap',
       );
-      // One scan per asset leg; only the UUSD leg has seeded rows.
-      expect(totalsScans).toHaveLength(3);
+      // Only the UUSD leg has seeded rows; UETH and UBNB have none in the stage, so the
+      // existence probe drops their legs instead of letting them scan for nothing.
+      expect(totalsScans).toHaveLength(1);
       examined[band] = Math.max(...totalsScans.map((node) => node['Actual Rows'] ?? 0));
     }
     console.info(
@@ -641,6 +644,44 @@ describe.skipIf(!DATABASE_URL_TEST)('metrics repository (real Postgres)', () => 
     expect(examined['1%']).toBeLessThanOrEqual(10_000);
     expect(examined['30%']).toBeGreaterThan(0);
     expect(examined['30%']).toBeLessThanOrEqual(1_000);
+  }, 120_000);
+
+  it('does not run the sort statement when the stage holds no row for the sort key (0% band)', async () => {
+    await seedEmptyKeyBand(100_000);
+    const repo = makeRepository({ loadCards: async () => new Map() });
+    const request = (sort: string) =>
+      repo.getRankedVerseRows({
+        chainId: 421614,
+        stage: 'unlocked',
+        mode: 'all',
+        sort,
+        order: 'desc' as const,
+        limit: 24,
+      });
+    const keyProbes = () =>
+      calls.filter((call) => call.text.startsWith('SELECT 1 AS ranked FROM verse_metrics m'));
+
+    const page = await request('stakingapr');
+
+    // spec §15②: the default order straight from the database, without walking the
+    // staking_apr index (99,000 keyed rows, none of them in this stage)
+    expect(page.source).toBe('db');
+    expect(page.nextCursor).toBeNull();
+    const ranking = calls.filter((call) => call.text.includes('AS sort_text'));
+    expect(ranking).toHaveLength(1);
+    expect(ranking[0]!.text).toContain('m.created_at IS NOT NULL');
+    await expectProbeBoundedByPartition(keyProbes().at(-1)!);
+
+    // cross-asset: UETH has rows in genesis and none in this stage, so its leg is dropped
+    // (UBNB is never raised), and the asset-scoped probe is bounded the same way
+    const merge = await request('marketcap');
+    expect(merge.source).toBe('db');
+    const merged = calls.filter((call) => call.text.includes('ORDER BY sort_value')).at(-1)!;
+    expect(merged.text).not.toContain('UNION ALL');
+    expect(merged.values).toContain('UUSD');
+    expect(merged.values).not.toContain('UETH');
+    expect(merged.values).not.toContain('UBNB');
+    await expectProbeBoundedByPartition(keyProbes().find((call) => call.values.includes('UETH'))!);
   }, 120_000);
 
   it('prefers totals for verse-level fields and metrics for per-chain fields', async () => {
@@ -816,4 +857,42 @@ async function seedSelectivity(count: number) {
   );
   await pgPool.query('ANALYZE verse_metrics');
   await pgPool.query('ANALYZE verse_totals');
+}
+
+/** 100k verses on one chain: every 100th is unlocked, and `staking_apr` is set on every verse
+ *  except that band, so the sort index still holds 99,000 keyed rows — none in the stage.
+ *  UETH is raised only outside the band: the asset has rows elsewhere and none in the stage. */
+async function seedEmptyKeyBand(count: number) {
+  await pgPool.query(
+    `INSERT INTO verse_metrics (verse_id, chain_id, stage, created_at)
+     SELECT g, 421614,
+            CASE WHEN g % 100 = 0 THEN 'unlocked' ELSE 'genesis' END,
+            now() - (g || ' seconds')::interval
+     FROM generate_series(1, $1::int) AS g`,
+    [count],
+  );
+  await pgPool.query(
+    `INSERT INTO verse_totals (verse_id, raise_asset, staking_apr, market_cap_uasset)
+     SELECT g,
+            CASE WHEN g % 100 <> 0 AND g % 3 = 1 THEN 'UETH' ELSE 'UUSD' END,
+            CASE WHEN g % 100 = 0 THEN NULL ELSE g::numeric / 1000000 END,
+            g
+     FROM generate_series(1, $1::int) AS g`,
+    [count],
+  );
+  await pgPool.query('ANALYZE verse_metrics');
+  await pgPool.query('ANALYZE verse_totals');
+}
+
+/** The existence probe must be bounded by the (chain, stage) partition — 1,000 rows in the
+ *  seed above: the metrics side reads those rows, totals is touched one primary-key probe per
+ *  row and never walked as a keyed index. */
+async function expectProbeBoundedByPartition(call: Call) {
+  const nodes = await explainAnalyze(call);
+  expect(nodes.some((node) => node['Node Type'] === 'Seq Scan')).toBe(false);
+  const metricsScan = nodes.find((node) => node['Relation Name'] === 'verse_metrics')!;
+  expect(metricsScan['Actual Rows']!).toBeLessThanOrEqual(1_100);
+  const totalsScan = nodes.find((node) => node['Relation Name'] === 'verse_totals')!;
+  expect(totalsScan['Index Name']).toBe('verse_totals_pkey');
+  expect(totalsScan['Actual Rows']!).toBeLessThanOrEqual(1);
 }

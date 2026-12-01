@@ -143,3 +143,45 @@ describe('buildStakingAprFromVaultState', () => {
     expect(apr).toEqual({ windows: [], degraded: true });
   });
 });
+
+// Cross-repo parity with the rollup lane (finding F-073): the ranked card stores the 7D ratio
+// the site derives from the same `Vault` row, truncated at the numeric(20,6) column — the two
+// surfaces must never disagree at the same instant. The mirrored fixtures live on the backend
+// side in OutrunBackend/tests/vault-apr-parity.test.ts; a formula drift (window start,
+// divisor, annualization) on either side turns one of the two suites red.
+describe('7D ratio contract with the rollup lane', () => {
+  const PARITY_NOW = 1_760_000_000;
+
+  const parityState = (
+    overrides?: Partial<Parameters<typeof buildStakingAprFromVaultState>[0]>,
+  ) => ({
+    nowSec: PARITY_NOW,
+    deployedAtSec: PARITY_NOW - 30 * DAY,
+    lastRateAtSec: PARITY_NOW,
+    lastRate: 1.05,
+    startRates: { '7d': 1.0, '14d': 1.0, '30d': 1.0 },
+    ...overrides,
+  });
+
+  it('the stored staking_apr is the site 7D ratio truncated at the 6th decimal (+5% over 7 days)', () => {
+    const ratio = buildStakingAprFromVaultState(parityState()).windows.find(
+      (entry) => entry.key === '7d',
+    )!.value;
+    expect(ratio).toBeCloseTo(0.05 * (365 / 7), 12);
+    expect(Math.trunc(ratio * 1e6) / 1e6).toBe(2.607142);
+  });
+
+  it('an accrual older than the whole window stores a real 0, not a stale growth', () => {
+    const apr = buildStakingAprFromVaultState(
+      parityState({ lastRateAtSec: PARITY_NOW - 10 * DAY }),
+    );
+    expect(apr.windows.find((entry) => entry.key === '7d')!.value).toBe(0);
+  });
+
+  it('a vault younger than the window stores null (no 7D window)', () => {
+    const apr = buildStakingAprFromVaultState(
+      parityState({ deployedAtSec: PARITY_NOW - 3 * DAY, lastRateAtSec: PARITY_NOW - 3 * DAY }),
+    );
+    expect(apr.windows.find((entry) => entry.key === '7d')).toBeUndefined();
+  });
+});
