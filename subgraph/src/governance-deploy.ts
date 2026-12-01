@@ -6,13 +6,13 @@
 // the real contracts (the registration-time zero addresses index nothing).
 import { BigInt } from '@graphprotocol/graph-ts';
 import { DeployGovernorAndIncentivizer, DeployYieldVault } from '../generated/ProxyDeployer/ProxyDeployer';
-import { Verse, Vault } from '../generated/schema';
+import { GovernorDeployment, Verse, Vault } from '../generated/schema';
 import {
   GovernanceCycleIncentivizer as GovernanceCycleIncentivizerTemplate,
   MemecoinDaoGovernor as MemecoinDaoGovernorTemplate,
   MemecoinYieldVault as MemecoinYieldVaultTemplate,
 } from '../generated/templates';
-import { chainId, chainIdInt, ratePar } from './utils';
+import { chainId, chainIdInt, eventSeq, ratePar } from './utils';
 
 export function handleDeployYieldVault(event: DeployYieldVault): void {
   const verse = Verse.load(chainId() + '-' + event.params.uniqueId.toString());
@@ -44,6 +44,20 @@ export function handleDeployGovernorAndIncentivizer(event: DeployGovernorAndInce
   verse.governor = event.params.governor;
   verse.incentivizer = event.params.incentivizer;
   verse.save();
+  // Reverse map for the Incentivizer's treasury events: they carry the
+  // incentivizer address but no verse id, and this is the only event that
+  // pairs the two.
+  const deployment = new GovernorDeployment(
+    chainId() + '-' + event.params.incentivizer.toHexString(),
+  );
+  deployment.chainId = chainIdInt();
+  deployment.verseId = event.params.uniqueId;
+  deployment.governor = event.params.governor;
+  deployment.incentivizer = event.params.incentivizer;
+  deployment.seq = eventSeq(event);
+  deployment.blockTimestamp = event.block.timestamp;
+  deployment.tx = event.transaction.hash;
+  deployment.save();
   MemecoinDaoGovernorTemplate.create(event.params.governor);
   GovernanceCycleIncentivizerTemplate.create(event.params.incentivizer);
 }

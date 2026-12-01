@@ -31,6 +31,16 @@ export function scopedId(scope: string, event: ethereum.Event): string {
   );
 }
 
+/**
+ * Monotonic in-chain event order: blockNumber × 1e6 + logIndex. logIndex is
+ * far below 1e6 (one log per call at most), so the pair is strictly increasing
+ * and unique per chain. The backend uses one `seq_gt` cursor per feed instead
+ * of a (timestamp, id) tie-break, whose order graph-node does not guarantee.
+ */
+export function eventSeq(event: ethereum.Event): BigInt {
+  return event.block.number.times(BigInt.fromI32(1_000_000)).plus(event.logIndex);
+}
+
 /** Launcher Stage enum order: 0 Genesis / 1 Refund / 2 Locked / 3 Unlocked (frozen ABI) */
 export function stageName(stage: i32): string {
   if (stage == 0) return 'genesis';

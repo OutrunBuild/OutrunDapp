@@ -1,6 +1,6 @@
 // POLend leveraged-genesis participation and claim history (leveraged genesis, credit-funded
 // genesis, leveraged refunds, leveraged YT claims, residual claims).
-import { BigInt, Bytes, ethereum } from '@graphprotocol/graph-ts';
+import { Address, BigInt, Bytes, ethereum } from '@graphprotocol/graph-ts';
 import {
   ClaimLeveragedYT,
   ClaimRefund,
@@ -8,6 +8,7 @@ import {
   CreditRefunded,
   LeveragedGenesis,
   LeveragedGenesisWithCredit,
+  Polend,
 } from '../generated/Polend/Polend';
 import {
   LeveragedGenesisParticipation,
@@ -35,12 +36,21 @@ function stats(): ProtocolStats {
 }
 
 /** Mirror of verse-participation accumulateFunds (one copy per mapping file: mappings are
- * per-datasource and cannot share code that touches the other's entities). */
-function accumulateLeveraged(verseId: BigInt, amount: BigInt, account: Bytes, activityAt: BigInt): void {
+ * per-datasource and cannot share code that touches the other's entities). Besides the interest
+ * the user paid, it refreshes the borrowed principal from POLend's own view: the genesis market
+ * cap is funded from (normal funds + this debt), so it must track _totalLeveragedDebt exactly. */
+function accumulateLeveraged(
+  verseId: BigInt,
+  amount: BigInt,
+  account: Bytes,
+  activityAt: BigInt,
+  polend: Address,
+): void {
   const verse = Verse.load(chainId() + '-' + verseId.toString());
   if (verse === null) return;
   verse.lastActivityAt = activityAt;
   verse.totalLeveragedInterest = verse.totalLeveragedInterest.plus(amount);
+  verse.totalLeveragedDebt = Polend.bind(polend).getLeveragedDebtInfo(verseId).totalLeveragedDebt;
   const markerId = chainId() + '-' + verseId.toString() + '-' + account.toHexString();
   if (VerseParticipant.load(markerId) === null) {
     const marker = new VerseParticipant(markerId);
@@ -74,12 +84,12 @@ function leveraged(eventKind: string, kind: string, verseId: BigInt, payer: Byte
 
 export function handleLeveragedGenesis(event: LeveragedGenesis): void {
   leveraged('lev-genesis', 'direct', event.params.verseId, event.params.payer, event.params.user, event.params.interestAmount, event);
-  accumulateLeveraged(event.params.verseId, event.params.interestAmount, event.params.user, event.block.timestamp);
+  accumulateLeveraged(event.params.verseId, event.params.interestAmount, event.params.user, event.block.timestamp, event.address);
 }
 
 export function handleLeveragedGenesisWithCredit(event: LeveragedGenesisWithCredit): void {
   leveraged('lev-genesis-credit', 'credit', event.params.verseId, event.params.payer, event.params.user, event.params.creditAmount, event);
-  accumulateLeveraged(event.params.verseId, event.params.creditAmount, event.params.user, event.block.timestamp);
+  accumulateLeveraged(event.params.verseId, event.params.creditAmount, event.params.user, event.block.timestamp, event.address);
 }
 
 export function handlePolendClaimRefund(event: ClaimRefund): void {

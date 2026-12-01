@@ -6,7 +6,14 @@
 // fields, verified here per the task brief).
 // Assertion style note: single-assert statements (AssemblyScript 0.19 crashes on compound
 // boolean expressions mixing loose null comparisons — the cdp suite's conservative shape).
-import { assert, clearStore, dataSourceMock, newTypedMockEventWithParams, test } from 'matchstick-as/assembly/index';
+import {
+  assert,
+  clearStore,
+  createMockedFunction,
+  dataSourceMock,
+  newTypedMockEventWithParams,
+  test,
+} from 'matchstick-as/assembly/index';
 import { Address, BigInt, Bytes, ethereum } from '@graphprotocol/graph-ts';
 import { PoolInitializationAuthorized, PoolInitialized } from '../generated/Hook/Hook';
 import {
@@ -52,7 +59,11 @@ const PRICE1 = BigInt.fromString('80000000000000000000000000000');
 const PRICE2 = BigInt.fromString('81000000000000000000000000000');
 const FIVE_E18 = BigInt.fromString('5000000000000000000');
 const TWO_E18 = BigInt.fromString('2000000000000000000');
+const THREE_E18 = BigInt.fromString('3000000000000000000');
 const ONE_E18 = BigInt.fromString('1000000000000000000');
+/** Borrowed principal the mocked POLend view reports (10x the interest paid: a 10% rate). */
+const TEN_E18 = BigInt.fromString('10000000000000000000');
+const THIRTY_E18 = BigInt.fromString('30000000000000000000');
 
 function verseRowId(): string {
   return '97-' + VEE_ID.toString();
@@ -129,6 +140,24 @@ function leveragedGenesis(at: BigInt, interestAmount: BigInt): void {
   event.address = HOOK;
   event.block.timestamp = at;
   handleLeveragedGenesis(event);
+}
+
+/** POLend view the leveraged handlers read after each event: the borrowed principal is the
+ * contract's own answer (interest x 1e18 / rate), so the mapping stores whatever it returns. */
+function mockLeveragedDebt(debt: BigInt): void {
+  createMockedFunction(HOOK, 'getLeveragedDebtInfo', 'getLeveragedDebtInfo(uint256):((uint256,uint256,uint256,uint256,uint256))')
+    .withArgs([ethereum.Value.fromUnsignedBigInt(VEE_ID)])
+    .returns([
+      ethereum.Value.fromTuple(
+        changetype<ethereum.Tuple>([
+          ethereum.Value.fromUnsignedBigInt(debt.div(BigInt.fromI32(10))),
+          ethereum.Value.fromUnsignedBigInt(debt),
+          ethereum.Value.fromUnsignedBigInt(BigInt.fromString('100000000000000000')),
+          ethereum.Value.fromUnsignedBigInt(BigInt.fromString('50000000000000000000')),
+          ethereum.Value.fromUnsignedBigInt(BigInt.fromI32(0)),
+        ]),
+      ),
+    ]);
 }
 
 function leveragedGenesisWithCredit(at: BigInt, creditAmount: BigInt): void {
@@ -221,11 +250,35 @@ test('leveraged genesis (direct, then credit) refreshes lastActivityAt', () => {
   beginTest();
   registerVerse(DAY0);
   const direct = DAY0.plus(HOUR);
+  mockLeveragedDebt(TEN_E18);
   leveragedGenesis(direct, ONE_E18);
   assert.fieldEquals('Verse', verseRowId(), 'lastActivityAt', direct.toString());
   const credit = direct.plus(HOUR);
+  mockLeveragedDebt(THIRTY_E18);
   leveragedGenesisWithCredit(credit, TWO_E18);
   assert.fieldEquals('Verse', verseRowId(), 'lastActivityAt', credit.toString());
+});
+
+// --- totalLeveragedDebt: the borrowed principal behind the leveraged leg ----------------------
+
+test('registration seeds totalLeveragedDebt at zero', () => {
+  beginTest();
+  registerVerse(DAY0);
+  assert.fieldEquals('Verse', verseRowId(), 'totalLeveragedDebt', '0');
+});
+
+test('leveraged genesis stores the borrowed principal POLend reports, not the interest paid', () => {
+  beginTest();
+  registerVerse(DAY0);
+  mockLeveragedDebt(TEN_E18);
+  leveragedGenesis(DAY0.plus(HOUR), ONE_E18);
+  assert.fieldEquals('Verse', verseRowId(), 'totalLeveragedInterest', ONE_E18.toString());
+  assert.fieldEquals('Verse', verseRowId(), 'totalLeveragedDebt', TEN_E18.toString());
+  // Credit-funded interest borrows the same way: the view is re-read after the credit event.
+  mockLeveragedDebt(THIRTY_E18);
+  leveragedGenesisWithCredit(DAY0.plus(HOUR.times(BigInt.fromI32(2))), TWO_E18);
+  assert.fieldEquals('Verse', verseRowId(), 'totalLeveragedInterest', THREE_E18.toString());
+  assert.fieldEquals('Verse', verseRowId(), 'totalLeveragedDebt', THIRTY_E18.toString());
 });
 
 test('changeStage refreshes lastActivityAt and still updates the stage', () => {

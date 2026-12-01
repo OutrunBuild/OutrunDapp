@@ -21,7 +21,9 @@ type Verse @entity(immutable: false) {
   flashGenesis: Boolean!
   memecoin: Bytes
   pol: Bytes
-  yieldVault: Bytes
+  # @index serves the rollup lane's per-round verse-by-vault map (`yieldVault_in`): without it
+  # every batch degrades to a full Verse scan at production scale.
+  yieldVault: Bytes @index
   governor: Bytes
   incentivizer: Bytes
   endTime: BigInt!
@@ -36,6 +38,13 @@ type Verse @entity(immutable: false) {
   # depositer/user addresses across genesis + preorder + leveraged legs) ---
   totalGenesisFunds: BigInt!
   totalLeveragedInterest: BigInt!
+  # Leveraged principal borrowed into genesis = the contract's own getTotalLeveragedDebt
+  # (totalLeveragedInterest × 1e18 ÷ interestRate, credit-funded interest included). The
+  # leveraged-genesis handlers read POLend's getLeveragedDebtInfo instead of recomputing, so the
+  # stored value cannot drift from _totalLeveragedDebt. At lock the main pool is funded with
+  # 70% of (normal funds + this debt), which is what the genesis market cap must mirror — the
+  # interest alone is only the slice the user paid.
+  totalLeveragedDebt: BigInt!
   totalPreorderFunds: BigInt!
   participantCount: Int!
   # Latest lifecycle/participation event time (registration, genesis, preorder, leveraged
@@ -335,6 +344,23 @@ type GenesisCreditClaim @entity(immutable: true) {
 
 # --- Staking / governance / cycle rewards / treasury ---------------------------------
 
+# Reverse map written once at settlement: the Incentivizer's treasury events
+# carry no verse id, so TreasuryActivity / GovernanceRewardClaim resolve theirs
+# through this row. Keyed by the incentivizer (one per verse).
+type GovernorDeployment @entity(immutable: true) {
+  id: ID! # {chainId}-{incentivizer}
+  chainId: Int!
+  verseId: BigInt!
+  governor: Bytes!
+  incentivizer: Bytes!
+  # Monotonic in-chain event order (blockNumber × 1e6 + logIndex). The backend
+  # cursors each feed on this single field, so no same-second tie-break (and no
+  # indexer tie-order assumption) is needed.
+  seq: BigInt! @index
+  blockTimestamp: BigInt!
+  tx: Bytes!
+}
+
 type GovernanceProposal @entity(immutable: false) {
   id: ID! # {chainId}-{governor}-{proposalId}
   chainId: Int!
@@ -385,10 +411,15 @@ type GovernanceRewardClaim @entity(immutable: true) {
   id: ID! # {chainId}-{incentivizer}-{cycleId}-{user}-{token}
   chainId: Int!
   incentivizer: Bytes!
+  # Reverse-mapped through GovernorDeployment; null only on a row indexed
+  # before that map existed.
+  verseId: BigInt
   cycleId: BigInt!
   user: Bytes!
   token: Bytes!
   amount: BigInt!
+  # Monotonic in-chain event order (blockNumber × 1e6 + logIndex).
+  seq: BigInt! @index
   blockTimestamp: BigInt!
   tx: Bytes!
 }
@@ -397,11 +428,16 @@ type TreasuryActivity @entity(immutable: true) {
   id: ID! # {chainId}-{incentivizer}-{cycleId}-{token}-{blockNumber}-{logIndex}
   chainId: Int!
   incentivizer: Bytes!
+  # Reverse-mapped through GovernorDeployment; null only on a row indexed
+  # before that map existed.
+  verseId: BigInt
   cycleId: BigInt!
   kind: String! # income | spend | sync
   token: Bytes!
   counterparty: Bytes
   amount: BigInt!
+  # Monotonic in-chain event order (blockNumber × 1e6 + logIndex).
+  seq: BigInt! @index
   blockTimestamp: BigInt!
   tx: Bytes!
 }
@@ -461,7 +497,9 @@ type Vault @entity(immutable: false) {
   deployedAt: BigInt! # DeployYieldVault event time = settlement = the inception age anchor
   firstAccrualAt: BigInt # first AccumulateYields (null = none yet → every window is at par)
   lastRate: BigInt! # latest AccumulateYields exchangeRate (assets per 1e18 shares)
-  lastRateAt: BigInt! # that accrual's block timestamp
+  # @index serves the rollup lane's per-round change-driven read (`lastRateAt_gte`); the
+  # request count stays flat but the server scan does not (rollup.ts header).
+  lastRateAt: BigInt! @index # that accrual's block timestamp
   totalAccrued: BigInt! # sum of yield amounts credited to holders (burn-when-empty excluded: it emits no event)
   # Share price at (lastRateAt - W) for the product windows, resolved by the mapping at the
   # last accrual (par = 1e18 when the vault had no accrual yet at that moment). The front end

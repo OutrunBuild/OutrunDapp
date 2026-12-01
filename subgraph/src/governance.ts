@@ -12,6 +12,7 @@ import {
   CycleStarted,
   RewardClaimed,
   TreasuryAssetSpendRecorded,
+  TreasuryBalanceSynced,
   TreasuryIncomeRecorded,
 } from '../generated/templates/GovernanceCycleIncentivizer/GovernanceCycleIncentivizer';
 import {
@@ -19,13 +20,20 @@ import {
   GovernanceProposal,
   GovernanceRewardClaim,
   GovernanceVote,
+  GovernorDeployment,
   TreasuryActivity,
 } from '../generated/schema';
 import { BigInt, Bytes, ethereum } from '@graphprotocol/graph-ts';
-import { chainId, chainIdInt, scopedId } from './utils';
+import { chainId, chainIdInt, eventSeq, scopedId } from './utils';
 
 function proposalId(governor: Bytes, proposalId: BigInt): string {
   return chainId() + '-' + governor.toHexString() + '-' + proposalId.toString();
+}
+
+/** Incentivizer -> verse id from the settlement reverse map; null before it exists. */
+function verseIdOf(incentivizer: Bytes): BigInt | null {
+  const deployment = GovernorDeployment.load(chainId() + '-' + incentivizer.toHexString());
+  return deployment === null ? null : deployment.verseId;
 }
 
 function setProposalStatus(governor: Bytes, id: BigInt, status: string, etaSeconds: BigInt | null): void {
@@ -130,10 +138,12 @@ export function handleRewardClaimed(event: RewardClaimed): void {
   );
   e.chainId = chainIdInt();
   e.incentivizer = event.address;
+  e.verseId = verseIdOf(event.address);
   e.cycleId = event.params.cycleId;
   e.user = event.params.user;
   e.token = event.params.token;
   e.amount = event.params.amount;
+  e.seq = eventSeq(event);
   e.blockTimestamp = event.block.timestamp;
   e.tx = event.transaction.hash;
   e.save();
@@ -145,11 +155,13 @@ function writeTreasury(kind: string, cycleId: BigInt, token: Bytes, counterparty
   );
   e.chainId = chainIdInt();
   e.incentivizer = event.address;
+  e.verseId = verseIdOf(event.address);
   e.cycleId = cycleId;
   e.kind = kind;
   e.token = token;
   e.counterparty = counterparty;
   e.amount = amount;
+  e.seq = eventSeq(event);
   e.blockTimestamp = event.block.timestamp;
   e.tx = event.transaction.hash;
   e.save();
@@ -161,4 +173,11 @@ export function handleTreasuryIncome(event: TreasuryIncomeRecorded): void {
 
 export function handleTreasurySpend(event: TreasuryAssetSpendRecorded): void {
   writeTreasury('spend', event.params.cycleId, event.params.token, event.params.receiver, event.params.amount, event);
+}
+
+export function handleTreasuryBalanceSynced(event: TreasuryBalanceSynced): void {
+  // A ledger re-sync means the governor's real balance was re-observed; the
+  // derived verse snapshot must re-read it. The event's amount is the ledger
+  // value, not the Governor's per-asset custody, so only the signal is used.
+  writeTreasury('sync', event.params.cycleId, event.params.token, null, event.params.balance, event);
 }

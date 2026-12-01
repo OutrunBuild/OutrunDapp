@@ -215,7 +215,7 @@ const STATIC_SOURCES = [
       ['DeployYieldVault', 'handleDeployYieldVault'],
       ['DeployGovernorAndIncentivizer', 'handleDeployGovernorAndIncentivizer'],
     ],
-    ['Verse', 'Vault'],
+    ['GovernorDeployment', 'Verse', 'Vault'],
   ],
 ];
 
@@ -322,6 +322,7 @@ const TEMPLATE_SOURCES = [
       ['RewardClaimed', 'handleRewardClaimed'],
       ['TreasuryIncomeRecorded', 'handleTreasuryIncome'],
       ['TreasuryAssetSpendRecorded', 'handleTreasurySpend'],
+      ['TreasuryBalanceSynced', 'handleTreasuryBalanceSynced'],
     ],
     ['GovernanceCycle', 'GovernanceRewardClaim', 'TreasuryActivity'],
   ],
