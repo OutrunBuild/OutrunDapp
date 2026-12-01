@@ -457,7 +457,7 @@ GitHub Actions 是唯一 CI。所有 PR 必须通过：
 
 涉及 ABI、chain、account、Privy、external wallet、EIP-7702、Kernel、交易或 subgraph 的变更增加 Anvil fork 和真实测试网套件。
 
-机器闸门为 `.githooks` + GitHub Actions 双轨。`.githooks` 已入库（`git config core.hooksPath .githooks` 挂载）：pre-commit 对 staged blob 跑 prettier 与 eslint（staged-blob 语义，`--no-verify` 绕过后须补跑全量）；pre-push 跑全仓 typecheck 与 vitest 全量（vitest 内含全部契约门禁 checker，清单见 `tests/unit/contract-gates.test.ts`）。CI 现状为上列契约的先导子集：typecheck、lint、format、vitest、冻结清单完整性与 ABI manifest 校验（`scripts/check-abi-manifest.mjs`）已接线（lint 存量债已清偿、阻断已恢复，见 §25）；生产构建与 Playwright 原型期走本地 `pnpm build` / `pnpm test:e2e`，未进 CI。
+机器闸门为 `.githooks` + GitHub Actions 双轨。`.githooks` 已入库（`git config core.hooksPath .githooks` 挂载）：pre-commit 对 staged blob 跑 prettier 与 eslint（staged-blob 语义，`--no-verify` 绕过后须补跑全量）；pre-push 跑全仓 typecheck 与 vitest 全量（vitest 内含全部契约门禁 checker，清单见 `tests/unit/contract-gates.test.ts`）；pre-push 先按推送区间做集成必跑提醒：命中 `lib/web3/`、`contracts/abi/`、`deployments/`、`subgraph/`、`tests/integration/` 时打印 AGENTS.md §9.3 的命令，并在终端交互下要求确认（`scripts/push-integration-reminder.sh`，无终端时只提醒不拦截）。CI 现状为上列契约的先导子集：typecheck、lint、format、vitest、冻结清单完整性与 ABI manifest 校验（`scripts/check-abi-manifest.mjs`）已接线（lint 存量债已清偿、阻断已恢复，见 §25）；生产构建与 Playwright 原型期走本地 `pnpm build` / `pnpm test:e2e`，未进 CI。
 
 Vercel 环境固定为：
 

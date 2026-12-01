@@ -12,5 +12,10 @@ set -euo pipefail
 repo_root="$(git rev-parse --show-toplevel)"
 cd "$repo_root"
 
+# Integration reminder (AGENTS.md §9.3): tests/integration is ANVIL_URL-gated and is not part of the
+# gates below, so a push touching the write-path surfaces names the mandatory run and asks for a
+# confirmation before the heavy gates spend their minutes. Reads the hook's stdin (ref lines).
+bash scripts/push-integration-reminder.sh
+
 pnpm typecheck
 pnpm test
