@@ -36,9 +36,9 @@ vi.mock('@/lib/web3/native-price', () => priceMock);
 
 const E = 10n ** 18n;
 const UASSET = {
-  UETH: '0x111644088892a3475920f34197413DF4e5330571',
-  UUSD: '0x2f5aEebaD7A7273d48fC1418bFDf61a3B0966D44',
-  UBNB: '0xb8dD7f57bfBd59BaBa3786b0CBA2344CC832347C',
+  UETH: '0x7dD6511202482Dd21f546F1a7f72ba5b1e5F785d',
+  UUSD: '0x4d137F48b56a8C2F25E82Ca60f67612b0963b0A9',
+  UBNB: '0xc69DcBfA2b99E03CBEfE4a22aFe4b8c5C95EdDCE',
 } as const;
 type UAssetSymbol = keyof typeof UASSET;
 

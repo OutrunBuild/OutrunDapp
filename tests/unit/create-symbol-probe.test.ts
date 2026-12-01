@@ -184,7 +184,7 @@ const SPOKE_CHAINS: ChainInfo[] = [
 // deployments/84532.json MemeverseRegistrarOmnichain — the real spoke table the venue branch reads.
 // Live-tested 2026-10-30: delivery WITH the headroomed drop lands (Registration event on the hub),
 // delivery WITHOUT value reverts InsufficientLzFee — the drop must ride as the lzReceive msg.value.
-const SPOKE_REGISTRAR = '0x965a10b7b6e937921a4f0e2acda4c56ab30f3086' as const;
+const SPOKE_REGISTRAR = '0x0b5b8da30c6888455b33cf96794345df94b3dd3c' as const;
 
 function renderSpokeForm() {
   return render(
@@ -685,7 +685,7 @@ describe('launch gate (disabled state mirrors the handler guard)', () => {
 // aligned silently at submission (useEnsureExecutionChain) — no switch prompt.
 describe('cross-chain launch (submit chain follows the page chain)', () => {
   // deployments/11155111.json MemeverseRegistrationCenter — the real hub table the venue branch reads
-  const CENTER = '0x6887a7d5799609fe6e7719E4441a33826e20e640' as const;
+  const CENTER = '0x4ec0c76643bCaFfB9213cD0840256Cb58Fe93397' as const;
   const HUB_CHAIN: ChainInfo = {
     chainId: GOV_CHAIN_ID,
     name: 'Base Sepolia',
