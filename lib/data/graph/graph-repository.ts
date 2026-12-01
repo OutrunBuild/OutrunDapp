@@ -6,14 +6,15 @@
 // and unit tests assert indexed data can never override those fields (receipts are RPC-only via
 // RpcOnchainRepository.getTransactionReceipt; stale indexes never judge transaction success).
 //
-// Index lag degrades SILENTLY (§9 + §24 erratum): every query reads the graph `_meta` block and
-// the RPC safe block side by side, then DISCARDS the comparison — a lagging index returns its
-// (slightly stale) aggregates unchanged, with no degraded/stale marker anywhere in the payload.
-// An unreachable safe-block reader does not take aggregates down with it.
+// Index lag degrades SILENTLY (§9 + §24 erratum): every document carries its own `_meta` block
+// and the payload drops it — a lagging index returns its (slightly stale) aggregates unchanged,
+// with no degraded/stale marker anywhere in the payload. The indexed-vs-target comparison that
+// can delay a read lives only in the post-write freshness gate (write-refresh-core), never on
+// the aggregate read path: an unreadable index head does not take aggregates down with it.
 import { getChainConfig, type ResolvedChain } from '../../web3/chains';
 import type { DataResult } from '../repository';
 import { createHttpGraphPort, type GraphPort } from './graph-port';
-import { readSeed, writeSeed, deleteSeed, deleteSeedsMatching } from '../persisted-swr';
+import { readSeed, writeSeed, deleteSeedsMatching } from '../persisted-swr';
 import { LruMap } from '../lru-map';
 
 const unavailable = <T>(
@@ -494,15 +495,28 @@ type ConfigResolver = (chainId: number) => ResolvedChain;
  *  construction site — the single match table for post-write invalidation. List/aggregate
  *  documents stay out of the verse-scoped pass (one verse's write does not flush whole-chain
  *  lists); they are dropped by the explicit chain-scoped `invalidateLists` instead. */
-const VERSE_DOC_VARIABLE_SHAPES: ReadonlyArray<readonly [prefix: string, shape: 'id' | 'ids']> = [
+export const VERSE_DOC_VARIABLE_SHAPES: ReadonlyArray<
+  readonly [prefix: string, shape: 'id' | 'ids']
+> = [
   ['query VerseDetail(', 'id'],
   ['query VerseParticipationLegs(', 'ids'],
   ['query VerseRaisedSums(', 'ids'],
+  // The stage-change log moves on every changeStage — the one document a stage write DOES
+  // move. Registered here (the gate-timeout path drops the verse scope) and below (the
+  // deferred stage-only pass only runs the chain pass).
+  ['query VerseStageChangeAt(', 'id'],
 ];
 
-/** List/aggregate document prefixes dropped by `invalidateLists` for one chain. */
-const LIST_DOC_PREFIXES: readonly string[] = [
-  'query VerseAggregates(',
+/** Document prefixes dropped by `invalidateLists` for one chain — everything cached on that
+ *  chain's endpoint that a write can move, and that is not already covered per verse. Kept as
+ *  a curated list (not "flush the endpoint") because the endpoint also holds one entry per
+ *  verse per document: a chain-wide sweep would cold-start every OTHER verse's detail page
+ *  after each write. Classification is mechanical — `tests/unit/data/graph-invalidation-
+ *  coverage.test.ts` fails when a document is in neither table nor `NOT_INVALIDATED`. */
+export const LIST_DOC_PREFIXES: readonly string[] = [
+  // No argument list: a document that takes no variables has no `(` after its name, so the
+  // prefix must stop at the name (an entry with `(` never matches the cache key).
+  'query VerseAggregates',
   'query VersePageRows(',
   'query VerseRaisedSums(',
   'query VerseParticipationLegs(',
@@ -512,7 +526,66 @@ const LIST_DOC_PREFIXES: readonly string[] = [
   'query VersePoolPrices(',
   'query VerseVolumes(',
   'query HomeMetrics(',
+  // Stage advance: the deployed-id set is filtered by stage, and the settlement log is what
+  // the locked-at fallback reads.
+  'query DeployedVerseIds',
+  'query VerseStageChangeAt(',
+  // Governance: propose/vote/claim writes move the cycle status and the proposal counts.
+  'query GovernanceStatus(',
+  // Pool fee APR (7d): swaps move the pools' fee windows, settlement adds the pools themselves.
+  'query PoolIdsByCurrencies(',
+  'query PoolLpFeeBuckets(',
+  'query PoolLpFees(',
 ];
+
+/** Documents that no post-write pass needs to drop, each with the reason it is out of scope.
+ *  A document missing from all three lists fails the coverage contract test — that is the
+ *  point of the list: a new document must be classified, never silently forgotten. */
+export const NOT_INVALIDATED: ReadonlyMap<string, string> = new Map([
+  [
+    'ParticipationHistory',
+    'address-keyed and consumed by no production read today (interface + tests only); a flush would refetch every reader’s history for one address’s write',
+  ],
+  [
+    'ReferralHistory',
+    'address-keyed, same as ParticipationHistory: no production consumer moves on a write',
+  ],
+  [
+    'VaultAccrualBefore',
+    'moved by keeper accrual (AccumulateYields), which no site write performs',
+  ],
+  [
+    'VaultAprStates',
+    'vault mapping maintained by accrual; deposits/redeems mint at the current rate, so a site write moves no sample',
+  ],
+]);
+
+/** Documents whose key space is bounded and chain-level — the only entries the Graph
+ *  namespace may persist. This is deliberately NOT `LIST_DOC_PREFIXES` (the post-write
+ *  invalidation drop table): that table also carries page/cursor/verse-id documents
+ *  (`VersePageRows`, `VerseCards`, `VerseRaisedSums`, …) whose keys grow with browsing.
+ *  Keep this list to documents with empty or fixed-per-chain variables. */
+export const PERSISTED_DOC_PREFIXES: readonly string[] = [
+  'query VerseAggregates',
+  'query DeployedVerseIds',
+  'query HomeMetrics(',
+];
+
+/** Safety cap for the Graph seed namespace; the allowlist keeps it far below this. */
+const PERSIST_SEED_MAX_ENTRIES = 256;
+
+function isPersistableDocument(document: string): boolean {
+  return PERSISTED_DOC_PREFIXES.some((prefix) => document.startsWith(prefix));
+}
+
+/** `writeSeed` gets raw `endpoint|document|variables` keys, so the same allowlist must be
+ *  expressible as a key predicate for the prune that removes legacy/out-of-scope entries. */
+export function isPersistableSeedKey(key: string): boolean {
+  const sep = key.indexOf('|');
+  const sep2 = key.indexOf('|', sep + 1);
+  if (sep < 0 || sep2 < 0) return false;
+  return isPersistableDocument(key.slice(sep + 1, sep2));
+}
 
 /** Match a `endpoint|document|variables` cache/seed key against one verse id. Shared by the
  *  in-memory Map pass and the disk-seed pass so both layers drop exactly the same keys. */
@@ -600,14 +673,19 @@ class GraphRepository implements GraphOnchainRepository {
     run: () => Promise<DataResult<T>>,
   ): Promise<DataResult<T>> {
     const key = endpoint + '|' + document + '|' + JSON.stringify(variables);
+    // Disk persistence is admission-controlled: only the bounded chain-level documents above
+    // reach the seed file. Per-verse/page/cursor keys stay memory-only (the file rewrite is
+    // O(whole namespace) per write and their key space grows with browsing).
+    const persistNs = this.persistNs;
+    const persist = persistNs != null && isPersistableDocument(document);
     let created = this.cache.get(key);
     if (created === undefined) {
       created = { at: 0, settled: null, inflight: null, lastFailedAt: null };
       // cold process: seed from the disk seed store so the first hit serves the last ok
       // value instantly (stale) instead of paying the network round trip. The seed's settle
       // time rides into `at` — its age decides whether that shortcut is still allowed below.
-      if (this.persistNs) {
-        const seed = readSeed<DataResult<never>>(this.persistNs, key);
+      if (persist) {
+        const seed = readSeed<DataResult<never>>(persistNs!, key, this.ttlMs * 2, this.now);
         if (seed?.value && seed.value.status === 'ok') {
           created.settled = seed.value;
           created.at = seed.at;
@@ -631,7 +709,7 @@ class GraphRepository implements GraphOnchainRepository {
           return unavailable<T>('rpc-error', detail);
         })
         .then((value: DataResult<T>) => {
-          // A post-write invalidation detaches this entry (Map delete + deleteSeed); a detached
+          // A post-write invalidation detaches this entry (Map delete + seed sweep); a detached
           // settle must not re-publish pre-write data into the disk seed.
           if (this.cache.get(key) !== entry) return value;
           entry.inflight = null;
@@ -639,7 +717,13 @@ class GraphRepository implements GraphOnchainRepository {
             entry.at = this.now();
             entry.lastFailedAt = null;
             entry.settled = value as DataResult<never>;
-            if (this.persistNs) writeSeed(this.persistNs, key, entry.at, value);
+            if (persist) {
+              writeSeed(persistNs!, key, entry.at, value, {
+                maxAgeMs: this.ttlMs * 2,
+                maxEntries: PERSIST_SEED_MAX_ENTRIES,
+                keep: isPersistableSeedKey,
+              });
+            }
           } else {
             entry.at = 0;
             entry.lastFailedAt = this.now();
@@ -1563,12 +1647,11 @@ class GraphRepository implements GraphOnchainRepository {
       // Deleting the Map key detaches any in-flight refresh: its settle writes the detached
       // entry and cannot resurrect the key, so the next read is a cold blocking fetch.
       this.cache.delete(key);
-      if (this.persistNs) deleteSeed(this.persistNs, key);
     }
     // Seeds survive restarts, so the seed file holds verse-scoped keys this process's Map
     // never materialized (nothing read here since the last boot). Enumerate the disk
-    // keyspace with the same predicate — Map-borrowed deletion would leave those seeds in
-    // place and the next cold start would serve the pre-write value.
+    // keyspace with the same predicate — one sweep covers both the in-memory hits above and
+    // the restart leftovers (per-key `deleteSeed` would rewrite the whole file N times).
     if (this.persistNs) deleteSeedsMatching(this.persistNs, matches);
   }
 

@@ -133,6 +133,16 @@ class StubGraphPort implements GraphPort {
         meta: { block: { number: this.metaBlock, hasIndexingErrors: false } },
       };
     }
+    // DAO sidecar: one active cycle, two proposals (one of them still active)
+    if (document.includes('query GovernanceStatus(')) {
+      return {
+        data: {
+          governanceCycles: [{ status: 'active' }],
+          governanceProposals: [{ status: 'active' }, { status: 'executed' }],
+        } as unknown as T,
+        meta: { block: { number: this.metaBlock, hasIndexingErrors: false } },
+      };
+    }
     // Stage-change point read: one Unlocked transition for verse 5, none for any other
     if (document.includes('query VerseStageChangeAt(')) {
       return {
@@ -958,5 +968,48 @@ describe('⑤ list-path query shapes', () => {
     await repo.getVersePage(421614, { stage: 'genesis' }, 24, 0);
     await repo.getVersePoolPrices(421614, [1n]);
     expect(port.calls).toBe(before + 2);
+  });
+
+  // The documents a write actually moves, beyond the page rows: each pair warms the cache,
+  // drops it, and proves the next read really goes back to the port (no TTL luck).
+  it('invalidateLists drops the settlement- and swap-driven documents too', async () => {
+    const port = new StubGraphPort();
+    let clock = 1_000_000;
+    const repo = build(port, () => clock);
+    clock += 1;
+    const warm = async () => {
+      // Argument-less documents: the prefix must stop at the name (an entry with `(` matches
+      // no key at all, which is how the aggregates flush silently stopped working).
+      await repo.getVerseSummaries(421614);
+      await repo.getDeployedVerseIds(421614);
+      await repo.getGovernanceStatus(421614, '0xgov', '0xinc', 1n);
+      await repo.getPoolLpFeesSince(421614, ['0xcur'], 1_700_000_000);
+      await repo.getVerseUnlockedAt(421614, 5n);
+    };
+    await warm();
+    const before = port.calls;
+    await warm();
+    expect(port.calls).toBe(before); // all served from cache
+
+    repo.invalidateLists(421614);
+    await warm();
+    expect(port.calls).toBeGreaterThan(before);
+  });
+
+  it('invalidateVerse drops the stage-change log, leaving another verse’s entry alone', async () => {
+    const port = new StubGraphPort();
+    let clock = 1_000_000;
+    const repo = build(port, () => clock);
+    clock += 1;
+    const warm = async (verseId: bigint) => repo.getVerseUnlockedAt(421614, verseId);
+    await warm(5n);
+    await warm(6n);
+    const before = port.calls;
+
+    repo.invalidateVerse(5n);
+    await warm(5n);
+    expect(port.calls).toBe(before + 1); // this verse refetched
+    await warm(6n);
+    expect(port.calls).toBe(before + 1); // the other verse stayed warm
   });
 });

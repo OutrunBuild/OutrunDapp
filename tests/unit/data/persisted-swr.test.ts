@@ -61,4 +61,40 @@ describe('persisted-swr (same-machine disk seed store)', () => {
     };
     expect(parsed.verse).toEqual({ at: 20, value: { v: 20 } });
   });
+
+  it('drops a seed older than the caller max age instead of returning it', () => {
+    const ns = freshNamespace();
+    const now = 1_000_000;
+    writeSeed(ns, 'old', now - 10_000, 'old');
+    expect(readSeed(ns, 'old', 5_000, () => now)).toBeNull();
+    expect(readSeed(ns, 'old', 20_000, () => now)).toEqual({ at: now - 10_000, value: 'old' });
+  });
+
+  it('prunes keys rejected by the keep predicate in the same write', () => {
+    const ns = freshNamespace();
+    writeSeed(ns, 'drop', 1, 'D');
+    writeSeed(ns, 'new', 100, 'N', { keep: (key) => key !== 'drop' });
+    expect(readSeed(ns, 'drop')).toBeNull();
+    expect(readSeed(ns, 'new')).toEqual({ at: 100, value: 'N' });
+  });
+
+  it('prunes entries older than the write max age in the same write', () => {
+    const ns = freshNamespace();
+    writeSeed(ns, 'old', 1, 'O');
+    writeSeed(ns, 'new', 100, 'N', { maxAgeMs: 50 });
+    expect(readSeed(ns, 'old')).toBeNull();
+    expect(readSeed(ns, 'new')).toEqual({ at: 100, value: 'N' });
+  });
+
+  it('evicts the oldest entries when the namespace cap is exceeded', () => {
+    const ns = freshNamespace();
+    // Insertion order (a, b, c) deliberately differs from at order (b, c, a): an eviction
+    // that follows Map insertion order would drop `a`, not `b`.
+    writeSeed(ns, 'a', 300, 'A');
+    writeSeed(ns, 'b', 100, 'B');
+    writeSeed(ns, 'c', 200, 'C', { maxEntries: 2 });
+    expect(readSeed(ns, 'a')).toEqual({ at: 300, value: 'A' });
+    expect(readSeed(ns, 'b')).toBeNull();
+    expect(readSeed(ns, 'c')).toEqual({ at: 200, value: 'C' });
+  });
 });

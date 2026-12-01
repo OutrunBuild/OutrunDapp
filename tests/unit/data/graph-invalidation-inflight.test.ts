@@ -1,7 +1,8 @@
-// invalidateVerse detaches the Map entry and deletes the seed; a refresh that was already in
-// flight must not re-publish its pre-write value into the disk seed afterwards (the write-refresh
-// converge-once contract, docs/engineering/performance.md). The seed store is mocked so the
-// detached-settle write is observable per key.
+// invalidateVerse detaches the Map entry and sweeps the seed namespace; a refresh that was
+// already in flight must not re-publish its pre-write value into the disk seed afterwards (the
+// write-refresh converge-once contract, docs/engineering/performance.md). Per-verse documents
+// are memory-only now, so the seed write is observed on a persistable chain-level document.
+// The seed store is mocked so the detached-settle write is observable per key.
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { buildGraphRepository } from '../../../lib/data/graph/graph-repository';
 import type { GraphPort, GraphResponse } from '../../../lib/data/graph/graph-port';
@@ -93,32 +94,62 @@ beforeEach(() => {
 });
 
 describe('invalidateVerse vs an in-flight graph refresh', () => {
-  it('a settle after invalidation answers its caller but never rewrites the seed', async () => {
+  it('invalidateVerse sweeps the verse keys; the in-flight read still answers', async () => {
     const port = new DeferredPort();
     const repo = make(port);
     const pending = repo.getVerseDetail(421614, 1n); // cold key: the first fetch blocks
     expect(port.calls).toBe(1);
 
-    seedMock.writeSeed.mockClear();
     seedMock.deleteSeed.mockClear();
+    seedMock.deleteSeedsMatching.mockClear();
     repo.invalidateVerse(1n);
-    expect(seedMock.deleteSeed).toHaveBeenCalledWith(
+    // One disk sweep replaces the per-key deleteSeed loop; the predicate still matches the
+    // detached verse's keys (including restart leftovers the Map never materialized).
+    expect(seedMock.deleteSeed).not.toHaveBeenCalled();
+    expect(seedMock.deleteSeedsMatching).toHaveBeenCalledWith(
       'test-graph-inflight',
-      expect.stringContaining('query VerseDetail('),
+      expect.any(Function),
     );
+    const matches = seedMock.deleteSeedsMatching.mock.calls[0]![1] as (key: string) => boolean;
+    expect(
+      matches(
+        'https://api.thegraph.com/deployments/id/arb|query VerseDetail($id: BigInt!)|{"id":"1"}',
+      ),
+    ).toBe(true);
 
     port.settle(DETAIL_DATA);
     const result = await pending;
     expect(result.status).toBe('ok'); // the already-issued read still serves its caller
-    // …but the detached settle must not re-publish the pre-write value into the seed.
+  });
+
+  it('a detached aggregate settle never rewrites the seed', async () => {
+    const port = new DeferredPort();
+    const repo = make(port);
+    const pending = repo.getVerseSummaries(421614); // persistable chain-level key
+    expect(port.calls).toBe(1);
+
+    seedMock.writeSeed.mockClear();
+    repo.invalidateLists(421614);
+    port.settle(DETAIL_DATA);
+    const result = await pending;
+    expect(result.status).toBe('ok');
+    // The detach guard in cached() is what keeps this pre-write snapshot off the disk; a
+    // removed guard would write the settled aggregate back and break converge-once.
     expect(seedMock.writeSeed).not.toHaveBeenCalled();
   });
 
-  it('a settle on an entry that still owns its key keeps writing the seed', async () => {
+  it('a settle on a persistable chain-level document keeps writing the seed', async () => {
     const port = new DeferredPort();
     const repo = make(port);
-    const pending = repo.getVerseDetail(421614, 1n);
+    const pending = repo.getVerseSummaries(421614);
     expect(port.calls).toBe(1);
+
+    expect(seedMock.readSeed).toHaveBeenCalledWith(
+      'test-graph-inflight',
+      expect.stringContaining('query VerseAggregates'),
+      120_000,
+      expect.any(Function),
+    );
 
     port.settle(DETAIL_DATA);
     await pending;
@@ -126,9 +157,14 @@ describe('invalidateVerse vs an in-flight graph refresh', () => {
     expect(seedMock.writeSeed).toHaveBeenCalledTimes(1);
     expect(seedMock.writeSeed).toHaveBeenCalledWith(
       'test-graph-inflight',
-      expect.stringContaining('query VerseDetail('),
+      expect.stringContaining('query VerseAggregates'),
       0,
       expect.objectContaining({ status: 'ok' }),
+      expect.objectContaining({
+        maxAgeMs: 120_000,
+        maxEntries: 256,
+        keep: expect.any(Function),
+      }),
     );
   });
 });

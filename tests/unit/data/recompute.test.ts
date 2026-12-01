@@ -1,9 +1,9 @@
-// Write-after-write visibility (spec §7.4): a confirmed write asks the worker's loopback
-// recompute endpoint to materialise the verse row and its market cap now, instead of waiting up
-// to the structure lane's cadence. The wire contract is pinned by the backend: POST
-// /recompute, `x-recompute-token`, body `{ chainId, verseId }` with verseId as a DECIMAL STRING
-// (JSON numbers above 2^53 are already rounded by JSON.parse). Any failure is a `false` result
-// with a log line — never an exception into the write path.
+// Write-after-write visibility (spec §7, the recompute paragraph): a confirmed write asks the
+// worker's loopback recompute endpoint to materialise the verse row and its market cap now,
+// instead of waiting up to the structure lane's cadence. The wire contract is pinned by the
+// backend: POST /recompute, `x-recompute-token`, body `{ chainId, verseId }` with verseId as a
+// DECIMAL STRING (JSON numbers above 2^53 are already rounded by JSON.parse). Any failure is a
+// `false` result with a log line — never an exception into the write path.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { recomputeVerse } from '../../../lib/data/recompute';
@@ -83,6 +83,7 @@ describe('write-refresh with the recompute endpoint down', () => {
     recompute: (chainId: number, verseId: string) => Promise<boolean>;
   }): WriteRefreshDeps => ({
     getWriteBlock: async () => null,
+    getReceiptBlock: async () => null,
     getIndexedBlock: async () => null,
     getStageHead: async () => null,
     invalidateVerse: (verseId) => {
@@ -95,6 +96,8 @@ describe('write-refresh with the recompute endpoint down', () => {
     },
     recompute: state.recompute,
     invalidateRanked: () => {},
+    // An ordinary (non stage-only) write never defers anything.
+    deferAfterResponse: () => {},
     sleep: async () => {},
   });
 

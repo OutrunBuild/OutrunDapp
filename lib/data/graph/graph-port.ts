@@ -1,7 +1,7 @@
 // Graph query port: the interface-level mock point for everything subgraph-sourced (§11.1).
 // Every response carries its own `_meta { block { number } hasIndexingErrors }` — documents are
 // composed by the repository with that fragment appended, so each round trip self-reports its
-// index position for the silent-degrade comparison in graph-repository.ts.
+// index position; the payload then drops it and the read degrades silently.
 export type GraphMeta = {
   block: { number: number; hasIndexingErrors: boolean };
 };

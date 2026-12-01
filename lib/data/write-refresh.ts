@@ -7,6 +7,8 @@
 //
 // Importing it stays side-effect-free.
 
+import { after } from 'next/server';
+
 import { getGraphRepository } from '@/lib/data/graph/graph-repository';
 import { invalidateRankedPages } from '@/lib/data/metrics-repository';
 import { getOnchainRepository } from '@/lib/data/repository';
@@ -16,31 +18,26 @@ import {
   invalidateVerseConfig,
 } from '@/lib/data/onchain-source';
 
-import { orchestrateVerseRefresh } from './write-refresh-core';
+import { orchestrateVerseRefresh, type VerseRefreshInput } from './write-refresh-core';
 import { recomputeVerse } from './recompute';
 
-export async function refreshVerseAfterWrite(input: {
-  chainId: number;
-  verseId: string;
-  /** The write's tx hash — gates subgraph freshness on the receipt's own block. */
-  txHash?: string;
-  /** Stage-advance write (changeStage): no subgraph-aggregated value moves, so the refresh
-   *  gates on the launcher's served stage instead of the subgraph index and skips the graph
-   *  tier. The value is the stage the write is expected to have entered (latency hint only —
-   *  a misprediction burns the bounded gate; the render always shows the true head read). */
-  stageOnly?: 'locked' | 'refund';
-}): Promise<void> {
+export async function refreshVerseAfterWrite(input: VerseRefreshInput): Promise<void> {
+  // The write's own block, receipt only — null when the hash is absent or unreadable.
+  const receiptBlock = async (chainId: number, txHash: string | null): Promise<number | null> => {
+    if (!txHash) return null;
+    const receipt = await getOnchainRepository().getTransactionReceipt(chainId, txHash);
+    return receipt.status === 'ok' && receipt.data ? receipt.data.blockNumber : null;
+  };
   await orchestrateVerseRefresh(
     {
       getWriteBlock: async (chainId, txHash) => {
-        if (txHash) {
-          const receipt = await getOnchainRepository().getTransactionReceipt(chainId, txHash);
-          if (receipt.status === 'ok' && receipt.data) return receipt.data.blockNumber;
-        }
+        const exact = await receiptBlock(chainId, txHash);
+        if (exact != null) return exact;
         // No hash (or receipt unreadable): the finality-lagged head is the best stand-in.
         const block = await getOnchainRepository().getSafeBlockNumber(chainId);
         return block.status === 'ok' ? block.data : null;
       },
+      getReceiptBlock: receiptBlock,
       getIndexedBlock: (chainId) => getGraphRepository().getIndexedBlock(chainId),
       getStageHead: async (chainId, verseId) => {
         const stage = await getOnchainRepository().getVerseStage(chainId, verseId);
@@ -58,9 +55,19 @@ export async function refreshVerseAfterWrite(input: {
       // Prime the write chain's view as well as the governance canonical: the detail page
       // renders the ?chain= view chain, so a spoke write must warm that chain's row too.
       primeVerse: (verseId) => Promise.all([getVerse(verseId), getVerse(verseId, input.chainId)]),
-      // Spec §7.4: materialise the derived-index row now instead of waiting for the lanes.
+      // Spec §7 (recompute paragraph): materialise the derived-index row now instead of waiting
+      // for the lanes.
       recompute: (chainId, verseId) => recomputeVerse({ chainId, verseId }),
       invalidateRanked: () => invalidateRankedPages(),
+      // The stage-only track converges the derived row after this response is sent: the
+      // caller's own render must not sit on the subgraph index (see write-refresh-core).
+      deferAfterResponse: (task) => {
+        try {
+          after(task);
+        } catch {
+          // No request scope to defer into (script/cron): the structure lane still covers the row.
+        }
+      },
       sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
     },
     input,

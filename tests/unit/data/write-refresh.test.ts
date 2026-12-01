@@ -4,7 +4,9 @@
 // under a fresh timestamp and reset the stale value's TTL clock. Past the bounded gate
 // deadline the refresh proceeds anyway (best-effort). Stage-only writes (changeStage) gate
 // on the SERVED stage instead — a write that moves no subgraph-aggregated value must not
-// wait on the graph index, and its graph tier stays untouched when the gate matches.
+// wait on the graph index, and its graph tier stays untouched when the gate matches. The one
+// derived column it does move (`verse_metrics.stage`, the discovery tab filter) converges on
+// the deferred track below.
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -25,12 +27,19 @@ type DepState = {
   stageHead?: Array<'genesis' | 'refund' | 'locked' | 'unlocked' | null>;
   recomputed?: number;
   invalidatedRanked?: number;
-  /** Call order of the derived-index steps, for the post-recompute invalidation contract. */
+  /** Call order of the derived-index steps, for the invalidation/recompute contract. */
   order?: string[];
+  /** Tasks the host would run after the response (server action: `after()`). */
+  deferred?: Array<() => Promise<void>>;
+  /** Make the worker endpoint answer false (refused/gave up). */
+  recomputeFails?: boolean;
+  /** Receipt block for the deferred track; undefined = same as `head`, null = unconfirmable. */
+  receiptBlock?: number | null;
 };
 
 const depsOf = (state: DepState): WriteRefreshDeps => ({
   getWriteBlock: async () => state.head,
+  getReceiptBlock: async () => (state.receiptBlock === undefined ? state.head : state.receiptBlock),
   getIndexedBlock: async () => {
     const next = state.indexed.length > 1 ? state.indexed.shift() : state.indexed[0];
     return next ?? null;
@@ -45,6 +54,7 @@ const depsOf = (state: DepState): WriteRefreshDeps => ({
   },
   invalidateLists: (chainId) => {
     state.invalidatedLists = chainId;
+    state.order?.push('invalidateLists');
   },
   invalidateVerseConfig: (verseId) => {
     state.invalidatedConfig = verseId;
@@ -56,16 +66,24 @@ const depsOf = (state: DepState): WriteRefreshDeps => ({
   recompute: async () => {
     state.recomputed = (state.recomputed ?? 0) + 1;
     state.order?.push('recompute');
-    return true;
+    return state.recomputeFails !== true;
   },
   invalidateRanked: () => {
     state.invalidatedRanked = (state.invalidatedRanked ?? 0) + 1;
     state.order?.push('invalidateRanked');
   },
+  deferAfterResponse: (task) => {
+    (state.deferred ??= []).push(task);
+  },
   sleep: async () => {
     state.sleeps += 1;
   },
 });
+
+/** Run the tasks the host defers past the response — the write's own round trip never does. */
+const runDeferred = async (state: DepState): Promise<void> => {
+  for (const task of state.deferred ?? []) await task();
+};
 
 describe('orchestrateVerseRefresh', () => {
   it('index already past the head: invalidates and primes with zero waiting', async () => {
@@ -103,7 +121,7 @@ describe('orchestrateVerseRefresh', () => {
     // the first drop happens before the write is materialised; the second one follows it, so
     // a page read between the two cannot pin the pre-recompute row past the invalidation
     expect(state.invalidatedRanked).toBe(1);
-    expect(state.order).toEqual(['recompute', 'invalidateRanked']);
+    expect(state.order).toEqual(['invalidateLists', 'recompute', 'invalidateRanked']);
   });
 
   it('leaves the ranked pages alone when the recompute is skipped', async () => {
@@ -182,7 +200,7 @@ describe('orchestrateVerseRefresh', () => {
     expect(state.invalidatedVerse).toBe(21n);
   });
 
-  it('meta read failing (graph tier unreadable): short-circuits after 2 attempts, not 6', async () => {
+  it('meta read failing (graph tier unreadable): short-circuits after 2 attempts, not 18', async () => {
     // The 84532 live failure mode: `_meta` returns garbage on every poll, so the gate can
     // never confirm — burning the full 9s before every write's refresh made the post-write
     // repaint land mid-next-task. A tier that cannot even serve its index head is not the
@@ -221,7 +239,7 @@ describe('orchestrateVerseRefresh', () => {
     expect(state.primed).toBe('21');
   });
 
-  it('a tier that reported once then died keeps the full 6-attempt window (sawIndexed sticky)', async () => {
+  it('a tier that reported once then died keeps the full 18-attempt window (sawIndexed sticky)', async () => {
     const state: DepState = {
       head: 100,
       indexed: [99, null],
@@ -286,7 +304,7 @@ describe('orchestrateVerseRefresh', () => {
   it('stage-only, served stage already fresh: zero waits, graph tier untouched', async () => {
     const state: DepState = {
       head: 100,
-      indexed: [],
+      indexed: [105],
       sleeps: 0,
       invalidatedVerse: null,
       invalidatedLists: null,
@@ -295,6 +313,8 @@ describe('orchestrateVerseRefresh', () => {
       primeFails: false,
       stageHead: ['locked'],
       recomputed: 0,
+      invalidatedRanked: 0,
+      order: [],
     };
     await orchestrateVerseRefresh(depsOf(state), {
       chainId: 97,
@@ -302,19 +322,21 @@ describe('orchestrateVerseRefresh', () => {
       stageOnly: 'locked',
     });
     expect(state.sleeps).toBe(0);
-    // A stage advance moves no graph value — dropping its caches would only reset TTLs on
-    // identical rows, and the recompute lanes would read a not-yet-indexed stage.
+    // A stage advance moves no graph-AGGREGATED value — dropping those caches would only reset
+    // TTLs on identical rows, and the recompute would read a not-yet-indexed stage.
     expect(state.invalidatedVerse).toBeNull();
     expect(state.invalidatedLists).toBeNull();
     expect(state.recomputed).toBe(0);
     expect(state.invalidatedConfig).toBe('21');
     expect(state.primed).toBe('21');
+    // The derived `stage` column did move, though — the deferred track owns it, not this trip.
+    expect(state.deferred).toHaveLength(1);
   });
 
   it('stage-only, stale served stage: polls until it flips, then skips the graph tier', async () => {
     const state: DepState = {
       head: 100,
-      indexed: [],
+      indexed: [105],
       sleeps: 0,
       invalidatedVerse: null,
       invalidatedLists: null,
@@ -323,6 +345,8 @@ describe('orchestrateVerseRefresh', () => {
       primeFails: false,
       stageHead: ['genesis', 'genesis', 'locked'],
       recomputed: 0,
+      invalidatedRanked: 0,
+      order: [],
     };
     await orchestrateVerseRefresh(depsOf(state), {
       chainId: 97,
@@ -334,6 +358,7 @@ describe('orchestrateVerseRefresh', () => {
     expect(state.invalidatedLists).toBeNull();
     expect(state.recomputed).toBe(0);
     expect(state.primed).toBe('21');
+    expect(state.deferred).toHaveLength(1);
   });
 
   it('stage-only, wrong expectation: burns the bounded gate and falls to the full tail', async () => {
@@ -381,5 +406,184 @@ describe('orchestrateVerseRefresh', () => {
     expect(state.sleeps).toBe(18);
     expect(state.invalidatedVerse).toBe(21n);
     expect(state.primed).toBe('21');
+  });
+
+  it('stage-only, deferred convergence lands the derived row once the index passes', async () => {
+    const state: DepState = {
+      head: 100,
+      indexed: [105],
+      sleeps: 0,
+      invalidatedVerse: null,
+      invalidatedLists: null,
+      invalidatedConfig: null,
+      primed: null,
+      primeFails: false,
+      stageHead: ['locked'],
+      recomputed: 0,
+      invalidatedRanked: 0,
+      order: [],
+    };
+    await orchestrateVerseRefresh(depsOf(state), {
+      chainId: 97,
+      verseId: '21',
+      stageOnly: 'locked',
+    });
+    // Nothing of the derived track may land inside the caller's own round trip.
+    expect(state.invalidatedLists).toBeNull();
+    await runDeferred(state);
+    // `stage` is the discovery tab's filter key: once the index has the write, the list caches
+    // drop and the worker materialises the row — then the pages drop again behind it.
+    expect(state.invalidatedLists).toBe(97);
+    expect(state.recomputed).toBe(1);
+    expect(state.invalidatedRanked).toBe(1);
+    expect(state.order).toEqual(['invalidateLists', 'recompute', 'invalidateRanked']);
+    // The graph aggregate tier is still untouched: no verse-scoped drop.
+    expect(state.invalidatedVerse).toBeNull();
+  });
+
+  it('stage-only, deferred convergence waits for the index before dropping anything', async () => {
+    const state: DepState = {
+      head: 100,
+      indexed: [90, 95, 105],
+      sleeps: 0,
+      invalidatedVerse: null,
+      invalidatedLists: null,
+      invalidatedConfig: null,
+      primed: null,
+      primeFails: false,
+      stageHead: ['locked'],
+      recomputed: 0,
+      invalidatedRanked: 0,
+      order: [],
+    };
+    await orchestrateVerseRefresh(depsOf(state), {
+      chainId: 97,
+      verseId: '21',
+      stageOnly: 'locked',
+    });
+    expect(state.invalidatedLists).toBeNull();
+    await runDeferred(state);
+    // Dropping before the index catches up would re-pin the pre-write row under a fresh TTL.
+    expect(state.sleeps).toBe(2);
+    expect(state.invalidatedLists).toBe(97);
+    expect(state.recomputed).toBe(1);
+  });
+
+  it('stage-only, an index that never catches up leaves the row to the lane', async () => {
+    const state: DepState = {
+      head: 100,
+      indexed: [90],
+      sleeps: 0,
+      invalidatedVerse: null,
+      invalidatedLists: null,
+      invalidatedConfig: null,
+      primed: null,
+      primeFails: false,
+      stageHead: ['locked'],
+      recomputed: 0,
+      invalidatedRanked: 0,
+      order: [],
+    };
+    await orchestrateVerseRefresh(depsOf(state), {
+      chainId: 97,
+      verseId: '21',
+      stageOnly: 'locked',
+    });
+    await runDeferred(state);
+    // Bounded, and wider than the inline deadline — the deferred track is off the round trip but
+    // still gives the structure lane's own cadence the last word.
+    expect(state.sleeps).toBeGreaterThan(18);
+    expect(state.invalidatedLists).toBeNull();
+    expect(state.recomputed).toBe(0);
+  });
+
+  it('stage-only, worker endpoint down: the derived read caches drop anyway', async () => {
+    const state: DepState = {
+      head: 100,
+      indexed: [105],
+      sleeps: 0,
+      invalidatedVerse: null,
+      invalidatedLists: null,
+      invalidatedConfig: null,
+      primed: null,
+      primeFails: false,
+      stageHead: ['locked'],
+      recomputeFails: true,
+      recomputed: 0,
+      invalidatedRanked: 0,
+      order: [],
+    };
+    await orchestrateVerseRefresh(depsOf(state), {
+      chainId: 97,
+      verseId: '21',
+      stageOnly: 'locked',
+    });
+    await runDeferred(state);
+    // A refused endpoint is routine: the 10s page / 60s stage-probe caches must not keep the
+    // old tab alive on their own.
+    expect(state.invalidatedLists).toBe(97);
+    expect(state.recomputed).toBe(1);
+    // Nothing was materialised, so there is no second page drop to make.
+    expect(state.invalidatedRanked).toBe(0);
+  });
+
+  it('stage-only, no receipt block: the deferred track gives up instead of guessing', async () => {
+    const state: DepState = {
+      head: 100,
+      indexed: [105],
+      sleeps: 0,
+      invalidatedVerse: null,
+      invalidatedLists: null,
+      invalidatedConfig: null,
+      primed: null,
+      primeFails: false,
+      stageHead: ['locked'],
+      receiptBlock: null,
+      recomputed: 0,
+      invalidatedRanked: 0,
+      order: [],
+    };
+    await orchestrateVerseRefresh(depsOf(state), {
+      chainId: 97,
+      verseId: '21',
+      stageOnly: 'locked',
+    });
+    await runDeferred(state);
+    // `getWriteBlock`'s safe-head fallback can sit BEFORE a just-mined write, so the deferred
+    // gate takes the receipt block or gives up — the lane's cadence owns the row otherwise.
+    expect(state.sleeps).toBe(0);
+    expect(state.invalidatedLists).toBeNull();
+    expect(state.recomputed).toBe(0);
+  });
+
+  it('stage-only, gate timed out: the deferred track still converges once the index passes', async () => {
+    const state: DepState = {
+      head: 100,
+      indexed: [105],
+      sleeps: 0,
+      invalidatedVerse: null,
+      invalidatedLists: null,
+      invalidatedConfig: null,
+      primed: null,
+      primeFails: false,
+      stageHead: ['refund'],
+      recomputed: 0,
+      invalidatedRanked: 0,
+      order: [],
+    };
+    await orchestrateVerseRefresh(depsOf(state), {
+      chainId: 97,
+      verseId: '21',
+      stageOnly: 'locked',
+    });
+    // The tail had to invalidate on an outcome it could not confirm; nothing is deferred yet.
+    expect(state.recomputed).toBe(1);
+    expect(state.deferred).toHaveLength(1);
+    await runDeferred(state);
+    // The deferred pass retries that convergence once the index really serves the write. Its
+    // drop is the one that matters here: the inline pair ran while the index still trailed.
+    expect(state.recomputed).toBe(2);
+    expect(state.invalidatedLists).toBe(97);
+    expect(state.invalidatedRanked).toBe(2);
   });
 });

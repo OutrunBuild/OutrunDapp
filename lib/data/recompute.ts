@@ -1,6 +1,7 @@
-// Write-after-write visibility (spec §7.4): the worker's loopback recompute endpoint forces the
-// just-written verse through the structure lane (insert-if-missing) and the price lane, so its
-// row and market cap exist before the 5-minute lane cadence reaches them.
+// Write-after-write visibility (spec §7, the recompute paragraph): the worker's loopback
+// recompute endpoint forces the just-written verse through the structure lane
+// (insert-if-missing) and the price lane, so its row and market cap exist before the
+// 5-minute lane cadence reaches them.
 //
 // WIRE CONTRACT (pinned by OutrunBackend/src/recompute.ts):
 //   POST http://127.0.0.1:4176/recompute
