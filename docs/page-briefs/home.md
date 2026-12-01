@@ -16,7 +16,7 @@
 
 | 组件 | 职责 | 实现锚点 |
 |---|---|---|
-| SiteFooter | 品牌字标+一句话陈述；Protocol 组（发现页链接、#engines、#lifecycle 锚点）；Resources 组（OutrunBook 文档、GitHub 外链）；社交位（X/Discord/Telegram 根域名占位——官方账号链接待定，GitHub 真链）；© 2026+tagline | `home-page.tsx` SiteFooter |
+| SiteFooter | 品牌字标+一句话陈述；Protocol 组（发现页链接、#engines、#lifecycle 锚点）；Resources 组（OutrunBook 文档、GitHub 外链）；社交位（仅 GitHub 真链；X/Discord/Telegram 官方账号待拍板，未定前不上线）；© 2026+tagline | `home-page.tsx` SiteFooter |
 | Hero 定位区 | 标题（lead+accent 两段式，accent 多行折行渲染、句号单独着色）+副文案+主 CTA（→`/memeverse/explore`） | `.home-hero` |
 | 证据带（proof band） | 3 个数字：协议内 uAsset 供给（TVL=各链各 uAsset totalSupply×当前美元价求和，含钱包余额；v1 缺两项：池内 memecoin/POL 库存、国库非 uAsset 白名单资产；$ 缩写格式）、已部署经济体数（派生索引 `COUNT(DISTINCT verse_id)`，Graph 回退）、累计参与地址数（各链 ProtocolStats distinct 计数相加）；`data-numeric` 数字语义 | `.home-proof-band` + `formatMarketCap` |
 | 引擎卡带（#engines） | 三引擎卡（title/description/note 三层：断言句+好处+机制注脚）；公平发射口径=供应全部在池内、无池外份额、三种参与同一套规则、未达标全额退款 | `.home-engine-strip`/`.home-engine` |
@@ -30,7 +30,7 @@
 
 | 数据 | 当前来源 | 生产来源 | 降级行为 |
 |---|---|---|---|
-| uAsset 供给 / 经济体数 / 参与地址 | `getHomeMetrics()`（`lib/data/site-data.ts`：供给=逐链 uAsset totalSupply×价；经济体数=派生索引 COUNT(DISTINCT verse_id)（Graph 回退）；参与地址=Graph ProtocolStats 逐链聚合，RSC） | 同左 | 任一腿不可读→该 KPI 为 null，渲染「—」；不阻塞首屏 |
+| uAsset 供给 / 经济体数 / 参与地址 | `getHomeMetrics()`（`lib/data/site-data.ts`：供给=逐链 uAsset totalSupply×价；经济体数=派生索引 COUNT(DISTINCT verse_id)（Graph 回退）；参与地址=Graph ProtocolStats 逐链聚合，RSC） | 同左 | 任一腿不可读→该 KPI 为 null，渲染 `copy.discovery.unavailable` 文字（「暂无数据 / Not available」）；不阻塞首屏 |
 
 渲染边界：整页 RSC；CTA 为链接（Link/`<a>`）无客户端数据交互；OutrunShell 导航内含全局钱包按钮（Client 岛）。
 
@@ -51,9 +51,9 @@
 | A3 Wrong network | N/A（本页无写操作） | — |
 | A4–A7 | N/A（无写操作） | — |
 | A8–A12 | N/A（无交易；交易状态证据链接=GS-4 交易中心） | — |
-| A13 Loading… | rendered-here | 指标带骨架（取数中） |
+| A13 Loading… | N/A（整页 RSC 阻塞直出，无 `loading.tsx`/Suspense） | — |
 | A14 Empty | rendered-here | 指标零值照常显示（0 也是真实状态） |
-| A15 Error | rendered-here | 指标带「—」+重试；页面其余不受影响 |
+| A15 Error | rendered-here | RSC 抛错→`app/error.tsx` 边界重试；指标腿故障不进 A15（`getHomeMetrics` 内 catch→null，静默降级为不可读文案，无带内重试 / aria-live） |
 | B1/B2 | N/A | — |
 | B3 Index lag >120s | N/A（静默降级，无用户可见面——§9/§24） | — |
 | B4 User rejected | N/A（无签名） | — |
@@ -66,8 +66,8 @@
 
 ## 8. 错误恢复
 
-- 指标取数故障：数值带显示骨架或「—」+重试（A15 aria-live=assertive）；不影响 Hero/引擎卡/教育段渲染
-- 社交外链为占位（官方账号待定，Q 项）；文档/GitHub 链接为真实仓库地址
+- 指标取数故障：不可读腿渲染「暂无数据 / Not available」文字，无骨架、无带内重试（KPI 三腿在 `getHomeMetrics` 内 catch 为 null，不抛错）；路由级抛错由 `app/error.tsx` 边界重试；不影响 Hero/引擎卡/教育段渲染
+- 社交外链仅 GitHub（真实仓库地址）；X/Discord/Telegram 官方账号待拍板（Q 项），未定前不渲染图标，避免把访客送到平台首页
 
 ## 9. 视觉证据
 
@@ -75,5 +75,5 @@
 
 ## 10. 数据场景
 
-- `normal`：证据带三数有值；`zero-balance`：冷启动全零；`rpc-fail`：指标 Error 态；`index-lag`：静默（数据稍旧，无可见状态）
+- `normal`：证据带三数有值；`zero-balance`：冷启动全零；`rpc-fail`：不可读腿渲染「暂无数据」；`index-lag`：静默（数据稍旧，无可见状态）
 - 数据经 `getHomeMetrics()` 组装（Graph 逐链聚合 ProtocolStats）；场景 ID 引 场景清单

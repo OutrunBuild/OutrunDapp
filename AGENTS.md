@@ -4,18 +4,18 @@
 
 ## 0. 读前路由
 
-| 你要做什么                                                                            | 先读                                        |
-| ------------------------------------------------------------------------------------- | ------------------------------------------- |
-| 动手改任何东西之前                                                                    | §1 红线                                     |
-| 改页面/组件/样式/文案                                                                 | §1.4 视觉红线，阅读顺序见 §5.1，登记见 §8.2 |
-| 涉及 URL、locale、目录归桶                                                            | §2 项目底盘                                 |
-| 涉及钱包连接、签名、换链                                                              | §2.3 钱包双轨                               |
-| 机制公式、样本数值，或任何产品行为/窗口期/开放性/规则的为什么（调试与答疑中出现也算） | §3 产品真源，再走 §4 任务工作流             |
-| 挑选要加载的 Skill                                                                    | §5 Skill 路由                               |
-| 写代码、动性能                                                                        | §6 代码规范                                 |
-| 交付前自查                                                                            | §7 质量门                                   |
-| 开分支、提 PR、登记新产物                                                             | §8 协作                                     |
-| 跨链 send、部署重启                                                                   | §9 运维备忘                                 |
+| 你要做什么                                                                            | 先读                                                             |
+| ------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
+| 动手改任何东西之前                                                                    | §1 红线                                                          |
+| 改页面/组件/样式/文案                                                                 | §1.4 视觉红线，阅读顺序见 §5.1，平台能力检索见 §5.2，登记见 §8.2 |
+| 涉及 URL、locale、目录归桶                                                            | §2 项目底盘                                                      |
+| 涉及钱包连接、签名、换链                                                              | §2.3 钱包双轨                                                    |
+| 机制公式、样本数值，或任何产品行为/窗口期/开放性/规则的为什么（调试与答疑中出现也算） | §3 产品真源，再走 §4 任务工作流                                  |
+| 挑选要加载的 Skill                                                                    | §5 Skill 路由                                                    |
+| 写代码、动性能                                                                        | §6 代码规范                                                      |
+| 交付前自查                                                                            | §7 质量门                                                        |
+| 开分支、提 PR、登记新产物                                                             | §8 协作                                                          |
+| 跨链 send、部署重启                                                                   | §9 运维备忘                                                      |
 
 ## 1. 红线
 
@@ -31,7 +31,7 @@
 
 - `lib/data/site-data.ts` 是页面与领域组件的唯一取数入口（转出 `onchain-source` 的读取与 `types/view-models/domain` 的类型）；禁止组件直接连 RPC/subgraph，禁止再引入第二数据源。
 - **派生索引例外**：独立后端仓库 `OutrunBackend`（`Web3Project/` 下，与本仓平级）维护的 `verse_metrics`（每链一行：本链量与本链排序键）与 `verse_totals`（每 verse 一行：跨链排序键与聚合卡片值）是链上读数的派生索引——可由 `backfill` 从链上重建、不持有独立口径、冲突以链上/子图为准，因此不算第二数据源。站点仍只经 `site-data.ts` 读取；两表只存链上读数的派生量（排序键、卡片数值与身份/状态标志），名称/图片/搜索字段不进库。
-- 组件不自造领域数值：数值口径从产品真源取（§3），读数来自链上；缺字段一律 null（不渲染），禁止用 0 或近似值顶替。跨链聚合槽（全链筹集、参与人数、市值）为**可读链部分和**：任一链读失败跳过该链、显示已有链汇总，禁止因缺链整槽 null（db 路径回退 `size_uasset`/Σ`local_holders` 同口径），无任何可读链时才 null。「累计募集」排序口径=全链 Σ(normal+leverage)×uAsset 美元价。
+- 组件不自造领域数值：数值口径从产品真源取（§3），读数来自链上；缺字段一律 null（不渲染），禁止用 0 或近似值顶替。跨链聚合槽（全链筹集、参与人数、市值、供应量 `omni_supply`）为**可读链部分和**：任一链读失败跳过该链、显示已有链汇总，禁止因缺链整槽 null（db 路径回退 `size_uasset`/Σ`local_holders` 同口径；`omni_supply` 同规则，只在零可读供应时才保留库内旧值）。零可读链时：live 路径不渲染该槽，db 路径显示库内上一份值。「累计募集」排序口径=全链 Σ(normal+leverage)×uAsset 美元价。代码注释所称「口径裁定 F-007」即本条口径，`F-008`（`omni_supply` 的运行时写者是结构车道，聚合口径已被本条吸收）同属前一轮裁定编号，与审查 findings 的 `F-00x` 是两个编号空间、互不相指。
 - 展示逻辑按真实读数设计：测试用 `tests/support/verse.ts` 这类显式样本工厂构造行，不再有全局样本快照。
 
 ### 1.3 生产命名
@@ -148,7 +148,7 @@ If the docs and the existing code disagree, follow the existing code, and list e
 
 ## 5. Skill 路由
 
-Skill 列表进上下文时只带名称与路径，正文按需延迟加载：开工先按任务路由显式加载一次对应 Skill；无对应 Skill 不得编造名称；同一 Skill 已加载不再重复加载。任务首条回复写明已加载的 Skill 名。
+Skill 列表进上下文时只带名称与路径，正文按需延迟加载：开工先按任务路由显式加载一次对应 Skill；无对应 Skill 不得编造名称；同一 Skill 已加载不再重复加载。任务首条回复写明已加载的 Skill 名。本节只登记项目级 Skill（`.agents/skills/`）；全局/插件 Skill 不逐个登记，调用时仍受本文件红线约束。新增/移除项目级 Skill 必须同步更新本节，否则视为未接入。
 
 ### 5.1 设计与文案
 
@@ -170,8 +170,9 @@ Skill 路由：
 - `universal-imagegen`（位图资产）：照片/插画/banner/mockup 等位图的生成与改图；确定性图标/图表优先 SVG/CSS
 - `web-design-guidelines` / `writing-guidelines`（外部评审口径）：跑评审前用 WebFetch 拉最新规则再对文件逐条核对
 
-### 5.2 性能与链交互
+### 5.2 Web 平台、性能与链交互
 
+- `modern-web-guidance`（Web 平台能力检索）：写 HTML/CSS/客户端 JS 前先查（dialog/popover、表格、表单/autofill/IME、暗色模式、anchor positioning、container queries、view transitions、滚动动画、无障碍、CWV、sanitize、passkeys、日期时区等），后端/数据层/基础设施/工具链不查；用 `pnpx modern-web-guidance@latest search "<2–5 词英文>"` → `retrieve "<id>"`，复合需求拆成多次 search，查询不带框架名与业务名；guide 为 vanilla HTML/CSS/JS，按 Next/React 适配，冲突时本仓设计系统、token 与组件契约（`render` 非 `asChild`）优先；默认 Baseline widely available，非 Baseline 特性必须按 guide 做 fallback（用户另有浏览器支持策略除外）；仅宽泛的存量现代化才跑 `legacy-scan`（具体功能改动不跑）；需联网，权限只放行 `pnpx modern-web-guidance@latest *`（或 `npx -y modern-web-guidance@latest *`），不放行裸 `npx *`/`pnpx *`，离线卡住用 `npx --offline` 重试；四步工作流与交付末尾的 `### Modern Web Guidance` 披露见 SKILL.md。
 - `vercel-react-best-practices`（React/Next 性能）：请求瀑布（`async-*`）、包体积、服务端性能、客户端取数、重渲染；点击链路 RPC 问题默认先调它
 - `viem-integration`（链交互）：viem/wagmi/钱包/provider 读写、交易发送；读 `references/` 下对应主题；skill 为通用教学材料（示例走服务端私钥签名、推荐自装 wagmi），仓库执行面以 §2.3 与 `lib/web3/README.md` 为准
 - `vercel-optimize`（线上归因）：必须先有 Vercel 生产指标与确定性门控才可动手，不做全仓 grep 式优化
@@ -207,26 +208,26 @@ Skill 路由：
 
 ### 7.2 命令清单
 
-| 命令                                                  | 级别   | 作用                                                                           |
-| ----------------------------------------------------- | ------ | ------------------------------------------------------------------------------ |
-| `pnpm dev`                                            | 开发   | dev server                                                                     |
-| `pnpm exec tsc --noEmit`                              | 日常   | 类型检查（TS 7.0.2）                                                           |
-| `pnpm exec vitest run`                                | 日常   | 单测                                                                           |
-| `pnpm exec eslint`                                    | 日常   | lint                                                                           |
-| `pnpm node scripts/check-architecture-compliance.mjs` | 交付前 | 版本 pin（§1.1）+ 双编译器桥（§1.6）+ 点击链路预算（§6.3）                     |
-| `pnpm check:design`                                   | 交付前 | 设计裸值扫描（hex/原始色类/space-*/transition:all）                            |
-| `pnpm check:contrast`                                 | 交付前 | tokens.css 对比度闸门                                                          |
-| `pnpm check:freeze`                                   | 交付前 | 设计冻结清单双向对账（改监视树先跑 write-design-artifact-manifest.mjs 重生成） |
-| `pnpm check:design-docs`                              | 交付前 | 登记文档闸（components.md §6 模式名重复 / 超长单行 / 叙事日期）                |
-| `pnpm check:cjk-font`                                 | 交付前 | 中文字体子集对账                                                               |
-| `pnpm check:cjk-copy`                                 | 交付前 | 组件内 CJK 字面量扫描——字典契约执行闸（copy-and-i18n.md §1）                   |
-| `pnpm check:copy-punctuation`                         | 交付前 | 文案分号扫描——语气规则执行闸（copy-and-i18n.md §2；入 vitest contract gates）  |
-| `pnpm test:e2e`                                       | 交付前 | 测试网冒烟 + axe（需 `E2E_BASE_URL` 指向运行中的链上服务；无像素基线）         |
-| `pnpm exec prettier --check .`                        | 交付前 | 格式检查                                                                       |
-| `pnpm build:cjk-font`                                 | 按需   | 改 copy.ts 中文文案后必须跑，再过 `check:cjk-font`                             |
-| `pnpm design:detect <file.tsx>`                       | 按需   | impeccable 设计反模式检测                                                      |
-| `pnpm build`                                          | 按需   | production 构建（verify ignoreBuildErrors 未开）                               |
-| `pnpm dlx shadcn@latest add <component>`              | 按需   | workspace-root 检查会拦 dlx，加完按现有 ui/*.tsx 手工内联                      |
+| 命令                                                  | 级别   | 作用                                                                                                                                                                                             |
+| ----------------------------------------------------- | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `pnpm dev`                                            | 开发   | dev server                                                                                                                                                                                       |
+| `pnpm exec tsc --noEmit`                              | 日常   | 类型检查（TS 7.0.2）                                                                                                                                                                             |
+| `pnpm exec vitest run`                                | 日常   | 单测                                                                                                                                                                                             |
+| `pnpm exec eslint`                                    | 日常   | lint                                                                                                                                                                                             |
+| `pnpm node scripts/check-architecture-compliance.mjs` | 交付前 | 版本 pin（§1.1）+ 双编译器桥（§1.6）+ 点击链路预算（`docs/engineering/performance.md`「点击链路 RPC 预算」条）+ 客户端 bundle 泄漏闸（需先 `pnpm build`，未构建时降级为 deferred 提示、不 FAIL） |
+| `pnpm check:design`                                   | 交付前 | 设计裸值扫描（hex/原始色类/space-*/transition:all）                                                                                                                                              |
+| `pnpm check:contrast`                                 | 交付前 | tokens.css 对比度闸门                                                                                                                                                                            |
+| `pnpm check:freeze`                                   | 交付前 | 设计冻结清单双向对账（改监视树先跑 write-design-artifact-manifest.mjs 重生成）                                                                                                                   |
+| `pnpm check:design-docs`                              | 交付前 | 登记文档闸（components.md §6 模式名重复 / 超长单行 / 叙事日期）                                                                                                                                  |
+| `pnpm check:cjk-font`                                 | 交付前 | 中文字体子集对账                                                                                                                                                                                 |
+| `pnpm check:cjk-copy`                                 | 交付前 | 组件内 CJK 字面量扫描——字典契约执行闸（copy-and-i18n.md §1）                                                                                                                                     |
+| `pnpm check:copy-punctuation`                         | 交付前 | 文案分号扫描——语气规则执行闸（copy-and-i18n.md §2；入 vitest contract gates）                                                                                                                    |
+| `pnpm test:e2e`                                       | 交付前 | 测试网冒烟 + axe（需 `E2E_BASE_URL` 指向运行中的链上服务；无像素基线）                                                                                                                           |
+| `pnpm exec prettier --check .`                        | 交付前 | 格式检查                                                                                                                                                                                         |
+| `pnpm build:cjk-font`                                 | 按需   | 改 copy.ts 中文文案后必须跑，再过 `check:cjk-font`                                                                                                                                               |
+| `pnpm design:detect <file.tsx>`                       | 按需   | impeccable 设计反模式检测                                                                                                                                                                        |
+| `pnpm build`                                          | 按需   | production 构建（verify ignoreBuildErrors 未开）                                                                                                                                                 |
+| `pnpm dlx shadcn@latest add <component>`              | 按需   | workspace-root 检查会拦 dlx，加完按现有 ui/*.tsx 手工内联                                                                                                                                        |
 
 ### 7.3 UI 截图自查与品质评审（红线）
 

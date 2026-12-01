@@ -31,8 +31,8 @@
 
 ### 3.1 Explore（`components/discovery/discovery-page.tsx` + `discovery-browser.tsx`）
 
-`.discovery-intro` → `.lifecycle-tabs`（All + 四阶段，带计数）→ `.discovery-tools`（搜索 / 链筛选 ToggleGroup / 清除）→ `.discovery-results`（header 计数 + `.economy-grid` 卡片）→ 无结果 `.empty-state`。
-- 阶段过滤是 URL 状态（`?stage=`、`?sort=`、`?chain=`、`?query=`、`?page=`），tab 是 `<a aria-current>`，可分享、可后退。
+`.discovery-intro` → `.lifecycle-tabs`（genesis / locked / unlocked 三档，无「全部」档、无计数）→ `.discovery-tools`（`.discovery-search` 搜索表单 + `.discovery-filters`：创世模式 Select（仅 genesis 档）/ 链 Select（单链单选）/ 排序 Select + 升降序按钮 / 有筛选时的「清除」链接）→ `.discovery-results`（`.economy-grid` 卡片，无计数头）→ 无结果 `.empty-state`。
+- 全部筛选轴进 URL（`?stage=`、`?sort=`、`?order=`、`?chain=`、`?mode=`、`?query=`），位置轴互斥：排序列表写 `?cursor=`、关键词搜索写 `?page=`；tab 是 `<a aria-current>`，可分享、可后退。
 - `aria-busy` 挂在 `.discovery-browser` 根，过渡期内不用骨架替换整页。
 
 ### 3.2 Verse 详情（`verse-page.tsx` + `participation-panel.tsx`）
