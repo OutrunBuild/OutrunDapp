@@ -36,7 +36,9 @@ const refundHolding = (chainId: number | null, verseId: string): RefundHolding =
   usdPrice: 1,
 });
 
-const CHAIN = { chainId: 97, chainName: 'BNB Smart Chain Testnet' };
+// Any live testnet serves as the current chain (the builders pass it through); the name is the
+// wallet display name.
+const CHAIN = { chainId: 11155111, chainName: 'ETH Sepolia' };
 
 describe('assetRowsFromLegs', () => {
   it('drops zero balances and prices credit rows off the same-suffix uAsset table', () => {
@@ -121,7 +123,7 @@ describe('sweepIdWindow', () => {
 describe('psmPairFromLegs', () => {
   it('converts 18-dec fee points to ratios and floors the headroom at zero', () => {
     const pair = psmPairFromLegs({
-      chainId: 97,
+      chainId: 11155111,
       reserveSymbol: 'USDC',
       tin: 3n * 10n ** 15n,
       tout: 3n * 10n ** 15n,
@@ -130,7 +132,7 @@ describe('psmPairFromLegs', () => {
       reserveAvailable: 1234.5,
     });
     expect(pair).toEqual({
-      chainId: 97,
+      chainId: 11155111,
       reserveSymbol: 'USDC',
       feeIn: 0.003,
       feeOut: 0.003,
@@ -139,7 +141,7 @@ describe('psmPairFromLegs', () => {
     });
 
     const overMinted = psmPairFromLegs({
-      chainId: 97,
+      chainId: 11155111,
       reserveSymbol: 'USDC',
       tin: 0n,
       tout: 0n,
@@ -259,7 +261,7 @@ describe('vaultRowFromLegs', () => {
         endsAt: null,
         unlockAt: null,
         unlockedAt: null,
-        execChain: 97,
+        execChain: 11155111,
       },
       shareSymbol: 'stOSMK',
       mySharesBase: 10n ** 26n,
@@ -287,7 +289,7 @@ describe('refundHoldingsFromLegs', () => {
     endsAt: null,
     unlockAt: null,
     unlockedAt: null,
-    execChain: 97,
+    execChain: 11155111,
   };
   const E = 10n ** 18n;
   const leg = (overrides: Record<string, unknown> = {}) => ({
@@ -381,7 +383,7 @@ describe('protectionActionsFromLegs', () => {
     endsAt: null,
     unlockAt: null,
     unlockedAt: null,
-    execChain: 97,
+    execChain: 11155111,
   };
   const E = 10n ** 18n;
   const NOW = Date.parse('2026-01-10T12:00:00Z');

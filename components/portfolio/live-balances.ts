@@ -1254,7 +1254,7 @@ export type AllChainLedger = {
 export function mergeChainLedgers(
   ledgers: ReadonlyArray<PortfolioLedger>,
 ): Omit<AllChainLedger, 'byChain'> {
-  const ordered = [...ledgers].sort((a, b) => a.chainId - b.chainId)
+  const ordered = ledgers.toSorted((a, b) => a.chainId - b.chainId)
   const actions: PortfolioAction[] = []
   const refunds: RefundHolding[] = []
   const savings: UsrSavings[] = []
@@ -1276,7 +1276,7 @@ export function mergeChainLedgers(
     for (const id of ledger.signals.claimableVerseIds) claimableVerseIds.add(id)
   }
   return {
-    actions: [...actions].sort((a, b) => (a.remainingMs ?? 0) - (b.remainingMs ?? 0)),
+    actions: actions.toSorted((a, b) => (a.remainingMs ?? 0) - (b.remainingMs ?? 0)),
     refunds,
     signals: {
       actionCount: actions.length + refunds.length,

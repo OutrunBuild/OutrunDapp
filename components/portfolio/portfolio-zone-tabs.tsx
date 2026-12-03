@@ -54,8 +54,8 @@ export function PortfolioZoneTabs({
 }: {
   locale: Locale
   initialZone: PfZoneKey
-  /** Server-rendered to-do rows — the face before the ledger probe lands (sample builds:
-   *  populated; onchain builds: always empty, personal data never rides the server path) */
+  /** Server-rendered to-do rows — the face before the ledger probe lands; always empty
+   *  (personal data never rides the server path) */
   ssrActions: PortfolioAction[]
   /** Server-rendered KPI counts, same face contract as `ssrActions` */
   ssrSignals: { actionCount: number; claimableVerses: number }
@@ -66,8 +66,8 @@ export function PortfolioZoneTabs({
 }) {
   const copy = getCopy(locale).portfolio.tabs
   // To-do presence follows the live ledger — the same face contract as every Live*Zone
-  // wrapper on this page. SSR personal data is always empty on onchain builds, so a gate on
-  // `ssrActions` alone hid the to-do tab there while the probe's rows were computed but
+  // wrapper on this page. SSR personal data is always empty, so a gate on
+  // `ssrActions` alone hid the to-do tab while the probe's rows were computed but
   // stranded. The ledger is all-chain, so a to-do on any chain shows the tab regardless of the
   // chain selector. The count is the zone's own (protection reminders + refund rows), the same
   // number the KPI chip shows. It drives the tab only — the wrap below stays mounted.

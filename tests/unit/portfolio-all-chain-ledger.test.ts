@@ -87,6 +87,12 @@ describe('mergeChainLedgers', () => {
     expect(merged.landed).toBe(true);
   });
 
+  it('is pure: the merge orders a copy, the array it was given keeps its order', () => {
+    const ledgers = [ledger(421614), ledger(84532), ledger(11155111)];
+    mergeChainLedgers(ledgers);
+    expect(ledgers.map((entry) => entry.chainId)).toEqual([421614, 84532, 11155111]);
+  });
+
   it('counts a verse claimable on two chains once', () => {
     const claimable = (chainId: number) =>
       ledger(chainId, {

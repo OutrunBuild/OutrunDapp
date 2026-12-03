@@ -1755,7 +1755,7 @@ export function ParticipationsZone({
   candidates,
 }: {
   locale: Locale
-  /** SSR sample rows (SSR participations; empty on onchain builds) */
+  /** SSR rows — always empty (personal data never rides the server path) */
   rows: ParticipationRow[]
   /** One head per (verse, landed chain) — each head scans on its own chain */
   candidates: ParticipationCandidate[]

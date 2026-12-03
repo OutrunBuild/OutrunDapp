@@ -188,8 +188,8 @@ export function mergeAssetRows<T extends WalletAsset>(base: T[], cross: T[]): T[
   return out
 }
 
-/** Cross-chain asset legs for the connected wallet (chain list minus the current one, onchain
- *  real-wallet builds only — e2e builds stay inert like the ledger probe). TTL-cached
+/** Cross-chain asset legs for the connected wallet (chain list minus the current one; a
+ *  non-live account source stays inert, like the ledger probe). TTL-cached
  *  raw balances; rows rebuild against the live price table. Publishes the cross-chain presence
  *  channel (live-presence.ts third source) for the all-zones-empty gate. */
 export function useCrossChainAssetLegs(

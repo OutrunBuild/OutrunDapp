@@ -57,11 +57,43 @@ import { ParticipationsZone } from './participations-zone'
  * the page head (ConnectWalletCta).
  */
 export async function PortfolioPage({ locale }: { locale: Locale }) {
-  const displayAccount = await getDisplayAccount()
+  // Independent reads start together: awaited one by one they chain their network legs into the
+  // first screen (this RSC path blocks the route HTML until it returns).
+  const [
+    displayAccount,
+    signals,
+    actions,
+    allChains,
+    usrSavings,
+    walletAssets,
+    reserveBalances,
+    usdPrices,
+    vaultRows,
+    cdpPositions,
+    participationRows,
+    chainVerses,
+  ] = await Promise.all([
+    getDisplayAccount(),
+    getPortfolioSignals(),
+    getPortfolioActions(),
+    getChains(),
+    getUsrSavings(),
+    getWalletAssets(),
+    getReserveBalances(),
+    // uAsset price table for the live zones (wallet-provider probes price their rows through it;
+    // onchain = PSM par / Chainlink feeds, sample = assets.json samples — null hides the USD row)
+    Promise.all([
+      getAssetUsdPrice('UETH'),
+      getAssetUsdPrice('UUSD'),
+      getAssetUsdPrice('UBNB'),
+    ]).then(([UETH, UUSD, UBNB]) => ({ UETH, UUSD, UBNB })),
+    getVaultRows(),
+    getCdpPositions(),
+    getParticipationRows(),
+    getChainVerses(),
+  ])
   const copy = getCopy(locale).portfolio
-  const signals = await getPortfolioSignals()
-  const actions = await getPortfolioActions()
-  const chains = (await getChains())
+  const chains = allChains
     .filter((chain) => chain.env === 'testnet')
     .map((chain) => ({ chainId: chain.chainId, name: chain.name }))
   // SSR-resolved subgraph endpoints per chain (getChainConfig is the server path — client
@@ -73,47 +105,44 @@ export async function PortfolioPage({ locale }: { locale: Locale }) {
     const resolved = getChainConfig(chain.chainId)
     graphEndpoints[chain.chainId] = resolved.status === 'ok' ? resolved.config.subgraphEndpoint : null
   }
-  const usrSavings = await getUsrSavings()
-  const walletAssets = await getWalletAssets()
-  const assets: AssetRowView[] = []
-  for (const asset of walletAssets) {
-    assets.push({
+  const assets: AssetRowView[] = await Promise.all(
+    walletAssets.map(async (asset) => ({
       ...asset,
       psm: asset.kind === 'uasset' ? await getPsmPair(asset.symbol) : null,
-    })
-  }
+    })),
+  )
   const uAssetBalances: Record<string, number> = {}
   for (const asset of assets) {
     if (asset.kind === 'uasset') uAssetBalances[asset.symbol] = asset.total
-  }
-  const reserveBalances = await getReserveBalances()
-  // uAsset price table for the live zones (wallet-provider probes price their rows through it;
-  // onchain = PSM par / Chainlink feeds, sample = assets.json samples — null hides the USD row)
-  const usdPrices = {
-    UETH: await getAssetUsdPrice('UETH'),
-    UUSD: await getAssetUsdPrice('UUSD'),
-    UBNB: await getAssetUsdPrice('UBNB'),
   }
 
   // Protection-window Exit context: protection rows with a POL position sample =
   // in-page dialog; rows missing from the map → the card's Exit falls back to jumping to the
   // verse page. Price/USD samples feed the split-leg estimation and echo.
   const protectionExits: Record<string, ProtectionExitContext> = {}
+  const exitReads: Promise<ProtectionExitContext | null>[] = []
   for (const action of actions) {
     if (action.kind !== 'protection' || !action.verse) continue
-    // Point read by id (the actions list is small; no full verse pull)
-    const verse = await getVerse(action.verse.id)
-    const pol = verse ? await getPolPosition(verse.id) : null
-    if (!verse || !pol) continue
-    protectionExits[protectionExitKey(verse.id, action.chainId)] = {
-      verse,
-      pol,
-      chainId: action.chainId,
-      price: verse.currentPrice,
-      uAssetUsd:
-        assets.find((asset) => asset.kind === 'uasset' && asset.symbol === verse.raiseAsset)
-          ?.usdPrice ?? null,
-    }
+    // Point read by id (the actions list is small; no full verse pull). One promise per row:
+    // the rows read together, each row's POL position after its own verse.
+    exitReads.push(
+      getVerse(action.verse.id).then(async (verse) => {
+        const pol = verse ? await getPolPosition(verse.id) : null
+        if (!verse || !pol) return null
+        return {
+          verse,
+          pol,
+          chainId: action.chainId,
+          price: verse.currentPrice,
+          uAssetUsd:
+            assets.find((asset) => asset.kind === 'uasset' && asset.symbol === verse.raiseAsset)
+              ?.usdPrice ?? null,
+        }
+      }),
+    )
+  }
+  for (const exit of await Promise.all(exitReads)) {
+    if (exit) protectionExits[protectionExitKey(exit.verse.id, exit.chainId)] = exit
   }
 
   // Net-worth hero: wallet + savings legs, converted at sample prices (snapshot semantics)
@@ -125,15 +154,12 @@ export async function PortfolioPage({ locale }: { locale: Locale }) {
     (sum, vault) => sum + (vault.usdPrice != null ? vault.myAssets * vault.usdPrice : 0),
     0,
   )
-  const vaultRows = await getVaultRows()
-  const cdpPositions = await getCdpPositions()
-  const participationRows = await getParticipationRows()
   // Verse heads for every stage: the participation zone's client scan groups rows by the head's
   // stage (genesis/locked/unlocked), and the ledger probe walks the same heads for the vault
   // clusters and refund legs of settled verses (stage on the head is a subgraph hint — the
   // probe re-reads the struct before trusting it). One head per (verse, chain) row — user
   // ledgers are chain-local, so each row scans on its own chain (verseScanHeads).
-  const verseHeads = verseScanHeads(await getChainVerses())
+  const verseHeads = verseScanHeads(chainVerses)
   const participationCandidates = verseHeads
   const hasZoneData =
     actions.length > 0 ||

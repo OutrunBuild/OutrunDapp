@@ -7,10 +7,10 @@
  * CURRENT page; success bumps the caller's refresh callback so the scan re-prices.
  */
 import { useEffect, useState } from 'react'
-import { encodeFunctionData, parseAbi, type Hex } from 'viem'
+import { encodeFunctionData, type Hex } from 'viem'
 
 import { encodeKernelExecute } from '@/lib/web3/kernel'
-import { polendAbi, swapRouterAbi } from '@/lib/web3/abis'
+import { polendAbi, splitterAbi, swapRouterAbi } from '@/lib/web3/abis'
 import { getActiveEip1193Provider } from '@/lib/web3/active-provider'
 import {
   claimLpFeesCall,
@@ -27,6 +27,7 @@ import { TxConfirmDialog } from '../global/tx-confirm-dialog'
 import { TxProgressDialog } from '../global/tx-progress-dialog'
 import { TxSuccessDialog } from '../global/tx-success-dialog'
 import { useTxSuccessGate } from '../global/use-tx-success'
+import { readStaticCall } from '../global/execution-reads'
 import { getVerseSession } from '../global/write-session'
 import { useAccountCenter } from '../global/use-account-center'
 import { getCopy } from '../global/copy'
@@ -160,14 +161,19 @@ export function ParticipationClaimDialog({
           legs = []
           if (intent.kind === 'fees-all' && intent.subkinds?.includes('normal-fees'))
             legs.push(claimNormalFeesCall(session.launcher, verseId))
-          const pt = (await session.reader
-            .read({
+          // The PT address is a deployment constant: read once per chain, then reused by every
+          // later open. A failed read (null) and the zero address (no PT deployed yet) each only
+          // drop the PT lanes, and neither is cached — the next open reads again.
+          const pt = await readStaticCall<Hex>(
+            session.reader,
+            session.chainId,
+            {
               address: session.contracts.POLSplitter as Hex,
-              abi: parseAbi(['function getPT(uint256) view returns (address)']),
+              abi: splitterAbi,
               functionName: 'getPT',
               args: [verseId],
-            })
-            .catch(() => null)) as string | null
+            },
+          ).catch(() => null)
           const pairs: Array<[Hex, Hex]> = []
           const lane = (a: string | null, b: string | null) => {
             if (a == null || b == null) return

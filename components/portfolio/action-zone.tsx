@@ -102,7 +102,7 @@ export function ActionZone({
 }: {
   locale: Locale
   actions: PortfolioAction[]
-  /** Refund-stage holdings from the ledger (SSR sample builds carry none) */
+  /** Refund-stage holdings from the ledger (SSR carries none: personal data never rides the server path) */
   refunds?: RefundHolding[]
   /** Protection-window card Exit context (keyed by verseId; missing row = Exit falls back to
    *  jumping to the verse page) */

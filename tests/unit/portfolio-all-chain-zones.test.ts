@@ -199,6 +199,22 @@ describe('all-chain portfolio zones', () => {
     expect(within(filter).getAllByRole('button')).toHaveLength(3);
   });
 
+  it('ranks CDP rows by debt, largest first, from a copy — the prop array keeps its order', () => {
+    const C = 84532;
+    const cdpPositions = [
+      { ...position(A, 1), debt: 50 },
+      { ...position(B, 2), debt: 900 },
+      { ...position(C, 3), debt: 5 },
+    ];
+    render(createElement(StakedPositionsZone, { locale: 'en', cdpPositions, uAssetBalances: {} }));
+    // The chain mark names each row (its logo is silent), so DOM order is row order
+    const rowChains = within(screen.getByRole('table'))
+      .getAllByLabelText(/^chain \d+$/)
+      .map((mark) => mark.getAttribute('aria-label'));
+    expect(rowChains).toEqual([`chain ${B}`, `chain ${A}`, `chain ${C}`]);
+    expect(cdpPositions.map((row) => row.debt)).toEqual([50, 900, 5]);
+  });
+
   it('SSR sample rows (no per-chain map) keep reading the flat balance map', () => {
     render(
       createElement(SavingsZone, {

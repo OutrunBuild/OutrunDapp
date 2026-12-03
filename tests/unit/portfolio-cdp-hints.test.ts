@@ -12,7 +12,7 @@ import {
 } from '../../components/portfolio/cdp-position-hints';
 import type { GraphPort, GraphResponse } from '@/lib/data/graph/graph-port';
 
-const ENDPOINT = 'https://api.studio.thegraph.com/query/1/outrun--chapel/1.0.0';
+const ENDPOINT = 'https://api.studio.thegraph.com/query/1/outrun--sepolia/1.0.0';
 const OWNER = '0xAbC0000000000000000000000000000000000001';
 const DAY0 = 1_704_067_200_000;
 

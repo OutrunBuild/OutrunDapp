@@ -76,7 +76,7 @@ export function StakedPositionsZone({
     : cdpPositions
   // Largest exposure first (the contract's Position has no timestamp, "most recent" is
   // unobtainable)
-  const rows = [...visible].sort((a, b) => b.debt - a.debt)
+  const rows = visible.toSorted((a, b) => b.debt - a.debt)
 
   const owed = new Map<string, number>()
   for (const position of visible) {
