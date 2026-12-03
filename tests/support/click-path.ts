@@ -232,7 +232,16 @@ export function txCenterMock() {
 export function txConfirmMock(request: (spec: unknown) => Promise<unknown>) {
   return {
     TxConfirmDialog: () => null,
-    useTxConfirm: () => ({ request, preparing: false, open: false, reset: () => undefined }),
+    // `prewarm` exists because a prewarm host's build wrapper calls it: without it the wrapper
+    // throws, the click's cold-miss build returns null, and the click falls back to a second
+    // build — a path production never takes.
+    useTxConfirm: () => ({
+      request,
+      preparing: false,
+      open: false,
+      reset: () => undefined,
+      prewarm: () => undefined,
+    }),
   };
 }
 

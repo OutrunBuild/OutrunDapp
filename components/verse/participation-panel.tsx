@@ -35,20 +35,23 @@ import { TxProgressDialog } from '../global/tx-progress-dialog'
 import { TxSuccessDialog, type TxSuccessEcho, type TxSuccessRow } from '../global/tx-success-dialog'
 import { useTxSuccessGate } from '../global/use-tx-success'
 import { useTxConfirm, TxConfirmDialog } from '../global/tx-confirm-dialog'
-import { useWritePrewarm, specMatches } from '../global/write-prewarm'
+import {
+  useWritePrewarm,
+  specMatches,
+  type PrewarmBuildCaller,
+} from '../global/write-prewarm'
 import { useAccountCenter } from '../global/use-account-center'
 import { useEnsureExecutionChain } from '../global/use-execution-chain'
 import { useTxCenter, type WriteSpec } from '../global/use-tx-center'
 import {
   deriveVersePreorderUsed,
-  readAllowances,
   readErc20Meta,
   type ContractReader,
 } from '../global/execution-reads'
 import { buildReserveLeg, mergePullLegs } from './fund-leg'
+import { participationPullPlan, readPullTokenFacts } from './participation-pull-plan'
 import { useVerseLive } from './genesis-live'
 import {
-  getTokenDecimals,
   getVerseSession,
   prefetchVerseSession,
   probeVerseChain,
@@ -226,8 +229,8 @@ export function ParticipationPanel({
   const [invalid, setInvalid] = useState(false)
 
   // Pay-asset balances read client-side through the wallet provider: personal values never ride
-  // SSR — same pattern as the faucet PSM dialog; the SSR sample table below stays the
-  // e2e source so recorded baselines keep their balances.
+  // SSR — same pattern as the faucet PSM dialog; the `walletBalances` prop below is only the
+  // `source: 'harness'` seam's input (unit tests feed it fixed balances).
   const activeProvider = useActiveEip1193Provider()
   const [liveBalances, setLiveBalances] = useState<
     Record<string, { base: bigint; decimals: number }>
@@ -868,20 +871,39 @@ export function ParticipationPanel({
       // Typed decimal string -> uAsset base units, exactly (never via float). Digits beyond
       // the asset precision are truncated, matching what the chain can represent.
       const toBase = (raw: string): bigint => toBaseUnits(raw, decimals)
+      // Click-path budget: which tokens the write pulls and which contract spends them follow
+      // from the chosen route, so the decimals and the allowance reads — they need nothing
+      // else — ride one round. The credit contract is in that set only on the credit route;
+      // the deployment tables key credits per family, so a missing one fails visibly here.
+      const creditToken = (
+        effectiveRoute === 'credit' ? contracts[`GenesisCredit.${raiseAssetSymbol}`] : undefined
+      ) as Hex | undefined
+      if (effectiveRoute === 'credit' && !creditToken) {
+        throw new Error(`GenesisCredit.${raiseAssetSymbol} not deployed`)
+      }
+      const plan = participationPullPlan({
+        kind: wiredKind,
+        route: effectiveRoute,
+        payIsUAsset,
+        preorderPayIsUAsset,
+        payToken: (payAssetRecord?.id ?? null) as Hex | null,
+        preorderToken: (effectivePreorderRecord?.id ?? null) as Hex | null,
+        uAsset,
+        credit: creditToken ?? null,
+      })
+      const planSpender =
+        plan.spender === 'launcher' ? launcher : plan.spender === 'polend' ? polend : router
+      const facts = await readPullTokenFacts(reader, eoa, chainId, plan.tokens, planSpender)
       // Reserve pay legs all share one shape (record → token → chain decimals → display):
-      // the async decimals read stays here, the leg construction itself is pure (fund-leg.ts).
-      const reserveLegFor = async (
-        record: { id: string } | null,
-        amount: string,
-        symbol: string,
-      ) => {
+      // the decimals came in the round above, so the leg construction is pure (fund-leg.ts).
+      const reserveLegFor = (record: { id: string } | null, amount: string, symbol: string) => {
         if (!record) throw new Error('preorder reserve asset missing')
         const token = record.id as Hex
         return buildReserveLeg({
           token,
           amount,
           symbol,
-          decimals: await getTokenDecimals(reader, chainId, token),
+          decimals: facts.decimalsOf(token),
         })
       }
       // Per-kind amounts (display → base units) and the pull legs behind the approval:
@@ -901,7 +923,7 @@ export function ParticipationPanel({
           if (!payAssetRecord?.sp) throw new Error('stake pay asset carries no SP')
           const token = payAssetRecord.id as Hex
           const sp = payAssetRecord.sp as Hex
-          const tokenDecimals = await getTokenDecimals(reader, chainId, token)
+          const tokenDecimals = facts.decimalsOf(token)
           const amountBase = toBaseUnits(amount, tokenDecimals)
           action = genesisByTokenCall(router, {
             sp,
@@ -934,7 +956,7 @@ export function ParticipationPanel({
           // registered PSM pair and forwards it — the pull token is the reserve.
           if (!payAssetRecord) throw new Error('reserve pay asset missing')
           const reserve = payAssetRecord.id as Hex
-          const reserveDecimals = await getTokenDecimals(reader, chainId, reserve)
+          const reserveDecimals = facts.decimalsOf(reserve)
           const amountBase = toBaseUnits(amount, reserveDecimals)
           action = genesisByPsmCall(router, {
             uAsset,
@@ -961,7 +983,7 @@ export function ParticipationPanel({
           if (!payAssetRecord?.sp) throw new Error('stake pay asset carries no SP')
           const token = payAssetRecord.id as Hex
           const sp = payAssetRecord.sp as Hex
-          const tokenDecimals = await getTokenDecimals(reader, chainId, token)
+          const tokenDecimals = facts.decimalsOf(token)
           const genesisBase = toBaseUnits(amount, tokenDecimals)
           const genesisDisplay = `${formatUnits(genesisBase, tokenDecimals)} ${payAsset}`
           if (preorderPayIsUAsset) {
@@ -980,7 +1002,7 @@ export function ParticipationPanel({
               { token: uAsset, amount: preorderBase, display: preorderDisplay },
             ]
           } else {
-            const preorderLeg = await reserveLegFor(
+            const preorderLeg = reserveLegFor(
               effectivePreorderRecord,
               preorderAmount,
               effectivePreorderAsset,
@@ -1022,7 +1044,7 @@ export function ParticipationPanel({
           } else {
             // uAsset genesis + Psm preorder: two pull tokens → two approve legs; the typed
             // preorder amount is reserve-denominated and books the fee-adjusted mint.
-            const preorderLeg = await reserveLegFor(
+            const preorderLeg = reserveLegFor(
               effectivePreorderRecord,
               preorderAmount,
               effectivePreorderAsset,
@@ -1052,7 +1074,7 @@ export function ParticipationPanel({
           // legs pay the same reserve, the pulls merge into one approve of the summed amount.
           if (!payAssetRecord) throw new Error('reserve pay asset missing')
           const reserve = payAssetRecord.id as Hex
-          const reserveDecimals = await getTokenDecimals(reader, chainId, reserve)
+          const reserveDecimals = facts.decimalsOf(reserve)
           const genesisBase = toBaseUnits(amount, reserveDecimals)
           const genesisDisplay = `${formatUnits(genesisBase, reserveDecimals)} ${payAsset}`
           if (preorderPayIsUAsset) {
@@ -1071,7 +1093,7 @@ export function ParticipationPanel({
               { token: uAsset, amount: preorderBase, display: preorderDisplay },
             ]
           } else {
-            const preorderLeg = await reserveLegFor(
+            const preorderLeg = reserveLegFor(
               effectivePreorderRecord,
               preorderAmount,
               effectivePreorderAsset,
@@ -1112,7 +1134,7 @@ export function ParticipationPanel({
           // mints the uAsset through the registered PSM pair and forwards the full mint into
           // launcher preorder; the pull token is the reserve.
           if (!payAssetRecord) throw new Error('reserve pay asset missing')
-          const reserveLeg = await reserveLegFor(
+          const reserveLeg = reserveLegFor(
             payAssetRecord,
             preorderOnly ? amount : preorderAmount,
             payAsset,
@@ -1141,7 +1163,7 @@ export function ParticipationPanel({
           // nowhere — fail visibly instead of handing undefined to getTokenDecimals
           const credit = contracts[`GenesisCredit.${raiseAssetSymbol}`] as Hex | undefined
           if (!credit) throw new Error(`GenesisCredit.${raiseAssetSymbol} not deployed`)
-          const creditDecimals = await getTokenDecimals(reader, chainId, credit)
+          const creditDecimals = facts.decimalsOf(credit)
           const interestBase = toBaseUnits(amount, creditDecimals)
           if (preorderPayIsUAsset) {
             action = leveragedGenesisAndPreorderCall(router, {
@@ -1159,7 +1181,7 @@ export function ParticipationPanel({
               { token: uAsset, amount: preorderBase, display: preorderDisplay },
             ]
           } else {
-            const preorderLeg = await reserveLegFor(
+            const preorderLeg = reserveLegFor(
               effectivePreorderRecord,
               preorderAmount,
               effectivePreorderAsset,
@@ -1204,7 +1226,7 @@ export function ParticipationPanel({
         } else if (payIsUAsset) {
           // uAsset-direct interest + PSM preorder: the router mints the preorder uAsset through
           // the PSM pair — the interest pulls uAsset, the preorder pulls the reserve.
-          const preorderLeg = await reserveLegFor(
+          const preorderLeg = reserveLegFor(
             effectivePreorderRecord,
             preorderAmount,
             effectivePreorderAsset,
@@ -1234,7 +1256,7 @@ export function ParticipationPanel({
           // preorder leg is uAsset-direct or PSM mint; two reserve legs on one token merge.
           if (!payAssetRecord) throw new Error('reserve pay asset missing')
           const reserve = payAssetRecord.id as Hex
-          const reserveDecimals = await getTokenDecimals(reader, chainId, reserve)
+          const reserveDecimals = facts.decimalsOf(reserve)
           const interestBase = toBaseUnits(amount, reserveDecimals)
           const interestDisplay = `${formatUnits(interestBase, reserveDecimals)} ${payAsset}`
           if (preorderPayIsUAsset) {
@@ -1253,7 +1275,7 @@ export function ParticipationPanel({
               { token: uAsset, amount: preorderBase, display: preorderDisplay },
             ]
           } else {
-            const preorderLeg = await reserveLegFor(
+            const preorderLeg = reserveLegFor(
               effectivePreorderRecord,
               preorderAmount,
               effectivePreorderAsset,
@@ -1284,7 +1306,7 @@ export function ParticipationPanel({
           // nowhere — fail visibly instead of handing undefined to getTokenDecimals
           const credit = contracts[`GenesisCredit.${raiseAssetSymbol}`] as Hex | undefined
           if (!credit) throw new Error(`GenesisCredit.${raiseAssetSymbol} not deployed`)
-          const creditDecimals = await getTokenDecimals(reader, chainId, credit)
+          const creditDecimals = facts.decimalsOf(credit)
           const interestBase = toBaseUnits(amount, creditDecimals)
           action = leveragedGenesisWithCreditCall(polend, {
             verseId: BigInt(verseId),
@@ -1319,7 +1341,7 @@ export function ParticipationPanel({
           // reserve.
           if (!payAssetRecord) throw new Error('reserve pay asset missing')
           const reserve = payAssetRecord.id as Hex
-          const reserveDecimals = await getTokenDecimals(reader, chainId, reserve)
+          const reserveDecimals = facts.decimalsOf(reserve)
           const interestBase = toBaseUnits(amount, reserveDecimals)
           action = leveragedGenesisByPsmCall(router, {
             uAsset,
@@ -1337,13 +1359,13 @@ export function ParticipationPanel({
           ]
         }
       }
-      // Allowance is the only must-read-now read on the click path; the legs run in parallel
-      // (one round trip for the whole batch).
-      const allowances = await readAllowances(
-        reader,
-        eoa,
-        pulls.map((leg) => ({ token: leg.token, spender })),
-      )
+      // The allowances came in the round above. The branch must have settled on the plan the
+      // reads ran against: a pull or a spender outside it fails the build instead of approving
+      // a token the contract never pulls — or skipping one it does.
+      if (planSpender !== spender) {
+        throw new Error('outrun: participation pull plan drifted (spender)')
+      }
+      const allowances = pulls.map((leg) => facts.allowanceOf(leg.token))
       const approvalLegs: BatchExecution[] = []
       const approvalDisplays: string[] = []
       pulls.forEach((leg, index) => {
@@ -1402,15 +1424,15 @@ export function ParticipationPanel({
   }
 
   /**
-   * Session + spec assembly for the current form. This is the click's own prepare half: the
-   * static session half was warmed on first interaction, and nothing here switches chains or
-   * touches the host's UI state — so the background prewarm can run it mid-draft.
+   * Session + spec assembly for the current form. Nothing here switches chains or touches the
+   * host's UI state, so the background prewarm can run it mid-draft; the click runs it right
+   * after its alignment and passes `aligned` so the session build takes the chain hand-off.
+   * Returns null when the submit chain cannot serve a participation at all.
    */
-  async function prepareParticipation(): Promise<WriteSpec | null> {
+  async function prepareParticipation(caller?: PrewarmBuildCaller): Promise<WriteSpec | null> {
     const provider = getActiveEip1193Provider()
     const eoa = center.address as Hex | null
     if (!provider || !eoa || verseId == null) return null
-    // A background build has no alignment of its own: never consume the click's hand-off.
     const session = await getVerseSession(
       {
         provider,
@@ -1419,7 +1441,7 @@ export function ParticipationPanel({
         verseId: BigInt(verseId),
       },
       undefined,
-      { useAlignedHandOff: false },
+      { useAlignedHandOff: caller?.aligned === true },
     )
     return prepareSpec(session)
   }
@@ -1439,8 +1461,8 @@ export function ParticipationPanel({
     draftKey: `${verseId}:${mode}:${effectiveRoute}:${payAsset}:${amount}:${preorderEnabled}:${preorderAmount}:${effectivePreorderAsset}`,
     chainId: viewExecChain,
     provider: activeProvider,
-    build: async () => {
-      const prepared = await prepareParticipation()
+    build: async (caller) => {
+      const prepared = await prepareParticipation(caller)
       if (prepared != null) confirm.prewarm(prepared)
       return prepared
     },
@@ -1449,18 +1471,19 @@ export function ParticipationPanel({
   /**
    * Open the review window and prepare its write.
    *
-   * The click path is the live chain check plus the spec/allowance read; the shared
-   * confirmation (`useTxConfirm`) then opens as soon as the spec is staged — its fee row holds
-   * its place until the quote lands. Confirm stays disabled until the spec is staged
+   * The click path is the live chain check plus the spec build; the shared confirmation
+   * (`useTxConfirm`) then opens as soon as the spec is staged — its fee row holds its place
+   * until the quote lands. Confirm stays disabled until the spec is staged
    * (`confirm.pendingSpec == null`).
    */
   async function startPreparation(
-    resolvePrepared?: () => Promise<WriteSpec | null>,
+    resolvePrepared?: (caller?: PrewarmBuildCaller) => Promise<WriteSpec | null>,
   ): Promise<void> {
     // The button stays clickable while busy (it keeps its lit skin), so the re-entry guard
     // lives here: a second submit must not start a second preparation generation.
     if (resolving || confirm.preparing) return
-    warmSession()
+    // The submit itself never warms the session: the build below resolves it right behind the
+    // alignment's chain hand-off, and a prefetch started here would only add a chain probe.
     const seq = ++prepareSeq.current
     setReviewing(false)
     setResolveFailed(false)
@@ -1471,8 +1494,8 @@ export function ParticipationPanel({
       const eoa = center.address as Hex | null
       if (!provider || !eoa || verseId == null) return
       // Submission-time alignment: the wallet silently moves to the page's chain first
-      // (it may have been switched wallet-side since the page loaded). A warmed session
-      // makes this one round trip; only the allowance follows.
+      // (it may have been switched wallet-side since the page loaded) and hands its chain to
+      // the session build that follows — one chain probe for the whole click.
       if (!(await alignExecutionChain(viewExecChain))) {
         if (seq !== prepareSeq.current) return
         setLiveWrongChain(true)
@@ -1482,12 +1505,15 @@ export function ParticipationPanel({
       setLiveWrongChain(false)
       // A spec prewarmed while the draft was still is resolved only after this alignment
       // (a cold build must read the chain the send executes on) and accepted only for the
-      // same chain, payer and verse.
-      const supplied = resolvePrepared ? await resolvePrepared() : null
+      // same chain, payer and verse. Both it and a fallback build run right behind the
+      // alignment and take its chain hand-off.
+      const supplied = resolvePrepared ? await resolvePrepared({ aligned: true }) : null
       const usable =
         supplied != null &&
         specMatches({ spec: supplied, chainId: viewExecChain, account: eoa, verseId })
-      const spec: WriteSpec | null = usable ? supplied : await prepareParticipation()
+      const spec: WriteSpec | null = usable
+        ? supplied
+        : await prepareParticipation({ aligned: true })
       if (seq !== prepareSeq.current) return
       setResolveFailed(spec == null)
       if (!spec) {
@@ -1815,7 +1841,7 @@ export function ParticipationPanel({
             // built now inside startPreparation(). A failed prewarm never blocks the click.
             // Resolved after startPreparation aligned the wallet: a cold build must read the
             // chain the send executes on.
-            await startPreparation(() => prewarm.resolve())
+            await startPreparation((caller) => prewarm.resolve(caller))
           } finally {
             setArming(false)
           }

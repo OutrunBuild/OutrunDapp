@@ -28,6 +28,11 @@ const MAX_WRITE_PREWARMS = 8
 /** A failed or off-chain build is retried this soon, without waiting for a state change. */
 const WRITE_PREWARM_RETRY_MS = 2_000
 
+/** Who is running a build. The click that just aligned the wallet passes `aligned`, so a build
+ *  that resolves a session may take the alignment's chain hand-off; the background prewarm and
+ *  the Confirm-time re-validate build with no caller and probe for themselves. */
+export type PrewarmBuildCaller = { aligned?: boolean }
+
 type Product = { spec: unknown; at: number; generation: number }
 
 const products = new Map<string, Product>()
@@ -105,7 +110,9 @@ async function liveChain(provider: Eip1193ProviderLike): Promise<number | null> 
  * in flight); `build` runs the reads and assembles the spec — it must not switch chains.
  *
  * The click is expected to call `resolve()` AFTER aligning the wallet: a cold miss builds
- * against the live chain, which on a cross-chain write is the chain the send will use.
+ * against the live chain, which on a cross-chain write is the chain the send will use. The
+ * click passes `{ aligned: true }`, so a cold-miss build may take the alignment's chain
+ * hand-off (one chain probe per click); the background prewarm builds with no caller.
  */
 export function useWritePrewarm<T>(options: {
   enabled: boolean
@@ -116,8 +123,8 @@ export function useWritePrewarm<T>(options: {
   maxAgeMs?: number
   chainId: number | null
   provider: Eip1193ProviderLike | null
-  build: () => Promise<T>
-}): { resolve: () => Promise<T | null> } {
+  build: (caller?: PrewarmBuildCaller) => Promise<T>
+}): { resolve: (caller?: PrewarmBuildCaller) => Promise<T | null> } {
   const { enabled, draftKey, account, maxAgeMs, chainId, provider } = options
   const buildRef = useRef(options.build)
   buildRef.current = options.build
@@ -201,23 +208,26 @@ export function useWritePrewarm<T>(options: {
   }, [enabled, draftKey, account, chainId, provider, revision, maxAgeMs])
 
   return {
-    resolve: useCallback(async (): Promise<T | null> => {
-      if (chainId == null || account == null) return null
-      const key = cacheKey(chainId, account, draftKey)
-      const warm = readWritePrewarm<T>(chainId, account, draftKey, maxAgeMs)
-      if (warm != null) return warm
-      // A build for this exact draft may still be running: waiting beats a second read set.
-      const flight = flights.get(key)
-      if (flight) {
-        await flight
-        const landed = readWritePrewarm<T>(chainId, account, draftKey, maxAgeMs)
-        if (landed != null) return landed
-      }
-      try {
-        return await buildRef.current()
-      } catch {
-        return null
-      }
-    }, [account, chainId, draftKey, maxAgeMs]),
+    resolve: useCallback(
+      async (caller?: PrewarmBuildCaller): Promise<T | null> => {
+        if (chainId == null || account == null) return null
+        const key = cacheKey(chainId, account, draftKey)
+        const warm = readWritePrewarm<T>(chainId, account, draftKey, maxAgeMs)
+        if (warm != null) return warm
+        // A build for this exact draft may still be running: waiting beats a second read set.
+        const flight = flights.get(key)
+        if (flight) {
+          await flight
+          const landed = readWritePrewarm<T>(chainId, account, draftKey, maxAgeMs)
+          if (landed != null) return landed
+        }
+        try {
+          return await buildRef.current(caller)
+        } catch {
+          return null
+        }
+      },
+      [account, chainId, draftKey, maxAgeMs],
+    ),
   }
 }
