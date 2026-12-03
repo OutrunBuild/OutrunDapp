@@ -16,7 +16,7 @@
     "format:check": "prettier --check .",
     "test": "vitest run",
     "test:e2e": "playwright test",
-    "test:subgraph": "node scripts/setup-subgraph-tests.mjs && cd subgraph && LD_LIBRARY_PATH=\"$(pwd)/node_modules/.libpq/usr/lib/x86_64-linux-gnu:${LD_LIBRARY_PATH:-}\" pnpm exec graph test -v 0.6.0",
+    "test:subgraph": "node scripts/setup-subgraph-tests.mjs && cd subgraph && pnpm exec graph codegen && pnpm exec graph codegen subgraph.base-sepolia.yaml && LD_LIBRARY_PATH=\"$(pwd)/node_modules/.libpq/usr/lib/x86_64-linux-gnu:${LD_LIBRARY_PATH:-}\" pnpm exec graph test -v 0.6.0",
     "check:design": "node scripts/check-design-bare-values.mjs",
     "check:contrast": "node scripts/check-design-contrast.mjs",
     "check:freeze": "node scripts/check-design-freeze.mjs",
@@ -25,6 +25,9 @@
     "check:cjk-copy": "node scripts/check-cjk-copy.mjs",
     "check:copy-punctuation": "node scripts/check-copy-punctuation.mjs",
     "check:design-docs": "node scripts/check-design-docs.mjs",
+    "check:subgraph-tests": "node scripts/check-subgraph-test-coverage.mjs",
+    "check:subgraph-networks": "node scripts/check-subgraph-network-mapping.mjs",
+    "check:click-path": "node scripts/check-click-path-coverage.mjs",
     "design:detect": "node .agents/skills/impeccable/scripts/detect.mjs --target"
   },
   "dependencies": {
@@ -69,7 +72,7 @@
     "typescript": "link:./vendor/typescript-bridge",
     "typescript-eslint": "8.68.0",
     "typescript7": "npm:typescript@7.0.2",
-    "vite": "8.2.2",
-    "vitest": "4.1.11"
+    "vite": "8.2.6",
+    "vitest": "4.1.12"
   }
 }
