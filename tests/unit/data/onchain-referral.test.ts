@@ -50,6 +50,10 @@ describe('getReferral degradation', () => {
     expect(referral).not.toBeNull();
     expect(referral!.ratePercent).toBeNull();
     expect(referral!.referralCode).toBeNull();
+    // the three per-referrer KPIs are unwired — unknown must stay null, never a $0 reading
+    expect(referral!.totalEarnedUsd).toBeNull();
+    expect(referral!.pendingUsd).toBeNull();
+    expect(referral!.friendsCount).toBeNull();
   });
 
   it('a good snapshot serves the rate; the code stays null with no on-chain source', async () => {
@@ -58,6 +62,10 @@ describe('getReferral degradation', () => {
     const referral = await adapter.getReferral();
     expect(referral!.ratePercent).toBe(10);
     expect(referral!.referralCode).toBeNull();
+    // a readable rate does not imply the per-referrer KPIs are readable
+    expect(referral!.totalEarnedUsd).toBeNull();
+    expect(referral!.pendingUsd).toBeNull();
+    expect(referral!.friendsCount).toBeNull();
   });
 
   it('does not serve a config seed older than 2× TTL on a cold start', async () => {

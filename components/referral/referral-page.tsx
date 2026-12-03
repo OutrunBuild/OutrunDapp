@@ -23,13 +23,14 @@ import { RelativeTime } from './relative-time'
 /**
  * /referral: stats cluster → link → how it works → pending → tabs history, following industry
  * referral-page conventions — (1) stats cluster (Earned/Pending/Friends/Rate) as one group
- * in the first screen, first cell a 28px primary reading; (2) the link up front and prominent
+ * in the first screen, each cell gated on its own read (an unwired slot renders no cell);
+ * (2) the link up front and prominent
  * (control-height well + right-end embedded copy button); (3) the three-step explanation right after the
  * link; (4) dual-tab history as the ending. Card rhythm: five cards
  * each independent, no grouping, always space-6 between cards. Mechanism = the
  * Memeverse hook swap rebate; the referral relationship is bound when the
  * referee registers (application layer); friend details and the shortcode
- * are samples. No-user-participation state: when disconnected, the stats
+ * have no on-chain source (null slots). No-user-participation state: when disconnected, the stats
  * cluster / invite link / pending / history hide entirely (UserDataGate, cards without data
  * do not show); the mechanism intro (how it works + split bar) stays always visible; when
  * disconnected, a yellow connect-wallet CTA appears below the mechanism card
@@ -71,6 +72,15 @@ export async function ReferralPage({ locale, host }: { locale: Locale; host: str
   const steps = splitShares
     ? copy.steps
     : copy.steps.filter((step) => !step.title.includes('{rate}'))
+  // Unread per-referrer values arrive as null (never 0): a cell with an unknown value renders
+  // no slot, and with every cell unknown the cluster drops too — an empty grid would keep the
+  // panel frame with nothing inside
+  const hasStats = [
+    referral.totalEarnedUsd,
+    referral.pendingUsd,
+    referral.friendsCount,
+    referral.ratePercent,
+  ].some((value) => value != null)
 
   return (
     <OutrunShell locale={locale} current="referral" accountAddress={displayAccount.address}>
@@ -86,26 +96,33 @@ export async function ReferralPage({ locale, host }: { locale: Locale; host: str
       </header>
 
       {/* Stats cluster (industry consensus: key metrics grouped in the first screen); hidden
-          when there is no user participation */}
+          when there is no user participation, and each cell drops when its read is unknown */}
       <UserDataGate>
+        {hasStats ? (
         <section className="pf-panel ref-stats" aria-label={copy.statsLabel}>
           <div className="pf-panel__body ref-stats__grid" data-numeric>
-            <div>
-              <span className="ref-stats__label">{copy.stats.earned}</span>
-              <strong className="ref-stats__value">
-                <span className="ref-stats__approx">≈ </span>${formatAmount(referral.totalEarnedUsd, locale)}
-              </strong>
-            </div>
-            <div>
-              <span className="ref-stats__label">{copy.stats.pending}</span>
-              <strong className="ref-stats__value">
-                <span className="ref-stats__approx">≈ </span>${formatAmount(referral.pendingUsd, locale)}
-              </strong>
-            </div>
-            <div>
-              <span className="ref-stats__label">{copy.stats.friends}</span>
-              <strong className="ref-stats__value">{referral.friendsCount}</strong>
-            </div>
+            {referral.totalEarnedUsd != null ? (
+              <div>
+                <span className="ref-stats__label">{copy.stats.earned}</span>
+                <strong className="ref-stats__value">
+                  <span className="ref-stats__approx">≈ </span>${formatAmount(referral.totalEarnedUsd, locale)}
+                </strong>
+              </div>
+            ) : null}
+            {referral.pendingUsd != null ? (
+              <div>
+                <span className="ref-stats__label">{copy.stats.pending}</span>
+                <strong className="ref-stats__value">
+                  <span className="ref-stats__approx">≈ </span>${formatAmount(referral.pendingUsd, locale)}
+                </strong>
+              </div>
+            ) : null}
+            {referral.friendsCount != null ? (
+              <div>
+                <span className="ref-stats__label">{copy.stats.friends}</span>
+                <strong className="ref-stats__value">{referral.friendsCount}</strong>
+              </div>
+            ) : null}
             {referral.ratePercent != null ? (
               <div>
                 <span className="ref-stats__label">{copy.stats.rate}</span>
@@ -114,6 +131,7 @@ export async function ReferralPage({ locale, host }: { locale: Locale; host: str
             ) : null}
           </div>
         </section>
+        ) : null}
       </UserDataGate>
 
       {/* Link → how it works → pending (each card keeps the page's space-6 rhythm); the link =

@@ -48,11 +48,14 @@ export type Referral = {
    *  null=snapshot read failed (unknown, never 0%) → rate cell / split you+protocol /
    *  {rate} step render no slot */
   ratePercent: number | null;
-  /** Cumulative earned USD (sum of earned × usdPrice; rows without a sample price count as 0) */
-  totalEarnedUsd: number;
-  /** Claimable USD (same convention) */
-  pendingUsd: number;
-  friendsCount: number;
+  /** Cumulative earned USD. null=the per-referrer history read is not wired yet (unknown,
+   *  never $0) → the earned cell renders no slot; a readable sum keeps its real value */
+  totalEarnedUsd: number | null;
+  /** Claimable USD (same convention as totalEarnedUsd: null=unknown, never $0) */
+  pendingUsd: number | null;
+  /** Friends referred. null=no wired source for the referrer's downline → the cell renders
+   *  no slot (the downline is a subgraph read, absent on-chain) */
+  friendsCount: number | null;
   earned: ReferralAssetAmount[];
   pending: ReferralAssetAmount[];
   transactions: ReferralTransaction[];
