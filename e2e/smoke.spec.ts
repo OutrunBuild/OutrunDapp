@@ -30,6 +30,17 @@ test('a discovery card opens its verse detail', async ({ page }) => {
   await page.goto('/memeverse/explore', { waitUntil: 'domcontentloaded' });
   const card = page.locator('.economy-card__identity a').first();
   if ((await card.count()) === 0) {
+    // Zero cards is only skippable on a positively observed "no data" answer. The results block
+    // also renders a load-failed state when the data ladder cannot answer, and a crashed route
+    // swaps the page for the error boundary: both must fail, never skip as "no verse".
+    const failed = page.locator(
+      '.discovery-results .empty-state[data-tone="danger"] [role="alert"], .route-fallback__card[data-tone="danger"]',
+    );
+    expect(await failed.allInnerTexts(), 'discovery rendered a load-failed state').toEqual([]);
+    await expect(
+      page.locator('.discovery-results .empty-state [role="status"]'),
+      'no cards and no "no data" answer either (selector drift or unrendered results)',
+    ).toBeVisible();
     test.skip(true, 'the default chain has no verse on this testnet run');
     return;
   }
@@ -38,4 +49,42 @@ test('a discovery card opens its verse detail', async ({ page }) => {
   const response = await page.goto(href!, { waitUntil: 'domcontentloaded' });
   expect(response?.status()).toBeLessThan(400);
   await expect(page.locator('.product-topbar').first()).toBeVisible();
+});
+
+// Section roots have no page of their own and converge on their listing. The redirect response
+// is what carries the contract, so it is read with redirects disabled — page.goto follows the
+// 307 and would only ever show the target.
+for (const [from, to] of [
+  ['/memeverse', '/memeverse/explore'],
+  ['/zh/memeverse', '/zh/memeverse/explore'],
+] as const) {
+  test(`${from} redirects to its listing`, async ({ request }) => {
+    const response = await request.get(from, { maxRedirects: 0 });
+    expect(response.status()).toBe(307);
+    const location = response.headers().location;
+    expect(new URL(location, 'http://e2e.invalid').pathname).toBe(to);
+  });
+}
+
+// The detail route is visited on every run, independently of the discovery list: an id no
+// chain can register must answer not-found, never crash. The card case above keeps the found
+// state, which needs live data.
+const ABSENT_VERSE_ID =
+  '115792089237316195423570985008687907853269984665640564039457584007913129639935';
+
+test('a verse id that cannot exist answers not-found without crashing', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  const response = await page.goto(`/memeverse/${ABSENT_VERSE_ID}`, {
+    waitUntil: 'domcontentloaded',
+  });
+  const status = response?.status();
+  // A dynamic not-found boundary may stream a 200 or answer 404; both are legitimate.
+  expect([200, 404]).toContain(status);
+  await expect(page.locator('.route-fallback__card[data-tone="danger"]')).toHaveCount(0);
+  if (status === 200) {
+    // The streamed shell answers 200, so only the boundary itself proves the not-found result.
+    await expect(page.locator('.route-fallback__card[data-tone="neutral"]')).toBeVisible();
+  }
+  expect(errors, 'uncaught client errors').toEqual([]);
 });

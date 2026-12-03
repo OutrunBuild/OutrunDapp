@@ -8,7 +8,7 @@
 - 触发位：交易 Confirmed（T6）、阶段推进完成（VerseStage）、领取成功。
 - reduced-motion 降级：静态双描边（黄+品红 1px 双 outline），无任何位移/闪烁。
 - 全局 reduced-motion 策略（tokens.css）：装饰 animation 全停；状态反馈 transition 保留但仅限非位移属性（opacity/色/边框/阴影）且 ≤100ms——位移与布局过渡自动失效。回声确认属装饰层，降级为双描边。
-- 决议 010 起**装饰性动效共三枚**：回声确认 + 信号脉冲（live 指示青点 steps(2) 1.4s 脉冲——live 数据源在场的信号语义）+ 标题信号失真（`.ax-fault-title`，2026-09-30 用户裁定例外化；8s 周期短促爆窗，静默期 ~93% 完全干净，契约细节见 docs/design-system/components.md 同名条目与 decision-log 2026-10-01）；其他一切动效必须服务状态反馈。CRT 扫描线/HUD 网格为静态纹理层，非动效。决议 023 增第四枚：**分享组抖动**（`.verse-share__hint/__button`，1.5s 循环 ±2.5px 水平抖动、70% 处回正静默 ~30%——用户当次明示「可快速抖动的吸引注意力」；`prefers-reduced-motion: no-preference` 包裹自动停抖、零 glow、纯装饰不承载状态）。
+- **装饰性动效共四枚**：回声确认 + 信号脉冲（live 指示青点 steps(2) 1.4s 脉冲——live 数据源在场的信号语义）+ 标题信号失真（`.ax-fault-title`，用户裁定例外化；8s 周期短促爆窗，静默期 ~93% 完全干净，契约细节见 docs/design-system/components.md 同名条目）；其他一切动效必须服务状态反馈。CRT 扫描线/HUD 网格为静态纹理层，非动效。第四枚：**分享组抖动**（`.verse-share__hint/__button`，1.5s 循环 ±2.5px 水平抖动、70% 处回正静默 ~30%——用户当次明示「可快速抖动的吸引注意力」；`prefers-reduced-motion: no-preference` 包裹自动停抖、零 glow、纯装饰不承载状态）。
 
 ### 状态反馈动效（允许清单）
 
@@ -23,7 +23,7 @@
 ### 禁止
 
 - 入场编排（多元素错峰进场）、滚动视差、循环装饰动画、未绑定状态的动画、大面积 glow 呼吸。
-- `animation-iteration-count: infinite` 仅限骨架、spinner、标题信号失真（周期循环爆窗，8s）与分享组抖动（决议 023）。
+- `animation-iteration-count: infinite` 仅限骨架、spinner、标题信号失真（周期循环爆窗，8s）与分享组抖动。
 
 ## 2. 无障碍契约（architecture §10 全量落地）
 
@@ -39,7 +39,7 @@
 
 - 异步状态：`aria-live="polite"`（数据/表单），交易状态用 `assertive`（T 系）。
 - 图标按钮：可访问名称（`aria-label` 或可见文本）；纯装饰图标 `aria-hidden`。
-- 状态徽章（阶段/生命周期/账户）：文本化（颜色非唯一载体——决议 002 拒绝 P3 后的补偿性规则：徽章恒带文本）。
+- 状态徽章（阶段/生命周期/账户）：文本化（颜色非唯一载体——补偿性规则：徽章恒带文本）。
 - 数字变化（KPI 刷新）：不进 live region（避免噪音），完整值可聚焦获取。
 
 ### 触控与目标
@@ -55,9 +55,8 @@
 
 ### 双语溢出
 
-- zh/en 各自布局验证；按钮/徽章/状态标签按最长语言设计（en 通常更长），禁止固定宽度截断文本；溢出测试为阶段 3 Playwright 必测项（§11.2）。
+- zh/en 各自布局验证；按钮/徽章/状态标签按最长语言设计（en 通常更长），禁止固定宽度截断文本；溢出检查为人工截图自查，每个新组件两语言各截一次图（`docs/design-system/copy-and-i18n.md` §6）。
 
 ## 3. 验证入口
 
-- `pnpm test:e2e`：三档视口视觉基线 + axe 无障碍扫描（含键盘走查场景）。
-- 阶段 3 前的手工基线页（token-preview.html / component-contract-preview.html）已随 docs/design 考古清理移除（决议 032）。
+- `pnpm test:e2e`：只做页面冒烟 + axe 无障碍扫描（含 `/zh` 变体），无像素基线、不自建构建；focus 环的 Tab 走查属人工自查，用例范围与运行方式见 `docs/design-system/agent-workflow.md` §3.2。

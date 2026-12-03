@@ -9,7 +9,9 @@
 //     / POLend interest)
 // The page never talks to the fork directly (CSP connect-src): the shim forwards JSON-RPC
 // through a Playwright binding, and the bridge executes wallet_sendCalls batches as
-// sequential eth_sendTransactions (a spec-valid non-atomic wallet) against the fork.
+// sequential eth_sendTransactions (a spec-valid non-atomic wallet) against the fork. Its
+// wallet-independent reads (balances, allowances, caps) address the browser RPC endpoints
+// directly, so for the forked chain those requests are answered from the fork by routing.
 //
 // Gated (see playwright.wallet.config.ts): WALLET_E2E=1 ANVIL_URL VERSE_ID required.
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -29,6 +31,9 @@ import {
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
 import { sepolia } from 'viem/chains';
 
+import { browserRpcUrls } from '../lib/web3/browser-rpc';
+import { getCopy } from '../components/global/copy';
+
 const ANVIL_URL = process.env.ANVIL_URL ?? '';
 const VERSE_ID = process.env.VERSE_ID ?? '';
 const GATED = process.env.WALLET_E2E === '1' && ANVIL_URL !== '' && VERSE_ID !== '';
@@ -36,11 +41,29 @@ const GATED = process.env.WALLET_E2E === '1' && ANVIL_URL !== '' && VERSE_ID !==
 // Playwright always runs from the repo root (its own loader rejects import.meta here).
 const repo = process.cwd();
 const CHAIN_ID = Number(process.env.TEST_CHAIN_ID ?? 11155111);
+// The verse page renders its governance-chain copy when the URL names no chain. This suite
+// forks and asserts CHAIN_ID, so the view is pinned there (a ?chain= deep link seeds the
+// page-chain pick) instead of following wherever the verse happens to be governed.
+const VERSE_PATH = `/memeverse/${VERSE_ID}?chain=${CHAIN_ID}`;
+// Terminal-state and gate copy is read from the copy source, not spelled here: the page renders
+// those exact strings, and a literal in this file silently rots when the wording changes.
+const copy = getCopy('en');
 
 const ERC20 = parseAbi([
   'function transfer(address to, uint256 amount) returns (bool)',
+  'function approve(address spender, uint256 amount) returns (bool)',
   'function balanceOf(address owner) view returns (uint256)',
 ]);
+
+const FAUCET_ABI = parseAbi(['function claim(address token)']);
+
+const PSM_ABI = parseAbi([
+  'function mint(address to, uint256 amountIn) returns (uint256)',
+  'function tin() view returns (uint256)',
+]);
+
+// Where fundBurner trims a faucet/PSM surplus that the variant did not ask for.
+const SINK = '0x000000000000000000000000000000000000dEaD' as Hex;
 
 const deployment = JSON.parse(
   readFileSync(join(repo, 'deployments', `${CHAIN_ID}.json`), 'utf8'),
@@ -51,10 +74,6 @@ const deployment = JSON.parse(
 const ROUTER_ABI = JSON.parse(
   readFileSync(join(repo, 'contracts', 'abi', deployment.abiVersion, 'OutrunRouter.json'), 'utf8'),
 ) as Abi;
-
-// Fork-testing whale: the funded testnet deployer this repo's operations use (see the
-// Layer-1 fork suite for the rationale — the faucet stock is drained on the live chain).
-const WHALE = '0xBec9209dFe21f896852cd1495478D2830C4a6DB2' as Hex;
 
 type RecordedRequest = { method: string; params: unknown };
 type SendCallsRecord = {
@@ -70,6 +89,8 @@ type Variant = {
   route?: 'Direct' | 'Stake' | 'Genesis Credit';
   /** Main pay asset; undefined = the form default (raise uAsset, or the stake route default). */
   pay?: 'USDC' | 'UUSD';
+  /** Stake route only: the "Yield source" to pick (that route has its own source select). */
+  stakeSource?: 'aUSDC' | 'sUSDS';
   amount: string;
   preorder?: { pay: 'USDC' | 'UUSD'; amount: string };
   fund: { usdc?: number; uusd?: number; credit?: boolean };
@@ -144,11 +165,15 @@ const VARIANTS: Variant[] = [
     fund: { usdc: 8 },
     expect: { approves: 1, genesis: '+', preorder: '+' },
   },
-  // --- Standard mode / Stake route (genesis leg: SP stake) ---
+  // --- Standard mode / Stake route (genesis leg: SP stake). A UUSD verse on the hub has two
+  // yield sources — aUSDC (USDC / aUSDC) and sUSDS (USDC / sUSDS) — and both take USDC from the
+  // faucet, so these variants ride the production funding path. Every variant picks its source
+  // explicitly: the form opens on the first one and the pick also pins which SP the batch targets.
   {
     id: 'std-stake-usdc',
     mode: 'Standard',
     route: 'Stake',
+    stakeSource: 'aUSDC',
     amount: '5',
     fund: { usdc: 6 },
     expect: { approves: 1, genesis: '5' },
@@ -157,6 +182,7 @@ const VARIANTS: Variant[] = [
     id: 'std-stake-usdc-pre-uasset',
     mode: 'Standard',
     route: 'Stake',
+    stakeSource: 'aUSDC',
     amount: '5',
     preorder: { pay: 'UUSD', amount: '0.5' },
     fund: { usdc: 6, uusd: 2 },
@@ -166,6 +192,7 @@ const VARIANTS: Variant[] = [
     id: 'std-stake-usdc-pre-usdc',
     mode: 'Standard',
     route: 'Stake',
+    stakeSource: 'sUSDS',
     amount: '5',
     preorder: { pay: 'USDC', amount: '0.5' },
     fund: { usdc: 8 },
@@ -314,10 +341,68 @@ async function sendAs(
   throw new Error(`fork tx not mined: ${hash}`);
 }
 
+// Fork funding takes the production path: the faucet mints the reserve and the PSM mints uAsset
+// against it. A fixed whale holder is not portable across the testnet set — the BSC-era address
+// this suite used holds no USDC and no UUSD on Ethereum Sepolia. The burner ends with exactly the
+// requested balances, so the page sees what the variant asks for and nothing else.
+async function fundBurner(
+  publicClient: ReturnType<typeof createPublicClient>,
+  burner: Hex,
+  fund: { usdc?: number; uusd?: number },
+): Promise<void> {
+  if (!fund.usdc && !fund.uusd) return;
+  const contracts = deployment.contracts;
+  const faucet = contracts.Faucet as Hex;
+  const usdc = contracts.MockUSDC as Hex;
+  const uusd = contracts['UAsset.UUSD'] as Hex;
+  const psm = contracts['OutrunPSM.UUSD'] as Hex;
+  const unit = 10n ** 18n;
+  const wanted = (tokens?: number) => (tokens ? parseUnits(String(tokens), 18) : 0n);
+  const call = (to: Hex, abi: Abi, functionName: string, args: readonly unknown[]) =>
+    sendAs(publicClient, burner, to, encodeFunctionData({ abi, functionName, args }));
+  const balanceOf = (token: Hex) =>
+    publicClient.readContract({
+      address: token,
+      abi: ERC20,
+      functionName: 'balanceOf',
+      args: [burner],
+    }) as Promise<bigint>;
+
+  await call(faucet, FAUCET_ABI, 'claim', [usdc]);
+  const uusdWanted = wanted(fund.uusd);
+  if (uusdWanted > 0n) {
+    // mint() takes the reserve amount in and the tin fee comes out of the uAsset side, so the
+    // input is scaled up until the minted uAsset covers the request.
+    const tin = (await publicClient.readContract({
+      address: psm,
+      abi: PSM_ABI,
+      functionName: 'tin',
+    })) as bigint;
+    const amountIn = (uusdWanted * unit + (unit - tin) - 1n) / (unit - tin);
+    await call(usdc, ERC20, 'approve', [psm, amountIn]);
+    await call(psm, PSM_ABI, 'mint', [burner, amountIn]);
+  }
+  for (const [token, target] of [
+    [usdc, wanted(fund.usdc)],
+    [uusd, uusdWanted],
+  ] as const) {
+    const held = await balanceOf(token);
+    if (held > target) await call(token, ERC20, 'transfer', [SINK, held - target]);
+    expect(await balanceOf(token), `funding must leave exactly ${target} units of ${token}`).toBe(
+      target,
+    );
+  }
+}
+
 test.describe('wallet-boundary participation matrix (real page × fork)', () => {
   test.skip(!GATED, 'requires WALLET_E2E=1, ANVIL_URL and VERSE_ID (see file header)');
 
-  const publicClient = createPublicClient({ chain: sepolia, transport: http(ANVIL_URL) });
+  // A cold fork lazily fetches a contract's state from its upstream on first touch; that
+  // fetch can outlast viem's 10s default and would surface to the page as "Network unavailable".
+  const publicClient = createPublicClient({
+    chain: sepolia,
+    transport: http(ANVIL_URL, { timeout: 120_000 }),
+  });
   const contracts = deployment.contracts;
   const launcher = contracts.MemeverseLauncher as Hex;
   const uusd = contracts['UAsset.UUSD'] as Hex;
@@ -506,6 +591,26 @@ test.describe('wallet-boundary participation matrix (real page × fork)', () => 
       chainIdHex?: string;
     } = {},
   ): Promise<void> {
+    // The form's balance gate, Max fill and allowance check read the browser RPC endpoints,
+    // not the wallet: answer them from the fork, or the page gates on the burner's real-chain
+    // balance (zero) and never issues wallet_sendCalls. The request body passes verbatim.
+    for (const url of browserRpcUrls(CHAIN_ID)) {
+      await page.route(url, async (route) => {
+        const response = await fetch(ANVIL_URL, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: route.request().postData() ?? '{}',
+        });
+        await route.fulfill({
+          status: response.status,
+          headers: {
+            ...Object.fromEntries(response.headers),
+            'access-control-allow-origin': '*',
+          },
+          body: await response.text(),
+        });
+      });
+    }
     await page.exposeBinding('__outrunBridge', async (_source, payload: unknown) =>
       bridgeCall(payload as { method: string; params?: unknown }, log, batches, opts.failure),
     );
@@ -557,17 +662,28 @@ test.describe('wallet-boundary participation matrix (real page × fork)', () => 
   }
 
   async function connect(page: Page): Promise<void> {
-    // Privy's iframe loads flakily under automation — retry the connect until the chip lands.
+    const chip = page.getByRole('button', { name: /^0x/ }).first();
+    const headerLogin = page.getByRole('banner').getByRole('button', { name: 'Login' });
+    let attempt = 0;
+    // The shim answers eth_accounts with the burner, so the page's authorized-session
+    // restore lands the chip on load with no dialog at all (the header shows a disabled
+    // Login placeholder meanwhile, then the chip replaces it): waiting IS the connect. Only
+    // a header left on an enabled Login means nobody is restoring and the dialog must be
+    // driven. Privy's iframe loads flakily under automation, hence the retry envelope.
     await expect(async () => {
-      await page.keyboard.press('Escape'); // reset a half-open dialog from the prior attempt
-      // A hard reload re-arms a wedged Privy iframe (its init can exhaust attempts); the
-      // init-script shim and the Node bridge survive reloads by construction.
-      await page.reload({ waitUntil: 'domcontentloaded' });
-      await page.getByRole('button', { name: 'Login' }).first().click();
-      await page.getByRole('button', { name: /MetaMask/i }).click();
-      await expect(page.getByRole('button', { name: /^0x/ }).first()).toBeVisible({
-        timeout: 10_000,
-      });
+      attempt += 1;
+      if (await chip.isVisible().catch(() => false)) return;
+      if (attempt > 1) {
+        // A hard reload re-arms a wedged Privy iframe (its init can exhaust attempts); the
+        // init-script shim and the Node bridge survive reloads by construction.
+        await page.keyboard.press('Escape'); // reset a half-open dialog from the prior attempt
+        await page.reload({ waitUntil: 'domcontentloaded' });
+      }
+      if (await headerLogin.isEnabled({ timeout: 10_000 }).catch(() => false)) {
+        await headerLogin.click();
+        await page.getByRole('button', { name: /MetaMask/i }).click();
+      }
+      await expect(chip).toBeVisible({ timeout: 10_000 });
     }).toPass({ timeout: 150_000 });
   }
 
@@ -584,35 +700,17 @@ test.describe('wallet-boundary participation matrix (real page × fork)', () => 
     await page.getByRole('option', { name: symbol, exact: true }).click();
   }
 
+  /** The Stake route's source rides its own select; the form opens on the first registered one. */
+  async function pickStakeSource(page: Page, label: string): Promise<void> {
+    await page.getByRole('combobox', { name: 'Yield source' }).click();
+    await page.getByRole('option', { name: label, exact: true }).click();
+  }
+
   for (const v of VARIANTS) {
     test(`UI ${v.id}`, async ({ page }) => {
       test.setTimeout(180_000);
       const burner = await newBurner(publicClient);
-      // Funding (real fork flows): whale transfers + faucet-held credits.
-      if (v.fund.usdc) {
-        await sendAs(
-          publicClient,
-          WHALE,
-          usdc,
-          encodeFunctionData({
-            abi: ERC20,
-            functionName: 'transfer',
-            args: [burner, parseUnits(String(v.fund.usdc), 18)],
-          }),
-        );
-      }
-      if (v.fund.uusd) {
-        await sendAs(
-          publicClient,
-          WHALE,
-          uusd,
-          encodeFunctionData({
-            abi: ERC20,
-            functionName: 'transfer',
-            args: [burner, parseUnits(String(v.fund.uusd), 18)],
-          }),
-        );
-      }
+      await fundBurner(publicClient, burner, v.fund);
       let creditAmount = 0n;
       if (v.fund.credit) {
         await sendAs(
@@ -644,7 +742,7 @@ test.describe('wallet-boundary participation matrix (real page × fork)', () => 
       >();
       await injectWallet(page, burner, log, batches);
 
-      await page.goto(`/memeverse/${VERSE_ID}`, { waitUntil: 'domcontentloaded' });
+      await page.goto(VERSE_PATH, { waitUntil: 'domcontentloaded' });
       await connect(page);
 
       // Drive the real form through the variant's mode/route/pay/preorder selections.
@@ -654,6 +752,7 @@ test.describe('wallet-boundary participation matrix (real page × fork)', () => 
       if (v.route && v.route !== 'Direct') {
         await page.getByRole('button', { name: v.route, exact: true }).click();
       }
+      if (v.stakeSource) await pickStakeSource(page, v.stakeSource);
       if (v.pay) await pickPay(page, 'main', v.pay);
       const amountLabel =
         v.mode === 'Leverage'
@@ -769,16 +868,7 @@ test.describe('wallet-boundary participation matrix (real page × fork)', () => 
   }) => {
     test.setTimeout(180_000);
     const burner = await newBurner(publicClient);
-    await sendAs(
-      publicClient,
-      WHALE,
-      uusd,
-      encodeFunctionData({
-        abi: ERC20,
-        functionName: 'transfer',
-        args: [burner, parseUnits('5', 18)],
-      }),
-    );
+    await fundBurner(publicClient, burner, { uusd: 5 });
     const log: RecordedRequest[] = [];
     const batches = new Map<
       string,
@@ -786,14 +876,14 @@ test.describe('wallet-boundary participation matrix (real page × fork)', () => 
     >();
     await injectWallet(page, burner, log, batches, { failure: 'user-reject' });
 
-    await page.goto(`/memeverse/${VERSE_ID}`, { waitUntil: 'domcontentloaded' });
+    await page.goto(VERSE_PATH, { waitUntil: 'domcontentloaded' });
     await connect(page);
     await page.getByRole('textbox', { name: 'Amount' }).fill('1');
     await page.getByRole('button', { name: 'Confirm Participation' }).click();
 
     // The terminal state names the cancellation and states nothing was sent — never success.
-    await expect(page.getByText('Cancelled').first()).toBeVisible({ timeout: 60_000 });
-    await expect(page.getByText('You declined the request. Nothing was sent.')).toBeVisible();
+    await expect(page.getByText(copy.verse.txCancelled).first()).toBeVisible({ timeout: 60_000 });
+    await expect(page.getByText(copy.verse.txCancelledNote)).toBeVisible();
     await expect(page.getByText(/Participation\s*Success/)).toHaveCount(0);
     expect(log.filter((e) => e.method === 'wallet_sendCalls')).toHaveLength(1);
   });
@@ -803,16 +893,7 @@ test.describe('wallet-boundary participation matrix (real page × fork)', () => 
   }) => {
     test.setTimeout(180_000);
     const burner = await newBurner(publicClient);
-    await sendAs(
-      publicClient,
-      WHALE,
-      uusd,
-      encodeFunctionData({
-        abi: ERC20,
-        functionName: 'transfer',
-        args: [burner, parseUnits('5', 18)],
-      }),
-    );
+    await fundBurner(publicClient, burner, { uusd: 5 });
     const log: RecordedRequest[] = [];
     const batches = new Map<
       string,
@@ -820,31 +901,20 @@ test.describe('wallet-boundary participation matrix (real page × fork)', () => 
     >();
     await injectWallet(page, burner, log, batches, { failure: 'internal-error' });
 
-    await page.goto(`/memeverse/${VERSE_ID}`, { waitUntil: 'domcontentloaded' });
+    await page.goto(VERSE_PATH, { waitUntil: 'domcontentloaded' });
     await connect(page);
     await page.getByRole('textbox', { name: 'Amount' }).fill('1');
     await page.getByRole('button', { name: 'Confirm Participation' }).click();
 
-    await expect(page.getByText('Not sent').first()).toBeVisible({ timeout: 60_000 });
-    await expect(
-      page.getByText('Something went wrong. Retry, or switch networks if it persists.'),
-    ).toBeVisible();
+    await expect(page.getByText(copy.verse.txNotSent).first()).toBeVisible({ timeout: 60_000 });
+    await expect(page.getByText(copy.wallet.errors.unknown)).toBeVisible();
     await expect(page.getByText(/Participation\s*Success/)).toHaveCount(0);
   });
 
   test('UI failure: a batch that mines and reverts → Reverted terminal', async ({ page }) => {
     test.setTimeout(180_000);
     const burner = await newBurner(publicClient);
-    await sendAs(
-      publicClient,
-      WHALE,
-      uusd,
-      encodeFunctionData({
-        abi: ERC20,
-        functionName: 'transfer',
-        args: [burner, parseUnits('5', 18)],
-      }),
-    );
+    await fundBurner(publicClient, burner, { uusd: 5 });
     const log: RecordedRequest[] = [];
     const batches = new Map<
       string,
@@ -852,15 +922,13 @@ test.describe('wallet-boundary participation matrix (real page × fork)', () => 
     >();
     await injectWallet(page, burner, log, batches, { failure: 'on-chain-failure' });
 
-    await page.goto(`/memeverse/${VERSE_ID}`, { waitUntil: 'domcontentloaded' });
+    await page.goto(VERSE_PATH, { waitUntil: 'domcontentloaded' });
     await connect(page);
     await page.getByRole('textbox', { name: 'Amount' }).fill('1');
     await page.getByRole('button', { name: 'Confirm Participation' }).click();
 
-    await expect(page.getByText('Reverted').first()).toBeVisible({ timeout: 60_000 });
-    await expect(
-      page.getByText('The batch reverted on-chain. Adjust the amounts and retry.'),
-    ).toBeVisible();
+    await expect(page.getByText(copy.verse.txReverted).first()).toBeVisible({ timeout: 60_000 });
+    await expect(page.getByText(copy.wallet.errors.batch)).toBeVisible();
     await expect(page.getByText(/Participation\s*Success/)).toHaveCount(0);
   });
 
@@ -869,16 +937,7 @@ test.describe('wallet-boundary participation matrix (real page × fork)', () => 
   }) => {
     test.setTimeout(180_000);
     const burner = await newBurner(publicClient);
-    await sendAs(
-      publicClient,
-      WHALE,
-      uusd,
-      encodeFunctionData({
-        abi: ERC20,
-        functionName: 'transfer',
-        args: [burner, parseUnits('5', 18)],
-      }),
-    );
+    await fundBurner(publicClient, burner, { uusd: 5 });
     const log: RecordedRequest[] = [];
     const batches = new Map<
       string,
@@ -886,7 +945,7 @@ test.describe('wallet-boundary participation matrix (real page × fork)', () => 
     >();
     await injectWallet(page, burner, log, batches);
 
-    await page.goto(`/memeverse/${VERSE_ID}`, { waitUntil: 'domcontentloaded' });
+    await page.goto(VERSE_PATH, { waitUntil: 'domcontentloaded' });
     await connect(page);
     await page.getByRole('textbox', { name: 'Amount' }).fill('5');
     await page.getByRole('button', { name: 'One-Click Preorder' }).click();
@@ -910,10 +969,10 @@ test.describe('wallet-boundary participation matrix (real page × fork)', () => 
     >();
     await injectWallet(page, burner, log, batches);
 
-    await page.goto(`/memeverse/${VERSE_ID}`, { waitUntil: 'domcontentloaded' });
+    await page.goto(VERSE_PATH, { waitUntil: 'domcontentloaded' });
     await connect(page);
     await page.getByRole('textbox', { name: 'Amount' }).fill('5');
-    await expect(page.getByText('Insufficient balance.').first()).toBeVisible({
+    await expect(page.getByText(copy.common.insufficientBalance).first()).toBeVisible({
       timeout: 20_000,
     });
     await page.getByRole('button', { name: 'Confirm Participation' }).click();
@@ -926,16 +985,7 @@ test.describe('wallet-boundary participation matrix (real page × fork)', () => 
   }) => {
     test.setTimeout(180_000);
     const burner = await newBurner(publicClient);
-    await sendAs(
-      publicClient,
-      WHALE,
-      uusd,
-      encodeFunctionData({
-        abi: ERC20,
-        functionName: 'transfer',
-        args: [burner, parseUnits('5', 18)],
-      }),
-    );
+    await fundBurner(publicClient, burner, { uusd: 5 });
     const log: RecordedRequest[] = [];
     const batches = new Map<
       string,
@@ -946,10 +996,11 @@ test.describe('wallet-boundary participation matrix (real page × fork)', () => 
     // button anywhere — the wallet is aligned silently at submission time.
     await injectWallet(page, burner, log, batches, { chainIdHex: '0x7a69' });
 
-    await page.goto(`/memeverse/${VERSE_ID}`, { waitUntil: 'domcontentloaded' });
+    await page.goto(VERSE_PATH, { waitUntil: 'domcontentloaded' });
     await connect(page);
-    // The page renders its own chain's participation workbench, not a network gate.
-    await expect(page.getByRole('button', { name: /review/i }).first()).toBeVisible({
+    // The page renders its own chain's participation workbench, not a network gate. External
+    // wallets get no site-side review dialog (embedded-only), so the workbench CTA is the proof.
+    await expect(page.getByRole('button', { name: 'Confirm Participation' })).toBeVisible({
       timeout: 30_000,
     });
     await expect(page.getByText(/switch to/i)).toHaveCount(0);
@@ -961,16 +1012,7 @@ test.describe('wallet-boundary participation matrix (real page × fork)', () => 
   }) => {
     test.setTimeout(240_000);
     const burner = await newBurner(publicClient);
-    await sendAs(
-      publicClient,
-      WHALE,
-      uusd,
-      encodeFunctionData({
-        abi: ERC20,
-        functionName: 'transfer',
-        args: [burner, parseUnits('5', 18)],
-      }),
-    );
+    await fundBurner(publicClient, burner, { uusd: 5 });
     const genesisBefore = await genesisFundOf(burner);
     const log: RecordedRequest[] = [];
     const batches = new Map<
@@ -979,7 +1021,7 @@ test.describe('wallet-boundary participation matrix (real page × fork)', () => 
     >();
     await injectWallet(page, burner, log, batches);
 
-    await page.goto(`/memeverse/${VERSE_ID}`, { waitUntil: 'domcontentloaded' });
+    await page.goto(VERSE_PATH, { waitUntil: 'domcontentloaded' });
     await connect(page);
 
     for (let round = 0; round < 2; round += 1) {

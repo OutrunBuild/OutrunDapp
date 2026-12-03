@@ -16,13 +16,13 @@ export const PAGES: SmokePage[] = [
   { name: 'design-system', path: '/design-system' },
 ];
 
-export const ZH_PAGES: SmokePage[] = [
-  { name: 'zh-home', path: '/zh' },
-  { name: 'zh-explore', path: '/zh/memeverse/explore' },
-  { name: 'zh-portfolio', path: '/zh/portfolio' },
-  { name: 'zh-referral', path: '/zh/referral' },
-  { name: 'zh-faucet', path: '/zh/faucet' },
-];
+// zh variants are derived from the en table so the two cannot drift: the [locale] segment has
+// no per-route locale gate, so every page that serves en serves zh, and both suites iterate
+// this one list. `/` maps to the bare `/zh`.
+export const ZH_PAGES: SmokePage[] = PAGES.map(({ name, path }) => ({
+  name: `zh-${name}`,
+  path: path === '/' ? '/zh' : `/zh${path}`,
+}));
 
 // Route-level 404 fallback: unmatched paths (the proxy rewrites everything to /en/**) bubble to
 // the root app/not-found.tsx boundary. Status is asserted by smoke.spec.
