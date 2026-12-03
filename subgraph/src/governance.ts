@@ -10,6 +10,7 @@ import {
 import {
   CycleFinalized,
   CycleStarted,
+  GovernanceCycleIncentivizer,
   RewardClaimed,
   TreasuryAssetSpendRecorded,
   TreasuryBalanceSynced,
@@ -112,11 +113,20 @@ export function handleCycleStarted(event: CycleStarted): void {
 }
 
 export function handleCycleFinalized(event: CycleFinalized): void {
-  const c = new GovernanceCycle(cycleId(event.address, event.params.cycleId));
+  const id = cycleId(event.address, event.params.cycleId);
+  let c = GovernanceCycle.load(id);
+  if (c === null) {
+    // cycle 1 is started inside the proxy deployer's initialize(), before the template for this
+    // incentivizer exists, so its CycleStarted is never indexed: the row is born here and the
+    // window opener comes from the contract (CycleFinalized carries no startTime). cycleInfo
+    // returns (startTime, endTime, totalVotes, treasuryTokenList, rewardTokenList); codegen
+    // exposes a multi-output view positionally, so value0 is the startTime.
+    c = new GovernanceCycle(id);
+    c.startTime = GovernanceCycleIncentivizer.bind(event.address).cycleInfo(event.params.cycleId).value0;
+  }
   c.chainId = chainIdInt();
   c.incentivizer = event.address;
   c.cycleId = event.params.cycleId;
-  c.startTime = BigInt.fromI32(0);
   c.endTime = event.params.endTime;
   c.status = 'finalized';
   c.treasuryTokens = changetype<Array<Bytes>>(event.params.treasuryTokens);

@@ -20,7 +20,7 @@ import {
   VAULT2,
   YIELD_AMOUNT,
   accrue,
-  beginVaultTest,
+  begin,
   dayBucketId,
   deployVault,
   hourBucketId,
@@ -38,7 +38,7 @@ import {
 const vaultId = vaultIdOf(VAULT);
 
 test('deploy seeds the hot row at par with no accrual anchor and no buckets', () => {
-  beginVaultTest();
+  begin();
   seedVerse(VEE_ID);
   deployVault(VEE_ID, VAULT, DAY0);
 
@@ -55,7 +55,7 @@ test('deploy seeds the hot row at par with no accrual anchor and no buckets', ()
 });
 
 test('first accrual folds par window samples, hot fields and both closing buckets', () => {
-  beginVaultTest();
+  begin();
   seedVerse(VEE_ID);
   deployVault(VEE_ID, VAULT, DAY0);
   const t1 = DAY0.plus(HOUR);
@@ -78,7 +78,7 @@ test('first accrual folds par window samples, hot fields and both closing bucket
 });
 
 test('same-hour accrual overwrites the closing buckets and accumulates the credited yield', () => {
-  beginVaultTest();
+  begin();
   seedVerse(VEE_ID);
   deployVault(VEE_ID, VAULT, DAY0);
   const t1 = DAY0.plus(HOUR);
@@ -103,7 +103,7 @@ test('same-hour accrual overwrites the closing buckets and accumulates the credi
 });
 
 test('previous accrual older than the window start freezes the sample at its rate', () => {
-  beginVaultTest();
+  begin();
   seedVerse(VEE_ID);
   deployVault(VEE_ID, VAULT, DAY0);
   const t1 = DAY0.plus(HOUR); // the only accrual before the 40-day gap
@@ -120,7 +120,7 @@ test('previous accrual older than the window start freezes the sample at its rat
 });
 
 test('window start resolves through the hourly buckets inside the start day', () => {
-  beginVaultTest();
+  begin();
   seedVerse(VEE_ID);
   deployVault(VEE_ID, VAULT, DAY0);
   accrue(VAULT, BigInt.fromString(R1), BigInt.fromString(YIELD_AMOUNT), DAY0.plus(HOUR.times(BigInt.fromI32(2))));
@@ -138,7 +138,7 @@ test('window start resolves through the hourly buckets inside the start day', ()
 });
 
 test('window start falls back to the previous day close when the start day is accrual-free', () => {
-  beginVaultTest();
+  begin();
   seedVerse(VEE_ID);
   deployVault(VEE_ID, VAULT, DAY0);
   accrue(VAULT, BigInt.fromString(R1), BigInt.fromString(YIELD_AMOUNT), DAY0.plus(HOUR.times(BigInt.fromI32(20))));
@@ -155,7 +155,7 @@ test('window start falls back to the previous day close when the start day is ac
 });
 
 test('a missed deploy row is reconstructed defensively at the accrual', () => {
-  beginVaultTest();
+  begin();
   // No seedVerse, no deploy event: the accrual still folds, anchored at its own timestamp
   const t1 = DAY0.plus(DAY.times(BigInt.fromI32(3)));
   accrue(VAULT, BigInt.fromString(R1), BigInt.fromString(YIELD_AMOUNT), t1);
@@ -171,7 +171,7 @@ test('a missed deploy row is reconstructed defensively at the accrual', () => {
 });
 
 test('two vaults keep independent hot rows and id-scoped buckets', () => {
-  beginVaultTest();
+  begin();
   seedVerse(VEE_ID);
   seedVerse(VEE2_ID);
   deployVault(VEE_ID, VAULT, DAY0);
@@ -190,7 +190,7 @@ test('two vaults keep independent hot rows and id-scoped buckets', () => {
 });
 
 test('deposit/withdraw/redeem/delegate events never touch the APR state', () => {
-  beginVaultTest();
+  begin();
   seedVerse(VEE_ID);
   deployVault(VEE_ID, VAULT, DAY0);
   const t1 = DAY0.plus(HOUR.times(BigInt.fromI32(2)));
@@ -210,7 +210,7 @@ test('deposit/withdraw/redeem/delegate events never touch the APR state', () => 
 });
 
 test('one accrual resolves the three windows through different branches', () => {
-  beginVaultTest();
+  begin();
   seedVerse(VEE_ID);
   deployVault(VEE_ID, VAULT, DAY0);
   const a1 = DAY0.plus(HOUR.times(BigInt.fromI32(2)));
@@ -228,7 +228,7 @@ test('one accrual resolves the three windows through different branches', () => 
 });
 
 test('the daily walk crosses long accrual-free stretches', () => {
-  beginVaultTest();
+  begin();
   seedVerse(VEE_ID);
   deployVault(VEE_ID, VAULT, DAY0);
   accrue(VAULT, BigInt.fromString('1020000000000000000'), BigInt.fromString(YIELD_AMOUNT), DAY0.plus(HOUR.times(BigInt.fromI32(2))));
@@ -243,7 +243,7 @@ test('the daily walk crosses long accrual-free stretches', () => {
 });
 
 test('a zero-yield accrual refreshes the freshness anchor without moving the price', () => {
-  beginVaultTest();
+  begin();
   seedVerse(VEE_ID);
   deployVault(VEE_ID, VAULT, DAY0);
   const t1 = DAY0.plus(HOUR.times(BigInt.fromI32(2)));
@@ -256,7 +256,7 @@ test('a zero-yield accrual refreshes the freshness anchor without moving the pri
 });
 
 test('totalAccrued accumulates across days', () => {
-  beginVaultTest();
+  begin();
   seedVerse(VEE_ID);
   deployVault(VEE_ID, VAULT, DAY0);
   accrue(VAULT, BigInt.fromString(R1), BigInt.fromString(YIELD_AMOUNT), DAY0.plus(HOUR.times(BigInt.fromI32(2))));

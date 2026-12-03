@@ -7,8 +7,21 @@
 //   3. pre-seeds the matchstick binary cache (the CLI's node-fetch download is throttled to a few
 //      KB/s on some networks — curl pulls the same asset in seconds).
 // Idempotent: every step skips when its target already exists.
+// Codegen is the npm script's job, not this file's: it runs `graph codegen` for the hub manifest
+// and again for subgraph.base-sepolia.yaml, because subgraph/generated/ is git-ignored and
+// outstake-base.ts imports a wrapper only the Base-Sepolia manifest emits.
 import { spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, readdirSync, symlinkSync, statSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  statSync,
+} from 'node:fs';
 import { dirname, join, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -56,6 +69,13 @@ link(join(repo, 'node_modules', 'matchstick-as'), join(nodeModules, 'matchstick-
 
 // 2. matchstick binary cache (graph-cli's own download path; skipped when already present)
 const version = '0.6.0';
+// The release ships no digest or checksum file and graph-cli runs whatever sits at binPath
+// unverified, so the asset is pinned here: a replaced upstream file, a tampered download or a
+// truncated cache fails loudly instead of executing on every machine that runs test:subgraph.
+// graph-cli names the cache after the platform only, never the version: bump `version` here and
+// `graph test -v` in package.json together, then re-pin. Both the cached and the fresh copy are
+// checked, before chmod.
+const binarySha256 = 'e11131536716f2a6daaa242beb7c3f89784017ba2a73128fcf80027296e80c85';
 const cliPackage = join(
   repo,
   'node_modules',
@@ -73,15 +93,28 @@ if (existsSync(binPath)) {
   mkdirSync(binDir, { recursive: true });
   const url = `https://github.com/LimeChain/matchstick/releases/download/${version}/binary-linux-22`;
   console.log(`downloading matchstick ${version} binary...`);
-  const result = spawnSync('curl', ['-sL', '-o', binPath, url], { stdio: 'inherit' });
-  if (result.status !== 0) throw new Error(`curl download failed for ${url}`);
-  chmodSync(binPath, 0o755);
+  const result = spawnSync('curl', ['-fsSL', '-o', binPath, url], { stdio: 'inherit' });
+  if (result.status !== 0) {
+    rmSync(binPath, { force: true });
+    throw new Error(`curl download failed for ${url}`);
+  }
 }
+const actualSha256 = createHash('sha256').update(readFileSync(binPath)).digest('hex');
+if (actualSha256 !== binarySha256) {
+  rmSync(binPath, { force: true });
+  throw new Error(
+    `matchstick ${version} binary failed the sha256 check (expected ${binarySha256}, got ${actualSha256}); run again to re-download`,
+  );
+}
+chmodSync(binPath, 0o755);
 
 // 3. libpq.so.5 (matchstick links the PostgreSQL client; not present on every dev box). Extracted
 // under subgraph/node_modules/.libpq and fed to the binary via LD_LIBRARY_PATH by test:subgraph.
 const libpqDir = join(nodeModules, '.libpq');
-if (!existsSync(join(libpqDir, 'libpq.so.5'))) {
+// The archive unpacks into usr/lib/<arch>/ and test:subgraph puts that directory on LD_LIBRARY_PATH,
+// so the unpacked library — not the archive — is what makes this step skip on a later run.
+const libpqPath = join(libpqDir, 'usr', 'lib', 'x86_64-linux-gnu', 'libpq.so.5');
+if (!existsSync(libpqPath)) {
   mkdirSync(libpqDir, { recursive: true });
   console.log('fetching libpq5 (matchstick shared library dependency)...');
   const download = spawnSync('apt-get', ['download', 'libpq5'], {

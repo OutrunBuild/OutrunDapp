@@ -10,6 +10,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { networkMappingProblems } from './check-subgraph-network-mapping.mjs';
 import { CURRENT_ABI_VERSION } from './deployment-schema.mjs';
 
 const repo = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -19,8 +20,8 @@ const repo = join(dirname(fileURLToPath(import.meta.url)), '..');
 const NETWORKS = [
   // stakingPositionMapping: per-chain StakingPosition mapping file — codegen event classes are
   // nominal per datasource name and each chain's manifest only emits the SP families deployed
-  // there, so a shared file cannot import chain-specific families (same reason outstake-slisbnb
-  // exists for BSC Testnet)
+  // there, so a shared file cannot import chain-specific families (the BSC-only slisBNB family
+  // has its own file, outstake-slisbnb, for the same reason)
   {
     key: 'sepolia',
     chainId: '11155111',
@@ -387,6 +388,12 @@ ${h.join('\n')}
 
 // graph-cli allows exactly ONE network per manifest (and per Studio deployment): emit one
 // manifest per testnet; step 5 deploys each against its own slug
+// fail-closed: `network:` is what the mapping resolves chainId from, so a network
+// subgraph/src/utils.ts has no branch for would degrade every entity id on that chain silently
+const unmapped = networkMappingProblems(repo, NETWORKS);
+if (unmapped.length > 0) {
+  throw new Error(`NETWORKS and subgraph/src/utils.ts disagree:\n${unmapped.join('\n')}`);
+}
 for (const net of NETWORKS) {
   const dep = deployment(net.chainId);
   const defaultBlock = dep.deploymentBlock;
@@ -412,9 +419,10 @@ for (const net of NETWORKS) {
   for (const [prefix, abiFile, file, handlers, entities] of FAMILY_SOURCES) {
     for (const key of keys.filter((k) => k.startsWith(prefix))) {
       const suffix = camel(key.slice(prefix.length)); // UETH -> Ueth, slisBNB -> Slisbnb
-      // StakingPosition variants split per chain: slisBNB exists on BSC Testnet only and gets its
-      // own mapping file so remote manifests never compile its generated imports; the remaining
-      // families differ per chain (eth UETH/UUSD, base aUSDC(AaveV3), default aUSDC/sUSDS)
+      // StakingPosition variants split per chain: slisBNB is a BSC-only family and gets its own
+      // mapping file so the other chains' manifests never compile its generated imports; the
+      // remaining families differ per chain (eth UETH/UUSD, base aUSDC(AaveV3), default
+      // aUSDC/sUSDS)
       const resolvedFile =
         file === null
           ? suffix === 'Slisbnb'

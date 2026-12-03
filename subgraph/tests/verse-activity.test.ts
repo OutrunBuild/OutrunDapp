@@ -8,9 +8,7 @@
 // boolean expressions mixing loose null comparisons — the cdp suite's conservative shape).
 import {
   assert,
-  clearStore,
   createMockedFunction,
-  dataSourceMock,
   newTypedMockEventWithParams,
   test,
 } from 'matchstick-as/assembly/index';
@@ -42,7 +40,7 @@ import {
   handlePreorder,
   handleRegisterMemeverse,
 } from '../src/verse-participation';
-import { DAY0, HOUR, VEE_ID } from './helpers';
+import { CHAIN_ID, DAY0, HOUR, VEE_ID, begin } from './helpers';
 
 const LAUNCHER = Address.fromString('0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266');
 const POOL_MANAGER = Address.fromString('0x59b670e9fa9d0a427751af201d676719a970851b');
@@ -66,17 +64,16 @@ const TEN_E18 = BigInt.fromString('10000000000000000000');
 const THIRTY_E18 = BigInt.fromString('30000000000000000000');
 
 function verseRowId(): string {
-  return '97-' + VEE_ID.toString();
+  return CHAIN_ID + '-' + VEE_ID.toString();
+}
+
+function poolRowId(): string {
+  return CHAIN_ID + '-' + POOL_ID.toHexString();
 }
 
 function hourBucketId(at: BigInt): string {
   const hourStart = at.div(HOUR).times(HOUR);
   return verseRowId() + '-' + hourStart.toString();
-}
-
-function beginTest(): void {
-  clearStore();
-  dataSourceMock.setNetwork('chapel');
 }
 
 function registerVerse(at: BigInt): void {
@@ -225,13 +222,13 @@ function swap(uAssetAmount: BigInt, price: BigInt, at: BigInt, logIndex: i32): v
 // --- lastActivityAt: every lifecycle/participation leg stamps it --------------------------
 
 test('registration stamps lastActivityAt with the register block timestamp', () => {
-  beginTest();
+  begin();
   registerVerse(DAY0);
   assert.fieldEquals('Verse', verseRowId(), 'lastActivityAt', DAY0.toString());
 });
 
 test('genesis participation refreshes lastActivityAt', () => {
-  beginTest();
+  begin();
   registerVerse(DAY0);
   const at = DAY0.plus(HOUR);
   genesis(at);
@@ -239,7 +236,7 @@ test('genesis participation refreshes lastActivityAt', () => {
 });
 
 test('preorder participation refreshes lastActivityAt', () => {
-  beginTest();
+  begin();
   registerVerse(DAY0);
   const at = DAY0.plus(HOUR.times(BigInt.fromI32(2)));
   preorder(at);
@@ -247,7 +244,7 @@ test('preorder participation refreshes lastActivityAt', () => {
 });
 
 test('leveraged genesis (direct, then credit) refreshes lastActivityAt', () => {
-  beginTest();
+  begin();
   registerVerse(DAY0);
   const direct = DAY0.plus(HOUR);
   mockLeveragedDebt(TEN_E18);
@@ -262,13 +259,13 @@ test('leveraged genesis (direct, then credit) refreshes lastActivityAt', () => {
 // --- totalLeveragedDebt: the borrowed principal behind the leveraged leg ----------------------
 
 test('registration seeds totalLeveragedDebt at zero', () => {
-  beginTest();
+  begin();
   registerVerse(DAY0);
   assert.fieldEquals('Verse', verseRowId(), 'totalLeveragedDebt', '0');
 });
 
 test('leveraged genesis stores the borrowed principal POLend reports, not the interest paid', () => {
-  beginTest();
+  begin();
   registerVerse(DAY0);
   mockLeveragedDebt(TEN_E18);
   leveragedGenesis(DAY0.plus(HOUR), ONE_E18);
@@ -282,7 +279,7 @@ test('leveraged genesis stores the borrowed principal POLend reports, not the in
 });
 
 test('changeStage refreshes lastActivityAt and still updates the stage', () => {
-  beginTest();
+  begin();
   registerVerse(DAY0);
   const at = DAY0.plus(HOUR);
   changeStage(at, 2); // Locked
@@ -293,20 +290,20 @@ test('changeStage refreshes lastActivityAt and still updates the stage', () => {
 // --- swap-side fields (already implemented): verified, not rewritten ----------------------
 
 test('main-pool init resolves the verse and seeds both prices from the authorized start price', () => {
-  beginTest();
+  begin();
   registerVerse(DAY0);
   deployMainPool(DAY0);
-  const poolId = '97-' + POOL_ID.toHexString();
+  const poolId = poolRowId();
   assert.fieldEquals('Pool', poolId, 'verseId', VEE_ID.toString());
   assert.fieldEquals('Pool', poolId, 'startPriceX96', START_X96.toString());
   assert.fieldEquals('Pool', poolId, 'lastSqrtPriceX96', START_X96.toString());
 });
 
 test('swaps update lastSqrtPriceX96 and accumulate the hourly volume bucket', () => {
-  beginTest();
+  begin();
   registerVerse(DAY0);
   deployMainPool(DAY0);
-  const poolId = '97-' + POOL_ID.toHexString();
+  const poolId = poolRowId();
   // both swaps land inside DAY0's hour bucket (DAY0 is hour-aligned)
   swap(FIVE_E18, PRICE1, DAY0.plus(BigInt.fromI32(1800)), 2);
   assert.fieldEquals('Pool', poolId, 'lastSqrtPriceX96', PRICE1.toString());
@@ -329,7 +326,7 @@ test('swaps update lastSqrtPriceX96 and accumulate the hourly volume bucket', ()
 });
 
 test('swaps never touch lastActivityAt — hourly buckets carry swap activity', () => {
-  beginTest();
+  begin();
   registerVerse(DAY0);
   deployMainPool(DAY0);
   swap(FIVE_E18, PRICE1, DAY0.plus(BigInt.fromI32(1800)), 2);

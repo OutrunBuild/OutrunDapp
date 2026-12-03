@@ -1,6 +1,6 @@
-// Shared test data for the matchstick suites. The chainId side of every entity id comes from
-// dataSource.network() — matchstick serves the manifest's network ("chapel"), so ids read
-// "97-…" exactly like a BSC-testnet index run.
+// Shared test data for the matchstick suites. The chainId side of every entity id is the CHAIN_ID
+// literal under the NETWORK every suite pins, so ids read "11155111-…" exactly like a hub index
+// run.
 import {
   AccumulateYields,
   DelegateChanged,
@@ -20,6 +20,7 @@ import {
 } from '../src/tokens';
 import { Address, BigInt, Bytes, ethereum } from '@graphprotocol/graph-ts';
 import { clearStore, dataSourceMock, newTypedMockEventWithParams } from 'matchstick-as/assembly/index';
+import { chainIdInt } from '../src/utils';
 
 export const VEE_ID = BigInt.fromI32(9201);
 export const VEE2_ID = BigInt.fromI32(9202);
@@ -37,21 +38,26 @@ export const R2 = '1200000000000000000'; // pps 1.20
 export const R3 = '1300000000000000000'; // pps 1.30
 export const YIELD_AMOUNT = '1000000000000000000';
 
+/** The network every suite runs under, and the chain prefix its rows are keyed by. matchstick
+ *  defaults dataSource.network() to "mainnet", which no mapping covers, so the pin is explicit;
+ *  the hub's network name is used so ids read like a hub index run. network-mapping.test.ts
+ *  pins that this name resolves to CHAIN_ID. */
+export const NETWORK = 'sepolia';
+export const CHAIN_ID = '11155111';
+
 export function vaultIdOf(vault: Address): string {
-  return '97-' + vault.toHexString();
+  return CHAIN_ID + '-' + vault.toHexString();
 }
 
-
-/** Store reset + network pin: matchstick defaults dataSource.network() to "mainnet", which would
- *  push every entity id onto the unknown-network fallthrough branch instead of the "97-" ids. */
-export function beginVaultTest(): void {
+/** Store reset + network pin — every suite starts each test with it. */
+export function begin(): void {
   clearStore();
-  dataSourceMock.setNetwork('chapel');
+  dataSourceMock.setNetwork(NETWORK);
 }
 
 export function seedVerse(verseId: BigInt): void {
-  const verse = new Verse('97-' + verseId.toString());
-  verse.chainId = 97;
+  const verse = new Verse(CHAIN_ID + '-' + verseId.toString());
+  verse.chainId = chainIdInt();
   verse.verseId = verseId;
   verse.name = 'Test';
   verse.symbol = 'TST';

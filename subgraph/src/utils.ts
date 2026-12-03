@@ -4,17 +4,17 @@ import { BigInt, dataSource, ethereum } from '@graphprotocol/graph-ts';
 
 export function chainId(): string {
   const network = dataSource.network();
+  if (network == 'sepolia') return '11155111'; // The Graph canonical id for Ethereum Sepolia
   if (network == 'arbitrum-sepolia') return '421614';
   if (network == 'base-sepolia') return '84532';
-  if (network == 'chapel') return '97'; // The Graph canonical id for BNB Smart Chain Testnet
   return network; // unknown network: fall back to its name so keys stay unique per network
 }
 
 export function chainIdInt(): i32 {
   const network = dataSource.network();
+  if (network == 'sepolia') return 11155111;
   if (network == 'arbitrum-sepolia') return 421614;
   if (network == 'base-sepolia') return 84532;
-  if (network == 'chapel') return 97;
   return 0;
 }
 

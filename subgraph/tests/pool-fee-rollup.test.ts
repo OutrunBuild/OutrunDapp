@@ -3,15 +3,10 @@
 // cards' 7d fee APR reads these buckets: a split bucket undercounts its window and a
 // mis-keyed currency row leaks fees across pools.
 import { Address, BigInt, Bytes, ethereum } from '@graphprotocol/graph-ts';
-import {
-  assert,
-  clearStore,
-  dataSourceMock,
-  newTypedMockEventWithParams,
-  test,
-} from 'matchstick-as/assembly/index';
+import { assert, newTypedMockEventWithParams, test } from 'matchstick-as/assembly/index';
 import { LPFeeCollected } from '../generated/Hook/Hook';
 import { handleLPFeeCollected } from '../src/swap';
+import { CHAIN_ID, begin } from './helpers';
 
 /** 32-byte PoolManager pool id */
 const POOL = Bytes.fromHexString(
@@ -37,14 +32,7 @@ function collect(poolId: Bytes, currency: Bytes, amount: BigInt, at: BigInt): vo
 }
 
 function bucketId(poolId: Bytes, currency: Bytes, hourStart: BigInt): string {
-  return '97-' + poolId.toHexString() + '-' + hourStart.toString() + '-' + currency.toHexString();
-}
-
-/** Store reset + network pin: matchstick serves the manifest's network ("chapel"), so the
- *  chainId side of every bucket id reads "97-…" exactly like the vault suites. */
-function begin(): void {
-  clearStore();
-  dataSourceMock.setNetwork('chapel');
+  return CHAIN_ID + '-' + poolId.toHexString() + '-' + hourStart.toString() + '-' + currency.toHexString();
 }
 
 test('same-hour lp accruals fold into one summed bucket', () => {
