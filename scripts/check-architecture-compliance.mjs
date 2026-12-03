@@ -6,12 +6,23 @@
 // 4) click-path budget (docs/engineering/performance.md): every write dialog must resolve its verse session
 // through the shared prefetch cache; importing the raw resolver in a component is where the
 // per-click verse-tuple read came from, so it is rejected here instead of found by hand later.
+// 6) Privy wallet-state seam (lib/web3/README.md · 无 App ID 退化): components in the provider-less
+// tree must not import the two hooks that warn outside PrivyProvider; the seam module owns the
+// unconditional import and three mount-gated call sites are allowlisted.
 import { readFileSync, existsSync, readdirSync } from 'node:fs';
 import { exit } from 'node:process';
 import { scanServerBundle } from './check-server-bundle.mjs';
 
 const problems = [];
 const deferred = [];
+
+/** Comments blanked with the line count preserved (same rationale as check-click-path-coverage.mjs):
+ *  a commented-out import is not an import. */
+function stripComments(source) {
+  return source
+    .replace(/\/\*[\s\S]*?\*\//g, (block) => block.replace(/[^\n]/g, ' '))
+    .replace(/(^|[\s;})])\/\/.*$/gm, '$1');
+}
 
 // 1) version allowlist (exact versions; caret/ranges forbidden)
 // typescript allows two forms: a direct pin to npm:@typescript/typescript6@6.0.2,
@@ -20,8 +31,8 @@ const deferred = [];
 const ALLOWLIST = {
   devDependencies: {
     typescript7: '7.0.2', // alias: npm:typescript@7.0.2
-    vitest: '4.1.11',
-    vite: '8.2.2',
+    vitest: '4.1.12',
+    vite: '8.2.6',
     prettier: '3.9.6',
     '@types/node': '24.13.3',
     '@playwright/test': '1.62.1',
@@ -173,6 +184,61 @@ if (existsSync('components')) {
         `${file}: resolves a verse session directly — use getVerseSession/prefetchVerseSession from components/global/write-session.ts (click-path budget)`,
       );
     }
+  }
+
+  // 6) Privy wallet-state seam: the seam module holds the only unconditional import; the three
+  // allowlisted components ride mount gates (wallet-control.tsx:43, wallet-selector-dialog.tsx:123,
+  // web3-providers.tsx:54-58). Import-shaped on purpose: a runtime test can only pin the consumers
+  // it knows, while an import allowlist keeps the roster closed for new files.
+  const PRIVY_ALLOWED = new Set([
+    'components/global/use-privy-wallet.ts',
+    'components/global/account-menu.tsx',
+    'components/global/wallet-selector-dialog.tsx',
+    'components/global/login-session-restore.tsx',
+  ]);
+  const PRIVY_HOOKS = new Set(['useWallets', 'useSign7702Authorization']);
+  // Statement-anchored: an import inside a string literal is not an import. `[^}]` (not
+  // `[\s\S]`) keeps the specifier list inside its own braces — a lazy cross-statement match
+  // swallows every earlier import and never sees the hook name.
+  const PRIVY_IMPORT =
+    /(?:^|\n)[ \t]*import\s+(?!type\s)\{([^}]*)\}\s*from\s*['"]@privy-io\/react-auth['"]/g;
+  const PRIVY_EXPORT =
+    /(?:^|\n)[ \t]*export\s+(?!type\s)\{([^}]*)\}\s*from\s*['"]@privy-io\/react-auth['"]/g;
+  const PRIVY_WHOLESALE =
+    /(?:^|\n)[ \t]*(import|export)\s+(?!type\s)\*\s*(?:as\s+\w+\s*)?from\s*['"]@privy-io\/react-auth['"]/;
+  let privyScanned = 0;
+  for (const root of ['components', 'app', 'lib']) {
+    if (!existsSync(root)) continue;
+    for (const file of walk(root)) {
+      if (/\.(?:test|spec|d)\.(?:ts|tsx)$/.test(file)) continue;
+      privyScanned += 1;
+      if (PRIVY_ALLOWED.has(file)) continue;
+      const source = stripComments(readFileSync(file, 'utf8'));
+      const wholesale = PRIVY_WHOLESALE.exec(source);
+      if (wholesale) {
+        problems.push(
+          `${file}: ${wholesale[1] === 'import' ? 'namespaces' : 're-exports'} @privy-io/react-auth — use components/global/use-privy-wallet.ts (no-App-ID degradation)`,
+        );
+        continue;
+      }
+      for (const [verb, re] of [
+        ['imports', PRIVY_IMPORT],
+        ['re-exports', PRIVY_EXPORT],
+      ]) {
+        for (const match of source.matchAll(re)) {
+          const names = match[1].split(',').map((part) => part.trim().replace(/\s+as\s+\w+$/, ''));
+          for (const name of names) {
+            if (!PRIVY_HOOKS.has(name)) continue;
+            problems.push(
+              `${file}: ${verb} ${name} directly from @privy-io/react-auth — use components/global/use-privy-wallet.ts (no-App-ID degradation)`,
+            );
+          }
+        }
+      }
+    }
+  }
+  if (privyScanned === 0) {
+    problems.push('privy wallet-state seam scan found no source files (broken walk)');
   }
 }
 

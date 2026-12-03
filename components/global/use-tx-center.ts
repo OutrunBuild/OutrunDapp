@@ -2,7 +2,6 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { useSign7702Authorization, useWallets } from '@privy-io/react-auth';
 import type { Hex } from 'viem';
 
 import { getClientChainConfig } from '@/lib/web3/chains';
@@ -42,6 +41,7 @@ import { detectCodeCapability } from '@/lib/web3/account';
 
 import { useAccountCenter } from './use-account-center'
 import { usePageChain } from './page-chain-provider';
+import { useWalletAuthorization, useWalletList } from './use-privy-wallet';
 import { notifyVerseWrite } from './verse-write-signal';
 import { invalidateGasPrewarms } from './use-gas-quote';
 import { invalidateWritePrewarms } from './write-prewarm';
@@ -94,8 +94,8 @@ export type WriteFlow = {
 function useRealTxCenter(): WriteFlow {
   const center = useAccountCenter();
   const router = useRouter();
-  const { signAuthorization } = useSign7702Authorization();
-  const { wallets } = useWallets();
+  const { signAuthorization } = useWalletAuthorization();
+  const { wallets } = useWalletList();
   const walletKind = useMemo<WalletKind>(() => {
     const address = center.address?.toLowerCase();
     if (!address) return 'unknown';

@@ -107,9 +107,9 @@ function metamaskMissingTarget(): { href: string; labelKey: 'mmOpenApp' | 'mmIns
 
 /**
  * Product Login dialog (architecture.md §7 — never a third-party default modal).
- * The guard runs before any wallet hook: e2e builds return null without touching
- * Privy/wagmi hooks (no QueryClient dependency at SSR), keeping the harness toggle path
- * and the recorded baselines untouched.
+ * The guard runs before any wallet hook: without a Privy App ID the dialog returns null
+ * without touching Privy/wagmi hooks (no QueryClient dependency at SSR), so the no-App-ID
+ * tree and the unit tests that render it never mount a wallet provider.
  */
 export function WalletSelectorDialog({
   locale,

@@ -31,8 +31,7 @@ function getConfig(): ReturnType<typeof buildWagmiConfig> {
 export function Web3Providers({ children }: { children: ReactNode }) {
   const appId = getPrivyAppId();
   const config = useMemo(getConfig, []);
-  // wagmi hooks (account/chain reads) require a query client on every build, including
-  // e2e builds where no wallet is ever connected.
+  // wagmi hooks (account/chain reads) require a query client even where no wallet ever connects.
   const [queryClient] = useState(() => new QueryClient());
   // Read once (server render has no storage): the embedded wallet's Privy default
   // follows the chain the user picked last session, so its own switch-on-connect

@@ -13,7 +13,7 @@ import type { SignedAuthorization } from '@/lib/web3/type4-pipeline'
 import { readNativeUsdPrice } from '@/lib/web3/native-price'
 
 import { getCopy } from './copy'
-import { useWallets } from '@privy-io/react-auth'
+import { useWalletList } from './use-privy-wallet'
 
 /** Fee-market refresh cadence while a review window is open (ms). */
 const GAS_REFRESH_MS = 20_000
@@ -484,7 +484,7 @@ export function useGasQuote({
   onResolved: (value: GasOverride | null) => void
 }): GasQuote {
   const copy = getCopy(locale)
-  const { wallets } = useWallets()
+  const { wallets } = useWalletList()
   const provider = useActiveEip1193Provider()
   // Derived during render, never stored: a prewarmed fee can then be in place on the
   // window's FIRST paint (an effect would land one commit late and flash the pending row).

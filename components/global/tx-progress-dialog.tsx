@@ -6,7 +6,8 @@
  * always the second-to-last dialog, yielding on confirmed to a success dialog
  * (components/global/tx-success-dialog.tsx) that closes the sequence. Cancelled/reverted
  * outcomes stay here until dismissed via the shell ✕ (error rows meanwhile render in the
- * underlying action dialog). Harness builds never open it (tx.active is inert).
+ * underlying action dialog). Without a live, connected account no write runs, so this dialog
+ * never opens (tx.active stays inert).
  */
 import type { Locale } from '@/lib/data/site-data'
 import type { RevertKind } from '@/lib/web3/kernel'

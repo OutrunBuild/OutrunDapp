@@ -19,6 +19,7 @@ import {
 } from 'viem';
 
 import { type SignedAuthorization, type Type4Ports, type UnsignedType4 } from './type4-pipeline';
+import { classifyWriteError } from './write-errors';
 
 export type Eip1193RequestFn = (args: { method: string; params?: unknown }) => Promise<unknown>;
 
@@ -315,7 +316,15 @@ export function buildType4Ports(input: {
         await input.provider.request({ method: 'eth_call', params: [params, 'latest'] });
         return { ok: true as const };
       } catch (error) {
-        return { ok: false as const, revertData: extractRevertData(error) };
+        const revertData = extractRevertData(error);
+        // A revert — with data or the bare EIP-150 shape — is the simulation's verdict and
+        // decodes upstream. Anything else never got a verdict (the node was not reached or
+        // did not answer): carry the classified cause, or a node blip reads as a generic
+        // unknown while the same failure one read earlier reads as a network failure.
+        if (revertData == null && !isBareRevert(error)) {
+          return { ok: false as const, kind: classifyWriteError(error) };
+        }
+        return { ok: false as const, revertData };
       }
     },
     sendType4: async (tx) => {

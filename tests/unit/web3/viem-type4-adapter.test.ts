@@ -95,6 +95,65 @@ describe('simulateType4 params', () => {
   });
 });
 
+describe('simulateType4 failure classification', () => {
+  const failingPorts = (error: unknown) =>
+    buildPorts({
+      provider: {
+        request: async () => {
+          throw error;
+        },
+      },
+      chain: arbitrumSepolia,
+      signAuthorization: async () => {
+        throw new Error('no signing in this test');
+      },
+    });
+
+  it("carries the classified cause when the node's verdict never arrived", async () => {
+    const ports = failingPorts(new Error('fetch failed'));
+    await expect(ports.simulateType4(baseTx)).resolves.toEqual({ ok: false, kind: 'network' });
+  });
+
+  it('leaves an unclassifiable provider failure as unknown', async () => {
+    const ports = failingPorts(
+      Object.assign(new Error('Internal JSON-RPC error.'), { code: -32603 }),
+    );
+    await expect(ports.simulateType4(baseTx)).resolves.toEqual({ ok: false, kind: 'unknown' });
+  });
+
+  it('still names a revert the provider wrapped inside its own error', async () => {
+    // extractRevertData walks `cause` only: the nested payload is recovered by the
+    // classifier's own data read.
+    const ports = failingPorts(
+      Object.assign(new Error('Internal JSON-RPC error.'), {
+        code: -32603,
+        data: { data: '0xf7700e63' },
+      }),
+    );
+    await expect(ports.simulateType4(baseTx)).resolves.toEqual({
+      ok: false,
+      kind: 'claim-too-soon',
+    });
+  });
+
+  it('keeps a dataless revert a verdict rather than a provider failure', async () => {
+    const ports = failingPorts(new Error('execution reverted'));
+    const result = await ports.simulateType4(baseTx);
+    expect(result).toEqual({ ok: false });
+    expect(result).not.toHaveProperty('kind');
+  });
+
+  it('keeps a revert with data on the revert channel', async () => {
+    const ports = failingPorts(
+      Object.assign(new Error('execution reverted'), { data: '0x12345678' }),
+    );
+    await expect(ports.simulateType4(baseTx)).resolves.toEqual({
+      ok: false,
+      revertData: '0x12345678',
+    });
+  });
+});
+
 describe('sendType4 broadcast', () => {
   const AUTH = {
     chainId: 421614,

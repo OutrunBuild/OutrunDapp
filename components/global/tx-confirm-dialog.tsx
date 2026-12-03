@@ -267,8 +267,8 @@ export function useTxConfirm(locale: Locale, tx: WriteFlow): TxConfirmFlow {
       spec: WriteSpec,
       options?: TxConfirmOptions,
     ): Promise<WriteOutcome | undefined> => {
-      // No connection / no Privy app id = no executable write. Harness and e2e builds stop
-      // here instead of opening a confirmation that cannot run.
+      // No connection / no Privy app id = no executable write: stop here instead of opening a
+      // confirmation that cannot run.
       if (!center.connected || !isWeb3Configured() || center.address == null) return undefined
       // Read per request: a later request after a wallet switch must not keep the previous kind.
       const kind = tx.walletKind === 'external' ? 'external' : 'embedded'

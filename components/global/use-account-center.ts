@@ -156,8 +156,9 @@ function useRealAccountCenter(): AccountCenter {
   });
 
   // Account propagation to the server: the onchain adapter's account-scoped reads (wallet
-  // balances, faucet my-balances, referral) follow this cookie; router.refresh() re-renders
-  // the RSC data so the connected wallet's values replace the accountless view.
+  // balances, faucet my-balances) follow this cookie; router.refresh() re-renders the RSC
+  // data so the connected wallet's values replace the accountless view. Referral KPI reads
+  // are still accountless (getReferral passes the zero address), so this does not move them.
   const router = useRouter();
   useEffect(() => {
     const cookieName = 'outrun_account=';
