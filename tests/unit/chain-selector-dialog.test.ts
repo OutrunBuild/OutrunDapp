@@ -58,6 +58,33 @@ describe('ChainSelectorDialog page-chain trigger', () => {
     expect(label?.textContent).toBe('Base Sepolia');
   });
 
+  it('names the trigger itself, so the ≤54rem tier still announces it', () => {
+    // jsdom loads no stylesheet, so the hidden span would still be "visible" here — the
+    // trigger's own label is what the narrow tier relies on.
+    pageChain.pageChainId = 84532;
+    render(createElement(ChainSelectorDialog, { locale: 'en', chains }));
+
+    expect(screen.getByRole('button', { name: 'Switch chain · Base Sepolia' })).not.toBeNull();
+  });
+
+  it('drops the chain suffix instead of announcing a dash outside the offered set', () => {
+    render(
+      createElement(ChainSelectorDialog, {
+        locale: 'en',
+        chains: chains.slice(1) as unknown as ChainInfo[],
+      }),
+    );
+
+    expect(screen.getByRole('button', { name: 'Switch chain' })).not.toBeNull();
+  });
+
+  it('takes the trigger name from the locale dictionary', () => {
+    pageChain.pageChainId = 84532;
+    render(createElement(ChainSelectorDialog, { locale: 'zh', chains }));
+
+    expect(screen.getByRole('button', { name: '切换链 · Base Sepolia' })).not.toBeNull();
+  });
+
   it('marks the page chain as the active option and no other', () => {
     pageChain.pageChainId = 84532;
     render(createElement(ChainSelectorDialog, { locale: 'en', chains }));

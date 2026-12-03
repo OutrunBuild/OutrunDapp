@@ -5,9 +5,10 @@ import { parse } from 'postcss';
 import { describe, expect, it } from 'vitest';
 
 // Contract under test: the text misregistration echo family (components/design-system/tokens.css
-// --echo-*), composition ratified in the 2026-10-31 decision-log entries — every single echo
-// casts to the top-left, the duo pair splits cyan top-left / magenta bottom-right with the
-// self-scaling offset min(0.08em, 2px). No other gate guards this: check:design scans .tsx
+// --echo-*), composition ratified in the decision-log echo entries — every single echo casts
+// to the top-left, the duo pair splits cyan top-left / magenta bottom-right: self-scaling
+// min(0.08em, 2px) on --echo-duo, fixed 2px/1px on the hover tier --echo-duo-px. No other gate
+// guards this: check:design scans .tsx
 // only, the contrast gate reads colors not offsets, the freeze manifest does not hash
 // tokens.css, and the e2e pixel tolerance swallows losing a whole ghost layer — the dropped
 // negation on the duo's cyan offsets once painted both ghosts at the same spot and hid the
@@ -17,6 +18,7 @@ import { describe, expect, it } from 'vitest';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const css = readFileSync(path.join(ROOT, 'components/design-system/tokens.css'), 'utf8');
+const pageCss = readFileSync(path.join(ROOT, 'app/globals.css'), 'utf8');
 
 const decls = new Map<string, string>();
 parse(css).walkDecls((decl) => {
@@ -62,6 +64,36 @@ describe('echo token composition (tokens.css --echo-*)', () => {
     // ghost lands exactly on the magenta one and the three-color look collapses.
     expect(cyan).toEqual([DUO_OFFSET_NEGATED, DUO_OFFSET_NEGATED, '0', 'var(--or-cyan)']);
     expect(magenta).toEqual([DUO_OFFSET, DUO_OFFSET, '0', 'var(--accent-echo)']);
+  });
+
+  it('keeps --echo-duo-px a fixed-pixel split: x at 2px, y at 1px', () => {
+    const value = decls.get('--echo-duo-px');
+    expect(value, '--echo-duo-px declaration missing from tokens.css').toBeDefined();
+    const layers = layersOf(value!);
+    expect(layers, 'duo-px must be exactly two shadow layers').toHaveLength(2);
+
+    const cyan = partsOf(layers[0]);
+    const magenta = partsOf(layers[1]);
+    // Same sign pair as the self-scaling duo; the hover widening is carried by x alone, so a
+    // symmetric value here would silently narrow the split the row hover was ruled to show.
+    expect(cyan).toEqual(['-2px', '-1px', '0', 'var(--or-cyan)']);
+    expect(magenta).toEqual(['2px', '1px', '0', 'var(--accent-echo)']);
+  });
+
+  // token-contract.md: the composition is pinned once in tokens.css and consumed as
+  // text-shadow: var(--echo-*). A literal shadow at a consumption site is the violation guarded
+  // here — it does not follow a later retune of the family.
+  it('lets globals.css write text-shadow only as var(--echo-*) or none', () => {
+    const handwritten: string[] = [];
+    parse(pageCss).walkDecls('text-shadow', (decl) => {
+      const value = decl.value.replace(/\s+/g, ' ').trim();
+      if (value === 'none' || /^var\(--echo-/.test(value)) return;
+      handwritten.push(`${value} (globals.css:${decl.source?.start?.line})`);
+    });
+    expect(
+      handwritten,
+      'handwritten echo shadow — add a tier to tokens.css --echo-* first',
+    ).toEqual([]);
   });
 
   it('casts every single echo to the top-left (negative x and y, zero blur)', () => {

@@ -157,7 +157,7 @@ describe('DiscoveryBrowser empty state', () => {
     }));
     expect(links).toEqual([
       { label: 'Base Sepolia', href: expect.stringContaining('chain=84532') },
-      { label: 'BNB Testnet', href: expect.stringContaining('chain=97') },
+      { label: 'ETH Sepolia', href: expect.stringContaining('chain=11155111') },
     ]);
   });
 

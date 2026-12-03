@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { NextRequest } from 'next/server';
 
 import cspOrigins from '../../docs/security/csp-origins.json';
+import { browserRpcOrigins } from '../../lib/web3/browser-rpc';
 import { proxy } from '../../proxy';
 
 // Registry scope lock: docs/security/csp-origins.json carries only the directive groups
@@ -10,6 +11,18 @@ import { proxy } from '../../proxy';
 const CONSUMED = ['child-src', 'connect-src', 'frame-src'];
 
 const directives = cspOrigins.directives as Record<string, string[]>;
+
+// The connect-src entries that are not browser RPC endpoints: wallet, auth and graph infrastructure.
+const INFRA_ORIGINS = new Set([
+  "'self'",
+  'https://auth.privy.io',
+  'wss://relay.walletconnect.com',
+  'wss://relay.walletconnect.org',
+  'wss://www.walletlink.org',
+  'https://*.rpc.privy.systems',
+  'https://explorer-api.walletconnect.com',
+  'https://api.studio.thegraph.com',
+]);
 
 describe('CSP origin registry scope', () => {
   it('declares exactly the directive groups proxy.ts consumes', () => {
@@ -52,22 +65,28 @@ describe('CSP origin registry scope', () => {
     );
   });
 
-  // Browser read-channel origins (decision-log 2026-10-31): the cross-chain balance prefilter
-  // and the Bridge dialog fetch these from the page origin — an unregistered origin silently
-  // fails under the production header.
-  it('carries the browser read-channel RPC origins', () => {
-    const res = proxy(new NextRequest(new URL('http://localhost/')));
-    const csp = res.headers.get('content-security-policy') ?? '';
-    expect(csp).not.toBe('');
-    for (const origin of [
-      'https://arbitrum-sepolia-rpc.publicnode.com',
-      'https://sepolia-rollup.arbitrum.io',
-      'https://base-sepolia-rpc.publicnode.com',
-      'https://sepolia.base.org',
-      'https://bsc-testnet-rpc.publicnode.com',
-      'https://data-seed-prebsc-1-s1.bnbchain.org:8545',
-    ]) {
-      expect(csp).toContain(origin);
+  // Browser read-channel origins (the cross-chain balance prefilter and the Bridge dialog fetch
+  // these from the page origin; an unregistered origin silently fails under the production
+  // header). Derived from the endpoint table, never hand copied: a copied list once covered
+  // four of six endpoints.
+  it('registers every browser read-channel endpoint origin', () => {
+    const registered = new Set(directives['connect-src']);
+    const origins = browserRpcOrigins();
+    expect(origins.length).toBeGreaterThan(0);
+    for (const origin of origins) {
+      expect(registered.has(origin), `${origin} is missing from connect-src`).toBe(true);
+    }
+  });
+
+  // The other direction: a registry RPC origin no endpoint dials is a dead allowlist entry —
+  // what a chain retirement leaves behind when it does not reach the registry.
+  it('carries no RPC origin outside the endpoint table', () => {
+    const endpoints = new Set(browserRpcOrigins());
+    for (const entry of directives['connect-src']) {
+      expect(
+        endpoints.has(entry) || INFRA_ORIGINS.has(entry),
+        `${entry} is neither a browser RPC endpoint nor named infrastructure`,
+      ).toBe(true);
     }
   });
 

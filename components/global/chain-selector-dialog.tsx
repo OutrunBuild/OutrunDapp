@@ -41,11 +41,15 @@ export function ChainSelectorDialog({ locale, chains }: { locale: Locale; chains
 
   const listed = chains.find((chain) => chain.chainId === pageChainId)
   const activeName = listed ? listed.name : '—'
+  // The ≤54rem tier hides the current-chain span, so the trigger needs its own name;
+  // without a listed chain the suffix is dropped rather than announced as "—".
+  const triggerLabel = listed ? `${copy.common.switchChain} · ${listed.name}` : copy.common.switchChain
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger
         className="chain-dialog__trigger"
+        aria-label={triggerLabel}
         render={<button type="button" />}
       >
         <ChainLogoMark chainId={pageChainId} />

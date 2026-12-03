@@ -82,7 +82,8 @@ export function useLiveZonePresence(): boolean {
   return useSyncExternalStore(
     subscribeLiveZonePresence,
     getLiveZonePresenceSnapshot,
-    // Server snapshot stays false: SSR keeps the sample semantics of hasZoneData
+    // Server snapshot stays false: SSR carries no personal data, so presence is only known
+    // client-side
     () => false,
   )
 }

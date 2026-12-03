@@ -142,8 +142,8 @@ export function StageBadge({ stage, locale }: { stage: VerseStage; locale: Local
   )
 }
 
-/** Fast Genesis badge: cyan functional signal; call sites gate on the sample's
-    fastGenesis flag (in practice genesis-stage snapshots only);
+/** Fast Genesis badge: cyan functional signal; call sites gate on the verse's
+    fastGenesis flag (Genesis stage only);
     when note is passed, the whole badge = hover bubble trigger (button semantics,
     keyboard reachable, same pattern as term-gloss) */
 export function FastBadge({ label, note }: { label: string; note?: string }) {

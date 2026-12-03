@@ -7,26 +7,30 @@ import type { TxErrorKind } from '../../lib/web3/tx-center';
 import { getCopy } from '../../components/global/copy';
 import { gasQuoteFailureText, txErrorText } from '../../components/global/tx-copy';
 
-const KINDS: (TxErrorKind | RevertKind)[] = [
-  'simulation',
-  'reverted',
-  'replaced',
-  'gas',
-  'wrong-network',
-  'wallet-unsupported',
-  'wallet-pending',
-  'network',
-  'batch-reverted',
-  'kernel-error',
-  'error-string',
-  'panic',
-  'claim-too-soon',
-  'psm-cap-exceeded',
-  'token-transfer-failed',
-  'psm-dust',
-  'reserve-leg-unavailable',
-  'unknown',
-];
+// Exhaustive by construction: annotating with the full union makes tsc reject any kind that
+// is added to the unions without a line here (tx-copy.ts's switch is exhaustive the same way).
+const KINDS_RECORD: Record<TxErrorKind | RevertKind, true> = {
+  simulation: true,
+  reverted: true,
+  replaced: true,
+  gas: true,
+  'out-of-gas': true,
+  'wrong-network': true,
+  'wallet-unsupported': true,
+  'wallet-pending': true,
+  network: true,
+  'batch-reverted': true,
+  'kernel-error': true,
+  'error-string': true,
+  panic: true,
+  'claim-too-soon': true,
+  'psm-cap-exceeded': true,
+  'token-transfer-failed': true,
+  'psm-dust': true,
+  'reserve-leg-unavailable': true,
+  unknown: true,
+};
+const KINDS = Object.keys(KINDS_RECORD) as (TxErrorKind | RevertKind)[];
 
 // Durations are mechanism facts (the 24h faucet cooldown), not interpolated values.
 const KINDS_WITH_DURATION = new Set(['claim-too-soon']);
