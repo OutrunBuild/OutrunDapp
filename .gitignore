@@ -75,7 +75,7 @@ next-env.d.ts
 docs/review
 docs/prototype
 
-# Playwright e2e（.next-e2e 独立构建产物与运行报告；无像素基线，套件只做冒烟 + axe）
+# Playwright e2e 报告与 NEXT_DIST_DIR 隔离构建目录（无像素基线，套件不自建构建，只做冒烟 + axe）
 .next-e2e/
 .next-dev/
 test-results/

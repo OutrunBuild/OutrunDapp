@@ -1,7 +1,7 @@
 # Minimal CI: a precursor subset of the scope ruled in docs/architecture.md §12 (typecheck/lint/format/full vitest,
 # with all contract-gate checkers bundled in vitest — the authoritative list is
-# tests/unit/contract-gates.test.ts) + ABI/manifest integrity check
-# (wired in the freeze round); production build and Playwright follow with the full §12 compliance round. Gate policy stays consistent with .githooks/pre-push.
+# tests/unit/contract-gates.test.ts) + ABI/manifest integrity check + subgraph matchstick suite
+# (ABI check wired in the freeze round); production build and Playwright follow with the full §12 compliance round. Gate policy stays consistent with .githooks/pre-push.
 name: ci
 on:
   push:
@@ -25,10 +25,18 @@ jobs:
       # the 147 stale manifest entries left after the v0-input tree deletion are the cautionary tale)
       - run: node scripts/check-design-freeze.mjs
       - run: pnpm install --frozen-lockfile
+      # Production dependency audit gate (network: the npm audit endpoint, hence its own step and not a vitest
+      # contract gate). Accepted advisories and their reasons live in docs/security/accepted-advisories.json;
+      # the gate also fails on an acceptance that has expired or no longer matches a production-chain advisory.
+      - run: pnpm node scripts/check-dependency-audit.mjs
       - run: pnpm typecheck
       - run: pnpm lint
       - run: pnpm format:check
       - run: pnpm test
+      # Subgraph matchstick suite. The script codegens from the hub and Base-Sepolia manifests
+      # first: subgraph/generated/ is git-ignored, and the Base manifest emits a wrapper
+      # outstake-base.ts compiles against.
+      - run: pnpm test:subgraph
       # ABI/manifest integrity (schema/SHA256/EIP-55/cross-consistency/plaintext key scan, offline, no network;
       # on-chain live codehash verification = release certification, not in CI)
       - run: pnpm node scripts/check-abi-manifest.mjs

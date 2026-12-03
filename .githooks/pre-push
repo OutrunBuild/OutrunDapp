@@ -6,16 +6,18 @@
 # pushing (commit or stash); WIP left in the worktree by parallel sessions may block this push
 # (fail-closed, visible, retryable). Content-level push validation and the repo-wide format gate
 # (pnpm exec prettier --check .) are handled by GitHub Actions CI (.github/workflows/ci.yml).
-# e2e is not included (the NEXT_DIST_DIR=.next-e2e standalone build is too heavy; keep manual pnpm test:e2e).
+# e2e is not included (it drives an already-running onchain server via E2E_BASE_URL; keep manual pnpm test:e2e).
 set -euo pipefail
 
 repo_root="$(git rev-parse --show-toplevel)"
 cd "$repo_root"
 
-# Integration reminder (AGENTS.md §9.3): tests/integration is ANVIL_URL-gated and is not part of the
-# gates below, so a push touching the write-path surfaces names the mandatory run and asks for a
-# confirmation before the heavy gates spend their minutes. Reads the hook's stdin (ref lines).
-bash scripts/push-integration-reminder.sh
+# Push-range checks (reading the hook's stdin, ref lines). Integration reminder (AGENTS.md §9.3):
+# tests/integration is ANVIL_URL-gated and is not part of the gates below, so a push touching the
+# write-path surfaces or the lockfile names the mandatory run and asks for a confirmation before the
+# heavy gates spend their minutes. Dependency audit gate (AGENTS.md §7.2): a push touching the
+# dependency surface runs scripts/check-dependency-audit.mjs first and aborts the push when it fails.
+bash scripts/push-range-checks.sh
 
 pnpm typecheck
 pnpm test

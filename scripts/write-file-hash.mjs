@@ -1,9 +1,11 @@
 #!/usr/bin/env node
 // Single-file SHA256 writer. Node stdlib only.
-// Usage: node scripts/write-file-hash.mjs --input <path> --output <path>
+// Usage: node scripts/write-file-hash.mjs --input <path> --output <path> [--replace]
 // Writes "<sha256>  <input-path>\n" (sha256sum format) to --output.
 // Refuses to overwrite an existing output whose recorded hash for the same
-// input path differs from the freshly computed one (tamper guard).
+// input path differs from the freshly computed one, unless --replace is given:
+// the guard keeps a record from changing by accident, the flag is how a
+// deliberate re-record asks for it.
 import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { argv, exit } from 'node:process';
@@ -19,6 +21,7 @@ function arg(name) {
 
 const input = arg('input');
 const output = arg('output');
+const replace = argv.includes('--replace');
 
 if (!existsSync(input)) {
   console.error(`input not found: ${input}`);
@@ -33,11 +36,15 @@ if (existsSync(output)) {
   const prevHash = prev.split(/\s+/)[0] || '';
   const prevPath = prev.split(/\s+/).slice(1).join(' ') || '';
   if (prevPath === input && prevHash !== digest) {
-    console.error(
-      `refusing overwrite: ${output} records ${prevHash} for ${input}, computed ${digest}. ` +
-        'Input changed since last record — resolve manually (this guard exists so hash updates are deliberate).',
-    );
-    exit(1);
+    if (!replace) {
+      console.error(
+        `refusing overwrite: ${output} records ${prevHash} for ${input}, computed ${digest}. ` +
+          'Input changed since the last record -- re-run with --replace to record it ' +
+          '(this guard keeps hash updates deliberate).',
+      );
+      exit(1);
+    }
+    console.error(`replacing the previous record ${prevHash} for ${input}`);
   }
 }
 
