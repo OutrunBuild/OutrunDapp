@@ -3,9 +3,10 @@ import type { NextConfig } from 'next';
 // One data source: the onchain adapter. Pages import `@/lib/data/site-data`, which re-exports
 // the RPC/subgraph reads directly — no alias and no build-mode switch to flip.
 const nextConfig: NextConfig = {
-  // e2e-only build directory: pnpm test:e2e builds+starts with NEXT_DIST_DIR=.next-e2e,
-  // fully isolated from the running .next (dev / production preview) — rebuilding .next while a server serves
-  // from it mixes old and new chunks
+  // Optional isolated build directory: no repo script sets NEXT_DIST_DIR — set it explicitly on
+  // BOTH `next build` and the server process (font-preload.tsx reads it at runtime) to keep a
+  // throwaway build away from the running .next — rebuilding .next while a server serves from it
+  // mixes old and new chunks. pnpm test:e2e builds nothing and drives an external server (playwright.config.ts).
   ...(process.env.NEXT_DIST_DIR ? { distDir: process.env.NEXT_DIST_DIR } : {}),
   // next build must invoke the project's .bin/tsc (TS 7.0.2) for a real type check; type errors must not be ignored.
   experimental: {

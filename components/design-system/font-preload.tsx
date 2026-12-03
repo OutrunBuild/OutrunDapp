@@ -46,7 +46,14 @@ let cachedHrefs: string[] = []
 
 async function loadPreloadHrefs(): Promise<string[]> {
   for (const manifestPath of CANDIDATE_PATHS) {
-    const absolute = path.resolve(process.cwd(), manifestPath)
+    // The path is dynamic by design (NEXT_DIST_DIR + NODE_ENV pick which tree to read), so
+    // Turbopack cannot bound it statically and would sweep the whole project into every route's
+    // server bundle (measured: 2145 → 968 trace entries, the traced file set dropping 81.7 →
+    // 11.5 MB once docs/, tests/ and build/ stop being swept in). The annotation opts this call
+    // out of tracing. The manifest itself is not in that trace — Next lists it in
+    // required-server-files.json — so verify it is present in the deployment artifact before
+    // removing this annotation or switching the packaging path.
+    const absolute = path.resolve(/*turbopackIgnore: true*/ process.cwd(), manifestPath)
     let mtimeMs: number
     try {
       mtimeMs = (await stat(absolute)).mtimeMs
