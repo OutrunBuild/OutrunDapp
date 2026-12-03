@@ -62,7 +62,15 @@
 
 ### 1.7 destructive-git 与密钥（安全闸，不要绕过）
 
-`.harness/policy.json` 是全局 destructive-git 守护的激活标记；`.claude/settings.json` 另有一层 deny 清单。两层都禁止 `git checkout` / `git restore` / `git stash*` / `git clean` / `git push` / 破坏性 `git reset`，以及读取 `.env*`：
+`.harness/policy.json` 是全局 destructive-git 守护的激活标记；`.claude/settings.json` 另有一层 deny 清单。两层都禁止 `git checkout` / `git restore` / `git stash*` / `git clean` / `git push` / 破坏性 `git reset`。
+
+密钥读取按文件分级：
+
+- **禁读 `.env` 本体**：不列举、不搜索、不打印，任何理由都不例外。
+- **`.env.local` 与 `.env.example` 可读**，用途限于核对配置是否存在、值与格式是否匹配当前代码；读取后不得在回复、日志或提交里回显密钥类变量的值（连接串、私钥、API key、deploy key），只报「已设置 / 未设置」。
+- 需要驱动外部服务做只读核对（例如查询已部署子图的 `_meta`）时，从 `.env.local` 取端点变量值直接用于请求，输出里省略 URL 中的凭证段与 subgraph id。
+
+其余行为约束：
 
 - 回退单个文件不要用 `git checkout -- <file>`：它会连同**会话前的未提交改动**一起丢弃。改用精准 Edit 反向修改，或先问用户。
 - 确实需要回滚时，由用户执行；Agent 不得自行绕过钩子（换写法、写脚本、改配置都算绕过）。
