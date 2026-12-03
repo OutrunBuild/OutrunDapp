@@ -217,10 +217,10 @@ export function reduceTx(context: TxContext, event: TxEvent): TxContext {
         crossChain: { ...context.crossChain, destinationConfirmed: true },
       };
     case 'receipt-success':
-      // Bridge done = the source receipt (arrival is a separate later event — testnet
-      // arrival rides the manual relay, and nothing on the frontend watches for it, so
-      // holding Confirming… here would spin forever). The crossChain context stays intact
-      // so a future destination-confirmed can still land on it.
+      // Bridge done = the source receipt (arrival is a separate later event — LayerZero's
+      // official DVNs auto-deliver it, and watching for it is the transfer list's job via
+      // lz-arrival.ts, so holding Confirming… here would spin forever). The crossChain
+      // context stays intact so a future destination-confirmed can still land on it.
       return context.state === 'Confirming…' || context.state === 'Submitted'
         ? { ...context, state: 'Confirmed', txHash: event.hash, receiptLogs: event.logs ?? null }
         : context;

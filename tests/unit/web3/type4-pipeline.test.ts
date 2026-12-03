@@ -190,6 +190,19 @@ describe('prepareType4', () => {
     expect(result).toMatchObject({ blocked: 'simulation-failed' });
     expect(log).not.toContain('send');
   });
+
+  it('carries a classified cause when the simulation failed without a verdict', async () => {
+    const { ports, log } = mockPorts({
+      simulateType4: async () => ({ ok: false as const, kind: 'network' as const }),
+    });
+    const result = await prepareType4(ports, baseInput());
+    expect(result).toEqual({
+      blocked: 'simulation-failed',
+      revert: { kind: 'unknown' },
+      errorKind: 'network',
+    });
+    expect(log).not.toContain('send');
+  });
 });
 
 describe('needsReprepare', () => {

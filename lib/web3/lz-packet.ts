@@ -1,6 +1,7 @@
 // LayerZero V2 packet primitives: parse PacketSent logs out of a source-chain receipt and
 // rebuild the destination endpoint's lzReceive calldata for a redelivery. Pure byte plumbing —
-// no RPC, no server: the retry server action composes these with its own clients.
+// no RPC, no server: client-side callers compose these with their own clients (the retry
+// hook in use-transfer-retry.ts, the transfer journal in cross-chain-transfer-journal.ts).
 import { decodeAbiParameters, encodeFunctionData, keccak256, toBytes, toHex, type Hex } from 'viem';
 
 // PacketSent(bytes encodedPayload) — LayerZero V2 endpoint event

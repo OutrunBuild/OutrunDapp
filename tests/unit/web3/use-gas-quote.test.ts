@@ -16,9 +16,12 @@ vi.mock('@privy-io/react-auth', () => ({
   useWallets: () => ({
     wallets: [{ address: '0x1111111111111111111111111111111111111111', walletClientType: 'privy' }],
   }),
+  useSign7702Authorization: () => ({ signAuthorization: vi.fn() }),
 }));
 
 vi.mock('../../../lib/web3/active-provider', () => ({
+  // The wallet-list seam picks its implementation at module evaluation time.
+  isWeb3Configured: () => true,
   useActiveEip1193Provider: () => ({
     request: async ({ method }: { method: string }) => {
       if (method === 'eth_gasPrice') return '0x5f5e100';

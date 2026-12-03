@@ -33,6 +33,7 @@ import {
   readOftEndpoint,
   BRIDGE_RETRY_AFTER_MS,
   type InboundLane,
+  type LaneClient,
 } from '@/lib/web3/lz-arrival'
 import type { ReceiptLogView } from '@/lib/web3/transfer-receipt'
 
@@ -95,6 +96,26 @@ let windowState: TransferWindowState = CLOSED_WINDOW
 let arrivals: readonly TransferArrivalNotice[] = EMPTY_ARRIVALS
 let storageListenerAttached = false
 let visibilityListenerAttached = false
+
+/**
+ * The destination OFT's EndpointV2, kept per destination chain and OFT: the lane poll reads it
+ * for every lane it tracks, and a retry is only offered after that poll, so the retry click is
+ * served from here instead of reading it again behind its alignment. The OFT's endpoint is fixed
+ * at deployment, so the entry never goes stale; a failed read is not kept.
+ */
+export async function readCachedOftEndpoint(
+  client: LaneClient,
+  chainId: number,
+  oft: Hex,
+): Promise<Hex> {
+  const endpointKey = `${chainId}:${oft.toLowerCase()}`
+  let endpoint = endpointCache.get(endpointKey)
+  if (endpoint == null) {
+    endpoint = await readOftEndpoint(client, oft)
+    endpointCache.set(endpointKey, endpoint)
+  }
+  return endpoint
+}
 
 export function toBridgeTransferView(record: BridgeTransferRecord, now: number): BridgeTransferView {
   return {
@@ -400,12 +421,11 @@ async function retryDeliveries(): Promise<void> {
     const client = resolved.status === 'ok' ? getBrowserReadClient(record.dstChainId) : null
     if (client == null) continue
     try {
-      const endpointKey = `${record.dstChainId}:${record.receiver}`
-      let endpoint = endpointCache.get(endpointKey)
-      if (endpoint == null) {
-        endpoint = await readOftEndpoint(client, record.receiver as Hex)
-        endpointCache.set(endpointKey, endpoint)
-      }
+      const endpoint = await readCachedOftEndpoint(
+        client,
+        record.dstChainId,
+        record.receiver as Hex,
+      )
       const hashes = await readDeliveredTxHashes(
         client,
         endpoint,
@@ -495,15 +515,11 @@ async function runTick(hadListeners: boolean): Promise<void> {
     const key = `${record.dstChainId}:${record.receiver}:${record.srcEid}:${record.sender.toLowerCase()}`
     let group = groups.get(key)
     if (group == null) {
-      const endpointKey = `${record.dstChainId}:${record.receiver}`
-      let endpoint = endpointCache.get(endpointKey)
-      if (endpoint == null) {
-        try {
-          endpoint = await readOftEndpoint(client, record.receiver as Hex)
-          endpointCache.set(endpointKey, endpoint)
-        } catch {
-          continue
-        }
+      let endpoint: Hex
+      try {
+        endpoint = await readCachedOftEndpoint(client, record.dstChainId, record.receiver as Hex)
+      } catch {
+        continue
       }
       group = {
         dstChainId: record.dstChainId,

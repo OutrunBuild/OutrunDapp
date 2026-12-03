@@ -18,7 +18,7 @@ import type { Locale } from '@/lib/data/site-data'
 import { getActiveEip1193Provider } from '@/lib/web3/active-provider'
 import { getBrowserReadClient } from '@/lib/web3/browser-rpc'
 import { getClientChainConfig } from '@/lib/web3/chains'
-import { readInboundPayloadHash, readOftEndpoint, type InboundLane } from '@/lib/web3/lz-arrival'
+import { readInboundPayloadHash, type InboundLane } from '@/lib/web3/lz-arrival'
 import { buildLzReceiveCalldata } from '@/lib/web3/lz-packet'
 import { findRetryPacket, oftContractKey, retryStillPending } from '@/lib/web3/lz-retry'
 import type { WriteSpec } from '@/lib/web3/tx-executor'
@@ -26,6 +26,7 @@ import type { WriteSpec } from '@/lib/web3/tx-executor'
 import { fmtTokenAmountExact } from './amount-format'
 import { getCopy } from './copy'
 import {
+  readCachedOftEndpoint,
   requestTransferRefresh,
   type BridgeTransferView,
 } from './cross-chain-transfers'
@@ -108,7 +109,10 @@ export function useTransferRetry(locale: Locale) {
           transport: custom({ request: provider.request }),
         })
         // The arrival reads take a plain PublicClient surface: the lane getters only need reads.
-        const endpoint = await readOftEndpoint(client, dstOft as Hex)
+        // The lane poll resolved this destination's endpoint before it offered the retry, so the
+        // click takes it from the same cache: the destination pays one read here — the
+        // payload-hash slot that proves the message is still waiting.
+        const endpoint = await readCachedOftEndpoint(client, transfer.dstChainId, dstOft as Hex)
         const lane: InboundLane = {
           endpoint,
           dstOft: dstOft as Hex,

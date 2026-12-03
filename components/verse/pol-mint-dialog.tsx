@@ -18,7 +18,7 @@ import { useTxSuccessGate } from '../global/use-tx-success'
 import { readAllowances, readLiquidityQuote } from '../global/execution-reads'
 import { getTokenDecimals, getVerseSession } from '../global/write-session'
 import { useVerseSessionPrefetchOn } from '../global/use-verse-session-prefetch'
-import { specMatches, useWritePrewarm } from '../global/write-prewarm'
+import { specMatches, useWritePrewarm, type PrewarmBuildCaller } from '../global/write-prewarm'
 import { getActiveEip1193Provider, useActiveEip1193Provider } from '@/lib/web3/active-provider'
 import {
   approvalCall,
@@ -237,8 +237,8 @@ export function PolMintDialog({
     maxAgeMs: 3_000,
     chainId: execChain,
     provider: activeProvider,
-    build: async () => {
-      const prepared = await prepareMint()
+    build: async (caller) => {
+      const prepared = await prepareMint(caller)
       if (prepared != null) confirm.prewarm(prepared.spec)
       return prepared
     },
@@ -259,16 +259,17 @@ export function PolMintDialog({
    * user is still typing. Returns null when the draft cannot be built (the click reports the
    * failure; a prewarm stays quiet).
    */
-  async function prepareMint(): Promise<MintPrepared | null> {
+  async function prepareMint(caller?: PrewarmBuildCaller): Promise<MintPrepared | null> {
     const provider = getActiveEip1193Provider()
     const eoa = center.address as Hex | null
     const chainId = execChain
     if (!provider || !eoa || chainId == null || verseId == null) return null
-    // The session static half was warmed when this dialog opened; the alignment hands its
-    // chain to the resolve, so the session costs no probe and no read.
-    // One executable chain: a provider answering another chain is refused (VerseChainError),
-    // never silently read — these dialogs' figures are loaded for this chain only.
-    // A background build has no alignment of its own: never consume the click's hand-off.
+    // The session static half was warmed when this dialog opened. One executable chain: a
+    // provider answering another chain is refused (VerseChainError), never silently read —
+    // these dialogs' figures are loaded for this chain only. The click path runs right after
+    // the wallet alignment and takes its chain hand-off (one probe per click); the background
+    // prewarm and the Confirm-time re-validate have no alignment of their own — they probe
+    // for themselves and never consume the click's hand-off.
     const session = await getVerseSession(
       {
         provider,
@@ -277,7 +278,7 @@ export function PolMintDialog({
         verseId: BigInt(verseId),
       },
       undefined,
-      { useAlignedHandOff: false },
+      { useAlignedHandOff: caller?.aligned === true },
     )
     const launcher = session.launcher
     const [memeDecimals, uDecimals, polDecimals] = await Promise.all([
@@ -412,7 +413,9 @@ export function PolMintDialog({
     }
   }
 
-  async function startMintReview(resolvePrepared?: () => Promise<MintPrepared | null>): Promise<void> {
+  async function startMintReview(
+    resolvePrepared?: (caller?: PrewarmBuildCaller) => Promise<MintPrepared | null>,
+  ): Promise<void> {
     if (!executionReady || !valid || memeOver || uOver || memeUnknown || uUnknown || slippageIssue != null || resolving) return
     const provider = getActiveEip1193Provider()
     const eoa = center.address as Hex | null
@@ -430,11 +433,12 @@ export function PolMintDialog({
       // A spec prewarmed while the draft was still is used as-is; anything else is built
       // now (Layer 1 behaviour).
       // The product is resolved only after this alignment (a cold build must read the
-      // chain the send executes on) and is accepted only for the same payer.
-      const supplied = resolvePrepared ? await resolvePrepared() : null
+      // chain the send executes on) and is accepted only for the same payer. Both it and a
+      // fallback build run right behind the alignment and take its chain hand-off.
+      const supplied = resolvePrepared ? await resolvePrepared({ aligned: true }) : null
       const usable =
         supplied != null && specMatches({ spec: supplied.spec, chainId, account: eoa, verseId })
-      const ready = usable ? supplied : await prepareMint()
+      const ready = usable ? supplied : await prepareMint({ aligned: true })
       if (ready == null) {
         setResolveFailed(true)
         return
@@ -720,7 +724,7 @@ export function PolMintDialog({
                   // is built now inside startMintReview(). A failed prewarm never blocks.
                   // Resolved after startMintReview aligned the wallet: a cold build must
                   // read the chain the send executes on.
-                  await startMintReview(() => prewarm.resolve())
+                  await startMintReview((caller) => prewarm.resolve(caller))
                 } finally {
                   setArming(false)
                 }

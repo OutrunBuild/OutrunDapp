@@ -23,7 +23,7 @@ import {
 } from '../global/execution-reads'
 import { getTokenDecimals, getVerseSession } from '../global/write-session'
 import { useVerseSessionPrefetchOn } from '../global/use-verse-session-prefetch'
-import { specMatches, useWritePrewarm } from '../global/write-prewarm'
+import { specMatches, useWritePrewarm, type PrewarmBuildCaller } from '../global/write-prewarm'
 import { swapRouterAbi } from '@/lib/web3/abis'
 import { getActiveEip1193Provider, useActiveEip1193Provider } from '@/lib/web3/active-provider'
 import {
@@ -252,14 +252,17 @@ export function PoolRemoveLiquidityDialog({
    * click calls it after aligning the wallet, the background prewarm calls it while the
    * user is still typing. Returns null when the draft cannot be built.
    */
-  async function prepareRemove(): Promise<RemovePrepared | null> {
+  async function prepareRemove(caller?: PrewarmBuildCaller): Promise<RemovePrepared | null> {
     const provider = getActiveEip1193Provider()
     const eoa = center.address as Hex | null
     const chainId = execChain
     if (!provider || !eoa || chainId == null || verseId == null) return null
-    // The session static half was warmed when this dialog opened; the alignment hands its
-    // chain to the resolve, so the session costs no probe and no read.
-    // A background build has no alignment of its own: never consume the click's hand-off.
+    // The session static half was warmed when this dialog opened. One executable chain: a
+    // provider answering another chain is refused (VerseChainError), never silently read —
+    // these dialogs' figures are loaded for this chain only. The click path runs right after
+    // the wallet alignment and takes its chain hand-off (one probe per click); the background
+    // prewarm and the Confirm-time re-validate have no alignment of their own — they probe
+    // for themselves and never consume the click's hand-off.
     const session = await getVerseSession(
       {
         provider,
@@ -268,7 +271,7 @@ export function PoolRemoveLiquidityDialog({
         verseId: BigInt(verseId),
       },
       undefined,
-      { useAlignedHandOff: false },
+      { useAlignedHandOff: caller?.aligned === true },
     )
     const router = session.contracts.MemeverseSwapRouter as Hex | undefined
     if (!router) throw new Error('outrun: MemeverseSwapRouter missing')
@@ -357,7 +360,9 @@ export function PoolRemoveLiquidityDialog({
     return { spec, rows, amount0Min, amount1Min }
   }
 
-  async function startRemoveReview(resolvePrepared?: () => Promise<RemovePrepared | null>): Promise<void> {
+  async function startRemoveReview(
+    resolvePrepared?: (caller?: PrewarmBuildCaller) => Promise<RemovePrepared | null>,
+  ): Promise<void> {
     if (!executionReady || !valid || lpOver || lpBalanceUnknown || slippageIssue != null || resolving) return
     const lpDisplay = formatAmount(Number(lpAmount), locale)
     const baseDisplay = baseOut != null ? `≈ ${formatAmount(baseOut, locale)}` : null
@@ -379,11 +384,12 @@ export function PoolRemoveLiquidityDialog({
       // A spec prewarmed while the draft was still is used as-is; anything else is built
       // now (Layer 1 behaviour).
       // The product is resolved only after this alignment (a cold build must read the
-      // chain the send executes on) and is accepted only for the same payer.
-      const supplied = resolvePrepared ? await resolvePrepared() : null
+      // chain the send executes on) and is accepted only for the same payer. Both it and a
+      // fallback build run right behind the alignment and take its chain hand-off.
+      const supplied = resolvePrepared ? await resolvePrepared({ aligned: true }) : null
       const usable =
         supplied != null && specMatches({ spec: supplied.spec, chainId, account: eoa, verseId })
-      const ready = usable ? supplied : await prepareRemove()
+      const ready = usable ? supplied : await prepareRemove({ aligned: true })
       if (ready == null) {
         setResolveFailed(true)
         return
@@ -455,8 +461,8 @@ export function PoolRemoveLiquidityDialog({
     maxAgeMs: 3_000,
     chainId: execChain,
     provider: activeProvider,
-    build: async () => {
-      const prepared = await prepareRemove()
+    build: async (caller) => {
+      const prepared = await prepareRemove(caller)
       if (prepared != null) confirm.prewarm(prepared.spec)
       return prepared
     },
@@ -683,7 +689,7 @@ export function PoolRemoveLiquidityDialog({
                   // is built now inside startRemoveReview(). A failed prewarm never blocks.
                   // Resolved after startRemoveReview aligned the wallet: a cold build must
                   // read the chain the send executes on.
-                  await startRemoveReview(() => prewarm.resolve())
+                  await startRemoveReview((caller) => prewarm.resolve(caller))
                 } finally {
                   setArming(false)
                 }

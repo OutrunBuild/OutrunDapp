@@ -1,9 +1,10 @@
 import type {
   Locale,
+  PolPosition,
   Verse,
   VerseTrade,
 } from '@/lib/data/site-data'
-import { getAssetUsdPrice, getParticipationOptions, getPolPosition } from '@/lib/data/site-data'
+import { getAssetUsdPrice, getParticipationOptions } from '@/lib/data/site-data'
 import { executionChainId } from '@/lib/web3/chains'
 import { PriceValue } from '../global/price-value'
 
@@ -77,16 +78,16 @@ export async function VerseTradeDesk({
   locale,
   verse,
   trade,
+  pol,
 }: {
   locale: Locale
   verse: Verse
   trade: VerseTrade
+  /** The page's own read for the ?chain= view chain — the chain whose pools the desk renders. */
+  pol: PolPosition | null
 }) {
   const copy = getCopy(locale).verseDesk
   const stats = trade.tokenStats
-  // Swap/Mint POL supply-side balances share the same source (pol-positions sample; null=slot).
-  // The desk renders the ?chain= view chain's pools, so the position read follows verse.chainId.
-  const pol = await getPolPosition(verse.id, verse.chainId)
 
   return (
     <section className="verse-desk" aria-label={verse.symbol}>

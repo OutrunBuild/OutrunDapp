@@ -311,9 +311,10 @@ export async function VersePage({
     registrationSpread,
     pendingProtocolFees,
   ] = await Promise.all([
-    // The genesis-only participation panel is the sole consumer — other stages (locked/
-    // unlocked/refund) must not pay this read's cold-cache RPC legs. Read for the RENDERED
-    // view chain (verse.chainId), the chain the panel reads and submits on.
+    // The genesis-only participation panel is the page-level consumer of this read (locked/
+    // unlocked read the same options inside the trade desk, for its swap reserves; refund has
+    // no consumer), so other stages skip it here. Read for the RENDERED view chain
+    // (verse.chainId), the chain the panel reads and submits on.
     verse.stage === 'genesis'
       ? getParticipationOptions(verse.raiseAsset, executionChainId(verse.chainId))
       : null,
@@ -560,7 +561,7 @@ export async function VersePage({
       ) : (
         /* locked / unlocked: persistent trade desk area + five tabs */
         <>
-          <VerseTradeDesk locale={locale} verse={verse} trade={trade} />
+          <VerseTradeDesk locale={locale} verse={verse} trade={trade} pol={polPosition} />
           {/* The claim-center provider wraps the tabs so the fifth tab's count badge and the
               panel share one wallet-scoped entitlements read */}
           <ClaimCenterProvider

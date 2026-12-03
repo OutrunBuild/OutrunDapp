@@ -11,7 +11,8 @@
 import type { Hex } from 'viem';
 
 import { detectCodeCapability } from './account';
-import { decodeNestedRevert, type DecodedRevert } from './kernel';
+import { decodeNestedRevert, type DecodedRevert, type RevertKind } from './kernel';
+import type { TxErrorKind } from './tx-center';
 
 export type SignedAuthorization = {
   chainId: number;
@@ -144,7 +145,12 @@ export type Type4Ports = {
   signAuthorization(req: AuthorizationRequest, walletAddress: Hex): Promise<SignedAuthorization>;
   /** Gas limit of the exact prepared tx, authorizationList included (see prepareType4). */
   estimateType4(tx: UnsignedType4): Promise<bigint>;
-  simulateType4(tx: UnsignedType4): Promise<{ ok: true } | { ok: false; revertData?: Hex }>;
+  /** On failure exactly one of the two rides. `revertData`: a revert as the node reported
+   *  it. `kind`: everything else, classified — a provider/transport failure that never got
+   *  a verdict, or a revert only the classifier can read. */
+  simulateType4(
+    tx: UnsignedType4,
+  ): Promise<{ ok: true } | { ok: false; revertData?: Hex; kind?: TxErrorKind | RevertKind }>;
   /**
    * Broadcast the prepared fields. The same prepared object flows from simulation to
    * broadcast (object identity), and the executor re-checks scope freshness (nonce,
@@ -182,6 +188,9 @@ export type PrepareResult =
       blocked:
         'chain-mismatch' | 'chain-id-zero' | 'insufficient-native-balance' | 'simulation-failed';
       revert?: DecodedRevert;
+      /** Classified cause of a simulation that failed without a verdict; `revert` is then
+       *  only the empty decode. */
+      errorKind?: TxErrorKind | RevertKind;
     };
 
 export async function prepareType4(ports: Type4Ports, input: PrepareInput): Promise<PrepareResult> {
@@ -224,7 +233,11 @@ export async function prepareType4(ports: Type4Ports, input: PrepareInput): Prom
   // like an intermittent estimator problem.
   const simulation = await ports.simulateType4(tx);
   if (!simulation.ok) {
-    return { blocked: 'simulation-failed', revert: decodeNestedRevert(simulation.revertData) };
+    return {
+      blocked: 'simulation-failed',
+      revert: decodeNestedRevert(simulation.revertData),
+      ...(simulation.kind ? { errorKind: simulation.kind } : {}),
+    };
   }
   // Size the send from the measured execution, never from a quote taken before the
   // authorization existed (a first delegation quote can only see a codeless EOA). The gas

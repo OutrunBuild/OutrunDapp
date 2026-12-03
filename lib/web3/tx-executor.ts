@@ -530,7 +530,10 @@ export async function runSession(spec: WriteSpec, deps: ExecDeps): Promise<Write
           } else if (result.blocked === 'simulation-failed') {
             dispatch({ type: 'authorization-signed' });
             deps.dispatchAccount({ type: 'authorization-signed' });
-            dispatch({ type: 'simulation-failed', kind: result.revert?.kind ?? 'unknown' });
+            dispatch({
+              type: 'simulation-failed',
+              kind: result.errorKind ?? result.revert?.kind ?? 'unknown',
+            });
           } else if (result.blocked === 'chain-mismatch' || result.blocked === 'chain-id-zero') {
             // The wallet answered on a chain the spec was not built for: alignment ran at
             // submission, so this means it failed or the wallet moved mid-review — the
@@ -675,7 +678,7 @@ export async function runSession(spec: WriteSpec, deps: ExecDeps): Promise<Write
   if (spec.crossChain && !stale) {
     // Source leg: recorded so the receipt link points at the only hash that exists on
     // chain; the destination arrival is a separate later event nothing on the frontend
-    // waits for (testnet arrival rides the manual relay).
+    // waits for (LayerZero's official DVNs auto-deliver; lz-arrival.ts observes arrival).
     dispatch({ type: 'source-confirmed', hash: settlement.hash });
   }
   if (!stale) {
