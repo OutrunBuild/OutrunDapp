@@ -74,8 +74,8 @@ import { TxSuccessDialog, type TxSuccessRow } from '../global/tx-success-dialog'
 import { useTxSuccessGate } from '../global/use-tx-success'
 import { useVerseWriteNonce } from '../global/verse-write-signal'
 
-// Vesting storage layout lives in ./claim-slots — one source shared with the RUN_NET_REPRO
-// regression test (see the vesting lane comment for the field map).
+// Vesting storage layout lives in @/lib/web3/claim-slots — one source shared with the
+// RUN_NET_REPRO regression test (see the vesting lane comment for the field map).
 
 import {
   claimableBadgeCount,
@@ -89,7 +89,7 @@ import { claimLegUnitUsd, type ClaimUnitUsd } from './claim-prices'
 import { redeemFeesCall } from '@/lib/web3/session-actions'
 import { feePreviewReaderAbi } from '@/lib/web3/abis'
 import type { PendingProtocolFees } from '@/lib/data/site-data'
-import { preorderSettlementTimestampSlot, preorderVestingDurationSlot } from './claim-slots'
+import { preorderSettlementTimestampSlot, preorderVestingDurationSlot } from '@/lib/web3/claim-slots'
 
 type ClaimCenterState = {
   /** null while reads are in flight or after a failure ('--' slots); rows exist once known */
@@ -622,7 +622,7 @@ export function FeeSettleConfirmBody({
     : []
   return (
     <div className="fee-settle-confirm">
-      <p className="fee-settle-confirm__lead">{copy.feeSettleFlowTitle}</p>
+      <p className="fee-settle-confirm__lead">{copy.feeSettleFlowLead}</p>
       {flows.length > 0 ? (
         <ul className="fee-settle-confirm__flows">
           {flows.map((entry) => (

@@ -2,18 +2,17 @@
 // model — not a data source, not a snapshot: each test states only the fields its behaviour
 // depends on and inherits deterministic defaults for the rest.
 import type { ChainInfo, Verse } from '@/lib/data/site-data';
+import { WALLET_CHAINS } from '@/lib/web3/wallet-chains';
 
-export const sampleChains: ChainInfo[] = [
-  {
-    chainId: 421614,
-    name: 'Arbitrum Sepolia',
-    env: 'testnet',
-    nativeSymbol: 'ETH',
-    sourceRef: 'test',
-  },
-  { chainId: 84532, name: 'Base Sepolia', env: 'testnet', nativeSymbol: 'ETH', sourceRef: 'test' },
-  { chainId: 97, name: 'BNB Testnet', env: 'testnet', nativeSymbol: 'tBNB', sourceRef: 'test' },
-];
+// Derived from the wallet chain set, never hand copied: a copied list is how a retired testnet
+// outlived its chain in these fixtures.
+export const sampleChains: ChainInfo[] = WALLET_CHAINS.map((chain): ChainInfo => ({
+  chainId: chain.id,
+  name: chain.name,
+  env: chain.testnet ? 'testnet' : 'mainnet',
+  nativeSymbol: chain.nativeCurrency.symbol,
+  sourceRef: 'test',
+}));
 
 export function sampleVerse(overrides: Partial<Verse> = {}): Verse {
   return {

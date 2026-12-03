@@ -594,55 +594,36 @@ describe('getGovernanceSnapshot (hasPrevious row indexing)', () => {
 describe('getStakeSources (family binding + preview degradation)', () => {
   const UUSD = '0x00000000000000000000000000000000000000aa';
   const UETH = '0x00000000000000000000000000000000000000bb';
-  const SY_UUSD = '0x00000000000000000000000000000000000000c1';
   const SY_AUSDC = '0x00000000000000000000000000000000000000c2';
   const SY_SUSDS = '0x00000000000000000000000000000000000000c3';
   const SY_UETH = '0x00000000000000000000000000000000000000c4';
-  const TOKEN_A = '0x00000000000000000000000000000000000000d1';
   const TOKEN_B = '0x00000000000000000000000000000000000000d2';
   const TOKEN_C = '4c1111111111111111111111111111111111111111';
-  const ZERO = '0x0000000000000000000000000000000000000000';
 
   it('keeps only the requested family and nulls a failed preview leg', async () => {
     const { repo, port } = setup();
     const p = port(11155111);
-    // deployment order in deployments/11155111.json: UETH, UUSD, aUSDC, sUSDS
-    p.enqueue('uAsset', UETH, UUSD, UUSD, UUSD);
-    p.enqueue('SY', SY_UETH, SY_UUSD, SY_AUSDC, SY_SUSDS);
-    // kept sources in deployment order: UUSD, aUSDC, sUSDS (the UETH-family row is filtered out)
-    p.enqueue('getTokensIn', [TOKEN_A, ZERO]);
+    // deployment order in deployments/11155111.json: UETH, aUSDC, sUSDS
+    p.enqueue('uAsset', UETH, UUSD, UUSD);
+    p.enqueue('SY', SY_UETH, SY_AUSDC, SY_SUSDS);
+    // kept sources in deployment order: aUSDC, sUSDS (the UETH-family row is filtered out)
     p.enqueue('getTokensIn', [TOKEN_B]);
     p.enqueue('getTokensIn', [TOKEN_C]);
-    p.enqueue('symbol', 'USDS', 'AUSDC', 'SUSDS');
-    p.enqueue('decimals', 18, 18, 18);
-    p.enqueue(
-      'previewStakeFromToken',
-      2n * 10n ** 18n,
-      new Error('preview reverted'),
-      3n * 10n ** 18n,
-    );
+    p.enqueue('symbol', 'AUSDC', 'SUSDS');
+    p.enqueue('decimals', 18, 18);
+    p.enqueue('previewStakeFromToken', new Error('preview reverted'), 3n * 10n ** 18n);
 
     const r = await repo.getStakeSources(11155111, UUSD);
     expect(r.status).toBe('ok');
     const rows = r.status === 'ok' ? r.data : [];
     expect(rows.map((row) => row.name)).toEqual([
-      'OutrunStakingPosition.UUSD',
       'OutrunStakingPosition.aUSDC',
       'OutrunStakingPosition.sUSDS',
     ]);
     expect(rows[0].tokens).toEqual([
-      {
-        address: TOKEN_A,
-        symbol: 'USDS',
-        decimals: 18,
-        anchorValue: 2,
-        previewBase: 2n * 10n ** 18n,
-      },
-    ]);
-    expect(rows[1].tokens).toEqual([
       { address: TOKEN_B, symbol: 'AUSDC', decimals: 18, anchorValue: null, previewBase: null },
     ]);
-    expect(rows[2].tokens).toEqual([
+    expect(rows[1].tokens).toEqual([
       {
         address: TOKEN_C,
         symbol: 'SUSDS',

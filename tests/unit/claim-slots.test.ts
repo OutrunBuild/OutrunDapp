@@ -13,7 +13,7 @@ import {
   PREORDER_SETTLEMENT_TIMESTAMP_OFFSET,
   PREORDER_STATES_OFFSET,
   PREORDER_VESTING_DURATION_OFFSET,
-} from '../../components/verse/claim-slots';
+} from '../../lib/web3/claim-slots';
 
 const toHex32 = (value: bigint) => `0x${value.toString(16).padStart(64, '0')}`;
 

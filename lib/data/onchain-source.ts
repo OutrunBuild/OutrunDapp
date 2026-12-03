@@ -43,6 +43,7 @@ import {
   MAINNET_CHAIN_IDS,
   REGISTRATION_HUB_CHAIN_ID,
   resolveOutrunChain,
+  type EnvLookup,
 } from '@/lib/web3/chains';
 import { getPublicClient } from '@/lib/web3/public-client';
 import { readNativeUsdPrice } from '@/lib/web3/native-price';
@@ -59,7 +60,7 @@ import {
   polendAbi,
   splitterAbi,
 } from '@/lib/web3/abis';
-import { executorRewardRateSlot } from '@/components/verse/claim-slots';
+import { executorRewardRateSlot } from '@/lib/web3/claim-slots';
 
 // 24h liquidity protection window — single source in lib/data/types (client-safe)
 export { PROTECTION_WINDOW_MS } from '@/lib/data/types';
@@ -302,11 +303,11 @@ function deployedAssets(): Asset[] {
   return [...bySymbol.values()];
 }
 
-function chainNameOf(chainId: number): string {
-  const resolved = resolveOutrunChain(chainId);
-  return (
-    (resolved.status === 'ok' ? resolved.config.viemChain.name : null) ?? 'BNB Smart Chain Testnet'
-  );
+/** Display name of a chain; the id itself when the chain does not resolve (an id outside the
+ *  registry, or a deployed chain whose RPC env is unprovisioned) — never another chain's name. */
+export function chainNameOf(chainId: number, env: EnvLookup = process.env): string {
+  const resolved = resolveOutrunChain(chainId, env);
+  return resolved.status === 'ok' ? resolved.config.viemChain.name : String(chainId);
 }
 
 /** Leveraged principal behind a chain's leveraged leg, for the genesis market cap. The pool
@@ -360,6 +361,18 @@ type ChainMarketData = {
   stats: Map<string, { decimals: number; totalSupply: bigint }> | null;
 };
 
+/**
+ * Per-render memo of the token-stats half of the market data: unlike the pool prices beside it
+ * (graph cache), this is a raw multicall, and one render loads the same verse through several
+ * `getVerse` slots (generateMetadata and the page body spell the call differently). Keyed on
+ * chain + sorted tokens — React's `cache` keys primitives only.
+ */
+const readTokenStats = cache((chainId: number, tokens: string) =>
+  rpc()
+    .getTokenStats(chainId, tokens === '' ? [] : tokens.split(','))
+    .then(unwrap),
+);
+
 /** Per-chain market reads for a set of chains, batched: one Graph price read and one RPC token
  *  stats read per chain, however many verses share that chain. Deployed chains only — genesis
  *  and refund contributions need no reads. */
@@ -386,9 +399,7 @@ async function loadChainMarketData(
         graph()
           .getVersePoolPrices(chainId, [...ids])
           .then(unwrap),
-        rpc()
-          .getTokenStats(chainId, [...(tokensByChain.get(chainId) ?? [])])
-          .then(unwrap),
+        readTokenStats(chainId, [...(tokensByChain.get(chainId) ?? [])].sort().join(',')),
       ]);
       data.set(chainId, { prices, stats });
     }),
@@ -1373,6 +1384,15 @@ export async function getChainVersePage(
   };
 }
 
+/**
+ * Per-render memo of one verse copy. React's `cache` keys on the raw argument list, so
+ * `getVerse(id)`, `getVerse(id, undefined)` and `getVerse(id, chain)` are different `loadVerse`
+ * slots — a detail-page render uses two of them (generateMetadata's one-argument call and the
+ * page's two-argument call), so the slot cannot be the unit of dedupe. The copy itself depends
+ * on nothing but the (normalized) id and the chain.
+ */
+const readVerseCopy = cache((chainId: number, id: bigint) => graph().getVerseDetail(chainId, id));
+
 async function loadVerse(verseId: string, chainId?: number): Promise<Verse | null> {
   const match = /^(?:verse-)?(\d+)$/i.exec(verseId);
   if (!match) return null;
@@ -1386,7 +1406,7 @@ async function loadVerse(verseId: string, chainId?: number): Promise<Verse | nul
   const details = await Promise.all(
     TESTNETS.map(async (chainId) => ({
       chainId,
-      result: await graph().getVerseDetail(chainId, id),
+      result: await readVerseCopy(chainId, id),
     })),
   );
   // Absence is ok(null); a non-ok status is a failed read. The failed chain simply never
@@ -1528,9 +1548,12 @@ async function loadVerse(verseId: string, chainId?: number): Promise<Verse | nul
   };
 }
 
-/** Per-request dedupe: the four id-keyed detail getters below each need the verse record —
- *  React.cache() collapses their repeated executions into one within a render (the graph/RPC
- *  layers already dedupe the network reads; this removes the repeated assembly too). */
+/** Per-request dedupe: the id-keyed detail getters below each need the verse record, so a
+ *  fan-out that calls them with one argument list (the verse page) collapses into one
+ *  execution per render — React.cache() keys on the raw argument list. A caller that spells
+ *  the arguments differently (`getVerse(id)` vs `getVerse(id, chain)`) lands in its own slot
+ *  and assembles its own row; the network reads under every slot are deduped per render by
+ *  the source readers (`readVerseCopy`, `readTokenStats`) and by the process caches. */
 export const getVerse = cache(loadVerse);
 
 // --- chains / registration --------------------------------------------------------------
@@ -1878,11 +1901,12 @@ export async function getFaucet(): Promise<Faucet | null> {
   });
 }
 
-// --- referral (real rate + pending via RPC; histories via graph once there is volume) ---
+// --- referral (real rate via RPC; per-referrer pending/history not wired yet) ---
 
 // The SSR path is accountless — referrerRebateBps is a global hook config
 // (identical for the zero address), so the cached config read serves the rate; per-referrer
-// pending/history stay client/graph-driven (empty until wired).
+// pending/history stay client/graph-driven. Until that wiring lands the three KPI scalars are
+// unknown: they return null (never 0, which would read as a real $0 balance).
 export async function getReferral(): Promise<Referral | null> {
   const snapshot = await cachedConfig('referral-hub', async () =>
     unwrap(
@@ -1897,9 +1921,9 @@ export async function getReferral(): Promise<Referral | null> {
     owner: '',
     referralCode: null,
     ratePercent,
-    totalEarnedUsd: 0,
-    pendingUsd: 0,
-    friendsCount: 0,
+    totalEarnedUsd: null,
+    pendingUsd: null,
+    friendsCount: null,
     earned: [],
     pending: [],
     transactions: [],

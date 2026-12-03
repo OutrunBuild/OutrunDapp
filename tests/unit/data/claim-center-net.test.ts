@@ -5,37 +5,52 @@
 // a standalone readContract beside the batch. This test locks the pitfall: aggregated = 0
 // while scoped (from = the account) > 0, whenever a live position exists.
 //
-// Run: RUN_NET_REPRO=1 pnpm exec vitest run tests/unit/data/claim-center-net.test.ts
-// Optional env overrides (default = the seeded BSC-testnet sample address/verse):
-//   CLAIM_NET_RPC, CLAIM_NET_LAUNCHER, CLAIM_NET_ACCOUNT, CLAIM_NET_VERSE
+// Run (all four parameters are required — no chain id, RPC host or sample address is baked
+// into this file, so the repro cannot outlive the testnet its sample was taken on):
+//   RUN_NET_REPRO=1 CLAIM_NET_RPC=<rpc url> CLAIM_NET_LAUNCHER=<launcher address>
+//   CLAIM_NET_ACCOUNT=<account holding a preorder position> CLAIM_NET_VERSE=<settled verse id>
+//   pnpm exec vitest run tests/unit/data/claim-center-net.test.ts
 import { describe, expect, it } from 'vitest';
 import { createPublicClient, http, type PublicClient } from 'viem';
-import { bscTestnet } from 'viem/chains';
 
 import { launcherAbi } from '../../../lib/web3/abis';
 import {
   preorderSettlementTimestampSlot,
   preorderVestingDurationSlot,
-} from '../../../components/verse/claim-slots';
-
-const RPC = process.env.CLAIM_NET_RPC ?? 'https://bsc-testnet-rpc.publicnode.com';
-const LAUNCHER = (process.env.CLAIM_NET_LAUNCHER ??
-  '0x634FA8eEf0649B200F7059b1Aa32C8a16149205E') as `0x${string}`;
-const ACCOUNT = (process.env.CLAIM_NET_ACCOUNT ??
-  '0xBec9209dFe21f896852cd1495478D2830C4a6DB2') as `0x${string}`;
-const VERSE = BigInt(
-  process.env.CLAIM_NET_VERSE ??
-    '52837714424155436352242994144496188832833587031649586216523996295503828439311',
-);
+} from '../../../lib/web3/claim-slots';
 
 const RUN = process.env.RUN_NET_REPRO === '1';
+const SAMPLE = [
+  'CLAIM_NET_RPC',
+  'CLAIM_NET_LAUNCHER',
+  'CLAIM_NET_ACCOUNT',
+  'CLAIM_NET_VERSE',
+] as const;
+type Sample = (typeof SAMPLE)[number];
+const missing = SAMPLE.filter((name) => !process.env[name]);
+// A requested run with a partial sample fails at collection: a silent skip would read as a
+// green run, and a default sample is how this file came to outlive its testnet.
+if (RUN && missing.length > 0) {
+  throw new Error(`RUN_NET_REPRO=1 needs ${missing.join(', ')} — no sample is baked in`);
+}
 const d = RUN ? describe : describe.skip;
+
+function sample(name: Sample): string {
+  const value = process.env[name];
+  if (!value) throw new Error(`${name} is required with RUN_NET_REPRO=1`);
+  return value;
+}
+
+const MULTICALL3 = '0xcA11bde05977b3631167028862bE2a173976CA11' as `0x${string}`;
 
 d('claim center scoped-read regression (network)', () => {
   let client: PublicClient;
 
   it('proves the aggregate path cannot serve the msg.sender-scoped preview', async () => {
-    client = createPublicClient({ chain: bscTestnet, transport: http(RPC) });
+    const launcher = sample('CLAIM_NET_LAUNCHER') as `0x${string}`;
+    const account = sample('CLAIM_NET_ACCOUNT') as `0x${string}`;
+    const verse = BigInt(sample('CLAIM_NET_VERSE'));
+    client = createPublicClient({ transport: http(sample('CLAIM_NET_RPC')) });
 
     // The regression signature: inside aggregate3, msg.sender is the multicall contract →
     // the scoped preview reads 0. (If this ever changes, the production shortcut of folding
@@ -45,21 +60,24 @@ d('claim center scoped-read regression (network)', () => {
       client.multicall({
         contracts: [
           {
-            address: LAUNCHER,
+            address: launcher,
             abi: launcherAbi,
             functionName: 'claimablePreorderMemecoin',
-            args: [VERSE],
+            args: [verse],
           } as never,
         ],
         allowFailure: true,
+        // The client carries no chain object to resolve the contract from, so Multicall3's
+        // canonical deployment is named: one deterministic address on every chain.
+        multicallAddress: MULTICALL3,
       }),
       // The production shape: standalone readContract with the account as from
       client.readContract({
-        address: LAUNCHER,
+        address: launcher,
         abi: launcherAbi,
         functionName: 'claimablePreorderMemecoin',
-        args: [VERSE],
-        account: ACCOUNT,
+        args: [verse],
+        account,
       }),
     ]);
 
@@ -71,10 +89,10 @@ d('claim center scoped-read regression (network)', () => {
     expect(typeof scoped).toBe('bigint');
     const [preorderData] = await Promise.all([
       client.readContract({
-        address: LAUNCHER,
+        address: launcher,
         abi: launcherAbi,
         functionName: 'userPreorderData',
-        args: [VERSE, ACCOUNT],
+        args: [verse, account],
       }),
     ]);
     const funds = (preorderData as readonly [bigint, bigint, boolean])[0];
@@ -87,18 +105,20 @@ d('claim center scoped-read regression (network)', () => {
   }, 60_000);
 
   it('keeps the schedule slots sane (vesting duration > 0, settlement in the past)', async () => {
-    client ??= createPublicClient({ chain: bscTestnet, transport: http(RPC) });
-    // Slots come from the component's own derivation (components/verse/claim-slots) — the
+    const launcher = sample('CLAIM_NET_LAUNCHER') as `0x${string}`;
+    const verse = BigInt(sample('CLAIM_NET_VERSE'));
+    client ??= createPublicClient({ transport: http(sample('CLAIM_NET_RPC')) });
+    // Slots come from the shared derivation (lib/web3/claim-slots) — the
     // previous copy of the double-keccak formula could drift without any test noticing.
     const { toHex } = await import('viem');
     const [durRaw, settledRaw] = await Promise.all([
       client.getStorageAt({
-        address: LAUNCHER,
+        address: launcher,
         slot: toHex(preorderVestingDurationSlot(), { size: 32 }),
       }),
       client.getStorageAt({
-        address: LAUNCHER,
-        slot: toHex(preorderSettlementTimestampSlot(VERSE), { size: 32 }),
+        address: launcher,
+        slot: toHex(preorderSettlementTimestampSlot(verse), { size: 32 }),
       }),
     ]);
     const duration = Number(BigInt(durRaw ?? '0x0'));

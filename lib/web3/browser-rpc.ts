@@ -18,6 +18,21 @@ export function browserReadChainIds(): number[] {
   return Object.keys(BROWSER_RPC_ENDPOINTS).map(Number);
 }
 
+// Origins of every browser read endpoint, for the CSP registry lock in csp-registry.test.ts: the
+// registry carries each of them and no other RPC origin.
+export function browserRpcOrigins(): string[] {
+  return Object.values(BROWSER_RPC_ENDPOINTS)
+    .flat()
+    .map((url) => new URL(url).origin);
+}
+
+// One chain's endpoints in failover order (empty outside the table), for a caller that must
+// address them itself: the wallet e2e serves the forked chain's reads from its fork, so the
+// page's wallet-independent reads see the chain its batches execute on.
+export function browserRpcUrls(chainId: number): readonly string[] {
+  return BROWSER_RPC_ENDPOINTS[chainId] ?? [];
+}
+
 const clients = new Map<number, PublicClient>();
 
 export function getBrowserReadClient(chainId: number): PublicClient | null {

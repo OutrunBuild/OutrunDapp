@@ -93,7 +93,7 @@ describe('six-chain registry snapshot', () => {
     const sepChain = okConfig(11155111);
     expect(
       Object.keys(sepChain.contracts.status === 'deployed' ? sepChain.contracts.addresses : {}),
-    ).toHaveLength(42);
+    ).toHaveLength(41);
     expect(sepChain.finalityPolicy).toEqual({ safeBlockLag: 12 });
 
     const baseChain = okConfig(84532);

@@ -1,7 +1,12 @@
 import { describe, expect, it } from 'vitest';
 
 import { TESTNET_CHAIN_IDS } from '../../lib/web3/chains';
-import { browserReadChainIds, getBrowserReadClient } from '../../lib/web3/browser-rpc';
+import {
+  browserReadChainIds,
+  browserRpcOrigins,
+  browserRpcUrls,
+  getBrowserReadClient,
+} from '../../lib/web3/browser-rpc';
 
 // Decision-log 2026-10-31: the browser read-channel table carries exactly the deployed
 // testnet chains — a mainnet row may only land with the deployment certification round.
@@ -10,6 +15,17 @@ describe('browser RPC endpoint table', () => {
     expect([...browserReadChainIds()].sort((a, b) => a - b)).toEqual(
       [...TESTNET_CHAIN_IDS].sort((a, b) => a - b),
     );
+  });
+
+  it("names one chain's endpoints in failover order and nothing outside the table", () => {
+    const origins = browserRpcOrigins();
+    for (const chainId of TESTNET_CHAIN_IDS) {
+      const urls = browserRpcUrls(chainId);
+      expect(urls.length).toBeGreaterThan(0);
+      expect(urls.every((url) => origins.includes(new URL(url).origin))).toBe(true);
+    }
+    expect(browserRpcUrls(1)).toEqual([]);
+    expect(browserRpcUrls(999)).toEqual([]);
   });
 
   it('returns null outside the table (fail-closed; undeployed mainnet)', () => {
