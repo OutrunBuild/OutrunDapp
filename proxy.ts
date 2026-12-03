@@ -15,8 +15,10 @@ function buildNonce(): string {
 // (script/style/img/font/object/base-uri/form-action/frame-ancestors) is declared only in this
 // function — never mirror it into the JSON, and register any new browser origin there first.
 // Six-chain RPC/Graph exact origins stay server-side (the wallet provider serves browser calls);
-// the registry's connect-src also carries the BSC-testnet dataseed origin that
-// wallet_addEthereumChain hands to the wallet.
+// the RPC origins connect-src does carry are the public browser read channel
+// (lib/web3/browser-rpc.ts). A chain leaving the chain set takes its origins out of the
+// registry in the same change; csp-registry.test.ts locks connect-src to the browser endpoint
+// table plus the named wallet/graph infrastructure, so a leftover origin fails there.
 function cspHeader(nonce: string, dev: boolean): string {
   const scriptSrc = [
     "'self'",

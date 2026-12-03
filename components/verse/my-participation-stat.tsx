@@ -22,7 +22,8 @@ import { useVerseLive } from './genesis-live'
  *  through the chain-scoped reader (refreshed by the live layer's writeNonce), sibling chains
  *  via the on-demand server action (a browser client cannot serve other chains). A missing leg
  *  renders '--', never a partial sum and never a fabricated 「未参与」; a true all-chain zero
- *  is 「未参与」. Harness builds keep the SSR sample so recorded baselines hold. */
+ *  is 「未参与」. A non-live account source (the `source: 'harness'` seam unit tests inject) shows
+ *  the `harness` prop instead and runs no probe. */
 export function MyParticipationStat({
   locale,
   raiseAsset,

@@ -14,8 +14,8 @@
  * touched, so untouched countdowns never flash or re-fetch.
  * Signed-out gate: the page keeps its normal anatomy — no
  * Connect/Login entry — and every action button instead opens the login
- * selector on click (onchain builds only; the harness keeps the old
- * inert-disabled look so recorded baselines stay meaningful).
+ * selector on click (live account source only; the `source: 'harness'` seam unit tests
+ * inject keeps the inert-disabled look those tests render).
  */
 import { useEffect, useRef, useState } from 'react'
 

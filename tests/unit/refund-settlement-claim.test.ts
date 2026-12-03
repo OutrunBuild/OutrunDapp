@@ -85,6 +85,7 @@ vi.mock('@/components/global/write-session', () => ({
 }));
 
 vi.mock('@/lib/web3/active-provider', () => ({
+  isWeb3Configured: () => true,
   getActiveEip1193Provider: () => ({ request: async () => '0x66eee' }),
   useActiveEip1193Provider: () => null,
 }));
@@ -131,7 +132,11 @@ describe('RefundSettlement claim-all flow', () => {
     expect(screen.getByText('Refund total').parentElement?.textContent).toMatch(/11\.00\sK/);
 
     fireEvent.click(cta);
-    await waitFor(() => expect(getVerseSession).toHaveBeenCalled(), { timeout: 5_000 });
+    // Wait for the review itself, not for the session read that precedes it: a dialog closed before
+    // its popup has committed never unmounts (Base UI runs the exit once, finds no element and never
+    // retries), and a `confirmed` flip landing in between strands the review's shell in the DOM.
+    await screen.findByRole('dialog', {}, { timeout: 5_000 });
+    expect(getVerseSession).toHaveBeenCalled();
 
     act(() => {
       tx.display = 'confirmed';
@@ -146,7 +151,12 @@ describe('RefundSettlement claim-all flow', () => {
         { timeout: 5_000 },
       ),
     ).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Claim all refunds' })).toBeNull();
+    // The review's Confirm carries the card CTA's label, and a closing dialog shell only unmounts a
+    // frame after the commit that closed it: its absence is something to wait for, not to read.
+    await waitFor(
+      () => expect(screen.queryByRole('button', { name: 'Claim all refunds' })).toBeNull(),
+      { timeout: 5_000 },
+    );
     // … while the receipt stays on screen with the legs that were just claimed.
     // Closed dialog shells stay in the DOM: anchor on the receipt's own body title.
     const accent = await screen.findByText('Success', {}, { timeout: 5_000 });

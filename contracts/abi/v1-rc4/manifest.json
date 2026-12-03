@@ -1005,12 +1005,6 @@
               "deploymentBlock": 12057992,
               "runtimeCodehash": "0x6ba61f44ad6b9c3a459c30e9571a23feda81a7b3b658df95e546d6b0ba1ff1b3"
             },
-            "UUSD": {
-              "address": "0xdfF13aBF52CB34E3156cB050af41eDaeC99462fc",
-              "implementation": "0xf29f287accf9E615435db44522f0049592C25643",
-              "deploymentBlock": 12057992,
-              "runtimeCodehash": "0x6ba61f44ad6b9c3a459c30e9571a23feda81a7b3b658df95e546d6b0ba1ff1b3"
-            },
             "aUSDC": {
               "address": "0x12EE10143A208B282De0eeeDBEDC904F59a13A57",
               "implementation": "0xc32EDdC42a7f7de67d343DCCc7Ca6a2b7BBcBf3a",

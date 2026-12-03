@@ -87,6 +87,7 @@ vi.mock('@/components/global/use-tx-center', () => ({
 }));
 
 vi.mock('@/lib/web3/active-provider', () => ({
+  isWeb3Configured: () => true,
   getActiveEip1193Provider: () => null,
   useActiveEip1193Provider: () => null,
 }));
@@ -177,7 +178,7 @@ describe('TxProgressDialog', () => {
       }),
     );
     expect(screen.getByText('Not sent')).toBeTruthy();
-    expect(screen.getByText('Insufficient gas balance.')).toBeTruthy();
+    expect(screen.getByText('Insufficient gas balance. Top up and retry.')).toBeTruthy();
     expect(
       screen.queryByText('The transaction was not submitted. Nothing was sent on-chain.'),
     ).toBeNull();

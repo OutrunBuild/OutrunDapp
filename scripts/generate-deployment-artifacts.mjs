@@ -28,8 +28,7 @@ const COMMITS = {
 };
 const KERNEL = {
   implementation: toChecksumAddress('0xd6cedde84be40893d153be9d467cd6ad37875b28'),
-  // Measured via public RPCs (bsc-testnet-rpc.publicnode.com, sepolia.base.org,
-  // sepolia-rollup.arbitrum.io/rpc).
+  // Measured on the public RPC of each deployed chain.
   codehash: {
     11155111: '0x1cacd781072bcb657a6306afd074049f35d0a9d7f50eccda9b12bdd00c636995',
     84532: '0x0b7b78a4c39a523ebfc23394a547dffd0b9eb0276740e8ce59b6b87287ded3af',

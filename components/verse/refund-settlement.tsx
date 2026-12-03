@@ -159,7 +159,8 @@ export function RefundSettlement({
           )}
         </Button>
       ) : (
-        // Harness keeps the inert CTA so recorded baselines stay meaningful.
+        // The non-live account source (the `source: 'harness'` seam unit tests inject) keeps
+        // the inert CTA.
         <Button disabled>{copy.verse.claimAllCta}</Button>
       )}
     </>

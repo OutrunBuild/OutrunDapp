@@ -121,8 +121,8 @@ export function FaucetSwapDialog({ locale, swap }: { locale: Locale; swap: Fauce
   // belongs to the faucet config chain, so a mint executed on another wallet chain must
   // gate on that chain's own PSM — never on the config chain's number.
   const [chainHeadroom, setChainHeadroom] = useState<bigint | null>(null)
-  // Exact quote when the chain wads + decimals landed (Get = mint, Back = redeem); the
-  // sample keeps the ratio math so recorded baselines stay byte-identical.
+  // Exact quote when the chain wads + decimals landed (Get = mint, Back = redeem); the SSR
+  // `swap` wads feed the ratio math until then (and the displayed fee percent).
   const feeWad = mode === 'get' ? swap.feeInWad : swap.feeOutWad
   const payDecimals = tokenDecimals == null ? null : mode === 'get' ? tokenDecimals.reserve : tokenDecimals.uAsset
   const outDecimals = tokenDecimals == null ? null : mode === 'get' ? tokenDecimals.uAsset : tokenDecimals.reserve

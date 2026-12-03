@@ -1,7 +1,7 @@
 # Vendored Latin faces
 
 Byte-identical copies of the woff2 artifacts Google Fonts served to the previous
-`next/font/google` setup (next@16.4.3 compile, vendored 2026-11-16). `fonts.ts`
+`next/font/google` setup (next@16.4.3 compile). `fonts.ts`
 consumes them via `next/font/local`, so builds never contact Google. Visitors always
 fetched fonts from this site's own origin — this directory removes the build machine's
 network dependency (an offline dev machine used to silently lock every face onto the

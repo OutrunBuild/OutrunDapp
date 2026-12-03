@@ -4,15 +4,15 @@ import { mergeBridgeBalances } from '../../components/portfolio/portfolio-dialog
 
 describe('mergeBridgeBalances', () => {
   const chains = [
-    { chainId: 97, name: 'BNB Smart Chain Testnet' },
+    { chainId: 11155111, name: 'ETH Sepolia' },
     { chainId: 84532, name: 'Base Sepolia' },
     { chainId: 421614, name: 'Arbitrum Sepolia' },
   ];
 
   it('base legs always win over live reads', () => {
-    const base = [{ chainId: 97, name: 'BNB Smart Chain Testnet', amount: 5 }];
-    const merged = mergeBridgeBalances(base, chains, { 97: 99, 84532: 2 });
-    expect(merged.find((row) => row.chainId === 97)?.amount).toBe(5);
+    const base = [{ chainId: 11155111, name: 'ETH Sepolia', amount: 5 }];
+    const merged = mergeBridgeBalances(base, chains, { 11155111: 99, 84532: 2 });
+    expect(merged.find((row) => row.chainId === 11155111)?.amount).toBe(5);
     expect(merged.find((row) => row.chainId === 84532)?.amount).toBe(2);
   });
 

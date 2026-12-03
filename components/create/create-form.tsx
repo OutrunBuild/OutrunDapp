@@ -565,8 +565,8 @@ export function CreateForm({
   const launchBusy = arming || resolving || confirm.preparing
   // Wallet parked on a chain without a venue (mainnet, or an undeployed table): the fee block is
   // hidden without a quote, so a disabled Launch alone reads as a dead end — the submit slot
-  // becomes the network switch instead, same in-place escape as the participation dialog. Real
-  // builds only; harness/sample keeps the plain button for the prototype baseline.
+  // becomes the network switch instead, same in-place escape as the participation dialog. Live
+  // account source only; the `source: 'harness'` seam unit tests inject keeps the plain button.
 
   // Targets travel in the contract's chain-id domain: quoteSend/registration compare
   // uint32(block.chainid) and the LzEndpointRegistry keys by chain id — never the LayerZero eid.
@@ -743,7 +743,7 @@ export function CreateForm({
     const resolved = getClientChainConfig(submitChainId)
     if (resolved.status !== 'ok' || resolved.config.contracts.status !== 'deployed') return null
     const contracts = resolved.config.contracts.addresses
-    // Hub (97) takes RegistrationCenter.registration; spokes take
+    // The hub takes RegistrationCenter.registration; spokes take
     // RegistrarOmnichain.registerAtCenter (same param, forwarded to the hub).
     const centerAddr = contracts.MemeverseRegistrationCenter as Hex | undefined
     const spokeAddr = contracts.MemeverseRegistrarOmnichain as Hex | undefined

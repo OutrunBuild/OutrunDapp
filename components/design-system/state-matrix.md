@@ -1,9 +1,9 @@
 # 状态矩阵
 
-> 路径以决议 014 后的现役路由为准（bridge/account 蓝图路由已作废；verse 子功能=详情页 tab）。（Stage-01 步骤 11 产物；状态编号引用以 state-catalog 为准）
+> 路径以现役路由为准（bridge/account 蓝图路由已作废；verse 子功能=详情页 tab）。（Stage-01 步骤 11 产物；状态编号引用以 state-catalog 为准）
 
-> 覆盖 architecture.md §1（原型全状态）、§6.2（账户九态）、§7（交易十一态）、§10（边界状态）、§11.2（测试矩阵账户态）、§15（模块完成状态）。页面 brief（阶段 2）的状态词汇与**编号以 `docs/page-briefs/state-catalog.md` 为唯一源**（catalog A 系 15 态忠于 architecture §1 原序）；本矩阵编号是组件层 A/T/D 分类，与 catalog 编号不同、勿按编号互查，同语义对照登记于 state-catalog.md「与视觉/组件层的关系」。
-> 视觉语言全部走 tokens.css；文案消费化（决议 001-A）。
+> 覆盖 architecture.md §1（原型全状态）、§6.2（账户九态）、§7（交易十一态）、§10（边界状态）、§11.2（账户形态口径）、§15（模块完成状态）。页面 brief（阶段 2）的状态词汇与**编号以 `docs/page-briefs/state-catalog.md` 为唯一源**（catalog A 系 15 态忠于 architecture §1 原序）；本矩阵编号是组件层 A/T/D 分类，与 catalog 编号不同、勿按编号互查，同语义对照登记于 state-catalog.md「与视觉/组件层的关系」。
+> 视觉语言全部走 tokens.css；文案消费化。
 
 ## 1. 连接与账户状态（§1 + §11.2）
 
@@ -65,7 +65,7 @@
 | `/referral` | A1 · D2（无推荐记录/无待领） · 逐币种待领领取 T2/T3 · 链接生成/复制反馈 |
 | `/faucet` | A1 · D2（无可领） · 冷却中态（ClaimTooSoon 行内） · batchClaim 原子失败回滚 · UUSD 兑换（PSM quote 态） · D8 |
 
-## 5. 状态文案规范（决议 001-A）
+## 5. 状态文案规范
 
 - 主动语态、动作命名贯穿流程（Publish→Published）；错误=发生了什么+怎么恢复，不道歉不含糊。
 - 状态标签双语单语渲染（zh/en 各自完整），默认 en。

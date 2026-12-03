@@ -28,12 +28,8 @@ export function PaintSkin() {
     const paintCss = window.CSS as unknown as {
       paintWorklet?: { addModule(url: string): Promise<void> }
     }
-    // Flag when registration completes: paint() rasterizes to empty before the worklet is in
-    // place (buttons keep only their text), so the e2e visual baseline's stabilize() waits on
-    // this flag to avoid baking the "no border" race into the baseline; browsers
-    // without worklet support take the @supports CSS fallback — no waiting, flag immediately
+    // Browsers without worklet support take the @supports CSS fallback — nothing to register.
     if (!paintCss.paintWorklet) {
-      root.dataset.paintReady = '1'
       return () => mq.removeEventListener('change', onChange)
     }
     // If the pre-hydration inline loader (app/layout.tsx's nonce inline script) already raced
@@ -41,15 +37,9 @@ export function PaintSkin() {
     // MQ tracking; if the inline script was blocked by CSP (missing nonce etc.), __paintBooted
     // is absent and this component falls back to the original registration path
     if (!(window as unknown as { __paintBooted?: boolean }).__paintBooted) {
-      paintCss.paintWorklet.addModule('/paint/chamfer-border.js').then(
-        () => {
-          root.dataset.paintReady = '1'
-        },
-        (error: unknown) => {
-          console.error('[paint-skin] worklet registration failed', error)
-          root.dataset.paintReady = '1'
-        },
-      )
+      paintCss.paintWorklet.addModule('/paint/chamfer-border.js').catch((error: unknown) => {
+        console.error('[paint-skin] worklet registration failed', error)
+      })
     }
 
     return () => mq.removeEventListener('change', onChange)

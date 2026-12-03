@@ -10,8 +10,8 @@
  * wallet popup. Confirming carries a stage-only writeScope, so the central refresh (served-
  * stage gate + router.refresh — no subgraph wait: changeStage moves no graph-aggregated
  * value) flips the whole page out of the genesis workbench in one refresh round trip.
- * Signed-out on onchain builds opens the login selector instead (faucet gate); the harness
- * build keeps the inert disabled look so recorded baselines stay meaningful.
+ * Signed-out opens the login selector instead (faucet gate); a non-live account source (the
+ * `source: 'harness'` seam unit tests inject) keeps the inert disabled look those tests render.
  */
 import { useEffect, useMemo, useState } from 'react'
 import type { Hex } from 'viem'

@@ -15,17 +15,16 @@ import './globals.css';
 // bare and get their strokes back a beat later (the "flash"). This inline script runs synchronously during HTML
 // parsing (nonce taken from proxy.ts's x-nonce; under CSP strict-dynamic, inline scripts without a nonce are blocked),
 // sets --dpr and registers the worklet before the first frame. Semantics are identical to PaintSkin
-// (__paintBooted set before registering, both resolve/reject set data-paint-ready); see the __paintBooted guard on the component side.
+// (__paintBooted set before registering); see the __paintBooted guard on the component side.
 const PAINT_BOOT_JS = [
   '(function(){',
   'var r=document.documentElement;',
   "r.style.setProperty('--dpr',String(window.devicePixelRatio||1));",
   'var pw=window.CSS&&window.CSS.paintWorklet;',
-  "if(!pw){r.dataset.paintReady='1';return}",
+  'if(!pw){return}',
   'window.__paintBooted=true;',
-  "pw.addModule('/paint/chamfer-border.js').then(",
-  "function(){r.dataset.paintReady='1'},",
-  "function(e){console.error('[paint-skin] worklet registration failed',e);r.dataset.paintReady='1'}",
+  "pw.addModule('/paint/chamfer-border.js').catch(",
+  "function(e){console.error('[paint-skin] worklet registration failed',e)}",
   ');',
   '})()',
 ].join('');

@@ -249,7 +249,7 @@ describe.skipIf(!ANVIL_URL)('participation batch fork execution', () => {
   beforeAll(() => {
     expect(
       contracts.OutrunRouter,
-      'deployments/97.json must carry the wired contracts',
+      `deployments/${TEST_CHAIN_ID}.json must carry the wired contracts`,
     ).toBeDefined();
     expect(VERSE_ID, 'VERSE_ID env required for verse flows (see file header)').not.toBe('');
   });

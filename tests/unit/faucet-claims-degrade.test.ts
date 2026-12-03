@@ -108,6 +108,7 @@ vi.mock('@/components/global/use-psm-swap', () => ({
 }));
 
 vi.mock('@/lib/web3/active-provider', () => ({
+  isWeb3Configured: () => true,
   getActiveEip1193Provider: () => ({ request: async () => undefined }),
   useActiveEip1193Provider: () => null,
 }));
@@ -118,7 +119,7 @@ vi.mock('@/components/global/use-tx-success', () => ({
 
 const FAUCET: Faucet = {
   chainId: 11155111,
-  chainName: 'BSC Testnet',
+  chainName: 'ETH Sepolia',
   tokens: [
     { symbol: 'USDC', name: 'Mock USDC', dailyLimit: 1_000_000, cooldownRemainingMs: null },
     { symbol: 'sUSDS', name: 'Mock sUSDS', dailyLimit: 1_000_000, cooldownRemainingMs: null },

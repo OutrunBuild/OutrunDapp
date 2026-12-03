@@ -175,6 +175,7 @@ vi.mock('@/lib/web3/chains', () => ({
 }));
 
 vi.mock('@/lib/web3/active-provider', () => ({
+  isWeb3Configured: () => true,
   getActiveEip1193Provider: () => null,
   useActiveEip1193Provider: () => null,
 }));

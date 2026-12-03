@@ -50,6 +50,7 @@ vi.mock('@/components/global/use-tx-center', () => ({
   }),
 }));
 vi.mock('@/lib/web3/active-provider', () => ({
+  isWeb3Configured: () => true,
   getActiveEip1193Provider: () => null,
   useActiveEip1193Provider: () => null,
 }));
@@ -85,7 +86,7 @@ describe('EndGenesisButton pending label', () => {
     const html = render(new Date(NOW + 2 * 86_400_000 + 4 * 3_600_000 + 60_000).toISOString());
     expect(html).toContain('Advance in 2d 4h');
     // gated ⇒ outcome still open ⇒ generic hover explanation
-    expect(html).toContain('title="Advance To The Next Stage"');
+    expect(html).toContain('title="Advance to the Next Stage"');
   });
 
   it('past the deadline unmet: plain label names the Refund stage', () => {
@@ -190,7 +191,7 @@ describe('EndGenesisButton rendered-chain verdict', () => {
     // chain, so a missing row degrades to that verdict instead of a neutral hold.
     const html = renderOnChain({ dataChainId: 84532, chainAggregates: GOV_ONLY_ROWS });
     expect(html).toContain('Enter Refund');
-    expect(html).not.toContain('Advance To The Next Stage');
+    expect(html).not.toContain('Advance to the Next Stage');
   });
 
   it('an unread threshold yields no chain verdict, even when the server fallback says met', () => {
