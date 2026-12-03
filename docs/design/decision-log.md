@@ -4,6 +4,8 @@
 
 > 收录标准（2026-10-10 用户裁定，极简口径）：只登记仍生效、且无法从当前代码与设计系统文档直接恢复的裁定。过程轮次、像素微调、已被后续裁定取代或已完全落地于代码/文档的记录不入册；既有过程轮次已清除（git 历史可溯）。
 
+> 清理（入册时顺手清）：每次有新决议入册，同一轮里列出「已完全落地于代码/文档、且全仓无引用」的旧条目，由用户逐条确认后删除。AI 只列候选，不代选、不自行删除。
+
 ## 2026-10-31 浏览器端公共 RPC 跨链余额读数（Bridge 显示面）
 
 - **决策**（用户原话要点）：非当前链余额不需要服务端查，「用户浏览器端直接用公共 RPC 查也可以」，维护一个全链公共 RPC 端点列表；「一条链最好有多个 RPC 可用」；设计登记备主网——「以后主网的时候会换新的 RPC」。
@@ -165,3 +167,20 @@
   - 确认成功后的清空沿用 `useClearOnConfirmed`；报价行随 `bridgeOpen=false` / 金额清空由既有 effect 退场。
   - 同页 Convert / CDP 赎回 / USR 存取 / 保护期 Exit 与 Faucet 兑换弹窗本次未改，仍只在确认后清空。
 - **证据**：`components/portfolio/portfolio-dialogs.tsx` BridgeDialog `onOpenChange`；`tests/unit/portfolio-bridge-dialog.test.ts`「clears the typed amount when the dialog is closed and reopened」。
+
+## 2026-12-02 组合页仓位行 hover 回声入 token（`--echo-duo-px`）
+
+- **决策**（登记，非新裁定）：凭证区仓位行（`.pf-participation-row[data-kind='position']`）hover/focus-within 时 symbol 回声放大，行为已由 component-contract §29 裁定（「数据符号错位回声放大，不改底色亮度」）；放大态的偏移此前手写在 `app/globals.css` 消费位，未立 token、未登记数值（F-P2-002）。本轮把已落地值原样登记为 `--echo-duo-px`——用户裁定的是「放大」行为，具体数值（青 −2px/−1px、品红 +2px/+1px）为当轮实现值，未经单独裁定；改数只动 token 一处。
+- **效力范围**：
+  - `--echo-duo-px`：duo 构成的固定像素档（青左上 + 品红右下，x 取 2px 回声带上限、y 守 1px 硬档，偏移在 1–2px 契约带内）。`--echo-duo`（min(0.08em, 2px) 随字号自适应）与其余五个单色档不变。
+  - 「duo 为唯一双向对」改为「双向仅 duo 一族两档」；单色回声仍统一左上。
+  - 唯一消费位=`app/globals.css` 仓位行 hover/focus-within 的 `.ax-ticker`（`text-shadow: var(--echo-duo-px)`），像素等值替换，无视觉变化。
+- **证据**：`components/design-system/tokens.css`（`--echo-*` 块）、`components/design-system/token-contract.md`（`--echo-{…}` 条目）、`components/design-system/component-contract.md` §43 例外行、`app/globals.css`（`.pf-participation-row[data-kind='position']:hover .ax-ticker`）、`tests/unit/echo-tokens.test.ts`（`--echo-duo-px` 构成断言 + `globals.css` 消费侧只允许 `var(--echo-*)`/`none`）。
+
+## 2026-12-02 lib 底座不得导入 components 桶；claim-slots 迁 lib/web3
+
+- **决策**（用户裁定「修」）：`lib/data/onchain-source.ts:62` 导入 `@/components/verse/claim-slots`（F-P1-003，全仓唯一 lib→components 边）——数据层经 f31afd5（2026-11-28）就地复用领取中心的 ERC-7201 存储槽公式，属事故性继承而非刻意选址（引入 commit 无选址记录，闸门对本方向不设检查）。本轮把 `claim-slots.ts` 迁至 `lib/web3/`（存储布局属合约接口知识，与 `abis.ts` 同类：跨侧共享的合约知识沉 lib/web3），并登记方向口径：**底座目录（lib/）不得从 UI 桶（components/）导入；跨侧共享的合约知识放 lib/web3，只留 components→lib 方向**。代码内已有先例自觉遵守该方向：`lib/web3/flash-route.ts:22` 为避免 lib→components 导入而结构性复刻 `SwapQuote`。
+- **效力范围**：
+  - `lib/web3/claim-slots.ts`：模块本体原样迁移，无内容改动；4 个 importer 换径（`lib/data/onchain-source.ts`、`components/verse/claim-center.tsx`、`tests/unit/claim-slots.test.ts`、`tests/unit/data/claim-center-net.test.ts`）+ claim-center 与 net 测试两处自述注释同步。
+  - 方向口径适用于全仓后续改动；eslint 数据边界闸（components→`@/lib/data`）与本条互补、方向不同；方向治理以本决议为准，暂不新增闸门（合规脚本对目录布局保持 advisory）。
+- **证据**：`lib/web3/claim-slots.ts`（迁移后模块）、`lib/data/onchain-source.ts:62`、`components/verse/claim-center.tsx:77/:92`、`tests/unit/claim-slots.test.ts:16`、`tests/unit/data/claim-center-net.test.ts:19/:91`、`components/design-system/component-contract.md:559`（机制提及改指新址）、`lib/web3/flash-route.ts:22-23`（方向惯例先例）、`docs/review/findings.jsonl` F-P1-003。

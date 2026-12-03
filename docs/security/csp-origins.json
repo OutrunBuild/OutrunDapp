@@ -1,5 +1,5 @@
 {
-  "version": 4,
+  "version": 5,
   "directives": {
     "child-src": [
       "https://auth.privy.io",
@@ -21,14 +21,12 @@
       "wss://www.walletlink.org",
       "https://*.rpc.privy.systems",
       "https://explorer-api.walletconnect.com",
-      "https://data-seed-prebsc-1-s1.bnbchain.org:8545",
       "https://arbitrum-sepolia-rpc.publicnode.com",
       "https://ethereum-sepolia-rpc.publicnode.com",
       "https://1rpc.io",
       "https://sepolia-rollup.arbitrum.io",
       "https://base-sepolia-rpc.publicnode.com",
       "https://sepolia.base.org",
-      "https://bsc-testnet-rpc.publicnode.com",
       "https://api.studio.thegraph.com"
     ]
   },

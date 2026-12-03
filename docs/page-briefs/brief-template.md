@@ -49,7 +49,7 @@
 
 ## 9. 视觉证据（长什么样）
 - 视觉依据：DESIGN.md 四轴、tokens.css token 名（不写色值）、component-contract 行为条目、motion-and-a11y（唯一品牌 moment）
-- 禁止：引用已废弃的 UI 片段版面（决议 005）
+- 禁止：引用已废弃的 UI 片段版面
 
 ## 10. 数据场景（用什么数据验证）
 - 引用 场景清单 的场景 ID + 每场景本页期望观察点：

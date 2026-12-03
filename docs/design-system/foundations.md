@@ -51,18 +51,18 @@
 | body | `--font-body` = `font-sans` | IBM Plex Sans 400/500/600/700 | 正文、导航、按钮、表头、面板/区头/弹窗标题 |
 | data | `--font-data` = `font-mono` | IBM Plex Mono + `tabular-nums` | 地址/hash/时间戳、小号表格数字（< `--text-lg`），通过 `data-numeric` 或 `.num` |
 | num | `--font-num` = `var(--font-body)` | IBM Plex Sans + `tabular-nums`（默认 tabular lining） | 展示级金额/数量读数（字号 ≥ `--text-lg`）：价格 hero、余额/KPI 大数字、领取与结算大数（数字字体分层决议） |
-| 中文 | `--font-noto-sc`→家族名 `'Noto Sans SC'` | Noto Sans SC 子集变体（100–900 单文件） | 作为三者的回退链；供给源=自托管子集（决议 029 补充 2，`scripts/build-cjk-font.mjs` 产物 public/fonts/noto-sc-subset.*.woff2，`font-preload.tsx` 内联 @font-face+zh 路由预载，覆盖对账 `pnpm check:cjk-font`——**文案变更后必须 `pnpm build:cjk-font`**，新字不重切会退系统字体）；字重全档由变体轴覆盖（原「须含 600」约束随之消解）；900 零消费不预载（决议 028） |
+| 中文 | `--font-noto-sc`→家族名 `'Noto Sans SC'` | Noto Sans SC 子集变体（100–900 单文件） | 作为三者的回退链；供给源=自托管子集（`scripts/build-cjk-font.mjs` 产物 public/fonts/noto-sc-subset.*.woff2，`font-preload.tsx` 内联 @font-face+zh 路由预载，覆盖对账 `pnpm check:cjk-font`——**文案变更后必须 `pnpm build:cjk-font`**，新字不重切会退系统字体）；字重全档由变体轴覆盖（原「须含 600」约束随之消解）；900 零消费不预载 |
 
-加载链路：拉丁三家族 `next/font` 在 `components/design-system/fonts.ts` 声明（`--font-d1-display` Saira Condensed、`--font-d1-body` IBM Plex Sans、`--font-plex-mono`），`app/layout.tsx` 挂到 `<html>`；中文不进 next/font（决议 029 补充 2：452 分片不可预载是刷新闪变主源，改为自托管子集变体，见 §2 表中文行）；`tokens.css` 组合成 `--font-display/--font-body/--font-data`，`--font-num` 复用 body 栈（不新增字体文件）。**不要在别处再次声明这些字体**。装载策略：拉丁 `display: 'swap'` 为基线、display 值历属裁定敏感区（`optional` 消闪实验已被实见否决——开发态/绕缓存刷新下整页锁死后备字体，已回撤，勿再自作主张改值「消闪」）；中文子集 @font-face=`fallback`（决议 029 补充 3：100ms 阻塞期收冷首访竞态，4G 冷访先隐 ≤0.1s 再后备再换装）。刷新闪变两段根治（决议 029 及补充）：拉丁=Next 对动态路由段不下发 preload（差分实证，16.4.0 未修）→ `font-preload.tsx` 读 next-font-manifest 补发；中文=子集变体单文件 + zh 路由预载（public/fonts/ 走 immutable 头，proxy matcher 已排除 fonts/）。
+加载链路：拉丁三家族 `next/font` 在 `components/design-system/fonts.ts` 声明（`--font-d1-display` Saira Condensed、`--font-d1-body` IBM Plex Sans、`--font-plex-mono`），`app/layout.tsx` 挂到 `<html>`；中文不进 next/font（452 分片不可预载是刷新闪变主源，改为自托管子集变体，见 §2 表中文行）；`tokens.css` 组合成 `--font-display/--font-body/--font-data`，`--font-num` 复用 body 栈（不新增字体文件）。**不要在别处再次声明这些字体**。装载策略：拉丁 `display: 'swap'` 为基线、display 值历属裁定敏感区（`optional` 消闪实验已被实见否决——开发态/绕缓存刷新下整页锁死后备字体，已回撤，勿再自作主张改值「消闪」）；中文子集 @font-face=`fallback`（100ms 阻塞期收冷首访竞态，4G 冷访先隐 ≤0.1s 再后备再换装）。刷新闪变两段根治：拉丁=Next 对动态路由段不下发 preload（差分实证，16.4.0 未修）→ `font-preload.tsx` 读 next-font-manifest 补发；中文=子集变体单文件 + zh 路由预载（public/fonts/ 走 immutable 头，proxy matcher 已排除 fonts/）。
 
-字阶（013 上调后真值）：`--text-xs 12` / `--text-sm 14` / `--text-base 16`（基准） / `--text-md 18` / `--text-lg 20`（组合页头总资产 hero 读数档） / `--text-xl 28` / `--text-num-lg 22`（KPI 读数）。
+字阶（现行真值）：`--text-xs 12` / `--text-sm 14` / `--text-base 16`（基准） / `--text-md 18` / `--text-lg 20`（组合页头总资产 hero 读数档） / `--text-xl 28` / `--text-num-lg 22`（KPI 读数）。
 标签字距：`--label-tracking 0.045em`（大写小标签用）。
 
-规则：等宽字**不得**用于导航、按钮、标题、正文（决议 001-A）。中文正文 ≥14px。
+规则：等宽字**不得**用于导航、按钮、标题、正文。中文正文 ≥14px。
 
 ## 3. 间距与密度
 
-- 8px 基线：`--space-1 4` / `-2 8` / `-3 12` / `-4 16` / `-5 24` / `-6 32` / `-7 48` / `-8 64` / `-9 96`（页面级分区组间距，017）。
+- 8px 基线：`--space-1 4` / `-2 8` / `-3 12` / `-4 16` / `-5 24` / `-6 32` / `-7 48` / `-8 64` / `-9 96`（页面级分区组间距）。
 - 密度：`--row-height 44`（默认 T2）/ `--row-height-compact 36`（仅 /pol、/portfolio 高密度区）/ `--row-height-relaxed 56`（营销、tab 轨道、新手区）。控件高 `--control-height 40`。
 - 布局优先级：Flex + `gap` 为主，二维用 Grid；禁 `space-x/y-*`；绝对定位仅装饰伪元素。
 
@@ -92,13 +92,13 @@ clip-path: polygon(0 0, calc(100% - var(--chamfer)) 0, 100% var(--chamfer), 100%
 |---|---|---|
 | `.ax-hud` | 44px 青网格底 | 站点根 `.outrun-site` |
 | `.ax-hud-inner` | 22px 加密网格 + 品红 135° 角部洗色 | `main` / `.product-canvas` |
-| `.ax-scanlines` | CRT 静态扫描线，`pointer-events:none`；body 级 z-overlay（023 补充 10：自壳层末尾提升，弹窗 portal 同膜） | `app/layout.tsx` body 末尾（唯一实例），`aria-hidden` |
+| `.ax-scanlines` | CRT 静态扫描线，`pointer-events:none`；body 级 z-overlay（自壳层末尾提升，弹窗 portal 同膜） | `app/layout.tsx` body 末尾（唯一实例），`aria-hidden` |
 | `.ax-echo-rail` | 侧栏右缘品红回声轨 | `.product-sidebar` |
-| `.ax-echo-bar` | 标题条几何化回声：青信号贴底边框渐变消隐（`::after`）+ 品红回声下移 1px/左移滞后/长度减半（`::before`，决议 014 统一） | `.section-heading` |
+| `.ax-echo-bar` | 标题条几何化回声：青信号贴底边框渐变消隐（`::after`）+ 品红回声下移 1px/左移滞后/长度减半（`::before`） | `.section-heading` |
 | `.ax-signal-dot` | live 青点 steps(2) 1.4s 脉冲 | 状态簇、结果计数 |
 | `.ax-glow-nav` / `.ax-glow-card` | 分层 glow | 导航激活项 / 信号卡 |
 
-规则：环境层低对比、结构层一处一强调、数据层零 glow（011 精修纪律）。新页面直接复用，不新建纹理。
+规则：环境层低对比、结构层一处一强调、数据层零 glow（精修纪律）。新页面直接复用，不新建纹理。
 
 ## 6. 动效
 
@@ -128,4 +128,4 @@ clip-path: polygon(0 0, calc(100% - var(--chamfer)) 0, 100% var(--chamfer), 100%
 
 ## 9. 品牌资产
 
-`public/brand/`：`BRAND-01-wordmark-*`（≥96px 宽用字标）、`BRAND-04-symbol-*`（<150px 用 symbol）。透明版用于深底，onblack 版用于导出。禁改色、拉伸、裁切、加 glow。交付分辨率用决议 025 衍生变体（`*-480.png` / `*-96.png`），界面消费勿直引母版（`images.unoptimized` 下无 resize）。图标库：`lucide-react`，禁 emoji。
+`public/brand/`：`BRAND-01-wordmark-*`（≥96px 宽用字标）、`BRAND-04-symbol-*`（<150px 用 symbol）。透明版用于深底，onblack 版用于导出。禁改色、拉伸、裁切、加 glow。交付分辨率用衍生变体（`*-480.png` / `*-96.png`），界面消费勿直引母版（`images.unoptimized` 下无 resize）。图标库：`lucide-react`，禁 emoji。

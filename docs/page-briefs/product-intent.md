@@ -1,7 +1,7 @@
 # Product Intent（定稿）— 7 路由 + 详情页四标签 + 4 嵌入动线 + 全局交互面
 
 > 本文件为产品事实层（PRODUCT.md 只引用不复制）；与 glossary.md、decision-log（docs/design/decision-log.md）共同构成 brief 的强制依据。
-> 依据：OutrunBook（行级引用，路径相对 OutrunBook 根）× architecture.md §2；引用缩写：OB:文件:行 = OutrunBook；SPEC-M/SPEC-S=Memeverse/OutStake 基线 spec（source map M/S 条目）；§=architecture.md；PD-xx=决议 007 决策项。
+> 依据：OutrunBook（行级引用，路径相对 OutrunBook 根）× architecture.md §2；引用缩写：OB:文件:行 = OutrunBook；SPEC-M/SPEC-S=Memeverse/OutStake 基线 spec（source map M/S 条目）；§=architecture.md；PD-xx=产品拍板决策项。
 
 ## 0. 受众基线（每条意图的目标用户都引自这里）
 
@@ -54,7 +54,7 @@
 - 用户任务：公开交易（Swap）；加池铸 POL 赚手续费；理解费率构成
 - 完成定义：成交/流动性建立；报价纪律——参考价≠保证成交（OB:memeverse/yt-flash-swap.md:71）
 - 最重要的一个决策：**是否接受当前动态费率成交**——回归均衡交易付基础费，制造波动交易承担动态费（OB:memeverse/hook.md:39-40）；开池 50%→1% 15 分钟衰减（:46-56）
-- 前置：智能账户门槛（hook.md:73）；界面只说「授权」（Permit2 不上 UI，决议 007）
+- 前置：智能账户门槛（hook.md:73）；界面只说「授权」（Permit2 不上 UI）
 - LP 分成 65/35（有推荐人 65/25/10，hook.md:64-67）
 
 **POL+Yield Vault 标签（`?tab=pol|vault`，收益域）**
@@ -67,7 +67,7 @@
 
 **DAO 标签（`?tab=dao`，治理域）**
 - 目标用户：共建档
-- 用户任务：浏览提案/投票/触发结算/领取周期激励；查看国库（v1 提案创建/执行走 Cactus 外链（原 Tally，已更名），决议 008；提案列表/站内投票待后续版本）
+- 用户任务：浏览提案/投票/触发结算/领取周期激励；查看国库（v1 提案创建/执行走 Cactus 外链（原 Tally，已更名）；提案列表/站内投票待后续版本）
 - 完成定义：投票生效 + 激励领取（逾期并入国库不补发 dao-governance.md:51）
 - 最重要的一个决策：**对提案投什么票**；治理合约类提案需超级多数（:65）
 - 时间口径：周期时长读链显示实际配置值+倒计时（PD-09/C4；OB 的 90 天是示例）；激励周期非投票期；启动期不能提案（:66）；gas 提示（:55）
@@ -77,7 +77,7 @@
 - 用户任务：看清「持有什么、何时能兑付成什么」；执行赎回/领取/赎回申请；管理 CDP 仓位（EF-4）与 USR（EF-3）；uAsset 跨链（BridgeDialog 就地发起，v1 无独立 bridge 页）
 - 完成定义：任一资产动作完成（领取/赎回/存取）
 - 最重要的一个决策：**下一步处理哪项资产**（凭证兑付时间线 = 凭证分区信息模型，OB:reference/participation-map.md:30-44）
-- **三分区（决议 007）**：①可行动（待领取/待执行赎回/保护窗倒计时/跨链在途滞留提醒）②仓位与储蓄（CDP 赎回+USR 存取就地展开；资产区 uAsset 行内「存入储蓄/面值兑换/跨链」快捷入口）③凭证（POL/PT/YT 按兑付时间线分组）；**无跨链历史区、无交易历史区**（交易历史归全局交易中心）
+- **三分区**：①可行动（待领取/待执行赎回/保护窗倒计时/跨链在途滞留提醒）②仓位与储蓄（CDP 赎回+USR 存取就地展开；资产区 uAsset 行内「存入储蓄/面值兑换/跨链」快捷入口）③凭证（POL/PT/YT 按兑付时间线分组）；**无跨链历史区、无交易历史区**（交易历史归全局交易中心）
 
 ### R-06 `/referral` 推荐返佣
 - 目标用户：全部用户（推荐人视角）

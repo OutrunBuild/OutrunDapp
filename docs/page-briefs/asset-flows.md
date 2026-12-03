@@ -1,12 +1,12 @@
 # Brief：嵌入型资产动线（asset-flows，非路由）
 
-- routes.json ID：EF-1~EF-4；决议 007（PD-01/03/04/05/09/11）
+- routes.json ID：EF-1~EF-4；用户裁定（PD-01/03/04/05/09/11）
 - 依据：SPEC-S1 router-and-user-flows.md（§6 双门表+§6.1+§7）、SPEC-S2 position/accounting.md（L50 drawUAsset 删除/redeem 唯一减借）、SPEC-S3 position/state-machines.md（redeem 生命周期）、SPEC-S8 peg-stability-module.md、SPEC-S9 usr-vaults.md；OB:outstake/{router,staking-modes,psm,usr,sy-adapters}.md；product-intent.md EF 节（定稿）
 - 术语：glossary.md A 节；机制词（PSM/CDP/SP/SY）不上 UI
 
 ## 0. 共享组件：参与面板（EF-1/EF-2 的载体，挂 R-04 详情页）
 
-**两层决策结构**（决议 007）：
+**两层决策结构**（用户裁定）：
 
 1. **模式层**：默认「普通创世」面板；显眼按钮切换「杠杆创世」面板（视觉形态变化走 echo-confirm 风格，非花哨动效；杠杆面板=签名交互候选）
 2. **普通面板**：路径选择 → 支付资产选项随路径解析（读链，**不得写死**；路径决定支付代币）：
@@ -15,7 +15,7 @@
    - 单选项自动选中呈固定值；多选项显式选择（收益权衡在副文案）
 3. **杠杆面板**：输入利息金额+支付资产（uAsset/创世积分直付；储备资产自动经面值兑换转 uAsset 利息——`leveragedGenesisByPSM`，全额作为利息，无 CDP 仓位）→ 实时预览：债务额度=利息÷利率（一次性比例**非年化**）、债务上限余量（**余量不足→输入实时拦截+显示剩余可建额度**——对照 PSM stockCap 模式） → 披露「损失上限=利息、无清算、创世失败利息全额退」
 4. **预购**：与普通/杠杆创世**同级**的独立参与路径（模式层第三项，仅预购不创世）；普通/杠杆面板内另提供「一键预购」开关——开启后出现预购金额输入，**实时显示可预购上限=创世资金按面值折算 uAsset×70%×容量比例（glossary 公式；容量比例为 per-Verse 读链参数，样本 快照缺失时 UI 不渲染），超限输入实时拦截**（对照 stockCap 模式），最终按钮一笔同时提交创世+预购；全局预购容量口径不变（=(普通资金+杠杆债务本金)×70%×容量比例，读链）
-5. **代付**：无入口（决议 007 PD-11；`genesisUser`=调用者（产品约束 PD-11；合约层支持代付——genesis.md:95））
+5. **代付**：无入口（用户裁定 PD-11；`genesisUser`=调用者（产品约束 PD-11；合约层支持代付——genesis.md:95））
 6. **确认卡**（提交前）：路径、金额、费率、到账/份额预估、滑点保护（minUAssetMinted/minSyOut/minTokenOut 下限——SPEC-S1 §6.1 签名）、授权链清单
 
 一步正典（PD-03）：面板内铸造/兑换原子直进创世（合约门单笔）；非创世语境（独立获取 uAsset）用 §2/§3 的独立入口，结果进余额。
@@ -42,7 +42,7 @@
 
 ## 3. EF-3 USR 储蓄
 
-- **挂载节点**：R-05 Portfolio 分区③「仓位/储蓄/收益金库」之储蓄卡 + 资产区 uAsset 行「存入储蓄」快捷入口（决议 007 PD-02）
+- **挂载节点**：R-05 Portfolio 分区③「仓位/储蓄/收益金库」之储蓄卡 + 资产区 uAsset 行「存入储蓄」快捷入口（用户裁定 PD-02）
 - **触发条件**：v1 完整形态（PD-04）；三金库（suETH/suUSD/suBNB）；存取无门槛（未激活也可存取）
 - **预览面**：`previewDeposit/Redeem`（ERC4626，SPEC-S9）：储蓄份额/资产预估；**利率状态必显**：币种利率（usrRate）激活与否（0=未激活：存取照常、份额不增值）；份额价=accrualIndex（1e18 起，按秒增长，惰性结算——入口时推进）；显示「当前份额价」+「预估到账」
 - **授权/状态面**：uAsset 授权→`deposit/withdraw/redeem`（标准 ERC4626 无许可入口）；无滑点参数→**前端以执行时份额/资产下限复核**（SPEC-S9 集成指引）；状态面=交易中心

@@ -1,7 +1,7 @@
 # Outrun 设计系统（唯一 UI 规范入口）
 
 > 面向所有后续开发者与 Agent。开始任何 UI 工作前先读本页，再按任务读对应章节。
-> 品牌决策、对比度实测与视觉世界定义来自 `DESIGN.md` 与 `docs/design/decision-log.md`（决议 001~012）；本目录只做**系统化与可执行化**，不重新做决策。
+> 品牌决策、对比度实测与视觉世界定义来自 `DESIGN.md` 与 `docs/design/decision-log.md`；本目录只做**系统化与可执行化**，不重新做决策。
 
 ## 0. 一句话
 
@@ -39,7 +39,7 @@
 1. 只用 token：`var(--color-*)`、`var(--space-*)`、`var(--text-*)`、Tailwind 语义类（`bg-primary`、`text-muted-foreground`）。禁止 `#hex`、`px` 裸值、`bg-blue-500` 之类原始色。
 2. 黄 `--accent-primary` 是唯一主行动色；每个视口内主 CTA 只有一个。
 3. 青 `--or-cyan` 只用于链接、focus、功能信号（live 点、选择线、tinted 描边）；禁大面积青色块。
-4. 品红 `--accent-echo` 分层管辖（决议 015）：品牌铬层（壳/签名/CTA chrome）只做回声——1–2px 错位线、内衬、徽章、≥20px 大字或图形；数据语义层（阶段色/图表系列/仪表 datum）按数据规则用——语义一致、对比达标、可面填充、不要求回声配对；营销叙事层可大用，逐例人工过。
+4. 品红 `--accent-echo` 分层管辖：品牌铬层（壳/签名/CTA chrome）只做回声——1–2px 错位线、内衬、徽章、≥20px 大字或图形；数据语义层（阶段色/图表系列/仪表 datum）按数据规则用——语义一致、对比达标、可面填充、不要求回声配对；营销叙事层可大用，逐例人工过。
 5. 所有数字字段（价格、余额、数量、时间戳、地址、hash）加 `data-numeric` 并保持 `tabular-nums`，禁止对数据文本加 glow；展示级金额（字号 ≥ `--text-lg`）用 `--font-num`（正文家族，默认 tabular），小号数字、地址/哈希/时间戳用 `--font-data`（等宽）。
 6. glow 仅通过 `.ax-glow-*` 挂在结构记号上，由 `[data-glow]` 统一开关；关闭后全站仍须 AA。
 7. focus 全站唯一：青 2px 外环（`:focus-visible` 已全局定义），组件不得自定义其它 focus 样式。
@@ -70,4 +70,5 @@ public/brand/                              字标与符号成品（禁改色/拉
 - 新增页面级 class：放 `app/globals.css`，命名 `block__element`，状态用 `data-*`（`data-active`、`data-stage`、`data-open`），不用修饰类叠加。
 - 触及品牌方向、色板、字体角色、密度的变更 = 需要新决议，写入 `decision-log.md` 并由人工签署后才可实施。
 - `DESIGN.md` 定稿正文只反映最新状态：变更叙事与时间点注记（「已删/已改 + 日期」式）只进 `decision-log.md` 对应条目，正文禁追注；现行约束连同其 why 直接写正文。
-- 本目录登记文件（components.md 各表、patterns.md 等）同守此则：条目=现行状态**单一版本**，更新=改写原条目、不追加重复行；日期、轮数、被否候选编年只进 `decision-log.md`，条目内至多保留一句禁令或 rationale。`pnpm check:design-docs` 拦截 §6 模式名重复与超长单行（§6 沿革已按此口径清扫）。
+- 本目录登记文件（components.md 各表、patterns.md 等）同守此则：条目=现行状态**单一版本**，更新=改写原条目、不追加重复行；日期、轮数、被否候选编年只进 `decision-log.md`，条目内至多保留一句禁令或 rationale。`pnpm check:design-docs` 拦截 §6 模式名重复与超长单行。
+- 仓库内所有文档同守此则，外加一条总纪律：**不写随时可能过期的内容**。规则直接写进正文，不靠决议编号、沿革叙事或日期支撑——决议日志入册时顺手清（已落地且无引用的旧条目经用户确认后删除，口径见 `docs/design/decision-log.md` 头注），挂在编号上的引用必然悬空；日期与决议编号由 `pnpm check:design-docs` 全仓拦截（日期的唯一归宿是 `docs/design/decision-log.md`）；别处已维护的清单只给指针，不抄副本。

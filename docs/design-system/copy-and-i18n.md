@@ -1,6 +1,6 @@
 # 文案与双语（Copy & i18n）
 
-> 决议 001-A（消费化语言）与 001-B（单语言渲染 + `/{locale}` 切换，默认 `en`）的可执行版本。
+> 消费化语言与单语言渲染（`/{locale}` 切换，默认 `en`）的可执行版本。
 
 ## 1. 机制
 
@@ -31,7 +31,7 @@
 | 日期时间 | `formatDate(iso, locale)` | `Sep 18, 2026, 14:00` / `2026年9月18日 14:00` |
 | 时长 | `formatCountdown(remainingMs, locale)`（`components/global/signal-ui.tsx`，三档共享：天+时/时+分/仅分；单元模板 = `copy.common.countdownDh/Hm/M`，组件内联由 `check:cjk-copy` 拦截；待办区徽章=天+小时档 `staticDuration`，faucet 冷却行=小时+分钟档，见 `component-contract.md` §领取行） | `2d 4h` / `2 天 4 小时` |
 | 交易台派生金额（到账/保护价/汇率） | `fmtUsd(v, locale)` / `fmtTokenAmount(v, locale)`（`components/global/amount-format.ts`，大数分层降级；规格与射程真相源=`component-contract.md` §1 大数边界行） | `fmtUsd` 常态 `1,234.57`、`fmtTokenAmount` 常态 `1,234.57`（<1e4 六位有效数字裁尾零）、小值 `<0.00001`、大数 `83,079,910.22T`（国际 K/M/B/T 符号，zh 不再出万亿）、`4.36E40` |
-| 代币单价（token-strip / 蜡烛图图例） | DOM 读数用 `PriceValue`（`components/global/price-value.tsx`，格式化=`priceSegments`；下标零=同家族数字缩小下移的 `.price-sub`，不用 Unicode 下标字符）；字符串场景（canvas/aria/复制/句内）用 `fmtPrice(v)`（同文件 `amount-format.ts`，决议 019 市场口径，中英同形） | `$1.20`、`$0.0042`；极小价 DOM 渲染 `0.0` + 下标 `4` + `42`（字符串形 `0.0₄42`） |
+| 代币单价（token-strip / 蜡烛图图例） | DOM 读数用 `PriceValue`（`components/global/price-value.tsx`，格式化=`priceSegments`；下标零=同家族数字缩小下移的 `.price-sub`，不用 Unicode 下标字符）；字符串场景（canvas/aria/复制/句内）用 `fmtPrice(v)`（同文件 `amount-format.ts`，市场口径，中英同形） | `$1.20`、`$0.0042`；极小价 DOM 渲染 `0.0` + 下标 `4` + `42`（字符串形 `0.0₄42`） |
 
 - 输出一律放在 `data-numeric` 容器里。
 - 单位跟在数字后并用普通字体：`<span data-numeric>12.4</span> USDC`。

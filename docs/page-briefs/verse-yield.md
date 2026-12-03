@@ -1,6 +1,6 @@
 # Brief：Verse 详情页 · POL 标签 + Yield Vault 标签（POL 凭证操作与 Memecoin 收益库）
 
-- routes.json ID：R-04 子规范（`/memeverse/[verseId]` 单页标签 `?tab=pol|vault`；父规范=[verse-overview.md](verse-overview.md)）；决议 007（PD-06 交易台密度、PD-11 无代付、C1 储备金不露出、C5 保护期口径、C9 原子口径）
+- routes.json ID：R-04 子规范（`/memeverse/[verseId]` 单页标签 `?tab=pol|vault`；父规范=[verse-overview.md](verse-overview.md)）；用户裁定（PD-06 交易台密度、PD-11 无代付、C1 储备金不露出、C5 保护期口径、C9 原子口径）
 - 依据：architecture §2/§7；SPEC-M13 polend/genesis.md、SPEC-M6 verse/accounting.md、SPEC-M7 lifecycle-details.md、SPEC-M4 swap/yt-flash-swap.md；OB:memeverse/{polend,pol-splitter,genesis-credit}.md、genesis.md:60-77；POL 名义价值口径=Memeverse spec polend/pt-yt-splitter.md §4
 - 落位：POL 标签=Operate（Mint（locked 起）/Redeem（unlocked 起））+ Split/Merge（仅 locked）——代码口径 mintPOLToken/redeemMemecoinLiquidity/POLSplitter；Yield Vault 标签=**Memecoin 收益库质押**（Stake + Redeem/Withdraw 两页签、两步异步赎回）；杠杆头寸读数与付息入口=参与面板 credit 行 + Portfolio 资产区 Credit 清单；保护期完整退出（六步）=Portfolio 保护期 Exit 弹窗；实现 `components/verse/verse-tab-panels.tsx`（PolPanel）+ `verse-vault-panel.tsx` + `pol-split-merge-dialog.tsx`/`pol-redeem-pt-yt-dialog.tsx` + `components/portfolio/protection-exit-dialog.tsx`
 

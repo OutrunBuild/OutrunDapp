@@ -1,6 +1,6 @@
 # Brief：Verse 详情页 · 交易台 + Liquidity 标签（Swap 与流动性）
 
-- routes.json ID：R-04 子规范（`/memeverse/[verseId]` 单页；父规范=[verse-overview.md](verse-overview.md)）；决议 007（PD-06 分层语气：允许交易台密度）
+- routes.json ID：R-04 子规范（`/memeverse/[verseId]` 单页；父规范=[verse-overview.md](verse-overview.md)）；用户裁定（PD-06 分层语气：允许交易台密度）
 - 依据：architecture §2/§6/§7；SPEC-M1 swap-flow.md、M2 swap-integration.md、M3 permit2.md、M4 yt-flash-swap.md（仅交易语境）、M5 uniswap-v4.md、M14 MemeverseUniswapHookUpgradeable.sol；OB:memeverse/hook.md
 - 落位：Swap/K 线/统计条=单页交易台持久区（locked/unlocked 态）；流动性=同页 Liquidity 标签（四池=真源口径）；实现 `components/verse/verse-trade-desk.tsx`
 
@@ -17,7 +17,7 @@
 | 组件 | 职责 |
 |---|---|
 | Swap 面板 | 方向切换（uAsset↔Memecoin/POL/PT）/金额/报价（参考价+预估到账+费率预估）；**报价≠保证成交**提示（yt-flash-swap.md §5.5：报价只保证历史快照精确，不保证未来成交——spec 口径） |
-| 费率构成展开 | 基础费+动态费（冲击累积）+开池衰减费（开池 50%→1%/15 分钟，hook.md:46）；EWVWAP 豁免效果表述（「让价格回归均衡的交易可豁免动态费」——机制词不上 UI，决议 007）。**未实装**：Swap 面板现仅单行 Fee，三层构成展开为规范项 |
+| 费率构成展开 | 基础费+动态费（冲击累积）+开池衰减费（开池 50%→1%/15 分钟，hook.md:46）；EWVWAP 豁免效果表述（「让价格回归均衡的交易可豁免动态费」——机制词不上 UI）。**未实装**：Swap 面板现仅单行 Fee，三层构成展开为规范项 |
 | 滑点与下限 | **分语境预填默认值**（常态 0.5%〔Jupiter/老版 demo 同值〕；开池衰减期预填更高默认——低默认会连环 revert），可改；最低到账数量+截止时间（未设拒绝执行）保留。**口径：费率不额外吃滑点**——费在输入侧一次扣除、报价即费后到账量、无 fee-on-fee（swap-flow.md:49-66 一次选费+费后 delta 结算；uniswap-v4.md:70），滑点阈值作用于费后报价，覆盖的是报价→执行间的价格漂移与动态费状态漂移（动态费=per-address/per-pool state，重入防护即为此——swap-flow.md:159,243） |
 | 快捷金额 | Max 按钮（余额全部快捷填入）。Half 按钮=未实装规范项 |
 | 流动性面板 | **四池选择器**（主池 Memecoin/uAsset 默认；POL/uAsset、PT/uAsset、PT/POL 可选）+ 加池/移除（Router `addLiquidity/removeLiquidity`，池无关，min 保护+deadline——SPEC-M5/M14：`beforeAddLiquidityLogic` 仅要求经 Router，不限池）；LP 份额与累计费用（费用领取=Hook `claimFeesCore` 执行入口；余额预览=Router `previewClaimableFees` 只读——swap-integration.md:189-196）；分成说明 65/35（有推荐人 65/25/10——uniswap-v4.md:102-104） |
@@ -61,7 +61,7 @@ A1 rendered-here（报价可看不可交易）；A3 rendered-here（错链禁交
 
 ## 9. 视觉证据
 
-DESIGN.md 四轴；交易台密度=P4 受众页（PD-06 分层）；数字全部 tabular-nums、等宽仅数据字段（决议 001-A）；费率构成用分层展开（规范项，默认收起防新手过载）；TokenPair/AmountInput/ActionDialogShell 契约。
+DESIGN.md 四轴；交易台密度=P4 受众页（PD-06 分层）；数字全部 tabular-nums、等宽仅数据字段；费率构成用分层展开（规范项，默认收起防新手过载）；TokenPair/AmountInput/ActionDialogShell 契约。
 
 ## 10. 数据场景
 

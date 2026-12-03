@@ -1,6 +1,6 @@
 # Brief：全局交互面（GS-01，非 URL 路由）
 
-- routes.json ID：GS-01；决议 007（PD-10 跨链详情归交易中心；通知中心 v1 延后）
+- routes.json ID：GS-01；用户裁定（PD-10 跨链详情归交易中心；通知中心 v1 延后）
 - 依据：architecture §2（修订后全局面句）/§5（链集/测试网）/§6（钱包）/§7（交易状态）/§9；product-intent.md §3
 
 ## 面板清单与规范
@@ -13,8 +13,8 @@
 
 ### GS-2 链选择器（钱包链切换）
 
-- 链集=deployments 动态读取（不写死，当前=三测试链）；切换=切页面链（`usePageChain`，钱包静默跟随），不写 URL、不切数据源（2026-09-24 用户裁定，登记于 component-contract.md）；discovery 的 `?chain=` 过滤归该页自有下拉，与本选择器独立；跨链操作（Portfolio BridgeDialog）源/目标链独立于本选择器
-- 不渲染面：首页、发现页、推荐页、设计系统页（纯展示/自有链过滤），以及 `/portfolio`（全链页；Bridge From/To、Mint 链芯片、行所在链写操作各自选链，见 2026-11-23 决议）
+- 链集=deployments 动态读取（不写死，当前=三测试链）；切换=切页面链（`usePageChain`，钱包静默跟随），不写 URL、不切数据源（用户裁定，登记于 component-contract.md）；discovery 的 `?chain=` 过滤归该页自有下拉，与本选择器独立；跨链操作（Portfolio BridgeDialog）源/目标链独立于本选择器
+- 不渲染面：首页、发现页、推荐页、设计系统页（纯展示/自有链过滤），以及 `/portfolio`（全链页；Bridge From/To、Mint 链芯片、行所在链写操作各自选链）
 - 未部署内容（B2）在选择器中禁用+说明
 
 ### GS-3 钱包选择器
@@ -34,13 +34,13 @@
 - 跨链阶段组件规范（与 Portfolio BridgeDialog 同源复用）：纯转账两阶段/质押类三阶段（见 GS-4）；各阶段独立成败；滞留态=「已发出未到账，资金不丢」+恢复路径按类型：纯转账=LayerZero 消息重试（自动推进，无 compose 帧、不适用 settlePendingCompose——interoperation-details.md:56,93）+「请求重试」手动入口（stored payload 的 retry 交易由用户付费发起——实装细节随 ABI 冻结）；质押类=手动恢复（settlePendingCompose，接收人可调——SPEC-M11 §4.3）
 - 实装去向：Bridge 纯转账的在途状态落在资产卡片铭牌行的跨链状态按钮 + 跨链状态弹窗（`component-contract.md` §48），本节的阶段组件不再单独落地。
 
-### GS-6 通知中心（**v1 延后**——决议 007）
+### GS-6 通知中心（**v1 延后**）
 
 - v1 不实现：待办提醒由 Portfolio ①可行动区 + 操作完成 toast 承接；架构条目保留，后续版本再评估（铃铛+列表形态）
 
 ### GS-7 中英文切换
 
-- `/{locale}` 路径切换（zh/en，默认 en）；切换保留当前页面路径与查询参数；语言状态进 URL 非 cookie（可分享）；切换后整页单语渲染（决议 001-A/001-B）
+- `/{locale}` 路径切换（zh/en，默认 en）；切换保留当前页面路径与查询参数；语言状态进 URL 非 cookie（可分享）；切换后整页单语渲染
 
 > GS-4 状态流转已接 useTxCenter 真实写路径（Kernel type-4 直签 + EIP-1559 gas 三档 + 免审阅直发）；独立「交易中心」面板形态未实装。
 

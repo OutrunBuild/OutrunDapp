@@ -1,7 +1,7 @@
 # OUTRUN Brand Mark — 生产资产规范
 
 源稿：`docs/design/logo-variants/ai-renders/wordmark-master.png`（4096×2304 raster，黑底净化版；`01–03` 字标资产；同目录 `wordmark-master-raw.png` 为未净化原始渲染）
-Symbol 源稿 raster（OR monogram, 2048×2048，2026-09-04 替换旧 O 字形 symbol）已删（2026-10-14 用户裁定；回收=git 历史）；`04–06` 权威形态为本目录矢量资产，母版构造参数见 §6 OR monogram 管线与 §9 验证记录
+Symbol 源稿 raster（OR monogram, 2048×2048，替换旧 O 字形 symbol）已删（用户裁定；回收=git 历史）；`04–06` 权威形态为本目录矢量资产，母版构造参数见 §6 OR monogram 管线与 §9 验证记录
 交付：`docs/design/brand/`（本目录）· 视觉验收：[preview.html](preview.html)
 
 ---
@@ -32,7 +32,7 @@ Symbol 源稿 raster（OR monogram, 2048×2048，2026-09-04 替换旧 O 字形 s
 
 | Token | Hex | RGB | 用途 |
 |---|---|---|---|
-| `--logo-yellow` | `#FCEE0A` | 252 236 10 | 字身（2026-09-14 由 `#FDE52F` 更换，2077 黄，见 §10） |
+| `--logo-yellow` | `#FCEE0A` | 252 236 10 | 字身（由 `#FDE52F` 更换，2077 黄，见 §10） |
 | `--logo-magenta-bright` | `#FF06B5` | 255 6 181 | 回声主体（色相 318°；S/L 沿用原红档结构，见 §10） |
 | `--logo-magenta-high` | `#EE17AE` | 238 23 174 | 羽化第 1 档 |
 | `--logo-magenta-mid` | `#B11884` | 177 24 132 | 羽化第 2 档 |
@@ -115,14 +115,14 @@ primary 三变体；symbol/mono/favicon/图标为无纹理平涂版。
 
 弃用记录：vtracer 彩色整图描摹因区域均值色偏（±6/通道，亮红被均到 #E51B38）被分色法取代。
 
-管线脚本不在本仓（`script/` 下仅 `token-icons/`；`logo-vectorize/` 从未提交入库，2026-10-14 复核登记）。管线构成与依赖（本节参数表即重建依据）：preprocess.py → cleanup.py → extract_symbol.py → vtracer/potrace → build_variants.py → export.mjs；`npm i potrace svgo @resvg/resvg-js` + `pip install numpy scipy pillow vtracer`。「已端到端复现验证」为脚本尚在本地时的验证记录；同目录 v1 遗件（vectorize.py / export_png.py / verify.py）同不在库。
+管线脚本不在本仓（`script/` 下仅 `token-icons/`；`logo-vectorize/` 从未提交入库，复核登记）。管线构成与依赖（本节参数表即重建依据）：preprocess.py → cleanup.py → extract_symbol.py → vtracer/potrace → build_variants.py → export.mjs；`npm i potrace svgo @resvg/resvg-js` + `pip install numpy scipy pillow vtracer`。「已端到端复现验证」为脚本尚在本地时的验证记录；同目录 v1 遗件（vectorize.py / export_png.py / verify.py）同不在库。
 
 **OR monogram 管线**（`04–06`，源稿为 2048 平涂矢量渲染，无需分色/去噪）：`or_monogram_v3.py`（HSV 硬阈值分黄/红/前景 → 黄 mask 扩张 1px 补偿提取内收 → 单母版多边形 cv2 approxPolyDP eps=1.5 → 每层 = 同一 d 的黑描边（stroke-width 22，miter）+ 填充，红层平移 `(+64,+26)` 源像素；位移经 brute-force 验证为唯一最优：红外轮廓与平移黄轮廓 3450/3450 点零距离重合；mono 取双层并集单外轮廓）→ `export_or.mjs`（svgo + resvg：color/currentcolor/themed + mono 白黑黄红 128/256/512 透明底；themed 只优化 SVG、无栅格版——变量未定义时回退值与 color 版逐像素一致；favicon-16/32 由 mono-yellow、48 由双色版渲染；图标黑底光学居中合成，maskable/80% 规则同上；favicon.ico 为手写打包：16 mono + 32 mono + 48 dual 三帧 PNG 压缩——Pillow 12 ICO 插件忽略 append_images）。
 
-**2026-09-14 换色重切**（管线脚本不在库内，本次为 token 置换 + cairosvg 重渲染；原管线 resvg，AA 像素级差异可忽略）：黄 `#FDE52F`→`#FCEE0A`（2077 黄）、黄纹 `#F9B400`→`#F9C300`、红系 4 档 + 红纹 `#FF7A2E`→`#FF2EC1`（色相→318°，S/L 保留）；symbol 加青层（同一母版 d 平移 `(+128,+52)` = 2×品红位移，构造保证同形——剥离青层后与旧版逐字符全等；themed 加 `--or-cyan`，回退渲染与 color 版 512px 逐像素一致 maxdiff 0；currentcolor 青层 opacity .25；favicon.svg/48 改三色版；字标补 `03-mono/mono-magenta.svg`（与 mono-yellow 同形验证），`symbol-mono-red.*` 改名 `symbol-mono-magenta.*`；图标经黄层 bbox 对齐复刻摆位，favicon.ico 照旧手写三帧（16/32 mono + 48 tri）。
+**换色重切**（管线脚本不在库内，本次为 token 置换 + cairosvg 重渲染；原管线 resvg，AA 像素级差异可忽略）：黄 `#FDE52F`→`#FCEE0A`（2077 黄）、黄纹 `#F9B400`→`#F9C300`、红系 4 档 + 红纹 `#FF7A2E`→`#FF2EC1`（色相→318°，S/L 保留）；symbol 加青层（同一母版 d 平移 `(+128,+52)` = 2×品红位移，构造保证同形——剥离青层后与旧版逐字符全等；themed 加 `--or-cyan`，回退渲染与 color 版 512px 逐像素一致 maxdiff 0；currentcolor 青层 opacity .25；favicon.svg/48 改三色版；字标补 `03-mono/mono-magenta.svg`（与 mono-yellow 同形验证），`symbol-mono-red.*` 改名 `symbol-mono-magenta.*`；图标经黄层 bbox 对齐复刻摆位，favicon.ico 照旧手写三帧（16/32 mono + 48 tri）。
 
 
-## 7. 验证记录（2026-09-02，v2 五色版）
+## 7. 验证记录（v2 五色版）
 
 - 形状保真：wordmark IoU 0.9936；覆盖率 0.9998（无孔洞）
 - 色彩保真（逐像素 Lab ΔE76，原生 3991px 渲染 vs 源图，剔除 1px 边界混合带）：
@@ -136,11 +136,11 @@ primary 三变体；symbol/mono/favicon/图标为无纹理平涂版。
 - 图标：maskable 安全区半径 ≤1.0；以黄色字形层光学居中
 - 小尺寸：16/32px favicon 单色化（视觉对比测试结论），48px 起双色
 
-## 8. 验证记录（2026-09-04，OR monogram v1，已作废）
+## 8. 验证记录（OR monogram v1，已作废）
 
 v1 把红层做成 3 片挤出侧面（`or_monogram.py`，已删），后经逐点轮廓测量证伪——红外轮廓与平移黄轮廓 3450/3450 点零距离重合，红是完整平移复制。现行构造与数据见 §9。
 
-## 9. 验证记录（2026-09-04，OR monogram v3，含黑描边终版）
+## 9. 验证记录（OR monogram v3，含黑描边终版）
 
 - 原图结构实测：红外轮廓 = 黄轮廓平移 (+64,+26)，3450/3450 点零距离重合；黑 keyline 宽 10–13px（中位 12，3574 点均匀）；无封闭孔洞；填充色 = token 精确值
 - 拆分验证（硬性要求）：红层反平移 (−64,−26) 后与黄层逐像素全等 —— split-IoU **1.00000**，面积 787532px 相等；描边/填充共用同一 d，仅填充色不同
@@ -148,7 +148,7 @@ v1 把红层做成 3 片挤出侧面（`or_monogram.py`，已删），后经逐�
 - Keyline：render 缝隙 13px = 源图 13px（逐行实测一致）；参数经 dilate×stroke 二维 sweep 锁定（1px / 22）
 - 小尺寸/图标/ICO 规则不变（16/32 mono-yellow、48 tri；ICO 手写三帧）
 
-## 10. 变更记录（2026-09-14，PRIMARY V3 / SYMBOL V4）
+## 10. 变更记录（PRIMARY V3 / SYMBOL V4）
 
 - 字标保持双色：黄 `#FCEE0A` + 品红 4 档（`#FF06B5` / `#EE17AE` / `#B11884` / `#760F57`，纹 `#FF2EC1`）；symbol 升三色：加青回声层 `#00F0FF`（+128,+52）
 - 青层为**有意偏离源稿**：源稿 OR monogram 只有黄/红两层；§9 源稿保真度量（99.53% 等）仅适用于黄/品红两层，青层像素不计入

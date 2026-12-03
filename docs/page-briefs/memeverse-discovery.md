@@ -1,6 +1,6 @@
 # Brief：`/memeverse/explore`（Memeverse 发现）
 
-- routes.json ID：R-02；决议 007（PD-07：阶段 tab）
+- routes.json ID：R-02；用户裁定（PD-07：阶段 tab）
 - 依据：architecture §2；SPEC-M9 verse/state-machines.md、SPEC-M7 lifecycle-details.md；OB:memeverse/{lifecycle,vs-pump-fun}.md；product-intent.md R-02
 - 产品性选择：PD-07（阶段=分组维度；默认创世中 tab；排序/过滤项）
 - 实现：`components/discovery/discovery-page.tsx` 等 `components/discovery/*`
@@ -51,7 +51,7 @@ Postgres 挂：熔断 30 s→live（Graph 前 1000 行内排序）→再失败�
 
 ## 9. 视觉证据
 
-DESIGN.md 四轴；阶段徽章=VerseStage 契约；进度条零 glow、tabular-nums；列表密度参照 pons/four.meme（消费级两档），视觉语言用自身系统（决议 005：不抄片段版面）。
+DESIGN.md 四轴；阶段徽章=VerseStage 契约；进度条零 glow、tabular-nums；列表密度参照 pons/four.meme（消费级两档），视觉语言用自身系统（不抄片段版面）。
 
 ## 10. 数据场景
 

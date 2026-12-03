@@ -10,7 +10,7 @@
 4. **术语唯一真相 = [`glossary.md`](glossary.md)**：zh/en 双列；brief 文案键一律引术语表。
 5. **链上事实唯一入口 = [`source-map.md`](source-map.md)**：brief 只引用表内登记的 commit+文件+章节；不写部署地址、ABI tuple、凭记忆的函数签名。
 6. **唯一数据源 = 链上**：页面经 `lib/data/site-data.ts` 读取，禁止引入第二数据源或样本快照。
-7. **完整性**：外部锚点哈希见 [`pnpm-lock.sha256`](pnpm-lock.sha256)、[`outrunbook-hashes.txt`](outrunbook-hashes.txt)。原 `freeze-artifacts.sha256` 对账表及其生成脚本已于 2026-10-10 废弃删除（防篡改统一由 CI 在用的 `docs/design/final-artifacts.sha256` 承担，见 architecture §25）。
+7. **完整性**：外部锚点哈希见 [`pnpm-lock.sha256`](pnpm-lock.sha256)、[`outrunbook-hashes.txt`](outrunbook-hashes.txt)。原 `freeze-artifacts.sha256` 对账表及其生成脚本已废弃删除（防篡改统一由 CI 在用的 `docs/design/final-artifacts.sha256` 承担，见 architecture §25）。
 
 ## 清单速览（详表见 routes.json）
 

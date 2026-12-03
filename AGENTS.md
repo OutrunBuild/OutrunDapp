@@ -54,7 +54,7 @@
 
 - 中文字体子集：改 `copy.ts` 中文文案后跑 `pnpm build:cjk-font`，再过 `pnpm check:cjk-font`。
 - 设计冻结清单：改监视树后先跑 `node scripts/write-design-artifact-manifest.mjs` 重生成，再过 `pnpm check:freeze`。清单文件 `docs/design/final-artifacts.sha256` 只验不改。
-- 依赖哈希：改 `pnpm-lock.yaml` 后跑 `node scripts/write-file-hash.mjs --input pnpm-lock.yaml --output docs/page-briefs/pnpm-lock.sha256`。
+- 依赖哈希：改 `pnpm-lock.yaml` 后跑 `node scripts/write-file-hash.mjs --input pnpm-lock.yaml --output docs/page-briefs/pnpm-lock.sha256 --replace`（守卫拒绝不带 `--replace` 的覆盖）。
 
 ### 1.6 双编译器桥
 
@@ -67,6 +67,10 @@
 - 回退单个文件不要用 `git checkout -- <file>`：它会连同**会话前的未提交改动**一起丢弃。改用精准 Edit 反向修改，或先问用户。
 - 确实需要回滚时，由用户执行；Agent 不得自行绕过钩子（换写法、写脚本、改配置都算绕过）。
 - 钩子不可用时（构建失败等）会 fail-open 放行，但规则不变。
+
+### 1.8 文档现行态
+
+文档只写现行状态与其 why，不写随时可能过期的内容：不引用决议编号（决议日志入册时顺手清，编号必然悬空），不写沿革叙事与日期（日期只进 `docs/design/decision-log.md`）——两者 `pnpm check:design-docs` 全仓拦截；别处已维护的清单只给指针、不抄副本。细则见 `docs/design-system/README.md` 的「变更规则」。
 
 ## 2. 项目底盘
 
@@ -91,7 +95,7 @@ Next.js 16 App Router · React 19 · Tailwind v4 · shadcn（`base` 原语，非
 
 两种连接方式、一条执行面；业务代码不得按钱包品牌分支（红线级）：
 
-- 一切客户端链上读/写只走 `getActiveEip1193Provider()`，能力差异走 ProviderCapability 判定，禁止写品牌 if。
+- 一切客户端链上读/写只走 `getActiveEip1193Provider()`，直调 spec 之外的写入按连接轨道分派（`lib/web3/write-route.ts` 的 `walletKind`），type-4/7702 主动能力闸未接线（实现状态见 `docs/architecture.md` §6.2），禁止写品牌 if。
 - 连接、持久化、登出竞态、换链、无 App ID 退化的机制与约束见 `lib/web3/README.md`。
 
 ## 3. 产品真源
@@ -127,7 +131,7 @@ Next.js 16 App Router · React 19 · Tailwind v4 · shadcn（`base` 原语，非
 - 引用规格前必须重开原文核对，记忆不作为引用依据
 - 关键数字双源对照后才进结论；数据转述必须程序解码（`cast call "...(uint256,uint256,bool)"` 带签名调用、或 python 精确计算），禁止从原始字节手切、禁止心算单位换算
 
-If the docs and the existing code disagree, follow the existing code, and list every mismatch in your final reply.
+If the docs and the existing code disagree, follow the existing code, bring the doc in line with it in the same change, and list every mismatch you fixed in your final reply.
 
 ### 4.1 任务分级
 
@@ -208,26 +212,34 @@ Skill 路由：
 
 ### 7.2 命令清单
 
-| 命令                                                  | 级别   | 作用                                                                                                                                                                                             |
-| ----------------------------------------------------- | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `pnpm dev`                                            | 开发   | dev server                                                                                                                                                                                       |
-| `pnpm exec tsc --noEmit`                              | 日常   | 类型检查（TS 7.0.2）                                                                                                                                                                             |
-| `pnpm exec vitest run`                                | 日常   | 单测                                                                                                                                                                                             |
-| `pnpm exec eslint`                                    | 日常   | lint                                                                                                                                                                                             |
-| `pnpm node scripts/check-architecture-compliance.mjs` | 交付前 | 版本 pin（§1.1）+ 双编译器桥（§1.6）+ 点击链路预算（`docs/engineering/performance.md`「点击链路 RPC 预算」条）+ 客户端 bundle 泄漏闸（需先 `pnpm build`，未构建时降级为 deferred 提示、不 FAIL） |
-| `pnpm check:design`                                   | 交付前 | 设计裸值扫描（hex/原始色类/space-*/transition:all）                                                                                                                                              |
-| `pnpm check:contrast`                                 | 交付前 | tokens.css 对比度闸门                                                                                                                                                                            |
-| `pnpm check:freeze`                                   | 交付前 | 设计冻结清单双向对账（改监视树先跑 write-design-artifact-manifest.mjs 重生成）                                                                                                                   |
-| `pnpm check:design-docs`                              | 交付前 | 登记文档闸（components.md §6 模式名重复 / 超长单行 / 叙事日期）                                                                                                                                  |
-| `pnpm check:cjk-font`                                 | 交付前 | 中文字体子集对账                                                                                                                                                                                 |
-| `pnpm check:cjk-copy`                                 | 交付前 | 组件内 CJK 字面量扫描——字典契约执行闸（copy-and-i18n.md §1）                                                                                                                                     |
-| `pnpm check:copy-punctuation`                         | 交付前 | 文案分号扫描——语气规则执行闸（copy-and-i18n.md §2；入 vitest contract gates）                                                                                                                    |
-| `pnpm test:e2e`                                       | 交付前 | 测试网冒烟 + axe（需 `E2E_BASE_URL` 指向运行中的链上服务；无像素基线）                                                                                                                           |
-| `pnpm exec prettier --check .`                        | 交付前 | 格式检查                                                                                                                                                                                         |
-| `pnpm build:cjk-font`                                 | 按需   | 改 copy.ts 中文文案后必须跑，再过 `check:cjk-font`                                                                                                                                               |
-| `pnpm design:detect <file.tsx>`                       | 按需   | impeccable 设计反模式检测                                                                                                                                                                        |
-| `pnpm build`                                          | 按需   | production 构建（verify ignoreBuildErrors 未开）                                                                                                                                                 |
-| `pnpm dlx shadcn@latest add <component>`              | 按需   | workspace-root 检查会拦 dlx，加完按现有 ui/*.tsx 手工内联                                                                                                                                        |
+| 命令                                                  | 级别   | 作用                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| ----------------------------------------------------- | ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pnpm dev`                                            | 开发   | dev server                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| `pnpm exec tsc --noEmit`                              | 日常   | 类型检查（TS 7.0.2）                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| `pnpm exec vitest run`                                | 日常   | 单测                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| `pnpm exec eslint`                                    | 日常   | lint                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| `pnpm node scripts/check-dependency-audit.mjs`        | 交付前 | 生产依赖 audit 闸——生产链 advisory 未登记、登记过期或失效均 FAIL；登记册与口径见 `docs/engineering/dependency-audit.md`（CI 已接线）                                                                                                                                                                                                                                                                                                            |
+| `node scripts/check-runtime.mjs --strict`             | 交付前 | Node/Corepack/pnpm 精确 pin 校验（CI 已接线）                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `pnpm node scripts/check-abi-manifest.mjs`            | 交付前 | ABI 冻结 manifest 离线完整性——schema/SHA256/EIP-55/交叉一致，无外网（CI 已接线；链上 codehash 复读属发布认证，不在门内）                                                                                                                                                                                                                                                                                                                        |
+| `pnpm node scripts/check-architecture-compliance.mjs` | 交付前 | 版本 pin（§1.1）+ 双编译器桥（§1.6）+ 点击链路会话闸（组件只经 `write-session.ts` 解析会话，直连 `resolveVerseSession` 即 FAIL；RPC 轮次预算本身由 `check:click-path` 名册与 `tests/unit/click-path-*.test.ts` 预算测试守护）+ Privy hook seam 闸（无 App ID 树禁止直连 `useWallets`/`useSign7702Authorization`，走 `components/global/use-privy-wallet.ts`）+ 客户端 bundle 泄漏闸（需先 `pnpm build`，未构建时降级为 deferred 提示、不 FAIL） |
+| `pnpm check:click-path`                               | 交付前 | 点击链路预算名册闸——每个调用 `confirm.request` / `useTxConfirm` 的组件或 hook 必须在 `tests/support/click-path-registry.json` 的 covered 表指向点名它的预算测试，或在 pending 表带原因登记；新增写入口无登记、登记指向已不存在的入口或未点名该入口的测试均 FAIL（`docs/engineering/performance.md`「点击链路 RPC 预算」条；脚本测试入 vitest）                                                                                                  |
+| `pnpm check:design`                                   | 交付前 | 设计裸值扫描（hex/原始色类/space-*/transition:all）                                                                                                                                                                                                                                                                                                                                                                                             |
+| `pnpm check:contrast`                                 | 交付前 | tokens.css 对比度闸门                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| `pnpm check:freeze`                                   | 交付前 | 设计冻结清单双向对账（改监视树先跑 write-design-artifact-manifest.mjs 重生成）                                                                                                                                                                                                                                                                                                                                                                  |
+| `pnpm check:design-docs`                              | 交付前 | 登记文档闸（components.md §6 模式名重复 / 超长单行 / 叙事日期 / 决议编号引用——后两者扫全仓 md，含未跟踪新文件）                                                                                                                                                                                                                                                                                                                                 |
+| `pnpm check:cjk-font`                                 | 交付前 | 中文字体子集对账                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `pnpm check:cjk-copy`                                 | 交付前 | 组件内 CJK 字面量扫描——字典契约执行闸（copy-and-i18n.md §1）                                                                                                                                                                                                                                                                                                                                                                                    |
+| `pnpm check:copy-punctuation`                         | 交付前 | 文案分号扫描——语气规则执行闸（copy-and-i18n.md §2；入 vitest contract gates）                                                                                                                                                                                                                                                                                                                                                                   |
+| `pnpm check:subgraph-tests`                           | 交付前 | 子图 mapping 覆盖地板——被 manifest 接线且含 handler 的 `subgraph/src` 模块必须有 matchstick 测试直接 import（入 vitest contract gates）                                                                                                                                                                                                                                                                                                         |
+| `pnpm check:subgraph-networks`                        | 交付前 | 子图 network → chainId 双表对账——`NETWORKS` 与 `utils.ts` 分支双向一致，manifest `network:` 必须已声明（入 vitest contract gates；生成器写 manifest 前跑同一比较）                                                                                                                                                                                                                                                                              |
+| `pnpm test:subgraph`                                  | 按需   | 子图 matchstick 套件（脚本内先做 hub 与 Base Sepolia 两次 codegen；改 `subgraph/` 后必跑；CI 已接线）                                                                                                                                                                                                                                                                                                                                           |
+| `pnpm test:e2e`                                       | 交付前 | 测试网冒烟 + axe（需 `E2E_BASE_URL` 指向运行中的链上服务；无像素基线）                                                                                                                                                                                                                                                                                                                                                                          |
+| `pnpm exec prettier --check .`                        | 交付前 | 格式检查                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| `pnpm build:cjk-font`                                 | 按需   | 改 copy.ts 中文文案后必须跑，再过 `check:cjk-font`                                                                                                                                                                                                                                                                                                                                                                                              |
+| `pnpm design:detect <file.tsx>`                       | 按需   | impeccable 设计反模式检测                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| `node scripts/check-csp-policy.mjs --base-url <url>`  | 按需   | CSP nonce 三判据验收——`--base-url` 必填、无参调用 exit 2、`--self-test` 可自证；CI 未接线，判据与规划见 `docs/architecture.md` §14                                                                                                                                                                                                                                                                                                              |
+| `pnpm build`                                          | 按需   | production 构建（verify ignoreBuildErrors 未开）                                                                                                                                                                                                                                                                                                                                                                                                |
+| `pnpm dlx shadcn@latest add <component>`              | 按需   | workspace-root 检查会拦 dlx，加完按现有 ui/*.tsx 手工内联                                                                                                                                                                                                                                                                                                                                                                                       |
 
 ### 7.3 UI 截图自查与品质评审（红线）
 
@@ -268,7 +280,7 @@ Skill 路由：
 
 ### 9.2 测试网跨链：LayerZero 官方自动投递
 
-LayerZero 官方 DVN 已为测试网用户流量签名（2026-11 确认），跨链包自动投递：send 确认后正常等待即可到账，无需任何手动 relay。旧的手动 relay 链路（`Memeverse/script/relay-lz-packet.sh`、`relay-spoke-registration.sh` 等 owner 自签脚本）与前端「一键重试」（`registration-retry.ts` server action、`RELAY_PRIVATE_KEY`）已整体删除——不要重建 owner 自签 relay 信任面；链上真出现卡包时按 LayerZero 官方渠道（LayerZeroScan）排查。**例外且不受此条约束**：跨链状态弹窗里用户自付的「重试」（`use-transfer-retry.ts` → 目标链端点 `lzReceive`）不需要私钥、不代替用户签名，执行的是用户自己钱包发起的开放调用，不构成 relay 信任面，不得按本条删除。**用户裁定：重试的手续费由用户自己付**——不得改成代付、赞助或服务端中继；主网也照此保留入口，费用在确认窗的网络费行里对用户可见。
+LayerZero 官方 DVN 已为测试网用户流量签名（确认），跨链包自动投递：send 确认后正常等待即可到账，无需任何手动 relay。旧的手动 relay 链路（`Memeverse/script/relay-lz-packet.sh`、`relay-spoke-registration.sh` 等 owner 自签脚本）与前端「一键重试」（`registration-retry.ts` server action、`RELAY_PRIVATE_KEY`）已整体删除——不要重建 owner 自签 relay 信任面；链上真出现卡包时按 LayerZero 官方渠道（LayerZeroScan）排查。**例外且不受此条约束**：跨链状态弹窗里用户自付的「重试」（`use-transfer-retry.ts` → 目标链端点 `lzReceive`）不需要私钥、不代替用户签名，执行的是用户自己钱包发起的开放调用，不构成 relay 信任面，不得按本条删除。**用户裁定：重试的手续费由用户自己付**——不得改成代付、赞助或服务端中继；主网也照此保留入口，费用在确认窗的网络费行里对用户可见。
 
 BSC Testnet 已弃用：测试网链集合 = Arbitrum Sepolia / Base Sepolia / Ethereum Sepolia（`lib/web3/chains.ts` 的 `TESTNET_CHAIN_IDS`，注册中心 `REGISTRATION_HUB_CHAIN_ID` = Ethereum Sepolia），`deployments/97.json` 与 `subgraph/subgraph.bnb-testnet.yaml` 已移除。
 
@@ -276,17 +288,18 @@ BSC Testnet 已弃用：测试网链集合 = Arbitrum Sepolia / Base Sepolia / E
 
 ### 9.3 Anvil fork 集成套件：变更触发式节奏
 
-`tests/integration/`（batch 形态 + Type-4 会话）默认被 `ANVIL_URL` 门控跳过，CI 与 pre-push 都不跑（CI 是先导子集，见 `docs/architecture.md` §12）。pre-push 会按推送区间检查 `lib/web3/`、`contracts/abi/`、`deployments/`、`subgraph/`、`tests/integration/` 是否有变更：命中时打印必跑命令，并在终端交互下要求确认后才继续（`scripts/push-integration-reminder.sh`；无终端时只提醒不拦截）。涉及 ABI、chain、account、Privy、external wallet、EIP-7702、Kernel、交易、subgraph 或 `deployments/` 的变更，以及发布候选，必须跑一次；普通样式 PR 不跑（无外部网络硬依赖，§11.3）。
+`tests/integration/`（batch 形态 + Type-4 会话由 `ANVIL_URL` 门控；`metrics-repository` 的真实 Postgres 契约由 `DATABASE_URL_TEST` 门控，运行命令见其文件头）默认跳过，CI 与 pre-push 都不跑（CI 是先导子集，见 `docs/architecture.md` §12）。pre-push 会按推送区间检查 `lib/web3/`、`contracts/abi/`、`deployments/`、`subgraph/`、`tests/integration/`、`pnpm-lock.yaml` 是否有变更：命中时打印必跑命令，并在终端交互下要求确认后才继续（`scripts/push-range-checks.sh`；无终端时只提醒不拦截）。同一脚本在推送区间触及依赖面（`pnpm-lock.yaml`、`pnpm-workspace.yaml`、`docs/security/accepted-advisories.json`、`scripts/check-dependency-audit.mjs`）时先跑生产依赖审计闸（§7.2），闸失败即中止推送；该闸需要 npm audit 端点，所以只在相关时跑，CI 每次都跑。涉及 ABI、chain、account、Privy、external wallet、EIP-7702、Kernel、交易、subgraph、`deployments/` 或依赖版本（`pnpm-lock.yaml`；`docs/architecture.md` §3 要求依赖升级先过交易回归）的变更，以及发布候选，必须跑一次；普通样式 PR 不跑（无外部网络硬依赖，§11.3）。
 
 前置：Foundry `1.8.5`（`anvil` + `cast`；type4 用 `cast wallet sign-auth`），`deployments/<chainId>.json` 存在。
 
 ```bash
 anvil --fork-url https://ethereum-sepolia-rpc.publicnode.com --port 8545
-TEST_CHAIN_ID=11155111 ANVIL_URL=http://localhost:8545 VERSE_ID=<id> \
-  pnpm exec vitest run tests/integration
+bash script/seed-integration-verse.sh http://localhost:8545 11155111
+TEST_CHAIN_ID=11155111 ANVIL_URL=http://localhost:8545 VERSE_ID=1000000000000000000000001 \
+  pnpm exec vitest run tests/integration --no-file-parallelism
 ```
 
-`TEST_CHAIN_ID` 必须显式给（type4 缺省 0 会在 warm-up 处整文件报错，整组用例失败而非静默通过）。`VERSE_ID` 为空时创世/verse 流跳过（`it.skipIf`），PSM/USR 流照跑；421614 上 verse 流同样跳过。未设 `ANVIL_URL` 时整文件 skipped，这是 `pnpm test` 的常态，vitest 输出里显示为跳过而非失败。需要钉死链状态时在 fork 命令加 `--fork-block-number <区块号>`。
+`TEST_CHAIN_ID` 必须显式给（type4 缺省 0 会在 warm-up 处整文件报错，整组用例失败而非静默通过）。verse 流需要一个 Genesis 且 preorder 容量非零的 verse，由 `script/seed-integration-verse.sh` 在 fork 上种出（只用 fork 专属的 impersonation 与余额注入，代币流动全部走已部署合约），`VERSE_ID` 取它的默认值 `1000000000000000000000001`。`VERSE_ID` 为空时 type4 的创世/verse 流跳过（`it.skipIf`），PSM/USR 流照跑；`batch-execution` 整文件都是 verse 流，缺 `VERSE_ID` 会在 `beforeAll` 直接报错而不是静默全跳；421614 上 verse 流同样跳过。各文件共用同一个 fork，`--no-file-parallelism` 下串行跑（并行会超时）。未设 `ANVIL_URL` 时整文件 skipped，这是 `pnpm test` 的常态，vitest 输出里显示为跳过而非失败。需要钉死链状态时在 fork 命令加 `--fork-block-number <区块号>`。
 
 <!-- BEGIN:nextjs-agent-rules -->
 

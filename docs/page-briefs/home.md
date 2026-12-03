@@ -1,6 +1,6 @@
 # Brief：`/`（产品落地页）
 
-- routes.json ID：R-01；决议 007（落地页定位）
+- routes.json ID：R-01；用户裁定（落地页定位）
 - 依据：architecture §2；OB:vision.md、ecosystem/business-model.md:5-8、ecosystem/playbooks.md:7-11、ecosystem/audience.md；source map §5.3
 - 产品事实层：product-intent.md R-01
 - 实现：`components/home/home-page.tsx`（RSC）

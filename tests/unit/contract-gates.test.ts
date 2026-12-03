@@ -3,7 +3,7 @@
 // checkers are read-only and exit non-zero on failure.
 import { describe, expect, it } from 'vitest';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
@@ -33,17 +33,26 @@ const failureStderr = (cwd: string, script: string) => {
   }
 };
 
-describe('contract gates (design bare values / contrast / design docs / architecture compliance / CJK font subset / CJK copy literals / copy punctuation / contract gates)', () => {
+describe('contract gates (design bare values / contrast / design docs / architecture compliance / CJK font subset / CJK copy literals / copy punctuation / subgraph test coverage / subgraph network mapping / contract gates)', () => {
   it('check-design-bare-values: zero bare values in product code', () => {
     expect(run('check-design-bare-values.mjs')).toContain('0 hits');
   });
   it('check-design-contrast: all tokens.css contrast pairs pass', () => {
     expect(run('check-design-contrast.mjs')).toContain('all pairs pass');
   });
-  it('check-design-docs: registration docs carry no duplicate rows, overlong lines, or narrative dates', () => {
+  it('check-design-docs: docs carry no duplicate rows, overlong lines, narrative dates, or numbered decision references', () => {
     // components.md §6 updated by appending a row instead of rewriting the
     // existing one → the registry keeps two versions of the same pattern
     expect(run('check-design-docs.mjs')).toContain('all checks passed');
+  });
+  it('check-design-docs: every predicate passes its positive and negative self-test cases', () => {
+    const selfTest = execFileSync(
+      process.execPath,
+      [join(repo, 'scripts', 'check-design-docs.mjs'), '--self-test'],
+      { encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'] },
+    );
+    expect(selfTest).not.toContain('FAIL');
+    expect(selfTest.match(/^PASS /gm)?.length).toBe(21);
   });
   it('check-architecture-compliance: architecture compliance OK', () => {
     expect(run('check-architecture-compliance.mjs')).toContain('compliance OK');
@@ -96,5 +105,196 @@ describe('contract gates (design bare values / contrast / design docs / architec
     expect(scanned).not.toBeNull();
     expect(Number(scanned?.[1])).toBe(2);
     expect(Number(scanned?.[2])).toBeGreaterThan(1000);
+  });
+  it('check-subgraph-test-coverage: every manifest-wired handler module is imported by a matchstick test', () => {
+    const output = run('check-subgraph-test-coverage.mjs');
+    expect(output).toContain('subgraph test coverage OK');
+    // The wired-module floor keeps a broken manifest walk from passing vacuously — nothing
+    // parsed means nothing to require, which would read as a silent OK.
+    const wired = /(\d+) handler modules wired/.exec(output);
+    expect(wired).not.toBeNull();
+    expect(Number(wired?.[1])).toBeGreaterThanOrEqual(12);
+  });
+  it('check-subgraph-test-coverage: a wired module no test imports fails the gate', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'subgraph-coverage-'));
+    try {
+      mkdirSync(join(dir, 'subgraph', 'src'), { recursive: true });
+      mkdirSync(join(dir, 'subgraph', 'tests'), { recursive: true });
+      writeFileSync(
+        join(dir, 'subgraph', 'subgraph.fixture.yaml'),
+        'dataSources:\n  - kind: ethereum\n    mapping:\n      file: src/orphan.ts\n',
+      );
+      writeFileSync(
+        join(dir, 'subgraph', 'src', 'orphan.ts'),
+        'export function handleOrphan(): void {}\n',
+      );
+      // a test importing some other module must not satisfy the gate for `orphan`
+      writeFileSync(
+        join(dir, 'subgraph', 'tests', 'other.test.ts'),
+        "import { handleOther } from '../src/other';\n",
+      );
+      expect(failureStderr(dir, 'check-subgraph-test-coverage.mjs')).toContain(
+        'subgraph module without a test import: orphan',
+      );
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+  it('check-subgraph-network-mapping: NETWORKS and the utils.ts branches name the same networks', () => {
+    const output = run('check-subgraph-network-mapping.mjs');
+    expect(output).toContain('subgraph network mapping OK');
+    // The network floor keeps an unreadable table from passing vacuously — nothing parsed means
+    // nothing to compare, which would read as a silent OK.
+    const networks = /(\d+) networks/.exec(output);
+    expect(networks).not.toBeNull();
+    expect(Number(networks?.[1])).toBeGreaterThanOrEqual(3);
+  });
+  it('check-subgraph-network-mapping: a network on one side only, an undeclared manifest network, or an unreadable table, fails the gate', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'subgraph-networks-'));
+    try {
+      mkdirSync(join(dir, 'scripts'), { recursive: true });
+      mkdirSync(join(dir, 'subgraph', 'src'), { recursive: true });
+      writeFileSync(
+        join(dir, 'scripts', 'gen-subgraph-config.mjs'),
+        [
+          'const NETWORKS = [',
+          "  { key: 'sepolia', chainId: '11155111', file: 'ethereum-sepolia' },",
+          // key order inside an entry must not decide whether the gate sees the entry
+          "  { chainId: '84532', key: 'base-sepolia', file: 'base-sepolia' },",
+          '];',
+          '',
+        ].join('\n'),
+      );
+      writeFileSync(
+        join(dir, 'subgraph', 'src', 'utils.ts'),
+        [
+          'export function chainId(): string {',
+          '  const network = dataSource.network();',
+          "  if (network == 'sepolia') return '11155111';",
+          "  if (network == 'chapel') return '97';",
+          '  return network;',
+          '}',
+          '',
+          'export function chainIdInt(): i32 {',
+          '  const network = dataSource.network();',
+          "  if (network == 'sepolia') return 11155111;",
+          "  if (network == 'chapel') return 97;",
+          '  return 0;',
+          '}',
+          '',
+        ].join('\n'),
+      );
+      writeFileSync(
+        join(dir, 'subgraph', 'subgraph.base-sepolia.yaml'),
+        '    network: base-sepolia\n',
+      );
+      // quoted or commented the value may be — a network line the gate skips is a network it
+      // never checks
+      writeFileSync(
+        join(dir, 'subgraph', 'subgraph.bnb-testnet.yaml'),
+        '    network: "chapel" # retired\n',
+      );
+      const stderr = failureStderr(dir, 'check-subgraph-network-mapping.mjs');
+      // declared in NETWORKS, missing from the mapping
+      expect(stderr).toContain(
+        'subgraph/src/utils.ts: no chainId() branch for network "base-sepolia"',
+      );
+      expect(stderr).toContain(
+        'subgraph/src/utils.ts: no chainIdInt() branch for network "base-sepolia"',
+      );
+      // mapped, but no longer declared
+      expect(stderr).toContain(
+        'subgraph/src/utils.ts: chainId() maps "chapel", which NETWORKS does not declare',
+      );
+      expect(stderr).toContain(
+        'subgraph/src/utils.ts: chainIdInt() maps "chapel", which NETWORKS does not declare',
+      );
+      // a manifest left behind by a retired network
+      expect(stderr).toContain(
+        'subgraph/subgraph.bnb-testnet.yaml: network "chapel" is not declared in NETWORKS',
+      );
+
+      // an entry without both fields makes the whole table unreadable rather than smaller
+      writeFileSync(
+        join(dir, 'scripts', 'gen-subgraph-config.mjs'),
+        [
+          'const NETWORKS = [',
+          "  { key: 'sepolia', chainId: '11155111', file: 'ethereum-sepolia' },",
+          "  { key: 'base-sepolia', file: 'base-sepolia' },",
+          '];',
+          '',
+        ].join('\n'),
+      );
+      expect(failureStderr(dir, 'check-subgraph-network-mapping.mjs')).toContain(
+        'cannot read NETWORKS',
+      );
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+  it('check-architecture-compliance: direct Privy wallet hook imports outside the seam fail the gate', () => {
+    // The no-App-ID tree renders write hosts unconditionally; a direct useWallets /
+    // useSign7702Authorization import brings the provider-less SDK warning back on every
+    // render. The seam module and the three mount-gated components are allowlisted; a new
+    // direct import must fail here, not in review. `above.tsx` pins the statement anchor: a
+    // lazy match that starts at an earlier import swallows the hook name and misses it.
+    const dir = mkdtempSync(join(tmpdir(), 'privy-seam-'));
+    try {
+      mkdirSync(join(dir, 'components', 'global'), { recursive: true });
+      writeFileSync(
+        join(dir, 'components', 'global', 'above.tsx'),
+        [
+          "import { useState } from 'react';",
+          "import { useWallets } from '@privy-io/react-auth';",
+          'export const useAbove = () => [useState(0), useWallets()];',
+          '',
+        ].join('\n'),
+      );
+      writeFileSync(
+        join(dir, 'components', 'global', 'alias.tsx'),
+        "import { useWallets as uw } from '@privy-io/react-auth';\nexport const useAlias = () => uw();\n",
+      );
+      writeFileSync(
+        join(dir, 'components', 'global', 'authz.tsx'),
+        "import { useSign7702Authorization } from '@privy-io/react-auth';\nexport const useAuthz = () => useSign7702Authorization();\n",
+      );
+      writeFileSync(
+        join(dir, 'components', 'global', 'reexport.ts'),
+        "export { useWallets } from '@privy-io/react-auth';\n",
+      );
+      writeFileSync(
+        join(dir, 'components', 'global', 'namespace.tsx'),
+        "import * as privy from '@privy-io/react-auth';\nexport const useNs = () => privy.useWallets();\n",
+      );
+      // Both comment forms must not count as imports (stripComments, line count preserved).
+      writeFileSync(
+        join(dir, 'components', 'global', 'commented.tsx'),
+        [
+          "// import { useWallets } from '@privy-io/react-auth';",
+          '/*',
+          "import { useSign7702Authorization } from '@privy-io/react-auth';",
+          '*/',
+          'export const useCommented = () => null;',
+          '',
+        ].join('\n'),
+      );
+      const stderr = failureStderr(dir, 'check-architecture-compliance.mjs');
+      expect(stderr).toContain(
+        'components/global/above.tsx: imports useWallets directly from @privy-io/react-auth',
+      );
+      expect(stderr).toContain(
+        'components/global/alias.tsx: imports useWallets directly from @privy-io/react-auth',
+      );
+      expect(stderr).toContain(
+        'components/global/authz.tsx: imports useSign7702Authorization directly from @privy-io/react-auth',
+      );
+      expect(stderr).toContain(
+        'components/global/reexport.ts: re-exports useWallets directly from @privy-io/react-auth',
+      );
+      expect(stderr).toContain('components/global/namespace.tsx: namespaces @privy-io/react-auth');
+      expect(stderr).not.toContain('commented.tsx');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
