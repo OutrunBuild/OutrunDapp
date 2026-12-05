@@ -1,12 +1,15 @@
 // signal-ui formatting pure-function unit tests. Pins the display standards:
 // compact amounts always show two decimals (min=max=2), formatHex truncates to
 // head-6 + tail-4, formatMarketCap uses fixed B/M/K abbreviations and does not
-// convert per locale, formatStamp/formatDay render in UTC+8 (sample
-// timestamps are fixed UTC, display converts to UTC+8).
+// convert per locale, formatCount keeps counts integral below the K tier,
+// formatStamp/formatDay render in UTC+8 (sample timestamps are fixed UTC,
+// display converts to UTC+8).
 import { describe, expect, it } from 'vitest';
 
 import {
   formatAmount,
+  formatCompactAmount,
+  formatCount,
   formatCountdown,
   formatDay,
   formatDate,
@@ -64,6 +67,38 @@ describe('formatMarketCap: fixed B/M/K abbreviations + two decimals', () => {
   it('below K shows bare two decimals', () => {
     expect(formatMarketCap(999.5)).toBe('999.50');
     expect(formatMarketCap(0)).toBe('0.00');
+  });
+
+  it('promotes instead of printing four integer digits at the tier below', () => {
+    expect(formatMarketCap(999_994)).toBe('999.99 K');
+    expect(formatMarketCap(999_995)).toBe('1.00 M');
+    expect(formatMarketCap(999_999)).toBe('1.00 M');
+    expect(formatMarketCap(999_999_999)).toBe('1.00 B');
+  });
+});
+
+describe('formatCompactAmount: three-decimal tiers with the same carry promotion', () => {
+  it('below K keeps the standard amount path', () => {
+    expect(formatCompactAmount(17.33, 'en')).toBe('17.33');
+    expect(formatCompactAmount(999.4, 'en')).toBe('999.4');
+  });
+
+  it('promotes a quotient that would round to 1000 at its own tier', () => {
+    expect(formatCompactAmount(999_999.4, 'en')).toBe('999.999 K');
+    expect(formatCompactAmount(999_999.6, 'en')).toBe('1.000 M');
+  });
+});
+
+describe('formatCount: participant-style counts stay integral below the unit tier', () => {
+  it('below K renders a bare integer (never a money-style decimal)', () => {
+    expect(formatCount(0)).toBe('0');
+    expect(formatCount(2)).toBe('2');
+    expect(formatCount(999)).toBe('999');
+  });
+
+  it('at tier delegates to formatMarketCap and keeps the K/M/B unit language', () => {
+    expect(formatCount(1_000)).toBe('1.00 K');
+    expect(formatCount(2_004)).toBe('2.00 K');
   });
 });
 

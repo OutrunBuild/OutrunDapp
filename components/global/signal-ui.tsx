@@ -30,14 +30,8 @@ export function formatAmount(value: number, locale: Locale, compact = false) {
  *  zh as 万/亿, which the site's number convention forbids); below 1,000 the value keeps
  *  the standard formatAmount path (a K/M/B tier cannot represent 17.33 without going 0.017M) */
 export function formatCompactAmount(value: number, locale: Locale) {
-  const tiers: Array<[suffix: string, scale: number]> = [
-    ['B', 1_000_000_000],
-    ['M', 1_000_000],
-    ['K', 1_000],
-  ]
-  const tier = tiers.find(([, scale]) => value >= scale)
-  if (!tier) return formatAmount(value, locale)
-  return `${(value / tier[1]).toFixed(3)}\u2009${tier[0]}`
+  if (value < 1_000) return formatAmount(value, locale)
+  return formatTiered(value, 3)
 }
 
 export function formatPercent(value: number, locale: Locale, fractionDigits?: number) {
@@ -56,16 +50,34 @@ export function formatHex(value: string, head = 6, tail = 4) {
   return `${value.slice(0, head)}…${value.slice(-tail)}`
 }
 
+/** Fixed K/M/B tier ladder, largest first — the one table behind every compact figure
+ *  (formatMarketCap / formatCount / formatCompactAmount). Intl's own compact notation is
+ *  not used: zh-CN would emit CJK large-number units (万/亿), which the site forbids. */
+const TIERS: Array<[suffix: string, scale: number]> = [
+  ['B', 1_000_000_000],
+  ['M', 1_000_000],
+  ['K', 1_000],
+]
+
+/** Divide into the largest tier at or below the value and fix the decimals. A quotient that
+ *  rounds up to 1000 at its own tier is promoted instead of printing "1000.00 K" — the tier
+ *  below must never render four integer digits (999_995 → "1.00 M"). Values under K keep the
+ *  bare decimal form. */
+function formatTiered(value: number, fractionDigits: number) {
+  const carryTarget = `1000.${'0'.repeat(fractionDigits)}`
+  let index = TIERS.findIndex(([, scale]) => value >= scale)
+  if (index < 0) return value.toFixed(fractionDigits)
+  while (index > 0 && (value / TIERS[index]![1]).toFixed(fractionDigits) === carryTarget) {
+    index -= 1
+  }
+  const [suffix, scale] = TIERS[index]!
+  return `${(value / scale).toFixed(fractionDigits)}\u2009${suffix}`
+}
+
 /** Compact market-cap format: fixed B/M/K abbreviations + two decimals; no locale-based
  *  conversion to zh-style large-number units */
 export function formatMarketCap(value: number) {
-  const tiers: Array<[suffix: string, scale: number]> = [
-    ['B', 1_000_000_000],
-    ['M', 1_000_000],
-    ['K', 1_000],
-  ]
-  const tier = tiers.find(([, scale]) => value >= scale)
-  return tier ? `${(value / tier[1]).toFixed(2)}\u2009${tier[0]}` : value.toFixed(2)
+  return formatTiered(value, 2)
 }
 
 /** Count formatting: counts such as participant numbers are
