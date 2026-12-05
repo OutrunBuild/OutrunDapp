@@ -95,7 +95,7 @@ import {
   preorderCall,
   type BatchExecution,
 } from '@/lib/web3/session-actions'
-import { useParams, useRouter } from 'next/navigation'
+import { useParams } from 'next/navigation'
 import { formatUnits, type Hex } from 'viem'
 
 // Preorder is an independent path at the same level as standard/leverage genesis; standard/leverage modes offer one-click preorder
@@ -121,6 +121,21 @@ function fill(template: string, values: { asset: string; raise?: string; fee?: s
  *  0% against a positive capacity stays the number 0. */
 export function preorderCapacityPercent(cap: number | null, used: number): number | null {
   return cap != null && cap > 0 ? (used / cap) * 100 : null
+}
+
+/** Receipt legs for the success dialog: one row per pay leg. The token symbol rides its own
+ *  field — an echoed leg's `value` is swapped for the receipt's bare amount once the logs
+ *  decode, so a symbol baked into the value string would drop off the row. */
+export function participationReceiptRows(
+  payRows: readonly { label: string; amountText: string; asset: string }[],
+  echoOf: (symbol: string) => TxSuccessEcho | null,
+): TxSuccessRow[] {
+  return payRows.map((row) => ({
+    label: row.label,
+    value: row.amountText,
+    symbol: row.asset,
+    echo: echoOf(row.asset) ?? undefined,
+  }))
 }
 
 export function ParticipationPanel({
@@ -199,7 +214,6 @@ export function ParticipationPanel({
   const viewExecChain = executionChainId(viewChain)
   const alignExecutionChain = useEnsureExecutionChain()
   const params = useParams()
-  const router = useRouter()
   const rawVerseId = params?.verseId
   const verseId = parseVerseIdParam(rawVerseId)
   const [resolving, setResolving] = useState(false)
@@ -217,9 +231,9 @@ export function ParticipationPanel({
 
   // A confirmed participation is the only writer to this panel's aggregate numbers: re-read
   // them through the wallet provider (the same RPC that confirmed the receipt) as soon as the
-  // receipt lands. The close-time router.refresh() alone replays the pre-tx numbers off the
-  // server's 30s/60s SWR caches, so the probe — not the refresh — is what makes the numbers
-  // move immediately. afterWrite (not the baseline probe) also bumps writeNonce for the
+  // receipt lands. A bare router.refresh() alone replays the pre-tx numbers off the server's
+  // 30s/60s SWR caches, so the probe — not a refresh — is what makes the numbers move
+  // immediately. afterWrite (not the baseline probe) also bumps writeNonce for the
   // account-scoped readers.
   const { afterWrite } = live
   useEffect(() => {
@@ -490,17 +504,6 @@ export function ParticipationPanel({
     prepareSeq.current += 1
     setResolving(false)
     setReviewing(false)
-    // Closing a confirmed panel = the verse aggregates changed: refresh the server tree
-    // (raised/progress/participants) and re-read this panel's live balances — the page must
-    // not wait for a manual reload.
-    if (tx.display === 'confirmed') {
-      router.refresh()
-      setBalanceNonce((nonce) => nonce + 1)
-      // A landed participation empties the form's amount fields (route/asset selections
-      // stay); a dismissed or failed flow keeps them for retry/revise.
-      setAmount('')
-      setPreorderAmount('')
-    }
     tx.reset()
     confirm.reset()
     setInvalid(false)
@@ -1793,11 +1796,7 @@ export function ParticipationPanel({
   }
   // Receipt legs are snapshotted at the Confirm click (the form's amounts clear on landing);
   // the shared confirmation calls this ref's reader through onBeforeExecute.
-  receiptSnapshotRef.current = payRowsExact.map((row) => ({
-    label: row.label,
-    value: `${row.amountText} ${row.asset}`,
-    echo: payEchoOf(row.asset) ?? undefined,
-  }))
+  receiptSnapshotRef.current = participationReceiptRows(payRowsExact, payEchoOf)
   const paySection = (
     <section
       className="participation-review__group participation-review__group--pay"
@@ -2330,9 +2329,12 @@ export function ParticipationPanel({
           onOpenChange={(next) => {
             setSuccessOpen(next)
             if (!next) {
-              // Closing the receipt = the verse aggregates changed (resetReview's confirmed
-              // branch rehomed here: the gate has already reset the tx flow by now).
-              router.refresh()
+              // No router.refresh() here: the tx center's post-write pipeline owns the server
+              // tree (it waits for the index, drops the stale caches, then refreshes once). A
+              // refresh on close either lands before that and replays the pre-write values off
+              // the warm caches, or repeats a render that already happened. The close stays on
+              // the immediate layer: re-read the panel's live balances and clear the landed
+              // amounts (the gate has already reset the tx flow by now).
               setBalanceNonce((nonce) => nonce + 1)
               setAmount('')
               setPreorderAmount('')

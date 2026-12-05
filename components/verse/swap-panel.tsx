@@ -17,7 +17,7 @@ import { useAccountCenter } from '../global/use-account-center'
 import { useTxCenter, useClearOnConfirmed, type WriteSpec } from '../global/use-tx-center'
 import { useTxConfirm, TxConfirmDialog, type ConfirmReview } from '../global/tx-confirm-dialog'
 import { TxProgressDialog } from '../global/tx-progress-dialog'
-import { TxSuccessDialog, type TxSuccessEcho } from '../global/tx-success-dialog'
+import { TxSuccessDialog, type TxSuccessEcho, type TxSuccessRow } from '../global/tx-success-dialog'
 import { useTxSuccessGate } from '../global/use-tx-success'
 import { formatAmount, formatPercent } from '../global/signal-ui'
 import { readAllowances } from '../global/execution-reads'
@@ -74,6 +74,22 @@ type SwapSnapshot = {
 
 function fillTemplate(template: string, values: Record<string, string>): string {
   return template.replace(/\{(\w+)\}/g, (match, key: string) => values[key] ?? match)
+}
+
+/** Receipt legs for the success dialog: one row per swapped leg. The token symbol rides its
+ *  own field — an echoed leg's `value` is swapped for the receipt's bare amount once the logs
+ *  decode, so a symbol baked into the value string would drop off the row. */
+export function swapReceiptRows(
+  snapshot: SwapSnapshot,
+  labels: { pay: string; receive: string },
+): TxSuccessRow[] {
+  const leg = (label: string, { amount, symbol, echo }: SwapLeg): TxSuccessRow => ({
+    label,
+    value: amount,
+    symbol,
+    echo,
+  })
+  return [leg(labels.pay, snapshot.pay), leg(labels.receive, snapshot.receive)]
 }
 
 /**
@@ -912,18 +928,7 @@ export function SwapPanel({
         accent={copy.swapDoneAccent}
         rows={
           snapshot
-            ? [
-                {
-                  label: copy.flashYouPay,
-                  value: `${snapshot.pay.amount} ${snapshot.pay.symbol}`,
-                  echo: snapshot.pay.echo,
-                },
-                {
-                  label: copy.swapReceived,
-                  value: `${snapshot.receive.amount} ${snapshot.receive.symbol}`,
-                  echo: snapshot.receive.echo,
-                },
-              ]
+            ? swapReceiptRows(snapshot, { pay: copy.flashYouPay, receive: copy.swapReceived })
             : []
         }
         txHash={receipt?.hash}
