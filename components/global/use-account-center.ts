@@ -168,10 +168,12 @@ function useRealAccountCenter(): AccountCenter {
         .find((entry) => entry.startsWith(cookieName))
         ?.slice(cookieName.length) ?? '';
     if (current === (address ?? '')) return;
+    // `secure` on both writes (set and clear): the address must only travel over HTTPS, matching
+    // the HSTS production origin; a plain-http origin that is not localhost cannot store it.
     if (address) {
-      document.cookie = `${cookieName}${address}; path=/; samesite=lax`;
+      document.cookie = `${cookieName}${address}; path=/; samesite=lax; secure`;
     } else {
-      document.cookie = `${cookieName}; path=/; max-age=0; samesite=lax`;
+      document.cookie = `${cookieName}; path=/; max-age=0; samesite=lax; secure`;
     }
     router.refresh();
   }, [address, router]);
