@@ -146,13 +146,13 @@ export function SwapSettings({
                 <Input
                   className="swap-settings__custom numeric-input"
                   inputMode="numeric"
-                  aria-label={`${copy.transactionDeadline} min`}
+                  aria-label={`${copy.transactionDeadline} ${copy.deadlineUnit}`}
                   aria-invalid={!deadlineValid || undefined}
                   aria-describedby={!deadlineValid ? deadlineErrorId : undefined}
                   value={deadline.value}
                   onChange={(event) => deadline.onValue(sanitizeAmount(event.target.value))}
                 />
-                <b aria-hidden="true">min</b>
+                <b aria-hidden="true">{copy.deadlineUnit}</b>
               </span>
             </div>
             {!deadlineValid ? (
