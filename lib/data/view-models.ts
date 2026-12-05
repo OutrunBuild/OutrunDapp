@@ -90,11 +90,11 @@ export type Faucet = {
     feeInWad: string | null;
     /** Exact PSM tout as an 18-dec wad string (null = unread) */
     feeOutWad: string | null;
-    /** Mint allowance headroom (stockCap−netMinted sample); null=slot */
+    /** Mint allowance headroom (stockCap−netMinted, PSM status read); null=slot */
     headroom: number | null;
-    /** Sample account's UUSD balance (Max source for the Back to USDC direction) */
+    /** Caller's UUSD balance fallback (Max source for the Back to USDC direction); 0=accountless SSR path — the dialog's wallet balance probe is the real source once landed */
     myUAsset: number;
-    /** Sample account's reserve balance (Max source for the Get UUSD direction) */
+    /** Caller's reserve balance fallback (Max source for the Get UUSD direction); 0=accountless SSR path — wallet probe fills when landed */
     myReserve: number;
   };
 };

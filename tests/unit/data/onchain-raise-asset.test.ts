@@ -38,6 +38,8 @@ const rpcMock = vi.hoisted(() => ({
   getPreviewRedeemYtUAsset: vi.fn(),
   getVaultState: vi.fn(),
   getGovernanceSnapshot: vi.fn(),
+  getPsmState: vi.fn(),
+  getStakeSources: vi.fn(),
 }));
 vi.mock('@/lib/data/repository', () => ({
   getOnchainRepository: () => rpcMock,
@@ -108,5 +110,19 @@ describe('unknown raise-asset degradation', () => {
   it('null symbol has no USD sample (rows hide)', async () => {
     const adapter = await import('../../../lib/data/onchain-source');
     expect(await adapter.getAssetUsdPrice(null)).toBeNull();
+  });
+
+  it('swap reserves fail closed for a null raise asset', async () => {
+    const adapter = await import('../../../lib/data/onchain-source');
+    expect(await adapter.getSwapReserves(null)).toEqual([]);
+  });
+
+  it('swap reserves carry only the PSM pair — the stake registry is a separate read', async () => {
+    const adapter = await import('../../../lib/data/onchain-source');
+    // The chain-agnostic half: it must not touch the per-execution-chain stake sources, so
+    // the trade desk pays two rounds instead of the whole options payload's serial stack.
+    const before = rpcMock.getStakeSources.mock.calls.length;
+    await adapter.getSwapReserves('UUSD');
+    expect(rpcMock.getStakeSources.mock.calls.length).toBe(before);
   });
 });

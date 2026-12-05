@@ -176,7 +176,7 @@ export type Snapshot = {
   assets: Asset[];
   /** Mirrors the live getHomeMetrics() shape: TVL is protocol-absorbed uAsset supply, the
    *  economy count comes from the derived index (Graph fallback), and participants are the
-   *  sum of per-chain distinct counts (null when any chain is unreadable). */
+   *  sum of per-chain distinct counts over the chains that answered (null when none did). */
   homeMetrics: {
     tvlUsd: number | null;
     deployedVerseCount: number | null;
@@ -318,13 +318,13 @@ export type PolPosition = {
   myPol: number | null;
   myPt: number | null;
   myYt: number | null;
-  /** Sample account's memecoin balance in this verse (Mint POL supply-side sample) */
+  /** Connected-account memecoin balance in this verse (Mint POL supply side); null=accountless SSR path, wallet probes fill it client-side */
   myMemecoin: number | null;
-  /** Sample account's uAsset balance (wallet-level asset; Mint POL supply-side sample) */
+  /** Connected-account uAsset balance (wallet-level asset; Mint POL supply side); null=accountless SSR path */
   myUAsset: number | null;
-  /** Sample account's PSM-paired reserve balance in this verse (wallet-level; Swap reserve-side supply sample) */
+  /** Connected-account PSM-paired reserve balance in this verse (wallet-level; Swap reserve-side supply); null=accountless SSR path */
   myReserve: number | null;
-  /** Four-pool LP token balance samples (Remove Liquidity supply side; key=pool identifier) */
+  /** Four-pool LP token balances (Remove Liquidity supply side; key=pool identifier); null=accountless SSR path */
   myLp: {
     main: number | null;
     'pol-uasset': number | null;

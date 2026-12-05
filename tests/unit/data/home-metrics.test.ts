@@ -2,8 +2,8 @@
 // uAssets of totalSupply × that asset's current USD price. Genesis/preorder funds and pool
 // uAssets already live inside totalSupply, so participation totals are never added on top.
 // Economies are deduped by verse id across chains; participants stay the sum of each chain's
-// own distinct count. A non-zero leg without a USD sample collapses TVL to null — never a
-// partial sum (domain.ts:82-84).
+// own distinct count over the chains that answered (null only when none did). A non-zero leg
+// without a USD sample collapses TVL to null — never a partial sum (domain.ts:82-84).
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { deleteSeed, readSeed } from '../../../lib/data/persisted-swr';
@@ -246,7 +246,7 @@ describe('getHomeMetrics', () => {
     expect(graphMock.getDeployedVerseIds).toHaveBeenCalledTimes(3);
   });
 
-  it('returns null for participants when any chain stats read fails', async () => {
+  it('sums participants over the chains that answered when a chain stats read fails', async () => {
     graphMock.getHomeMetrics.mockImplementation((chainId: number) =>
       Promise.resolve(
         chainId === 421614
@@ -254,12 +254,26 @@ describe('getHomeMetrics', () => {
           : ok({
               verseCount: 1,
               deployedVerseCount: 1,
-              participantCount: 5,
+              participantCount: chainId === 11155111 ? 5 : 3,
               participationTotal: 0n,
             }),
       ),
     );
+    expect((await getHomeMetrics()).participantCount).toBe(5 + 3);
+  });
+
+  it('returns null for participants when every chain stats read fails', async () => {
+    graphMock.getHomeMetrics.mockImplementation(() => Promise.resolve(unavailable));
     expect((await getHomeMetrics()).participantCount).toBeNull();
+  });
+
+  it('keeps a readable zero participants count as 0, not null', async () => {
+    graphMock.getHomeMetrics.mockImplementation(() =>
+      Promise.resolve(
+        ok({ verseCount: 0, deployedVerseCount: 0, participantCount: 0, participationTotal: 0n }),
+      ),
+    );
+    expect((await getHomeMetrics()).participantCount).toBe(0);
   });
 
   it('caches the per-chain uAsset supply reads', async () => {

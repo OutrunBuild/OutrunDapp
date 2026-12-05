@@ -63,6 +63,7 @@ describe('onchain adapter seam', () => {
       'getCreateConfig',
       'getOccupiedSymbols',
       'getParticipationOptions',
+      'getSwapReserves',
       'getFaucet',
       'getReferral',
       'getVerseTrade',

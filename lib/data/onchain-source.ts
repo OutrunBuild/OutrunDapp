@@ -187,9 +187,15 @@ export function clearHomeMetricsCache(): void {
 }
 
 /** Config keys admitted to the seed file. `pending-protocol-fees-*` is per verse despite not
- *  carrying the `verse-` prefix; the prefix is kept here so legacy keys are pruned too. */
+ *  carrying the `verse-` prefix; the prefix is kept here so legacy keys are pruned too. The
+ *  retired combined `participation:*` key is swept the same way — its two halves now cache
+ *  under `swap-reserves:*` / `stake-registry:*`, so a leftover seed would never be read. */
 function isPersistableConfigKey(key: string): boolean {
-  return !key.startsWith('verse-') && !key.startsWith('pending-protocol-fees-');
+  return (
+    !key.startsWith('verse-') &&
+    !key.startsWith('pending-protocol-fees-') &&
+    !key.startsWith('participation:')
+  );
 }
 
 function cachedConfig<T>(key: string, run: () => Promise<T | null>): Promise<T | null> {
@@ -1666,8 +1672,9 @@ async function deployedVerseCountFromGraph(): Promise<number | null> {
  *  the current chain set's whitelist is uAsset-only, so both are absent rather than
  *  approximated. Economies come from the derived index's COUNT(DISTINCT verse_id), with the
  *  Graph union as fallback; participantCount stays the sum of per-chain distinct counts
- *  (cross-chain identity does not exist on-chain) and is null if any chain's stats are
- *  unreadable. */
+ *  (cross-chain identity does not exist on-chain) over the chains whose stats read answered —
+ *  a failed chain contributes nothing, and null is kept only when no chain answered, so a
+ *  nothing-read band never renders as a fabricated 0. */
 export async function getHomeMetrics() {
   const [indexTotals, perChain, supplies] = await Promise.all([
     getMetricTotals().catch(() => null),
@@ -1675,14 +1682,11 @@ export async function getHomeMetrics() {
     uAssetSupplyLegs(),
   ]);
 
-  let participantCount: number | null = 0;
+  let participantCount: number | null = null;
   for (const result of perChain) {
     const metrics = unwrap(result);
-    if (!metrics) {
-      participantCount = null;
-      break;
-    }
-    participantCount += metrics.participantCount;
+    if (!metrics) continue;
+    participantCount = (participantCount ?? 0) + metrics.participantCount;
   }
 
   const deployedVerseCount =
@@ -1755,6 +1759,51 @@ export async function getOccupiedSymbols(): Promise<string[]> {
   return [];
 }
 
+/** PSM face-value reserve for a raise asset. Chain-independent by construction —
+ *  `psmReserveAsset` resolves the pair from the deployment tables in TESTNETS order and
+ *  ignores the execution chain. Cached apart from the stake registry so the trade desk,
+ *  which consumes only this half for its swap panel, does not pay the per-execution-chain
+ *  stake-source read. Config-tier (low churn, accountless): 30s TTL + disk seed. */
+export async function getSwapReserves(raiseAssetSymbol: string | null): Promise<Asset[]> {
+  if (raiseAssetSymbol == null) return [];
+  const reserves = await cachedConfig(`swap-reserves:${raiseAssetSymbol}`, async () => {
+    const reserve = await psmReserveAsset(raiseAssetSymbol);
+    return reserve ? [reserve] : [];
+  });
+  return reserves ?? [];
+}
+
+/** Staking-path source registry for one execution chain — SP instances differ per chain
+ *  (slisBNB is BSC-only), so this half's cache key carries the chain while the reserve half's
+ *  does not. Hidden on a chain without them; the registry is chain-read, never faked. */
+async function readStakeRegistry(
+  raiseAssetSymbol: string,
+  execChainId?: number,
+): Promise<YieldSource[]> {
+  const stakeChain = TESTNETS.includes(execChainId ?? -1) ? (execChainId as number) : null;
+  const uAssetAddress =
+    stakeChain != null ? deployedContracts(stakeChain)[`UAsset.${raiseAssetSymbol}`] : undefined;
+  if (stakeChain == null || uAssetAddress == null) return [];
+  const stakeSources = unwrap(await rpc().getStakeSources(stakeChain, uAssetAddress)) ?? [];
+  return stakeSources.map((source) => ({
+    id: source.sp,
+    sourceRef: `rpc:${stakeChain}:${source.name}`,
+    // deployments instance key minus the contract prefix doubles as the yield-source label —
+    // the brand name has no chain source
+    name: source.name.replace(/^OutrunStakingPosition\./, ''),
+    assets: source.tokens.map((token) => ({
+      id: token.address,
+      symbol: token.symbol,
+      decimals: token.decimals,
+      sourceRef: `rpc:${stakeChain}:${source.name}#${token.symbol}`,
+      sp: source.sp,
+      anchorValue: token.anchorValue ?? undefined,
+      // Exact preview base (uAsset units per ONE whole token) for the bigint conversion.
+      anchorPreviewBase: token.previewBase?.toString(),
+    })),
+  }));
+}
+
 export async function getParticipationOptions(
   raiseAssetSymbol: string | null,
   execChainId?: number,
@@ -1765,56 +1814,27 @@ export async function getParticipationOptions(
   if (raiseAssetSymbol == null) {
     return { raiseAsset: null, reserves: [], yieldSourceRegistry: [], creditAsset: null };
   }
-  // Config-tier read (low churn, accountless) — cachedConfig serves the last good value across
-  // the 30s TTL and across process restarts (§9).
-  const options = await cachedConfig(
-    `participation:${raiseAssetSymbol}:${execChainId ?? 0}`,
-    async (): Promise<ParticipationOptions> => {
-      // Deployment-table wired: the raise uAsset's paired GenesisCredit (leverage-credit direct
-      // pay) and its PSM pair reserve (face-value direct swap). Stake sources resolve per
-      // execution chain (SP instances differ per chain — slisBNB is BSC-only) and
-      // stay hidden on a chain without them; the registry is chain-read, never faked.
-      const creditAsset = contractAsset(`GenesisCredit.${raiseAssetSymbol}`);
-      const reserve = await psmReserveAsset(raiseAssetSymbol);
-      const stakeChain = TESTNETS.includes(execChainId ?? -1) ? (execChainId as number) : null;
-      const uAssetAddress =
-        stakeChain != null
-          ? deployedContracts(stakeChain)[`UAsset.${raiseAssetSymbol}`]
-          : undefined;
-      const stakeSources =
-        stakeChain != null && uAssetAddress
-          ? (unwrap(await rpc().getStakeSources(stakeChain, uAssetAddress)) ?? [])
-          : [];
-      const yieldSourceRegistry: YieldSource[] = stakeSources.map((source) => ({
-        id: source.sp,
-        sourceRef: `rpc:${stakeChain}:${source.name}`,
-        // deployments instance key minus the contract prefix doubles as the yield-source label —
-        // the brand name has no chain source
-        name: source.name.replace(/^OutrunStakingPosition\./, ''),
-        assets: source.tokens.map((token) => ({
-          id: token.address,
-          symbol: token.symbol,
-          decimals: token.decimals,
-          sourceRef: `rpc:${stakeChain}:${source.name}#${token.symbol}`,
-          sp: source.sp,
-          anchorValue: token.anchorValue ?? undefined,
-          // Exact preview base (uAsset units per ONE whole token) for the bigint conversion.
-          anchorPreviewBase: token.previewBase?.toString(),
-        })),
-      }));
-      return {
-        raiseAsset: {
-          id: `uasset:${raiseAssetSymbol}`,
-          sourceRef: 'lib/web3/chains.ts',
-          symbol: raiseAssetSymbol,
-        },
-        reserves: reserve ? [reserve] : [],
-        yieldSourceRegistry,
-        creditAsset,
-      };
+  // The two halves are independent reads with different scopes (the PSM pair is chain-
+  // agnostic, the stake registry is per execution chain), so they cache apart and start
+  // together; awaiting one before the other stacked their cold-cache rounds.
+  const [reserves, yieldSourceRegistry] = await Promise.all([
+    getSwapReserves(raiseAssetSymbol),
+    cachedConfig(`stake-registry:${raiseAssetSymbol}:${execChainId ?? 0}`, () =>
+      readStakeRegistry(raiseAssetSymbol, execChainId),
+    ).then((sources) => sources ?? []),
+  ]);
+  return {
+    raiseAsset: {
+      id: `uasset:${raiseAssetSymbol}`,
+      sourceRef: 'lib/web3/chains.ts',
+      symbol: raiseAssetSymbol,
     },
-  );
-  return options!;
+    reserves,
+    yieldSourceRegistry,
+    // Deployment-table wired: the raise uAsset's paired GenesisCredit (leverage-credit direct
+    // pay) — table lookup only, no network leg.
+    creditAsset: contractAsset(`GenesisCredit.${raiseAssetSymbol}`),
+  };
 }
 
 function contractAsset(key: string): Asset | null {
