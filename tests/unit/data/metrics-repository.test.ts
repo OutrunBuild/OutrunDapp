@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import {
   CURSOR_VERSION,
+  cursorSigningKey,
   decodeCursor,
   encodeCursor,
   verseListFingerprint,
@@ -247,6 +248,15 @@ describe('cursor', () => {
     const tampered = Buffer.from(JSON.stringify(envelope)).toString('base64url');
 
     expect(decodeCursor(tampered, 'key-a')).toBeNull();
+  });
+
+  it('reads an empty CURSOR_SECRET as unset so a copied template placeholder falls back', () => {
+    vi.stubEnv('CURSOR_SECRET', '');
+    vi.stubEnv('DATABASE_URL', 'postgres://metrics.example');
+    expect(cursorSigningKey()).toBe('postgres://metrics.example');
+    vi.stubEnv('CURSOR_SECRET', 'rotate-me');
+    expect(cursorSigningKey()).toBe('rotate-me');
+    vi.unstubAllEnvs();
   });
 });
 

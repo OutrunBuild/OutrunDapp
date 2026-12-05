@@ -74,10 +74,12 @@ function signatureMatches(actual: string, expected: string): boolean {
 
 /** The key that makes a cursor unforgeable. `DATABASE_URL` is the fallback so a deployment needs
  *  no new secret: the derived tier cannot exist without it, and neither value leaves the server.
- *  `CURSOR_SECRET` exists only to rotate the cursor key independently of the database. Null
- *  (unit tests) keeps the pre-signing behaviour; a production pool cannot exist without a key. */
+ *  `CURSOR_SECRET` exists only to rotate the cursor key independently of the database; an empty
+ *  value counts as unset (the same reading every other env reader here gives it), so a copied
+ *  `.env.example` placeholder falls through. Null (unit tests) keeps the pre-signing behaviour; a
+ *  production pool cannot exist without a key. */
 export function cursorSigningKey(): string | null {
-  return process.env.CURSOR_SECRET ?? process.env.DATABASE_URL ?? null;
+  return process.env.CURSOR_SECRET || process.env.DATABASE_URL || null;
 }
 
 export function encodeCursor(cursor: VerseCursor, key?: string | null): string {
