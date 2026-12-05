@@ -55,9 +55,9 @@ import { Input } from '@/components/ui/input'
  * the two-sided min is the slippage protection → settings gear kept,
  * same as the Add dialog.
  * Output derivation=reverse of Add: quote = burnLP ÷ lpPerQuote, base = quote ÷ ratio;
- * the two PT pools' ratio=anchor-rate derivation sample (see the ptAnchorRatio note below).
- * LP balance=pol-positions myLp four-pool sample;
- * same discipline as Add: the quote is a linear-derivation sample; the CTA arms the real
+ * the two PT pools' ratio=anchor-rate derivation reference (see the ptAnchorRatio note below).
+ * LP balance=pol-positions myLp four-pool reference;
+ * same discipline as Add: the quote is a linear-derivation reference estimate; the CTA arms the real
  * pipeline (disconnected=Connect Wallet clickable to toggle connection,
  * connected=Remove runs prepare → Type-4 / wallet_sendCalls).
  */
@@ -72,11 +72,11 @@ export function PoolRemoveLiquidityDialog({
   locale: Locale
   /** Pool card row data (pool identifier + both sides' symbols) */
   pool: VerseTrade['pools'][number]
-  /** POL/PT position sample (source of LP balance/ratios); null=slot state (balance '--') */
+  /** POL/PT position reference (source of LP balance/ratios); null=slot state (balance '--') */
   pol: PolPosition | null
-  /** Main-pool price: 1 memecoin = price uAsset (used only for main-pool linkage); null=no sample */
+  /** Main-pool price: 1 memecoin = price uAsset (used only for main-pool linkage); null=no reference */
   price: number | null
-  /** uAsset USD sample price; null=hide the USD conversion row */
+  /** uAsset USD reference price; null=hide the USD conversion row */
   uAssetUsd: number | null
   /** Detail page view chain (execution-chain gate + balance probe; SwitchChainCta target) */
   viewChain: number
@@ -138,11 +138,11 @@ export function PoolRemoveLiquidityDialog({
         ? ''
         : trimFractionZeros(formatUnits(lpExact.base, lpExact.decimals))
       : amountToInputString(lpBalance ?? 0)
-  // POL/uAsset pool market price sample (for the POL-denominated side's ≈$ conversion)
+  // POL/uAsset pool market price reference (for the POL-denominated side's ≈$ conversion)
   const polPrice = pol?.marketPricePerPol ?? null
   // An empty quote symbol (unresolved raise asset) renders the base side alone — no "X/ LP" wreckage
   const lpSymbol = `${pool.quoteSymbol ? `${pool.baseSymbol}/${pool.quoteSymbol}` : pool.baseSymbol} LP`
-  // Pool ratio 1 base = ratio quote. The two PT pools use anchor-rate derived samples
+  // Pool ratio 1 base = ratio quote. The two PT pools use anchor-rate derived references
   // (no '--'/slots): 1 PT = uAssetPerPol uAsset (fixed redemption rate); the PT/POL pool then
   // converts via the POL/uAsset market price: 1 PT = uAssetPerPol÷marketPricePerPol POL
   const ptAnchorRatio =
@@ -160,7 +160,7 @@ export function PoolRemoveLiquidityDialog({
     lpExact != null
       ? Number.isFinite(lpVal) && toBaseUnits(lpAmount, lpExact.decimals) > lpExact.base
       : lpBalance != null && lpVal > lpBalance
-  // Both balance reads missing (probe not landed/failed and no sample): the amount cannot be
+  // Both balance reads missing (probe not landed/failed and no reference): the amount cannot be
   // validated, so the CTA stays closed — submitting would only revert on-chain for gas.
   const lpBalanceUnknown = lpExact == null && lpBalance == null
   const executionReady =
@@ -305,7 +305,7 @@ export function PoolRemoveLiquidityDialog({
     if (liquidity > 2n ** 128n - 1n) throw new Error('typed amount above uint128 liquidity')
     const slippageBps = Math.round(slippage * 100)
     // Floors come from the click-time router quote — never from the page-load display
-    // samples: a missing sample must not degrade into a zero floor, and a stale one must
+    // references: a missing reference must not degrade into a zero floor, and a stale one must
     // not become the bound.
     const [{ amountA: quotedBase, amountB: quotedQuote }, [allowance]] = await Promise.all([
       readLiquidityQuote(reader, router, base, quote, liquidity),
@@ -420,12 +420,12 @@ export function PoolRemoveLiquidityDialog({
   }
 
   // Withdrawal derivation=reverse of minting: quote = LP ÷ lpPerQuote; base then converted at
-  // the ratio (missing-sample side falls to the slot). These are the reference estimates;
+  // the ratio (missing-reference side falls to the slot). These are the reference estimates;
   // the live router quote below replaces them while the dialog is open.
-  const sampleQuoteOut =
+  const referenceQuoteOut =
     valid && pool.lpPerQuote != null && pool.lpPerQuote > 0 ? lpVal / pool.lpPerQuote : null
-  const sampleBaseOut =
-    sampleQuoteOut != null && ratio != null && ratio > 0 ? sampleQuoteOut / ratio : null
+  const referenceBaseOut =
+    referenceQuoteOut != null && ratio != null && ratio > 0 ? referenceQuoteOut / ratio : null
   const liveQuote = usePoolRemoveQuote({
     poolId: pool.pool,
     verseId,
@@ -433,8 +433,8 @@ export function PoolRemoveLiquidityDialog({
     lpAmount,
     enabled: open,
   })
-  const quoteOut = liveQuote.quote?.quote ?? sampleQuoteOut
-  const baseOut = liveQuote.quote?.base ?? sampleBaseOut
+  const quoteOut = liveQuote.quote?.quote ?? referenceQuoteOut
+  const baseOut = liveQuote.quote?.base ?? referenceBaseOut
   const displayRatio = liveQuote.quote?.ratio ?? ratio
   // Slippage validation (see getSlippageIssue/slippageToNumber in global/slippage-input):
   // while out of bounds, protected-value derivation falls back to the '--' slot
@@ -476,7 +476,7 @@ export function PoolRemoveLiquidityDialog({
 
   // display formatting goes through global/amount-format (fmtUsd/fmtTokenAmount) — raw float
   // products carry precision noise;
-  // ≈$ conversion prices (in uAsset): base side main pool/POL pool have market price samples,
+  // ≈$ conversion prices (in uAsset): base side main pool/POL pool have market price references,
   // PT side=anchor rate uAssetPerPol;
   // quote side uAsset=1, PT/POL pool=polPrice
   const baseUsdPrice =

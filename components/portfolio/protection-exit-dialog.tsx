@@ -74,7 +74,7 @@ export type ProtectionExitContext = {
  * leg on top). Leg estimation:
  * uAsset = amount×uAssetPerPol; memecoin = amount×uAssetPerPol÷main pool price (derived from the
  * pool price ratio pro-rata); the ≈$ echo shares PolRedeemPtYtDialog's conversion source; missing
- * sample → the row is not rendered. CTA discipline follows the ActionDialogShell family:
+ * reference → the row is not rendered. CTA discipline follows the ActionDialogShell family:
  * disconnected = a clickable Connect, connected = Exit now arms the real pipeline
  * (prepare → Type-4 / wallet_sendCalls), disabled until execution conditions
  * hold; the amount defaults to empty; the insufficient-balance short
@@ -262,7 +262,7 @@ export function ProtectionExitDialog({
         minOutput = `${formatUnits(amountBase, decimals)} ${lpSymbol}`
       } else {
         // Floors come from the router's live quote of this POL/LP burn, not from the page
-        // samples: the pool's current composition decides the settled amounts.
+        // references: the pool's current composition decides the settled amounts.
         const router = session.contracts.MemeverseSwapRouter as Hex | undefined
         if (!router) throw new Error('outrun: MemeverseSwapRouter missing')
         const { base: poolBase, quote: poolQuote } = await resolvePoolTokens(
@@ -341,16 +341,16 @@ export function ProtectionExitDialog({
     }
   }
 
-  // LP mode: the 1:1 main-pool construction identity — no missing-sample slot: 1:1 is exact,
+  // LP mode: the 1:1 main-pool construction identity — no missing-reference slot: 1:1 is exact,
   // no placeholder state
   const lpOut = valid ? parsed : null
   // Split mode: the reference legs from the anchor rate + main-pool price; the live router
   // quote replaces them while the dialog is open (base=memecoin, quote=uAsset).
-  const sampleUOut = valid ? parsed * pol.uAssetPerPol : null
-  const sampleMOut =
+  const referenceUOut = valid ? parsed * pol.uAssetPerPol : null
+  const referenceMOut =
     valid && price != null && price > 0 ? (parsed * pol.uAssetPerPol) / price : null
-  const uOut = liveExit.quote?.quote ?? sampleUOut
-  const mOut = liveExit.quote?.base ?? sampleMOut
+  const uOut = liveExit.quote?.quote ?? referenceUOut
+  const mOut = liveExit.quote?.base ?? referenceMOut
 
   const slippage = slippageToNumber(slippageText)
   const slippageIssue = getSlippageIssue(slippage)

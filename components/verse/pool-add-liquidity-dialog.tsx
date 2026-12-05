@@ -53,18 +53,18 @@ import { Input } from '@/components/ui/input'
  * shell). Mechanism:
  * all four pools unified=router addLiquidity: both sides supplied at the pool ratio, LP tokens
  * minted honoring both sides' desired/min + deadline —
- * LP minted amount = quote side × lpPerQuote (markets sample mint-rate sample,
+ * LP minted amount = quote side × lpPerQuote (markets mint-rate reference,
  * totalSupply/R_quote — the classic v2-style
- * formula; all four pools ship a mint-rate sample so the output always derives; a pool missing
- * the sample would degrade to 0.00 — samples are fabricated to produce numbers,
- * no empty slots).
+ * formula; all four pools carry the chain-derived mint rate so the output always derives; a pool
+ * missing the rate falls to the null slot — the rate derives from on-chain pool legs,
+ * nothing is fabricated).
  * Add Liquidity yields LP, not POL — the mintPOLToken entry, which
  * mints POL 1:1 to the main pool by the added amount, belongs to the Tokenization tab's Mint
  * dialog (PolMintDialog); the two entries are mechanically separate.
- * Ratio linkage: main pool=main-pool price (tokenStats.price), POL/uAsset=sample
- * marketPricePerPol sample, the two PT pools=anchor-rate derivation sample (see the
+ * Ratio linkage: main pool=main-pool price (tokenStats.price), POL/uAsset=the
+ * marketPricePerPol reference, the two PT pools=anchor-rate derivation reference (see the
  * ptAnchorRatio note below).
- * Same discipline as Mint: the quote is a linear-derivation sample; the CTA arms the real
+ * Same discipline as Mint: the quote is a linear-derivation reference estimate; the CTA arms the real
  * pipeline (disconnected=Connect Wallet clickable to toggle connection,
  * connected=Add Liquidity runs prepare → Type-4 / wallet_sendCalls).
  * Receipt legs: `amount0Desired/amount1Desired` are budget caps — the router settles only the
@@ -91,11 +91,11 @@ export function PoolAddLiquidityDialog({
   locale: Locale
   /** Pool card row data (pool identifier + both sides' symbols) */
   pool: VerseTrade['pools'][number]
-  /** POL/PT position sample (source of balances/ratios); null=slot state (balance '--') */
+  /** POL/PT position reference (source of balances/ratios); null=slot state (balance '--') */
   pol: PolPosition | null
-  /** Main-pool price: 1 memecoin = price uAsset (used only for main-pool linkage); null=no sample */
+  /** Main-pool price: 1 memecoin = price uAsset (used only for main-pool linkage); null=no reference */
   price: number | null
-  /** uAsset USD sample price; null=hide the USD conversion row */
+  /** uAsset USD reference price; null=hide the USD conversion row */
   uAssetUsd: number | null
   /** Detail page view chain: the single chain for the balance probe, the pool quote and the
    *  submission (the wallet is silently aligned to it at submit time) */
@@ -201,14 +201,14 @@ export function PoolAddLiquidityDialog({
         : (live?.exact.pt ?? null)
   const quoteExact =
     pool.pool === 'pt-pol' ? (live?.exact.pol ?? null) : (live?.exact.uAsset ?? null)
-  // POL/uAsset pool market price sample (shared by the POL side's ≈$ conversion and the PT/POL pool's quote side)
+  // POL/uAsset pool market price reference (shared by the POL side's ≈$ conversion and the PT/POL pool's quote side)
   const polPrice = pol?.marketPricePerPol ?? null
   // LP name = same pair scope as the pool card + LP suffix (the v4 position system has no ERC20
   // LP naming source of truth;
   // display-layer naming follows industry convention; each of the four pools gets its own name)
   // An empty quote symbol (unresolved raise asset) renders the base side alone — no "X/ LP" wreckage
   const lpSymbol = `${pool.quoteSymbol ? `${pool.baseSymbol}/${pool.quoteSymbol}` : pool.baseSymbol} LP`
-  // 1 base = ratio quote. The two PT pools use anchor-rate derived samples (never
+  // 1 base = ratio quote. The two PT pools use anchor-rate derived references (never
   // non-linked/'--'): 1 PT = uAssetPerPol uAsset (fixed redemption rate);
   // the PT/POL pool then converts via the POL/uAsset market price: 1 PT = uAssetPerPol÷marketPricePerPol POL
   const ptAnchorRatio =
@@ -258,7 +258,7 @@ export function PoolAddLiquidityDialog({
     quoteExact != null
       ? Number.isFinite(quoteVal) && toBaseUnits(quoteAmount, quoteExact.decimals) > quoteExact.base
       : quoteBalance != null && quoteVal > quoteBalance
-  // Both balance reads missing on a leg (probe not landed/failed and no sample): the amount
+  // Both balance reads missing on a leg (probe not landed/failed and no reference): the amount
   // cannot be validated, so the CTA stays closed — submitting would only revert on-chain for gas.
   const baseUnknown = baseExact == null && baseBalance == null
   const quoteUnknown = quoteExact == null && quoteBalance == null
@@ -271,7 +271,7 @@ export function PoolAddLiquidityDialog({
         ? { base: baseVal, quote: baseVal * activeRatio }
         : { base: quoteVal / activeRatio, quote: quoteVal }
       : { base: baseVal, quote: quoteVal }
-  // LP minted = quote side × lpPerQuote (mint rate sample, linear derivation; production reads on-chain values)
+  // LP minted = quote side × lpPerQuote (mint rate reference, linear derivation; production reads on-chain values)
   const lpOut =
     valid && pool.lpPerQuote != null && pool.lpPerQuote > 0
       ? settledAmounts.quote * pool.lpPerQuote
@@ -557,7 +557,7 @@ export function PoolAddLiquidityDialog({
     locale,
   }).concat(addReceivedRows)
 
-  // Two-side linkage: pools with a ratio sample back-compute the other side via ratio (same as
+  // Two-side linkage: pools with a ratio reference back-compute the other side via ratio (same as
   // PolMintDialog, clearing one side also clears the other);
   // ratio missing (PT pools without a pol record) → both sides input independently without interference
   // The derived side formats at its own token decimals (derivedAmountToInputString): a low-priced
@@ -585,8 +585,8 @@ export function PoolAddLiquidityDialog({
   // display formatting goes through global/amount-format (fmtUsd/fmtTokenAmount) — raw float
   // products carry precision noise;
   // ≈$ conversion prices (in uAsset): the settled pair follows the live ratio, so the base side
-  // converts at that SAME ratio — the SSR samples below are only the fallback while no live
-  // read has landed. Converting the linked pair at a stale sample diverged from the quote
+  // converts at that SAME ratio — the SSR references below are only the fallback while no live
+  // read has landed. Converting the linked pair at a stale reference diverged from the quote
   // side's face value until the page data rebuilt. PT/POL pool stays on the anchor rate: its
   // quote side is POL, not the uAsset, so the live ratio there is the wrong unit;
   // quote side uAsset=1, PT/POL pool=polPrice
