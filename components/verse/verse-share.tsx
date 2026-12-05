@@ -119,15 +119,21 @@ export function VerseShare({ locale, verse }: { locale: Locale; verse: Verse }) 
                 {copied ? copy.shareCopied : copy.shareCopyLink}
               </Button>
               {/* The yellow non-solid button=the site-wide standard ax-ghost-cta
-                  (reuse the existing ghost-CTA pattern instead of hand-rolled styles) */}
+                  (reuse the existing ghost-CTA pattern instead of hand-rolled styles).
+                  Rendered as a real anchor, not window.open: some WebKit versions treat any
+                  non-empty windowFeatures string as a popup request (WebKit bug 259093), and the
+                  anchor path also gives middle-click/copy-link semantics. */}
               <Button
                 className="verse-share-card__x ax-ghost-cta"
-                onClick={() => {
-                  window.open(
-                    `https://twitter.com/intent/tweet?text=${encodeURIComponent(tweet)}&url=${encodeURIComponent(shareUrl)}`,
-                    '_blank',
-                  )
-                }}
+                aria-label={copy.shareOnXLabel}
+                nativeButton={false}
+                render={
+                  <a
+                    href={`https://twitter.com/intent/tweet?text=${encodeURIComponent(tweet)}&url=${encodeURIComponent(shareUrl)}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  />
+                }
               >
                 {copy.shareOnX}
                 <XIcon aria-hidden="true" />
