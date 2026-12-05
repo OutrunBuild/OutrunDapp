@@ -2,7 +2,7 @@
 
 > 图例：●=rendered-here（本页渲染可见布局）；○=delegated（全局面承载，本页可触发，括注承载面）；–=N/A。
 > 每个状态至少一个 ● 或承载它的 ○；验收抽查建议行加粗（Wrong network/Kernel delegated/Index lag/User rejected）。
-> 列=`/[verseId]` 含单页四标签（交易台/Liquidity/POL/Vault/DAO）。
+> 列=`/[verseId]` 含单页五标签（交易台/Liquidity/POL/Vault/DAO/Claim）。
 
 ## 矩阵
 
@@ -17,7 +17,7 @@
 | A7 Authorization | – | – | ○ | ○ | ○ | ○ | ○ | ●(GS-4) |
 | A8–A12 交易状态 | – | – | ○ | ○ | ○ | ○ | ○ | ●(GS-4) |
 | T10 跨链在途（在途 / 比平时慢 / 需要你处理 / 无法跟踪 / 已到账） | – | – | – | – | ●（卡片按钮 + 状态弹窗） | – | – | ○(GS-4) |
-| A13 Loading… | – | ● | ● | ● | ● | ● | ● | ○ |
+| A13 Loading… | ●（导航 CTA busy 面） | ● | ● | ● | ● | ● | ● | ○ |
 | A14 Empty | ● | ● | – | ● | ● | ●（无推荐记录空态） | ●（无可领） | – |
 | A15 Error | ● | ● | ● | ● | ● | ● | ● | ○ |
 | B1 Paused | – | – | – | ● | ● | – | ●（PSM 暂停传导） | – |

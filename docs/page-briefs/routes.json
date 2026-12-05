@@ -79,7 +79,7 @@
       "id": "R-04",
       "kind": "route",
       "path": "/memeverse/[verseId]",
-      "responsibility": "Verse 详情单页：头卡（Overview）+交易台持久区（统计条/K 线/Swap）+ 参与面板（普通/杠杆/预购，挂 EF-1/EF-2）+ 签页组 ?tab=liquidity|pol|vault|dao|claim（四常驻签 + 条件第五签 claim——钱包读数落定且有可领卡才渲染，无占位文案；白名单=components/global/routes.ts VERSE_TAB_KEYS；非白名单值回落 liquidity）",
+      "responsibility": "Verse 详情单页：头卡（Overview）+交易台持久区（统计条/K 线/Swap）+ 参与面板（普通/杠杆/预购，挂 EF-1/EF-2）+ 签页组 ?tab=liquidity|pol|vault|dao|claim（五常驻签，第五签 claim=领取中心；白名单=components/global/routes.ts VERSE_TAB_KEYS；非白名单值回落 liquidity）",
       "dynamicParams": [
         "verseId"
       ],

@@ -20,7 +20,7 @@ meta:
 
 ## 主路径摘要
 
-原型用 v0 Plus 与仓库设计 Skills 生成覆盖 7 条产品路由（另含 `/design-system` 工具页）、双语响应式、全状态的 Next.js 原型，验收前不进入业务开发。栈为 Next.js 16、React 19、TypeScript、Tailwind CSS、shadcn/ui、TanStack Query、wagmi 3、viem、Privy 和 Kernel V3.3。Privy 接入 embedded EOA 及 MetaMask、OKX Wallet、Coinbase Wallet、WalletConnect 外部 EOA（外部钱包支持面的实现状态见 §7、§31）。Memeverse 写操作由 EOA 发送 EIP-7702 Type-4，在 Kernel 中原子执行 `approval? → beginAccountSession → Router → endAccountSession`；gas 由用户支付。数据走直接 RPC 与六链 The Graph，ABI 从固定合约 commit 冻结；测试含 Vitest、Playwright、Anvil fork 和测试网，部署 Vercel，监控 Sentry。
+原型用 v0 Plus 与仓库设计 Skills 生成覆盖 7 条产品路由（另含 `/design-system` 工具页）、双语响应式、全状态的 Next.js 原型，验收前不进入业务开发。栈为 Next.js 16、React 19、TypeScript、Tailwind CSS、shadcn/ui、TanStack Query、wagmi 3、viem、Privy 和 Kernel V3.3。Privy 接入 embedded EOA 及 MetaMask、OKX Wallet、Coinbase Wallet、WalletConnect 外部 EOA（外部钱包支持面的实现状态见 §7、§31）。Memeverse 写操作由 EOA 发送 EIP-7702 Type-4，在 Kernel 中原子执行 `approval? → beginAccountSession → Router → endAccountSession`；gas 由用户支付。数据走直接 RPC 与六链 The Graph，ABI 从固定合约 commit 冻结；测试含 Vitest、Playwright、Anvil fork 和测试网，部署 Vercel。
 
 ## 1. 产品目标、术语与阶段门
 
@@ -66,14 +66,14 @@ URL 方案：zh 路径带 `/zh` 前缀；en 为无前缀 canonical（`proxy.ts` 
 | `/`                     | 产品落地页       | Hero 定位（双模块闭环）、营销口径指标证据带、双引擎卡、机制入门与生命周期教育、进入产品 CTA；无个性化摘要 |
 | `/memeverse/explore`    | Memeverse 发现   | Verse 列表（阶段 tab：创世中默认/锁定中/已解锁，不跨阶段混排）、阶段内排序、治理链/资产族/创世模式过滤、搜索、参与规模 |
 | `/memeverse/launch`     | 创建 Memeverse   | 注册参数、symbol 校验、多链选择、费用报价、提交和跨链注册状态                         |
-| `/memeverse/[verseId]`  | Verse 详情单页   | 头卡+判定面板（双门槛/Fast Genesis）+参与面板（Genesis/Preorder/退款/领取）+交易台持久区（统计条/K 线/Swap）+四标签 `?tab=liquidity\|pol\|vault\|dao`（流动性与 LP、POL 铸造/赎回与拆合、收益库赎回、DAO 治理——提案创建/执行外置 Cactus（原 Tally）外链卡，站内不建创建表单；阶段推进/费分发/治理结算均为 permissionless 手动触发，无 keeper） |
+| `/memeverse/[verseId]`  | Verse 详情单页   | 头卡+判定面板（双门槛/Fast Genesis）+参与面板（Genesis/Preorder/退款/领取）+交易台持久区（统计条/K 线/Swap）+五标签 `?tab=liquidity\|pol\|vault\|dao\|claim`（流动性与 LP、POL 铸造/赎回与拆合、收益库赎回、DAO 治理、领取中心；DAO 的提案创建/执行外置 Cactus（原 Tally）外链卡，站内不建创建表单；阶段推进/费分发/治理结算均为 permissionless 手动触发，无 keeper） |
 | `/portfolio`            | 统一资产与活动   | 六链余额、uAsset/SY 资产（行内跨链 BridgeDialog/面值兑换/存入储蓄入口）、CDP 仓位与债务赎回（open-term，`redeem` 唯一减借）、USR 储蓄（suToken）、GenesisCredit、Genesis/POL/PT/YT 凭证、待领取项、跨链在途/滞留提醒（跨链发起并入本页，v1 无独立 bridge 页；交易历史归全局交易中心） |
 | `/referral`             | 推荐返佣         | 邀请链接（/ref/短码样式）、返佣 KPI（累计/待领/人数/费率）、逐币种领取、分账说明（65/25/10）、流水与朋友表 |
 | `/faucet`               | 测试网水龙头     | 三 mock 代币领取（逐 token 24h 冷却/批量）、Get UUSD（PSM 面值 1:1）、生息资产直达创世入口 |
 
 全局交互面包含主网/测试网模式、链选择器（钱包链切换）、钱包选择器、交易中心、跨链消息详情、通知中心和中英文切换。跨链消息详情由交易中心承载；通知中心 v1 延后——待办提醒由 `/portfolio` 可行动区与操作完成 toast 承接（条目保留供后续版本）。全局交互面与页面一并进入高保真验收。
 
-> **产品裁定**：OutStake 模块与品牌对最终用户隐藏，用户仅通过参与 Memeverse 间接使用 OutStake 能力。据此 `/outstake`、`/outstake/[market]`、`/positions` 三条路由撤出页面清单：uAsset 获取（创世质押铸造、PSM 面值兑换）、USR 储蓄、仓位管理与债务赎回作为**嵌入型资产动线**进入 Memeverse 参与流程与 `/portfolio`，以组件级 brief 定义，不设独立品牌页面。导航与文案不得出现 OutStake 字样；uAsset、suToken 等可作为用户资产命名，SY、CDP、PSM、Kernel 等机制词汇仅必要时出现且须经术语表定稿。后续路由演进：详情页四子路由（trade/yield/stake/governance）并入单页四标签（裁定）；创建/发现页并入 `/memeverse/*` 域（裁定）；跨链功能并入 `/portfolio`、无独立 bridge 页（裁定）；新增 `/referral`与 `/faucet`。
+> **产品裁定**：OutStake 模块与品牌对最终用户隐藏，用户仅通过参与 Memeverse 间接使用 OutStake 能力。据此 `/outstake`、`/outstake/[market]`、`/positions` 三条路由撤出页面清单：uAsset 获取（创世质押铸造、PSM 面值兑换）、USR 储蓄、仓位管理与债务赎回作为**嵌入型资产动线**进入 Memeverse 参与流程与 `/portfolio`，以组件级 brief 定义，不设独立品牌页面。导航与文案不得出现 OutStake 字样；uAsset、suToken 等可作为用户资产命名，SY、CDP、PSM、Kernel 等机制词汇仅必要时出现且须经术语表定稿。后续路由演进：详情页四子路由（trade/yield/stake/governance）并入单页标签区（裁定）；创建/发现页并入 `/memeverse/*` 域（裁定）；跨链功能并入 `/portfolio`、无独立 bridge 页（裁定）；新增 `/referral`与 `/faucet`。
 
 ## 3. 前端技术栈
 
@@ -107,14 +107,13 @@ URL 方案：zh 路径带 `/zh` 前缀；en 为无前缀 canonical（`proxy.ts` 
 | Indexing CLI                         | `@graphprotocol/graph-cli`         | 0.98.1                             | 六链 subgraph 构建与发布                                                                                                                                         |
 | Indexing mappings                     | `@graphprotocol/graph-ts`          | 0.38.2                             | subgraph AssemblyScript 映射运行库；以 pnpm workspace 子包安装在 `subgraph/`（`pnpm-workspace.yaml packages` 列入），不进根依赖、不进生产构建（user ruling）        |
 | Unit tests                           | Vitest                             | 4.1.12                             | 领域、数据适配器和组件单测                                                                                                                                       |
-| Test transform                       | vite                               | 8.2.6                              | Vitest 4 必填 peer（`^6                                                                                                                                          |     | ^7  |     | ^8`），测试转译与模块解析，不进入生产构建 |
+| Test transform                       | vite                               | 8.2.6                              | Vitest 4 必填 peer（`^6 \| ^7 \| ^8`），测试转译与模块解析，不进入生产构建 |
 | UI tests                             | Testing Library                    | 16.3.3                             | 语义化组件行为测试                                                                                                                                               |
 | Testing Library peer                 | `@testing-library/dom`             | 10.4.1                             | `@testing-library/react` 16.3.3 必填 peer `^10.0.0`                                                                                                              |
 | Test DOM environment                 | jsdom                              | 30.0.1                             | 组件测试 DOM 环境                                                                                                                                                |
 | End-to-end tests                     | Playwright                         | 1.62.1                             | 双语、响应式冒烟、axe 扫描与门控的钱包交易流程套件                                                                                                                      |
 | Accessibility scan                   | `@axe-core/playwright`             | 4.13.0                             | Playwright e2e 内嵌 axe 无障碍扫描（`pnpm test:e2e` 的组成部分）                                                                                                 |
 | Ethereum Virtual Machine integration | Foundry/Anvil                      | 1.8.5                              | 与合约仓一致的本地链和 fork 测试                                                                                                                                 |
-| Monitoring                           | `@sentry/nextjs`                   | 10.76.2                            | 客户端、服务端、RPC 和交易错误监控                                                                                                                               |
 
 shadcn 组件复制件依赖四个随附样式工具——`class-variance-authority 0.7.1`、`clsx 2.1.1`、`tailwind-merge 3.3.1`、`tw-animate-css 1.4.0`（variant 组合、类名合并与入场动画；版本证据见 §18）。
 
@@ -415,7 +414,7 @@ Memeverse 动态部署的 Memecoin、POL、PT、YT、YieldVault 和 Governor 使
 
 Playwright 只跑 Chromium，两套配置都不自建构建、未进 CI，指向一个已在运行的测试网服务。
 
-- `pnpm test:e2e`（`playwright.config.ts`，`E2E_BASE_URL` 指向运行中的链上服务）：三档视口（1280×800 桌面、860×900 平板、390×844 移动）× 中英文路由表。冒烟（`e2e/smoke.spec.ts`）验每条路由返回成功、外壳渲染、无未捕获的客户端错误，以及 not-found 边界与发现卡跳转详情；axe（`e2e/a11y.spec.ts`）做全量 WCAG 2.0/2.1 A+AA 扫描，对照 `e2e/a11y-baseline.json`，新增违规或节点数上升即失败。没有像素基线，不断言任何链上数值。
+- `pnpm test:e2e`（`playwright.config.ts`，`E2E_BASE_URL` 指向运行中的链上服务）：三档视口（1280×800 桌面、860×900 平板、390×844 移动）× 中英文路由表。冒烟（`e2e/smoke.spec.ts`）验每条路由返回成功、外壳渲染、无未捕获的客户端错误，以及 not-found 边界与发现卡跳转详情；axe（`e2e/a11y.spec.ts`）做全量 WCAG 2.0/2.1 A+AA 扫描——面为中英文路由表加活发现的 verse 详情页（verseId 是链上活数据，pin 死的 id 失效后会静默扫 not-found DOM，故从发现卡活链接进入，测试网无 verse 时显式 skip），对照 `e2e/a11y-baseline.json`，新增违规或节点数上升即失败。没有像素基线，不断言任何链上数值。
 - 钱包边界套件（`playwright.wallet.config.ts`，`WALLET_E2E=1` + Anvil fork + `VERSE_ID` 门控）：真实页面经注入的外部 EOA 形态钱包走完整参与矩阵，batch 在 fork 上执行，钱包侧与链侧双向断言（`e2e/wallet-participation.spec.ts`）。页面不直接访问 fork：钱包 JSON-RPC 经注入 shim 的 Node 桥转发，被 fork 链的浏览器 RPC 读数（余额、额度、授权）由请求路由改答 fork；`VERSE_ID` 须是已部署子图索引、且在 fork 链上仍处 Genesis 的 verse，服务须跑在 `http://localhost:3000`，fork 上游须能在整套运行期间提供归档状态读数（约束见配置头注释）。
 - 账户形态口径为未连接、外部 EOA、embedded EOA、Kernel delegated、unsupported delegation。e2e 覆盖前两种（冒烟与 axe 在未连接状态下跑，钱包套件驱动外部 EOA）；其余形态由 `tests/unit/web3` 的接口级单测与 §11.3 的 fork 套件覆盖。
 - 弹窗、瞬态、交互态、视觉验收与溢出检查不在 e2e，交付前用 `agent-browser` 人工截图自查（`docs/design-system/agent-workflow.md` §3.2）。
@@ -448,7 +447,7 @@ GitHub Actions 是唯一 CI。所有 PR 必须通过：
 
 涉及 ABI、chain、account、Privy、external wallet、EIP-7702、Kernel、交易或 subgraph 的变更增加 Anvil fork 套件，必跑一次，触发清单与命令见 AGENTS.md §9.3；真实测试网实证按轮次人工执行并登记（如 §28）。
 
-机器闸门为 `.githooks` + GitHub Actions 双轨。`.githooks` 已入库（`git config core.hooksPath .githooks` 挂载）：pre-commit 对 staged blob 跑 prettier 与 eslint（staged-blob 语义，`--no-verify` 绕过后须补跑全量）；pre-push 跑全仓 typecheck 与 vitest 全量（vitest 内含全部契约门禁 checker，清单见 `tests/unit/contract-gates.test.ts`）；pre-push 先按推送区间做两项检查（`scripts/push-range-checks.sh`）：命中 `lib/web3/`、`contracts/abi/`、`deployments/`、`subgraph/`、`tests/integration/`、`pnpm-lock.yaml` 时打印 AGENTS.md §9.3 的命令，并在终端交互下要求确认（无终端时只提醒不拦截）；命中依赖面（lockfile、`pnpm-workspace.yaml`、审计登记册、闸脚本）时先跑生产依赖审计闸，闸失败即中止推送（需要 npm audit 端点，故只在相关时跑）。CI 现状为上列契约的先导子集：typecheck、lint、format、vitest、冻结清单完整性、ABI manifest 校验（`scripts/check-abi-manifest.mjs`）、子图 matchstick 套件（`pnpm test:subgraph`）与生产依赖审计闸（`scripts/check-dependency-audit.mjs`，登记册 `docs/security/accepted-advisories.json`，口径见 `docs/engineering/dependency-audit.md`）已接线（lint 存量债已清偿、阻断已恢复，见 §25）；生产构建与 Playwright 原型期走本地 `pnpm build` / `pnpm test:e2e`，未进 CI。
+机器闸门为 `.githooks` + GitHub Actions 双轨。`.githooks` 已入库（`git config core.hooksPath .githooks` 挂载）：pre-commit 对 staged blob 跑 prettier 与 eslint（staged-blob 语义，`--no-verify` 绕过后须补跑全量）；pre-push 跑全仓 typecheck 与 vitest 全量（vitest 内含全部契约门禁 checker，清单见 `tests/unit/contract-gates.test.ts`）；pre-push 先按推送区间做两项检查（`scripts/push-range-checks.sh`）：命中 `lib/web3/`、`contracts/abi/`、`deployments/`、`subgraph/`、`tests/integration/`、`pnpm-lock.yaml` 时打印 AGENTS.md §9.3 的命令，并在终端交互下要求确认（无终端时只提醒不拦截）；命中依赖面（lockfile、`pnpm-workspace.yaml`、审计登记册、闸脚本）时先跑生产依赖审计闸，闸失败即中止推送（需要 npm audit 端点，故只在相关时跑）。CI 现状为上列契约的先导子集：typecheck、lint、format、vitest、冻结清单完整性、ABI manifest 校验（`scripts/check-abi-manifest.mjs`）、子图 matchstick 套件（`pnpm test:subgraph`）、生产依赖审计闸（`scripts/check-dependency-audit.mjs`，登记册 `docs/security/accepted-advisories.json`，口径见 `docs/engineering/dependency-audit.md`）与 §14 的 CSP nonce 证明（独立 job `csp-nonce`：`pnpm build` → `next start` 预览 → `scripts/check-csp-policy.mjs` 自证加三判据，Chromium 经 Playwright 安装；构建失败同样使该 job 失败；构建之后复跑 `scripts/check-architecture-compliance.mjs`——客户端 bundle 泄漏闸依赖构建产物，`gates` job 的 vitest 先于构建、在那里恒为 deferred，只在这个 job 有实效）已接线（lint 存量债已清偿、阻断已恢复，见 §25）；Playwright e2e 套件原型期走本地 `pnpm test:e2e`，未进 CI。
 
 Vercel 环境固定为：
 
@@ -463,6 +462,8 @@ Vercel 环境固定为：
 每个生产部署记录应用 commit、依赖锁文件 hash、ABI 版本和部署 manifest hash。前端故障通过 Vercel 回滚到最近兼容部署；回滚目标必须兼容当前链上代理和 Kernel codehash。没有兼容构建时，应用进入只读维护模式并停止所有写操作。
 
 ## 13. 监控与运维信号
+
+> **实现状态**：已接线（`@sentry/nextjs` 11.23.0）。初始化在 `instrumentation.ts`（服务端）与 `instrumentation-client.ts`（浏览器）；未配置 `NEXT_PUBLIC_SENTRY_DSN` 时 SDK 不启动、不发任何数据。出口只有一个：`lib/monitoring/sanitize-event.ts` 按白名单重建事件，SDK 层同时关掉全部 `dataCollection` 采集并把 integrations 收敛到错误捕获必需项。各调用点的埋点尚未落地，见下文「未落地」。
 
 Sentry 记录脱敏后的：
 
@@ -481,7 +482,11 @@ Sentry 记录脱敏后的：
 - Privy、Alchemy、Infura、Graph 和 Vercel 用量达到 70% 预警、90% 高优先级告警。
 - Kernel implementation、Memeverse/OutStake 代理实现、peer、暂停和 rate-limit 配置发生未登记变化时立即告警。
 
-Sentry 中的钱包地址默认哈希化；只有用户主动复制或进入区块浏览器时展示完整地址。Session Replay 默认关闭。
+Sentry 中的钱包地址不发送：出口清洗把 `0x` 地址、交易哈希与签名替换为占位符，比哈希化更严。只有用户主动复制或进入区块浏览器时展示完整地址。Session Replay 默认关闭且未安装。
+
+CSP 违规报告走同源中转：浏览器的 `report-to` / `report-uri` 指向本站 `/csp-report`，服务端把每个 URL 剥到只剩路径（查询串与 fragment 全部丢弃，覆盖 Privy OAuth 回跳参数与检索词），只保留违规指令、行列号与有界样本，再转发到项目的 security 端点。没有 DSN 时该路由接受后丢弃。
+
+未落地：本节的 RPC、Privy、Type-4、Graph 埋点和告警阈值仍是规格——当前只覆盖页面/RSC/route handler/hydration 错误、进程级未捕获异常与未处理拒绝，以及 CSP 违规。
 
 ## 14. 安全约束
 
@@ -497,7 +502,8 @@ Sentry 中的钱包地址默认哈希化；只有用户主动复制或进入区�
 - 所有写操作先 simulation；免审阅的简单直调（直接 EOA 写）例外——不做站内 eth_call，失败面=钱包自身预检与链上 revert（用户裁定）。Kernel 路径按第 6.3 节标准 Type-4 pipeline 执行，禁止脱离 session batch 模拟 Router。账户、链、EOA nonce、authorization、报价、callData 或 deployment manifest 变化时重新准备；签名后任一交易字段变化必须废弃签名。
 - Approval 默认使用精确额度；只有用户明确选择时才允许无限授权，并提供撤销入口。
 - 内容安全策略（Content Security Policy，CSP）使用 Next.js App Router 的每请求 nonce 模式。Next.js 16 `proxy.ts` 必须用 Web Crypto 为每次请求生成独立高熵 nonce，将同一 nonce 写入 request 的 `x-nonce`、request CSP header 和 response CSP header；`script-src` 固定包含 `'self'`、`'nonce-<request-value>'`、`'strict-dynamic'` 与已登记的 Cloudflare challenge origin，生产环境禁止 `'unsafe-inline'`/`'unsafe-eval'`。根 layout（`app/layout.tsx`）读取 `x-nonce` 并传给显式 `next/script`；Next.js 从 request CSP 自动为 framework/page scripts 附 nonce。Nonce 页面全部动态渲染，明确放弃静态优化、ISR、PPR 和默认 Edge CDN 页面缓存；这一安全取舍不得在实现阶段改回静态模式或 SRI。
-- CSP 的 origin 注册表是 `docs/security/csp-origins.json`，且**只承载三组**被 `proxy.ts` 消费的指令：`frame-src`/`child-src` 允许 `auth.privy.io`、WalletConnect verify 域名和 Cloudflare challenge；`connect-src` 允许 Privy auth/RPC、WalletConnect relay/explorer、`'self'`、浏览器读通道 RPC origin（`lib/web3/browser-rpc.ts` 的端点表；`tests/unit/csp-registry.test.ts` 双向派生锁——端点 origin 必须登记，登记的 RPC origin 不得超出端点表）以及客户端子图 origin `api.studio.thegraph.com`。其余指令（`script-src`/`style-src`/`img-src`/`font-src`/`object-src`/`base-uri`/`form-action`/`frame-ancestors`）以 `proxy.ts` 为唯一所有者，禁止在 JSON 里另写一份（两份取值曾出现 `font-src` 不一致且 JSON 侧从不生效）。六条链的服务端 RPC 与 Graph endpoint 不进浏览器策略（读数走服务端，钱包 provider 自带 RPC），浏览器侧读数只走上述公共读通道，Sentry 只允许从配置 DSN 解析出的 origin；Vercel/其他分析域名默认不加入，启用前必须先在该文件登记 origin 并重新审查。当前 header 未下发 `default-src`/`worker-src`/`manifest-src`（未列指令因此不受约束）；补齐前不得在 JSON 里保留这三项造成"已配置"的错觉。JSON 的 `noncePolicy`/`version`/`runtimeOrigins` 为登记性字段：`noncePolicy.minimumEncodedLength` 是 nonce 形状下界的单一来源、由 `check-csp-policy.mjs` 消费，其余字段仅登记不设运行时消费，`version` 作收缩轮次标记与 `docs/page-briefs/source-map.md` 的 sha256 登记呼应。禁止未登记的 bare `*` 或任意第三方脚本源。CI 必须对两次独立 production 请求证明 nonce 形状有效且互不相同、response CSP 中恰有一个 nonce，并用 Playwright 证明每个可执行 `<script>` 的 DOM `nonce` 与该响应一致；只校验 JSON、只发 `Content-Security-Policy-Report-Only` 或复用 nonce 均失败。
+- CSP 的 origin 注册表是 `docs/security/csp-origins.json`，`directives` **只承载三组**被 `proxy.ts` 消费的指令：`frame-src`/`child-src` 允许 `auth.privy.io`、WalletConnect verify 域名和 Cloudflare challenge；`connect-src` 允许 Privy auth/RPC、WalletConnect relay/explorer、`'self'`、浏览器读通道 RPC origin（`lib/web3/browser-rpc.ts` 的端点表；`tests/unit/csp-registry.test.ts` 双向派生锁——端点 origin 必须登记，登记的 RPC origin 不得超出端点表）以及客户端子图 origin `api.studio.thegraph.com`。注册表的 `runtimeOrigins` 只登记运行时来源，不参与 `directives` 生成：监控项目的 ingest origin 在请求时从 DSN 解析并追加进 `connect-src`（`tests/unit/csp-registry.test.ts` 锁响应侧），CSP 上报指向本站 `/csp-report`。其余指令（`script-src`/`style-src`/`img-src`/`font-src`/`object-src`/`base-uri`/`form-action`/`frame-ancestors`/`report-to`/`report-uri`）以 `proxy.ts` 为唯一所有者，禁止在 JSON 里另写一份（两份取值曾出现 `font-src` 不一致且 JSON 侧从不生效）。六条链的服务端 RPC 与 Graph endpoint 不进浏览器策略（读数走服务端，钱包 provider 自带 RPC），浏览器侧读数只走上述公共读通道；Vercel/其他分析域名默认不加入，启用前必须先在该文件登记 origin 并重新审查。当前 header 未下发 `default-src`/`worker-src`/`manifest-src`（未列指令因此不受约束）；补齐前不得在 JSON 里保留这三项造成"已配置"的错觉。JSON 的 `noncePolicy`/`version`/`runtimeOrigins` 为登记性字段：`noncePolicy.minimumEncodedLength` 是 nonce 形状下界的单一来源、由 `check-csp-policy.mjs` 消费，其余字段仅登记不设运行时消费，`version` 作收缩轮次标记与 `docs/page-briefs/source-map.md` 的 sha256 登记呼应。禁止未登记的 bare `*` 或任意第三方脚本源。CI 必须对两次独立 production 请求证明 nonce 形状有效且互不相同、response CSP 中恰有一个 nonce，并用 Playwright 证明每个可执行 `<script>` 的 DOM `nonce` 与该响应一致；只校验 JSON、只发 `Content-Security-Policy-Report-Only` 或复用 nonce 均失败。
+- 响应头隔离由 `next.config.ts` 的 `headers()` 统一声明，`tests/unit/response-headers.test.ts` 锁值：`X-Frame-Options: DENY` 配 `frame-ancestors 'none'`，`Cross-Origin-Opener-Policy: same-origin-allow-popups` 阻断 opener 引用（XS-Leaks 与跨窗导航）。COOP **不得改为 `same-origin`**：Coinbase Wallet SDK 读该头，取值恰为 `same-origin` 时拒绝工作；`same-origin-allow-popups` 保留站内钱包 popup。取值经真 MetaMask 13.60.0 实测：账户连接、`outrun_account` cookie 与单个 Privy iframe 均不受影响。
 - 前端不得根据 `tx.origin`、URL 地址或客户端参数推断链上权限。
 
 ## 15. 模块完成标准
@@ -511,7 +517,6 @@ Sentry 中的钱包地址默认哈希化；只有用户主动复制或进入区�
 - 写操作包含正确执行上下文的 Type-4 simulation、交易审阅、明确 authorization/transaction 签名阶段和最终结果。
 - ABI、地址、codehash 和起始块来自冻结 manifest。
 - 单元、组件、Playwright、Anvil fork 和适用的真实测试网人工实证通过。
-- Sentry、RPC、Graph、Privy、Kernel 和 external-wallet provider 监控已接入。
 - 页面没有占位文案、未实现按钮或隐藏的核心功能。
 
 在全页面高保真原型已通过的前提下，生产模块按以下边界独立交付：
@@ -535,7 +540,7 @@ Sentry 中的钱包地址默认哈希化；只有用户主动复制或进入区�
 | ABI 或链上实现漂移                    | 代理实现、runtime codehash、ABI hash 与 manifest 不一致             | 构建校验或运行时完整性告警                          | 立即关闭受影响写操作并进入只读；发布匹配的新 manifest 与兼容前端                             |
 | Graph 索引延迟或查询中断              | 安全块落后超过 120 秒或查询错误率超过 1%                            | `_meta.block.number` 差值、Graph 错误率             | 静默降级（聚合历史数据稍旧，无用户可见状态）；余额、授权和交易结果改用 RPC，禁止用陈旧索引判定交易成功 |
 | 跨链消息长时间未完成                  | 源链已确认但目标链事件超过协议预期窗口                              | message age、源/目标链事件差异                      | 保留 Message pending，提供源链 hash 与消息标识；禁止重复发起同一业务动作                     |
-| Kernel/Privy/SDK 出现高危漏洞         | 官方安全公告、独立审查发现或依赖漏洞扫描命中                        | 安全订阅、CI advisory、Sentry 异常模式              | 关闭全部相关写操作，维持只读；固定修复版本、重新审查并要求不兼容 delegation 显式替换         |
+| Kernel/Privy/SDK 出现高危漏洞         | 官方安全公告、独立审查发现或依赖漏洞扫描命中                        | 安全订阅、CI advisory                                | 关闭全部相关写操作，维持只读；固定修复版本、重新审查并要求不兼容 delegation 显式替换         |
 
 ## 17. 成本基线
 
@@ -549,10 +554,9 @@ Sentry 中的钱包地址默认哈希化；只有用户主动复制或进入区�
 | Alchemy                  |                               30M CU/月免费档起 |
 | Infura                   |                          免费档作为 fallback 起 |
 | The Graph Studio/Network |                         100,000 查询/月免费档起 |
-| Sentry                   |                              Developer 免费档起 |
 | GitHub Actions           |            公共仓免费；私有仓按 GitHub 账户额度 |
 
-原型期固定平台成本为 $50/月。主网上线后的最低固定平台成本为 $20/月（Vercel Pro，Type-4 交易由用户支付 gas）；Privy、RPC、Graph、Sentry 和 CI 超额费用按实际流量增加。
+原型期固定平台成本为 $50/月。主网上线后的最低固定平台成本为 $20/月（Vercel Pro，Type-4 交易由用户支付 gas）；Privy、RPC、Graph 和 CI 超额费用按实际流量增加。
 
 ## 18. 版本与维护证据
 
@@ -591,15 +595,14 @@ Sentry 中的钱包地址默认哈希化；只有用户主动复制或进入区�
 - `@types/react 19.2.18`、`@types/react-dom 19.2.5`：[npm](https://www.npmjs.com/package/@types/react/v/19.2.18)、[npm](https://www.npmjs.com/package/@types/react-dom/v/19.2.5)。
 - ESLint `10.9.1`、typescript-eslint `8.68.0`：[ESLint](https://www.npmjs.com/package/eslint/v/10.9.1)、[typescript-eslint](https://www.npmjs.com/package/typescript-eslint/v/8.68.0)、[repository](https://github.com/typescript-eslint/typescript-eslint)。
 - Prettier `3.9.6`：[npm](https://www.npmjs.com/package/prettier/v/3.9.6)、[repository](https://github.com/prettier/prettier)。
-- Sentry JavaScript `10.76.2`：[release](https://github.com/getsentry/sentry-javascript/releases/tag/10.76.2)。
 - Foundry `1.8.5`：[release](https://github.com/foundry-rs/foundry/releases/tag/v1.8.5)，与 Memeverse/OutStake CI 固定版本一致。
 - Vercel Node.js 版本与 Corepack 配置：[Node.js versions](https://vercel.com/docs/functions/runtimes/node-js/node-js-versions)、[build Corepack](https://vercel.com/docs/builds/configure-a-build#corepack)。
 - Next.js App Router nonce CSP 与动态渲染代价：[Content Security Policy guide](https://nextjs.org/docs/app/guides/content-security-policy)；Vercel custom Install Command：[package managers](https://vercel.com/docs/package-managers)、[`vercel.json` installCommand](https://vercel.com/docs/project-configuration/vercel-json#installcommand)。
 - Next.js 16 TypeScript 7 build 使用项目本地 `tsc` CLI：[Using TypeScript 7](https://nextjs.org/docs/pages/api-reference/config/typescript#using-typescript-7)、[`useTypeScriptCli`](https://nextjs.org/docs/app/api-reference/config/next-config-js/useTypeScriptCli)。
-- Privy CSP：[implementation guide](https://docs.privy.io/security/implementation-guide/content-security-policy)；WalletConnect CSP：[official guide](https://github.com/walletconnect/walletconnect-docs/blob/main/docs/advanced/security/content-security-policy.md)；Sentry CSP：[official guide](https://docs.sentry.io/platforms/javascript/common/install/loader/#content-security-policy)。
+- Privy CSP：[implementation guide](https://docs.privy.io/security/implementation-guide/content-security-policy)；WalletConnect CSP：[official guide](https://github.com/walletconnect/walletconnect-docs/blob/main/docs/advanced/security/content-security-policy.md)。
 - ZeroDev Kernel V3.3 外部合约证据：`docs/architecture/kernel-v3.3-evidence.md`、[v3.3 tag](https://github.com/zerodevapp/kernel/tree/v3.3)。
-- Node.js 24 兼容性核验：Next.js `16.4.6` requires `>=20.9.0`；TypeScript `7.0.2` requires `>=16.20.0`；ESLint `10.9.1` supports `>=24`；vite `8.2.6` supports `>=22.12.0`；Vitest `4.1.12` supports `>=24.0.0`；Playwright `1.62.1` requires `>=20`；`@graphprotocol/graph-cli 0.98.1` requires `>=20.18.1`；`@sentry/nextjs 10.76.2` requires `>=18`。阶段 3 必须在 Node `24.20.0` 下完成 frozen install、typecheck、lint、format、test 和 production build，未执行不视为兼容性已证明。
-- Alchemy、Infura、Vercel、GitHub Actions 和 Sentry 托管服务没有可固定的语义版本号：[Alchemy pricing](https://www.alchemy.com/pricing)、[Infura pricing](https://www.infura.io/pricing)、[Vercel pricing](https://vercel.com/pricing)、[GitHub Actions billing](https://docs.github.com/en/billing/managing-billing-for-your-products/managing-billing-for-github-actions/about-billing-for-github-actions)、[Sentry pricing](https://sentry.io/pricing/)。
+- Node.js 24 兼容性核验：Next.js `16.4.6` requires `>=20.9.0`；TypeScript `7.0.2` requires `>=16.20.0`；ESLint `10.9.1` supports `>=24`；vite `8.2.6` supports `>=22.12.0`；Vitest `4.1.12` supports `>=24.0.0`；Playwright `1.62.1` requires `>=20`；`@graphprotocol/graph-cli 0.98.1` requires `>=20.18.1`。阶段 3 必须在 Node `24.20.0` 下完成 frozen install、typecheck、lint、format、test 和 production build，未执行不视为兼容性已证明。
+- Alchemy、Infura、Vercel 和 GitHub Actions 托管服务没有可固定的语义版本号：[Alchemy pricing](https://www.alchemy.com/pricing)、[Infura pricing](https://www.infura.io/pricing)、[Vercel pricing](https://vercel.com/pricing)、[GitHub Actions billing](https://docs.github.com/en/billing/managing-billing-for-your-products/managing-billing-for-github-actions/about-billing-for-github-actions)。
 
 证据分类：上列版本、兼容性、网络支持和价格均来自项目官方 release、npm、源码仓或服务官方文档（vite、Vitest 两项另行复核）；本文不把无法版本化核验的社区讨论声明为社区共识。框架分层、原型载体、逐链基础设施映射、Type-4 simulation 边界和交付门属于架构独立判断，置信度高；月成本仅代表当前公开价格，未来账单预测置信度中，发布前必须按实际 MAU 和用量复核。
 
@@ -738,7 +741,7 @@ MemeverseYTFlashSwapRouter 三测试网补部署（阶段 4「未部署」遗留
 
 ## 33. 架构修订记录（check-csp-policy 建成补录轮）
 
-登记滞后补录：`check-csp-policy.mjs` 已随 `f04daec`建成入仓，自带 `--self-test` 本地自证——§24 勘误「§4 移除未建的 `check-csp-policy.mjs`」的「未建」表述就此翻旧（脚本现已建成，按 §25「既成事实补录」）。运行面两种跑法：`node scripts/check-csp-policy.mjs --base-url http://localhost:4175 [--path /]`（验收 onchain build，脚本自带三条判据，非零退出即失败）与 `node scripts/check-csp-policy.mjs --self-test`（本地自证）；CI 接线按 §12 规划待补，届时由该轮登记。
+登记滞后补录：`check-csp-policy.mjs` 已随 `f04daec`建成入仓，自带 `--self-test` 本地自证——§24 勘误「§4 移除未建的 `check-csp-policy.mjs`」的「未建」表述就此翻旧（脚本现已建成，按 §25「既成事实补录」）。运行面两种跑法：`node scripts/check-csp-policy.mjs --base-url http://localhost:4175 [--path /]`（验收 onchain build，脚本自带三条判据，非零退出即失败）与 `node scripts/check-csp-policy.mjs --self-test`（本地自证）；CI 接线见 §12 的 `csp-nonce` job。
 
 ## 34. 架构修订记录（B1-ADJ-P3-005/006 裁决修复轮）
 
@@ -806,3 +809,14 @@ matchstick 套件从只覆盖少数模块扩到覆盖全部被 manifest 接线�
 - 移除在数据面完成，不是 UI 过滤：`deployments` 与 manifest 双向一致（`check-abi-manifest.mjs` ④），`gen-subgraph-config.mjs` 从部署表重新生成三份 yaml，hub 的 `StakingPositionUusd` datasource 随之消失，`subgraph/src/outstake-eth.ts` 的三条 handler 一并删除。hub 子图以 v1.11 重部署。
 - 副作用：Stake 路由的 yield source 从三项（UUSD / aUSDC / sUSDS）变成两项（`aUSDC` / `sUSDS`）；uAsset 名为 `UUSD` 的那个误导性来源标签随之消失，剩余两项的标签本来就是生息资产名，语义一致。
 - 链上合约与 `OutrunStakedUSDeSY` 部署不变（不可删、不在本仓管辖）；本仓不再有它们的地址与索引入口。
+
+## 42. 架构修订记录（监控接线轮）
+
+把 §13 的监控规格接上，落地范围限于「页面/RSC/route handler/hydration 错误 + 进程级未捕获异常与未处理拒绝 + CSP 违规」：
+
+- 依赖 `@sentry/nextjs` 11.23.0 重新进入运行时依赖（`scripts/check-architecture-compliance.mjs` 的版本白名单同步登记，精确 pin）。安装带入的 `yaml@2.8.1` 有 `GHSA-48c2-rrv3-qjmp`（修复线 ≥2.8.3），三个消费方都把版本钉死在 2.8.1，按依赖审计规则走 `pnpm-workspace.yaml` 的 `overrides`（`yaml@>=2 <2.8.3: 2.8.4`），下界保住 cosmiconfig 的 `yaml@1`；不登记为已接受。
+- 出口收敛：`lib/monitoring/sanitize-event.ts` 按白名单重建事件；`lib/monitoring/sdk-options.ts` 把 integrations 改成「按名保留」的允许列表（浏览器 7 项、服务端 6 项，SDK 以后新增的默认项默认不装），并把 v11 的 `dataCollection` 十二条默认采集逐项关掉（cookie、请求头、请求体、URL 查询参数、局部变量、源码上下文等）。
+- 初始化：`instrumentation.ts` 的 `register` 与 `onRequestError`、`instrumentation-client.ts`；`app/error.tsx` 与 `app/global-error.tsx` 的 `console.error` 换成 `captureException`。未配置 DSN 时 SDK 不启动。
+- 服务端读非 public 的 `SENTRY_DSN` 优先、`NEXT_PUBLIC_SENTRY_DSN` 兜底：`NEXT_PUBLIC_*` 在构建期被内联进两份 bundle，但不在部署平台的进程环境里，换值就得重建；非 public 名是运行时配置，换 DSN 不需要重建。
+- CSP 违规同源中转：`/csp-report` route handler 把每个 URL 剥到只剩路径再转发到项目 security 端点，`proxy.ts` 下发 `report-to` / `report-uri` 与 `Reporting-Endpoints` / `Report-To`；注册表 `directives` 仍只承载三组，运行时来源记在 `runtimeOrigins`。
+- 未覆盖：§13 的 RPC、Privy、Type-4、Graph 埋点与全部告警阈值；这些仍是规格。

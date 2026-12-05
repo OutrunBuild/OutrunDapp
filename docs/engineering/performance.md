@@ -11,7 +11,7 @@
   - 原因：服务端数据走 30s/60s stale-while-revalidate 缓存（`onchain-source.ts` 的 `cachedConfig`、`graph-repository.ts` 的 `cached()`）——TTL 内当次渲染重放交易前数值，TTL 外也是先发旧值、后台 revalidation 落地后无再渲染；subgraph 聚合另叠加索引滞后。
   - **显示链口径**：创世逐链结算，聚合类显示（阈值进度表/参与面板聚合/可预购余量/推进钮标签）跟随**页面渲染链**（`verse.chainId`，即服务端按 `?chain=` 渲染的那条链）——一屏一链，客户端链选择器只写页面链、数据随路由落地一起切；不再按钱包实链或客户端 pick 取值。
     - 基线 = `getVerse` 逐链行 `chainAggregates`；该链的即时值来自客户端探针（浏览器 RPC，钱包无关）。
-    - 个人全链合计（「你的参与」）= 渲染链的钱包 provider 读 + 兄弟链 on-demand server action（`lib/data/verse-reads.ts`）。
+    - 个人全链合计（「你的参与」）= 渲染链的浏览器读通道读（钱包无关，`lib/web3/browser-rpc.ts`） + 兄弟链 on-demand server action（`lib/data/verse-reads.ts`）。
     - 参与地址 = omni 合计（逐链去重计数求和，跨链无身份可用）。
   - **即时层（客户端探针）**：触发 = 账号/链切换，或写信号在**浏览器读通道能服务本笔回执之后**bump；个人值读数走客户端读通道（`lib/web3/browser-rpc.ts` 的公共浏览器 RPC；点击链路/回执同源的读数走钱包 provider），定向重读本次写影响的项、直接更新显示位。
     - 参考实现 = `components/verse/genesis-live.tsx`（`VerseLiveProvider` + `writeNonce` 信号）、faucet `probeRef`、退款行的 confirmed 本地退休（`components/global/refund-claim-retirement.ts`）。
@@ -56,7 +56,7 @@
   - 跨链重试的点击链路：源链回执一次读（重建包）＋ 目的链 payloadHash 一次读；目的 OFT 的 `endpoint()` 取自轮询按「目的链 + OFT」写好的缓存（`readCachedOftEndpoint`）——重试按钮只在轮询读过该 lane 之后出现，所以点击不再读 `endpoint()`（仅缓存冷时现读一次，失败不缓存），两读是先后两层而非并行；两读都成功后才组 spec，按钮从点击到开窗一直是准备态。按钮本身不靠点击时才发现能不能用：轮询在跨过重试门槛后多读一次目的链的 payloadHash 槽位，只有槽位仍被占用才把 `retryReady` 置真，打开弹窗时立即补一轮读数，所以出现的按钮都点得通。
 - **切链延迟只靠客户端路由缓存**：页面数据按 URL 的 `?chain=` 服务端渲染，切链成本一次路由往返；削减它不许靠让余额/报价抢跑（那会造出“余额已切新链、池价还是旧链”的混合屏）。
   - `next.config.ts` `experimental.staleTimes.dynamic = 30`：动态段进客户端路由缓存，30s 内重复切链 / 前进后退 0 次服务端渲染；窗口与数据层 `CONFIG_TTL_MS`（30s）同档，不新增过期层级；写后 `router.refresh()` 照常失效（段缓存 + bfcache 一并清）。
-  - **首次切到某条链仍是一次冷渲染，这是已知成本**。不要用 `router.prefetch()` 假装消除它：AUTO 预取走 PPR 策略，本项目无 PPR/无 `loading.tsx`，调度器会直接 bail、不发页面数据请求（`next/dist/client/components/segment-cache/scheduler.js` 的 LoadingBoundary 分支），只会让人误以为已经预热。要真正消除需要 PPR 或 loading 边界 + 完整 RSC 预热，属独立改造。
+  - **首次切到某条链仍是一次冷渲染，这是已知成本**。不要用 `router.prefetch()` 假装消除它：AUTO 预取走 PPR 策略，本项目无 PPR/无 `loading.tsx`，调度器会直接 bail、不发页面数据请求（`next/dist/client/components/segment-cache/scheduler.js` 的 LoadingBoundary 分支），只会让人误以为已经预热。要真正消除需要 PPR 或 loading 边界 + 完整 RSC 预热，属独立改造。空窗期的可见反馈落在触发它的按钮上：按钮形态的站内导航链接原地进入 busy 态（`NavCta`，登记见 `docs/design-system/components.md`「导航 CTA pending 态」），旧页面留在屏上直到新路由提交，不引入 loading 边界或进度条。
 - **排名表读取路径的预算**（`lib/data/metrics-repository.ts`）：发现页排序列表与首页跨链聚合的主读取路径走只读 Postgres 池；降级阶梯（db → graph → live → none）与口径见 `docs/architecture.md` §9.2 与 metrics spec，本条只钉预算，数值以代码常量为准。
   - 只读池（`readOnlyPoolOptions`）：`max: 2`、`statement_timeout` 5 s（`READ_ONLY_STATEMENT_TIMEOUT_MS`）、客户端 `query_timeout` 6 s（服务端上限 +1 s：不再应答的 socket 先于内核重传预算结算）、`connectionTimeoutMillis` 1 s。
   - 页缓存：`DEFAULT_PAGE_CACHE_TTL_MS` 10 s × `PAGE_CACHE_LIMIT` 200 条；last-good 页 `LAST_GOOD_LIMIT` 128 条，熔断期间回放上一份好页。

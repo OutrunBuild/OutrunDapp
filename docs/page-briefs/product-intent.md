@@ -1,4 +1,4 @@
-# Product Intent（定稿）— 7 路由 + 详情页四标签 + 4 嵌入动线 + 全局交互面
+# Product Intent（定稿）— 7 路由 + 详情页五标签 + 4 嵌入动线 + 全局交互面
 
 > 本文件为产品事实层（PRODUCT.md 只引用不复制）；与 glossary.md、decision-log（docs/design/decision-log.md）共同构成 brief 的强制依据。
 > 依据：OutrunBook（行级引用，路径相对 OutrunBook 根）× architecture.md §2；引用缩写：OB:文件:行 = OutrunBook；SPEC-M/SPEC-S=Memeverse/OutStake 基线 spec（source map M/S 条目）；§=architecture.md；PD-xx=产品拍板决策项。
@@ -40,7 +40,7 @@
 - 最重要的一个决策：**治理链选哪条**（lifecycle.md:22、:36；治理链选择 omnichain.md:13）；次级：是否开快速创世（lifecycle.md:52-54）
 - 信任面：365 天硬锁定（lifecycle.md:62）；协议保留创世判定前调参权限（lifecycle.md:77）
 
-### R-04 `/memeverse/[verseId]` Verse 详情单页（含四标签域）
+### R-04 `/memeverse/[verseId]` Verse 详情单页（含五标签域）
 
 **总览/参与（页面主体）**
 - 目标用户：P1/P2/P4/P5 全参与；三档全覆盖
@@ -71,6 +71,13 @@
 - 完成定义：投票生效 + 激励领取（逾期并入国库不补发 dao-governance.md:51）
 - 最重要的一个决策：**对提案投什么票**；治理合约类提案需超级多数（:65）
 - 时间口径：周期时长读链显示实际配置值+倒计时（PD-09/C4；OB 的 90 天是示例）；激励周期非投票期；启动期不能提案（:66）；gas 提示（:55）
+
+**Claim 标签（`?tab=claim`，领取域）**
+- 目标用户：持有可领权益的参与者——稳健档的标准创世参与者（领初始 YT 与辅助池分成，lifecycle.md:69）、平衡档的杠杆参与者（领杠杆 YT，:70）与预购参与者（线性解锁逐段领，:74）、LP（领累计 LP 费，:73）；执行者为专门角色（触发费分发，:75）
+- 用户任务：集中领取各类权益——YT、辅助池分成、LP 费、预购已解锁部分（lifecycle.md:15，均 From Locked）；触发费用结算（:75）；这是「六步完整退出」的第一步（genesis.md:66-71）
+- 完成定义：可领权益到账（领取交易确认）。已解锁的预购份额不会自动进钱包，须本人发起领取（preorder.md:45）；领到 LP/POL/PT/YT ≠ 完成本金退出（genesis.md:73）
+- 最重要的一个决策：**是否由自己触发费用结算**——非治理链触发需自付跨链费，换主池 uAsset 费 0.25% 的执行激励（现值，lifecycle.md:75）；契约把跨链费与执行激励做成结算池费卡上的两行供用户比较（component-contract.md §38）
+- 机制依据：领取入口 external、按地址记已领（MemeverseLauncherUpgradeable.sol:421 claimNormalYT、:444 claimNormalFees；MemeverseUniswapHookUpgradeable.sol:648 claimFeesCore）；费用结算触发面 redeemAndDistributeFees(verseId, rewardReceiver)（MemeverseLauncherUpgradeable.sol:542，执行激励 :548，费率 :102）；行为契约=component-contract.md §38
 
 ### R-05 `/portfolio` 统一资产与活动
 - 目标用户：P2/P4（多凭证持仓管理）＋全部参与者
