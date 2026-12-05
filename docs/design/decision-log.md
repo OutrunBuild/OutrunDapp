@@ -21,13 +21,13 @@
 
 ## 2026-10-31 文字错位回声单色档统一左上
 
-- **决策**（用户原话要点）：四方向×四色 16 张样张（`echo-probe/`）比选后拍板「左上好看，就按这个方向统一，开干」。
+- **决策**（用户原话要点）：四方向×四色 16 张样张比选后拍板「左上好看，就按这个方向统一，开干」。
 - **效力范围**：
   - `--echo-yellow` / `--echo-magenta` / `--echo-magenta-px` 翻为左上（-x,-y），与既有 `--echo-cyan` / `--echo-success` 合流——全站单色文字回声唯一方向=左上。
   - `--echo-duo`（青左上+品红右下对角对）保留不随统一翻转：故障标题/弹窗标题的双通道分离即其表达内容。
   - chrome 线层回声（`.ax-echo-bar`、顶栏签名线品红下移+左移滞后、page-intro 底部回声线）是线长滞后几何，豁免同向。
   - 品牌 OR symbol 三层级联方向为右下（logo-spec §1）；文字回声方向经样张裁决刻意偏离，以本决议为准。
-- **证据**：`components/design-system/tokens.css`（--echo-* 组及注释）、`echo-probe/`（16 样张+grid.png，临时比对材料，可删）。
+- **证据**：`components/design-system/tokens.css`（--echo-* 组及注释）。
 
 ## 2026-10-31 duo 错位量动态化（min(0.08em, 2px)，随字号自适应）
 
@@ -36,7 +36,7 @@
   - `--echo-duo` 偏移=min(0.08em, 2px)，单 token 自适应，`--echo-duo-sm` 退役；全部 duo 位点（verse ticker / token strip / 登录 tagline / 账户弹窗标题 / 主池交易对 / Explore 卡 symbol / 四个一级页 h1）统一消费同一 token。
   - 实际偏移：18px≈1.44px、20px≈1.6px、22px≈1.76px、≥25px 钉 2px；四个 h1 静态层由 1.8–2.64px 收敛到 2px（回到 1–2px 回声契约的字面口径）。
   - 单色回声维持 1px 硬档体系，不随本决议分档。
-- **证据**：`components/design-system/tokens.css`（--echo-duo min() 公式）、`echo-probe/render-duo.mjs`（四档自适应样张）。
+- **证据**：`components/design-system/tokens.css`（--echo-duo min() 公式）。
 
 
 ## 2026-11-01 Swap 输出只认链上报价，废除线性换算回退
@@ -170,7 +170,7 @@
 
 ## 2026-12-02 组合页仓位行 hover 回声入 token（`--echo-duo-px`）
 
-- **决策**（登记，非新裁定）：凭证区仓位行（`.pf-participation-row[data-kind='position']`）hover/focus-within 时 symbol 回声放大，行为已由 component-contract §29 裁定（「数据符号错位回声放大，不改底色亮度」）；放大态的偏移此前手写在 `app/globals.css` 消费位，未立 token、未登记数值（F-P2-002）。本轮把已落地值原样登记为 `--echo-duo-px`——用户裁定的是「放大」行为，具体数值（青 −2px/−1px、品红 +2px/+1px）为当轮实现值，未经单独裁定；改数只动 token 一处。
+- **决策**（登记，非新裁定）：凭证区仓位行（`.pf-participation-row[data-kind='position']`）hover/focus-within 时 symbol 回声放大，行为已由 component-contract §29 裁定（「数据符号错位回声放大，不改底色亮度」）；放大态的偏移此前手写在 `app/globals.css` 消费位，未立 token、未登记数值。本轮把已落地值原样登记为 `--echo-duo-px`——用户裁定的是「放大」行为，具体数值（青 −2px/−1px、品红 +2px/+1px）为当轮实现值，未经单独裁定；改数只动 token 一处。
 - **效力范围**：
   - `--echo-duo-px`：duo 构成的固定像素档（青左上 + 品红右下，x 取 2px 回声带上限、y 守 1px 硬档，偏移在 1–2px 契约带内）。`--echo-duo`（min(0.08em, 2px) 随字号自适应）与其余五个单色档不变。
   - 「duo 为唯一双向对」改为「双向仅 duo 一族两档」；单色回声仍统一左上。
@@ -179,18 +179,18 @@
 
 ## 2026-12-02 lib 底座不得导入 components 桶；claim-slots 迁 lib/web3
 
-- **决策**（用户裁定「修」）：`lib/data/onchain-source.ts:62` 导入 `@/components/verse/claim-slots`（F-P1-003，全仓唯一 lib→components 边）——数据层经 f31afd5（2026-11-28）就地复用领取中心的 ERC-7201 存储槽公式，属事故性继承而非刻意选址（引入 commit 无选址记录，闸门对本方向不设检查）。本轮把 `claim-slots.ts` 迁至 `lib/web3/`（存储布局属合约接口知识，与 `abis.ts` 同类：跨侧共享的合约知识沉 lib/web3），并登记方向口径：**底座目录（lib/）不得从 UI 桶（components/）导入；跨侧共享的合约知识放 lib/web3，只留 components→lib 方向**。代码内已有先例自觉遵守该方向：`lib/web3/flash-route.ts:22` 为避免 lib→components 导入而结构性复刻 `SwapQuote`。
+- **决策**（用户裁定「修」）：`lib/data/onchain-source.ts:62` 导入 `@/components/verse/claim-slots`（全仓唯一 lib→components 边）——数据层经 f31afd5（2026-11-28）就地复用领取中心的 ERC-7201 存储槽公式，属事故性继承而非刻意选址（引入 commit 无选址记录，闸门对本方向不设检查）。本轮把 `claim-slots.ts` 迁至 `lib/web3/`（存储布局属合约接口知识，与 `abis.ts` 同类：跨侧共享的合约知识沉 lib/web3），并登记方向口径：**底座目录（lib/）不得从 UI 桶（components/）导入；跨侧共享的合约知识放 lib/web3，只留 components→lib 方向**。代码内已有先例自觉遵守该方向：`lib/web3/flash-route.ts:22` 为避免 lib→components 导入而结构性复刻 `SwapQuote`。
 - **效力范围**：
   - `lib/web3/claim-slots.ts`：模块本体原样迁移，无内容改动；4 个 importer 换径（`lib/data/onchain-source.ts`、`components/verse/claim-center.tsx`、`tests/unit/claim-slots.test.ts`、`tests/unit/data/claim-center-net.test.ts`）+ claim-center 与 net 测试两处自述注释同步。
   - 方向口径适用于全仓后续改动；eslint 数据边界闸（components→`@/lib/data`）与本条互补、方向不同；方向治理以本决议为准，暂不新增闸门（合规脚本对目录布局保持 advisory）。
-- **证据**：`lib/web3/claim-slots.ts`（迁移后模块）、`lib/data/onchain-source.ts:62`、`components/verse/claim-center.tsx:77/:92`、`tests/unit/claim-slots.test.ts:16`、`tests/unit/data/claim-center-net.test.ts:19/:91`、`components/design-system/component-contract.md:559`（机制提及改指新址）、`lib/web3/flash-route.ts:22-23`（方向惯例先例）、`docs/review/findings.jsonl` F-P1-003。
+- **证据**：`lib/web3/claim-slots.ts`（迁移后模块）、`lib/data/onchain-source.ts:62`、`components/verse/claim-center.tsx:77/:92`、`tests/unit/claim-slots.test.ts:16`、`tests/unit/data/claim-center-net.test.ts:19/:91`、`components/design-system/component-contract.md:559`（机制提及改指新址）、`lib/web3/flash-route.ts:22-23`（方向惯例先例）、迁移提交 5cfcbad。
 
 ## 2026-12-05 卡片签名表面「雨夜材质」以代码为准收进视觉定稿
 
-- **决策**（用户裁定「以代码为准，所有的文档里有过时的全部都清理干净」）：`DESIGN.md` 的表面分层没有收录卡片签名表面「雨夜材质」，而材质已由 db9b7d7 落在产品卡与 Portfolio 数据面上（F-P2-006）。以代码为准，文档向代码对齐，不改任何样式。
+- **决策**（用户裁定「以代码为准，所有的文档里有过时的全部都清理干净」）：`DESIGN.md` 的表面分层没有收录卡片签名表面「雨夜材质」，而材质已由 db9b7d7 落在产品卡与 Portfolio 数据面上。以代码为准，文档向代码对齐，不改任何样式。
 - **效力范围**：
   - `DESIGN.md` §3.1 新增「卡片签名表面（雨夜材质）」：两层伪元素（湿边方向描边 / 卡面=表面 + 顶缘青光渗 + 品红 135° 角洗 + 噪点镀膜）、卡体 `isolation` 成层、外投影悬浮；产品卡 hover 通电，Portfolio 面板与卡只取静态档。
   - `DESIGN.md` §3.1 的 Signal panel、Data surface 两条按现状改写：挂材质的产品卡以湿边替代 1px 青 tinted 描边；Data surface 的「中性边框」收窄为内部线条，容器挂材质静态档。
   - `DESIGN.md` §7 负面清单：「渐变禁作背景」改为与 `token-contract.md` §2 渐变禁令同口径——依据=签名纹理、已登记材质、分层管辖放行的渐变；按钮默认装饰与日落渐变仍禁。
   - `components/design-system/token-contract.md` §2 渐变禁令的例外由封闭白名单（仅 tokens.css `.ax-*` 签名层）改为指针式三类：签名纹理层、`components.md` 与 `component-contract.md` 已登记的材质与光效、品红分层管辖第 ② ③ 层已允许的面填充与渐变时刻；三类之外新增材质先登记再落地。
-- **证据**：`app/globals.css`（`.trade-chart` / `.swap-panel` / `.pol-mint` / `.verse-tabs` / `.pf-panel` / `.pf-card` 的伪元素组与 hover 档）；`docs/design-system/components.md`（材质逐参数登记）；`components/design-system/component-contract.md`（弹窗壳契约）；`docs/review/fix-log/F-P2-006+F-P2-008.md`。
+- **证据**：`app/globals.css`（`.trade-chart` / `.swap-panel` / `.pol-mint` / `.verse-tabs` / `.pf-panel` / `.pf-card` 的伪元素组与 hover 档）；`docs/design-system/components.md`（材质逐参数登记）；`components/design-system/component-contract.md`（弹窗壳契约）。
