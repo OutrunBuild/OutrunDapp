@@ -32,6 +32,14 @@ describe('EconomyCard participants', () => {
     );
   });
 
+  it('renders a count above the K tier with the shared count unit language', () => {
+    const locked = sampleVerse({ stage: 'locked', omniParticipantCount: 2_004 });
+    const html = renderCard({ ...locked, deployedChainIds: null });
+    expect(html).toContain(
+      `<span>${copy.discovery.participants}</span><b data-numeric="true">2.00 K</b>`,
+    );
+  });
+
   it('degrades to the unavailable copy when the omni count is unknown', () => {
     const locked = sampleVerse({
       stage: 'locked',

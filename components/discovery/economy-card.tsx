@@ -10,6 +10,7 @@ import { ChainLogoMark } from '../global/chain-icons'
 import { verseHref } from '../global/routes'
 import {
   formatAmount,
+  formatCount,
   formatMarketCap,
   formatPercent,
   formatStamp,
@@ -167,7 +168,7 @@ export function EconomyCard({ locale, verse, chains, viewChain, onOpen }: Econom
                 {verse.omniParticipantCount === null ? (
                   <b>{copy.discovery.unavailable}</b>
                 ) : (
-                  <b data-numeric>{formatAmount(verse.omniParticipantCount, locale)}</b>
+                  <b data-numeric>{formatCount(verse.omniParticipantCount)}</b>
                 )}
               </div>
             </div>
@@ -219,7 +220,7 @@ export function EconomyCard({ locale, verse, chains, viewChain, onOpen }: Econom
             <span>{copy.discovery.marketCapShort}</span>
             {/* Derived per chain (genesis = (normal + leveraged principal) × 7 / 10 +
                 preorder, deployed = local supply × local pool price, refund = 0), summed
-                over the readable chains and priced once with the uAsset USD sample — same
+                over the readable chains and priced once with the uAsset USD reference — same
                 source as the detail-page metrics row */}
             <b data-numeric>${formatMarketCap(verse.marketCapUsd)}</b>
           </div>
@@ -233,18 +234,10 @@ export function EconomyCard({ locale, verse, chains, viewChain, onOpen }: Econom
       </header>
 
       <Link className="economy-card__media" href={openHref} aria-label={verse.name}>
-        <span className="economy-card__media-frame">
-          {/* Onchain-registered verses have no bundled media asset (only sample rows ship
-              /verses/*.svg); a 404 hides the img — the empty frame is the null-render slot */}
-          <img
-            src={`/verses/${verse.id}.svg`}
-            alt=""
-            loading="lazy"
-            onError={(event) => {
-              event.currentTarget.style.display = 'none'
-            }}
-          />
-        </span>
+        {/* Media slot's null form: no Verse media source exists yet (the registration uri is
+            a placeholder), so the framed slot renders empty instead of requesting a URL that
+            can only 404 */}
+        <span className="economy-card__media-frame" />
       </Link>
       <div className="economy-card__body">
         <p className="economy-card__chains">
