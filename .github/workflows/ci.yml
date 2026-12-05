@@ -1,7 +1,10 @@
 # Minimal CI: a precursor subset of the scope ruled in docs/architecture.md §12 (typecheck/lint/format/full vitest,
 # with all contract-gate checkers bundled in vitest — the authoritative list is
 # tests/unit/contract-gates.test.ts) + ABI/manifest integrity check + subgraph matchstick suite
-# (ABI check wired in the freeze round); production build and Playwright follow with the full §12 compliance round. Gate policy stays consistent with .githooks/pre-push.
+# (ABI check wired in the freeze round); csp-nonce proves the §14 CSP nonce policy against a production build,
+# then re-runs the architecture compliance gate on it (the client-bundle leak scan is deferred in `gates`,
+# where vitest runs before any build); the Playwright e2e suite follows with the full §12 compliance round.
+# Gate policy stays consistent with .githooks/pre-push.
 name: ci
 on:
   push:
@@ -40,3 +43,54 @@ jobs:
       # ABI/manifest integrity (schema/SHA256/EIP-55/cross-consistency/plaintext key scan, offline, no network;
       # on-chain live codehash verification = release certification, not in CI)
       - run: pnpm node scripts/check-abi-manifest.mjs
+
+  # §14 CSP nonce proof on the production build. The checker's three proofs are the contract itself (two
+  # independent document requests with valid, differing nonces; exactly one nonce in the response CSP;
+  # Playwright: every nonce the served markup carries equals that load's own response nonce), so one
+  # --base-url run satisfies it. --self-test runs first: it proves the checker fails on every tamper mode
+  # on this runner (a vacuously passing proof cannot slip through) and fails fast before the build.
+  csp-nonce:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - run: corepack enable
+      - run: npm install -g corepack@0.34.5
+      - run: node scripts/check-runtime.mjs --strict
+      - run: pnpm install --frozen-lockfile
+      # proof 3 drives Chromium through @playwright/test; the runner image ships no browser
+      - run: pnpm exec playwright install --with-deps chromium
+      - run: node scripts/check-csp-policy.mjs --self-test
+      - run: pnpm build
+      # Post-build architecture compliance: the client-bundle leak gate (check 5) scans .next/static,
+      # so the vitest run in `gates` (no build there) always reports it deferred — this is the one
+      # CI step where that scan is real. Fails the job on any leak.
+      - run: pnpm node scripts/check-architecture-compliance.mjs
+      # Serve the build and prove the policy on it. The server is a step-local background process:
+      # the trap takes it down on every exit path, including a failing proof.
+      - run: |
+          set -euo pipefail
+          pnpm exec next start --port 4175 &
+          server_pid=$!
+          trap 'kill "$server_pid" 2>/dev/null' EXIT
+          # Readiness demands 200 on the document: curl --fail also accepts a 3xx, and a misrouted
+          # preview must fail here rather than inside the prover.
+          ready=0
+          for _ in $(seq 1 60); do
+            if [ "$(curl --silent --output /dev/null --write-out '%{http_code}' http://localhost:4175/)" = "200" ]; then
+              ready=1
+              break
+            fi
+            sleep 1
+          done
+          if [ "$ready" -ne 1 ]; then
+            echo "production preview did not answer 200 on / within 60s" >&2
+            exit 1
+          fi
+          # The base URL stays on localhost: started without --hostname, Next builds the proxy's
+          # request.url from `localhost` and the locale rewrite stays internal. An explicit IP
+          # --hostname turns it into an external rewrite that re-enters proxy.ts and hits the
+          # /en → / 307 branch on every page.
+          node scripts/check-csp-policy.mjs --base-url http://localhost:4175/

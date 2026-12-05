@@ -7,6 +7,10 @@ const nextConfig: NextConfig = {
   // BOTH `next build` and the server process (font-preload.tsx reads it at runtime) to keep a
   // throwaway build away from the running .next — rebuilding .next while a server serves from it
   // mixes old and new chunks. pnpm test:e2e builds nothing and drives an external server (playwright.config.ts).
+  // `next build` also repoints two files at this directory: it adds <distDir>/types/**/*.ts to the
+  // include of tsconfig.json (tracked) and rewrites next-env.d.ts to import its route types. Prefer
+  // building in a throwaway copy of the tree; after an in-tree build, restore both files before
+  // deleting the directory — a dangling next-env.d.ts raises no error under skipLibCheck.
   ...(process.env.NEXT_DIST_DIR ? { distDir: process.env.NEXT_DIST_DIR } : {}),
   // next build must invoke the project's .bin/tsc (TS 7.0.2) for a real type check; type errors must not be ignored.
   experimental: {

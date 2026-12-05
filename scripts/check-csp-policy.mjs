@@ -14,7 +14,8 @@
 // read from the workspace registry while the proofed artifact is the deployed build — a
 // tree/build skew can only shift that shape floor, never origin decisions (the header is
 // still the sole policy surface).
-// CI wiring lands in §12; the script itself only proves the policy locally.
+// CI runs both modes from the csp-nonce job (.github/workflows/ci.yml); against a --base-url the
+// script never starts the target server itself (the self-test's stub servers are its own).
 //
 // Run: node scripts/check-csp-policy.mjs --base-url http://localhost:4175 [--path /]
 // Self-test (tamper modes must exit non-zero): node scripts/check-csp-policy.mjs --self-test
@@ -150,7 +151,10 @@ function stubServer(mode) {
       mode === 'missing'
         ? "script-src 'self'"
         : `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'`;
-    res.writeHead(200, { 'content-security-policy': csp, 'content-type': 'text/html' });
+    // report-only ships a valid policy that the browser only reports, never enforces
+    const header =
+      mode === 'report-only' ? 'content-security-policy-report-only' : 'content-security-policy';
+    res.writeHead(200, { [header]: csp, 'content-type': 'text/html' });
     res.end(
       mode === 'dom-mismatch'
         ? '<html><head><script nonce="bogus">1</script></head><body></body></html>'
@@ -188,11 +192,22 @@ async function runSelfTest() {
   if (mismatch.domMatches.failures.length === 0) {
     failures.push('dom mismatch stub should fail proof 3');
   }
+  // A header-level refusal needs no browser load, so only the two header proofs run here.
+  const reportOnly = await withStub('report-only', async (url) => ({
+    separateNonces: await proofSeparateNonces(url),
+    singleOccurrence: await proofSingleOccurrence(url),
+  }));
+  if (
+    reportOnly.separateNonces.failures.length === 0 ||
+    reportOnly.singleOccurrence.failures.length === 0
+  ) {
+    failures.push('report-only stub should fail proofs 1 and 2');
+  }
   if (failures.length > 0) {
     for (const failure of failures) console.log(`SELF-TEST FAIL: ${failure}`);
     process.exitCode = 1;
   } else {
-    console.log('self-test ok: good passes, all three tamper modes fail');
+    console.log('self-test ok: good passes, all four tamper modes fail');
   }
 }
 
