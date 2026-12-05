@@ -277,23 +277,6 @@ svg {
   transform: translateY(0);
 }
 
-.source-ref {
-  display: block;
-  max-inline-size: 100%;
-  color: var(--color-text-tertiary);
-  font-family: var(--font-data);
-  font-size: var(--text-xs);
-  letter-spacing: 0.01em;
-  line-height: 1.45;
-  opacity: 0.76;
-  overflow-wrap: anywhere;
-  transition: opacity var(--motion-fast) var(--ease-out);
-}
-
-.source-ref:hover {
-  opacity: 1;
-}
-
 .status-dot {
   display: inline-block;
   inline-size: var(--space-2);
@@ -315,17 +298,6 @@ svg {
 
 .status-dot[data-tone='neutral'] {
   background: var(--color-text-tertiary);
-}
-
-.status-cluster {
-  display: flex;
-  align-items: center;
-  margin-inline-start: auto;
-  border: 1px solid var(--color-border);
-  background: var(--color-surface-inset);
-  color: var(--color-text-secondary);
-  font-size: var(--text-sm);
-  letter-spacing: var(--label-tracking);
 }
 
 .chain-dialog__trigger {
@@ -408,15 +380,6 @@ svg {
 }
 
 /* Wallet selector (own dialog shell, rows shared with the chain dialog) */
-.wallet-select__title {
-  margin: 0 0 var(--space-3);
-  font-size: var(--text-md);
-  font-weight: var(--font-weight-semibold);
-  color: var(--color-text);
-  /* Magenta offset echo (same language as .empty-state h3): brand signal
-     within the 1-2px contract */
-  text-shadow: var(--echo-magenta);
-}
 
 .wallet-select__note {
   margin: 0;
@@ -537,19 +500,6 @@ div > .wallet-select__note:last-child {
   block-size: 18px;
 }
 
-.status-cluster > span {
-  display: inline-flex;
-  min-block-size: var(--control-height);
-  align-items: center;
-  gap: var(--space-2);
-  padding-inline: var(--space-3);
-}
-
-.status-cluster__live {
-  color: var(--or-cyan);
-  border-inline-end: 1px solid var(--color-border);
-}
-
 .locale-menu__trigger {
   display: inline-flex;
   min-inline-size: var(--control-height);
@@ -633,25 +583,8 @@ div > .wallet-select__note:last-child {
   color: var(--or-cyan);
 }
 
-/* Account menu (connected identity dropdown): GitHub-style identity header +
-   icon rows + danger row. Layout reuses .locale-menu__item; only the account
-   anatomy below is new. */
-.account-menu__identity {
-  cursor: default;
-  justify-content: flex-start;
-}
-
-.account-menu__identity:hover,
-.account-menu__identity[data-highlighted] {
-  background: none;
-  outline: none;
-}
-
-.account-menu__identity-text {
-  display: grid;
-  gap: var(--space-1);
-  min-inline-size: 0;
-}
+/* Account menu (connected identity dropdown): icon rows + danger row. Layout reuses
+   .locale-menu__item; only the danger-row anatomy below is new. */
 
 .locale-menu__item[data-tone='danger'] {
   color: var(--color-danger);
@@ -873,6 +806,13 @@ div > .wallet-select__note:last-child {
    another press. Its skin is simply its resting one — busy is not the native disabled
    attribute, which would grey it into "this form cannot be used". */
 [data-slot='button'][aria-busy='true'] {
+  pointer-events: none;
+}
+
+/* A link-rendered button wears its paint skin on the plate above the anchor. Once the busy
+   anchor stops taking the pointer, the plate becomes the hit target instead, and its generic
+   hover skin lit up under a button that is supposed to be resting. The plate steps aside too. */
+[data-slot='button-plate']:has([data-slot='button'][aria-busy='true']) {
   pointer-events: none;
 }
 
@@ -1322,7 +1262,6 @@ div > .wallet-select__note:last-child {
   }
 }
 
-.nav-disabled,
 [data-disabled='true'] {
   cursor: not-allowed;
   opacity: 0.5;
@@ -2820,58 +2759,6 @@ div > .wallet-select__note:last-child {
   color: var(--color-text-secondary);
 }
 
-.stage-tabs {
-  display: flex;
-  overflow-x: auto;
-  margin-block-start: var(--space-4);
-  border: 1px solid var(--color-border);
-  background: var(--color-surface-inset);
-}
-
-.stage-tabs a {
-  display: inline-flex;
-  min-block-size: var(--row-height-relaxed);
-  flex: 1 0 auto;
-  align-items: center;
-  justify-content: center;
-  gap: var(--space-2);
-  padding-inline: var(--space-4);
-  border-block-start: var(--line-accent) solid transparent;
-  border-inline-end: 1px solid var(--color-border);
-  color: var(--color-text-secondary);
-  text-decoration: none;
-  transition:
-    color var(--motion-fast) var(--ease-out),
-    background-color var(--motion-fast) var(--ease-out),
-    border-color var(--motion-fast) var(--ease-out);
-}
-
-.stage-tabs a:hover {
-  background: var(--color-surface-raised);
-  color: var(--color-text);
-}
-
-.stage-tabs a[data-active='true'] {
-  border-block-start-color: var(--accent-primary);
-  background: var(--color-surface);
-  box-shadow: inset 0 var(--line-echo) 0 var(--inset-light-yellow);
-  color: var(--accent-primary);
-}
-
-.stage-tabs a span:last-child {
-  color: var(--color-text-tertiary);
-  font-family: var(--font-data);
-  font-size: var(--text-sm);
-}
-
-.discovery-layout {
-  display: grid;
-  grid-template-columns: calc(var(--space-8) * 3.5) minmax(0, 1fr);
-  align-items: start;
-  gap: var(--space-4);
-  margin-block-start: var(--space-4);
-}
-
 [data-slot='field-group'] {
   gap: var(--space-4) !important;
 }
@@ -2949,154 +2836,15 @@ div > .wallet-select__note:last-child {
   border-radius: 0 !important;
 }
 
+/* Listbox focus fill: when the popup is opened by pointer the highlighted option holds DOM focus
+   without :focus-visible, so this fill is its only focus indicator (the global cyan ring still
+   stacks on arrow-key roving). The well tone reuses --color-disabled-bg on purpose: the same dark
+   inset read as the progress tracks */
 [data-slot='select-item']:focus {
   background: var(--color-disabled-bg) !important;
   color: var(--or-cyan) !important;
 }
 
-.filter-note {
-  color: var(--color-warning);
-  font-size: var(--text-sm);
-}
-
-.verse-board {
-  min-inline-size: 0;
-  border: 1px solid var(--color-border-signal);
-  clip-path: polygon(
-    0 0,
-    calc(100% - var(--chamfer-panel)) 0,
-    100% var(--chamfer-panel),
-    100% 100%,
-    0 100%
-  );
-  background: var(--color-surface);
-}
-
-.verse-board__toolbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-4);
-  padding: var(--space-4);
-  border-block-end: 1px solid var(--color-border);
-}
-
-.verse-board__toolbar h2 {
-  font-size: var(--text-md);
-}
-
-.verse-board__toolbar p {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  margin-block-start: var(--space-1);
-  color: var(--color-text-secondary);
-  font-size: var(--text-sm);
-}
-
-.search-form {
-  inline-size: min(100%, calc(var(--space-8) * 5.5));
-}
-
-.search-form__control {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-}
-
-.search-form__control > svg {
-  flex: none;
-  inline-size: var(--text-md);
-  color: var(--or-cyan);
-}
-
-.verse-table-wrap {
-  overflow-x: auto;
-}
-
-.verse-table {
-  inline-size: 100%;
-  border-collapse: collapse;
-  table-layout: fixed;
-}
-
-.verse-table th {
-  block-size: var(--row-height);
-  padding: 0 var(--space-3);
-  border-block-end: 1px solid var(--color-border-signal);
-  color: var(--or-cyan);
-  font-size: var(--text-sm);
-  font-weight: var(--font-weight-medium);
-  text-align: start;
-}
-
-.verse-table th:first-child {
-  inline-size: 30%;
-}
-
-.verse-table th:nth-child(2) {
-  inline-size: 23%;
-}
-
-.verse-table th:nth-child(3) {
-  inline-size: 19%;
-}
-
-.verse-table th:nth-child(4) {
-  inline-size: 20%;
-}
-
-.verse-table th:last-child {
-  inline-size: 8%;
-}
-
-.verse-table td {
-  block-size: calc(var(--row-height-relaxed) * 1.55);
-  padding: var(--space-2) var(--space-3);
-  border-block-end: 1px solid var(--color-border);
-  color: var(--color-text-secondary);
-  vertical-align: middle;
-}
-
-.verse-table tr:last-child td {
-  border-block-end: 0;
-}
-
-.verse-table tbody tr {
-  transition:
-    background-color var(--motion-fast) var(--ease-out),
-    box-shadow var(--motion-fast) var(--ease-out);
-}
-
-.verse-table tbody tr:hover,
-.verse-table tbody tr:focus-within {
-  background: var(--color-surface-raised);
-  box-shadow: inset var(--line-accent) 0 0 var(--or-cyan);
-}
-
-.verse-name {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  color: var(--color-text);
-  text-decoration: none;
-}
-
-.verse-name > span:last-child {
-  min-inline-size: 0;
-}
-
-.verse-name strong,
-.verse-name small {
-  display: block;
-}
-
-.verse-name small {
-  color: var(--color-text-secondary);
-  font-size: var(--text-sm);
-}
-
-.verse-symbol,
 .verse-identity__symbol {
   display: grid;
   flex: none;
@@ -3116,67 +2864,6 @@ div > .wallet-select__note:last-child {
   font-family: var(--font-display);
   font-size: var(--text-lg);
   font-weight: var(--font-weight-bold);
-}
-
-.discovery-progress {
-  display: grid;
-  gap: var(--space-1);
-  font-size: var(--text-sm);
-}
-
-.discovery-progress span {
-  display: flex;
-  justify-content: space-between;
-  gap: var(--space-2);
-}
-
-.discovery-progress b {
-  color: var(--color-text);
-}
-
-.price-change {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-}
-
-.price-change b {
-  color: var(--color-text);
-}
-
-.price-change em {
-  font-style: normal;
-}
-
-.price-change em[data-direction='up'] {
-  color: var(--color-success);
-}
-
-.price-change em[data-direction='down'] {
-  color: var(--color-danger);
-}
-
-.table-open {
-  display: grid;
-  inline-size: var(--control-height);
-  block-size: var(--control-height);
-  place-items: center;
-  border: 1px solid var(--color-border-strong);
-  color: var(--or-cyan);
-  transition:
-    color var(--motion-fast) var(--ease-out),
-    border-color var(--motion-fast) var(--ease-out),
-    background-color var(--motion-fast) var(--ease-out);
-}
-
-.table-open:hover {
-  border-color: var(--or-cyan);
-  background: var(--color-surface-inset);
-  color: var(--color-text);
-}
-
-.table-open svg {
-  inline-size: var(--text-md);
 }
 
 .stage-badge {
@@ -3265,10 +2952,6 @@ div > .wallet-select__note:last-child {
    styling is neutralized by preflight */
 .fast-badge[data-slot='tooltip-trigger'] {
   cursor: help;
-}
-
-.verse-card-list {
-  display: none;
 }
 
 .empty-state {
@@ -3971,10 +3654,6 @@ div > .wallet-select__note:last-child {
   box-shadow: 0 var(--line-echo) 0 var(--stage-next, var(--accent-echo));
 }
 
-.verse-hero > .source-ref {
-  grid-column: 1 / -1;
-}
-
 /* Page-level execution gate (verse detail): the community is not live on the wallet's
    connected network, so the whole workbench/trade area collapses into this slot — the inner
    .empty-state carries the copy and the network-switch CTA */
@@ -4273,10 +3952,6 @@ button.verse-identity__spoke-label:hover {
     0 var(--chamfer-card)
   );
   background: var(--color-surface-kpi);
-}
-
-.threshold-panel > .source-ref {
-  grid-column: 1 / -1;
 }
 
 .threshold-panel__intro h2 {
@@ -5214,7 +4889,7 @@ button.verse-identity__spoke-label:hover {
 .token-strip__chips dd {
   font-family: var(--font-data);
   font-variant-numeric: tabular-nums;
-  /* Value 14px (same basis as the CA pill/price-change precedents,
+  /* Value 14px (same basis as the CA pill precedent,
     same value as the mobile dd) */
   font-size: var(--text-sm);
 }
@@ -5439,12 +5114,6 @@ button.verse-identity__spoke-label:hover {
   }
 }
 
-.candle-chart__svg {
-  display: block;
-  inline-size: 100%;
-  block-size: 100%;
-}
-
 .candle-chart__granularity[data-slot='toggle-group'] {
   gap: 2px;
 }
@@ -5458,29 +5127,6 @@ button.verse-identity__spoke-label:hover {
 .candle-chart__granularity [data-slot='toggle-group-item'][data-pressed] {
   color: var(--accent-primary);
   box-shadow: inset 0 -2px 0 var(--accent-primary);
-}
-
-.candle-chart__svg {
-  inline-size: 100%;
-  block-size: 240px;
-}
-
-.candle-chart__svg .candle--up line,
-.candle-chart__svg .candle--up rect {
-  stroke: var(--color-success);
-  fill: var(--color-success);
-}
-
-.candle-chart__svg .candle--down line,
-.candle-chart__svg .candle--down rect {
-  stroke: var(--color-danger);
-  fill: var(--color-danger);
-}
-
-.candle-chart__axis {
-  fill: var(--color-text-secondary);
-  font-family: var(--font-data);
-  font-size: 12px;
 }
 
 .candle-chart__empty {
@@ -5612,11 +5258,6 @@ button.verse-identity__spoke-label:hover {
   clip-path: none;
   text-align: right;
   field-sizing: content;
-}
-
-.swap-panel__hint {
-  color: var(--color-text-secondary);
-  font-size: var(--text-xs, 0.75rem);
 }
 
 .swap-panel {
@@ -6741,16 +6382,14 @@ button.verse-identity__spoke-label:hover {
    (feTurbulence 5% baked into the SVG, z-1)
    Card body: isolation creates a stacking context (negative-z pseudo-elements sit under the
    content), outer shadow floats;
-   hover powers up (border/light seep/corner wash brighten). Rain streaks, even top light, bottom
-   magenta line, HUD corner marks deprecated
+   hover powers up (border/light seep/corner wash brighten).
    Portfolio extension: the portfolio data surfaces (.pf-panel/.pf-card) adopt the static material's
    two pseudo-elements —
    hover power-up not included (data-layer zero-glow discipline: row-level hover inside the panel
    already carries interaction feedback;
    powering the whole card would wash cyan glow over large areas of the data region)
    The share dialog's project card exits the material group (box-in-box
-   dual material would be the root of the dialog's clutter,
-   replaced by a quiet inset plate — see the .verse-share-card body rule) */
+   dual material would be the root of the dialog's clutter — see the .verse-share-card body rule) */
 .trade-chart::before,
 .swap-panel::before,
 .pol-mint::before,
@@ -6918,7 +6557,6 @@ button.verse-identity__spoke-label:hover {
    a double stroke, anti-aliasing
    on non-integer DPR smeared it into 2-3 cyan bands (edge looked thick and bright); single stroke
    per side */
-.kpi-chips,
 .liquidity-panel__overview,
 .vault-panel__stats,
 .dao-panel__stats,
@@ -6928,7 +6566,6 @@ button.verse-identity__spoke-label:hover {
   gap: var(--space-2);
 }
 
-.kpi-chips > div,
 .liquidity-panel__overview > div,
 .vault-panel__stats > div,
 .dao-panel__stats > div,
@@ -6950,7 +6587,6 @@ button.verse-identity__spoke-label:hover {
   );
 }
 
-.kpi-chips dt,
 .liquidity-panel__overview dt,
 .vault-panel__stats dt,
 .dao-panel__stats dt,
@@ -6961,7 +6597,6 @@ button.verse-identity__spoke-label:hover {
   text-transform: uppercase;
 }
 
-.kpi-chips dd,
 .liquidity-panel__overview dd,
 .vault-panel__stats dd,
 .dao-panel__stats dd,
@@ -7666,12 +7301,6 @@ button.verse-identity__spoke-label:hover {
    row = direction symbol + equation + naturally-sized buttons */
 .pol-card__btns > button {
   flex: 1 1 auto;
-}
-
-.pol-card__note {
-  margin: 0;
-  color: var(--color-text-tertiary);
-  font-size: var(--text-xs);
 }
 
 /* Dividing seam: hairline—Y split symbol—hairline, encoding POL→PT+YT */
@@ -8521,8 +8150,7 @@ button.verse-identity__spoke-label:hover {
 
 /* KPI chip cell content centered as a whole (DAO card, Liquidity
    overview and Yield Vault overview alike) — labels/values horizontally centered;
-   the shared base's justify-items:start untouched (kpi-chips trade-desk stats bar stays
-   left-aligned),
+   the shared base's justify-items:start untouched,
    text-align as a fallback centers wrapped text in narrow cells too;
    padding keeps the shared base's space-2/space-3 (tighter vertical/horizontal padding reads too
    tight); only centering landed */
@@ -9833,12 +9461,6 @@ button.verse-identity__spoke-label:hover {
   color: var(--accent-primary) !important;
 }
 
-.form-warning {
-  padding: var(--space-2) var(--space-3);
-  border: 1px solid var(--color-border-accent);
-  color: var(--color-warning) !important;
-}
-
 .numeric-input {
   font-family: var(--font-data) !important;
   font-variant-numeric: tabular-nums;
@@ -9885,12 +9507,6 @@ button.verse-identity__spoke-label:hover {
   display: grid;
   gap: var(--space-4);
   padding-block-start: var(--space-4);
-}
-
-.participation-review__heading {
-  display: flex;
-  gap: var(--space-3);
-  align-items: center;
 }
 
 /* Review head icon: 32px bordered box (aligned to the CurrentAction head precedent; inner glyph not
@@ -10359,15 +9975,6 @@ button.verse-identity__spoke-label:hover {
   font-weight: var(--font-weight-semibold);
 }
 
-/* Paid row rides the dialog's ledger-row anatomy; the value carries the hero numeral
-   (display-tier numeral face, --text-lg — one step down from num-lg, --pay yellow) */
-.tx-success__paid > span:last-child {
-  font-family: var(--font-num);
-  font-size: var(--text-lg);
-  font-variant-numeric: tabular-nums;
-  line-height: 1.1;
-}
-
 .tx-success > .ax-ghost-cta {
   justify-self: stretch;
 }
@@ -10375,20 +9982,6 @@ button.verse-identity__spoke-label:hover {
    confirm pair occupies, so the action row stays aligned across states */
 .participation-review__actions--single {
   grid-template-columns: minmax(0, 1fr);
-}
-
-.tx-success__summary {
-  margin: 0;
-  color: var(--color-text-secondary);
-}
-
-/* Registration success dialog body (dialog instance only): no ✓ plate, summary and primary CTA
-   centered */
-.create-success-pop__body {
-  display: grid;
-  gap: var(--space-3);
-  justify-items: center;
-  text-align: center;
 }
 
 /* Dialog title beautification (the hero two-tone title language, downgraded): the accent word =
@@ -10785,12 +10378,6 @@ button.verse-identity__spoke-label:hover {
   rotate: 180deg;
 }
 
-.create-disclosure__body {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--space-3);
-}
-
 .create-disclosure__note {
   color: var(--color-text-tertiary);
   font-size: var(--text-sm);
@@ -11097,7 +10684,6 @@ button.verse-identity__spoke-label:hover {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  .create-disclosure__body,
   .create-row--2,
   .create-identity {
     grid-template-columns: minmax(0, 1fr);
@@ -11195,20 +10781,6 @@ button.verse-identity__spoke-label:hover {
   border-block-start: 1px solid var(--color-border);
 }
 
-.stage-action-state {
-  display: flex;
-  min-block-size: calc(var(--space-8) * 4);
-  flex-direction: column;
-  align-items: flex-start;
-  justify-content: center;
-  gap: var(--space-4);
-}
-
-.stage-action-state p {
-  max-inline-size: 60ch;
-  color: var(--color-text-secondary);
-}
-
 .mobile-navigation {
   z-index: var(--z-sticky);
 }
@@ -11222,13 +10794,8 @@ button.verse-identity__spoke-label:hover {
     grid-template-columns: calc(var(--space-8) * 3) minmax(0, 1fr);
   }
 
-  .discovery-layout,
   .verse-workbench {
     grid-template-columns: minmax(0, 1fr);
-  }
-
-  .verse-table th:first-child {
-    inline-size: 34%;
   }
 }
 
@@ -11313,10 +10880,6 @@ button.verse-identity__spoke-label:hover {
 
   .mobile-brand {
     display: block;
-  }
-
-  .status-cluster__live {
-    display: none !important;
   }
 
   /* Iconification (font-size:0) abolished: the product shell copy
@@ -11448,121 +11011,6 @@ button.verse-identity__spoke-label:hover {
   .page-intro {
     align-items: flex-start;
     flex-direction: column;
-  }
-
-  .stage-tabs {
-    margin-inline: calc(var(--space-3) * -1);
-    padding-inline: var(--space-3);
-    border-inline: 0;
-  }
-
-  .stage-tabs a {
-    flex-basis: auto;
-    padding-inline: var(--space-3);
-  }
-
-  .verse-board__toolbar {
-    align-items: stretch;
-    flex-direction: column;
-  }
-
-  .search-form {
-    inline-size: 100%;
-  }
-
-  .search-form__control > svg {
-    display: none;
-  }
-
-  .verse-table-wrap {
-    display: none;
-  }
-
-  .verse-card-list {
-    display: grid;
-    gap: var(--space-3);
-    padding: var(--space-3);
-  }
-
-  .verse-card {
-    display: grid;
-    gap: var(--space-3);
-    padding: var(--space-4);
-    border: 1px solid var(--color-border-signal);
-    clip-path: polygon(
-      0 0,
-      calc(100% - var(--chamfer-panel)) 0,
-      100% var(--chamfer-panel),
-      100% 100%,
-      0 100%
-    );
-    background: var(--color-surface-inset);
-    transition:
-      border-color var(--motion-fast) var(--ease-out),
-      background-color var(--motion-fast) var(--ease-out);
-  }
-
-  .verse-card:hover,
-  .verse-card:focus-within {
-    border-color: var(--color-border-signal-strong);
-    background: var(--color-surface);
-  }
-
-  .verse-card header {
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr) auto;
-    align-items: center;
-    gap: var(--space-3);
-  }
-
-  .verse-card h3 {
-    font-size: var(--text-md);
-  }
-
-  .verse-card header p {
-    color: var(--color-text-secondary);
-    font-size: var(--text-sm);
-  }
-
-  .verse-card__data {
-    padding: var(--space-3);
-    border: 1px solid var(--color-border);
-    background: var(--color-surface);
-  }
-
-  .verse-card dl {
-    display: grid;
-    gap: var(--space-2);
-    margin: 0;
-  }
-
-  .verse-card dl > div {
-    display: flex;
-    justify-content: space-between;
-    gap: var(--space-3);
-  }
-
-  .verse-card dt {
-    color: var(--color-text-secondary);
-  }
-
-  .verse-card dd {
-    margin: 0;
-    text-align: end;
-  }
-
-  .verse-card__open {
-    display: flex;
-    min-block-size: var(--control-height);
-    align-items: center;
-    justify-content: space-between;
-    border-block-start: 1px solid var(--color-border);
-    color: var(--accent-primary);
-    text-decoration: none;
-  }
-
-  .verse-card__open svg {
-    inline-size: var(--text-md);
   }
 
   .verse-hero,
@@ -11732,10 +11180,6 @@ button.verse-identity__spoke-label:hover {
     padding-inline: var(--space-5);
   }
 
-  .product-topbar .status-cluster__network {
-    display: none;
-  }
-
   /* Below 30rem the ignition length halves so the long track doesn't fill narrow screens; the
     marketing shell's padding shrinks to space-3 in step, anchors follow */
   .product-topbar:has(.wallet-control[aria-pressed='true'])::after,
@@ -11760,24 +11204,6 @@ button.verse-identity__spoke-label:hover {
     equally spaced);
     no repeated margin-auto on the actions area here — it would reinsert the elastic gap between
     language|wallet */
-
-  .page-intro > .source-ref {
-    inline-size: 100%;
-  }
-
-  .search-form__control {
-    align-items: stretch;
-    flex-direction: column;
-  }
-
-  .verse-card header {
-    grid-template-columns: auto minmax(0, 1fr);
-  }
-
-  .verse-card header .stage-badge {
-    grid-column: 1 / -1;
-    inline-size: max-content;
-  }
 
   .verse-identity {
     align-items: flex-start;
@@ -12186,27 +11612,6 @@ button.verse-identity__spoke-label:hover {
 
 .pf-panel__body {
   padding: var(--space-2) var(--space-4) var(--space-3);
-}
-
-.pf-panel__footer {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2) var(--space-5);
-  padding: var(--space-2) var(--space-4);
-  border-block-start: 1px solid var(--color-border);
-  background: var(--color-surface-inset);
-  color: var(--color-text-tertiary);
-  font-size: var(--text-xs);
-}
-
-.pf-panel__footer strong {
-  color: var(--color-text-secondary);
-  font-weight: var(--font-weight-semibold);
-}
-
-.pf-panel__footer [data-numeric] {
-  color: var(--color-text-secondary);
 }
 
 /* In-panel tables: outer margin removed; first/last columns align with the nameplate row */
@@ -13502,17 +12907,11 @@ button.pf-action__link {
 }
 
 .pf-participation-row__total,
-.pf-participation-row__voice,
 .pf-participation-row__unlock {
   display: grid;
   justify-items: end;
   gap: 2px;
   min-inline-size: 0;
-}
-
-.pf-participation-row__fees-voice {
-  color: var(--accent-echo);
-  font-size: var(--text-sm);
 }
 
 .pf-participation-row__toggle {
@@ -14036,7 +13435,7 @@ button.pf-action__link {
 @media (max-width: 54rem) {
   /* —— Zone tab strip: sticky under the topbar (clears the 52px topbar: the ≤54rem tier keeps
      min-block-size: var(--topbar-height)),
-     full bleed (the stage-tabs negative-margin precedent) + surface-header/blur; active grammar =
+     full bleed (the lifecycle-tabs negative-margin precedent) + surface-header/blur; active grammar =
      verse-tabs__bar's
      same (yellow text + 3px bottom indicator welded to the strip's lower edge) —— */
   /* Two-class specificity (0,2,0): lightningcss merges the empty-wrapper display:none rules
@@ -14252,10 +13651,6 @@ button.pf-action__link {
     grid-area: total;
     justify-items: end;
   }
-  .pf-participation-row__voice {
-    grid-area: voice;
-    justify-items: start;
-  }
   .pf-participation-row__unlock {
     grid-area: unlock;
     justify-items: start;
@@ -14315,7 +13710,6 @@ button.pf-action__link {
   }
 
   .pf-panel__bar,
-  .pf-panel__footer,
   .pf-assets__group,
   .pf-asset-row,
   .pf-participation-row,
@@ -14536,13 +13930,6 @@ button.pf-action__link {
 
 .economy-card:hover .economy-card__media-frame {
   border-color: var(--stage-color);
-}
-
-.economy-card__media-frame img {
-  display: block;
-  inline-size: 100%;
-  block-size: 100%;
-  object-fit: cover;
 }
 
 /* Card head flex-wrap: when a narrow card can't fit them, market
@@ -15579,10 +14966,6 @@ button.pf-action__link {
   font-family: var(--font-data);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
-}
-
-.ref-friends__col-earned {
-  width: 12.9%;
 }
 
 /* In-card vertical breathing (shrunk): the panel's padding-block

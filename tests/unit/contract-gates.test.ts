@@ -32,17 +32,35 @@ const failureStderr = (cwd: string, script: string) => {
     return typeof stderr === 'string' ? stderr : String(stderr ?? error);
   }
 };
+// throwaway tree for check-css-class-usage: one consumed class in source plus whatever the stylesheet adds
+const classTree = (dir: string, css: string, pattern: string) => {
+  mkdirSync(join(dir, 'app'), { recursive: true });
+  mkdirSync(join(dir, 'components'), { recursive: true });
+  mkdirSync(join(dir, 'lib'), { recursive: true });
+  mkdirSync(join(dir, 'tests', 'support'), { recursive: true });
+  writeFileSync(join(dir, 'app', 'globals.css'), css);
+  writeFileSync(
+    join(dir, 'components', 'x.tsx'),
+    'export const X = () => <span className="live-class" />;\n',
+  );
+  writeFileSync(
+    join(dir, 'tests', 'support', 'css-class-allowlist.json'),
+    JSON.stringify({ dynamic: [{ pattern, reason: 'fixture' }], external: [] }),
+  );
+};
 
-describe('contract gates (design bare values / contrast / design docs / architecture compliance / CJK font subset / CJK copy literals / copy punctuation / subgraph test coverage / subgraph network mapping / contract gates)', () => {
+describe('contract gates (design bare values / contrast / design docs / architecture compliance / CJK font subset / CJK copy literals / copy punctuation / subgraph test coverage / subgraph network mapping / CSS class usage / IDREF targets)', () => {
   it('check-design-bare-values: zero bare values in product code', () => {
     expect(run('check-design-bare-values.mjs')).toContain('0 hits');
   });
   it('check-design-contrast: all tokens.css contrast pairs pass', () => {
     expect(run('check-design-contrast.mjs')).toContain('all pairs pass');
   });
-  it('check-design-docs: docs carry no duplicate rows, overlong lines, narrative dates, or numbered decision references', () => {
+  it('check-design-docs: docs carry no duplicate rows, overlong lines, narrative dates, numbered decision references, or misshapen table rows', () => {
     // components.md §6 updated by appending a row instead of rewriting the
     // existing one → the registry keeps two versions of the same pattern
+    // a content pipe (`a|b` in backticks) or a skipped middle column → cells are
+    // dropped or shifted one column left when the table renders
     expect(run('check-design-docs.mjs')).toContain('all checks passed');
   });
   it('check-design-docs: every predicate passes its positive and negative self-test cases', () => {
@@ -52,7 +70,7 @@ describe('contract gates (design bare values / contrast / design docs / architec
       { encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'] },
     );
     expect(selfTest).not.toContain('FAIL');
-    expect(selfTest.match(/^PASS /gm)?.length).toBe(21);
+    expect(selfTest.match(/^PASS /gm)?.length).toBe(34);
   });
   it('check-architecture-compliance: architecture compliance OK', () => {
     expect(run('check-architecture-compliance.mjs')).toContain('compliance OK');
@@ -227,6 +245,178 @@ describe('contract gates (design bare values / contrast / design docs / architec
       );
       expect(failureStderr(dir, 'check-subgraph-network-mapping.mjs')).toContain(
         'cannot read NETWORKS',
+      );
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+  it('check-css-class-usage: every class in globals.css has a product consumer or an allowlist registration', () => {
+    // A refactor that drops a component's last consumer used to leave its rules in the global
+    // stylesheet — shipped on every page and still reading as an available pattern in the registry.
+    // The token floor keeps a broken walk from passing vacuously: an unreadable stylesheet would
+    // otherwise read as a silent OK.
+    const output = run('check-css-class-usage.mjs');
+    expect(output).toContain('css class usage OK');
+    const tokens = /(\d+) class tokens/.exec(output);
+    expect(tokens).not.toBeNull();
+    expect(Number(tokens?.[1])).toBeGreaterThanOrEqual(800);
+  });
+  it('check-css-class-usage: a registered runtime-composed class passes; keyframe steps and quoted attribute values are not classes', () => {
+    // composed--1 has no literal in source and only passes through its registration
+    const dir = mkdtempSync(join(tmpdir(), 'css-class-usage-'));
+    try {
+      classTree(
+        dir,
+        [
+          '.live-class {',
+          '  color: red;',
+          '}',
+          '',
+          ".live-class[data-x='a.dot'] {",
+          '  color: blue;',
+          '}',
+          '',
+          '.composed--1 {',
+          '  color: red;',
+          '}',
+          '',
+          '@media (max-width: 30rem) {',
+          '  .composed--1 {',
+          '    color: blue;',
+          '  }',
+          '}',
+          '',
+          '@keyframes pulse {',
+          '  from {',
+          '    opacity: 0;',
+          '  }',
+          '}',
+          '',
+        ].join('\n'),
+        '^composed--\\d$',
+      );
+      expect(runIn(dir, 'check-css-class-usage.mjs')).toContain(
+        'css class usage OK: 2 class tokens, 1 live, 1 dynamic, 0 external (1 source files scanned)',
+      );
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+  it('check-css-class-usage: an unconsumed class and a stale registration both fail the gate', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'css-class-usage-'));
+    try {
+      // .dead-class is referenced twice (base + media) and reported once, at its first line
+      classTree(
+        dir,
+        [
+          '.live-class {',
+          '  color: red;',
+          '}',
+          '',
+          '.dead-class {',
+          '  color: red;',
+          '}',
+          '',
+          '@media (max-width: 30rem) {',
+          '  .dead-class {',
+          '    color: blue;',
+          '  }',
+          '}',
+          '',
+          '@keyframes pulse {',
+          '  from {',
+          '    opacity: 0;',
+          '  }',
+          '}',
+          '',
+        ].join('\n'),
+        '^stale-',
+      );
+      const stderr = failureStderr(dir, 'check-css-class-usage.mjs');
+      expect(stderr).toContain(
+        'app/globals.css:5 .dead-class: no consumer under app/, components/, lib/ — delete the rule, or register the token in tests/support/css-class-allowlist.json',
+      );
+      expect(stderr).toContain(
+        'tests/support/css-class-allowlist.json: dynamic[0] /^stale-/ matches no class in app/globals.css — remove the registration',
+      );
+      expect(stderr).toContain(
+        'css class usage failed: 1 class token(s) without a consumer, 1 other problem(s)',
+      );
+      expect(stderr).not.toContain('live-class');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+  it('check-idref-targets: every literal ARIA/label id reference resolves to a literal id', () => {
+    // A dangling aria-labelledby / aria-describedby / htmlFor silently drops the association and
+    // axe reports it as `incomplete`, not a violation — e2e/a11y.spec.ts diffs violations only,
+    // so this class of defect has no other gate. The reference floor keeps a broken walk from
+    // passing vacuously.
+    const output = run('check-idref-targets.mjs');
+    expect(output).toContain('idref targets OK');
+    const refs = /(\d+) literal reference\(s\)/.exec(output);
+    expect(refs).not.toBeNull();
+    expect(Number(refs?.[1])).toBeGreaterThanOrEqual(30);
+  });
+  it('check-idref-targets: a dangling label/description target and a dangling htmlFor both fail the gate', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'idref-targets-'));
+    try {
+      mkdirSync(join(dir, 'app'), { recursive: true });
+      mkdirSync(join(dir, 'components'), { recursive: true });
+      mkdirSync(join(dir, 'lib'), { recursive: true });
+      writeFileSync(
+        join(dir, 'components', 'probe.tsx'),
+        [
+          'export const Probe = ({ flag }: { flag: boolean }) => (',
+          '  <section aria-labelledby="missing-title">',
+          '    <h2 id="present-title">x</h2>',
+          '    <label htmlFor="ghost-input">L</label>',
+          '    <input id="real-input" aria-describedby={flag ? \'help-one\' : undefined} />',
+          '    <span id="help-one" />',
+          '    <div aria-controls={`row-${1}`} />',
+          '  </section>',
+          ');',
+          '',
+        ].join('\n'),
+      );
+      const stderr = failureStderr(dir, 'check-idref-targets.mjs');
+      expect(stderr).toContain(
+        'components/probe.tsx:2: aria-labelledby="missing-title" names an id no element',
+      );
+      expect(stderr).toContain(
+        'components/probe.tsx:4: htmlFor="ghost-input" names an id no element',
+      );
+      // resolved ids and the ternary literal stay clean; the composed template is skipped whole
+      expect(stderr).not.toContain('help-one');
+      expect(stderr).not.toContain('present-title');
+      expect(stderr).not.toContain('real-input');
+      expect(stderr).toContain('idref targets failed: 2 dangling reference(s)');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+  it('check-idref-targets: a plain `const id = "x"` assignment is not an id definition', () => {
+    // The scan is scoped to opening-tag spans for exactly this case: a file-wide regex would let
+    // a string assignment named `id` register as a target and mask the dangling reference.
+    const dir = mkdtempSync(join(tmpdir(), 'idref-assign-'));
+    try {
+      mkdirSync(join(dir, 'app'), { recursive: true });
+      mkdirSync(join(dir, 'components'), { recursive: true });
+      mkdirSync(join(dir, 'lib'), { recursive: true });
+      writeFileSync(
+        join(dir, 'components', 'assign.tsx'),
+        [
+          'export function pick() {',
+          "  const id = 'fake-id';",
+          '  return id;',
+          '}',
+          'export const Bad = () => <div aria-labelledby="fake-id" />;',
+          '',
+        ].join('\n'),
+      );
+      const stderr = failureStderr(dir, 'check-idref-targets.mjs');
+      expect(stderr).toContain(
+        'components/assign.tsx:5: aria-labelledby="fake-id" names an id no element',
       );
     } finally {
       rmSync(dir, { recursive: true, force: true });

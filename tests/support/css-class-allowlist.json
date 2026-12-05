@@ -1,0 +1,18 @@
+{
+  "dynamic": [
+    {
+      "pattern": "^candle-chart__ma--\\d$",
+      "reason": "moving-average index appended at runtime: `candle-chart__ma--${i}` in components/verse/candle-chart.tsx"
+    },
+    {
+      "pattern": "^verse-lifecycle__step--[a-z]+$",
+      "reason": "stage tone appended at runtime: `verse-lifecycle__step--${stage.tone}` in components/home/verse-lifecycle.tsx; the tone-to-token mapping is asserted in tests/unit/verse-lifecycle-tokens.test.ts"
+    }
+  ],
+  "external": [
+    {
+      "pattern": "^reactEasyCrop_CropArea$",
+      "reason": "injected by react-easy-crop; the site only overrides its styles under .logo-crop__stage (components/create/logo-crop-dialog.tsx)"
+    }
+  ]
+}

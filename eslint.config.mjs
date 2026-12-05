@@ -27,6 +27,8 @@ export default tseslint.config(
       '.zcode/**',
       '.impeccable/**',
       '.worktrees/**',
+      // local review-workflow state (fully gitignored — findings/tools/logs never ship)
+      'docs/review/**',
       'vendor/**',
       // AssemblyScript mapping sources + graph codegen output: compiled by @graphprotocol/graph-cli,
       // outside the TS 7 / eslint toolchain (graph build is the gate for these)

@@ -2,7 +2,7 @@
 // Registration doc gate (check:design-docs)
 //
 // Scope: Markdown docs under docs/design-system/ plus the root AGENTS.md for predicates 1-2;
-//        every repo Markdown file (tracked, or untracked but not ignored) for predicates 3-4
+//        every repo Markdown file (tracked, or untracked but not ignored) for predicates 3-5
 // Predicates:
 //   1) FAIL  duplicate pattern-name rows in section 6 of the components doc -- guards against the
 //            "append a new row on update without deleting the old one" accident; a missing or
@@ -25,8 +25,13 @@
 //            (1,000), a hex color (#000) or sitting inside a code span is not a decision
 //            reference. Ignored local trees never reach this predicate because ignored files are
 //            never listed; a new file is checked from the moment it lands, before it is staged.
+//   5) FAIL  any Markdown table row whose cell count differs from its header's -- GFM splits a row
+//            on every unescaped pipe, code spans included, so `a|b` in backticks silently becomes
+//            two cells: excess cells are dropped when the table renders, and a skipped middle
+//            column shifts every later cell one column left. A literal pipe is written `\|`. A
+//            delimiter row that does not match its header means no table renders at all.
 //
-// Self-test: --self-test runs positive and negative cases for all four FAIL predicates.
+// Self-test: --self-test runs positive and negative cases for all five FAIL predicates.
 // Exit code: any FAIL = 1.
 
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
@@ -129,6 +134,83 @@ function findDecisionRefs(files) {
   return hits;
 }
 
+// GFM counts one cell per unescaped pipe, code spans included; the outer pipes are optional.
+function countTableCells(line) {
+  let pipes = 0;
+  for (let i = 0; i < line.length; i++) {
+    if (line[i] !== '|') continue;
+    let backslashes = 0;
+    for (let j = i - 1; line[j] === '\\'; j--) backslashes++;
+    if (backslashes % 2 === 0) pipes++;
+  }
+  const text = line.trim();
+  const leading = text.startsWith('|') ? 1 : 0;
+  const trailing = text.endsWith('|') && !text.endsWith('\\|') ? 1 : 0;
+  return pipes - leading - trailing + 1;
+}
+
+function isDelimiterRow(line) {
+  const text = line.trim();
+  if (!text.includes('-') || !text.includes('|')) return false;
+  return text
+    .replace(/^\|/, '')
+    .replace(/\|$/, '')
+    .split('|')
+    .every((cell) => /^:?-+:?$/.test(cell.trim()));
+}
+
+// A line that starts another block-level structure ends a table instead of joining it: a blank
+// line, a list item, a heading, a block quote, an HTML block, or a fence. Every other non-blank
+// line directly after a table row is swallowed by the table as one more row (verified against
+// markdown-it: `| a | b |\n|---|---|\n| 1 | 2 |\nplain text` parses to three rows, the last with
+// one cell). Such a row is the classic source of dropped or shifted cells, so it must be checked.
+//
+// Known boundary: this predicate only reads top-level tables. A table inside a block quote
+// (`> | a | b |`) or indented under a list item renders just the same, but the `>` prefix and the
+// indentation are not stripped here, so those rows are not checked. No such table exists in this
+// repo today; if one lands, extend this function to strip the container prefix before counting.
+function startsAnotherBlock(line) {
+  return /^\s*(?:[-*+] |\d+[.)] |#{1,6} |>|<|`{3,}|~{3,})/.test(line);
+}
+
+// `files` are [repo-relative path, text] pairs. A table is a pipe line followed by a delimiter row
+// and runs until another block starts; fenced code is never a table.
+function findTableShapeMismatches(files) {
+  const hits = [];
+  for (const [name, text] of files) {
+    const lines = text.split('\n');
+    let fence = null;
+    let header = null;
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i];
+      const marker = line.match(/^ {0,3}(`{3,}|~{3,})/);
+      if (marker) {
+        fence = fence === null ? marker[1][0] : marker[1][0] === fence ? null : fence;
+        header = null;
+        continue;
+      }
+      if (fence !== null) continue;
+      if (header === null) {
+        if (line.includes('|') && i + 1 < lines.length && isDelimiterRow(lines[i + 1])) {
+          header = countTableCells(line);
+          const delimiter = countTableCells(lines[i + 1]);
+          if (delimiter !== header)
+            hits.push(`${name}:${i + 2} (delimiter row ${delimiter} vs header ${header})`);
+        }
+        continue;
+      }
+      if (line.trim() === '' || startsAnotherBlock(line)) {
+        header = null;
+        continue;
+      }
+      // a prose line with no pipe at all still joins the table (GFM), so it is counted too
+      const cells = countTableCells(line);
+      if (cells !== header) hits.push(`${name}:${i + 1} (${cells} vs ${header})`);
+    }
+  }
+  return hits;
+}
+
 function runChecks() {
   const files = [
     ...readdirSync(DOCS_DIR)
@@ -162,6 +244,12 @@ function runChecks() {
   if (decisionRefs.length)
     failures.push(
       `numbered decision references (state the rule in the doc body; decision numbers dangle once the log is purged): ${decisionRefs.join(', ')}`,
+    );
+
+  const tableShape = findTableShapeMismatches(repo);
+  if (tableShape.length)
+    failures.push(
+      `table rows whose cell count differs from the header (a literal pipe is written \\|; excess cells are dropped on render): ${tableShape.join(', ')}`,
     );
 
   return { failures };
@@ -267,6 +355,66 @@ function selfTest() {
       findDecisionRefs([['t.md', 'B4-ADJ-P3-005、verse-020、1,000、#000 10%、`056e4e2459f5`']])
         .length === 0,
     ],
+    [
+      'table shape positive case (an unescaped pipe inside a code span splits a cell)',
+      findTableShapeMismatches([['t.md', '| a | b |\n|---|---|\n| `x|y` | z |']]).length === 1,
+    ],
+    [
+      'table shape positive case (a skipped middle column shifts the later cells left)',
+      findTableShapeMismatches([['t.md', '| a | b | c |\n|---|---|---|\n| 1 | 3 |']]).length === 1,
+    ],
+    [
+      'table shape positive case (a delimiter row narrower than its header: the table does not render)',
+      findTableShapeMismatches([['t.md', '| a | b |\n|---|\n| 1 | 2 |']])[0] ===
+        't.md:2 (delimiter row 1 vs header 2)',
+    ],
+    [
+      'table shape negative case (an escaped pipe is content)',
+      findTableShapeMismatches([['t.md', '| a | b |\n|---|---|\n| `x\\|y` | z |']]).length === 0,
+    ],
+    [
+      'table shape negative case (optional outer pipes and trailing spaces)',
+      findTableShapeMismatches([['t.md', 'a | b\n--- | ---\n1 | 2  \n| 3 | 4']]).length === 0,
+    ],
+    [
+      'table shape negative case (pipe lines inside a fenced code block are not a table)',
+      findTableShapeMismatches([['t.md', '```\n| a | b |\n|---|---|\n| `x|y` |\n```']]).length ===
+        0,
+    ],
+    [
+      'table shape negative case (a pipe line without a delimiter row is not a table)',
+      findTableShapeMismatches([['t.md', '| a | b |\n| `x|y` | z |']]).length === 0,
+    ],
+    [
+      'table shape negative case (a table ends at a blank line or a line without a pipe)',
+      findTableShapeMismatches([['t.md', '| a | b |\n|---|---|\n| 1 | 2 |\n\n| `x|y` | z |']])
+        .length === 0,
+    ],
+    [
+      'table shape positive case (a table indented inside a list item)',
+      findTableShapeMismatches([
+        ['t.md', '- item\n  | a | b |\n  |---|---|\n  | 1 | 2 | 3 |'],
+      ])[0] === 't.md:4 (3 vs 2)',
+    ],
+    [
+      'table shape reports the file, the line and both counts',
+      findTableShapeMismatches([['a.md', '| a | b |\n|---|---|\n| 1 | 2 | 3 |']])[0] ===
+        'a.md:3 (3 vs 2)',
+    ],
+    [
+      'table shape positive case (a prose line right after the table joins it as one more row)',
+      findTableShapeMismatches([['t.md', '| a | b |\n|---|---|\n| 1 | 2 |\nplain text\n']])[0] ===
+        't.md:4 (1 vs 2)',
+    ],
+    [
+      'table shape negative case (a list item ends the table instead of joining it)',
+      findTableShapeMismatches([['t.md', '| a | b |\n|---|---|\n| 1 | 2 |\n- item\n']]).length ===
+        0,
+    ],
+    [
+      'table shape negative case (a heading ends the table instead of joining it)',
+      findTableShapeMismatches([['t.md', '| a | b |\n|---|---|\n| 1 | 2 |\n## h\n']]).length === 0,
+    ],
   ];
   let ok = true;
   for (const [name, pass] of cases) {
@@ -286,5 +434,5 @@ if (failures.length) {
   process.exit(1);
 }
 console.log(
-  'registration doc gate (docs/design-system + AGENTS.md; narrative dates and decision-number refs across all repo md): all checks passed',
+  'registration doc gate (docs/design-system + AGENTS.md; narrative dates, decision-number refs and table shape across all repo md): all checks passed',
 );
