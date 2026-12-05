@@ -26,6 +26,7 @@ import type {
 
 import { getCopy } from '../global/copy'
 import { ChainLogoMark } from '../global/chain-icons'
+import { NavCta } from '../global/nav-cta'
 import { localePath, verseHref } from '../global/routes'
 import {
   clearFiltersHref,
@@ -521,14 +522,13 @@ export function DiscoveryBrowser({
               <h3>{emptyCopy.title}</h3>
               <p>{emptyCopy.body}</p>
             </div>
-            <Button
+            <NavCta
+              locale={locale}
               className="ax-ghost-cta"
               size="lg"
-              nativeButton={false}
-              render={<Link href={emptyCopy.href} />}
-            >
-              {emptyCopy.action}
-            </Button>
+              href={emptyCopy.href}
+              label={emptyCopy.action}
+            />
           </div>
         ) : null}
         {shownVerses.length > 0 ? (

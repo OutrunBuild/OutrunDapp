@@ -1,6 +1,5 @@
 'use client'
 
-import Link from 'next/link'
 import { WalletCards } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
@@ -8,6 +7,7 @@ import type { Locale } from '@/lib/data/site-data'
 
 import { getCopy } from './copy'
 import { useLiveZonePresence } from './live-presence'
+import { NavCta } from './nav-cta'
 import { localePath } from './routes'
 import { useAccountCenter } from './use-account-center'
 
@@ -66,14 +66,13 @@ export function ExploreCta({ locale }: { locale: Locale }) {
   return (
     <div className="empty-state pf-explore-empty">
       <h3>{copy.exploreNote}</h3>
-      <Button
+      <NavCta
+        locale={locale}
         className="ax-ghost-cta"
         size="lg"
-        nativeButton={false}
-        render={<Link href={localePath(locale, '/memeverse/explore')} />}
-      >
-        {copy.exploreCta}
-      </Button>
+        href={localePath(locale, '/memeverse/explore')}
+        label={copy.exploreCta}
+      />
     </div>
   )
 }

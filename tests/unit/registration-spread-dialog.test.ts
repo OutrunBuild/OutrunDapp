@@ -26,6 +26,8 @@ vi.mock('@/lib/data/registration-spread', () => ({
 // jsdom has no App Router, so the stub keeps the anchor semantics the test asserts.
 vi.mock('next/link', () => ({
   default: (props: Record<string, unknown>) => createElement('a', props),
+  // The view CTA (NavCta) reads the link's navigation status; with no router it stays idle.
+  useLinkStatus: () => ({ pending: false }),
 }));
 
 const STARTED_AT = 1_700_000_000;
@@ -96,10 +98,10 @@ describe('RegistrationSpreadDialog', () => {
       { chainId: 84532, registered: true },
     ]);
     renderDialog();
-    // A real anchor with href (base-ui keeps role="button" on it — same markup as the
-    // tx-success CTA): the browser's ctrl/middle-click new-tab affordance comes from the
-    // href itself, not from the ARIA role.
-    const cta = await screen.findByRole('button', { name: 'View verse' });
+    // A real anchor with href: the browser's ctrl/middle-click new-tab affordance comes from the
+    // href itself, and the anchor keeps its native link role because the button primitive drops
+    // the role="button" it injects for non-native render targets that carry an href.
+    const cta = await screen.findByRole('link', { name: 'View verse' });
     expect(cta.tagName).toBe('A');
     expect(cta.getAttribute('href')).toBe('/memeverse/421075');
   });

@@ -1,9 +1,7 @@
-import Link from 'next/link';
-
 import { getCopy } from '@/components/global/copy';
+import { NavCta } from '@/components/global/nav-cta';
 import { RouteFallback } from '@/components/global/route-fallback';
 import { localePath } from '@/components/global/routes';
-import { Button } from '@/components/ui/button';
 import { getDisplayLocale } from '@/lib/locale';
 
 // Root-level boundary: proxy.ts rewrites every external URL to /en/**, so the [locale]
@@ -14,14 +12,13 @@ export default async function NotFound() {
 
   return (
     <RouteFallback tone="neutral" title={copy.notFoundTitle} body={copy.notFoundBody}>
-      <Button
+      <NavCta
+        locale={locale}
         className="ax-ghost-cta"
         size="lg"
-        nativeButton={false}
-        render={<Link href={localePath(locale, '/')} />}
-      >
-        {copy.backHome}
-      </Button>
+        href={localePath(locale, '/')}
+        label={copy.backHome}
+      />
     </RouteFallback>
   );
 }

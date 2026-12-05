@@ -11,7 +11,6 @@
  * movement once it resolves; unresolvable legs keep the click-time quote.
  */
 import { Check } from 'lucide-react'
-import Link from 'next/link'
 import type { Hex } from 'viem'
 
 import type { Locale } from '@/lib/data/site-data'
@@ -20,6 +19,7 @@ import type { ReceiptLogView, TransferSide } from '@/lib/web3/transfer-receipt'
 import { fmtTokenAmountExact } from './amount-format'
 import { getCopy } from './copy'
 import { ActionDialogShell } from './action-dialogs'
+import { NavCta } from './nav-cta'
 import { TxHashLink } from './tx-hash-link'
 import { useReceiptEcho } from './use-receipt-echo'
 import { Button } from '@/components/ui/button'
@@ -132,9 +132,7 @@ export function TxSuccessDialog({
           ) : null}
           <TxHashLink locale={locale} txHash={txHash} txChainId={txChainId} />
           {cta ? (
-            <Button className="ax-ghost-cta" nativeButton={false} render={<Link href={cta.href} />}>
-              {cta.label}
-            </Button>
+            <NavCta className="ax-ghost-cta" locale={locale} href={cta.href} label={cta.label} />
           ) : (
             <Button className="ax-ghost-cta" onClick={() => onOpenChange(false)}>
               {copy.common.close}

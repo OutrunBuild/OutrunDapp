@@ -11,8 +11,9 @@ import { OutrunShell } from '../global/app-shell'
 import { getCopy } from '../global/copy'
 import { MechanismPrimer } from './mechanism-primer'
 import { localePath } from '../global/routes'
+import { NavCta } from '../global/nav-cta'
 import { VerseLifecycle } from './verse-lifecycle'
-import { formatMarketCap } from '../global/signal-ui'
+import { formatCount, formatMarketCap } from '../global/signal-ui'
 
 const OUTRUN_BOOK_URL = 'https://github.com/OutrunBuild/OutrunBook'
 const OUTRUN_GITHUB_URL = 'https://github.com/OutrunBuild'
@@ -102,15 +103,14 @@ export async function HomePage({ locale }: { locale: Locale }) {
           </h1>
           <p className="home-hero__sub">{copy.home.sub}</p>
           <div className="home-hero__actions">
-            <Button
+            <NavCta
+              locale={locale}
               className="ax-ghost-cta"
               size="lg"
-              nativeButton={false}
-              render={<Link href={localePath(locale, '/memeverse/explore')} />}
-            >
-              {copy.home.primaryCta}
-              <ArrowRight data-icon="inline-end" aria-hidden="true" />
-            </Button>
+              href={localePath(locale, '/memeverse/explore')}
+              label={copy.home.primaryCta}
+              trailingIcon={<ArrowRight data-icon="inline-end" aria-hidden="true" />}
+            />
           </div>
         </div>
         <section className="home-proof-band" aria-label={kpi.label}>
@@ -132,7 +132,7 @@ export async function HomePage({ locale }: { locale: Locale }) {
             <span>{kpi.users}</span>
             <strong data-numeric={homeMetrics.participantCount != null ? 'true' : undefined}>
               {homeMetrics.participantCount != null
-                ? formatMarketCap(homeMetrics.participantCount)
+                ? formatCount(homeMetrics.participantCount)
                 : copy.discovery.unavailable}
             </strong>
           </div>
@@ -168,15 +168,14 @@ export async function HomePage({ locale }: { locale: Locale }) {
           <p>{copy.home.finalBody}</p>
         </div>
         <div className="home-final-cta__actions">
-          <Button
+          <NavCta
+            locale={locale}
             className="ax-ghost-cta"
             size="lg"
-            nativeButton={false}
-            render={<Link href={localePath(locale, '/memeverse/explore')} />}
-          >
-            {copy.home.primaryCta}
-            <ArrowRight data-icon="inline-end" aria-hidden="true" />
-          </Button>
+            href={localePath(locale, '/memeverse/explore')}
+            label={copy.home.primaryCta}
+            trailingIcon={<ArrowRight data-icon="inline-end" aria-hidden="true" />}
+          />
           <Button
             variant="outline"
             size="lg"

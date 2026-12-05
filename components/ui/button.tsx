@@ -1,3 +1,4 @@
+import { isValidElement } from 'react'
 import { Button as ButtonPrimitive } from '@base-ui/react/button'
 import { cva, type VariantProps } from 'class-variance-authority'
 
@@ -45,6 +46,20 @@ const buttonVariants = cva(
   },
 )
 
+// A link rendered through the button primitive keeps Base UI's injected role="button" (useButton
+// adds it for every non-native element), which makes AT announce a button while activation
+// navigates and Space does nothing. The role drops for href targets only: a link must keep its
+// native link role and target URL. Non-href render targets (whole-row hit layers) keep
+// role="button" — there the role is correct. An explicit caller role still wins (it spreads
+// after this prop).
+function rendersLinkTarget(nativeButton: boolean | undefined, render: ButtonPrimitive.Props['render']) {
+  return (
+    nativeButton === false &&
+    isValidElement(render) &&
+    (render.props as { href?: unknown } | undefined)?.href != null
+  )
+}
+
 function Button({
   className,
   variant = 'default',
@@ -59,6 +74,7 @@ function Button({
       data-size={size}
       className={cn(buttonVariants({ variant, size, className }))}
       nativeButton={nativeButton}
+      {...(rendersLinkTarget(nativeButton, props.render) ? { role: undefined } : null)}
       {...props}
     />
   )

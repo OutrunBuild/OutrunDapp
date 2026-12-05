@@ -15,10 +15,8 @@
 // - the whole requested set landing flips the head readout to "all chains live".
 
 import { useEffect, useMemo, useRef, useState } from 'react'
-import Link from 'next/link'
 import { Check, LoaderCircle } from 'lucide-react'
 
-import { Button } from '@/components/ui/button'
 import { Dialog } from '@/components/ui/dialog'
 import type { ChainInfo, Locale } from '@/lib/data/site-data'
 import type { ChainRegistrationState } from '@/lib/data/types'
@@ -27,6 +25,7 @@ import { readHubSymbolRegistration, readRegistrationSpread } from '@/lib/data/re
 import { ActionDialogShell } from '../global/action-dialogs'
 import { ChainLogoMark } from '../global/chain-icons'
 import { getCopy } from '../global/copy'
+import { NavCta } from '../global/nav-cta'
 import { verseHref } from '../global/routes'
 
 const POLL_MS = 4000
@@ -206,14 +205,13 @@ export function RegistrationSpreadDialog({
                   the completion, not the button. A real link (render, not onClick+push):
                   Ctrl/middle-click open the detail page in a new tab like any link, a plain
                   click still soft-navigates. */}
-              <Button
+              <NavCta
+                locale={locale}
                 className="ax-ghost-cta"
                 size="lg"
-                nativeButton={false}
-                render={<Link href={verseHref(locale, verseId)} />}
-              >
-                {copy.create.registrationSpreadView}
-              </Button>
+                href={verseHref(locale, verseId)}
+                label={copy.create.registrationSpreadView}
+              />
             </div>
           ) : null}
         </div>
