@@ -499,8 +499,11 @@ export function ClaimCenterProvider({
       liveFailed,
       refresh,
       // Standing tab (user adjudication 2026-11-17, superseding 2026-11-03's conditional
-      // visibility): the fee-distribution card is a permanent face (the sweep trigger exists
-      // for the verse's whole life), so the fifth tab never hides on locked/unlocked pages.
+      // visibility): the fifth tab never hides on locked/unlocked pages. The fee-distribution
+      // card inside it follows its data instead (user adjudication 2026-12-05: a landed
+      // snapshot renders it, a null one drops it), so a claim tab with no cards is a real
+      // face — the panel stays mounted for the life-long sweep trigger and the per-user
+      // claim entries alike.
       tabAvailable: true,
       setTabRetention,
     }),
@@ -1069,8 +1072,11 @@ export function ClaimCenterPanel({
   }
 
   // Fee-distribution legs (page-render snapshot, account-independent): the launcher-held
-  // pool fees the sweep distributes. Empty (or a null read) renders the standing card with
-  // a '--' readout and a disabled CTA — no fees to sweep is a state, not an absence.
+  // pool fees the sweep distributes. The card exists only while the snapshot read exists
+  // (user adjudication 2026-12-05, superseding the standing-card reading): a landed read
+  // with zero fees keeps the card with a '--' readout and a disabled CTA — no fees to
+  // sweep is a state; a null read (environment failure, or a genesis/refund verse where
+  // the pools do not exist) is no data, so the card is absent.
   const settleLegs: ClaimRowLeg[] =
     pendingFees == null
       ? []
@@ -1213,13 +1219,14 @@ export function ClaimCenterPanel({
 
   return (
     <div className="claim-center" {...warmInteraction}>
-      {/* Only two reachable faces: rows (the tab is rendered solely once a read landed with
-          cards — VerseTabs gates visibility on useClaimTabAvailable) and the failed copy of a
-          re-read that failed after success. Connect/wrong-chain/reading/empty slots are gone:
-          those states hide the tab entirely instead of rendering a copy. */}
+      {/* Two reachable faces: the card list (personal rows from the wallet read and/or the
+          fee-distribution card from the page-render snapshot) and the failed copy of a
+          re-read that failed after success. Connect/wrong-chain/reading/empty slots are
+          gone: those states hide the tab entirely instead of rendering a copy. A null fee
+          snapshot is no data, so its card is absent (user adjudication 2026-12-05). */}
       {failed ? (
         <p className="claim-center__empty">{copy.claimFailed}</p>
-      ) : rows.length > 0 || settleLegs.length > 0 || pendingFees != null ? (
+      ) : rows.length > 0 || pendingFees != null ? (
         <ul className="claim-cards">
           {rows.map((row) => (
             <li
@@ -1342,99 +1349,101 @@ export function ClaimCenterPanel({
               </div>
             </li>
           ))}
-          {/* Fee-distribution card (user adjudication 2026-11-17): STANDING — the sweep
-              trigger exists for the verse's whole locked/unlocked life, so this card renders
-              with or without wallet entitlements (protocol-level data, page-render snapshot);
-              every other card stays conditional. No fees pending = the card keeps its place
-              with a '--' readout and a disabled CTA — an empty sweep is a state, not an
-              absence. Card anatomy mirrors the claim cards; the note carries the
-              distribution destinations + executor reward. */}
-          <li className="claim-card" data-kind="fee-settle" data-ready="false">
-            <header className="claim-card__head">
-              <strong className="claim-card__title">{copy.feeSettleTitle}</strong>
-            </header>
-            <div className="claim-card__readout">
-              <div className="claim-card__primary">
-                <span className="pol-label">{copy.feeSettleLabel}</span>
-                {settleLegs.length > 0 ? (
-                  <div className="claim-card__legs">
-                    {settleLegs.map((leg) => (
-                      <div key={leg.symbol} className="claim-card__leg">
-                        <p className="claim-card__amount" data-numeric>
-                          {formatCompactAmount(leg.amount, locale)}{' '}
-                          <span className="claim-card__unit ax-ticker">{leg.symbol}</span>
-                        </p>
-                        {legUsdRow(leg, false)}
-                      </div>
-                    ))}
-                  </div>
-                ) : (
-                  <p className="claim-card__amount" data-numeric>
-                    --
-                  </p>
-                )}
+          {/* Fee-distribution card (user adjudication 2026-11-17, revised 2026-12-05): the
+              sweep trigger exists for the verse's whole locked/unlocked life, but the card
+              follows its data — a landed snapshot renders it with or without wallet
+              entitlements (protocol-level legs, every other card stays conditional), zero
+              fees keep it with a '--' readout and a disabled CTA, and a null snapshot means
+              no data, so the card is absent. Card anatomy mirrors the claim cards; the note
+              carries the distribution destinations + executor reward. */}
+          {pendingFees != null ? (
+            <li className="claim-card" data-kind="fee-settle" data-ready="false">
+              <header className="claim-card__head">
+                <strong className="claim-card__title">{copy.feeSettleTitle}</strong>
+              </header>
+              <div className="claim-card__readout">
+                <div className="claim-card__primary">
+                  <span className="pol-label">{copy.feeSettleLabel}</span>
+                  {settleLegs.length > 0 ? (
+                    <div className="claim-card__legs">
+                      {settleLegs.map((leg) => (
+                        <div key={leg.symbol} className="claim-card__leg">
+                          <p className="claim-card__amount" data-numeric>
+                            {formatCompactAmount(leg.amount, locale)}{' '}
+                            <span className="claim-card__unit ax-ticker">{leg.symbol}</span>
+                          </p>
+                          {legUsdRow(leg, false)}
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="claim-card__amount" data-numeric>
+                      --
+                    </p>
+                  )}
+                </div>
               </div>
-            </div>
-            <div className="claim-card__actions">
-              {/* Sweep decision inputs (user ask 2026-11-17): the distribution may route
-                  cross-chain — the caller must see the native cost and the incentive BEFORE
-                  clicking. Both degrade alone (a null read drops its row; a zero reward is a
-                  real value and stays — sweeping at a net cost is a decision, not a surprise). */}
-              {pendingFees?.lzFeeNative != null && BigInt(pendingFees.lzFeeNative) > 0n ? (
-                <p className="claim-card__meta" data-numeric>
-                  <span className="pol-label dao-fee-label">
-                    {copy.feeSettleLzFee}
-                    <SettingsTip text={copy.feeSettleLzFeeTip} />
-                  </span>
-                  <span>
-                    ≈ {trimNative(formatUnits(BigInt(pendingFees.lzFeeNative), 18))}{' '}
-                    {nativeSymbol}
-                  </span>
-                </p>
-              ) : null}
-              {pendingFees?.executorRewardUAsset != null ? (
-                <p className="claim-card__meta" data-numeric>
-                  <span className="pol-label">{copy.feeSettleReward}</span>
-                  <span>
-                    ≈ {formatAmount(pendingFees.executorRewardUAsset, locale)} {uAssetSymbol ?? ''}
-                  </span>
-                </p>
-              ) : null}
-              <p className="claim-card__note">{copy.daoFeeNote}</p>
-              <Button
-                variant="outline"
-                className="claim-card__cta"
-                {...ctaBusyProps(claimBusy)}
-                disabled={
-                  !claimBusy &&
-                  (harnessMode ||
-                    (center.connected && (settleLegs.length === 0 || tx.running || confirm.open)))
-                }
-                onClick={() => {
-                  // Busy keeps the button clickable (it stays lit); startSettle would read the
-                  // click as a re-entry and raise the failure line.
-                  if (claimBusy) return
-                  if (!center.connected) {
-                    center.connectAction()
-                    return
+              <div className="claim-card__actions">
+                {/* Sweep decision inputs (user ask 2026-11-17): the distribution may route
+                    cross-chain — the caller must see the native cost and the incentive BEFORE
+                    clicking. Both degrade alone (a null read drops its row; a zero reward is a
+                    real value and stays — sweeping at a net cost is a decision, not a surprise). */}
+                {pendingFees?.lzFeeNative != null && BigInt(pendingFees.lzFeeNative) > 0n ? (
+                  <p className="claim-card__meta" data-numeric>
+                    <span className="pol-label dao-fee-label">
+                      {copy.feeSettleLzFee}
+                      <SettingsTip text={copy.feeSettleLzFeeTip} />
+                    </span>
+                    <span>
+                      ≈ {trimNative(formatUnits(BigInt(pendingFees.lzFeeNative), 18))}{' '}
+                      {nativeSymbol}
+                    </span>
+                  </p>
+                ) : null}
+                {pendingFees?.executorRewardUAsset != null ? (
+                  <p className="claim-card__meta" data-numeric>
+                    <span className="pol-label">{copy.feeSettleReward}</span>
+                    <span>
+                      ≈ {formatAmount(pendingFees.executorRewardUAsset, locale)} {uAssetSymbol ?? ''}
+                    </span>
+                  </p>
+                ) : null}
+                <p className="claim-card__note">{copy.daoFeeNote}</p>
+                <Button
+                  variant="outline"
+                  className="claim-card__cta"
+                  {...ctaBusyProps(claimBusy)}
+                  disabled={
+                    !claimBusy &&
+                    (harnessMode ||
+                      (center.connected && (settleLegs.length === 0 || tx.running || confirm.open)))
                   }
-                  // Arm the settle copy for the whole dialog family (progress/receipt titles
-                  // and the custom review body). External wallets skip the in-site review but
-                  // still open the progress/receipt pair, which must not say "Confirm Claim".
-                  setPendingSettle(true)
-                  void startSettle()
-                }}
-              >
-                {claimBusy ? (
-                  <CtaBusyLabel locale={locale} action={copy.daoFeeSettle} />
-                ) : center.source === 'real' && !center.connected ? (
-                  copy.swapCta
-                ) : (
-                  copy.daoFeeSettle
-                )}
-              </Button>
-            </div>
-          </li>
+                  onClick={() => {
+                    // Busy keeps the button clickable (it stays lit); startSettle would read the
+                    // click as a re-entry and raise the failure line.
+                    if (claimBusy) return
+                    if (!center.connected) {
+                      center.connectAction()
+                      return
+                    }
+                    // Arm the settle copy for the whole dialog family (progress/receipt titles
+                    // and the custom review body). External wallets skip the in-site review but
+                    // still open the progress/receipt pair, which must not say "Confirm Claim".
+                    setPendingSettle(true)
+                    void startSettle()
+                  }}
+                >
+                  {claimBusy ? (
+                    <CtaBusyLabel locale={locale} action={copy.daoFeeSettle} />
+                  ) : center.source === 'real' && !center.connected ? (
+                    copy.swapCta
+                  ) : (
+                    copy.daoFeeSettle
+                  )}
+                </Button>
+              </div>
+            </li>
+          ) : null}
         </ul>
       ) : null}
       {resolveFailed ? <FieldError>{common.degrade.errorBody}</FieldError> : null}

@@ -126,7 +126,7 @@ describe('ClaimCenterPanel harness LP legs', () => {
     expect(cta.disabled).toBe(true);
   });
 
-  it('renders the standing fee-distribution card with per-token legs and ≈$ rows', () => {
+  it('renders the fee-distribution card with per-token legs and ≈$ rows from a landed snapshot', () => {
     render(
       createElement(ClaimCenterPanel, {
         locale: 'en' as Locale,
@@ -163,7 +163,7 @@ describe('ClaimCenterPanel harness LP legs', () => {
     const amounts = Array.from(card?.querySelectorAll('[data-numeric]') ?? []).map(
       (node) => node.textContent,
     );
-    // Standing card (2026-11-17): renders with NO wallet entitlements — protocol-level legs
+    // Snapshot-driven card: renders with NO wallet entitlements — protocol-level legs
     // only, each with its ≈$ row; null pt leg drops.
     expect(amounts).toEqual([
       '19.48 CACTUS',
@@ -231,5 +231,68 @@ describe('ClaimCenterPanel harness LP legs', () => {
     expect(
       screen.getByText('Pool swap fees: your LP maker fees plus your genesis aux-pool fee share.'),
     ).toBeDefined();
+  });
+
+  it('drops the fee-distribution card when the snapshot read is null (no data = no card)', () => {
+    render(
+      createElement(ClaimCenterPanel, {
+        locale: 'en' as Locale,
+        verseIdParam: '123',
+        governanceChain: 11155111,
+        viewChain: 11155111,
+        deployedChainIds: null,
+        harness: { memecoinSymbol: 'CACTUS', uAssetSymbol: 'UUSD', yt: { claimable: 512 } },
+        prices,
+        pendingFees: null,
+        memecoinSymbol: 'CACTUS',
+        uAssetSymbol: 'UUSD',
+      }),
+    );
+
+    // User adjudication 2026-12-05: the card follows its data. A null read (environment
+    // failure, or a genesis/refund verse with no pools) is no data, so the card is absent;
+    // the personal YT card still renders.
+    expect(document.querySelector('.claim-card[data-kind="fee-settle"]')).toBeNull();
+    expect(document.querySelector('.claim-card[data-kind="yt"]')).not.toBeNull();
+  });
+
+  it('keeps the fee-distribution card on a landed snapshot with zero fees (a state, not absence)', () => {
+    render(
+      createElement(ClaimCenterPanel, {
+        locale: 'en' as Locale,
+        verseIdParam: '123',
+        governanceChain: 11155111,
+        viewChain: 11155111,
+        deployedChainIds: null,
+        harness: null,
+        prices,
+        pendingFees: {
+          meme: 0,
+          uAsset: 0,
+          pol: 0,
+          pt: null,
+          lzFeeNative: '0',
+          executorRewardUAsset: 0,
+          destinations: {
+            vaultMeme: 0,
+            treasuryUAsset: 0,
+            treasuryPt: null,
+            participantsUAsset: 0,
+            participantsPt: null,
+            burnPol: 0,
+            splitUnknown: false,
+          },
+        },
+        memecoinSymbol: 'CACTUS',
+        uAssetSymbol: 'UUSD',
+      }),
+    );
+
+    const card = document.querySelector('.claim-card[data-kind="fee-settle"]');
+    expect(card).not.toBeNull();
+    // Every leg is zero → the leg grid is empty and the '--' readout stands; the CTA stays
+    // disabled (connection gate / no fees to sweep).
+    expect(card?.querySelector('.claim-card__legs')).toBeNull();
+    expect(card?.querySelector('.claim-card__amount')?.textContent).toBe('--');
   });
 });
