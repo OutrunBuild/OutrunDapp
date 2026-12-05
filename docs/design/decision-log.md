@@ -9,7 +9,7 @@
 ## 2026-10-31 浏览器端公共 RPC 跨链余额读数（Bridge 显示面）
 
 - **决策**（用户原话要点）：非当前链余额不需要服务端查，「用户浏览器端直接用公共 RPC 查也可以」，维护一个全链公共 RPC 端点列表；「一条链最好有多个 RPC 可用」；设计登记备主网——「以后主网的时候会换新的 RPC」。
-- **2026-11-04 扩展与教训**：决议的通道从 Bridge 余额面扩展为全部页面链展示读数（页面链模型）；教训=**端点表必须与 `docs/security/csp-origins.json` connect-src 逐条对齐**——ETH Sepolia 的两个读端点漏登记，proxy 组出的 CSP 把请求全拦成 `Failed to fetch`（切到治理链页即报错刷屏）；drpc 免费档限流（400）淘汰，换 `1rpc.io/sepolia` 兜底；transport 关掉 `rank:true`（延迟排名会让限流端点反超可靠端点），改严格顺序+失败 failover。
+- **2026-11-04 扩展与教训**：决议的通道从 Bridge 余额面扩展为全部页面链展示读数（页面链模型）；教训=**端点表必须与 `docs/security/csp-origins.json` connect-src 逐条对齐**——Ethereum Sepolia 的两个读端点漏登记，proxy 组出的 CSP 把请求全拦成 `Failed to fetch`（切到治理链页即报错刷屏）；drpc 免费档限流（400）淘汰，换 `1rpc.io/sepolia` 兜底；transport 关掉 `rank:true`（延迟排名会让限流端点反超可靠端点），改严格顺序+失败 failover。
 - **效力范围**：
   - 仅限显示级读数（余额/行情类展示）。一切写操作仍走 `getActiveEip1193Provider()`（AGENTS.md §2.3 钱包双轨不动）；服务端 transport（`getPublicClient` 的 Alchemy/Infura）不动；`architecture.md` §5「公共 RPC 不进生产 fallback」继续有效——浏览器端点表是独立的显示面通道，不是服务端 fallback。
   - `chains.ts` 客户端配置 `rpc=null`（wallet-provider reads only）按本决议放开一条口子：新增独立的浏览器端点表模块承载端点，**禁止**把公共端点回填进 `OutrunChainConfig.rpc` 或任何服务端配置。
@@ -71,14 +71,14 @@
 
 ## 2026-11-22 Portfolio 页全链化（数据不随链选择器变）
 
-- **决策**（用户原话要点）：待办区只扫当前所选链，用户在默认链 ETH Sepolia 上找不到 Arbitrum Sepolia 上的创世退款（「哪儿呢？没有啊，显示在哪儿的退款？」）；追问是否把待办改跨链时，用户裁定「资产组合页不是全链的吗？资产组合页你的数据怎么他妈和链有什么关系啊」——资产组合页的数据与链选择器无关。
+- **决策**（用户原话要点）：待办区只扫当前所选链，用户在默认链 Ethereum Sepolia 上找不到 Arbitrum Sepolia 上的创世退款（「哪儿呢？没有啊，显示在哪儿的退款？」）；追问是否把待办改跨链时，用户裁定「资产组合页不是全链的吗？资产组合页你的数据怎么他妈和链有什么关系啊」——资产组合页的数据与链选择器无关。
 - **效力范围**：
   - 取代 2026-10-31「行动分区当链」口径（component-contract「当链口径」行、brief §3 当日修订段）；回归 brief 验收 A3「本页跨链只读」。参与区（2026-11-08 全链化）与资产区（2026-10-31 跨链）已是跨链，本决议补齐其余四区。
   - 读：CDP/储蓄/收益金库/待办四区行来自每条落地链——`useAllChainLedger` 每链一个共享探针（浏览器只读 RPC）并合并，行带链（待办/收益库行新增 `chainId`；CDP 行、储蓄卡既有链字段），verse 链接带 `?chain=`；链切换不重置、不重读。
   - 写：A3 的「写操作按链禁用」不再采用——链绑定写操作按**行所在链**执行（`CdpRedeemDialog`/`UsrSavingsDialog` 收行链，钱包静默跟随），余额腿取行所在链。链选择器在 Portfolio 页只剩 Convert 的作用链与 Bridge 的钱包侧 From 链两处作用。
   - 全链行链徽新增语义类 `.pf-row-chain`（基线修正 −2px 为 DOM 实测值），登记于 `docs/design-system/components.md` §6。
   - 不在本决议内：链选择器在其它页面的作用、资产区 Convert 的按链行为。
-- **证据**：`components/portfolio/live-balances.ts`（`mergeChainLedgers`/`useAllChainLedger`）、`live-zones.tsx`、`action-zone.tsx`、`positions-zone.tsx`、`row-chain.tsx`、`portfolio-dialogs.tsx`（`executionChainOf`）；三链 Anvil fork 实测（账户在 ETH Sepolia 有收益库待办、Arbitrum Sepolia 有退款、Base Sepolia 有两个质押仓位）：默认链 ETH Sepolia 上连接后 1.7s 同时出两条链的待办（KPI「待办 2」），切换链选择器后数据不变；页面链为 Arbitrum 时对 Base 上的仓位赎回 1 UUSD，钱包被静默切到 Base、approve+redeem 均在 Base 落地、`positionDebt` 恰减 1。
+- **证据**：`components/portfolio/live-balances.ts`（`mergeChainLedgers`/`useAllChainLedger`）、`live-zones.tsx`、`action-zone.tsx`、`positions-zone.tsx`、`row-chain.tsx`、`portfolio-dialogs.tsx`（`executionChainOf`）；三链 Anvil fork 实测（账户在 Ethereum Sepolia 有收益库待办、Arbitrum Sepolia 有退款、Base Sepolia 有两个质押仓位）：默认链 Ethereum Sepolia 上连接后 1.7s 同时出两条链的待办（KPI「待办 2」），切换链选择器后数据不变；页面链为 Arbitrum 时对 Base 上的仓位赎回 1 UUSD，钱包被静默切到 Base、approve+redeem 均在 Base 落地、`positionDebt` 恰减 1。
 
 ## 2026-11-22 待办区只承载保护期提醒，退款成为专门的区域
 
@@ -184,3 +184,13 @@
   - `lib/web3/claim-slots.ts`：模块本体原样迁移，无内容改动；4 个 importer 换径（`lib/data/onchain-source.ts`、`components/verse/claim-center.tsx`、`tests/unit/claim-slots.test.ts`、`tests/unit/data/claim-center-net.test.ts`）+ claim-center 与 net 测试两处自述注释同步。
   - 方向口径适用于全仓后续改动；eslint 数据边界闸（components→`@/lib/data`）与本条互补、方向不同；方向治理以本决议为准，暂不新增闸门（合规脚本对目录布局保持 advisory）。
 - **证据**：`lib/web3/claim-slots.ts`（迁移后模块）、`lib/data/onchain-source.ts:62`、`components/verse/claim-center.tsx:77/:92`、`tests/unit/claim-slots.test.ts:16`、`tests/unit/data/claim-center-net.test.ts:19/:91`、`components/design-system/component-contract.md:559`（机制提及改指新址）、`lib/web3/flash-route.ts:22-23`（方向惯例先例）、`docs/review/findings.jsonl` F-P1-003。
+
+## 2026-12-05 卡片签名表面「雨夜材质」以代码为准收进视觉定稿
+
+- **决策**（用户裁定「以代码为准，所有的文档里有过时的全部都清理干净」）：`DESIGN.md` 的表面分层没有收录卡片签名表面「雨夜材质」，而材质已由 db9b7d7 落在产品卡与 Portfolio 数据面上（F-P2-006）。以代码为准，文档向代码对齐，不改任何样式。
+- **效力范围**：
+  - `DESIGN.md` §3.1 新增「卡片签名表面（雨夜材质）」：两层伪元素（湿边方向描边 / 卡面=表面 + 顶缘青光渗 + 品红 135° 角洗 + 噪点镀膜）、卡体 `isolation` 成层、外投影悬浮；产品卡 hover 通电，Portfolio 面板与卡只取静态档。
+  - `DESIGN.md` §3.1 的 Signal panel、Data surface 两条按现状改写：挂材质的产品卡以湿边替代 1px 青 tinted 描边；Data surface 的「中性边框」收窄为内部线条，容器挂材质静态档。
+  - `DESIGN.md` §7 负面清单：「渐变禁作背景」改为与 `token-contract.md` §2 渐变禁令同口径——依据=签名纹理、已登记材质、分层管辖放行的渐变；按钮默认装饰与日落渐变仍禁。
+  - `components/design-system/token-contract.md` §2 渐变禁令的例外由封闭白名单（仅 tokens.css `.ax-*` 签名层）改为指针式三类：签名纹理层、`components.md` 与 `component-contract.md` 已登记的材质与光效、品红分层管辖第 ② ③ 层已允许的面填充与渐变时刻；三类之外新增材质先登记再落地。
+- **证据**：`app/globals.css`（`.trade-chart` / `.swap-panel` / `.pol-mint` / `.verse-tabs` / `.pf-panel` / `.pf-card` 的伪元素组与 hover 档）；`docs/design-system/components.md`（材质逐参数登记）；`components/design-system/component-contract.md`（弹窗壳契约）；`docs/review/fix-log/F-P2-006+F-P2-008.md`。

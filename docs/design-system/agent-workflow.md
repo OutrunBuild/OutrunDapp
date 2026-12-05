@@ -7,7 +7,7 @@
 1. 读 `docs/design-system/README.md`（本目录入口）与硬约束十条。
 2. 按任务读对应章节：foundations / components / patterns / copy-and-i18n。
 3. 打开真实源确认细节：`components/design-system/tokens.css`、`app/globals.css` 中相关 class、`components/global/signal-ui.tsx`、`copy.ts`。
-4. 若任务涉及领域组件行为（金额输入、资产/链选择、交易审阅/状态、账户能力、空态）：读 `components/design-system/component-contract.md` 对应条目 + `state-matrix.md`。
+4. 若任务涉及领域组件行为（金额输入、资产/链选择、交易确认/状态、账户能力、空态）：读 `components/design-system/component-contract.md` 对应条目 + `state-matrix.md`。
 5. 若任务会改变品牌方向、色板、字体角色、密度：**停止**，这需要新决议写入 `docs/design/decision-log.md` 并由人工签署。
 
 ## 2. 实施规则
@@ -15,10 +15,10 @@
 - 复用顺序：格式化函数 → `components/ui` → `signal-ui` 原子 → `globals.css` 页面 class → 新建。
 - import 路径风格：components↔components 一律相对（同桶 `./x`、跨桶 `../bucket/x`）；到 `ui` 基件与 `lib` 一律别名（`@/components/ui/x`、`@/lib/x`）；`app`→components 一律别名（`@/components/<桶>/x`）。
 - 新 token 先进 `tokens.css` + `token-contract.md`；新组件/模式登记到 `components.md`。
-- 登记条目=现行状态单一版本：更新=改写原条目，不追加重复行、不续写裁定流水；日期/轮数/被否候选编年只进 `decision-log.md`，条目内至多保留一句禁令或 rationale（`pnpm check:design-docs` 拦重复、超长、日期与决议编号）。
+- 登记条目=现行状态单一版本：更新=改写原条目，不追加重复行、不续写裁定流水；日期/轮数/被否候选编年只进 `decision-log.md`，条目内至多保留一句禁令或 rationale（`pnpm check:design-docs` 拦重复、超长、日期、决议编号与表格行形状）。
 - 文案两语言同时加；数字全部 `data-numeric`。
-- 不在页面里重复壳层内容（网格、扫描线、状态簇、语言切换、钱包）。
-- CSS 命名 `block__element`，状态 `data-*`；不用 `!important`。
+- 不在页面里重复壳层内容（网格、扫描线、链选择器、语言切换、钱包）。
+- CSS 命名 `block__element`，状态 `data-*`；`!important` 只走两条通道：全局皮肤段可用（`app/globals.css` 的主题桥 `!important` 段——对 shadcn 原语槽 `[data-slot='…']` 的统一皮肤，建立属性级覆盖压不过的通道；`tokens.css` 的全局 reduced-motion 段同属此列）；页面级覆盖——压过这些段，或压过别的页面级 `!important` 声明（如移动档压桌面档）——只许沿用 `components.md` / `component-contract.md` 登记在案的对冲先例。此外禁散点新增，存量声明不回填。
 - shadcn 用 `pnpm dlx shadcn@latest add <name>`；添加后读一遍文件，确认没有硬编码颜色、`asChild`（本项目是 base 原语，用 `render`）。
 
 ## 3. 交付前验证
@@ -33,17 +33,17 @@ pnpm check:contrast   # token 对比度双闸门（scripts/check-design-contrast
 pnpm check:design-docs # 登记文档闸（scripts/check-design-docs.mjs，--self-test 自检）
 ```
 
-登记文档闸：components.md §6 模式名重复 FAIL（防「更新时追加新行不删旧行」事故）、docs/design-system/*.md 与根 AGENTS.md 单行超 12,000 字符 FAIL（格式改造落地后逐档下调）；叙事日期（YYYY-MM-DD 或 YYYY-MM）= FAIL，扫全仓 md（含未跟踪的新文件）——沿革只进 decision-log（唯一豁免；路径里的日期形文件名不算日期，定值类日期只写配置路径、不在散文里拼写）；决议编号引用（「决议」后接数字，或独立的「0NN」裸编号——带前缀的标识符、数量、色值与代码段内不算）= FAIL，同一范围——决议会清理，挂在编号上的引用必悬空，规则直接写进正文。
+登记文档闸：components.md §6 模式名重复 FAIL（防「更新时追加新行不删旧行」事故）、docs/design-system/*.md 与根 AGENTS.md 单行超 12,000 字符 FAIL；叙事日期（YYYY-MM-DD 或 YYYY-MM）= FAIL，扫全仓 md（含未跟踪的新文件）——沿革只进 decision-log（唯一豁免；路径里的日期形文件名不算日期，定值类日期只写配置路径、不在散文里拼写）；决议编号引用（「决议」后接数字，或独立的「0NN」裸编号——带前缀的标识符、数量、色值与代码段内不算）= FAIL，同一范围——决议会清理，挂在编号上的引用必悬空，规则直接写进正文。
 
 裸值扫描（实现与豁免表见脚本文件头）：产品 `components/`、`app/` 的 `.tsx` 中裸 `#hex`、Tailwind 原始调色板类、`space-x/y-*`、`transition: 'all'`（含内联样式引号形态）；注释先剥离（注释里的 issue 号 `#1178` 不误报）；豁免表唯一条目 = `app/layout.tsx` 的 viewport `themeColor`（meta 无法引用 CSS 变量，品牌锚必要镜像）。
 
 对比度闸门：从 `tokens.css` 解析实际 hex 按配对表算 WCAG 比率，双校验——低于下限（正文 4.5 / 大字图形 3.0）= 回归 FAIL；与 `DESIGN.md` §2 登记实测值差 >0.05 = 文档漂移 FAIL。边框装饰对（`--color-border(-strong)`）无 WCAG 下限（min 1.0），doc 按登记 hex 现算、仅承担值锁防漂移——边框渲染面积小，对比度下限拦不住细微色值漂移，值锁补位。改 token 颜色必须同步 `DESIGN.md` §2 与脚本配对表（色值本身变更走 decision-log 决议）。
 
-基线：裸值 0 命中、对比度 14 配对全过、`tsc --noEmit` 通过（扩入边框值锁对 → 16 配对，含漂移开火双向验证，重跑全过）。
+基线：裸值 0 命中、对比度全过（含边框值锁对与漂移开火双向验证）、`tsc --noEmit` 通过。
 
 ### 3.2 浏览器（冒烟 + 人工自查）
 
-站点是链上实时数据，测试网数据随时间变化，因此没有像素基线。`pnpm test:e2e` 只做两件事：页面冒烟（每条路由返回成功、外壳渲染、无未捕获客户端错误，`e2e/smoke.spec.ts`）与 axe 无障碍扫描（含 `/zh` 变体，`e2e/a11y.spec.ts`，新增违规即 FAIL；zh 是不同 DOM——测试盲区裁决补录）。套件不自建构建，指向已启动的链上服务运行：`E2E_BASE_URL=http://127.0.0.1:3000 pnpm test:e2e`。
+站点是链上实时数据，测试网数据随时间变化，因此没有像素基线。`pnpm test:e2e` 只做两件事：页面冒烟（每条路由返回成功、外壳渲染、无未捕获客户端错误，`e2e/smoke.spec.ts`）与 axe 无障碍扫描（含 `/zh` 变体，`e2e/a11y.spec.ts`，新增违规即 FAIL；zh 是不同 DOM）。套件不自建构建，指向已启动的链上服务运行：`E2E_BASE_URL=http://127.0.0.1:3000 pnpm test:e2e`。
 
 新页面/新交互交付前用 `agent-browser` 在真实浏览器抽查并留存截图：
 

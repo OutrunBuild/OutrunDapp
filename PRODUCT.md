@@ -19,7 +19,7 @@
 
 URL scheme：`en` 无前缀（`proxy.ts` 内部 rewrite 到 `/en/**`，URL 不显露），`zh` 带 `/zh` 前缀，**默认 `en`**，裸 `/` 即 en 落地页（rewrite，非 307）。memeverse 子域命名：创建页 `/memeverse/launch`、发现页 `/memeverse/explore`，详情页 URL 用数字段（= 链上 uint256 verseId 口径）；旧地址由 `proxy.ts` 307 收敛。
 
-现行 7 条产品路由（职责与动线详见 routes.json 与各页面 brief）：`/`（落地页）、`/memeverse/explore`（发现）、`/memeverse/launch`（创建）、`/memeverse/[verseId]`（详情单页四标签 liquidity/pol/vault/dao）、`/portfolio`（资产与活动，含跨链 BridgeDialog——v1 无独立 /bridge、无 /account 页，账户面=组件级弹窗）、`/referral`（推荐返佣）、`/faucet`（测试网水龙头）；另有内部工具页 `/design-system`（不进导航）。
+现行 7 条产品路由（职责与动线详见 routes.json 与各页面 brief）：`/`（落地页）、`/memeverse/explore`（发现）、`/memeverse/launch`（创建）、`/memeverse/[verseId]`（详情单页五标签 liquidity/pol/vault/dao/claim）、`/portfolio`（资产与活动，含跨链 BridgeDialog——v1 无独立 /bridge、无 /account 页，账户面=组件级弹窗）、`/referral`（推荐返佣）、`/faucet`（测试网水龙头）；另有内部工具页 `/design-system`（不进导航）。
 
 全局交互面：主网/测试网模式（未实装）、链选择器（钱包链切换）、钱包选择器、动作弹窗+三步状态条（跨链消息详情承载于此，三阶段组件）、通知中心（v1 延后——Portfolio 待办区+toast 承接）、中英文切换。
 

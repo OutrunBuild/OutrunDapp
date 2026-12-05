@@ -6,15 +6,15 @@
 
 | 壳 | 触发 | 结构 | 密度 | 模式（impeccable） |
 |---|---|---|---|---|
-| 营销壳 | `current="home"` | `.marketing-header`（字标 + `.marketing-nav` 四入口 ≥1024 + 状态簇/语言/钱包）→ `main.marketing-main.ax-hud-inner` | 可放宽到 T3（56px） | Persuade |
-| 产品壳 | 其它 | `.product-sidebar` + `.product-canvas`（`.product-topbar` + `main.product-main`）+ `.mobile-navigation`（≤54rem 显示）；连接钱包后侧栏与底部栏都追加第 6 项 Portfolio——账户页，未连接时该页只有登录按钮，故不显示；账户菜单保留同一入口 | T2 默认 44px；/pol、/portfolio 可收 T1 | Operate |
+| 营销壳 | `current="home"` | `.marketing-header`（字标 + `.marketing-nav` 四入口 ≥1024 + 链选择器/语言/钱包）→ `main.marketing-main.ax-hud-inner` | `--row-height-relaxed` 56px（首页证明带） | Persuade |
+| 产品壳 | 其它 | `.product-sidebar` + `.product-canvas`（`.product-topbar` + `main.product-main`）+ `.mobile-navigation`（≤54rem 显示，五项常驻+连接后 Portfolio 第六项）；连接钱包后侧栏与底部栏都追加第 6 项 Portfolio——账户页，未连接时该页只有登录按钮，故不显示；账户菜单保留同一入口 | 默认行高 44px；`.pf-table` 收 36px | Operate |
 
 ## 2. 产品页标准骨架
 
 ```
 <main.product-main>
   .page-intro                  h1 + 一句说明（≤66ch）+ 可选 aside 行动
-  [阶段/视图导航]              .lifecycle-tabs 或 .stage-tabs（一页只用一种）
+  [阶段/视图导航]              .lifecycle-tabs（一页只用一种）
   [工具条]                     .discovery-tools：搜索 + 筛选 + 清除
   <section aria-labelledby>    SectionHeading + 内容（表格 / 卡片网格 / 面板）
   <section>…                   每个 section 一个 SectionHeading
@@ -37,31 +37,31 @@
 
 ### 3.2 Verse 详情（`verse-page.tsx` + `participation-panel.tsx`）
 
-`.verse-hero`（身份 + StageBadge + 计时）→ `.stage-tabs` → `.verse-workbench`（`.workbench-primary` 表单/面板 + `.workbench-secondary` 门槛/时间线）。
+`.verse-hero`（身份 + StageBadge + 计时）→ `.verse-workbench`（`.workbench-primary` 表单/面板 + `.workbench-secondary` 门槛/时间线）。
 - 双门槛用两个 `ProgressMeter`，禁合并进度条。
-- 参与表单遵循 component-contract §1 AmountInput 与 §7 ActionDialogShell。
+- 参与表单遵循 component-contract §1 AmountInput（金额输入行为契约；实现=`.swap-panel__field` 内联字段 + `components/global/amount-input.ts` 纯函数）与 §7 ActionDialogShell。
 
 ### 3.3 首页（`home-page.tsx` + `mechanism-primer.tsx` + `verse-lifecycle.tsx`）
 
-`.home-hero`（display 标题黄字重音 + 主 CTA）→ `.home-engine`/`.home-mechanism`（三引擎图解）→ `.home-final-cta`。
-- 营销页允许更大留白与 T3，但禁：居中三卡片模板、渐变 hero、图标 emoji。
+`.home-hero`（display 标题黄字重音 + 主 CTA）→ `.home-proof-band`（KPI 带）→ `.home-section`（`__heading` + `.home-engine-strip`：`.home-engine` 三引擎图解）/`.home-mechanism` → `.home-final-cta` → `.site-footer`。
+- 营销页允许更大留白与 56px relaxed 档行高，但禁：居中三卡片模板、渐变 hero、图标 emoji。
 
 ## 4. 布局原语
 
 | 需求 | 做法 |
 |---|---|
-| 主 + 侧栏 | Grid `grid-template-columns: minmax(0,1fr) <侧栏宽>`；≤68rem 退单列（参考 `.discovery-layout`） |
-| 卡片网格 | `.economy-grid` 式 `repeat(auto-fill, minmax(<min>, 1fr))`，54rem/30rem 减列 |
-| 工具条 | Flex + `gap: var(--space-3)`，`flex-wrap: wrap`；移动端改抽屉（`data-open`） |
+| 主 + 侧栏 | Grid `grid-template-columns: minmax(0,1fr) <侧栏宽>`；≤68rem 退单列（参考 `.verse-workbench`） |
+| 卡片网格 | `.economy-grid` 固定列：基础 2 列、≥80rem 3 列（整卡 `zoom: 0.8`）、≤54rem 单列 |
+| 工具条 | Flex + `gap: var(--space-3)`，`flex-wrap: wrap`；≤68rem 收单列、筛选项转两列网格，工具条常开、不收起 |
 | KPI 带 | `.pf-kpi` flex 芯片，`min-inline-size: 288px`（≈1/4 内容栏，数据板体量；128px 下限读作左缘窄签、拉满整行读作空盒）；`--color-border-signal` 描边、12px 对角双切、无顶光；≤54rem 整条隐藏让位分区页签角标 |
-| 表格 | `.verse-table-wrap` 容器，`overflow-x: auto`，≤30rem 冻结首列 |
+| 表格 | `.pf-table-wrap` 容器（`overflow-x: auto`）+ `.pf-table`（`min-inline-size: 640px` 撑横滚）；窄档让位 `.pf-mrow` 台账行 |
 | 内容宽度 | 正文 `max-inline-size: 66ch`；数字表格不设 ch 限制 |
 
 ## 5. 四态区（每个数据区块都要有）
 
 | 态 | 表现 | 禁忌 |
 |---|---|---|
-| loading | 保留表头/标题，行用 Skeleton；根 `aria-busy` | 整页 spinner、闪动整块 |
+| loading | 保留表头/标题，行位用占位条/骨架件（`skeleton` 原语未安装，现有先例=`.wallet-control__placeholder-bar`）；根 `aria-busy` | 整页 spinner、闪动整块 |
 | empty | `.empty-state`：标题 + 一句引导 + 一个主行动（无装饰方块） | 空白、仅一行灰字 |
 | error | 区块顶部 Alert（danger 描边）+ 人话原因 + 恢复动作（重试/调整） | 堆栈腔、无恢复动作 |
 | stale | 历史类区块空态文案 `Syncing — history unavailable in this snapshot`（唯一现役位=蜡烛图空态）；快照类数字由服务端缓存静默沿用、写后由数据层收敛 | 静默显示无任何提示的过期历史 |

@@ -32,7 +32,7 @@
 | 写文案、双语、数字与日期格式 | [copy-and-i18n.md](./copy-and-i18n.md) |
 | 开工前检查、交付前验证 | [agent-workflow.md](./agent-workflow.md) |
 | 跨工具链 Agent 入口 | 仓库根 `AGENTS.md`（任何 Agent 工具都会读到）+ `.agents/skills/outrun-design-system/SKILL.md` |
-| 领域组件（金额输入、资产选择、交易审阅等）的行为 | `components/design-system/component-contract.md` |
+| 领域组件（金额输入、资产选择、弹窗确认等）的行为 | `components/design-system/component-contract.md` |
 
 ## 3. 十条硬约束（任何页面不得豁免）
 
@@ -41,10 +41,10 @@
 3. 青 `--or-cyan` 只用于链接、focus、功能信号（live 点、选择线、tinted 描边）；禁大面积青色块。
 4. 品红 `--accent-echo` 分层管辖：品牌铬层（壳/签名/CTA chrome）只做回声——1–2px 错位线、内衬、徽章、≥20px 大字或图形；数据语义层（阶段色/图表系列/仪表 datum）按数据规则用——语义一致、对比达标、可面填充、不要求回声配对；营销叙事层可大用，逐例人工过。
 5. 所有数字字段（价格、余额、数量、时间戳、地址、hash）加 `data-numeric` 并保持 `tabular-nums`，禁止对数据文本加 glow；展示级金额（字号 ≥ `--text-lg`）用 `--font-num`（正文家族，默认 tabular），小号数字、地址/哈希/时间戳用 `--font-data`（等宽）。
-6. glow 仅通过 `.ax-glow-*` 挂在结构记号上，由 `[data-glow]` 统一开关；关闭后全站仍须 AA。
+6. glow 仅通过 `.ax-glow-*` 挂在结构记号上，由 `[data-glow]` 统一开关；关闭后全站仍须 AA。不经该开关的存量 glow 是登记例外（侧栏回声轨、页脚签名线、生命周期节点与记号、跨链在途光效），逐处以 `components.md` 对应行为准。
 7. focus 全站唯一：青 2px 外环（`:focus-visible` 已全局定义），组件不得自定义其它 focus 样式。
 8. 斜切三档：UI 件 ≤8px `--chamfer`；面板 10px `--chamfer-panel`；KPI/特征卡 12px `--chamfer-card`。切角容器圆角 = 0；不要同时圆角 + 切角。
-9. 表格行高 44px `--row-height`，控件高 40px `--control-height`；中文正文 ≥14px。
+9. 默认行高 44px `--row-height`（`.pf-table` 表格收 36px、gas 档位行与首页证明带 56px），控件高 40px `--control-height`；中文正文 ≥14px。
 10. 负面清单：蓝→紫→青渐变、无依据装饰渐变、居中三卡片、默认 Inter、emoji 图标、未定制 shadcn 主题、数据层发光、同一控件三色同填。
 
 ## 4. 目录结构
@@ -71,4 +71,4 @@ public/brand/                              字标与符号成品（禁改色/拉
 - 触及品牌方向、色板、字体角色、密度的变更 = 需要新决议，写入 `decision-log.md` 并由人工签署后才可实施。
 - `DESIGN.md` 定稿正文只反映最新状态：变更叙事与时间点注记（「已删/已改 + 日期」式）只进 `decision-log.md` 对应条目，正文禁追注；现行约束连同其 why 直接写正文。
 - 本目录登记文件（components.md 各表、patterns.md 等）同守此则：条目=现行状态**单一版本**，更新=改写原条目、不追加重复行；日期、轮数、被否候选编年只进 `decision-log.md`，条目内至多保留一句禁令或 rationale。`pnpm check:design-docs` 拦截 §6 模式名重复与超长单行。
-- 仓库内所有文档同守此则，外加一条总纪律：**不写随时可能过期的内容**。规则直接写进正文，不靠决议编号、沿革叙事或日期支撑——决议日志入册时顺手清（已落地且无引用的旧条目经用户确认后删除，口径见 `docs/design/decision-log.md` 头注），挂在编号上的引用必然悬空；日期与决议编号由 `pnpm check:design-docs` 全仓拦截（日期的唯一归宿是 `docs/design/decision-log.md`）；别处已维护的清单只给指针，不抄副本。
+- 仓库内所有文档同守此则，外加一条总纪律：**不写随时可能过期的内容**。规则直接写进正文，不靠决议编号、沿革叙事或日期支撑——决议日志入册时顺手清（已落地且无引用的旧条目经用户确认后删除，口径见 `docs/design/decision-log.md` 头注），挂在编号上的引用必然悬空；日期、决议编号与表格行形状（单元格数须等于表头，内容里的管道写作 `\|`）由 `pnpm check:design-docs` 全仓拦截（日期的唯一归宿是 `docs/design/decision-log.md`）；别处已维护的清单只给指针，不抄副本。

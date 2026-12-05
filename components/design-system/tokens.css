@@ -87,7 +87,7 @@
   /* ---------- Density (balanced) ---------- */
   --row-height: 44px;     /* table row height */
   --row-height-compact: 36px;  /* compact grade: allowed locally only in high-density /pol and /portfolio zones */
-  --row-height-relaxed: 56px;  /* relaxed grade: discovery stage tabs / filter rail offset, verse-table rows, home proof band */
+  --row-height-relaxed: 56px;  /* relaxed grade: gas option rows, home proof band */
   --control-height: 40px; /* buttons/inputs */
   --topbar-height: 52px;  /* topbar height, unified across both shells = 36px control + 8px grid above and below */
   --icon-nav: 22px;      /* navigation icon box (mobile bottom bar); mask icons take 0.9x for optical parity with lucide glyphs */
@@ -108,12 +108,13 @@
   --radius-md: 10px;
   --chamfer: 8px;         /* UI pieces (buttons/chips; nav measured 7px, ≤8px grade) */
   --chamfer-panel: 10px;  /* single corner for table/card containers */
-  --chamfer-card: 12px;   /* diagonal double chamfer for KPI / slash marks (chamfered containers get radius=0) */
+  --chamfer-card: 12px;   /* diagonal double chamfer for the KPI band and feature cards (chamfered containers get radius=0) */
 
   /* ---------- Shadows (zero glow on data-layer text; shadows on raised layers only) ---------- */
   --shadow-raised: 0 2px 12px rgba(0, 0, 0, 0.45), 0 8px 32px rgba(0, 0, 0, 0.25);
   --shadow-dialog: 0 24px 48px rgba(0, 0, 0, 0.45), 0 2px 8px rgba(0, 0, 0, 0.3); /* dialog/modal stack (was repeated verbatim at six card sites) */
-  /* glow (layered switch [data-glow=on]; off = site-wide zero glow, still AA):
+  /* glow (layered switch [data-glow=on]; off = the .ax-glow-* rules further down go inert, site
+     stays AA; component-level glows registered in components.md sit outside the switch):
      referenced only by structural marks and accent layers; data text banned */
   --glow-nav-active: 0 0 10px 1px rgba(252, 238, 10, 0.55);
   --glow-cta: drop-shadow(0 0 10px rgba(252, 238, 10, 0.35));
@@ -267,8 +268,10 @@
 }
 
 /* glow layered switch: with data-glow=off/remove the nav/card-cyan glows (.ax-glow-nav/
-   .ax-glow-card) go inert, site stays AA; the rail glow (--glow-echo-rail) is consumed directly
-   by .product-sidebar outside this gate; --glow-cta is defined but no rule consumes it */
+   .ax-glow-card) go inert, site stays AA. On screen the nav glow never shows: the link that
+   mounts .ax-glow-nav also carries the clip-path chamfer, which clips any outer shadow.
+   The rail glow (--glow-echo-rail) is consumed directly by .product-sidebar outside this gate;
+   --glow-cta is defined but no rule consumes it */
 [data-glow='on'] .ax-glow-nav {
   box-shadow: var(--glow-nav-active);
 }

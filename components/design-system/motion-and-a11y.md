@@ -2,28 +2,38 @@
 
 ## 1. Motion 契约
 
-### 唯一品牌 moment：回声确认（echo-confirm）
+### 签名动效（装饰，全站仅此三枚）
 
-- 定义：确认/成功态主元素上，品红 `--accent-echo` 错位副本（+3px,+2px）闪现一次，时长 ≤`--motion-fast` 120ms，`--ease-out`。
-- 触发位：交易 Confirmed（T6）、阶段推进完成（VerseStage）、领取成功。
-- reduced-motion 降级：静态双描边（黄+品红 1px 双 outline），无任何位移/闪烁。
-- 全局 reduced-motion 策略（tokens.css）：装饰 animation 全停；状态反馈 transition 保留但仅限非位移属性（opacity/色/边框/阴影）且 ≤100ms——位移与布局过渡自动失效。回声确认属装饰层，降级为双描边。
-- **装饰性动效共四枚**：回声确认 + 信号脉冲（live 指示青点 steps(2) 1.4s 脉冲——live 数据源在场的信号语义）+ 标题信号失真（`.ax-fault-title`，用户裁定例外化；8s 周期短促爆窗，静默期 ~93% 完全干净，契约细节见 docs/design-system/components.md 同名条目）；其他一切动效必须服务状态反馈。CRT 扫描线/HUD 网格为静态纹理层，非动效。第四枚：**分享组抖动**（`.verse-share__hint/__button`，1.5s 循环 ±2.5px 水平抖动、70% 处回正静默 ~30%——用户当次明示「可快速抖动的吸引注意力」；`prefers-reduced-motion: no-preference` 包裹自动停抖、零 glow、纯装饰不承载状态）。
+- 定义边界：装饰动效只此三枚，其余一切动效必须服务状态反馈；CRT 扫描线/HUD 网格为静态纹理层，非动效。
+- 确认态没有品牌动效：交易 Confirmed（T6）是成功回执的抬升淡入入场（`.tx-success`，`tx-success-in`）；阶段推进与领取成功同样无确认动效。
+- **信号脉冲**（`.ax-signal-dot`）：live 指示青点 steps(2) 1.4s 循环（`--signal-pulse-duration`），挂在领取中心「解锁中」状态卡上——live 数据源在场的信号语义。
+- **标题信号失真**（`.ax-fault-title`，五个页面 h1：discovery / create / portfolio / referral / faucet）：8s 周期短促爆窗，静默期完全干净；契约细节见 docs/design-system/components.md 同名条目。
+- **分享组抖动**（`.verse-share__button`）：1.5s 循环 ±2.5px 水平抖动、70% 处回正静默 ~30%；`prefers-reduced-motion: no-preference` 包裹，reduced-motion 下自动停抖；零 glow，纯装饰不承载状态。
 
 ### 状态反馈动效（允许清单）
 
 | 动效 | 参数 | 用途 |
 |---|---|---|
-| 骨架屏脉动 | opacity .6→1，1.2s 循环 | D1 Loading（reduced-motion：静态骨架） |
-| 步骤推进 | 高亮位移 200ms `--ease-out` | TransactionStatus（reduced-motion：直接切换） |
-| 弹层进出 | 120ms fade+8px 位移 | 选择器/交易中心（reduced-motion：纯 fade 120ms） |
+| 进场抬升淡入 | `opacity 0` + `translateY(8px) scale(.985)` 起，`--motion-base` `--ease-out` | 成功回执 `.tx-success`（reduced-motion：全局归零） |
+| 状态文案淡入 | `reg-status-fade` 160ms `--ease-out` | 注册进度弹窗状态行 `.registration-spread__status-text` |
+| 进度条充填 | `ax-meter-fill` 0.7s `--ease-out` | 经济体卡进度轨 `.economy-progress__track > span` |
+| 下拉弹出 | `animate-in`/`animate-out` 100ms（fade + zoom + 定向 slide） | Select 弹层 |
+| 状态循环 | `tx-spin`/`ui-spin` 0.9s/0.8s、`ui-pulse` 1.2s、`cc-status-move`/`cc-status-trail` 2.8s、`cc-button-spark` 1.2s、`fee-wire-flow` 3.2s、`dao-dots-flow` 1.2s | spinner、钱包恢复态占位条、跨链在途路线、结算费确认的接线、DAO 明细入口——只在对应状态在场时循环 |
 | hover 过渡 | ≤120ms（背景/边框/下划线） | 行、按钮、链接 |
 | focus 环 | 无动效（即时） | 全站 |
 
+`TxStatus` 三步条的步骤切换是即时切换，没有位移动画。
+
 ### 禁止
 
-- 入场编排（多元素错峰进场）、滚动视差、循环装饰动画、未绑定状态的动画、大面积 glow 呼吸。
-- `animation-iteration-count: infinite` 仅限骨架、spinner、标题信号失真（周期循环爆窗，8s）与分享组抖动。
+- 入场编排（多元素错峰进场）、滚动视差、未绑定状态的循环装饰动画、大面积 glow 呼吸。
+- `animation-iteration-count: infinite` 仅限上表状态循环与三枚签名动效。
+
+### reduced-motion 全局策略（tokens.css）
+
+- `animation-duration: 0.01ms` + `animation-iteration-count: 1`：装饰 animation 全停；跨链在途光效另显式 `animation: none`。
+- `transition-duration: 100ms` 且 `transition-property` 只留 opacity/color/background-color/border-color/box-shadow/outline-color——位移与布局过渡自动失效。
+- 组件不需要再写降级，但不得依赖位移动画传达状态。
 
 ## 2. 无障碍契约（architecture §10 全量落地）
 
@@ -44,7 +54,7 @@
 
 ### 触控与目标
 
-- 控件触控目标 40×40px（`--control-height`，高于 WCAG 2.5.8 AA 24px 底线；44=行高 T2，行内控件天然达标）。纯图标钮（`.create-info` ⊙）视觉 14px、命中区经 `::before` 外扩至 24×24；tile 容器（Communities 社交块）以整块为触达面，内部输入框高度属视觉非触达。移动端底部 tab ≥48px。
+- 控件触控目标 40×40px（`--control-height`，高于 WCAG 2.5.8 AA 24px 底线；默认行高 44px，行内控件天然达标）。纯图标钮（`.create-info` ⊙）视觉 14px、命中区经 `::before` 外扩至 24×24；tile 容器（Communities 社交块）以整块为触达面，内部输入框高度属视觉非触达。移动端底部 tab ≥48px。
 - 间距不小于 8px 分离相邻目标。
 
 ### 对比与可读性
