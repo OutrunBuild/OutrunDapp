@@ -66,6 +66,9 @@ lcov.info
 next-env.d.ts
 .env*.local
 
+# 本地 HTTPS 开发证书（next dev --experimental-https 的自签名材料，绝不入库）
+.certs/
+
 # 临时独立构建（NEXT_DIST_DIR 指向的比较/验证构建，产物按需重建）
 .next-compare/
 .next-verify/

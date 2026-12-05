@@ -1,5 +1,5 @@
 {
-  "version": 5,
+  "version": 7,
   "directives": {
     "child-src": [
       "https://auth.privy.io",
@@ -41,7 +41,8 @@
   "runtimeOrigins": {
     "rpc": "exact origins from the six-chain Zod config",
     "graph": "exact origins from the six-chain subgraph config",
-    "sentry": "origin parsed from the configured Sentry DSN",
-    "analytics": "disabled unless explicitly added and reviewed"
+    "monitoring": "project ingest origin parsed from the configured Sentry DSN at request time",
+    "analytics": "disabled unless explicitly added and reviewed",
+    "cspReports": "report-to / report-uri point at this origin /csp-report; URLs stripped to pathnames before the server forwards to the project security endpoint derived from the DSN"
   }
 }

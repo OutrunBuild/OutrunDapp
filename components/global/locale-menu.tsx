@@ -20,7 +20,7 @@ import { localePath } from './routes'
 const LOCALE_COOKIE = 'OUTRUN_LOCALE'
 
 function setLocaleCookie(locale: Locale) {
-  document.cookie = `${LOCALE_COOKIE}=${locale}; path=/; max-age=31536000; samesite=lax`
+  document.cookie = `${LOCALE_COOKIE}=${locale}; path=/; max-age=31536000; samesite=lax; secure`
 }
 
 function hrefForLocale(locale: Locale, pathname: string, search: string) {

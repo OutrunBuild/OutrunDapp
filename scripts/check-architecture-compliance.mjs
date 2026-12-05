@@ -75,7 +75,8 @@ const ALLOWLIST = {
     viem: '2.55.10',
     '@privy-io/react-auth': '3.38.0',
     '@privy-io/wagmi': '4.0.16',
-    '@sentry/nextjs': '10.76.2',
+    // monitoring SDK (docs/architecture.md §14): single egress via sanitize-event
+    '@sentry/nextjs': '11.23.0',
     // ranked-verse read path (spec §7): read-only Postgres pool, no ORM
     pg: '8.23.1',
     // server-only marker: hard-fails a client-bundle import of the DB/metrics read path
@@ -244,7 +245,9 @@ if (existsSync('components')) {
 
 // 5) client-bundle leak gate: server-only env names / connection strings must never be shipped.
 // A missing build tree is NOT a pass: CI runs `pnpm test` without building, so the gate has to
-// say out loud that it did not run instead of printing OK over an empty scan.
+// say out loud that it did not run instead of printing OK over an empty scan. The csp-nonce
+// job (`.github/workflows/ci.yml`) re-runs this script after its `pnpm build`, where the scan
+// is real.
 const STATIC_DIR = '.next/static';
 if (!existsSync(STATIC_DIR)) {
   deferred.push(
