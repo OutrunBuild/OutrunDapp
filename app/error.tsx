@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect } from 'react';
+import * as Sentry from '@sentry/nextjs';
 
 import { getCopy } from '@/components/global/copy';
 import { RouteFallback } from '@/components/global/route-fallback';
@@ -18,8 +19,14 @@ export default function RouteError({
   retry: () => void;
 }) {
   useEffect(() => {
-    // Error reporting hook — the Sentry wiring point once instrumentation lands
-    console.error(error);
+    // Errors caught by a boundary never reach window.onerror, so the SDK needs them explicitly.
+    // Guarded: this boundary is also what renders when the crash came from the monitoring layer
+    // itself, and a second throw here would replace the fallback with a blank document.
+    try {
+      Sentry.captureException(error);
+    } catch {
+      // Reporting must never be the reason the recovery surface fails.
+    }
   }, [error]);
 
   const copy = getCopy(

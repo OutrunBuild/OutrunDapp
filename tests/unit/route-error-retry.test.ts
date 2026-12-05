@@ -8,6 +8,7 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import * as Sentry from '@sentry/nextjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import RouteError from '../../app/error';
@@ -16,26 +17,40 @@ import { getCopy } from '../../components/global/copy';
 import { RouteFallback } from '../../components/global/route-fallback';
 
 vi.mock('@/components/design-system/fonts', () => ({ productFontClassName: 'font-harness' }));
+// The boundaries report through captureException; the mock pins that and keeps the injected
+// errors away from the real SDK.
+vi.mock('@sentry/nextjs', () => ({ captureException: vi.fn() }));
 
 afterEach(() => {
   cleanup();
+  vi.clearAllMocks();
   vi.restoreAllMocks();
 });
 
 describe('error boundary retry wiring', () => {
   it('RouteError CTA invokes the retry prop and reports the error', () => {
-    // The reporting hook (the Sentry wiring point in app/error.tsx) fires via effect;
-    // the spy both pins that contract and substitutes the sink so the injected error
-    // does not flood the run output.
-    const reportSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const reportSpy = vi.mocked(Sentry.captureException);
     const retry = vi.fn();
     const error = new Error('render boom') as Error & { digest?: string };
     error.digest = 'dg-1';
     render(createElement(RouteError, { error, retry }));
     fireEvent.click(screen.getByRole('button', { name: getCopy('en').common.routeFallback.retry }));
     expect(retry).toHaveBeenCalledTimes(1);
+    // Reporting is the effect's job: it fires on mount, independent of the retry click.
+    expect(reportSpy).toHaveBeenCalledTimes(1);
     expect(reportSpy).toHaveBeenCalledWith(error);
-    reportSpy.mockRestore();
+  });
+
+  it('still renders the fallback when the reporting call itself throws', () => {
+    // The boundary is also what renders when the monitoring layer is what crashed; a second throw
+    // there would replace the recovery surface with a blank document.
+    vi.mocked(Sentry.captureException).mockImplementation(() => {
+      throw new Error('monitoring is down');
+    });
+    render(createElement(RouteError, { error: new Error('boom'), retry: () => undefined }));
+    expect(screen.getByRole('alert').textContent).toContain(
+      getCopy('en').common.routeFallback.errorTitle,
+    );
   });
 
   it('GlobalError renders the document shell with the retry CTA', () => {
@@ -55,11 +70,9 @@ describe('error boundary announcement', () => {
   it('RouteError announces the fallback as an alert so screen readers hear the failure', () => {
     // The boundary swaps the crashed subtree for a dynamically inserted card; without a live
     // region that insertion is silent (state-catalog A15 requires assertive).
-    const reportSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     render(createElement(RouteError, { error: new Error('render boom'), retry: () => undefined }));
     const alert = screen.getByRole('alert');
     expect(alert.textContent).toContain(getCopy('en').common.routeFallback.errorTitle);
-    reportSpy.mockRestore();
   });
 
   it('neutral fallback (not-found) is not an alert', () => {

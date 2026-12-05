@@ -24,6 +24,11 @@ const nextConfig: NextConfig = {
     // Brand images are local static assets, kept out of the image optimization pipeline (avoids the sharp dependency)
     unoptimized: true,
   },
+  // Deployment environment for monitoring: Vercel exposes VERCEL_ENV (production / preview /
+  // development) at build time only, and the browser SDK reads it as NEXT_PUBLIC_VERCEL_ENV.
+  env: {
+    NEXT_PUBLIC_VERCEL_ENV: process.env.VERCEL_ENV ?? '',
+  },
   async headers() {
     // CSP is not configured here: proxy.ts builds it per request and ships it on every rewritten response
     return [
@@ -34,6 +39,16 @@ const nextConfig: NextConfig = {
           { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
           { key: 'Strict-Transport-Security', value: 'max-age=63036000; includeSubDomains' },
           { key: 'Permissions-Policy', value: 'camera=(), microphone=(), geolocation=()' },
+          // Legacy fallback paired with proxy.ts's frame-ancestors 'none': only clients without
+          // frame-ancestors support act on it, and no page here is meant to be framed.
+          { key: 'X-Frame-Options', value: 'DENY' },
+          // Keeps another site's opener from holding a reference to this window (XS-Leaks via
+          // window.length, cross-window navigation). It must not be `same-origin`: the Coinbase
+          // Wallet SDK reads this header and refuses to work when it is exactly that value;
+          // `same-origin-allow-popups` keeps the site's own wallet popups working.
+          // Verified against real MetaMask 13.60.0 — connected account, account cookie and the
+          // single Privy iframe are all unchanged with the header set.
+          { key: 'Cross-Origin-Opener-Policy', value: 'same-origin-allow-popups' },
         ],
       },
       {

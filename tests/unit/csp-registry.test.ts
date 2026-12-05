@@ -61,6 +61,8 @@ describe('CSP origin registry scope', () => {
         'base-uri',
         'form-action',
         'object-src',
+        'report-to',
+        'report-uri',
       ].sort(),
     );
   });
@@ -88,6 +90,126 @@ describe('CSP origin registry scope', () => {
         `${entry} is neither a browser RPC endpoint nor named infrastructure`,
       ).toBe(true);
     }
+  });
+
+  // The project ingest origin is parsed from the DSN at request time, so it is appended to
+  // connect-src outside the registry — which the reverse-direction lock above reads as foreign.
+  // The response is the surface that matters: it must allow the project when a DSN is set.
+  it('allows the monitoring project origin in connect-src when a DSN is configured', () => {
+    const dsn = 'https://abc123@o42.ingest.sentry.io/7';
+    const previous = process.env.NEXT_PUBLIC_SENTRY_DSN;
+    const previousServer = process.env.SENTRY_DSN;
+    delete process.env.SENTRY_DSN;
+    process.env.NEXT_PUBLIC_SENTRY_DSN = dsn;
+    try {
+      const csp =
+        proxy(new NextRequest(new URL('http://localhost/'))).headers.get(
+          'content-security-policy',
+        ) ?? '';
+      expect(csp).toContain('connect-src');
+      expect(csp.split(';').find((part) => part.trim().startsWith('connect-src'))).toContain(
+        'https://o42.ingest.sentry.io',
+      );
+    } finally {
+      if (previousServer === undefined) delete process.env.SENTRY_DSN;
+      else process.env.SENTRY_DSN = previousServer;
+      if (previous === undefined) delete process.env.NEXT_PUBLIC_SENTRY_DSN;
+      else process.env.NEXT_PUBLIC_SENTRY_DSN = previous;
+    }
+  });
+
+  // Violation reports are the regression visibility the CSP otherwise lacks. Both directives name
+  // the site's own collector (`/csp-report`), which strips URL queries before forwarding; the
+  // Reporting-Endpoints header declares where that group is.
+  it('reports violations to the site collector, not to a third party', () => {
+    const request = new NextRequest(new URL('http://localhost/memeverse/explore'));
+    const res = proxy(request);
+    const csp = res.headers.get('content-security-policy') ?? '';
+    expect(csp).toContain('report-uri http://localhost/csp-report');
+    expect(csp).toContain('report-to csp-endpoint');
+    const groups = res.headers.get('reporting-endpoints') ?? '';
+    expect(groups).toContain('csp-endpoint="http://localhost/csp-report"');
+    const legacy = JSON.parse(res.headers.get('report-to') ?? '{}') as {
+      group?: string;
+      endpoints?: { url?: string }[];
+    };
+    expect(legacy.group).toBe('csp-endpoint');
+    expect(legacy.endpoints?.[0]?.url).toBe('http://localhost/csp-report');
+  });
+
+  it('lists a runtime origin once even when the registry already names it', () => {
+    const previous = process.env.NEXT_PUBLIC_SENTRY_DSN;
+    const previousServer = process.env.SENTRY_DSN;
+    process.env.SENTRY_DSN = 'https://key@auth.privy.io/7';
+    delete process.env.NEXT_PUBLIC_SENTRY_DSN;
+    try {
+      const csp =
+        proxy(new NextRequest(new URL('http://localhost/'))).headers.get(
+          'content-security-policy',
+        ) ?? '';
+      const connect =
+        csp
+          .split(';')
+          .map((part) => part.trim())
+          .find((part) => part.startsWith('connect-src')) ?? '';
+      const counted = connect.split(/\s+/).filter((token) => token === 'https://auth.privy.io');
+      expect(counted).toHaveLength(1);
+    } finally {
+      if (previousServer === undefined) delete process.env.SENTRY_DSN;
+      else process.env.SENTRY_DSN = previousServer;
+      if (previous === undefined) delete process.env.NEXT_PUBLIC_SENTRY_DSN;
+      else process.env.NEXT_PUBLIC_SENTRY_DSN = previous;
+    }
+  });
+
+  // The collector URL is what the browser posts to. `request.nextUrl.origin` is the container host
+  // behind a proxy (verified: sending `x-forwarded-host` only changes the scheme), so a deployment
+  // that knows its public origin must advertise that one instead.
+  it('advertises the configured public origin, not the request host', () => {
+    const previous = process.env.APP_ORIGIN;
+    process.env.APP_ORIGIN = 'https://outrun.example';
+    try {
+      const request = new NextRequest(new URL('http://localhost:4199/memeverse/explore'));
+      const res = proxy(request);
+      const csp = res.headers.get('content-security-policy') ?? '';
+      expect(csp).toContain('report-uri https://outrun.example/csp-report');
+      expect(res.headers.get('reporting-endpoints')).toContain(
+        'csp-endpoint="https://outrun.example/csp-report"',
+      );
+      const legacy = JSON.parse(res.headers.get('report-to') ?? '{}') as {
+        endpoints?: { url?: string }[];
+      };
+      expect(legacy.endpoints?.[0]?.url).toBe('https://outrun.example/csp-report');
+    } finally {
+      if (previous === undefined) delete process.env.APP_ORIGIN;
+      else process.env.APP_ORIGIN = previous;
+    }
+  });
+
+  it('falls back to the request origin when no public origin is configured', () => {
+    const previous = process.env.APP_ORIGIN;
+    const previousProd = process.env.VERCEL_PROJECT_PRODUCTION_URL;
+    const previousVercel = process.env.VERCEL_URL;
+    delete process.env.APP_ORIGIN;
+    delete process.env.VERCEL_PROJECT_PRODUCTION_URL;
+    delete process.env.VERCEL_URL;
+    try {
+      const res = proxy(new NextRequest(new URL('http://localhost:4199/')));
+      expect(res.headers.get('reporting-endpoints')).toContain(
+        'csp-endpoint="http://localhost:4199/csp-report"',
+      );
+    } finally {
+      if (previous !== undefined) process.env.APP_ORIGIN = previous;
+      if (previousProd !== undefined) process.env.VERCEL_PROJECT_PRODUCTION_URL = previousProd;
+      if (previousVercel !== undefined) process.env.VERCEL_URL = previousVercel;
+    }
+  });
+
+  it('never rewrites the collector into the locale tree', () => {
+    const res = proxy(new NextRequest(new URL('http://localhost/csp-report')));
+    expect(res.headers.get('x-middleware-rewrite')).toBeNull();
+    expect(res.headers.get('location')).toBeNull();
+    expect(res.headers.get('reporting-endpoints')).toContain('csp-endpoint=');
   });
 
   // Client-side subgraph origin: the live-portfolio probe's CDP hint discovery (and any page

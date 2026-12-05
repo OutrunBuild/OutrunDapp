@@ -5,6 +5,13 @@
 import { NextResponse, type NextRequest } from 'next/server';
 
 import cspOrigins from './docs/security/csp-origins.json';
+import {
+  CSP_COLLECTOR_PATH,
+  cspCollectorUrl,
+  publicOrigin,
+  sentryIngestOrigin,
+  serverDsn,
+} from './lib/monitoring/csp-report';
 
 function buildNonce(): string {
   return Buffer.from(crypto.randomUUID()).toString('base64');
@@ -19,7 +26,21 @@ function buildNonce(): string {
 // (lib/web3/browser-rpc.ts). A chain leaving the chain set takes its origins out of the
 // registry in the same change; csp-registry.test.ts locks connect-src to the browser endpoint
 // table plus the named wallet/graph infrastructure, so a leftover origin fails there.
-function cspHeader(nonce: string, dev: boolean): string {
+//
+// Violation reporting: browsers post to this origin's own collector (`/csp-report`), which strips
+// the URL query before forwarding — a CSP report carries the full document URL, and the Privy
+// OAuth code or a search query lives there. `report-to` (Reporting API) and `report-uri` (the
+// older form, still what most browsers implement) name the same group; Reporting-Endpoints and
+// Report-To declare where the group points. The SDK's own direct uploads need the project origin
+// in connect-src: it is parsed from the DSN at runtime and never written into the registry.
+function collectorOrigin(request: NextRequest): string {
+  // Behind a proxy or the platform router `request.nextUrl.origin` is the container host, which the
+  // browser cannot reach; the configured public origin is what it must post to. Falling back to the
+  // request origin keeps local development and a self-hosted single-origin deployment working.
+  return publicOrigin() ?? request.nextUrl.origin;
+}
+
+function cspHeader(nonce: string, dev: boolean, origin: string): string {
   const scriptSrc = [
     "'self'",
     `'nonce-${nonce}'`,
@@ -29,19 +50,24 @@ function cspHeader(nonce: string, dev: boolean): string {
   ].join(' ');
 
   const directives = cspOrigins.directives as Record<string, string[]>;
-  const join = (key: string): string => directives[key].join(' ');
+  // Deduplicated: a runtime origin (the project ingest host from the DSN) may already be registered.
+  const join = (key: string, extra: string[] = []): string =>
+    [...new Set([...directives[key], ...extra])].join(' ');
+  const ingest = sentryIngestOrigin(serverDsn());
+  const collector = cspCollectorUrl(origin);
   return [
     `script-src ${scriptSrc}`,
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' data: blob:",
     "font-src 'self' data:",
-    `connect-src ${join('connect-src')}`,
+    `connect-src ${join('connect-src', ingest ? [ingest] : [])}`,
     `frame-src ${join('frame-src')}`,
     `child-src ${join('child-src')}`,
     "frame-ancestors 'none'",
-    "base-uri 'self'",
+    "base-uri 'none'",
     "form-action 'self'",
     "object-src 'none'",
+    `report-to csp-endpoint; report-uri ${collector}`,
   ].join('; ');
 }
 
@@ -53,6 +79,17 @@ const LOCALE_COOKIE = 'OUTRUN_LOCALE';
 
 function localeRouting(request: NextRequest, requestHeaders: Headers, csp: string): NextResponse {
   const { pathname, search } = request.nextUrl;
+
+  // The collector is a route handler, not a page: it must reach its route untouched, never be
+  // rewritten into the locale tree.
+  if (pathname === CSP_COLLECTOR_PATH || pathname === `${CSP_COLLECTOR_PATH}/`) {
+    const passed = NextResponse.next({ request: { headers: requestHeaders } });
+    // Same rule as every other branch: no proxy-issued response ships without a policy, even
+    // though this route answers with no document for a policy to constrain.
+    passed.headers.set('Content-Security-Policy', csp);
+    reportingHeaders(passed, request);
+    return passed;
+  }
 
   // zh prefix: internally also rewritten to /en/**,
   // sharing the same route tree as the prefix-less shape — cross-language soft navigation hits the same-key client
@@ -69,6 +106,7 @@ function localeRouting(request: NextRequest, requestHeaders: Headers, csp: strin
     // the CSP explicitly — without this the rewritten page ships with no browser-facing CSP.
     const rewritten = NextResponse.rewrite(target, { request: { headers: requestHeaders } });
     rewritten.headers.set('Content-Security-Policy', csp);
+    reportingHeaders(rewritten, request);
     return rewritten;
   }
 
@@ -76,13 +114,22 @@ function localeRouting(request: NextRequest, requestHeaders: Headers, csp: strin
   // Internal rewrites never re-enter the proxy, so this branch only sees external direct requests.
   // 307 so browsers do not cache the redirect (flip to 301 once URLs freeze at launch);
   // redirecting /en/** away also removes the URL surface a client-forged x-locale could pair with.
+  // Both redirect branches set the CSP like the rewrites do (request headers are not forwarded):
+  // a 307 renders no document, so this only keeps the proxy from ever issuing a site response
+  // without a policy.
   if (pathname === '/en' || pathname.startsWith('/en/')) {
     const rest = pathname === '/en' ? '/' : pathname.slice(3);
-    return NextResponse.redirect(new URL(`${rest}${search}`, request.url), 307);
+    const redirected = NextResponse.redirect(new URL(`${rest}${search}`, request.url), 307);
+    redirected.headers.set('Content-Security-Policy', csp);
+    reportingHeaders(redirected, request);
+    return redirected;
   }
 
   if (pathname === '/' && request.cookies.get(LOCALE_COOKIE)?.value === 'zh') {
-    return NextResponse.redirect(new URL(`/zh${search}`, request.url));
+    const redirected = NextResponse.redirect(new URL(`/zh${search}`, request.url));
+    redirected.headers.set('Content-Security-Policy', csp);
+    reportingHeaders(redirected, request);
+    return redirected;
   }
 
   // All other page paths = English content: internally rewritten to /en/**, the URL bar stays prefix-less.
@@ -94,13 +141,30 @@ function localeRouting(request: NextRequest, requestHeaders: Headers, csp: strin
   // response must set the CSP explicitly or the prefix-less pages (the canonical entry) ship with none.
   const rewritten = NextResponse.rewrite(target, { request: { headers: requestHeaders } });
   rewritten.headers.set('Content-Security-Policy', csp);
+  reportingHeaders(rewritten, request);
   return rewritten;
+}
+
+// The reporting group every response advertises. Both headers name the same group and the same
+// URL; Reporting-Endpoints is the current form, Report-To the older one browsers still read. A 307
+// carries them too — the next request needs a working endpoint as much as a 200 does.
+function reportingHeaders(response: NextResponse, request: NextRequest): void {
+  const endpoint = cspCollectorUrl(collectorOrigin(request));
+  response.headers.set('Reporting-Endpoints', `csp-endpoint="${endpoint}"`);
+  response.headers.set(
+    'Report-To',
+    JSON.stringify({
+      group: 'csp-endpoint',
+      max_age: 10886400,
+      endpoints: [{ url: endpoint }],
+    }),
+  );
 }
 
 export function proxy(request: NextRequest) {
   const nonce = buildNonce();
   const dev = process.env.NODE_ENV === 'development';
-  const csp = cspHeader(nonce, dev);
+  const csp = cspHeader(nonce, dev, collectorOrigin(request));
 
   const requestHeaders = new Headers(request.headers);
   requestHeaders.set('x-nonce', nonce);

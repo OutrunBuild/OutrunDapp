@@ -85,6 +85,24 @@ describe('proxy CSP/nonce/cookie branches (per-request nonce security surface)',
     expect(res.headers.get('location')).toBe('http://localhost/zh');
   });
 
+  // The proxy-issued 307s are site responses too: a redirect renders no document, so the policy is
+  // belt-and-braces — but it must be the same per-request policy the rewrites carry, never absent.
+  it('redirect responses carry the per-request CSP too (no proxy-issued response without a policy)', () => {
+    const redirects = [
+      proxy(requestFor('/en/portfolio')),
+      proxy(requestFor('/', { cookie: 'OUTRUN_LOCALE=zh' })),
+    ];
+    const nonces = redirects.map((res) => {
+      expect(res.status).toBe(307);
+      const nonce = /'nonce-([A-Za-z0-9+/=]+)'/.exec(
+        res.headers.get('content-security-policy') ?? '',
+      )?.[1];
+      expect(nonce, 'redirect response CSP carries a nonce').toBeTruthy();
+      return nonce;
+    });
+    expect(nonces[0]).not.toBe(nonces[1]);
+  });
+
   it('/ without the cookie falls through to the en rewrite (first visit stays canonical)', () => {
     const res = proxy(requestFor('/'));
     expect(res.headers.get('x-middleware-rewrite')).toContain('/en');
