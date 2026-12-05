@@ -1,0 +1,149 @@
+// The detail page's PSM-reserve read must start in the page fan-out, not after it settles.
+// Locked/unlocked pages consume the same options the genesis participation panel does (the
+// trade desk's swap reserves); read outside the fan-out its PSM/stake-source rounds serialize
+// into the route HTML (verse-page.tsx states the rule: this RSC path blocks until it returns).
+// Every getter here settles one macrotask after it is called, like a network read, and each
+// settle records which reads had been started by then.
+import type { ReactNode } from 'react';
+import { describe, expect, it, vi } from 'vitest';
+
+import { sampleVerse } from '../support/verse';
+
+const reads = vi.hoisted(() => ({
+  /** Getter name per call, in start order. */
+  started: [] as string[],
+  /** `started` as it stood each time a read settled, oldest settle first. */
+  settles: [] as string[][],
+  verse: null as unknown,
+}));
+
+vi.mock('@/lib/data/site-data', () => {
+  const read = (name: string, value: () => unknown): Promise<unknown> =>
+    new Promise((resolve) => {
+      reads.started.push(name);
+      setTimeout(() => {
+        reads.settles.push([...reads.started]);
+        resolve(value());
+      }, 0);
+    });
+  const emptyOptions = {
+    raiseAsset: null,
+    reserves: [],
+    yieldSourceRegistry: [],
+    creditAsset: null,
+  };
+  return {
+    getDisplayAccount: () =>
+      read('getDisplayAccount', () => ({ address: '', sourceRef: 'onchain:wallet' })),
+    getVerse: () => read('getVerse', () => reads.verse),
+    getChains: () => read('getChains', () => []),
+    getParticipationOptions: () => read('getParticipationOptions', () => emptyOptions),
+    getSwapReserves: () => read('getSwapReserves', () => []),
+    getParticipations: () => read('getParticipations', () => []),
+    getVerseTrade: () =>
+      read('getVerseTrade', () => ({
+        candles: [],
+        fineCandles: null,
+        tokenStats: {
+          price: null,
+          change24h: null,
+          marketCap: null,
+          liquidity: null,
+          volume24h: null,
+          holders: null,
+          totalSupply: null,
+          tokenAddress: null,
+        },
+        pools: [],
+      })),
+    getStaking: () => read('getStaking', () => null),
+    getPolPosition: () => read('getPolPosition', () => null),
+    getGovernanceState: () => read('getGovernanceState', () => null),
+    getPendingProtocolFees: () => read('getPendingProtocolFees', () => null),
+    getWalletBalances: () => read('getWalletBalances', () => ({})),
+    getAssetUsdPrice: () => read('getAssetUsdPrice', () => 1),
+  };
+});
+
+vi.mock('@/lib/data/registration-spread', () => ({ readRegistrationSpread: async () => null }));
+
+// Children are out of scope for a read-order assertion: only the page's own calls matter.
+// Factories are hoisted above this module's declarations, so each stub is an inline arrow —
+// no outer helper is reachable from a factory body.
+vi.mock('@/components/global/app-shell', () => ({
+  OutrunShell: ({ children }: { children?: ReactNode }) => children ?? null,
+}));
+vi.mock('@/components/verse/verse-trade-desk', () => ({ VerseTradeDesk: () => null }));
+vi.mock('@/components/verse/verse-tabs', () => ({ VerseTabs: () => null }));
+vi.mock('@/components/verse/claim-center', () => ({
+  ClaimCenterProvider: ({ children }: { children?: ReactNode }) => children ?? null,
+  ClaimCenterPanel: () => null,
+  ClaimTabBadge: () => null,
+}));
+vi.mock('@/components/verse/verse-tab-panels', () => ({
+  DaoPanel: () => null,
+  LiquidityPanel: () => null,
+  PolPanel: () => null,
+}));
+vi.mock('@/components/verse/verse-vault-panel', () => ({ VaultPanel: () => null }));
+vi.mock('@/components/verse/participation-panel', () => ({ ParticipationPanel: () => null }));
+vi.mock('@/components/verse/refund-settlement', () => ({ RefundSettlement: () => null }));
+vi.mock('@/components/verse/genesis-live', () => ({
+  GenesisLiveMeters: () => null,
+  VerseLiveProvider: ({ children }: { children?: ReactNode }) => children ?? null,
+}));
+vi.mock('@/components/verse/genesis-verdict', () => ({
+  GenesisActionLead: () => null,
+  GenesisFastNote: () => null,
+}));
+vi.mock('@/components/verse/my-participation-stat', () => ({ MyParticipationStat: () => null }));
+vi.mock('@/components/verse/end-genesis-button', () => ({ EndGenesisButton: () => null }));
+vi.mock('@/components/verse/verse-chains-row', () => ({ VerseChainsRow: () => null }));
+vi.mock('@/components/verse/verse-share', () => ({ VerseShare: () => null }));
+vi.mock('@/components/verse/verse-page-chain-mirror', () => ({ VersePageChainMirror: () => null }));
+vi.mock('@/components/verse/verse-session-stage-sync', () => ({
+  VerseSessionStageSync: () => null,
+}));
+vi.mock('@/components/verse/verse-unlanded-notice', () => ({ VerseUnlandedNotice: () => null }));
+
+import { VersePage } from '@/components/verse/verse-page';
+
+function reset(verse: unknown) {
+  reads.started = [];
+  reads.settles = [];
+  reads.verse = verse;
+}
+
+describe('VersePage read fan-out', () => {
+  it('starts the locked/unlocked swap-reserve read with the page fan-out, not after it', async () => {
+    reset(sampleVerse({ id: '1', chainId: 421614, stage: 'locked', raiseAsset: 'UUSD' }));
+
+    await VersePage({ locale: 'en', verseId: '1' });
+
+    // Each settle snapshots the reads started so far; the market/trade reads and the reserve
+    // read share the page fan-out turn, so a snapshot containing one contains the other.
+    const fanOut = reads.settles.find((names) => names.includes('getVerseTrade'));
+    expect(fanOut).toBeDefined();
+    expect(fanOut).toContain('getSwapReserves');
+  });
+
+  it('pays only the reserve half on locked/unlocked, not the full options payload', async () => {
+    reset(sampleVerse({ id: '3', chainId: 421614, stage: 'unlocked', raiseAsset: 'UUSD' }));
+
+    await VersePage({ locale: 'en', verseId: '3' });
+
+    // The desk consumes reserves alone; the stake registry is per execution chain and belongs
+    // to the genesis participation panel.
+    expect(reads.started).toContain('getSwapReserves');
+    expect(reads.started).not.toContain('getParticipationOptions');
+  });
+
+  it('does not pay the read on a refund page (no consumer)', async () => {
+    reset(sampleVerse({ id: '2', chainId: 421614, stage: 'refund', raiseAsset: 'UUSD' }));
+
+    await VersePage({ locale: 'en', verseId: '2' });
+
+    expect(reads.started).not.toContain('getSwapReserves');
+    expect(reads.started).not.toContain('getParticipationOptions');
+  });
+});

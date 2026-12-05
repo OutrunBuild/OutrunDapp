@@ -12,6 +12,7 @@ import {
   getPolPosition,
   getDisplayAccount,
   getStaking,
+  getSwapReserves,
   getVerse,
   getVerseTrade,
   getWalletBalances,
@@ -40,6 +41,7 @@ import { claimUnitUsd } from './claim-prices'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import {
   formatAmount,
+  formatCount,
   formatMarketCap,
   FastBadge,
   SectionHeading,
@@ -298,11 +300,12 @@ export async function VersePage({
   }
 
   // Execution chain scopes the stake-source registry (SP instances differ per chain); the
-  // sample twin is chain-agnostic and ignores the id.
+  // participations read is accountless-empty on onchain builds and ignores the id.
   // Independent reads start together: awaited one by one they serialize their cold-cache
   // network legs into the first screen (this RSC path blocks the route HTML until it returns).
   const [
     participationOptions,
+    swapReserves,
     allParticipations,
     trade,
     staking,
@@ -311,12 +314,15 @@ export async function VersePage({
     registrationSpread,
     pendingProtocolFees,
   ] = await Promise.all([
-    // The genesis-only participation panel is the page-level consumer of this read (locked/
-    // unlocked read the same options inside the trade desk, for its swap reserves; refund has
-    // no consumer), so other stages skip it here. Read for the RENDERED view chain
-    // (verse.chainId), the chain the panel reads and submits on.
+    // The genesis participation panel is the only consumer of the full options payload (assets
+    // plus the per-execution-chain stake registry); refund has no consumer either.
     verse.stage === 'genesis'
       ? getParticipationOptions(verse.raiseAsset, executionChainId(verse.chainId))
+      : null,
+    // locked/unlocked need only the PSM reserve pair behind the trade desk's swap panel. That
+    // half is chain-agnostic, so this is the cheap read — never the whole options payload.
+    verse.stage === 'locked' || verse.stage === 'unlocked'
+      ? getSwapReserves(verse.raiseAsset)
       : null,
     getParticipations(),
     getVerseTrade(verse.id, verseKeyChain),
@@ -347,12 +353,12 @@ export async function VersePage({
   const myRefundParticipations = isRefund
     ? allParticipations.filter((participation) => participation.verseId === verse.id)
     : []
-  // Sample account's equivalent genesis funds in this Verse (SSR participations): normal
+  // Genesis-funds basis in this Verse derived from the SSR participations rows: normal
   // funds plus leveraged interest converted at the verse's snapshot rate (a rate-null snapshot
   // counts the interest as itself), preorder excluded — same basis as the on-chain stat
-  // (readGenesisParticipation: normal + getUserLeveragedDebt). Onchain builds carry no server
-  // account, so the stats slot overrides this sample with a client wallet read
-  // (my-participation-stat).
+  // (readGenesisParticipation: normal + getUserLeveragedDebt). The accountless SSR path
+  // carries no participations (the read returns []), so the stats slot's client wallet read
+  // (my-participation-stat) is the real source.
   const myParticipation = allParticipations
     .filter(
       (participation) =>
@@ -407,9 +413,10 @@ export async function VersePage({
       {isRefund ? (
         <section className="refund-settle ax-glow-card" aria-labelledby="refund-settle-title">
           <h2 id="refund-settle-title">{copy.verse.refundSettleTitle}</h2>
-          {/* Refund legs: SSR sample overridden by the connected wallet's client-side
-              ledger read on onchain builds (isRefunded flags drop claimed legs). Scoped to the
-              view chain — the chain whose Refund stage rendered this card */}
+          {/* Refund legs: fed by the connected wallet's client-side ledger read on onchain
+              builds — the accountless SSR path carries no participations (isRefunded flags
+              drop claimed legs). Scoped to the view chain — the chain whose Refund stage
+              rendered this card */}
           <RefundSettlement
             locale={locale}
             raiseAsset={verse.raiseAsset}
@@ -497,7 +504,7 @@ export async function VersePage({
         <div className="workbench-secondary">
           <CurrentAction verse={verse} locale={locale} verseIdParam={verseId} />
           <section className="stats-panel" aria-labelledby="verse-stats-title">
-            <SectionHeading title={copy.verse.metricsTitle} />
+            <SectionHeading id="verse-stats-title" title={copy.verse.metricsTitle} />
             <dl className="verse-stats">
               <div>
                 <dt>{copy.verse.omniRaised}</dt>
@@ -518,7 +525,7 @@ export async function VersePage({
                 <dd data-numeric={verse.omniParticipantCount == null ? undefined : true}>
                   {verse.omniParticipantCount == null
                     ? copy.verse.unavailable
-                    : formatAmount(verse.omniParticipantCount, locale)}
+                    : formatCount(verse.omniParticipantCount)}
                 </dd>
               </div>
               {verse.marketCapUsd != null ? (
@@ -561,7 +568,13 @@ export async function VersePage({
       ) : (
         /* locked / unlocked: persistent trade desk area + five tabs */
         <>
-          <VerseTradeDesk locale={locale} verse={verse} trade={trade} pol={polPosition} />
+          <VerseTradeDesk
+            locale={locale}
+            verse={verse}
+            trade={trade}
+            pol={polPosition}
+            reserves={swapReserves ?? null}
+          />
           {/* The claim-center provider wraps the tabs so the fifth tab's count badge and the
               panel share one wallet-scoped entitlements read */}
           <ClaimCenterProvider

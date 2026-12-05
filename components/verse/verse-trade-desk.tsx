@@ -1,11 +1,11 @@
 import type {
+  Asset,
   Locale,
   PolPosition,
   Verse,
   VerseTrade,
 } from '@/lib/data/site-data'
-import { getAssetUsdPrice, getParticipationOptions } from '@/lib/data/site-data'
-import { executionChainId } from '@/lib/web3/chains'
+import { getAssetUsdPrice } from '@/lib/data/site-data'
 import { PriceValue } from '../global/price-value'
 
 import { CandleChart } from './candle-chart'
@@ -79,12 +79,16 @@ export async function VerseTradeDesk({
   verse,
   trade,
   pol,
+  reserves,
 }: {
   locale: Locale
   verse: Verse
   trade: VerseTrade
   /** The page's own read for the ?chain= view chain — the chain whose pools the desk renders. */
   pol: PolPosition | null
+  /** PSM reserve assets payable on the swap's face-value channel (the page's fan-out read;
+   *  null = the read failed → the stable side lists the uAsset alone). */
+  reserves: Asset[] | null
 }) {
   const copy = getCopy(locale).verseDesk
   const stats = trade.tokenStats
@@ -185,7 +189,7 @@ export async function VerseTradeDesk({
           uAssetUsd={await getAssetUsdPrice(verse.raiseAsset)}
           memecoinBalance={pol?.myMemecoin ?? null}
           uAssetBalance={pol?.myUAsset ?? null}
-          reserves={(await getParticipationOptions(verse.raiseAsset, executionChainId(verse.chainId))).reserves}
+          reserves={reserves ?? []}
           reserveBalance={pol?.myReserve ?? null}
           pol={pol}
           viewChain={verse.chainId}
