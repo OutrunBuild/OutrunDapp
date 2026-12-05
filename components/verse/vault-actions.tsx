@@ -29,6 +29,7 @@ import {
   approvalCall,
   buildSessionWrite,
   memecoinStakingCall,
+  vaultDelegateCall,
   vaultDepositCall,
   vaultRequestRedeemCall,
   vaultWithdrawCall,
@@ -95,9 +96,8 @@ export function VaultActions({
   myShares,
   myMemecoin,
   pendingRedeems,
-  // Contract call parameter (delegate(delegatee) input), not a display field — no display
-  // design in the UI;
-  // no real transactions; receiving the parameter is pending wiring
+  // The account's standing on-chain delegate (vault `delegates(account)`). Not read by the
+  // write: the Delegate-to selector decides the delegatee of a same-chain stake.
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
   delegatee,
   governanceChain,
@@ -245,8 +245,13 @@ export function VaultActions({
   // chain (OutrunBook memeverse/omnichain.md §Cross-chain staking).
   const crossStake = wrongChain
   const ensureExecutionChain = useEnsureExecutionChain()
-  // Custom delegate addresses block execution (no silent drop of intent).
-  const customDelegate = !delegateSelf || delegateAddress !== ''
+  // A same-chain stake delegates inside its own batch, so Custom only needs a complete address
+  // (Myself wins over an address left in the field). A cross-chain send cannot carry the
+  // delegate leg — the shares mint on the governance chain when the message lands — so there a
+  // custom choice still blocks execution (no silent drop of intent).
+  const stakeDelegateBlocked = crossStake
+    ? !delegateSelf || delegateAddress !== ''
+    : !delegateSelf && !EVM_ADDRESS_RE.test(delegateAddress)
   const executionReady =
     center.source === 'real' &&
     connected &&
@@ -257,7 +262,7 @@ export function VaultActions({
     kind: 'stake' | 'redeem' | 'withdraw',
   ): Promise<void> {
     if (!executionReady || resolving) return
-    if (kind === 'stake' && (!stakeValid || stakeOver || customDelegate)) return
+    if (kind === 'stake' && (!stakeValid || stakeOver || stakeDelegateBlocked)) return
     if (kind === 'redeem' && (!redeemValid || redeemOver)) return
     if (kind === 'withdraw' && (claimableLive == null || claimableLive <= 0)) return
     const cross = kind === 'stake' && crossStake
@@ -450,7 +455,21 @@ export function VaultActions({
         inputs = `${formatUnits(assets, memeDecimals)} ${symbol}`
         approval = undefined
       }
-      const { calls, calldata: batch } = buildSessionWrite({ hook: session.hook, action, approval })
+      // Same-chain stake: the vault share token's votes are opt-in — a mint credits the
+      // account's standing delegate — so the batch delegates right after the deposit. The leg
+      // is idempotent, so it always rides (no read on the click path). The address field takes
+      // any casing while viem encodes only lowercase or EIP-55 form: the leg lowercases — the
+      // same 20 bytes either way.
+      const delegateLeg =
+        kind === 'stake' && !cross
+          ? vaultDelegateCall(vault, delegateSelf ? eoa : (delegateAddress.toLowerCase() as Hex))
+          : undefined
+      const { calls, calldata: batch } = buildSessionWrite({
+        hook: session.hook,
+        action,
+        approval,
+        ...(delegateLeg ? { postActions: [delegateLeg] } : {}),
+      })
       const spec: WriteSpec = {
         account: eoa,
         kernel: session.kernel,
@@ -857,7 +876,7 @@ export function VaultActions({
           <Button
             className="swap-panel__cta"
             {...ctaBusyProps(vaultBusy)}
-            disabled={!vaultBusy && (!stakeValid || stakeOver || customDelegate || !executionReady || tx.running || confirm.open)}
+            disabled={!vaultBusy && (!stakeValid || stakeOver || stakeDelegateBlocked || !executionReady || tx.running || confirm.open)}
             onClick={() => {
               if (!vaultBusy) void startVaultReview('stake')
             }}
@@ -868,7 +887,7 @@ export function VaultActions({
           <Button
             className="swap-panel__cta"
             {...ctaBusyProps(vaultBusy)}
-            disabled={!vaultBusy && (!stakeValid || stakeOver || customDelegate || !executionReady || tx.running || confirm.open)}
+            disabled={!vaultBusy && (!stakeValid || stakeOver || stakeDelegateBlocked || !executionReady || tx.running || confirm.open)}
             onClick={() => {
               if (!vaultBusy) void startVaultReview('stake')
             }}

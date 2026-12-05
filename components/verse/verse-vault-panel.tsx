@@ -38,7 +38,7 @@ export async function VaultPanel({
   locale: Locale
   verse: Verse
   staking: Staking | null
-  /** Sample account's this-verse memecoin balance (pol-positions sample; Stake card Balance/Max, null=slot state) */
+  /** This-verse memecoin balance (pol-positions SSR leg; null on the accountless path=slot state; the stake card's live stake-source balance overrides when connected) */
   myMemecoin: number | null
   /** ?action=withdraw deep link: the action card lands directly on the Withdraw sub-tab (redeem is the default state, no prop preset needed) */
   initialView?: 'withdraw'

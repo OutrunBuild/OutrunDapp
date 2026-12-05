@@ -6,9 +6,10 @@
 // the unknown slot ('--'), never as the governance chain's zero.
 import { createElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 import type { Locale } from '@/lib/data/site-data';
+import { getCopy } from '../../components/global/copy';
 import { VaultActions } from '../../components/verse/vault-actions';
 import type { VerseBalances } from '../../components/verse/trade-balances';
 
@@ -133,7 +134,7 @@ function renderActions(viewChain: number) {
       pendingRedeems: null,
       delegatee: null,
       governanceChain: GOVERNANCE,
-      governanceChainName: 'ETH Sepolia',
+      governanceChainName: 'Ethereum Sepolia',
       viewChain,
       uAssetSymbol: 'UUSD',
     }),
@@ -199,5 +200,50 @@ describe('VaultActions stake balance chain', () => {
     await waitFor(() => {
       expect(stakeBalance()?.textContent).toContain('Balance: --');
     });
+  });
+});
+
+describe('VaultActions stake CTA delegate gate', () => {
+  const CUSTOM = '0xAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAb';
+  const stakeCta = (name: string) => screen.getByRole('button', { name }) as HTMLButtonElement;
+
+  function chooseCustomDelegate(viewChain: number, address: string) {
+    const copy = getCopy('en').verseDesk;
+    renderActions(viewChain);
+    fireEvent.change(screen.getByLabelText('Amount (E2E7)'), { target: { value: '1' } });
+    fireEvent.click(screen.getByRole('button', { name: copy.delegateCustom }));
+    fireEvent.change(screen.getByLabelText(copy.delegateAddressLabel), {
+      target: { value: address },
+    });
+    return copy;
+  }
+
+  it('same chain: a valid custom delegate address leaves the Stake CTA enabled', async () => {
+    chooseCustomDelegate(GOVERNANCE, CUSTOM);
+
+    await waitFor(() => {
+      expect(stakeCta('Stake E2E7').disabled).toBe(false);
+    });
+  });
+
+  it('same chain: an empty custom delegate address keeps the Stake CTA disabled', () => {
+    chooseCustomDelegate(GOVERNANCE, '');
+
+    expect(stakeCta('Stake E2E7').disabled).toBe(true);
+  });
+
+  it('same chain: Myself wins over an address left in the field', async () => {
+    const copy = chooseCustomDelegate(GOVERNANCE, CUSTOM);
+    fireEvent.click(screen.getByRole('button', { name: copy.delegateSelf }));
+
+    await waitFor(() => {
+      expect(stakeCta('Stake E2E7').disabled).toBe(false);
+    });
+  });
+
+  it('cross-chain: a custom delegate address keeps the Stake CTA disabled', () => {
+    const copy = chooseCustomDelegate(SPOKE, CUSTOM);
+
+    expect(stakeCta(copy.stakeCrossCta).disabled).toBe(true);
   });
 });

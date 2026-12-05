@@ -11,6 +11,7 @@ import {
   kernelAbi,
   launcherAbi,
   outrunRouterAbi,
+  yieldVaultAbi,
 } from '../../../lib/web3/abis';
 import {
   approvalCall,
@@ -49,6 +50,7 @@ import {
   usrDepositCall,
   type PoolKey,
   vaultDepositCall,
+  vaultDelegateCall,
   vaultRequestRedeemCall,
   vaultWithdrawCall,
 } from '../../../lib/web3/session-actions';
@@ -181,6 +183,7 @@ describe('session legs', () => {
         flashGenesis: false,
       }),
     ).toMatchSnapshot();
+    expect(vaultDelegateCall(ROUTER, EOA)).toMatchSnapshot();
   });
 
   it('pins sqrt price limits per direction', () => {
@@ -253,6 +256,23 @@ describe('buildSessionWrite', () => {
       swapSession: true,
     });
     expect(calls.map((leg) => leg.target)).toEqual([TOKEN, HOOK, ROUTER, HOOK]);
+  });
+
+  it('runs a postActions leg after the action in the same batch (stake delegates after the deposit)', () => {
+    const deposit = vaultDepositCall(ROUTER, 100n, EOA);
+    const delegate = vaultDelegateCall(ROUTER, EOA);
+
+    const { calls } = buildSessionWrite({ hook: HOOK, action: deposit, postActions: [delegate] });
+
+    expect(calls.map((leg) => leg.target)).toEqual([ROUTER, ROUTER]);
+    expect(decodeFunctionData({ abi: yieldVaultAbi, data: calls[0]!.callData })).toMatchObject({
+      functionName: 'deposit',
+      args: [100n, EOA],
+    });
+    expect(decodeFunctionData({ abi: yieldVaultAbi, data: calls[1]!.callData })).toMatchObject({
+      functionName: 'delegate',
+      args: [EOA],
+    });
   });
 });
 

@@ -171,3 +171,11 @@ exports[`session legs > snapshots begin/end/swap/genesis/mint/psm/faucet/usr leg
   "value": 0n,
 }
 `;
+
+exports[`session legs > snapshots begin/end/swap/genesis/mint/psm/faucet/usr legs 21`] = `
+{
+  "callData": "0x5c19a95c0000000000000000000000001111111111111111111111111111111111111111",
+  "target": "0x4444444444444444444444444444444444444444",
+  "value": 0n,
+}
+`;

@@ -1167,6 +1167,22 @@ export function vaultDepositCall(vault: Hex, assets: bigint, receiver: Hex): Bat
   };
 }
 
+/** Governance delegation on the vault share token (IVotes.delegate). Share votes are opt-in: a
+ *  mint credits the account's standing delegate — the zero address until the holder delegates —
+ *  so the stake batch follows its deposit with this leg. Re-delegating the standing delegatee
+ *  moves no votes (idempotent), so the leg needs no read to decide. */
+export function vaultDelegateCall(vault: Hex, delegatee: Hex): BatchExecution {
+  return {
+    target: vault,
+    value: 0n,
+    callData: encodeFunctionData({
+      abi: yieldVaultAbi,
+      functionName: 'delegate',
+      args: [delegatee],
+    }),
+  };
+}
+
 export function vaultRequestRedeemCall(
   vault: Hex,
   input: { shares: bigint; controller: Hex; owner: Hex },
