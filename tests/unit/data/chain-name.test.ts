@@ -13,7 +13,7 @@ describe('chainNameOf', () => {
   it('returns the registered display name for a chain that resolves', () => {
     // An undeployed mainnet carries its name in the registry itself: no endpoint is needed.
     expect(chainNameOf(1, NO_ENV)).toBe('Ethereum');
-    expect(chainNameOf(11155111, SEPOLIA_ENV)).toBe('ETH Sepolia');
+    expect(chainNameOf(11155111, SEPOLIA_ENV)).toBe('Ethereum Sepolia');
   });
 
   it('falls back to the id for a chain that does not resolve', () => {

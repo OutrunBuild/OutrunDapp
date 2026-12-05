@@ -34,7 +34,7 @@ vi.mock('@/components/ui/dialog', () => ({
 }));
 
 const chains = [
-  { chainId: 11155111, name: 'ETH Sepolia' },
+  { chainId: 11155111, name: 'Ethereum Sepolia' },
   { chainId: 84532, name: 'Base Sepolia' },
   { chainId: 421614, name: 'Arbitrum Sepolia' },
 ] as unknown as ChainInfo[];

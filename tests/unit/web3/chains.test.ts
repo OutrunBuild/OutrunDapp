@@ -103,14 +103,14 @@ describe('six-chain registry snapshot', () => {
     expect(baseChain.finalityPolicy).toEqual({ safeBlockLag: 12 });
   });
 
-  it('names the Ethereum testnet "ETH Sepolia" wherever a chain name renders', () => {
+  it('names the Ethereum testnet "Ethereum Sepolia" wherever a chain name renders', () => {
     // viem's own Sepolia entry says "Sepolia"; every surface renders `viemChain.name`, so
-    // the registry, client path and wallet chains must all carry the prefixed display name.
+    // the registry, client path and wallet chains must all carry the full network name.
     const server = okConfig(11155111);
-    expect(server.viemChain.name).toBe('ETH Sepolia');
+    expect(server.viemChain.name).toBe('Ethereum Sepolia');
     const client = resolveClientChain(11155111);
-    expect(client.status === 'ok' ? client.config.viemChain.name : null).toBe('ETH Sepolia');
-    expect(WALLET_CHAINS.find((chain) => chain.id === 11155111)?.name).toBe('ETH Sepolia');
+    expect(client.status === 'ok' ? client.config.viemChain.name : null).toBe('Ethereum Sepolia');
+    expect(WALLET_CHAINS.find((chain) => chain.id === 11155111)?.name).toBe('Ethereum Sepolia');
   });
 
   it('resolves the three mainnets as structurally undeployed with no zero addresses', () => {

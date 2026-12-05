@@ -7,9 +7,10 @@
 import type { Chain } from 'viem';
 import { arbitrumSepolia, baseSepolia, sepolia } from 'viem/chains';
 
-// Every chain surface renders `viemChain.name`, and viem's Sepolia entry drops the ETH
-// prefix, reading as a sibling of "Arbitrum Sepolia"/"Base Sepolia". Carry the prefix on
-// the chain object so pickers, gates and the wallet add-chain prompt agree.
-export const ETH_SEPOLIA: Chain = { ...sepolia, name: 'ETH Sepolia' };
+// Every chain surface renders `viemChain.name`, and viem's Sepolia entry says only
+// "Sepolia". The site names the chain in full — "Ethereum Sepolia", matching the network
+// name used across the deployment docs and the other two entries ("Arbitrum Sepolia" /
+// "Base Sepolia") — so pickers, gates and the wallet add-chain prompt all carry that name.
+export const ETH_SEPOLIA: Chain = { ...sepolia, name: 'Ethereum Sepolia' };
 
 export const WALLET_CHAINS = [arbitrumSepolia, baseSepolia, ETH_SEPOLIA] as const;

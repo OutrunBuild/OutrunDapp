@@ -29,7 +29,7 @@ import { VerseChainsRow } from '../../components/verse/verse-chains-row';
 const CHAINS: ChainInfo[] = [
   {
     chainId: 11155111,
-    name: 'ETH Sepolia',
+    name: 'Ethereum Sepolia',
     env: 'testnet',
     nativeSymbol: 'ETH',
     sourceRef: 'test',
@@ -46,7 +46,7 @@ function renderRow(
       locale: 'en' as Locale,
       verseId: '7',
       governanceChainId: 11155111,
-      governanceChainName: 'ETH Sepolia',
+      governanceChainName: 'Ethereum Sepolia',
       chains: CHAINS,
       spokeChains: [{ chainId: 84532, name: 'Base Sepolia' }],
       initialSpread: spread,
@@ -89,7 +89,7 @@ describe('VerseChainsRow', () => {
       { chainId: 84532, registered: true },
     ]);
 
-    const badge = screen.getByRole('button', { name: 'ETH Sepolia' });
+    const badge = screen.getByRole('button', { name: 'Ethereum Sepolia' });
     expect(badge.querySelector('.verse-identity__chain-pulse')).toBeTruthy();
 
     fireEvent.click(badge);
@@ -128,7 +128,7 @@ describe('VerseChainsRow', () => {
   it('a landed governance click moves a spoke-pinned view back to governance', () => {
     renderRow(ALL_LIVE, 84532);
 
-    fireEvent.click(screen.getByRole('button', { name: 'ETH Sepolia' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Ethereum Sepolia' }));
 
     expect(pageChain.setPageChain).toHaveBeenCalledWith(11155111);
   });
@@ -145,7 +145,7 @@ describe('VerseChainsRow', () => {
 
     // The chain the view is not on keeps the current marker off.
     expect(
-      screen.getByRole('button', { name: 'ETH Sepolia' }).getAttribute('aria-current'),
+      screen.getByRole('button', { name: 'Ethereum Sepolia' }).getAttribute('aria-current'),
     ).toBeNull();
   });
 

@@ -234,7 +234,7 @@ describe('all-chain portfolio zones', () => {
       .filter((href) => href.length > 0);
     expect(hrefs.some((href) => href.includes('chain=11155111'))).toBe(true);
     expect(hrefs.some((href) => href.includes('chain=421614'))).toBe(true);
-    expect(screen.getAllByLabelText('ETH Sepolia')).toHaveLength(2);
+    expect(screen.getAllByLabelText('Ethereum Sepolia')).toHaveLength(2);
     expect(screen.getAllByLabelText('Arbitrum Sepolia')).toHaveLength(2);
   });
 
@@ -266,7 +266,7 @@ describe('all-chain portfolio zones', () => {
     const hrefs = screen.getAllByRole('link').map((link) => link.getAttribute('href') ?? '');
     expect(hrefs[0]).toContain('chain=11155111');
     expect(hrefs[1]).toContain('chain=421614');
-    expect(screen.getByLabelText('ETH Sepolia')).toBeTruthy();
+    expect(screen.getByLabelText('Ethereum Sepolia')).toBeTruthy();
     expect(screen.getByLabelText('Arbitrum Sepolia')).toBeTruthy();
   });
 

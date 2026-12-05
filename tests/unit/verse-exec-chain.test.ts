@@ -18,13 +18,13 @@ describe('useVerseExecChain view-chain mapping', () => {
   it('view governance id passes through unchanged', () => {
     const { result } = renderHook(() => useVerseExecChain(11155111));
     expect(result.current.execChain).toBe(11155111);
-    expect(result.current.execChainName).toBe('ETH Sepolia');
+    expect(result.current.execChainName).toBe('Ethereum Sepolia');
   });
 
   it('mainnet view ids map to their testnet execution twin', () => {
     const governance = renderHook(() => useVerseExecChain(1));
     expect(governance.result.current.execChain).toBe(11155111);
-    expect(governance.result.current.execChainName).toBe('ETH Sepolia');
+    expect(governance.result.current.execChainName).toBe('Ethereum Sepolia');
 
     const spoke = renderHook(() => useVerseExecChain(8453));
     expect(spoke.result.current.execChain).toBe(84532);

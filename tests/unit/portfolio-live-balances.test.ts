@@ -38,7 +38,7 @@ const refundHolding = (chainId: number | null, verseId: string): RefundHolding =
 
 // Any live testnet serves as the current chain (the builders pass it through); the name is the
 // wallet display name.
-const CHAIN = { chainId: 11155111, chainName: 'ETH Sepolia' };
+const CHAIN = { chainId: 11155111, chainName: 'Ethereum Sepolia' };
 
 describe('assetRowsFromLegs', () => {
   it('drops zero balances and prices credit rows off the same-suffix uAsset table', () => {

@@ -10,6 +10,8 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 
 vi.mock('next/link', () => ({
   default: (props: Record<string, unknown>) => createElement('a', props),
+  // The empty-state CTA (NavCta) reads the link's navigation status; the stub keeps it idle.
+  useLinkStatus: () => ({ pending: false }),
 }));
 // The error-state Retry re-reads through router.refresh(): share the router instance so the
 // click can be asserted.
@@ -157,7 +159,7 @@ describe('DiscoveryBrowser empty state', () => {
     }));
     expect(links).toEqual([
       { label: 'Base Sepolia', href: expect.stringContaining('chain=84532') },
-      { label: 'ETH Sepolia', href: expect.stringContaining('chain=11155111') },
+      { label: 'Ethereum Sepolia', href: expect.stringContaining('chain=11155111') },
     ]);
   });
 

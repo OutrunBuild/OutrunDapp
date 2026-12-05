@@ -119,7 +119,7 @@ vi.mock('@/components/global/use-tx-success', () => ({
 
 const FAUCET: Faucet = {
   chainId: 11155111,
-  chainName: 'ETH Sepolia',
+  chainName: 'Ethereum Sepolia',
   tokens: [
     { symbol: 'USDC', name: 'Mock USDC', dailyLimit: 1_000_000, cooldownRemainingMs: null },
     { symbol: 'sUSDS', name: 'Mock sUSDS', dailyLimit: 1_000_000, cooldownRemainingMs: null },
