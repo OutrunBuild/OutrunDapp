@@ -57,9 +57,7 @@ export function GenesisFastNote({
   const thresholdMet = useVerseThresholdMet(threshold, fallbackMet)
   return (
     <p className="threshold-panel__fast" data-reached={thresholdMet || undefined}>
-      {thresholdMet
-        ? `${copy.verse.fastGenesisReached}. ${copy.verse.fastGenesisReachedNote}`
-        : copy.verse.fastGenesisNote}
+      {thresholdMet ? copy.verse.fastGenesisReachedLine : copy.verse.fastGenesisNote}
     </p>
   )
 }

@@ -42,6 +42,8 @@ const en = {
       insufficientLiquidityCta: 'Insufficient liquidity',
       // The action button while the click's chain reads run (alignment, allowance, gas)
       preparing: 'Preparing transaction',
+      // A navigation CTA while the new route renders (no loading boundary keeps the old page up)
+      loading: 'Loading',
       txPriceRefreshed: 'Price refreshed — review the updated amounts and confirm again.',
       txPriceUnavailable: 'The quote could not be refreshed. Try again.',
       // Countdown unit templates (formatCountdown tiers: day+hour / hour+minute / minute-only)
@@ -113,7 +115,7 @@ const en = {
       account: {
         wrongNetworkBody: 'Could not switch this browser wallet to the network this action runs on. Retry the action.',
         callsUnsupported:
-          "This wallet can't run this transaction here. Continue with a social login.",
+          "This wallet can’t run this transaction here. Continue with a social login.",
         authTitle: 'Enable Smart Account',
         authBody:
           'Delegate to {implementation} on chain {chainId}. Your address and assets stay unchanged.',
@@ -438,7 +440,7 @@ const en = {
         bridgeFeePending: 'Calculating fee',
         bridgeFeeInfoTitle: 'Where This Fee Goes',
         bridgeFeeInfoBody:
-          "Quoted on-chain at send time and paid in the source chain's native coin. It carries your transfer to the destination chain. Outrun receives none of it.",
+          "Quoted on-chain at send time and paid in the source chain’s native coin. It carries your transfer to the destination chain. Outrun receives none of it.",
         bridgeFeePoweredBy: 'Powered by',
         // zh needs a tail after the LayerZero wordmark (由 [wordmark] 支持); English
         // already completes at the wordmark, so the suffix renders nothing.
@@ -615,7 +617,7 @@ const en = {
         { title: 'They Trade', desc: 'Every swap in a memeverse pool pays a swap fee.' },
         {
           title: 'You Earn {rate}',
-          desc: "Your cut comes out of the protocol's share, paid in the fee token.",
+          desc: "Your cut comes out of the protocol’s share, paid in the fee token.",
         },
       ],
       splitLabel: 'Where each swap fee goes',
@@ -705,7 +707,7 @@ const en = {
       socialLinks: 'Social links',
       shareLabel: 'Share this verse',
       shareHints: [
-        "Your share fuels your community's rise — unleash exponential growth!",
+        "Your share fuels your community’s rise — unleash exponential growth!",
         'One share can spark 10x community power — start now!',
         'More shares, stronger community, bigger rebates for all!',
         'Sharing builds value — grow your community, own its future!',
@@ -713,25 +715,26 @@ const en = {
       shareTitle: 'Boost Your Community',
       shareReferralLabel: 'Referral rebates',
       shareReferralNote:
-        "Users who join through your link and make their first trade become your referrals — you earn a rebate from the protocol's share of their trading fees.",
+        "Users who join through your link and make their first trade become your referrals — you earn a rebate from the protocol’s share of their trading fees.",
       shareCardCta: 'JOIN US',
       shareCopyLink: 'Copy link',
       shareCopied: 'Copied',
       shareOnX: 'Share on',
+      shareOnXLabel: 'Share on X',
       shareTweets: [
-        '@OutrunBuild 💎💎💎 From "heard about it" to "can\'t live without it" is one click away — {symbol} Community 👇 #Outrun #Memeverse #DAO #Memecoin #SmartMoney 💎💎💎',
-        '@OutrunBuild 🔥🔥🔥 {symbol} Community is buzzing today — missing one of us won\'t stop the party, but having you completes it 👇 #Outrun #Memeverse #DAO #Memecoin #SmartMoney 🔥🔥🔥',
+        '@OutrunBuild 💎💎💎 From "heard about it" to "can’t live without it" is one click away — {symbol} Community 👇 #Outrun #Memeverse #DAO #Memecoin #SmartMoney 💎💎💎',
+        '@OutrunBuild 🔥🔥🔥 {symbol} Community is buzzing today — missing one of us won’t stop the party, but having you completes it 👇 #Outrun #Memeverse #DAO #Memecoin #SmartMoney 🔥🔥🔥',
         '@OutrunBuild 🪄🪄🪄 Chapter one is done — grab the pen and write chapter two inside {symbol} Community 👇 #Outrun #Memeverse #DAO #Memecoin #SmartMoney 🪄🪄🪄',
         '@OutrunBuild 🍻🍻🍻 Spent a week in {symbol} Community and my contact list suddenly gained three co-founders — your turn? 👇 #Outrun #Memeverse #DAO #Memecoin #SmartMoney 🍻🍻🍻',
-        '@OutrunBuild 🌱🌱🌱 Real growth isn\'t a solo mission — evolve wildly together in {symbol} Community. Boarding gate 👇 #Outrun #Memeverse #DAO #Memecoin #SmartMoney 🌱🌱🌱',
+        '@OutrunBuild 🌱🌱🌱 Real growth isn’t a solo mission — evolve wildly together in {symbol} Community. Boarding gate 👇 #Outrun #Memeverse #DAO #Memecoin #SmartMoney 🌱🌱🌱',
       ],
       unlockedAt: 'Unlocked at',
       successTitle: 'Either Threshold Can Move Genesis Forward',
       successBody: 'Standard funds and leverage interest are checked independently.',
       fastGenesis: 'Fast',
       fastGenesisNote: 'Fast Genesis: reaching either threshold lets Genesis end early — no need to wait for the deadline.',
-      fastGenesisReached: 'Threshold reached · awaiting stage advance',
-      fastGenesisReachedNote: 'Success threshold met — Genesis can end early. Anyone may trigger the stage advance.',
+      fastGenesisReachedLine:
+        'Threshold reached · awaiting stage advance. Success threshold met — Genesis can end early. Anyone may trigger the stage advance.',
       minimum: 'Minimum success amount',
       standardFunds: 'Standard funds',
       leverageInterest: 'Leverage interest',
@@ -753,7 +756,7 @@ const en = {
       stakeAssetLabel: 'Participation asset',
       preorderMode: 'Preorder',
       preorderHelp:
-        "Your funds join the main pool's first aggregated buy, the token unlocks linearly.",
+        "Your funds join the main pool’s first aggregated buy, the token unlocks linearly.",
       oneClickPreorder: 'One-Click Preorder',
       preorderAmountLabel: 'Preorder amount',
       genesisAmount: 'Genesis amount',
@@ -791,7 +794,7 @@ const en = {
       revise: 'Revise amount',
       confirm: 'Confirm',
       reviewTitle: 'Confirm Your Participation',
-      reviewUnwired: "{asset} can't execute this participation on-chain yet — pick another Pay with option.",
+      reviewUnwired: "{asset} can’t execute this participation on-chain yet — pick another Pay with option.",
       txSign: 'Waiting for signature',
       txCancelled: 'Cancelled',
       txCancelledNote: 'You declined the request. Nothing was sent.',
@@ -821,7 +824,7 @@ const en = {
       leverageDirectHelp: 'Mint {raise} from {asset} at par to cover interest — no position.',
       leverageDirectHelpFee: 'Mint {raise} from {asset} at par, {fee} mint fee.',
       leverageCreditHelp: 'Burned when Genesis locks.',
-      currentAction: "What's Next",
+      currentAction: "What’s Next",
       // Genesis action labels (selection lives in verse-page CurrentAction; dimensions =
       // threshold met × Fast × deadline passed). Four strings cover the five states —
       // met is triggerable now both before (Fast) and after the deadline, one wording:
@@ -903,6 +906,7 @@ const en = {
       transactionDeadline: 'Transaction deadline',
       deadlineTip: 'If the swap stays pending longer than this, it reverts.',
       deadlineWholeMinutes: 'Deadline only accepts whole minutes.',
+      deadlineUnit: 'min',
       // —— Swap token selection (input/output side tokens open a selection
       //     dialog; the route line is gone — execution paths are this verse's own pools.
       //     YT goes through the PT/POL pool's Flash Swap) ——
@@ -1150,7 +1154,7 @@ const en = {
       switchChainCta: 'Switch to',
       crossFee: 'Cross-chain fee',
       crossFeeNote:
-        'Quoted by LayerZero at send time and paid exactly in the source chain\'s native token.',
+        'Quoted by LayerZero at send time and paid exactly in the source chain’s native token.',
       // —— DAO tab ——
       daoTitle: '{symbol} DAO',
       governorLabel: 'Governor',
@@ -1208,7 +1212,7 @@ const en = {
       assetsLabel: 'assets',
       registeredAssetsNote: 'Only assets registered by governance are shown.',
       claimWindowNote:
-        "Last cycle's rewards can be claimed before the current cycle ends. Unclaimed amounts roll into the treasury at settlement and are not reissued.",
+        "Last cycle’s rewards can be claimed before the current cycle ends. Unclaimed amounts roll into the treasury at settlement and are not reissued.",
     },
     create: {
       titleLead: 'Consensus',
@@ -1266,7 +1270,7 @@ const en = {
             quotePaidNote: 'LayerZero network fee',
             quoteFeeInfoTitle: 'Where This Fee Goes',
             quoteFeeInfoBody:
-              "Quoted on-chain at send time and paid in the source chain's native coin. It carries your registration to every chain you selected and covers the gas to execute it there. Outrun receives none of it.",
+              "Quoted on-chain at send time and paid in the source chain’s native coin. It carries your registration to every chain you selected and covers the gas to execute it there. Outrun receives none of it.",
             quoteFeePoweredBy: 'Powered by',
             quoteFeePoweredSuffix: '',
       submit: 'Launch',
@@ -1334,6 +1338,8 @@ const zh: typeof en = {
       insufficientLiquidityCta: '流动性不足',
       // 点击后链上读数（对齐链、额度、gas）期间，动作按钮的文字
       preparing: '正在准备交易',
+      // 新路由渲染期间（无 loading 边界，旧页面留在屏上），导航 CTA 的文字
+      loading: '正在加载',
       txPriceRefreshed: '报价已刷新，请核对最新数字后再确认。',
       txPriceUnavailable: '报价刷新失败，请重试。',
       // 倒计时档位模板（formatCountdown 三档：天+小时 / 小时+分 / 仅分钟）
@@ -1848,7 +1854,7 @@ const zh: typeof en = {
         hintAuxLpShare: '解锁后一次性领取的三池 LP 份额',
         hintLeveragedYt: '杠杆创世按利息占比发放的收益凭证',
         hintSettlementResidual: '结算还债后盈余的预估值，按利息占比',
-        hintMainPoolLp: 'POL 是主池流动性的所有权凭证，解锁后燃烧可取回底层资产',
+        hintMainPoolLp: 'POL 是主池流动性的所有权凭证，解锁后销毁可取回底层资产',
         hintLpFees: '你自己 LP 仓位的未领手续费',
         holdingsLabel: '持仓',
         totalValueLabel: '总持仓价值',
@@ -1987,6 +1993,7 @@ const zh: typeof en = {
       shareCopyLink: '复制链接',
       shareCopied: '已复制',
       shareOnX: '分享到',
+      shareOnXLabel: '分享到 X',
       shareTweets: [
         '@OutrunBuild 💎 从「听说过」到「离不开」只差一次点击——{symbol} 社区等你来 👇 #Outrun #Memeverse #DAO #Memecoin',
         '@OutrunBuild 🔥 今天 {symbol} 社区聊得很热闹，少一个你也照样开派对，但有你才完整 👇 #Outrun #Memeverse #DAO',
@@ -1999,8 +2006,8 @@ const zh: typeof en = {
       successBody: '普通资金与杠杆利息分别判断。',
       fastGenesis: '快速创世',
       fastGenesisNote: 'Fast Genesis：任一门槛达标即可提前结束创世，无需等到截止时间。',
-      fastGenesisReached: '已达标 · 待推进',
-      fastGenesisReachedNote: '已满足成功阈值，创世可提前结束——任何人都可以触发阶段推进。',
+      fastGenesisReachedLine:
+        '已达标 · 待推进。已满足成功门槛，创世可提前结束——任何人都可以触发阶段推进。',
       minimum: '最低成功额度',
       standardFunds: '普通资金',
       leverageInterest: '杠杆利息',
@@ -2160,6 +2167,7 @@ const zh: typeof en = {
       transactionDeadline: '交易截止时间',
       deadlineTip: '若兑换在此时长内未完成确认，将回退。',
       deadlineWholeMinutes: '截止时间只接受整数分钟。',
+      deadlineUnit: '分钟',
       // —— Swap token selection (keys mirror the en section comment) ——
       selectTokenTitle: '选择代币',
       tokenSearchPlaceholder: '搜索名称或符号',
@@ -2217,9 +2225,9 @@ const zh: typeof en = {
       feeSettleDestParticipants: '创世参与者',
       feeSettleDestParticipantsTip: '按创世出资比例分配，在领取中心领取。',
       feeSettleDestTreasuryParticipants: '国库与创世参与者',
-      feeSettleDestBurn: '燃烧',
+      feeSettleDestBurn: '销毁',
       feeSettleFlowGovTip:
-        '按杠杆债务占创世总资金的比例分配：国库取杠杆份额，其余由标准创世参与者按出资比例在领取中心领取（仅锁仓期，解锁后新增费用全归国库）。POL 费用直接燃烧。',
+        '按杠杆债务占创世总资金的比例分配：国库取杠杆份额，其余由标准创世参与者按出资比例在领取中心领取（仅锁仓期，解锁后新增费用全归国库）。POL 费用直接销毁。',
       feeSettleYouGet: '你将获得（执行激励）',
       feeSettleDoneTitle: '池费已结算',
       feeSettleDoneLead: '费用已分配至国库、收益金库与创世参与者。',

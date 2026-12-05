@@ -98,4 +98,14 @@ describe('GenesisFastNote view-chain verdict', () => {
     expect(html).not.toContain('data-reached');
     expect(html).not.toContain('Threshold reached');
   });
+
+  it('joins the zh reached line with the locale-owned sentence punctuation', () => {
+    const html = withProvider(
+      createElement(GenesisFastNote, { locale: 'zh', threshold: 20_000, fallbackMet: false }),
+      84532,
+    );
+    expect(html).toContain('已达标 · 待推进。已满足成功门槛');
+    // The dictionary owns the separator: no ASCII ". " leaks into the zh sentence.
+    expect(html).not.toContain('待推进. 已满足');
+  });
 });

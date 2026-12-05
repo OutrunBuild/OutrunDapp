@@ -80,7 +80,7 @@ describe('FeeSettleConfirmBody', () => {
     const rows = Array.from(document.querySelectorAll('.fee-settle-confirm__flow')).map(
       (row) => row.textContent,
     );
-    // Zero-amount flows drop their row (no fee pending = not a flow) — 收益金库 and 燃烧
+    // Zero-amount flows drop their row (no fee pending = not a flow) — 收益金库 and 销毁
     // disappear when their pools have nothing pending.
     expect(rows).toEqual(['40.12UUSD国库', '16.69UUSD创世参与者', '3.4PT-RGAS3创世参与者']);
   });
