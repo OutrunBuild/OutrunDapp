@@ -166,11 +166,8 @@ deferred.push();
 
 // 4) click-path budget: components resolve write sessions only through write-session.ts
 if (existsSync('components')) {
-  // the definition layer (execution-reads) and the cache that wraps it (write-session)
-  const ALLOWED = new Set([
-    'components/global/execution-reads.ts',
-    'components/global/write-session.ts',
-  ]);
+  // the cache that wraps the definition layer (lib/web3/execution-reads.ts)
+  const ALLOWED = new Set(['components/global/write-session.ts']);
   const walk = (dir) =>
     readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
       const path = `${dir}/${entry.name}`;

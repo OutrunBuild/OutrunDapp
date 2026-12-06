@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
 // ClaimCenter harness face: the LP card renders the aggregated four-pool legs in the
 // ledger order (memecoin hero → uAsset → POL → PT), two legs per grid row, each leg's ≈$
-// line locked inside its own cell — the 2026-11-03 four-pool aggregation must not collapse
-// legs into one line or reorder them, and each leg's USD row must follow its own leg
-// (2026-11-16: two-per-row grid, no "+" prefix). Harness mode (center.source !== 'real')
-// renders SSR sample rows with inert CTAs, so the panel is exercisable without a wallet read.
+// line locked inside its own cell — the four-pool aggregation must not collapse legs into
+// one line or reorder them, and each leg's USD row must follow its own leg (two-per-row
+// grid, no "+" prefix). Harness mode (center.source !== 'real') renders SSR sample rows
+// with inert CTAs, so the panel is exercisable without a wallet read.
 import { createElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen } from '@testing-library/react';
@@ -44,7 +44,7 @@ vi.mock('@/components/global/use-account-center', () => ({
   }),
 }));
 
-vi.mock('@/components/global/execution-reads', () => ({
+vi.mock('@/lib/web3/execution-reads', () => ({
   readVerseAddresses: async () => {
     throw new Error('not exercised in harness mode');
   },
@@ -172,13 +172,13 @@ describe('ClaimCenterPanel harness LP legs', () => {
       '≈ $16.69',
       '0.073 POL-CACTUS',
       '≈ $0.1314',
-      // Sweep decision meta (2026-11-17): native cross-chain cost + executor reward ride
+      // Sweep decision meta: native cross-chain cost + executor reward ride
       // the card before the CTA — the caller sees both halves of the net cost.
       'Cross-chain fee≈ 0.000109 ETH',
       'Executor reward≈ 0.471 UUSD',
     ]);
     // The fee row carries the ⊙ why-cross-chain tip (vault+treasury live on the governance
-    // chain); a local (zero) quote drops the row entirely (user adjudication 2026-11-17).
+    // chain); a local (zero) quote drops the row entirely.
     const tip = card?.querySelector('.claim-card__meta .create-info');
     expect(tip?.getAttribute('aria-label')).toContain('governance chain');
     // The sweep CTA stays inert in harness mode.
@@ -249,7 +249,7 @@ describe('ClaimCenterPanel harness LP legs', () => {
       }),
     );
 
-    // User adjudication 2026-12-05: the card follows its data. A null read (environment
+    // The card follows its data. A null read (environment
     // failure, or a genesis/refund verse with no pools) is no data, so the card is absent;
     // the personal YT card still renders.
     expect(document.querySelector('.claim-card[data-kind="fee-settle"]')).toBeNull();

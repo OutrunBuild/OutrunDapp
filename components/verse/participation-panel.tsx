@@ -47,7 +47,7 @@ import {
   deriveVersePreorderUsed,
   readErc20Meta,
   type ContractReader,
-} from '../global/execution-reads'
+} from '@/lib/web3/execution-reads'
 import { buildReserveLeg, mergePullLegs } from './fund-leg'
 import { participationPullPlan, readPullTokenFacts } from './participation-pull-plan'
 import { useVerseLive } from './genesis-live'

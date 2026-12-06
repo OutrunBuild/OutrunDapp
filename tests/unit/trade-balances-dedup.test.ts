@@ -38,7 +38,7 @@ vi.mock('../../lib/web3/chains', () => ({
   }),
 }));
 
-vi.mock('../../components/global/execution-reads', () => ({
+vi.mock('../../lib/web3/execution-reads', () => ({
   readVerseAddresses: async () => ({
     uAsset: UASSET,
     memecoin: MEMECOIN,

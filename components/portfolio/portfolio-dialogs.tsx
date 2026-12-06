@@ -32,7 +32,7 @@ import {
   readErc20Meta,
   readStaticCall,
   type ContractReader,
-} from '../global/execution-reads'
+} from '@/lib/web3/execution-reads'
 import { getTokenDecimals } from '../global/write-session'
 import { getBrowserReadClient } from '@/lib/web3/browser-rpc'
 import { executionChainId, getClientChainConfig } from '@/lib/web3/chains'

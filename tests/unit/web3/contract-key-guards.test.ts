@@ -4,7 +4,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Hex } from 'viem';
 
-import { resolvePoolTokens } from '@/components/global/execution-reads';
+import { resolvePoolTokens } from '@/lib/web3/execution-reads';
 
 const reader = { read: vi.fn(async () => '0x0000000000000000000000000000000000000009' as Hex) };
 

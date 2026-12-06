@@ -20,7 +20,7 @@ import {
   readVerseAggregates,
   resolvePoolTokens,
   type ContractReader,
-} from '../../components/global/execution-reads';
+} from '../../lib/web3/execution-reads';
 
 const TOKEN_A = '0x3333333333333333333333333333333333333333' as Hex;
 const TOKEN_B = '0x4444444444444444444444444444444444444444' as Hex;

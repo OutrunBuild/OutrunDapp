@@ -9,7 +9,7 @@ import { describe, expect, it } from 'vitest';
 import { erc20ReadAbi } from '../../lib/web3/abis';
 import { CLICK, clickPathChain } from '../support/click-path';
 
-import type { ContractReader } from '@/components/global/execution-reads';
+import type { ContractReader } from '@/lib/web3/execution-reads';
 import {
   participationPullPlan,
   readPullTokenFacts,

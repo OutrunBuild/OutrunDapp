@@ -1,7 +1,15 @@
 // Onchain execution reads: verse registry, pool keys, quotes and token state, all through
-// the active wallet provider (no server keys on the client path). The reader interface keeps
-// resolution logic unit-testable without a chain (§11.1).
-import { createPublicClient, custom, encodeFunctionData, type Abi, type Chain, type Hex } from 'viem';
+// the active wallet provider (no server keys on the client path) — save
+// resolveBrowserVerseSession, which reads the tuple over the browser read client. The reader
+// interface keeps resolution logic unit-testable without a chain (§11.1).
+import {
+  createPublicClient,
+  custom,
+  encodeFunctionData,
+  type Abi,
+  type Chain,
+  type Hex,
+} from 'viem';
 
 import {
   erc20ReadAbi,
@@ -92,12 +100,9 @@ export function readStaticCall<T = unknown>(
   const forget = (): void => {
     if (staticReads.get(key) === promise) staticReads.delete(key);
   };
-  void promise.then(
-    (value) => {
-      if (typeof value === 'string' && value.toLowerCase() === ZERO_ADDRESS) forget();
-    },
-    forget,
-  );
+  void promise.then((value) => {
+    if (typeof value === 'string' && value.toLowerCase() === ZERO_ADDRESS) forget();
+  }, forget);
   return promise;
 }
 
@@ -124,7 +129,12 @@ export async function readVerseAddresses(
   verseId: bigint,
 ): Promise<VerseAddresses> {
   const tuple = asTupleArray(
-    await reader.read({ address: launcher, abi: launcherAbi, functionName: 'getMemeverseByVerseId', args: [verseId] }),
+    await reader.read({
+      address: launcher,
+      abi: launcherAbi,
+      functionName: 'getMemeverseByVerseId',
+      args: [verseId],
+    }),
   );
   return {
     uAsset: asHex(tuple[4]),
@@ -157,9 +167,24 @@ export async function readGenesisLedger(
   account: Hex,
 ): Promise<GenesisLedger> {
   const [genesis, preorder, interest] = await Promise.all([
-    reader.read({ address: launcher, abi: launcherAbi, functionName: 'userGenesisData', args: [verseId, account] }),
-    reader.read({ address: launcher, abi: launcherAbi, functionName: 'userPreorderData', args: [verseId, account] }),
-    reader.read({ address: polend, abi: polendAbi, functionName: 'totalInterestPaid', args: [verseId, account] }),
+    reader.read({
+      address: launcher,
+      abi: launcherAbi,
+      functionName: 'userGenesisData',
+      args: [verseId, account],
+    }),
+    reader.read({
+      address: launcher,
+      abi: launcherAbi,
+      functionName: 'userPreorderData',
+      args: [verseId, account],
+    }),
+    reader.read({
+      address: polend,
+      abi: polendAbi,
+      functionName: 'totalInterestPaid',
+      args: [verseId, account],
+    }),
   ]);
   const genesisTuple = asTupleArray(genesis);
   const preorderTuple = asTupleArray(preorder);
@@ -186,8 +211,18 @@ export async function readGenesisParticipation(
   account: Hex,
 ): Promise<bigint> {
   const [genesis, leveragedDebt] = await Promise.all([
-    reader.read({ address: launcher, abi: launcherAbi, functionName: 'userGenesisData', args: [verseId, account] }),
-    reader.read({ address: polend, abi: polendAbi, functionName: 'getUserLeveragedDebt', args: [verseId, account] }),
+    reader.read({
+      address: launcher,
+      abi: launcherAbi,
+      functionName: 'userGenesisData',
+      args: [verseId, account],
+    }),
+    reader.read({
+      address: polend,
+      abi: polendAbi,
+      functionName: 'getUserLeveragedDebt',
+      args: [verseId, account],
+    }),
   ]);
   return BigInt(String(asTupleArray(genesis)[0])) + BigInt(String(leveragedDebt));
 }
@@ -224,9 +259,24 @@ export async function readVerseAggregates(
   verseId: bigint,
 ): Promise<VerseAggregatesLedger> {
   const [normal, remaining, debtInfo, launcherParams] = await Promise.all([
-    reader.read({ address: launcher, abi: launcherAbi, functionName: 'totalNormalFunds', args: [verseId] }),
-    reader.read({ address: launcher, abi: launcherAbi, functionName: 'previewPreorderCapacity', args: [verseId] }),
-    reader.read({ address: polend, abi: polendAbi, functionName: 'getLeveragedDebtInfo', args: [verseId] }),
+    reader.read({
+      address: launcher,
+      abi: launcherAbi,
+      functionName: 'totalNormalFunds',
+      args: [verseId],
+    }),
+    reader.read({
+      address: launcher,
+      abi: launcherAbi,
+      functionName: 'previewPreorderCapacity',
+      args: [verseId],
+    }),
+    reader.read({
+      address: polend,
+      abi: polendAbi,
+      functionName: 'getLeveragedDebtInfo',
+      args: [verseId],
+    }),
     reader.read({ address: launcher, abi: launcherAbi, functionName: 'getLauncherParameters' }),
   ]);
   // getLeveragedDebtInfo is one named struct:
@@ -256,9 +306,7 @@ export function deriveVersePreorderUsed(
 ): bigint | null {
   if (ratioBps == null) return null;
   const ceiling = preorderCapacityCeilingBase(ledger.normalBase + ledger.debtBase, ratioBps);
-  return ceiling > ledger.remainingPreorderBase
-    ? ceiling - ledger.remainingPreorderBase
-    : 0n;
+  return ceiling > ledger.remainingPreorderBase ? ceiling - ledger.remainingPreorderBase : 0n;
 }
 
 export async function readPoolKey(
@@ -268,7 +316,12 @@ export async function readPoolKey(
   tokenB: Hex,
 ): Promise<PoolKey> {
   const tuple = asTupleArray(
-    await reader.read({ address: router, abi: swapRouterAbi, functionName: 'getHookPoolKey', args: [tokenA, tokenB] }),
+    await reader.read({
+      address: router,
+      abi: swapRouterAbi,
+      functionName: 'getHookPoolKey',
+      args: [tokenA, tokenB],
+    }),
   );
   return {
     currency0: asHex(tuple[0]),
@@ -492,7 +545,11 @@ export async function readErc20Meta(
   reader: ContractReader,
   token: Hex,
 ): Promise<{ decimals: number }> {
-  const decimals = await reader.read({ address: token, abi: erc20ReadAbi, functionName: 'decimals' });
+  const decimals = await reader.read({
+    address: token,
+    abi: erc20ReadAbi,
+    functionName: 'decimals',
+  });
   return { decimals: Number(decimals) };
 }
 
@@ -537,7 +594,7 @@ export async function readMemecoinStakingFee(
         args: [input.memecoin, input.receiver, input.amount],
       }),
     ),
-  )
+  );
 }
 
 /** Router quote of the amounts one reference amount of LP needs at the pool's current price.
@@ -670,21 +727,48 @@ export async function resolveVerseSession(input: {
   };
 }
 
+/** 浏览器会话的并存上限（链 + verse）：与 write-session.ts 的会话缓存同一款有界 Map。 */
+const MAX_BROWSER_SESSIONS = 64;
+const browserSessions = new Map<string, Promise<VerseSession>>();
+
 /** Chain-scoped DISPLAY session: the same session shape over the browser RPC instead of
  *  the wallet provider — the view chain's quotes/ratios/balances are wallet-independent
  *  reads (a wallet on any chain, or none, must see the same page data). The session
- *  carries no identity: personal legs take the account as an explicit parameter. */
+ *  carries no identity: personal legs take the account as an explicit parameter.
+ *
+ *  Kept by `chain:verse`. Every quote, ratio and balance probe resolves a session on each
+ *  polling cycle, and the tuple's addresses are deployment facts — registration writes
+ *  uAsset/memecoin/pol, launch writes yieldVault/governor, and none is written again — so
+ *  without the cache each cycle re-reads what it already knew, and a write's cold build
+ *  pays that round on the click path. A session whose governance slots are still zero is
+ *  not kept (launch has yet to fill them), and neither is a failed read. */
 export async function resolveBrowserVerseSession(input: {
   chainId: number;
   verseId: bigint;
 }): Promise<VerseSession> {
+  const key = `${input.chainId}:${input.verseId}`;
+  const cached = browserSessions.get(key);
+  if (cached) return cached;
   const client = getBrowserReadClient(input.chainId);
   if (!client) throw new Error(`outrun: chain ${input.chainId} has no browser read client`);
-  return resolveVerseSession({
+  const pending = resolveVerseSession({
     request: client.request as unknown as Eip1193Request,
     chainId: input.chainId,
     eoa: '0x0000000000000000000000000000000000000000',
     verseId: input.verseId,
   });
+  browserSessions.set(key, pending);
+  if (browserSessions.size > MAX_BROWSER_SESSIONS) {
+    const oldest = browserSessions.keys().next();
+    if (!oldest.done && oldest.value !== key) browserSessions.delete(oldest.value);
+  }
+  const forget = (): void => {
+    if (browserSessions.get(key) === pending) browserSessions.delete(key);
+  };
+  void pending.then((session) => {
+    const vault = session.verse.yieldVault.toLowerCase();
+    const governor = session.verse.governor.toLowerCase();
+    if (vault === ZERO_ADDRESS || governor === ZERO_ADDRESS) forget();
+  }, forget);
+  return pending;
 }
-

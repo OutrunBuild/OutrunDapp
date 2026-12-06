@@ -18,7 +18,7 @@ import {
   readLiquidityQuote,
   resolveBrowserVerseSession,
   resolvePoolTokens,
-} from '../global/execution-reads'
+} from '@/lib/web3/execution-reads'
 
 const REFRESH_MS = 10_000
 /** Reference liquidity for the ratio quote: the amounts are linear in liquidity, so a

@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Hex } from 'viem';
 
 import { splitterAbi } from '@/lib/web3/abis';
-import { readStaticCall, type VerseSession } from '@/components/global/execution-reads';
+import { readStaticCall, type VerseSession } from '@/lib/web3/execution-reads';
 import {
   notifyVerseWrite,
   resetVerseWriteSignalForTests,

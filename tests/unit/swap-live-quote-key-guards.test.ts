@@ -43,7 +43,7 @@ vi.mock('../../lib/web3/chains', () => ({
 vi.mock('../../lib/web3/active-provider', () => ({ getActiveEip1193Provider: () => ({}) }));
 vi.mock('../../lib/web3/abis', () => ({ psmAbi: [] }));
 vi.mock('../../lib/web3/session-actions', () => ({ limitForDirection: () => 0n }));
-vi.mock('../../components/global/execution-reads', () => ({
+vi.mock('../../lib/web3/execution-reads', () => ({
   readPoolKey: mocks.readPoolKey,
   readPsmQuote: vi.fn(),
   readPTToken: vi.fn(),

@@ -1,7 +1,7 @@
 'use client'
 
 /**
- * Live dual-asset Flash Swap quote (design §4). The YT amount is what the user types; the
+ * Live dual-asset Flash Swap quote. The YT amount is what the user types; the
  * user's slippage is applied exactly once, to the amount they actually pay (buy) or receive
  * (sell), and the other leg's amount is the exact quote at that slipped size.
  *
@@ -28,10 +28,10 @@ import {
 } from '@/lib/web3/flash-route'
 import { limitForDirection, type PoolKey } from '@/lib/web3/session-actions'
 
-import { readPoolKey, readSwapQuote, type ContractReader } from '../global/execution-reads'
+import { readPoolKey, readSwapQuote, type ContractReader } from '@/lib/web3/execution-reads'
 import { useAccountCenter } from '../global/use-account-center'
 import { getTokenDecimals } from '../global/write-session'
-import { resolveBrowserVerseSession } from '../global/execution-reads'
+import { resolveBrowserVerseSession } from '@/lib/web3/execution-reads'
 
 const REFRESH_MS = 10_000
 const DEBOUNCE_MS = 400

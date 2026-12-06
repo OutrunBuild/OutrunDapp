@@ -20,7 +20,7 @@ import {
   resolveVerseSession,
   type ContractReader,
   type VerseSession,
-} from './execution-reads';
+} from '@/lib/web3/execution-reads';
 
 /** 写会话：`resolveVerseSession` 的全部内容 + 随会话一起读到的 uAsset decimals（chain raw）。 */
 export type VerseWriteContext = VerseSession & {

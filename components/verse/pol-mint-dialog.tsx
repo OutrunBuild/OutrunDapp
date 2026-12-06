@@ -15,7 +15,7 @@ import { useTxConfirm, TxConfirmDialog, type ConfirmReview } from '../global/tx-
 import { TxProgressDialog } from '../global/tx-progress-dialog'
 import { TxSuccessDialog, type TxSuccessRow } from '../global/tx-success-dialog'
 import { useTxSuccessGate } from '../global/use-tx-success'
-import { readAllowances, readLiquidityQuote } from '../global/execution-reads'
+import { readAllowances, readLiquidityQuote } from '@/lib/web3/execution-reads'
 import { getTokenDecimals, getVerseSession } from '../global/write-session'
 import { useVerseSessionPrefetchOn } from '../global/use-verse-session-prefetch'
 import { specMatches, useWritePrewarm, type PrewarmBuildCaller } from '../global/write-prewarm'

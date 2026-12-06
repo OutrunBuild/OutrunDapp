@@ -3,7 +3,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Hex } from 'viem';
 
-import { resolveVerseSession } from '../../components/global/execution-reads';
+import { resolveVerseSession } from '../../lib/web3/execution-reads';
 import { getClientChainConfig } from '@/lib/web3/chains';
 
 vi.mock('@/lib/web3/chains', () => ({

@@ -58,7 +58,7 @@ import {
   quoteSpokeRegisterFee,
   readSymbolAvailable,
   type ContractReader,
-} from '../global/execution-reads'
+} from '@/lib/web3/execution-reads'
 import {
   quoteHubRegistrationFanOutFee,
   readHubSymbolAvailability,

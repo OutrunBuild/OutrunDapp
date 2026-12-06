@@ -19,7 +19,7 @@ import {
   readAllowances,
   readErc20Meta,
   type ContractReader,
-} from './execution-reads';
+} from '@/lib/web3/execution-reads';
 import { useAccountCenter } from './use-account-center';
 import { usePageChain } from './page-chain-provider';
 import { useEnsureExecutionChain } from './use-execution-chain';

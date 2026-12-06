@@ -9,7 +9,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Hex } from 'viem'
 
-import { readLiquidityQuote, resolveBrowserVerseSession } from '../global/execution-reads'
+import { readLiquidityQuote, resolveBrowserVerseSession } from '@/lib/web3/execution-reads'
 import { getTokenDecimals } from '../global/write-session'
 
 const REFRESH_MS = 10_000

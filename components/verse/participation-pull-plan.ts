@@ -4,8 +4,8 @@
 // instead of awaiting one leg after another (docs/engineering/performance.md · 点击链路 RPC 预算).
 import type { Hex } from 'viem'
 
-import type { ContractReader } from '../global/execution-reads'
-import { readAllowances } from '../global/execution-reads'
+import type { ContractReader } from '@/lib/web3/execution-reads'
+import { readAllowances } from '@/lib/web3/execution-reads'
 import { getTokenDecimals } from '../global/write-session'
 
 export type ParticipationPullKind =

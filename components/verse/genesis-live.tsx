@@ -16,7 +16,7 @@ import type { Locale, VerseChainAggregates } from '@/lib/data/site-data'
 import { getClientChainConfig } from '@/lib/web3/chains'
 import { getBrowserReadClient } from '@/lib/web3/browser-rpc'
 
-import { readVerseAggregates, type VerseAggregatesLedger } from '../global/execution-reads'
+import { readVerseAggregates, type VerseAggregatesLedger } from '@/lib/web3/execution-reads'
 import { parseVerseIdParam } from '../global/routes'
 import { ProgressMeter } from '../global/signal-ui'
 

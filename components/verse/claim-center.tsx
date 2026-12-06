@@ -1,19 +1,19 @@
 'use client'
 
 /**
- * Claim Center (locked/unlocked conditional fifth tab): the verse page's per-user claim
+ * Claim Center (locked/unlocked standing fifth tab): the verse page's per-user claim
  * surface. Three rows — preorder unlock (claimUnlockedPreorderMemecoin), initial YT
- * (claimNormalYT), and the merged fee card (2026-11-17 user adjudication: the genesis
+ * (claimNormalYT), and the merged fee card (the genesis
  * aux-pool fee share via claimNormalFees + the four-pool LP maker fees via hook
  * claimFeesCore — main + POL/uAsset, PT/uAsset, PT/POL, one leg per pool key — summed
  * by token into one card, claimed in one batched submit). Entitlements are wallet-scoped and read through the
  * wallet provider on the wallet's current landed chain (same single-chain execution scope
  * as EndGenesisButton: claims run where the wallet sits; cross-chain aggregation is a later
- * layer, MyParticipationStat family). Tab visibility follows the read (user adjudication
- * 2026-11-03): the fifth tab renders only once a wallet read landed with at least one card —
- * unconnected, reading, first-read-failure and all-empty states hide the tab entirely
- * (nothing to claim → no slot, no copy); the panel's only non-rows face is the failed copy
- * of a re-read that failed after success (focus re-read recovers). Harness/sample faces keep
+ * layer, MyParticipationStat family). The fifth tab is standing: it never hides on
+ * locked/unlocked pages, and its content follows the data (a landed wallet read renders the
+ * cards it has; a null fee snapshot drops the fee-distribution card), so a tab with no cards is
+ * a real face; the panel's only non-rows face is the failed copy of a re-read that failed
+ * after success (focus re-read recovers). Harness/sample faces keep
  * their rows with inert CTAs — no faked execution. Claim interaction = one confirm dialog:
  * the dialog IS the review (amounts in, no inputs), then a §29-style direct write with the
  * shared TxStatus (a multi-pool claim rides the batch paths instead: external wallets one
@@ -56,7 +56,7 @@ import {
 
 import { Button } from '@/components/ui/button'
 import { FieldError } from '@/components/ui/field'
-import { readStaticCall, readVerseAddresses } from '../global/execution-reads'
+import { readStaticCall, readVerseAddresses } from '@/lib/web3/execution-reads'
 import { readVerseLockedAt } from '@/lib/data/verse-reads'
 import { getCopy } from '../global/copy'
 import { CtaBusyLabel, ctaBusyProps } from '../global/action-dialogs'
@@ -98,16 +98,13 @@ type ClaimCenterState = {
   /** the core read failed or timed out — the failed copy replaces the loading line */
   liveFailed: boolean
   refresh: () => void
-  /** Fifth-tab visibility: harness/sample faces keep the tab; real mode shows it only once a
-   *  wallet read landed with at least one card (user adjudication: nothing to claim → no tab
-   *  at all, no empty/connect/reading copies — unconnected, reading and first-read-failure
-   *  states therefore hide the tab instead of rendering a slot). */
+  /** Fifth-tab visibility. Always true: the tab is standing and never hides on locked/unlocked
+   *  pages — the cards inside follow their data instead of gating the tab. A mount outside the
+   *  provider reads no state at all and hides the tab (fail-safe). */
   tabAvailable: boolean
-  /** Dialog-open retention (panel mirrors tx.active/successOpen up): keeps the fifth tab
-   *  mounted while a claim progress/receipt dialog is on screen even if a concurrent
-   *  focus re-read lands the wallet empty (the last claimable card just went) — without it
-   *  the visibility fallback would unmount the panel with the dialog still open. The
-   *  retention is dialog-scoped: the tab still disappears once the dialog closes. */
+  /** Dialog-open retention (panel mirrors tx.active/successOpen up). Nothing gates on it:
+   *  the fifth tab is standing, so the flag has no reader — a toggle only re-creates this
+   *  context value. */
   setTabRetention: (retain: boolean) => void
 }
 
@@ -498,9 +495,8 @@ export function ClaimCenterProvider({
       liveKnown,
       liveFailed,
       refresh,
-      // Standing tab (user adjudication 2026-11-17, superseding 2026-11-03's conditional
-      // visibility): the fifth tab never hides on locked/unlocked pages. The fee-distribution
-      // card inside it follows its data instead (user adjudication 2026-12-05: a landed
+      // Standing tab: the fifth tab never hides on locked/unlocked pages. The fee-distribution
+      // card inside it follows its data instead (a landed
       // snapshot renders it, a null one drops it), so a claim tab with no cards is a real
       // face — the panel stays mounted for the life-long sweep trigger and the per-user
       // claim entries alike.
@@ -566,7 +562,7 @@ function rowNoteKey(kind: ClaimRowKind) {
   }
 }
 
-/** Fee-settlement confirm body: ONE ROW PER FLOW (user adjudication 2026-11-20 十轮) —
+/** Fee-settlement confirm body: ONE ROW PER FLOW —
  *  reading order is amount → token symbol → destination, and a token that feeds several
  *  destinations gets one row each (never two destinations crammed into one row). Columns
  *  are a fixed grid so amounts, symbols and destinations all line up across rows. The
@@ -597,7 +593,7 @@ export function FeeSettleConfirmBody({
     dest: string,
     tip?: string,
   ): Flow | null =>
-    // Zero-amount flows drop their row (user adjudication 2026-11-20: a destination with no
+    // Zero-amount flows drop their row (a destination with no
     // fee pending is not a flow — the table shows where money actually goes, not a grid of
     // zeros). Only an unreadable slot degrades to the name-only fallback.
     amount != null && amount > 0 && symbol != null ? { key, amount, symbol, dest, tip } : null
@@ -721,7 +717,7 @@ export function ClaimCenterPanel({
   harness: ClaimEntitlements | null
   /** Page-render unit USD prices (claim-prices.ts; null slot = that leg's USD row drops —
    *  null 不渲染, never a fabricated $0). YT prices at the NOMINAL settlement-residual
-   *  derivation (user adjudication 2026-11-16) and carries the ⊙ tip; every other leg
+   *  derivation and carries the ⊙ tip; every other leg
    *  prices at the market it trades on. */
   prices: ClaimUnitUsd | null
   /** Launcher-held pool fees pending the fee-distribution card (page-render snapshot,
@@ -740,10 +736,9 @@ export function ClaimCenterPanel({
   const tx = useTxCenter()
   const confirm = useTxConfirm(locale, tx)
   const { successOpen, setSuccessOpen, receipt } = useTxSuccessGate(tx)
-  // While a claim progress/receipt dialog is on screen the tab must not vanish under it:
-  // a concurrent focus re-read that lands the wallet empty (the last claimable card just
-  // went) would otherwise run the visibility fallback and unmount the panel — dialog
-  // included. Retention is dialog-scoped: the tab disappears once the dialog closes.
+  // Dialog-open retention, dialog-scoped: the panel reports tx.active or an open success
+  // dialog up for as long as either holds. With the fifth tab standing nothing gates on the
+  // flag — the panel stays mounted with or without it.
   const retainTab = tx.active || successOpen
   useEffect(() => {
     ctx?.setTabRetention(retainTab)
@@ -902,7 +897,7 @@ export function ClaimCenterPanel({
         ;({ target, callData } = claimNormalYTCall(launcher, vid))
         functionName = 'claimNormalYT'
       } else {
-        // Merged fee card (2026-11-17 user adjudication): the genesis aux-pool fee share
+        // Merged fee card: the genesis aux-pool fee share
         // (claimNormalFees — fees generated by the genesis-deployed liquidity, distributed
         // by genesis share) rides the same submit as the per-pool LP fee legs (hook
         // claimFeesCore, one leg per pool key with pending fees). All legs batch as one:
@@ -1057,8 +1052,8 @@ export function ClaimCenterPanel({
 
   // Per-leg USD reference row (≈$ under each token amount, the swap field's USD voice at
   // card scale): every leg prices at the market it trades on; the YT card's row prices at
-  // the NOMINAL settlement-residual derivation instead and carries the ⊙ tip (user
-  // adjudication 2026-11-16). Unpriced leg → no row (null 不渲染, never a fabricated $0).
+  // the NOMINAL settlement-residual derivation instead and carries the ⊙ tip.
+  // Unpriced leg → no row (null 不渲染, never a fabricated $0).
   const legUsdRow = (leg: ClaimRowLeg, nominalTip: boolean) => {
     if (prices == null) return null
     const unit = claimLegUnitUsd(leg.symbol, memecoinSymbol, uAssetSymbol, prices)
@@ -1072,8 +1067,8 @@ export function ClaimCenterPanel({
   }
 
   // Fee-distribution legs (page-render snapshot, account-independent): the launcher-held
-  // pool fees the sweep distributes. The card exists only while the snapshot read exists
-  // (user adjudication 2026-12-05, superseding the standing-card reading): a landed read
+  // pool fees the sweep distributes. The card exists only while the snapshot read exists:
+  // a landed read
   // with zero fees keeps the card with a '--' readout and a disabled CTA — no fees to
   // sweep is a state; a null read (environment failure, or a genesis/refund verse where
   // the pools do not exist) is no data, so the card is absent.
@@ -1168,7 +1163,7 @@ export function ClaimCenterPanel({
     }
   }
 
-  // The settle dialog must NOT read as a wallet payout (user adjudication 2026-11-17): the
+  // The settle dialog must NOT read as a wallet payout: the
   // ledger form's token rows did. Custom body = destinations first (vault / treasury &
   // participants / burn), then the one value the caller actually receives — the executor
   // reward. Per-leg precision (gov vs participant split) is leverage-snapshot-dependent and
@@ -1222,8 +1217,8 @@ export function ClaimCenterPanel({
       {/* Two reachable faces: the card list (personal rows from the wallet read and/or the
           fee-distribution card from the page-render snapshot) and the failed copy of a
           re-read that failed after success. Connect/wrong-chain/reading/empty slots are
-          gone: those states hide the tab entirely instead of rendering a copy. A null fee
-          snapshot is no data, so its card is absent (user adjudication 2026-12-05). */}
+          gone: those states render no placeholder copy — the tab stands, the panel shows
+          only what the data yields. A null fee snapshot is no data, so its card is absent. */}
       {failed ? (
         <p className="claim-center__empty">{copy.claimFailed}</p>
       ) : rows.length > 0 || pendingFees != null ? (
@@ -1251,11 +1246,11 @@ export function ClaimCenterPanel({
               <div className="claim-card__readout">
                 <div className="claim-card__primary">
                   <span className="pol-label">{copy.claimableLabel}</span>
-                  {/* Legs flow two per row (2026-11-16 user adjudication — the single stacked
+                  {/* Legs flow two per row (the single stacked
                       column wasted card width, and the "+" ledger prefix read as noise): one
                       cell per leg, the ≈$ row locked inside its cell so it can never drift to
                       a neighbour. No hero/extra split on the face — equal-basis legs keep the
-                      same-size grammar (2026-10-30), now as grid cells. */}
+                      same-size grammar, now as grid cells. */}
                   <div className="claim-card__legs">
                     <div className="claim-card__leg">
                       <p className="claim-card__amount" data-numeric>
@@ -1349,7 +1344,7 @@ export function ClaimCenterPanel({
               </div>
             </li>
           ))}
-          {/* Fee-distribution card (user adjudication 2026-11-17, revised 2026-12-05): the
+          {/* Fee-distribution card: the
               sweep trigger exists for the verse's whole locked/unlocked life, but the card
               follows its data — a landed snapshot renders it with or without wallet
               entitlements (protocol-level legs, every other card stays conditional), zero
@@ -1384,7 +1379,7 @@ export function ClaimCenterPanel({
                 </div>
               </div>
               <div className="claim-card__actions">
-                {/* Sweep decision inputs (user ask 2026-11-17): the distribution may route
+                {/* Sweep decision inputs: the distribution may route
                     cross-chain — the caller must see the native cost and the incentive BEFORE
                     clicking. Both degrade alone (a null read drops its row; a zero reward is a
                     real value and stays — sweeping at a net cost is a decision, not a surprise). */}

@@ -8,7 +8,7 @@ import type { Locale } from '@/lib/data/site-data'
 import { executionChainId } from '@/lib/web3/chains'
 import { readGenesisFundsByChain } from '@/lib/data/verse-reads'
 
-import { readGenesisParticipation } from '../global/execution-reads'
+import { readGenesisParticipation } from '@/lib/web3/execution-reads'
 import { getCopy } from '../global/copy'
 import { parseVerseIdParam } from '../global/routes'
 import { formatAmount } from '../global/signal-ui'
@@ -41,7 +41,7 @@ export function MyParticipationStat({
   viewChain: number
   /** Verse's landed set; null = the source carries no per-chain presence (governance chain alone) */
   landedChains: number[] | null
-  /** SSR harness sum, equivalent-genesis-funds basis (SSR participations; 0 on onchain builds) */
+  /** SSR harness sum, equivalent-genesis-funds basis (SSR participations; 0 server-side) */
   harness: number
 }) {
   const copy = getCopy(locale)

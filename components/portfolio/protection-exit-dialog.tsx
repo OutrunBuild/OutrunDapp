@@ -21,7 +21,7 @@ import {
   readAllowances,
   readLiquidityQuote,
   resolvePoolTokens,
-} from '../global/execution-reads'
+} from '@/lib/web3/execution-reads'
 import { protectionExitChain } from './protection-exit-key'
 import { getTokenDecimals, getVerseSession } from '../global/write-session'
 import { useVerseSessionPrefetchOn } from '../global/use-verse-session-prefetch'

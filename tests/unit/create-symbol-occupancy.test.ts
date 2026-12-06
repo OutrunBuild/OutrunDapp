@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Hex } from 'viem';
 
-import { readSymbolAvailable, type ContractReader } from '../../components/global/execution-reads';
+import { readSymbolAvailable, type ContractReader } from '../../lib/web3/execution-reads';
 import { registrationInputsOk } from '../../components/create/create-form';
 
 const CENTER = '0x6666666666666666666666666666666666666666' as Hex;

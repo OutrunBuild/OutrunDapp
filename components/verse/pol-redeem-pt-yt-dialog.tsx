@@ -18,7 +18,7 @@ import {
   readAllowances,
   readStaticCall,
   type ContractReader,
-} from '../global/execution-reads'
+} from '@/lib/web3/execution-reads'
 import { getTokenDecimals, getVerseSession } from '../global/write-session'
 import { useVerseSessionPrefetchOn } from '../global/use-verse-session-prefetch'
 import { splitterAbi } from '@/lib/web3/abis'

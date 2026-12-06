@@ -20,7 +20,7 @@ import { TxProgressDialog } from '../global/tx-progress-dialog'
 import { TxSuccessDialog, type TxSuccessEcho, type TxSuccessRow } from '../global/tx-success-dialog'
 import { useTxSuccessGate } from '../global/use-tx-success'
 import { formatAmount, formatPercent } from '../global/signal-ui'
-import { readAllowances } from '../global/execution-reads'
+import { readAllowances } from '@/lib/web3/execution-reads'
 import { DialogCta } from '../global/action-dialogs'
 import {
   AMOUNT_MAX_CHARS,

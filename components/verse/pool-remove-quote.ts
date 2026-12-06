@@ -18,7 +18,7 @@ import {
   readStaticCall,
   resolveBrowserVerseSession,
   resolvePoolTokens,
-} from '../global/execution-reads'
+} from '@/lib/web3/execution-reads'
 import { getTokenDecimals } from '../global/write-session'
 
 const REFRESH_DEBOUNCE_MS = 400

@@ -11,7 +11,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Hex } from 'viem';
 
-import type { VerseSession } from '../../components/global/execution-reads';
+import type { VerseSession } from '../../lib/web3/execution-reads';
 import {
   getVerseSession,
   handOffAlignedChain,

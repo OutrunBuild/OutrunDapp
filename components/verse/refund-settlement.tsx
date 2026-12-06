@@ -10,7 +10,7 @@ import { executionChainId } from '@/lib/web3/chains'
 import { Button } from '@/components/ui/button'
 import { FieldError } from '@/components/ui/field'
 
-import { readErc20Meta, readGenesisLedger, readVerseAddresses } from '../global/execution-reads'
+import { readErc20Meta, readGenesisLedger, readVerseAddresses } from '@/lib/web3/execution-reads'
 import { readInterestRefundClaimed } from '@/lib/data/verse-reads'
 import { getCopy } from '../global/copy'
 import { CtaBusyLabel, ctaBusyProps } from '../global/action-dialogs'
@@ -22,7 +22,7 @@ import { RefundClaimDialogs, refundLegLabel, useRefundClaim, type RefundLeg } fr
 
 /** Refund settlement body (per-kind legs + total + the claim-all CTA). Personal values never
  *  ride the server path (same as the 「你的参与」 stat): the SSR legs come from the SSR
- *  participations (empty on onchain builds), so a real wallet reads its own ledger
+ *  participations (always empty server-side), so a real wallet reads its own ledger
  *  client-side — normal/preorder legs drop out once their one-shot isRefunded flag flips
  *  (the claim keeps the amounts on chain, MemeverseSettlementImpl.sol:61). The interest leg's
  *  claimed flag has no view (POLend claimFlags is private), so its claim record is read from
@@ -43,7 +43,7 @@ export function RefundSettlement({
    *  the refundable legs are this launcher's own — a governance-chain read would show another
    *  chain's locked-stage ledger and arm a claim that reverts NotRefundStage there. */
   viewChain: number
-  /** SSR harness legs (SSR participations; empty on onchain builds) */
+  /** SSR harness legs (SSR participations; empty server-side) */
   harness: RefundLeg[]
 }) {
   const copy = getCopy(locale)

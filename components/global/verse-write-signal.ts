@@ -22,7 +22,7 @@ import type { Hex } from 'viem'
 
 import { getBrowserReadClient } from '@/lib/web3/browser-rpc'
 
-import { invalidateStaticReads } from './execution-reads'
+import { invalidateStaticReads } from '@/lib/web3/execution-reads'
 import { invalidateUndeployedVerseSession } from './write-session'
 
 /** The confirmed write's identity, when the caller has one: a stage advance is the one write

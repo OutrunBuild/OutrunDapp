@@ -1,4 +1,4 @@
-// Live flash quote reads (design §4): three chained quoteSwap calls for uAsset mode, one for
+// Live flash quote reads: three chained quoteSwap calls for uAsset mode, one for
 // POL mode, one slippage application on the user's final amount, the limit derivation that
 // must follow PT/POL ordering instead of a hardcoded bound, and the flash-leg limit derivation that
 // must follow PT/POL ordering instead of a hardcoded bound.
@@ -16,8 +16,8 @@ const state = vi.hoisted(() => ({
   }>,
 }));
 
-vi.mock('../../components/global/execution-reads', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../../components/global/execution-reads')>();
+vi.mock('../../lib/web3/execution-reads', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../lib/web3/execution-reads')>();
   return {
     ...actual,
     readPoolKey: vi.fn(async () => ({

@@ -34,7 +34,7 @@ import { TxSuccessDialog, type TxSuccessEcho } from '../global/tx-success-dialog
 import { TxConfirmDialog, type ConfirmReview } from '../global/tx-confirm-dialog'
 import { useTxSuccessGate } from '../global/use-tx-success'
 import { getCopy } from '../global/copy'
-import { readErc20Meta, type ContractReader } from '../global/execution-reads'
+import { readErc20Meta, type ContractReader } from '@/lib/web3/execution-reads'
 import { useAccountCenter } from '../global/use-account-center'
 import { usePageChain } from '../global/page-chain-provider'
 import { usePsmSwap } from '../global/use-psm-swap'

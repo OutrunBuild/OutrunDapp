@@ -8,7 +8,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, render } from '@testing-library/react';
 import type { Hex } from 'viem';
 
-import type { VerseSession } from '../../components/global/execution-reads';
+import type { VerseSession } from '../../lib/web3/execution-reads';
 import { getVerseSession } from '../../components/global/write-session';
 import { VerseSessionStageSync } from '../../components/verse/verse-session-stage-sync';
 

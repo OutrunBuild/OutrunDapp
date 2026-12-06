@@ -6,13 +6,13 @@
 // re-read that fails after success re-raises the latch. Without the clear-on-success
 // write the latch is sticky until an account/chain switch and the failure copy shadows
 // already-landed data. Mocked at the same seams as faucet-claims-degrade.test.ts.
-// The tab-visibility group locks the 2026-11-03 adjudication: the fifth tab renders only
-// once a read LANDED with cards — an empty wallet (or an unprovable failed round) hides the
-// tab entirely; no empty/connect/reading slot may render. Terminal-round discrimination is
-// asserted through the context probe (READING vs ROUND_FAILED vs LANDED), so a regression
-// back to "empty classed as failed" fails these tests instead of passing vacuously. The
-// retention test locks the dialog-scope carve-out: an open progress/receipt dialog holds the
-// tab through an empty re-read until it closes.
+// The tab-standing group locks the fifth tab as standing: it renders whatever the read's
+// state is — an empty wallet, a failed gating read or an unproven empty round all keep the tab
+// up, and no error copy may render on emptiness. Terminal-round discrimination is asserted
+// through the context probe (READING vs ROUND_FAILED vs LANDED), so a regression back to
+// "empty classed as failed" fails these tests instead of passing vacuously. The dialog test
+// covers an open progress/receipt dialog across an empty re-read and after close: the tab
+// stands throughout.
 import { createElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
@@ -129,7 +129,7 @@ vi.mock('@/components/global/wallet-provider-reader', () => ({
   },
 }));
 
-vi.mock('@/components/global/execution-reads', () => ({
+vi.mock('@/lib/web3/execution-reads', () => ({
   // The live read's PT lookup rides the shared deployment-constant cache in production;
   // these cases stub the cache out (every read goes straight to the fake reader).
   readStaticCall: (
@@ -222,7 +222,7 @@ function renderCenter() {
 
 /** Provider + VerseTabs integration: the claim item's visibility is a VerseTabs concern
  *  (useClaimTabAvailable), so the visibility tests need the real tab bar — plus the real
- *  panel in the claim slot, whose setTabRetention push is part of the visibility contract. */
+ *  panel in the claim slot, which pushes setTabRetention up while a dialog is open. */
 function renderCenterWithTabs(initialTab?: 'claim') {
   render(
     createElement(ClaimCenterProvider, {
@@ -265,9 +265,9 @@ function renderCenterWithTabs(initialTab?: 'claim') {
   );
 }
 
-/** Context probe mirroring VerseTabs' consumption: the tab is STANDING (user adjudication
- *  2026-11-17 — the fee-distribution card is permanent), so the probe's value is the read
- *  round's terminal state (READING / ROUND_FAILED / LANDED); visibility no longer tracks it. */
+/** Context probe mirroring VerseTabs' consumption: the tab is STANDING
+ *  (the fee-distribution card is permanent), so the probe's value is the read
+ *  round's terminal state (READING / ROUND_FAILED / LANDED); visibility does not track it. */
 function TabProbe() {
   const ctx = useClaimCenter();
   const round =
@@ -362,8 +362,7 @@ describe('ClaimCenter post-write re-read', () => {
 
 describe('ClaimCenter tab standing (fee-distribution card is permanent)', () => {
   it('a zero-participation wallet keeps the claim tab standing — no error copy', async () => {
-    // All gating reads succeed at zero — a real empty wallet: the fifth tab STAYS (user
-    // adjudication 2026-11-17, superseding 2026-11-03's conditional visibility) because the
+    // All gating reads succeed at zero — a real empty wallet: the fifth tab STAYS because the
     // fee-distribution card is a permanent face.
     state.scopedPreview = '0';
     renderCenterWithTabs('claim');
@@ -446,7 +445,7 @@ describe('ClaimCenter tab standing (fee-distribution card is permanent)', () => 
     focusWindow();
     await waitFor(() => expect(screen.getByText('TAB_AVAILABLE:LANDED')).toBeDefined());
 
-    // Dialog closes → the tab STAYS (standing adjudication).
+    // Dialog closes → the tab STAYS.
     state.tx.active = false;
     focusWindow();
     await waitFor(() => expect(screen.getByText('TAB_AVAILABLE:LANDED')).toBeDefined());

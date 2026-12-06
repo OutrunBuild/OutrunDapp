@@ -5,7 +5,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Hex } from 'viem';
 
-import type { VerseSession } from '../../components/global/execution-reads';
+import type { VerseSession } from '../../lib/web3/execution-reads';
 import {
   ALIGNED_HAND_OFF_TTL_MS,
   getTokenDecimals,

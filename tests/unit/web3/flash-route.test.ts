@@ -5,7 +5,7 @@
 import { describe, expect, it } from 'vitest';
 import { decodeFunctionData, type Hex } from 'viem';
 
-import type { SwapQuote } from '../../../components/global/execution-reads';
+import type { SwapQuote } from '../../../lib/web3/execution-reads';
 import { erc20ReadAbi, swapRouterAbi, ytFlashRouterAbi } from '../../../lib/web3/abis';
 import {
   assembleFlashQuote,

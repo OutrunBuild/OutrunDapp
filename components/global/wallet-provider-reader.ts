@@ -7,7 +7,7 @@ import { getClientChainConfig } from '@/lib/web3/chains'
 import { getActiveEip1193Provider, useActiveEip1193Provider } from '@/lib/web3/active-provider'
 import { getBrowserReadClient } from '@/lib/web3/browser-rpc'
 
-import type { ContractReader } from './execution-reads'
+import type { ContractReader } from '@/lib/web3/execution-reads'
 
 export type WalletProviderReader = {
   client: PublicClient

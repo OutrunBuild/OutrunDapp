@@ -32,7 +32,7 @@ import { erc20ReadAbi, psmAbi, splitterAbi, swapRouterAbi, yieldVaultAbi } from 
 import { getBrowserReadClient } from '@/lib/web3/browser-rpc'
 import { getClientChainConfig } from '@/lib/web3/chains'
 
-import { readVerseAddresses, type ContractReader } from '../global/execution-reads'
+import { readVerseAddresses, type ContractReader } from '@/lib/web3/execution-reads'
 import { useAccountCenter } from '../global/use-account-center'
 import { useVerseExecChain } from './view-exec-chain'
 import { useVerseWriteNonce } from '../global/verse-write-signal'

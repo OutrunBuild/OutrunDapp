@@ -68,8 +68,8 @@ vi.mock('@/components/global/use-execution-chain', () => ({
   useEnsureExecutionChain: () => ensureState.ensure,
 }));
 
-vi.mock('../../components/global/execution-reads', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../../components/global/execution-reads')>();
+vi.mock('../../lib/web3/execution-reads', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../lib/web3/execution-reads')>();
   return {
     ...actual,
     readSymbolAvailable: (

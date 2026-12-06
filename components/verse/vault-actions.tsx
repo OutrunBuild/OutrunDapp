@@ -20,7 +20,7 @@ import {
   readAllowances,
   readMemecoinStakingFee,
   resolveBrowserVerseSession,
-} from '../global/execution-reads'
+} from '@/lib/web3/execution-reads'
 import { getTokenDecimals, getVerseSession } from '../global/write-session'
 import { useVerseSessionPrefetchOnInteract } from '../global/use-verse-session-prefetch'
 import { getActiveEip1193Provider } from '@/lib/web3/active-provider'

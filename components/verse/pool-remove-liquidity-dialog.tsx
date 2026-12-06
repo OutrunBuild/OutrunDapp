@@ -20,7 +20,7 @@ import {
   readLiquidityQuote,
   readStaticCall,
   resolvePoolTokens,
-} from '../global/execution-reads'
+} from '@/lib/web3/execution-reads'
 import { getTokenDecimals, getVerseSession } from '../global/write-session'
 import { useVerseSessionPrefetchOn } from '../global/use-verse-session-prefetch'
 import { specMatches, useWritePrewarm, type PrewarmBuildCaller } from '../global/write-prewarm'

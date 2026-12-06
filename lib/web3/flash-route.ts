@@ -7,6 +7,7 @@ import { encodeFunctionData, type Hex } from 'viem';
 import { swapRouterAbi } from './abis';
 import { slipDown, slipUp } from './base-units';
 import type { BatchExecution } from './kernel';
+import type { SwapQuote } from './execution-reads';
 import {
   approvalCall,
   flashPolToYtCall,
@@ -18,13 +19,12 @@ import {
 export type FlashMode = 'buy' | 'sell';
 export type FlashAsset = 'uasset' | 'pol';
 
-/** The quote fields this route consumes; structurally satisfied by `SwapQuote`
- *  (components/global/execution-reads.ts) without a lib→components import. */
-export type FlashSwapQuote = {
-  feeBps: bigint;
-  estimatedUserInputAmount: bigint;
-  estimatedUserOutputAmount: bigint;
-};
+/** The quote fields this route consumes, taken from the canonical quote type so the two cannot
+ *  drift apart. */
+export type FlashSwapQuote = Pick<
+  SwapQuote,
+  'feeBps' | 'estimatedUserInputAmount' | 'estimatedUserOutputAmount'
+>;
 
 /** Flash buy cost: the POL the user actually pays (`y − R`, MemeverseYTFlashSwapRouter:222).
  *  `0n` when the AMM leg produced nothing or covered the whole YT amount. */
@@ -60,7 +60,7 @@ export type FlashQuote = {
   uAssetMax?: bigint;
   uAssetOut?: bigint;
   uAssetMin?: bigint;
-  /** Both auxiliary legs charge the same static base rate (design §2). */
+  /** Both auxiliary legs charge the same static base rate. */
   feeBps: bigint;
   /** Directions the quote was priced with; the call builder reuses them verbatim. */
   flashZeroForOne: boolean;

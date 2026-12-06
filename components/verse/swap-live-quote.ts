@@ -27,9 +27,9 @@ import {
   readSwapQuote,
   readSwapSpotOutPerIn,
   type ContractReader,
-} from '../global/execution-reads'
+} from '@/lib/web3/execution-reads'
 import { getTokenDecimals } from '../global/write-session'
-import { resolveBrowserVerseSession } from '../global/execution-reads'
+import { resolveBrowserVerseSession } from '@/lib/web3/execution-reads'
 
 export const QUOTE_DEBOUNCE_MS = 400
 export const QUOTE_REFRESH_MS = 10_000
