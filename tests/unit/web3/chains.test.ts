@@ -70,8 +70,8 @@ describe('six-chain registry snapshot', () => {
     expect(arb.finalityPolicy).toEqual({ safeBlockLag: 24 });
     expect(arb.contracts).toMatchObject({
       status: 'deployed',
-      abiVersion: 'v1-rc4',
-      deploymentBlock: 325761454,
+      abiVersion: 'v1-rc5',
+      deploymentBlock: 335201404,
     });
     expect(
       Object.keys(arb.contracts.status === 'deployed' ? arb.contracts.addresses : {}),
@@ -93,7 +93,7 @@ describe('six-chain registry snapshot', () => {
     const sepChain = okConfig(11155111);
     expect(
       Object.keys(sepChain.contracts.status === 'deployed' ? sepChain.contracts.addresses : {}),
-    ).toHaveLength(41);
+    ).toHaveLength(42);
     expect(sepChain.finalityPolicy).toEqual({ safeBlockLag: 12 });
 
     const baseChain = okConfig(84532);

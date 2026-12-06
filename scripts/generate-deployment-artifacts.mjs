@@ -22,7 +22,7 @@ const REPO = fileURLToPath(new URL('.', import.meta.url)) + '../';
 const full = JSON.parse(readFileSync('/tmp/outrun-deploy-full.json', 'utf8'));
 
 const COMMITS = {
-  memeverse: 'bf272713c5504ce75394f44023397d60d6b6427d',
+  memeverse: 'a2d46ad132c27c4ad55723294f49ae3b17be3809',
   outstake: '9ff17a7a7f11903ee828f26bae11873c8ec524c5',
   kernel: 'cd697c7e21715d015e0643af22310a99aa17433b',
 };

@@ -4,6 +4,9 @@
 // those seams feed — including the one the high-risk tier rests on: buildAndStart must neither
 // price nor send a registration whose symbol the hub reports as taken. Submit runs the whole
 // chain in one click (there is no review station), so every gate below is observed end-to-end.
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { createElement } from 'react';
 import { toHex } from 'viem';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -184,7 +187,15 @@ const SPOKE_CHAINS: ChainInfo[] = [
 // deployments/84532.json MemeverseRegistrarOmnichain — the real spoke table the venue branch reads.
 // Live-tested 2026-10-30: delivery WITH the headroomed drop lands (Registration event on the hub),
 // delivery WITHOUT value reverts InsufficientLzFee — the drop must ride as the lzReceive msg.value.
-const SPOKE_REGISTRAR = '0x0b5b8da30c6888455b33cf96794345df94b3dd3c' as const;
+// Registrar/center follow deployments/*.json so fixtures never drift from the deployed addresses.
+const SPOKE_REGISTRAR = (
+  JSON.parse(
+    readFileSync(
+      path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../deployments/421614.json'),
+      'utf8',
+    ),
+  ).contracts as Record<string, string>
+).MemeverseRegistrarOmnichain.toLowerCase();
 
 function renderSpokeForm() {
   return render(
@@ -685,7 +696,17 @@ describe('launch gate (disabled state mirrors the handler guard)', () => {
 // aligned silently at submission (useEnsureExecutionChain) — no switch prompt.
 describe('cross-chain launch (submit chain follows the page chain)', () => {
   // deployments/11155111.json MemeverseRegistrationCenter — the real hub table the venue branch reads
-  const CENTER = '0x4ec0c76643bCaFfB9213cD0840256Cb58Fe93397' as const;
+  const CENTER = (
+    JSON.parse(
+      readFileSync(
+        path.resolve(
+          path.dirname(fileURLToPath(import.meta.url)),
+          '../../deployments/11155111.json',
+        ),
+        'utf8',
+      ),
+    ).contracts as Record<string, string>
+  ).MemeverseRegistrationCenter;
   const HUB_CHAIN: ChainInfo = {
     chainId: GOV_CHAIN_ID,
     name: 'Base Sepolia',

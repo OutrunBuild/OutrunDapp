@@ -4,6 +4,7 @@
 // Economies are deduped by verse id across chains; participants stay the sum of each chain's
 // own distinct count over the chains that answered (null only when none did). A non-zero leg
 // without a USD sample collapses TVL to null — never a partial sum (domain.ts:82-84).
+import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { deleteSeed, readSeed } from '../../../lib/data/persisted-swr';
@@ -35,11 +36,17 @@ const priceMock = vi.hoisted(() => ({ readNativeUsdPrice: vi.fn(async () => 3000
 vi.mock('@/lib/web3/native-price', () => priceMock);
 
 const E = 10n ** 18n;
-const UASSET = {
-  UETH: '0x7dD6511202482Dd21f546F1a7f72ba5b1e5F785d',
-  UUSD: '0x4d137F48b56a8C2F25E82Ca60f67612b0963b0A9',
-  UBNB: '0xc69DcBfA2b99E03CBEfE4a22aFe4b8c5C95EdDCE',
-} as const;
+// Follow deployments/421614.json so fixtures never drift from the deployed addresses.
+const UASSET = (() => {
+  const contracts = JSON.parse(
+    readFileSync(new URL('../../../deployments/421614.json', import.meta.url), 'utf8'),
+  ).contracts as Record<string, string>;
+  return {
+    UETH: contracts['UAsset.UETH'],
+    UUSD: contracts['UAsset.UUSD'],
+    UBNB: contracts['UAsset.UBNB'],
+  } as const;
+})();
 type UAssetSymbol = keyof typeof UASSET;
 
 const ok = <T>(data: T) => ({ status: 'ok' as const, data });

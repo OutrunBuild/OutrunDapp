@@ -18,10 +18,10 @@
 |---|---|---|
 | ZeroDev Kernel V3.3 tag commit | `cd697c7e21715d015e0643af22310a99aa17433b`（`v3.3`） | `docs/architecture/kernel-v3.3-evidence.md`（sha256 `01e0ebc67c9e9662…`） |
 | CSP origin 注册表 | `docs/security/csp-origins.json` | sha256 `4b236352fe87ab4f…`（v7：runtimeOrigins 加回监控项目 ingest 槽与 /csp-report 中转登记，version 6 的 sentry 槽移除已由本版取代；v6：runtimeOrigins 移除未接线的 sentry 登记槽；v5：移除退役 BSC Testnet 的两个 RPC origin；v4：`directives` 收缩为 proxy 实际消费的三组 connect/frame/child，其余指令以 `proxy.ts` 为唯一所有者；v3 曾增 BSC dataseed origin，Origin 先登记再放行 §14；重算） |
-| 唯一架构真相 | `docs/architecture.md` | sha256 `225cf9bf7cd861e1…`（§14 COOP 落地与响应头锁轮；§13 监控接线轮：实现状态改为已接线、地址不发送与 CSP 同源中转口径；§12/§33 CSP nonce 证明进 CI 轮；§13 监控面实现状态化与 Sentry 依赖移除轮；§15 移除监控接入门项；§41 测试网 Stake 来源收到水龙头覆盖范围；§40 subgraph 三网重部署 + 钱包边界套件对齐实况轮；§37 nonce-8 地址切换 + ABI v1-rc4 轮 + subgraph 守卫轮 + §12 审计闸与 pre-push 两项检查登记；§2/§5/§14 退役链与段根跳转现行态更正；重算） |
-| pnpm-lock | `pnpm-lock.yaml` | `docs/page-briefs/pnpm-lock.sha256`（`scripts/write-file-hash.mjs` 重出） |
-| ABI 冻结 manifest（阶段 4） | `contracts/abi/v1-rc4/manifest.json`（38 份 ABI + 三链合约/codehash/Kernel） | sha256 `0be433d2052bf9f0…`（CI=check-abi-manifest.mjs；`v1-rc/`、`v1-rc2/`、`v1-rc3/` 已按 §36 口径移除；重算） |
-| deployments 链配置（阶段 4） | `deployments/{11155111,84532,421614}.json` | sha256 `2e9593a7674585e7…`(11155111)/`77ffec826b1062cc…`(84532)/`af3e5296f8f7ce90…`(421614)（nonce-8；重算） |
+| 唯一架构真相 | `docs/architecture.md` | sha256 `8a8188cee67eb443…`（§14 nonce 消费面登记（站点代码不输出内联脚本、不再读 `x-nonce`）轮；§14 `default-src` 下发与指令取值锁轮；§14 style-src 取值登记与取值锁轮；§14 COOP 落地与响应头锁轮；§13 监控接线轮：实现状态改为已接线、地址不发送与 CSP 同源中转口径；§12/§33 CSP nonce 证明进 CI 轮；§13 监控面实现状态化与 Sentry 依赖移除轮；§15 移除监控接入门项；§41 测试网 Stake 来源收到水龙头覆盖范围；§40 subgraph 三网重部署 + 钱包边界套件对齐实况轮；§37 nonce-8 地址切换 + ABI v1-rc4 轮 + subgraph 守卫轮 + §12 审计闸与 pre-push 两项检查登记；§2/§5/§14 退役链与段根跳转现行态更正；重算） |
+| pnpm-lock | `pnpm-lock.yaml` | `docs/page-briefs/pnpm-lock.sha256`（重出=`scripts/write-file-hash.mjs`；CI=`check-lock-hash.mjs`） |
+| ABI 冻结 manifest（阶段 4） | `contracts/abi/v1-rc5/manifest.json`（38 份 ABI + 三链合约/codehash/Kernel） | sha256 `4f3ea8addc7e845c…`（CI=check-abi-manifest.mjs；版本目录取 `scripts/deployment-schema.mjs` 的 `CURRENT_ABI_VERSION`；`v1-rc/`、`v1-rc2/`、`v1-rc3/` 已按 §36 口径移除；重算） |
+| deployments 链配置（阶段 4） | `deployments/{11155111,84532,421614}.json` | sha256 `46459a7b5727cb98…`(11155111)/`6bfd2fac4c67b57e…`(84532)/`3ee4d90edfccb45b…`(421614)（nonce-9；重算） |
 
 上表在仓文件（CSP 注册表、architecture、ABI manifest、deployments）改动后，在同一改动里把对应哈希重算为工作树文件 sha256 的前 16 位（`sha256sum <file> | cut -c1-16`）；登记值与文件不一致即登记过期。
 

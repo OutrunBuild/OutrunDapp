@@ -3,9 +3,7 @@
 // of a positional tuple threw "Cannot mix BigInt and other types" (the redeem was dead on every
 // chain), and the full-repay classification compared the row's outstanding debt with the
 // on-chain debt, so once alive it would have taken the WHOLE position for any entered amount.
-import { existsSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { readFileSync } from 'node:fs';
 
 import { describe, expect, it } from 'vitest';
 
@@ -24,13 +22,18 @@ const OWNER = '0xd769abf765b492c02b0eb633efba5456ba89b429';
 const RAY = 10n ** 27n;
 const DUTY_CAP = 1000000004431822129783699001n;
 
-// The cap has no getter (`DUTY_CAP` is private), so the frontend mirrors it. Read the spec
-// source back when the sibling checkout is present: an upgrade that lifts the cap must move the
-// mirror, and this is the alarm that says so. Absent checkout (CI) = skipped.
-const SPEC_SOURCE = join(
-  process.env.OUTSTAKE_DIR ?? fileURLToPath(new URL('../../../OutStake', import.meta.url)),
-  'src/position/OutrunStakingPositionUpgradeable.sol',
-);
+// The cap has no getter (`DUTY_CAP` is private), so the frontend mirrors it. The authoritative
+// copy is `contracts/constants/outstake.json`, regenerated from the OutStake checkout by
+// `node scripts/export-outstake-constants.mjs`; the comparison at the bottom of this file is the
+// alarm that says an upgrade lifting the cap has to move the mirror. The record lives in the tree,
+// so the alarm runs on every machine and in CI — no sibling checkout, no silent skip.
+const OUTSTAKE_CONSTANTS = new URL('../../contracts/constants/outstake.json', import.meta.url);
+
+const readConstants = (): { outstakeCommit: string; dutyCap: string } =>
+  JSON.parse(readFileSync(OUTSTAKE_CONSTANTS, 'utf8')) as {
+    outstakeCommit: string;
+    dutyCap: string;
+  };
 
 const ceilDiv = (a: bigint, b: bigint): bigint => (a + b - 1n) / b;
 
@@ -247,18 +250,31 @@ describe('cdpRedeemApprovalOf', () => {
 });
 
 describe('duty-cap mirror', () => {
-  it.skipIf(!existsSync(SPEC_SOURCE))(
-    'matches the OutStake spec source (an upgraded cap must move the mirror)',
-    () => {
-      const source = readFileSync(SPEC_SOURCE, 'utf8');
-      const match = /DUTY_CAP\s*=\s*(\d+)/.exec(source);
-      expect(match?.[1]).toBeTypeOf('string');
-      const specCap = BigInt(match?.[1] ?? '0');
-      // principal = RAY makes the one-second margin exactly `cap − RAY`: a black-box read of
-      // the mirrored constant, without exporting it.
-      expect(cdpRedeemApprovalOf({ pullAmount: 0n, principalDebt: RAY, seconds: 1 })).toBe(
-        specCap - RAY,
-      );
-    },
-  );
+  // The ABI release pins the OutStake revision the shipped artifacts were exported from; a
+  // constants record taken at another revision would anchor the alarm to code the frontend does
+  // not ship against.
+  it('is recorded at the revision the ABI release pins', () => {
+    const deployment = JSON.parse(
+      readFileSync(new URL('../../deployments/421614.json', import.meta.url), 'utf8'),
+    ) as { abiVersion: string };
+    const manifest = JSON.parse(
+      readFileSync(
+        new URL(`../../contracts/abi/${deployment.abiVersion}/manifest.json`, import.meta.url),
+        'utf8',
+      ),
+    ) as { outstakeCommit: string };
+    expect(readConstants().outstakeCommit).toBe(manifest.outstakeCommit);
+  });
+
+  it('matches the registered OutStake constant (an upgraded cap must move the mirror)', () => {
+    const specCap = BigInt(readConstants().dutyCap);
+    // A cap the local literal did not follow would price this file's approval margins below the
+    // fastest rate the contract allows, so the literal is bound to the record instead of trusted.
+    expect(DUTY_CAP).toBe(specCap);
+    // principal = RAY makes the one-second margin exactly `cap − RAY`: a black-box read of
+    // the mirrored constant, without exporting it.
+    expect(cdpRedeemApprovalOf({ pullAmount: 0n, principalDebt: RAY, seconds: 1 })).toBe(
+      specCap - RAY,
+    );
+  });
 });
