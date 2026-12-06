@@ -12,7 +12,6 @@ import {
   formatCount,
   formatCountdown,
   formatDay,
-  formatDate,
   formatHex,
   formatMarketCap,
   formatPercent,
@@ -99,13 +98,6 @@ describe('formatCount: participant-style counts stay integral below the unit tie
   it('at tier delegates to formatMarketCap and keeps the K/M/B unit language', () => {
     expect(formatCount(1_000)).toBe('1.00 K');
     expect(formatCount(2_004)).toBe('2.00 K');
-  });
-});
-
-describe('formatDate: UTC date-time (middle tier)', () => {
-  it('en/zh each in own locale form (timeZone=UTC, no +8 shift)', () => {
-    expect(formatDate('2026-10-01T00:00:00Z', 'en')).toBe('Oct 1, 2026, 12:00 AM');
-    expect(formatDate('2026-10-01T00:00:00Z', 'zh')).toBe('2026年10月1日 00:00');
   });
 });
 

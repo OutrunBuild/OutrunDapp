@@ -4,6 +4,8 @@
 // the token's smallest unit; display truncates (never rounds up), so a shown figure can never
 // exceed what the chain will actually move.
 
+import { numberFormat } from './intl-formatters';
+
 export const WAD = 10n ** 18n;
 export const BPS = 10_000n;
 
@@ -91,7 +93,7 @@ export function formatBaseUnits(
   const fracAll = (abs % unit).toString().padStart(decimals, '0');
   const digits = Math.min(decimals, maxFractionDigits);
   const frac = fracAll.slice(0, digits).replace(/0+$/, '');
-  const grouped = new Intl.NumberFormat(locale === 'zh' ? 'zh-CN' : 'en-US', {
+  const grouped = numberFormat(locale === 'zh' ? 'zh-CN' : 'en-US', {
     maximumFractionDigits: 0,
   }).format(whole);
   return `${negative ? '-' : ''}${grouped}${frac ? `.${frac}` : ''}`;
@@ -102,7 +104,7 @@ export function formatWadPercent(wad: bigint, locale: string, fractionDigits = 1
   const scaled = floorDiv(wad * 100n * pow10(fractionDigits), WAD);
   const whole = scaled / pow10(fractionDigits);
   const frac = (scaled % pow10(fractionDigits)).toString().padStart(fractionDigits, '0');
-  const grouped = new Intl.NumberFormat(locale === 'zh' ? 'zh-CN' : 'en-US', {
+  const grouped = numberFormat(locale === 'zh' ? 'zh-CN' : 'en-US', {
     maximumFractionDigits: 0,
   }).format(whole);
   return `${grouped}.${frac}`;

@@ -1,16 +1,17 @@
 import type { Locale, VerseStage } from '@/lib/data/site-data'
+import { dateTimeFormat, numberFormat } from '@/lib/web3/intl-formatters'
 
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 
 import { getCopy } from './copy'
 
 /** Compact tier suffixes (K/M/B/T) take one THIN space (U+2009) before them: the figure and its unit
- *  read as two objects instead of one cramped token (user ruling — the mono data face made
+ *  read as two objects instead of one cramped token (the mono data face made
  *  `8.15K` collide). Applies to compact readouts only; plain grouped numbers are untouched. */
 const withTierSpace = (formatted: string) => formatted.replace(/(\d)([KMBT])$/, '$1\u2009$2')
 
 export function formatAmount(value: number, locale: Locale, compact = false) {
-  const formatted = new Intl.NumberFormat(
+  const formatted = numberFormat(
     // Compact pins to en-US: zh-CN compact emits CJK large-number units (万/亿),
     // which the site's number convention forbids — K/M/B/T stay international in
     // both locales (same convention as fmtTiered and formatMarketCap).
@@ -35,7 +36,7 @@ export function formatCompactAmount(value: number, locale: Locale) {
 }
 
 export function formatPercent(value: number, locale: Locale, fractionDigits?: number) {
-  return new Intl.NumberFormat(locale === 'zh' ? 'zh-CN' : 'en-US', {
+  return numberFormat(locale === 'zh' ? 'zh-CN' : 'en-US', {
     maximumFractionDigits: fractionDigits ?? 1,
     // Callers that need a fixed precision (price impact) get padded trailing zeros too;
     // the default one-decimal callers keep dropping them.
@@ -86,17 +87,9 @@ export function formatMarketCap(value: number) {
  *  (K/M/B with two decimals, no locale-based conversion, unified stat-bar units) */
 export function formatCount(value: number) {
   if (value < 1_000) {
-    return new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 }).format(value)
+    return numberFormat('en-US', { maximumFractionDigits: 0 }).format(value)
   }
   return formatMarketCap(value)
-}
-
-export function formatDate(value: string, locale: Locale) {
-  return new Intl.DateTimeFormat(locale === 'zh' ? 'zh-CN' : 'en-US', {
-    dateStyle: 'medium',
-    timeStyle: 'short',
-    timeZone: 'UTC',
-  }).format(new Date(value))
 }
 
 /** Compact timestamp for cards: sample moments are fixed UTC; display uniformly shifts
@@ -111,7 +104,7 @@ export function formatStamp(value: string) {
  * formatStamp */
 export function formatDay(value: string, locale: Locale) {
   const shifted = new Date(new Date(value).getTime() + 8 * 3_600_000)
-  return new Intl.DateTimeFormat(locale === 'zh' ? 'zh-CN' : 'en-US', {
+  return dateTimeFormat(locale === 'zh' ? 'zh-CN' : 'en-US', {
     year: 'numeric',
     month: 'short',
     day: 'numeric',

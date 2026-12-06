@@ -15,6 +15,7 @@
  */
 import { formatUnits } from 'viem'
 import type { Locale } from '@/lib/data/site-data'
+import { numberFormat } from '@/lib/web3/intl-formatters'
 
 export const COMPACT_AMOUNT_THRESHOLD = 1e15
 export const SCIENTIFIC_AMOUNT_THRESHOLD = 1e21
@@ -34,16 +35,22 @@ export function fmtTiered(
   // scientific casing differs — guard-tier values keep one international rendering in
   // both locales.
   if (abs >= SCIENTIFIC_AMOUNT_THRESHOLD)
-    return value.toLocaleString('en-US', { notation: 'scientific', maximumFractionDigits: compactDigits })
+    return numberFormat('en-US', {
+      notation: 'scientific',
+      maximumFractionDigits: compactDigits,
+    }).format(value)
   if (abs >= COMPACT_AMOUNT_THRESHOLD)
-    return value.toLocaleString('en-US', { notation: 'compact', maximumFractionDigits: compactDigits })
+    return numberFormat('en-US', {
+      notation: 'compact',
+      maximumFractionDigits: compactDigits,
+    }).format(value)
   return normal(value)
 }
 
 /** ≈$ and USD pricing: at most 2 decimal places in the normal case */
 export function fmtUsd(value: number, locale: Locale) {
   return fmtTiered(value, locale, 2, (v) =>
-    v.toLocaleString(localeTagOf(locale), { maximumFractionDigits: 2 }),
+    numberFormat(localeTagOf(locale), { maximumFractionDigits: 2 }).format(v),
   )
 }
 
@@ -58,8 +65,11 @@ export function fmtTokenAmount(value: number, locale: Locale) {
   // the sub-1e4 tier is significant-digits only — do not add minimumFractionDigits here.
   return fmtTiered(value, locale, 2, (v) =>
     Math.abs(v) < 1e4
-      ? v.toLocaleString(localeTag, { maximumSignificantDigits: 6 })
-      : v.toLocaleString(localeTag, { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
+      ? numberFormat(localeTag, { maximumSignificantDigits: 6 }).format(v)
+      : numberFormat(localeTag, {
+          minimumFractionDigits: 2,
+          maximumFractionDigits: 2,
+        }).format(v),
   )
 }
 
@@ -100,7 +110,10 @@ export function priceSegments(value: number): PriceSegments {
   if (value >= 1 || value <= 0)
     return {
       kind: 'plain',
-      text: value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
+      text: numberFormat('en-US', {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2,
+      }).format(value),
     }
   const prec = value.toPrecision(6)
   const exp = prec.lastIndexOf('e')
@@ -116,7 +129,10 @@ export function priceSegments(value: number): PriceSegments {
       // fiat tier
       return {
         kind: 'plain',
-        text: value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
+        text: numberFormat('en-US', {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2,
+      }).format(value),
       }
     zeros = m[1].length
     digits = m[2]
