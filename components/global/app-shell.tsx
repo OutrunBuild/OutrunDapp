@@ -142,7 +142,7 @@ function ProductSidebar({
           const label = copy.common[item.key]
           return item.available ? (
             <Link
-              className={isActive ? 'product-nav__item ax-glow-nav' : 'product-nav__item'}
+              className='product-nav__item'
               data-active={isActive}
               href={localePath(locale, item.href)}
               key={item.key}

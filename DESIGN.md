@@ -12,7 +12,7 @@
   2. **品红错位回声轨**：侧栏右缘 1px 品红线+glow；标题条青线与品红回声线（右端左移 `--space-6`、下移 1px、长度减半）——错位回声作为结构元素
   3. **CRT 扫描线**：全站 4px 周期（3px 隔 1px 线）≈2% 白 `screen` 叠层（`pointer-events:none`）
   4. **信号脉冲**：live 指示青点 steps(2) 1.4s 脉冲（reduced-motion 下动画归零）
-  5. **斜切三档体系**：UI 件 ≤8px（导航实测 7px）/ 表格+卡片容器 10px 单角 / KPI+特征卡 12px 对角双切（切角容器圆角=0；卡片/芯片=`clip-path`，按钮家族=Paint Worklet 画皮）
+  5. **斜切三档体系**：UI 件 ≤8px（导航实测 7px）/ 表格+卡片容器 10px 单角 / KPI+特征卡 12px 对角双切（切角容器圆角=0；卡片/芯片=`clip-path`，按钮家族=`clip-path` 双伪元素画皮）
   6. **glow 分层开关**：`[data-glow=on]` 属性统一控制（卡片青微光）；**off 时全站完全可读**（红线不变）
   7. **主 CTA**：`default` 变体 hover 底转亮黄 `#FFF45C`（`--cta-hover`）；Swap/Mint 通道静息=透明底+黄描边黄字、hover 整块转纯黄底黑字；卡片青 tinted 描边（同边单笔：描边与青光不得同边叠画，非整数 DPR 下糊成 2-3 行青带）；tab 激活=底缘黄指示条（2px；移动端分区页签 3px）
   8. **精修纪律**：环境层低对比、结构层一处一强调、数据层零 glow；信号线只用主信号 2px（`--line-accent`，品牌黄或阶段色）+ 错位回声 1px（`--line-echo`，品红或下一阶段色），不铺粗重全宽霓虹线；面板只在可交互或关键状态时提升信号强度
@@ -63,7 +63,7 @@
 1. 数字字段（价格/收益率/余额/数量/区块/时间戳）一律 `tabular-nums`：展示级金额（≥ `--text-lg`）用 `--font-num`（IBM Plex Sans，默认等宽数字），小号表格与地址/哈希/时间戳用 `--font-data`（IBM Plex Mono）。
 2. 正文 ≥4.5:1、大字 ≥3:1（当前实测全 AAA/AA，见 §2）。
 3. 数据层文本零 glow（glow 仅落在结构记号与强调层；`.ax-glow-*` 由 `[data-glow]` 统一开关，其余为登记例外，见 `docs/design-system/README.md` §3 第 6 条）；关 glow 全站仍 AA。
-4. focus=青色 2px 外环（全站唯一）；motion 尊重 reduced-motion；图标按钮有名称；异步状态有恢复动作。
+4. focus=青色 2px 外环（全站唯一），行内触发器与裁切/贴边控件的登记例外见 `docs/design-system/README.md` §3 第 7 条；motion 尊重 reduced-motion；图标按钮有名称；异步状态有恢复动作。
 5. 中文正文基准 16px、标签 ≥12px；中英分别溢出测试。
 
 ## 6. 双语

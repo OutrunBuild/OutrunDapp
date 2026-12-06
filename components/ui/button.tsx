@@ -67,7 +67,9 @@ function Button({
   nativeButton,
   ...props
 }: ButtonPrimitive.Props & VariantProps<typeof buttonVariants>) {
-  const button = (
+  // A link render target wears the same skin as a native button: the skin is two pseudo-elements
+  // of the element itself (app/globals.css), so no carrier layer sits around the link.
+  return (
     <ButtonPrimitive
       data-slot="button"
       data-variant={variant}
@@ -78,19 +80,6 @@ function Button({
       {...props}
     />
   )
-  // Paint-skin carrier layer for link buttons: Chromium does not rasterize paint() images inside
-  // :link/:visited subtrees, so a link-rendered button's own paint skin dies entirely. The outer
-  // plate is an ancestor of the link (outside the kill zone), so it carries the paint skin; the
-  // anchor degrades to a text layer. Only nativeButton={false} (render={<Link>/<a>}) takes this
-  // structure; a real <button> is not wrapped.
-  if (nativeButton === false) {
-    return (
-      <span data-slot="button-plate" data-variant={variant}>
-        {button}
-      </span>
-    )
-  }
-  return button
 }
 
 export { Button, buttonVariants }

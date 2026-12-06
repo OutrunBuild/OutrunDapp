@@ -1,33 +1,12 @@
 import type { Metadata, Viewport } from 'next';
-import { headers } from 'next/headers';
 
 import { productFontClassName } from '@/components/design-system/fonts';
 import { FontPreloadLinks } from '@/components/design-system/font-preload';
-import { PaintSkin } from '@/components/design-system/paint-skin';
 import { getCopy } from '@/components/global/copy';
 import { Web3Providers } from '@/components/global/web3-providers';
 import { getDisplayLocale } from '@/lib/locale';
 
 import './globals.css';
-
-// Pre-hydration paint skin boot: a worklet registered only in PaintSkin's useEffect leaves the frames before
-// hydration unpainted — paint() rasterizes to nothing between the first frame and hydration, so buttons run
-// bare and get their strokes back a beat later (the "flash"). This inline script runs synchronously during HTML
-// parsing (nonce taken from proxy.ts's x-nonce; under CSP strict-dynamic, inline scripts without a nonce are blocked),
-// sets --dpr and registers the worklet before the first frame. Semantics are identical to PaintSkin
-// (__paintBooted set before registering); see the __paintBooted guard on the component side.
-const PAINT_BOOT_JS = [
-  '(function(){',
-  'var r=document.documentElement;',
-  "r.style.setProperty('--dpr',String(window.devicePixelRatio||1));",
-  'var pw=window.CSS&&window.CSS.paintWorklet;',
-  'if(!pw){return}',
-  'window.__paintBooted=true;',
-  "pw.addModule('/paint/chamfer-border.js').catch(",
-  "function(e){console.error('[paint-skin] worklet registration failed',e)}",
-  ');',
-  '})()',
-].join('');
 
 export async function generateMetadata(): Promise<Metadata> {
   const copy = getCopy(await getDisplayLocale());
@@ -57,10 +36,6 @@ export default async function RootLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
-  // x-nonce is injected per request by proxy.ts; the site is already fully dynamically rendered,
-  // so reading headers here changes nothing about the rendering mode. When missing, the inline script has no nonce and is
-  // blocked by CSP; PaintSkin's __paintBooted guard falls back to the useEffect registration path
-  const nonce = (await headers()).get('x-nonce') ?? undefined;
   // Document-level language: zh traffic is internally rewritten onto the /en tree, so the [locale]
   // segment is always 'en' and x-locale is the only display-language source. Body-level portals
   // (dialogs mount on document.body), app/not-found.tsx and the route-level app/error.tsx have no
@@ -76,8 +51,6 @@ export default async function RootLayout({
     >
       <body className={productFontClassName}>
         <FontPreloadLinks />
-        <script nonce={nonce} dangerouslySetInnerHTML={{ __html: PAINT_BOOT_JS }} />
-        <PaintSkin />
         {/* Turbulence filters for the title signal distortion (referenced by .ax-fault-title glitch burst frames, globals.css):
               x frequency ≈ 0 → each scanline shifts horizontally as a whole = signal-tear texture; baseFrequency x
               staying 0 is the shape signature */}

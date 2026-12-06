@@ -19,7 +19,7 @@
   --color-surface: #12141B;        /* cool-gray surface (measured body 15.14:1) */
   --color-surface-raised: #171A23; /* card/popup raised layer (same cool-gray family, restrained step) */
   --color-surface-inset: #0D0F15;  /* inset areas (code / address blocks) */
-  --color-surface-notice: #1C3A34; /* notice face: 16% success over surface-raised, success-tinted chrome that fits the dark HUD (user 2026-11-25); text uses --color-text, 10.14:1 */
+  --color-surface-notice: #1C3A34; /* notice face: 16% success over surface-raised, success-tinted chrome that fits the dark HUD; text uses --color-text, 10.14:1 */
 
   /* ---------- Text (measured on surface) ---------- */
   --color-text: #E6E9F0;           /* body 15.14:1 AAA */
@@ -89,6 +89,7 @@
   --row-height-compact: 36px;  /* compact grade: allowed locally only in high-density /pol and /portfolio zones */
   --row-height-relaxed: 56px;  /* relaxed grade: gas option rows, home proof band */
   --control-height: 40px; /* buttons/inputs */
+  --textarea-max-block: 248px; /* multi-line control ceiling = 10 body line-heights at 16px/1.55 (border box, so the content box shows ~9 lines); field-sizing: content has no ceiling of its own */
   --topbar-height: 52px;  /* topbar height, unified across both shells = 36px control + 8px grid above and below */
   --icon-nav: 22px;      /* navigation icon box (mobile bottom bar); mask icons take 0.9x for optical parity with lucide glyphs */
 
@@ -116,8 +117,6 @@
   /* glow (layered switch [data-glow=on]; off = the .ax-glow-* rules further down go inert, site
      stays AA; component-level glows registered in components.md sit outside the switch):
      referenced only by structural marks and accent layers; data text banned */
-  --glow-nav-active: 0 0 10px 1px rgba(252, 238, 10, 0.55);
-  --glow-cta: drop-shadow(0 0 10px rgba(252, 238, 10, 0.35));
   --glow-card-cyan: drop-shadow(0 0 12px rgba(0, 240, 255, 0.06));
   --glow-echo-rail: 0 0 12px rgba(255, 6, 181, 0.55);
 
@@ -267,14 +266,9 @@
   }
 }
 
-/* glow layered switch: with data-glow=off/remove the nav/card-cyan glows (.ax-glow-nav/
-   .ax-glow-card) go inert, site stays AA. On screen the nav glow never shows: the link that
-   mounts .ax-glow-nav also carries the clip-path chamfer, which clips any outer shadow.
-   The rail glow (--glow-echo-rail) is consumed directly by .product-sidebar outside this gate;
-   --glow-cta is defined but no rule consumes it */
-[data-glow='on'] .ax-glow-nav {
-  box-shadow: var(--glow-nav-active);
-}
+/* glow layered switch: with data-glow=off/remove the card-cyan glow (.ax-glow-card) goes inert,
+   site stays AA. The rail glow (--glow-echo-rail) is consumed directly by .product-sidebar
+   outside this gate */
 [data-glow='on'] .ax-glow-card {
   filter: var(--glow-card-cyan);
 }

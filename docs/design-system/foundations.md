@@ -76,7 +76,7 @@
 | 切角特征 | `--chamfer-card 12` | KPI 带与特征卡双角 |
 | 线 | `--line-accent 2` / `--line-echo 1` | 黄主信号线 / 品红回声线 |
 | 结构阴影 | `--shadow-raised` / `--shadow-header` / `--shadow-dialog` | 深度，纯黑阴影，无彩色 |
-| 信号 glow | `--glow-nav-active` / `--glow-card-cyan` | 只经 `.ax-glow-*` + `[data-glow=on]` 使用 |
+| 信号 glow | `--glow-card-cyan` | 只经 `.ax-glow-card` + `[data-glow=on]` 使用 |
 | 回声轨 glow | `--glow-echo-rail` | `.product-sidebar` 直连消费，在 `[data-glow]` 开关之外（登记例外见 README §3.6） |
 
 切角写法示例（来自 `.stage-badge`）：
@@ -97,7 +97,7 @@ clip-path: polygon(0 0, calc(100% - var(--chamfer)) 0, 100% var(--chamfer), 100%
 | `.ax-echo-rail` | 侧栏右缘品红回声轨 | `.product-sidebar` |
 | `.ax-echo-bar` | 标题条几何化回声：青信号贴底边框渐变消隐（`::after`）+ 品红回声下移 1px/左移滞后/长度减半（`::before`） | `.section-heading` |
 | `.ax-signal-dot` | live 青点 steps(2) 1.4s 脉冲 | 领取中心「解锁中」状态卡（`claim-center.tsx`） |
-| `.ax-glow-nav` / `.ax-glow-card` | 分层 glow | 导航激活项 / 信号卡 |
+| `.ax-glow-card` | 分层 glow | 信号卡 |
 
 规则：环境层低对比、结构层一处一强调、数据层零 glow（精修纪律）。新页面直接复用，不新建纹理。
 

@@ -2,7 +2,7 @@
 
 > `tokens.css` 是全站唯一颜色/字体/间距/动效来源。本文件定义命名、来源、使用边界。任何页面/组件不得裸写颜色、字号、间距、阴影值。
 
-## 1. 人工决策溯源（decision-log.md）
+## 1. 人工决策溯源
 
 | Token 组 | 锁定值 |
 |---|---|
@@ -17,10 +17,10 @@
 ## 2. 使用边界（硬规则）
 
 1. **数据层文本零 glow**：`text-shadow`/发光禁止用于数字、表格、正文；glow 仅结构记号与强调层，`.ax-glow-*` 由 `[data-glow=on]` 统一开关（闸外登记例外见 README §3 第 6 条），off 全站仍 AA（部署实测该开关体系）。
-2. **tabular-nums 强制**：一切数字字段（价格/收益率/余额/数量/百分比/区块/时间戳）必须 `tabular-nums`。字体分层：展示级金额/数量（字号 ≥ `--text-lg`）用 `--font-num`（正文家族，默认 tabular），小号数字与地址/哈希/时间戳用 `--font-data`（等宽）；`[data-numeric]` 基础规则保持等宽作为小号默认。
+2. **tabular-nums 强制**：一切数字字段（价格/收益率/余额/数量/百分比/区块/时间戳）必须 `tabular-nums`。字体分层：展示级金额/数量（字号 ≥ `--text-lg`）用 `--font-num`（正文家族，默认 tabular），小号数字与地址/哈希/时间戳用 `--font-data`（等宽）；`[data-numeric]` 基础规则保持等宽作为小号默认。展示级数字不用 Saira Condensed（其数字为比例宽度，实时读数会横向跳动），也不为此新增字体家族。
 3. **品红分层管辖**：①品牌铬层（壳/签名/CTA chrome）=回声纪律——1–2px 错位线/内衬、小徽章、≥20px 大字或图形；②数据语义层（`data-stage` 阶段色、图表系列、仪表 datum 等）=数据规则——语义全站一致（locked 恒品红）、对比达标、数据墨水克制、允许面填充、不要求回声配对；③营销叙事层（营销壳/hero/活动）=大字/图形/渐变时刻允许，逐例人工过。全层不变：不与黄/青争语义。
 4. **青色限界**：链接与 focus ring 专用；禁大面积色块（logo-spec §2）。
-5. **单一 focus 语言**：`:focus-visible` 2px `--or-cyan` 外环，全站唯一，不得自造（登记例外见 §3 `--color-disabled-bg` 条的 Select 列表项焦点底）。
+5. **单一 focus 语言**：`:focus-visible` 2px `--or-cyan` 外环，全站唯一，不得自造。**登记例外**以 `docs/design-system/components.md` 对应组件行的登记为准（行内触发器的 1px 环、clip-path 裁切与贴视口缘控件的 border 通道与内收环等），清单只给指针、不抄副本；Select 列表项焦点底见 §3 `--color-disabled-bg` 条。
 6. **渐变禁令**（负面清单）：渐变不得作按钮默认装饰、不得使用日落渐变。**例外**三类：①签名纹理层——tokens.css `.ax-*` 签名层定义的纹理（HUD 网格线、主区品红 135° 角部洗色 `--echo-wash-magenta`、CRT 扫描线等）；②已登记的材质与光效（卡片签名表面「雨夜材质」等）——以 `docs/design-system/components.md` 与 `component-contract.md` 的登记为准，清单只给指针、不抄副本；③第 3 条②③已允许的数据层面填充与营销叙事层渐变时刻。三类之外组件不得使用渐变，新增材质或光效先登记再落地；`mask-image` 遮罩与 `linear-gradient` 画线（纯色角标、虚线、刻度）是以渐变为画笔的制图技法，不计入渐变。
 7. **斜切三档体系**：UI 件 ≤ `--chamfer` 8px；表格/卡片容器单角 `--chamfer-panel` 10px；KPI/特征卡对角双切 `--chamfer-card` 12px（`clip-path`，切角容器圆角=0）。
 8. **双语文案**：页面单语言渲染，zh/en 经 `localePath()` 切换（对外 URL：en 无前缀、zh 带 `/zh` 前缀，默认 en）；禁止同页混排双语标签。
@@ -34,7 +34,7 @@
 - `--shadow-{raised,header,dialog}` 抬升层接触阴影（dialog=弹窗/卡片堆叠档；数据层文本零 glow 边界见 §2.1）
 - `--swatch-well` 样张井（design-system showcase 色样恒定背衬；亮度窗口实算取值，深色系样张对井 ≥3:1 显形）
 - `--logo-*`/`--or-cyan`/`--site-black` 品牌锚（只读）
-- `--font-{display,body,data,num}`、`--text-{xs..xl}`、`--space-{1..9}`、`--row-height*`、`--topbar-height`、`--icon-nav`、`--z-*`
+- `--font-{display,body,data,num}`、`--text-{xs..xl}`、`--space-{1..9}`、`--row-height*`、`--textarea-max-block`、`--topbar-height`、`--icon-nav`、`--z-*`
 - `--font-num`：展示级数字角色 = `var(--font-body)`（IBM Plex Sans，默认 tabular lining），消费位=字号 ≥ `--text-lg` 的金额/数量读数（价格 hero、余额/KPI 大数字、结算大数）；不新增字体文件，复用 body 栈
 - `--text-num-lg 22`：数字读数语义档（展示级金额用 `--font-num` 消费；组合页头总资产 hero 读数用 `--text-lg`）
 - `--icon-nav 22`：导航图标盒语义档——移动端底部栏 `.mobile-navigation` 的图标尺寸（与 `--text-xs` 标签约 1.8:1，六格下每格 65px 仍留 20px 余量；lucide 24 单位字形自带留白，掩膜图标如 `.nav-spark` 取 0.9× 与之视觉等大）；桌面侧栏图标用 `--text-md`（T2 密度）
@@ -61,4 +61,4 @@
 
 ## 5. 变更流程
 
-token 修改 = 设计真相变更：走 decision-log 新决议或步骤 13 差异轮；禁止实现期顺手改值。
+token 修改 = 设计真相变更：由用户决定，或走步骤 13 差异轮；禁止实现期顺手改值。

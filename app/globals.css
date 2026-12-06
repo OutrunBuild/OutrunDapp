@@ -725,30 +725,89 @@ div > .wallet-select__note:last-child {
   letter-spacing: 0.08em;
 }
 
+/* Device pixel ratio in quarter steps, read from CSS alone: the button border is one physical
+   pixel (1px / --dpr). A ratio between two steps (2.625 on some phones) takes the lower step, so
+   the border never falls below one physical pixel. */
+:root {
+  --dpr: 1;
+}
+
+@media (resolution >= 1.25dppx) {
+  :root {
+    --dpr: 1.25;
+  }
+}
+
+@media (resolution >= 1.5dppx) {
+  :root {
+    --dpr: 1.5;
+  }
+}
+
+@media (resolution >= 1.75dppx) {
+  :root {
+    --dpr: 1.75;
+  }
+}
+
+@media (resolution >= 2dppx) {
+  :root {
+    --dpr: 2;
+  }
+}
+
+@media (resolution >= 2.25dppx) {
+  :root {
+    --dpr: 2.25;
+  }
+}
+
+@media (resolution >= 2.5dppx) {
+  :root {
+    --dpr: 2.5;
+  }
+}
+
+@media (resolution >= 2.75dppx) {
+  :root {
+    --dpr: 2.75;
+  }
+}
+
+@media (resolution >= 3dppx) {
+  :root {
+    --dpr: 3;
+  }
+}
+
+@media (resolution >= 3.5dppx) {
+  :root {
+    --dpr: 3.5;
+  }
+}
+
+@media (resolution >= 4dppx) {
+  :root {
+    --dpr: 4;
+  }
+}
+
 /* Buttons unified as a "signal panel" anatomy: one button system site-wide, unifying Swap/the
    four tabs, texture over flatness — body = solid raised face, chamfer kept, all four edges
    identical (no machined bevel of top-edge inset light + bottom-edge inset dark);
    two emphasis tiers: yellow = the single primary action (CTA), cyan = all other action buttons.
-   The chamfer keeps the original clip-path's "bare-cut, unoutlined diagonal" form — corner-shape
-   makes the outline follow the diagonal, rendering differently.
-   The button family's border + chamfer uses a Paint Worklet skin (public/paint/chamfer-border.js +
-   paint-skin.tsx mounted on the root layout) —
-   border always a single line with no ghost rows, brightness floor 52% (the clip-path route measured
-   28% + ghost rows); form unchanged (bare chamfer).
+   The chamfer keeps the "bare-cut, unoutlined diagonal" form — corner-shape makes the outline
+   follow the diagonal, rendering differently.
+   The border + chamfer are one pure-CSS path, the same in every engine and on link-rendered
+   buttons: two pseudo-elements share one chamfered outline — ::before is the fill, ::after the
+   border — so the border is clipped by the outline and both diagonals stay bare. The border is a
+   single physical-pixel line with no ghost rows; the element itself is not clipped, so the global
+   focus outline still draws around it. No script and no registered property is involved: hover
+   reskins transition the native background-color / border-color of the two layers.
    Hover reskin is :not(:disabled)-gated — disabled buttons carry the cva visible disabled grade
    (opacity 50), so lighting one up on hover would misread as enabled; :active still limited to enabled.
-   Exemption: .back-to-top has different single-corner chamfer geometry; its 0-2-0 !important
-   border/background naturally overrides the base-class skin. */
-@property --cb-bg {
-  syntax: '<color>';
-  inherits: false;
-  initial-value: #171a23;
-}
-@property --cb-border {
-  syntax: '<color>';
-  inherits: false;
-  initial-value: #262a38;
-}
+   .back-to-top wears the same two layers with its own single-corner polygon and stage colors
+   (.discovery-browser .back-to-top). */
 [data-slot='button'] {
   white-space: nowrap; /* Button label never wraps (matches the ui/button base-class intent;
                         defensive hardening) */
@@ -757,19 +816,53 @@ div > .wallet-select__note:last-child {
   font-family: var(--font-body);
   font-size: var(--text-base) !important;
   font-weight: var(--font-weight-semibold);
-  /* Skin: worklet paints the chamfered shape fill + four hairline edges; variables registered via
-     @property so they transition smoothly (hover reskin) */
+  /* Skin: two pseudo-elements carry the chamfered fill and the hairline border; the element keeps
+     its own box unclipped (focus outline) and isolates their layer from the page behind */
+  position: relative;
+  isolation: isolate;
   border: 0 !important;
   border-radius: 0 !important;
-  background: paint(chamfer-border) !important;
+  background: none !important;
+  /* The focus outline is painted by the element itself, so a button must never clip its own box.
+     !important holds against class-level rules: a control with another outline swaps the layers'
+     polygon instead of clipping the element */
+  clip-path: none !important;
   --cb-bg: var(--color-surface-raised);
   --cb-border: var(--color-border);
   /* Zero inset-light feel; none also suppresses cva ring utilities, focus uses the
      global cyan outline */
   box-shadow: none !important;
   transition-duration: var(--motion-fast) !important;
-  transition-property: color, --cb-bg, --cb-border, filter !important;
+  transition-property: color, filter !important;
   transition-timing-function: var(--ease-out) !important;
+}
+
+/* One outline for both layers; the border is clipped by it, which leaves the two diagonals bare */
+[data-slot='button']::before,
+[data-slot='button']::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  clip-path: polygon(
+    var(--chamfer) 0,
+    100% 0,
+    100% calc(100% - var(--chamfer)),
+    calc(100% - var(--chamfer)) 100%,
+    0 100%,
+    0 var(--chamfer)
+  );
+}
+
+[data-slot='button']::before {
+  background-color: var(--cb-bg);
+  transition: background-color var(--motion-fast) var(--ease-out);
+}
+
+[data-slot='button']::after {
+  box-sizing: border-box;
+  border: calc(1px / var(--dpr)) solid var(--cb-border);
+  transition: border-color var(--motion-fast) var(--ease-out);
 }
 
 [data-slot='button'][data-variant='default'] {
@@ -806,13 +899,6 @@ div > .wallet-select__note:last-child {
    another press. Its skin is simply its resting one — busy is not the native disabled
    attribute, which would grey it into "this form cannot be used". */
 [data-slot='button'][aria-busy='true'] {
-  pointer-events: none;
-}
-
-/* A link-rendered button wears its paint skin on the plate above the anchor. Once the busy
-   anchor stops taking the pointer, the plate becomes the hit target instead, and its generic
-   hover skin lit up under a button that is supposed to be resting. The plate steps aside too. */
-[data-slot='button-plate']:has([data-slot='button'][aria-busy='true']) {
   pointer-events: none;
 }
 
@@ -871,101 +957,11 @@ div > .wallet-select__note:last-child {
   color: var(--or-cyan) !important;
 }
 
-/* Skin fallback (non-Chromium): restores the original clip-path+border anatomy when PaintWorklet is
-   unavailable.
-   Variants keep only color (text color); background/border fall back to the base-class gray face —
-   this repo's production target is Chromium, the fallback only needs to not break the shape */
-@supports not (background: paint(chamfer-border)) {
-  [data-slot='button'] {
-    border: 1px solid var(--color-border) !important;
-    background: var(--color-surface-raised) !important;
-    clip-path: polygon(
-      var(--chamfer) 0,
-      100% 0,
-      100% calc(100% - var(--chamfer)),
-      calc(100% - var(--chamfer)) 100%,
-      0 100%,
-      0 var(--chamfer)
-    );
-  }
-}
-
-/* —— Link-button skin relay layer ——
-   Chromium does not rasterize paint() images in the :link/:visited subtree (elements/pseudo-elements/
-   descendants all killed, w3c/css-houdini-drafts#1178); buttons rendered as links (ui/button.tsx's
-   nativeButton={false} branch) lose their own skin entirely and are left with text only. plate = the
-   link's outer span (an ancestor, outside the kill zone), it holds the paint skin; the anchor
-   degrades to a text layer. Variant mirrors are maintained in lockstep with the section above —
-   when a new link-usable variant is added the mirror must be added too */
-[data-slot='button-plate'] {
-  display: inline-flex;
-  flex-shrink: 0;
-  /* Skin and transition recipe same as base class (no color — text color lives on the anchor) */
-  background: paint(chamfer-border) !important;
-  --cb-bg: var(--color-surface-raised);
-  --cb-border: var(--color-border);
-  transition-property: --cb-bg, --cb-border, filter !important;
-  transition-duration: var(--motion-fast) !important;
-  transition-timing-function: var(--ease-out) !important;
-}
-
-/* Anchor = text layer: its own skin zeroed out (Chromium can't paint paint() in this subtree; even
-   if fixed upstream it must never stack with the plate's);
-   flex-grow=1 lets the anchor follow the plate to fill full-width scenarios (mobile breakpoint
-   flex:1);
-   active press-down of the whole unit is carried by the plate (cva's translate-y-px zeroed here to
-   prevent 2px stacking) */
-[data-slot='button-plate'] > [data-slot='button'] {
-  background: none !important;
-  flex-grow: 1;
-  translate: none !important;
-}
-
-[data-slot='button-plate'][data-variant='default'] {
-  --cb-bg: var(--accent-primary);
-  --cb-border: var(--accent-primary);
-}
-
-[data-slot='button-plate'][data-variant='default']:hover {
-  --cb-bg: var(--cta-hover);
-}
-
-/* Ghost primary CTA (transparent body + yellow border): class hook lives on the anchor, the plate
-   mirrors it via :has; hover power-up same source */
-[data-slot='button-plate']:has(.ax-ghost-cta) {
-  --cb-border: var(--accent-primary);
-  --cb-bg: transparent;
-}
-
-[data-slot='button-plate']:has(.ax-ghost-cta:hover) {
-  --cb-bg: var(--accent-primary);
-  --cb-border: var(--accent-primary);
-}
-
-/* outline link button (e.g. home Official docs): cyan 60% border, transparent background, hover
-   power-up */
-[data-slot='button-plate'][data-variant='outline'] {
-  --cb-border: color-mix(in srgb, var(--or-cyan) 60%, transparent);
-  --cb-bg: transparent;
-}
-
-[data-slot='button-plate'][data-variant='outline']:hover {
-  --cb-border: var(--or-cyan);
-  --cb-bg: color-mix(in srgb, var(--or-cyan) 8%, var(--color-surface-raised));
-}
-
-/* active press-down carried by the whole unit: border and text both shift down 1px (cva's original
-   intent); the anchor's displacement is already zeroed above */
-[data-slot='button-plate']:has([data-slot='button']:active) {
+/* Press nudge for link-rendered buttons: :enabled never matches an anchor, so the cva nudge only
+   reaches native buttons; here the whole unit (skin and label) shifts alike. */
+[data-slot='button']:not(:disabled):not([aria-haspopup]):active {
   translate: 0 1px;
 }
-
-/* Disabled buttons carry zero hover feedback here too (raw :hover matches disabled
-   elements): every bridge hover rule is :not(:disabled)-gated, matching the cva not-disabled:
-   hover gates. cva also carries the visible disabled grade (opacity 50 + not-allowed cursor)
-   and gates its press nudge on enabled — pointerdown hits disabled controls and :active
-   followed it, nudging dead buttons 1px per press (user-probe-proven root cause of the
-   reported click jitter) */
 
 .wallet-control__label-short {
   display: none;
@@ -1005,8 +1001,8 @@ div > .wallet-select__note:last-child {
   font-family: var(--font-data);
   font-variant-numeric: tabular-nums;
   /* Address tier: mono + tabular at the button's base 16px but
-     weight 500, not the button prose 600 (600 mono at 16px reads as a slab — the
-     original "not elegant" complaint; 14px read too small next to the 16px icon);
+     weight 500, not the button prose 600 (600 mono at 16px reads as a slab;
+     14px read too small next to the 16px icon);
      truncation stays the site-wide formatHex default `0xBec9…6D12` (0x+4+4),
      ~106px inside the 120px desktop / 112px mobile content budgets */
   font-size: var(--text-base);
@@ -1323,7 +1319,7 @@ div > .wallet-select__note:last-child {
   grid-template-columns: repeat(3, minmax(0, 1fr));
   border-block: 1px solid var(--color-border-signal);
   /* Quieter marketing face by design: 48% mix of the 88% surface-kpi token = ~42% effective
-     alpha (ruling 2026-10-31, keep-current). Do not "fix" this toward the token's bare 88%. */
+     alpha (keep-current). Do not "fix" this toward the token's bare 88%. */
   background: color-mix(in srgb, var(--color-surface-kpi) 48%, transparent);
 }
 
@@ -2773,6 +2769,12 @@ div > .wallet-select__note:last-child {
   font-size: var(--text-sm);
 }
 
+/* The rule above pins every label to the secondary color, which starves Field's own
+   data-[invalid=true]:text-destructive inheritance; the invalid state is restated here */
+[data-slot='field'][data-invalid='true'] [data-slot='field-label'] {
+  color: var(--color-danger);
+}
+
 [data-slot='field-description'] {
   color: var(--color-text-tertiary) !important;
   font-size: var(--text-sm) !important;
@@ -2798,6 +2800,14 @@ div > .wallet-select__note:last-child {
     background-color var(--motion-fast) var(--ease-out);
 }
 
+/* field-sizing: content grows a multi-line control with its content and carries no ceiling of its
+   own, so a long paste (or newline-heavy text, each break = 1 byte) stretches the page instead of
+   stopping: cap the block axis at the density token, past which the field scrolls in place. Textarea
+   only — the shared selector above also serves input/select-trigger, which have no block growth */
+[data-slot='textarea'] {
+  max-block-size: var(--textarea-max-block);
+}
+
 /* Make the create-page description input taller (multi-line textarea per the demo precedent) */
 .create-form [data-slot='textarea'] {
   min-block-size: calc(var(--space-8) * 1.75) !important;
@@ -2807,6 +2817,16 @@ div > .wallet-select__note:last-child {
 [data-slot='textarea']:hover:not(:disabled),
 [data-slot='select-trigger']:hover:not(:disabled) {
   border-color: var(--color-border-signal-strong) !important;
+}
+
+/* aria-invalid rides the same border channel: the chamfer clip-path crops the primitives'
+   aria-invalid ring and the base !important border above outranks their
+   aria-invalid:border-destructive. Declared between hover and focus so the order is
+   hover < invalid < focus (cyan while focused, red when blurred, same as .create-logo__box) */
+[data-slot='input'][aria-invalid='true']:not(:disabled),
+[data-slot='textarea'][aria-invalid='true']:not(:disabled),
+[data-slot='select-trigger'][aria-invalid='true']:not(:disabled) {
+  border-color: var(--color-danger) !important;
 }
 
 /* Chamfer clip-path clips the global focus outline, so keyboard focus goes through the border
@@ -3819,10 +3839,17 @@ button.verse-identity__spoke-label:hover {
 /* Description follows the name row closely. Measure pinned to the space scale (512px ≈ 70
    Latin / 32 CJK chars per line) instead of ch — ch counts the "0" glyph, which underestimates
    real lowercase runs (~90+ chars at 68ch) and strains the 45–75-char comfortable range.
-   desc ≤255 bytes stays within 4 lines at this width. */
+   Paragraph breaks are the author's, so they are honoured (pre-line) and the four-line budget the
+   measure promises is held by a clamp: a value arrived at through some other writer (an older
+   launch, a chain-side edit) can carry any number of breaks, and the hero must not grow with them. */
 .verse-identity__desc {
+  display: -webkit-box;
   max-inline-size: calc(var(--space-8) * 8);
+  overflow: hidden;
+  white-space: pre-line;
   color: var(--color-text-secondary);
+  -webkit-line-clamp: 4;
+  -webkit-box-orient: vertical;
 }
 
 .verse-identity__socials {
@@ -4332,13 +4359,13 @@ button.verse-identity__spoke-label:hover {
   font-size: var(--text-md);
 }
 
-/* Leg grid: two readouts share a row, spread as ledger bookends (2026-11-16 user
-   adjudication — the single stacked column wasted card width, and the "+" ledger prefix
-   read as noise): each row's first leg anchors the left card edge, the second anchors the
-   right — the preorder card's claimable/total column grammar. Each cell keeps its leg's
-   ≈$ row locked inside, so the pair reads as one unit and can never drift to a neighbour
-   leg. No hero/extra split on the face — equal-basis legs (2026-10-30) as grid cells,
-   display order preserved (meme → uAsset → POL → PT, non-zero first) */
+/* Leg grid: two readouts share a row, spread as ledger bookends (the single stacked column
+   wasted card width, and the "+" ledger prefix read as noise): each row's first leg anchors
+   the left card edge, the second anchors the right — the preorder card's claimable/total
+   column grammar. Each cell keeps its leg's ≈$ row locked inside, so the pair reads as one
+   unit and can never drift to a neighbour leg. No hero/extra split on the face —
+   equal-basis legs as grid cells, display order preserved (meme → uAsset → POL → PT,
+   non-zero first) */
 .claim-card__legs {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -4406,7 +4433,7 @@ button.verse-identity__spoke-label:hover {
   block-size: var(--text-xs);
 }
 
-/* Fee-settlement confirm body: one row per flow (2026-11-20 十轮 — reading order
+/* Fee-settlement confirm body: one row per flow (reading order
    amount → symbol → destination; a token feeding two destinations gets two rows).
    Geometry matches the ledger confirm (everything flush on the shell's content rail):
    no body inset, no plate frame, rows and the lead/reward lines share one left edge with
@@ -4466,7 +4493,7 @@ button.verse-identity__spoke-label:hover {
   white-space: nowrap;
 }
 
-/* Flow rail: a travelling shuttle of light (2026-11-20 二十六轮). Two fixes over the
+/* Flow rail: a travelling shuttle of light. Two fixes over the
    rectangle band: (1) the wave is shaped by an elliptical radial gradient, so it tapers to
    points at both ends — a spindle, not a bar; (2) the rail is masked to transparent at both
    ends, so the wave fades in and out of the rail instead of being clipped into a hard
@@ -4714,7 +4741,7 @@ button.verse-identity__spoke-label:hover {
 
 /* Plain-voice row key: refund legs key by kind label (普通资金), not a token symbol —
    body voice at the base grade, one tier under the amount; the ticker voice belongs to
-   the head/legs' asset only, never to copy (user ruling 2026-11-23). */
+   the head/legs' asset only, never to copy. */
 .claim-confirm__key {
   color: var(--color-text-secondary);
   font-size: var(--text-base);
@@ -4727,7 +4754,7 @@ button.verse-identity__spoke-label:hover {
    -0.02em: IBM Plex Mono is drawn for code, so its default advance reads loose once the
    figure is the row's payload; the pull-in makes the digits sit as one typeset figure.
    The data face is explicit: inheriting the body sans here read as plain UI text
-   (user ruling — the figure must wear the site's mono/tabular design voice). */
+   (the figure must wear the site's mono/tabular design voice). */
 .claim-confirm__amount {
   display: flex;
   align-items: baseline;
@@ -4992,7 +5019,7 @@ button.verse-identity__spoke-label:hover {
   flex-wrap: wrap;
 }
 
-/* Ruled arrangement (style round 38a9120): CA sits right after the price on the left, the
+/* Arrangement: CA sits right after the price on the left, the
    granularity group rides flush right via its own auto margin; no auto-centering — a centered
    CA orphans onto its own wrapped line when the bar runs out of width */
 .candle-chart__granularity {
@@ -5237,6 +5264,13 @@ button.verse-identity__spoke-label:hover {
 
 .swap-settings__unit:where(:hover, :focus-within) {
   border-color: var(--color-border-signal-strong);
+}
+
+/* The frame owns the state channel here (the inner input is stripped in .swap-settings__custom),
+   so aria-invalid projects onto it; skipped while focused so the focus styling wins, the same
+   order as the three-control skin */
+.swap-settings__unit:has([aria-invalid='true']):not(:focus-within) {
+  border-color: var(--color-danger);
 }
 
 .swap-settings__unit b {
@@ -5992,8 +6026,12 @@ button.verse-identity__spoke-label:hover {
   color: var(--color-text-secondary);
 }
 
+/* Same field as the hero description, same authoring: keep the paragraph breaks and let the
+   two-line clamp cap the card (share surfaces stay compact, the hero is the reading surface) */
 .verse-share-card__desc {
   margin: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
   color: var(--color-text-secondary);
   display: -webkit-box;
   -webkit-line-clamp: 2;
@@ -6106,7 +6144,7 @@ button.verse-identity__spoke-label:hover {
 
 /* Dual CTA: Share on X = the site-standard yellow non-solid button
    `.ax-ghost-cta`
-   (variant=default + that class, see the `[data-slot='button-plate']` variant mirrors — no
+   (variant=default + that class, the `.ax-ghost-cta` channel — no
    hand-rolled important block);
    Copy link = outline as-is (the cyan-mix border is already the site-wide outline language, no
    override) */
@@ -10165,11 +10203,6 @@ button.verse-identity__spoke-label:hover {
   cursor: pointer;
 }
 
-.logo-crop__range:focus-visible {
-  outline: 1px solid var(--or-cyan);
-  outline-offset: 6px;
-}
-
 /* Thumb = the .create-logo__box single-chamfer voice scaled down to a 16px white square
    (top-right cut, 5px): angular like everything on the site, monochrome like the gesture */
 .logo-crop__range::-webkit-slider-thumb {
@@ -10296,21 +10329,10 @@ button.verse-identity__spoke-label:hover {
   box-shadow: inset 0 0 0 1px var(--or-cyan);
 }
 
-/* Focus ring (= an equivalent rewrite of the component's ring-3 ring-ring/50): once the inset ring
-   occupies box-shadow,
-   Tailwind ring utilities would be overridden by this file's same properties, so a single focus
-   language is explicitly restored here */
-[data-slot='switch']:focus-visible {
-  box-shadow:
-    inset 0 0 0 1px var(--color-border-strong),
-    0 0 0 3px color-mix(in srgb, var(--ring) 50%, transparent);
-}
-
-[data-slot='switch'][data-checked]:focus-visible {
-  box-shadow:
-    inset 0 0 0 1px var(--or-cyan),
-    0 0 0 3px color-mix(in srgb, var(--ring) 50%, transparent);
-}
+/* No focus ring here: box-shadow carries the track frame only, and focus stays on the global cyan
+   outline. A second ring in this slot would not replace that outline (outline and box-shadow are
+   separate paint channels) — it would stack a filled halo on top of it, against the single focus
+   language; the base and checked rules above already keep the frame while focused */
 
 [data-slot='switch-thumb'] {
   inline-size: var(--space-4);
@@ -10504,7 +10526,7 @@ button.verse-identity__spoke-label:hover {
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);
-  /* User call (2026-10-30): title, mark and ⓘ all ride the cyan signal together */
+  /* Title, mark and ⓘ all ride the cyan signal together */
   color: var(--or-cyan);
   font-size: var(--text-sm);
   font-weight: 500;
@@ -11125,10 +11147,7 @@ button.verse-identity__spoke-label:hover {
     border-block-end: 0;
   }
 
-  /* The full-width button's flex item = plate (the link button's outer relay
-    layer); the anchor follows and fills via
-    flex-grow:1 */
-  .home-final-cta__actions [data-slot='button-plate'] {
+  .home-final-cta__actions [data-slot='button'] {
     flex: 1 1 100%;
   }
 
@@ -12213,11 +12232,11 @@ button.pf-action__link {
    each column width = its header ink width + one shared gap, so the visual whitespace between
    adjacent header labels reads equal (padding offsets get eaten by column redistribution and
    position:relative displacement detaches text from the cell box — both proven broken, forbidden).
-   User ruling: portfolio table content left-aligns to the column edge (headers and
+   Portfolio table content left-aligns to the column edge (headers and
    cells share the left edge; numeric columns drop the right alignment the referral tables keep);
    the action column stays frame-anchored (多少+操作居右 composition) — it has no header text to
    share an edge with and left-anchoring it strands a dead void before the panel edge.
-   User ruling (follow-up): the header-to-action stretch reads as part of the same rhythm — the
+   The header-to-action stretch reads as part of the same rhythm — the
    solve equalizes ALL five gaps (four header gaps + last-header→action) at the 1280 tier
    (table 1040px, uniform ≈174px), with lower bounds keeping the widest real content inside every
    column at min-inline-size 760px */
@@ -12277,10 +12296,10 @@ button.pf-action__link {
    purpose — amount→icon (gap + margin, 8px) reads larger than icon→symbol (4px) so the icon
    binds to the symbol it identifies. Icon size = one step above the chain mark's size in the
    same context (20 in tables/nameplate/facts and mobile identity rows; bumped from the
-   chain-mark parity 16/20 so the icon keeps pace with the md ticker voice, user ruling
-   2026-10-30). The extra margin gates on the
-   data-numeric amount contexts (:first-child can't — text nodes don't count as element
-   children, so the icon would always be :first-child); bare-symbol cells stay flush */
+   chain-mark parity 16/20 so the icon keeps pace with the md ticker voice). The extra
+   margin gates on the data-numeric amount contexts (:first-child can't — text nodes don't
+   count as element children, so the icon would always be :first-child); bare-symbol cells
+   stay flush */
 .pf-positions__token {
   display: inline-flex;
   align-items: center;
@@ -12292,7 +12311,7 @@ button.pf-action__link {
   margin-inline-start: var(--space-1);
 }
 
-/* Vault table joins the positions table's fixed+colgroup equal-gap grammar (same user ruling:
+/* Vault table joins the positions table's fixed+colgroup equal-gap grammar (same basis:
    left-aligned content; the __num relative-shift spans are retired — they painted text outside
    the cell box, the exact defect the registration forbids). Same solve basis: all five gaps
    (four header gaps + last-header→action) equalized at the 1280 tier, floors sized to worst
@@ -12464,7 +12483,7 @@ button.pf-action__link {
 
 /* Compact tables (shared by portfolio zones + referral history): hairline rows, horizontal scroll
    on narrow viewports; data-numeric cells right-align by default — the portfolio tables scope
-   themselves back to start alignment (user ruling), referral keeps the tuned right
+   themselves back to start alignment, referral keeps the tuned right
    anchors */
 .pf-table-wrap {
   margin-block-start: var(--space-3);
@@ -12545,8 +12564,8 @@ button.pf-action__link {
   color: var(--color-text-secondary);
 }
 
-/* Portfolio token symbols wear the site ticker voice via ax-ticker spans in JSX (user ruling
-   2026-10-30). Primary ink is re-declared per zone because symbols sit inside secondary/tertiary
+/* Portfolio token symbols wear the site ticker voice via ax-ticker spans in JSX.
+   Primary ink is re-declared per zone because symbols sit inside secondary/tertiary
    amount contexts — uncorrected the cyan echo reads as a gray registration fault (the
    vault-card__list-main precedent); ready/waiting state stays on the amount color, never the
    symbol. Size takes --text-md beside amounts (the swap-chip call: the condensed face reads
@@ -12696,7 +12715,7 @@ button.pf-action__link {
 
 /* Stage mainline: top-edge hairline --stage-color (the group selector supplies the variable;
    the line body is drawn inside the panel with the content layer; chamfer clipped in step,
-   never hanging past the panel's top-right diagonal). 2px at 45% opacity (user ruling):
+   never hanging past the panel's top-right diagonal). 2px at 45% opacity:
    reads as a stage mark rather than a bright color band — full 2px neon was too loud,
    1px half-opacity was too faint — while the stage badge still states the stage. */
 .pf-participations__stage-line {
@@ -12834,7 +12853,7 @@ button.pf-action__link {
 
 /* Clickable position rows: the whole row toggles the drawer, so it takes hover + pointer;
    legacy rows (genesis/refund, no drawer) stay inert. The hover is a signal change, never a
-   brightness change (user ruling: a white lift reads off-brand). Three signals, all colour
+   brightness change (a white lift reads off-brand). Three signals, all colour
    only: the row's left edge lights up 4px in its STAGE colour and fades downward (same
    stage-colour language as the group's top mainline — inherited from [data-stage]); the
    symbols' chromatic echo split widens; and the expansion chevron takes the stage colour so
@@ -12953,7 +12972,7 @@ button.pf-action__link {
 /* Omnichain allocation mini-bar: chain composition of the row's priced total (flexGrow
    weights, 2px seams); segments are ink-monochrome, the logo legend carries the chain
    identity */
-/* Chain switcher (multi-chain drawers, user ruling): one card, the tabs swap the chain's
+/* Chain switcher (multi-chain drawers): one card, the tabs swap the chain's
    content. Selected tab = the cyan selection line (青=功能/选择). The panes stack in ONE
    grid cell with visibility swap — the card's height is always the TALLEST chain's
    content, so switching never jumps (chains hold different data by design). */
@@ -13045,14 +13064,14 @@ button.pf-action__link {
   min-inline-size: 0;
 }
 
-/* Group labels are normal-case (user ruling: all-caps section titles banned) */
+/* Group labels are normal-case (all-caps section titles banned) */
 .pf-participation-card__group-label {
   margin: 0;
   color: var(--color-text-secondary);
   font-size: var(--text-xs);
 }
 
-/* Category rows, width-capped (user ruling): tiles flow on one line and wrap only when
+/* Category rows, width-capped: tiles flow on one line and wrap only when
    the line would overpack — each tile keeps at least 30% of the row (≈3 per line), so a
    five-tile claimable run breaks to a second full-width line instead of crushing every
    value into two lines. */
@@ -13117,7 +13136,7 @@ button.pf-action__link {
 }
 
 /* Value row: the value leads, the claim action closes it at the row's right edge — the
-   button rides the datum it claims, never the eyebrow (user ruling), so narrow and wide
+   button rides the datum it claims, never the eyebrow, so narrow and wide
    tiles both keep the same anchor and the label row stays quiet */
 .pf-participation-card__tile-row {
   display: flex;
@@ -13165,7 +13184,7 @@ button.pf-action__link {
   overflow-wrap: anywhere;
 }
 
-/* Claimable amounts wear the same neutral ink as every other figure (user ruling: magenta
+/* Claimable amounts wear the same neutral ink as every other figure (magenta
    on large numbers read as neon noise). Magenta keeps the state voice on the claim marker
    chip and the Claim button only — one hue, one job. */
 .pf-participation-card__tile-value[data-tone='claimable'] {
@@ -13303,12 +13322,12 @@ button.pf-action__link {
   font-size: var(--text-sm);
 }
 
-/* Claimable YT readout wears the locked stage's magenta voice (user ruling 2026-10-31: green
+/* Claimable YT readout wears the locked stage's magenta voice (green
    reads as settled gain on an entitlement that is still vesting); the unit keeps the site
    ticker voice — white with the magenta fault echo, same anatomy as the vault redeemable
    twin (the echo follows the amount's color; the symbol never takes the state color). The
-   amount steps down to the unit's md tier so figure and ticker share one line (user ruling:
-   the lg figure read oversized beside its 18px ticker); genesis rows keep the lg data tier */
+   amount steps down to the unit's md tier so figure and ticker share one line:
+   the lg figure read oversized beside its 18px ticker; genesis rows keep the lg data tier */
 .pf-claimable .pf-participation-row__amount {
   color: var(--accent-echo);
   font-size: var(--text-md);
@@ -14212,9 +14231,10 @@ button.pf-action__link {
 }
 
 /* Back-to-top floating button: follows the stage color; dim at rest (dark fill + weak border), lights
-   on hover (stage-color fill + solid border + lift)
-   (the outline variant's gray border/gray fill/white text are !important-enforced, so this overrides
-   at equal weight per the repo precedent) */
+   on hover (stage-color fill + solid border + lift).
+   Same two layers as the button family, only the outline is this control's single-corner chamfer,
+   so its focus ring draws outside the shape like every other button. These selectors tie the
+   outline variant's rules on specificity and win by coming later in the sheet. */
 .discovery-browser .back-to-top {
   position: fixed;
   inset-block-end: calc(var(--space-8) + var(--space-5));
@@ -14225,21 +14245,21 @@ button.pf-action__link {
   inline-size: var(--control-height);
   block-size: var(--control-height);
   padding: 0;
-  border: 1px solid color-mix(in srgb, var(--stage-color) 38%, var(--color-border-strong)) !important;
-  background: var(--color-surface-inset) !important;
+  --cb-bg: var(--color-surface-inset);
+  --cb-border: color-mix(in srgb, var(--stage-color) 38%, var(--color-border-strong));
   color: var(--stage-color) !important;
-  clip-path: polygon(0 0, calc(100% - var(--chamfer)) 0, 100% var(--chamfer), 100% 100%, 0 100%);
-  transition:
-    border-color var(--motion-fast) var(--ease-out),
-    background-color var(--motion-fast) var(--ease-out),
-    transform var(--motion-fast) var(--ease-out);
 }
 
 .discovery-browser .back-to-top.back-to-top:hover {
-  border-color: var(--stage-color) !important;
-  background: color-mix(in srgb, var(--stage-color) 18%, var(--color-surface-inset)) !important;
+  --cb-bg: color-mix(in srgb, var(--stage-color) 18%, var(--color-surface-inset));
+  --cb-border: var(--stage-color);
   color: var(--stage-color) !important;
   transform: translateY(-2px);
+}
+
+.discovery-browser .back-to-top::before,
+.discovery-browser .back-to-top::after {
+  clip-path: polygon(0 0, calc(100% - var(--chamfer)) 0, 100% var(--chamfer), 100% 100%, 0 100%);
 }
 
 .discovery-browser .back-to-top svg {
@@ -16042,9 +16062,9 @@ button.pf-action__link {
 }
 
 /* A late or stuck transfer keeps the in-flight route exactly as it is: the token still travels
-   and the lit line still follows. Parking it mid-route over warning dashes read as a frozen,
-   broken animation (overturned 2026-11-28) — lateness is carried by the note and the
-   LayerZeroScan link alone, never by the route. */
+   and the lit line still follows. Parking it mid-route over warning dashes reads as a frozen,
+   broken animation — lateness is carried by the note and the LayerZeroScan link alone, never
+   by the route. */
 
 /* Untracked: no asset on the wire, and the wire itself is a neutral dot line. */
 .cc-status__item[data-state='untracked'] .cc-status__wire::before {

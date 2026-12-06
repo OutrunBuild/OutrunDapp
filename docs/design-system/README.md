@@ -42,7 +42,7 @@
 4. 品红 `--accent-echo` 分层管辖：品牌铬层（壳/签名/CTA chrome）只做回声——1–2px 错位线、内衬、徽章、≥20px 大字或图形；数据语义层（阶段色/图表系列/仪表 datum）按数据规则用——语义一致、对比达标、可面填充、不要求回声配对；营销叙事层可大用，逐例人工过。
 5. 所有数字字段（价格、余额、数量、时间戳、地址、hash）加 `data-numeric` 并保持 `tabular-nums`，禁止对数据文本加 glow；展示级金额（字号 ≥ `--text-lg`）用 `--font-num`（正文家族，默认 tabular），小号数字、地址/哈希/时间戳用 `--font-data`（等宽）。
 6. glow 仅通过 `.ax-glow-*` 挂在结构记号上，由 `[data-glow]` 统一开关；关闭后全站仍须 AA。不经该开关的存量 glow 是登记例外（侧栏回声轨、页脚签名线、生命周期节点与记号、跨链在途光效），逐处以 `components.md` 对应行为准。
-7. focus 全站唯一：青 2px 外环（`:focus-visible` 已全局定义），组件不得自定义其它 focus 样式。
+7. focus 全站唯一：青 2px 外环（`:focus-visible` 已全局定义），组件不得自定义其它 focus 样式。登记例外（行内触发器的 1px 环、clip-path 裁切与贴视口缘控件的 border 通道与内收环、可切换链图标的灰细环、菜单项的 `[data-highlighted]` 高亮环）逐处以 `components.md` 对应行为准。
 8. 斜切三档：UI 件 ≤8px `--chamfer`；面板 10px `--chamfer-panel`；KPI/特征卡 12px `--chamfer-card`。切角容器圆角 = 0；不要同时圆角 + 切角。
 9. 默认行高 44px `--row-height`（`.pf-table` 表格收 36px、gas 档位行与首页证明带 56px），控件高 40px `--control-height`；中文正文 ≥14px。
 10. 负面清单：蓝→紫→青渐变、无依据装饰渐变、居中三卡片、默认 Inter、emoji 图标、未定制 shadcn 主题、数据层发光、同一控件三色同填。

@@ -27,10 +27,11 @@ describe('Button link-rendered role', () => {
     expect(html).not.toContain('role="button"');
   });
 
-  it('keeps the paint-skin plate wrapper when the role is dropped', () => {
+  it('renders the link itself as the skinned button, with no wrapper around it', () => {
     const html = renderAnchor();
-    expect(html).toContain('data-slot="button-plate"');
+    expect(html.startsWith('<a ')).toBe(true);
     expect(html).toContain('data-slot="button"');
+    expect(html).not.toContain('button-plate');
   });
 
   it('keeps the button role for non-href render targets (whole-row hit layers)', () => {

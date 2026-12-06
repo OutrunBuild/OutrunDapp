@@ -124,7 +124,7 @@ export function LogoCropDialog({
         />
         <footer className="logo-crop__actions">
           {/* Single full-width ghost CTA (yellow chamfer outline, hover fills): discard happens
-              through the head ✕ / Esc, no separate cancel button (2026-10-31 user ruling) */}
+              through the head ✕ / Esc, no separate cancel button */}
           <Button
             type="button"
             className="ax-ghost-cta"

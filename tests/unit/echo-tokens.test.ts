@@ -5,11 +5,11 @@ import { parse } from 'postcss';
 import { describe, expect, it } from 'vitest';
 
 // Contract under test: the text misregistration echo family (components/design-system/tokens.css
-// --echo-*), composition ratified in the decision-log echo entries — every single echo casts
+// --echo-*), composition registered in token-contract.md — every single echo casts
 // to the top-left, the duo pair splits cyan top-left / magenta bottom-right: self-scaling
 // min(0.08em, 2px) on --echo-duo, fixed 2px/1px on the hover tier --echo-duo-px. No other gate
-// guards this: check:design scans .tsx
-// only, the contrast gate reads colors not offsets, the freeze manifest does not hash
+// guards this: check:design only rejects bare values, the contrast gate reads colors not
+// offsets, the freeze manifest does not hash
 // tokens.css, and the e2e pixel tolerance swallows losing a whole ghost layer — the dropped
 // negation on the duo's cyan offsets once painted both ghosts at the same spot and hid the
 // magenta layer entirely, so the sign assertions below are the only regression guard.
@@ -75,7 +75,7 @@ describe('echo token composition (tokens.css --echo-*)', () => {
     const cyan = partsOf(layers[0]);
     const magenta = partsOf(layers[1]);
     // Same sign pair as the self-scaling duo; the hover widening is carried by x alone, so a
-    // symmetric value here would silently narrow the split the row hover was ruled to show.
+    // symmetric value here would silently narrow the split the row hover is meant to show.
     expect(cyan).toEqual(['-2px', '-1px', '0', 'var(--or-cyan)']);
     expect(magenta).toEqual(['2px', '1px', '0', 'var(--accent-echo)']);
   });

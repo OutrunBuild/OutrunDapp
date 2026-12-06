@@ -58,7 +58,7 @@
 | 404（`app/not-found.tsx`） | D1b（返回首页 CTA） |
 | `/memeverse/explore` | A1 · D1/D1b/D2/D3/D6 · 搜索空结果 |
 | `/memeverse/launch` | 表单校验态 · T2/T3 · D4（暂停期创建禁用） · D1b（注册进度弹窗的查看跳转） |
-| `/memeverse/[verseId]` | VerseStage 四态 · 领取矩阵 · A6 前置 · D4/D5 · D1b（交易成功弹窗的后续链接） |
+| `/memeverse/[verseId]` | VerseStage 四态 · 领取矩阵 · A6 前置 · D4/D5 · D3（数据源全链不可读→路由 error 面，component-contract §49） · D1b（交易成功弹窗的后续链接） |
 | `/memeverse/[verseId]`（liquidity tab） | T 全集（动态费率分解）· A3 升级引导 · D5 · 池卡 池/我的 双面切换（未连接/未落定/零仓=无切换钮恒池面；我的面估值腿独立降级，component-contract §47） |
 | `/memeverse/[verseId]`（pol tab） | T2/T3/T4（会话包裹）· D2/D6 |
 | `/memeverse/[verseId]`（vault tab） | 异步两步赎回状态 · 委托状态 · 上限 5 笔提示 |

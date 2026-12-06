@@ -5,7 +5,7 @@ import localFont from 'next/font/local'
 // Declare each family exactly once.
 //
 // The files under fonts/latin/ are byte-identical to the woff2 artifacts Google served
-// the previous next/font/google setup (decision-log 2026-11-16; refresh via
+// the previous next/font/google setup (refresh via
 // scripts/vendor-latin-fonts.mjs after a deliberate family upgrade). next/font/local
 // still self-hosts: visitors fetch fonts from this site's own origin, never from
 // Google — the removed dependency is the build machine's, whose offline state used to

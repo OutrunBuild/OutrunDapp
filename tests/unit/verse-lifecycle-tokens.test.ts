@@ -5,9 +5,10 @@ import { parse } from 'postcss';
 import { describe, expect, it } from 'vitest';
 
 // Contract under test: the home lifecycle steps carry the fixed VerseStage mapping
-// (docs/design-system/foundations.md §1.2). No gate asserts it — check:design scans .tsx
-// only, the contrast gate reads tokens.css, the freeze manifest omits globals.css, and the
-// e2e diff tolerance swallows a few-pixel color change — so a wrong token ships silently.
+// (docs/design-system/foundations.md §1.2). No gate asserts it — check:design only rejects
+// bare values, the contrast gate reads tokens.css, the freeze manifest omits globals.css, and
+// the e2e diff tolerance swallows a few-pixel color change — so a wrong token ships
+// silently.
 // Parsed rather than regex-matched: a commented-out declaration, a later override rule and
 // a direct echo-token color must all fail this contract, not slide past a text search.
 

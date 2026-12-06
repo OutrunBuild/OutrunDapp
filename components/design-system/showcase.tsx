@@ -54,8 +54,8 @@ const COPY = {
     progress: '创世进度',
     amountLabel: '数量',
     amountHint: '仅数字，不含单位。',
-    sample: '灵活的信号台，稳定的价值',
-    dataSample: '1,204,500.00',
+    typeSpecimen: '灵活的信号台，稳定的价值',
+    dataSpecimen: '1,204,500.00',
   },
   en: {
     title: 'Design system',
@@ -78,8 +78,8 @@ const COPY = {
     progress: 'Genesis progress',
     amountLabel: 'Amount',
     amountHint: 'Digits only, no unit.',
-    sample: 'Flexible signal deck, stable value',
-    dataSample: '1,204,500.00',
+    typeSpecimen: 'Flexible signal deck, stable value',
+    dataSpecimen: '1,204,500.00',
   },
 } as const
 
@@ -120,7 +120,7 @@ export function DesignSystemShowcase({ locale }: { locale: Locale }) {
             <li key={role.className}>
               <small>{role[locale]}</small>
               <span className={role.className} data-numeric={role.className === 'ds-type-data' ? true : undefined}>
-                {role.className === 'ds-type-data' ? t.dataSample : t.sample}
+                {role.className === 'ds-type-data' ? t.dataSpecimen : t.typeSpecimen}
               </span>
               <code data-numeric>{role.className}</code>
             </li>
