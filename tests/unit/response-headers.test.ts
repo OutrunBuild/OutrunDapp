@@ -28,6 +28,7 @@ describe('static response headers', () => {
     expect(headerOf('Strict-Transport-Security')).toContain('includeSubDomains');
     expect(headerOf('Permissions-Policy')).toBe('camera=(), microphone=(), geolocation=()');
     expect(headerOf('X-Frame-Options')).toBe('DENY');
+    expect(headerOf('Cross-Origin-Resource-Policy')).toBe('same-origin');
   });
 
   // `same-origin` breaks the Coinbase Wallet SDK (it refuses to run when this header is exactly
@@ -35,6 +36,14 @@ describe('static response headers', () => {
   // setting the wallet connectors tolerate. Verified against real MetaMask 13.60.0.
   it('sets COOP to the value wallet connectors tolerate', () => {
     expect(headerOf('Cross-Origin-Opener-Policy')).toBe('same-origin-allow-popups');
+  });
+
+  // Next writes `X-Powered-By` at its render exit, after these rules are applied, so a header rule
+  // here would be overwritten instead of removing it. The config switch is the only removal path;
+  // both halves are pinned so neither a silent revert nor an ineffective rule reappears.
+  it('keeps the framework fingerprint off', () => {
+    expect(nextConfig.poweredByHeader).toBe(false);
+    expect(headerOf('X-Powered-By')).toBeUndefined();
   });
 
   it('does not set a second, conflicting COOP', () => {

@@ -19,7 +19,7 @@ function buildNonce(): string {
 
 // The browser policy is assembled here; docs/security/csp-origins.json (the §14 registry) owns
 // exactly three directive groups: connect-src / frame-src / child-src. Everything else
-// (script/style/img/font/object/base-uri/form-action/frame-ancestors) is declared only in this
+// (default/script/style/img/font/object/base-uri/form-action/frame-ancestors) is declared only in this
 // function — never mirror it into the JSON, and register any new browser origin there first.
 // Six-chain RPC/Graph exact origins stay server-side (the wallet provider serves browser calls);
 // the RPC origins connect-src does carry are the public browser read channel
@@ -56,6 +56,9 @@ function cspHeader(nonce: string, dev: boolean, origin: string): string {
   const ingest = sentryIngestOrigin(serverDsn());
   const collector = cspCollectorUrl(origin);
   return [
+    // Catch-all for every fetch directive not named below (manifest, media, prefetch): same-origin
+    // instead of unconstrained. worker-src still resolves to the explicit child-src.
+    "default-src 'self'",
     `script-src ${scriptSrc}`,
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' data: blob:",
@@ -174,9 +177,7 @@ export function proxy(request: NextRequest) {
 }
 
 export const config = {
-  // paint/ = Paint Worklet static assets, fonts/ = CJK font subset artifacts
-  // (public/**, must load via their exact URLs, no locale rewrite)
-  matcher: [
-    '/((?!_next/static|_next/image|favicon.ico|.*\\.png$|.*\\.ico$|.*\\.svg$|paint/|fonts/).*)',
-  ],
+  // fonts/ = CJK font subset artifacts (public/**, must load via their exact URLs, no locale
+  // rewrite)
+  matcher: ['/((?!_next/static|_next/image|favicon.ico|.*\\.png$|.*\\.ico$|.*\\.svg$|fonts/).*)'],
 };

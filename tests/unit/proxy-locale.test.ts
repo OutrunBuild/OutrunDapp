@@ -64,9 +64,9 @@ describe('proxy x-locale (URL prefix is the single source of truth for locale)',
 // CSP/nonce/cookie branches: every rewrite response must re-set the CSP explicitly
 // (request headers are not forwarded as response headers — without this the rewritten
 // page ships with no browser-facing CSP, and the site's only CSP source is this proxy),
-// the per-request nonce (csp-origins.json noncePolicy.required/perRequest) feeds both the
-// request x-nonce header (consumed by the root layout's PAINT_BOOT_JS inline script) and
-// the CSP itself, and the returning-visitor cookie redirect is the / entry for zh readers.
+// the per-request nonce this proxy generates (registered in csp-origins.json noncePolicy) feeds
+// both the request x-nonce header (the nonce Next.js stamps on its own inline scripts)
+// and the CSP itself, and the returning-visitor cookie redirect is the / entry for zh readers.
 // NODE_ENV is pinned per test: the CSP profile is read at call time, and vitest only
 // defaults NODE_ENV to 'test' when the environment has not exported it (??= semantics) —
 // a development-exporting shell would otherwise leak 'unsafe-eval' into the assertions.

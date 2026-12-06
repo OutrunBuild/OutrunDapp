@@ -12,6 +12,9 @@ const nextConfig: NextConfig = {
   // building in a throwaway copy of the tree; after an in-tree build, restore both files before
   // deleting the directory — a dangling next-env.d.ts raises no error under skipLibCheck.
   ...(process.env.NEXT_DIST_DIR ? { distDir: process.env.NEXT_DIST_DIR } : {}),
+  // Next writes `X-Powered-By: Next.js` at its render exit, after headers() rules are applied — a
+  // header rule would be overwritten, so this switch is the only removal path for the fingerprint.
+  poweredByHeader: false,
   // next build must invoke the project's .bin/tsc (TS 7.0.2) for a real type check; type errors must not be ignored.
   experimental: {
     useTypeScriptCli: true,
@@ -53,6 +56,10 @@ const nextConfig: NextConfig = {
           // Verified against real MetaMask 13.60.0 — connected account, account cookie and the
           // single Privy iframe are all unchanged with the header set.
           { key: 'Cross-Origin-Opener-Policy', value: 'same-origin-allow-popups' },
+          // Refuses other origins' no-cors loads of this site's responses (existence probing through
+          // load/error events, hotlinked fonts and images). `same-origin` needs no per-path exception:
+          // every resource is consumed same-origin, and navigations are not governed by this header.
+          { key: 'Cross-Origin-Resource-Policy', value: 'same-origin' },
         ],
       },
       {

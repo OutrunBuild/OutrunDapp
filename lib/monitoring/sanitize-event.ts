@@ -221,7 +221,7 @@ const REPO_ROOTS = new Set([
   '.next',
   'node_modules',
 ]);
-const SITE_ASSET = /^\/?(?:_next|paint|fonts|app:\/\/_next)\//;
+const SITE_ASSET = /^\/?(?:_next|fonts|app:\/\/_next)\//;
 const SYNTHETIC = /^<[^>]*>$/;
 
 function fromRoot(input: string): string {
