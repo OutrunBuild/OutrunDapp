@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// All-chain portfolio zones (user ruling 2026-11-22: the page's data never depends on the chain
+// All-chain portfolio zones (the page's data never depends on the chain
 // selector; the to-do zone carries the protection reminder and refund rows, nothing else): rows
 // arrive from every landed chain. A chain-bound dialog receives ITS row's chain
 // and the uAsset balance of that same chain (never the page chain's); a verse link carries
@@ -174,6 +174,7 @@ describe('all-chain portfolio zones', () => {
         uAssetBalancesByChain: balancesByChain,
       }),
     );
+    expect(screen.getByRole('region', { name: 'Savings' })).toBeTruthy();
     expect(capture.seen).toEqual([
       { kind: 'usr', chainId: A, uAssetBalance: 900 },
       { kind: 'usr', chainId: A, uAssetBalance: 900 },
@@ -236,6 +237,22 @@ describe('all-chain portfolio zones', () => {
     expect(hrefs.some((href) => href.includes('chain=421614'))).toBe(true);
     expect(screen.getAllByLabelText('Ethereum Sepolia')).toHaveLength(2);
     expect(screen.getAllByLabelText('Arbitrum Sepolia')).toHaveLength(2);
+  });
+
+  it('names both portfolio zones and their tables for screen readers', () => {
+    render(
+      createElement(StakedPositionsZone, {
+        locale: 'en',
+        cdpPositions: [position(A, 1)],
+        uAssetBalances: {},
+      }),
+    );
+    expect(screen.getByRole('region', { name: 'Staked Positions' })).toBeTruthy();
+    expect(screen.getByRole('table', { name: 'Staked Positions' })).toBeTruthy();
+    cleanup();
+    render(createElement(VaultZone, { locale: 'en', vaultRows: [vaultRow(A)] }));
+    expect(screen.getByRole('region', { name: 'Yield Vault' })).toBeTruthy();
+    expect(screen.getByRole('table', { name: 'Yield Vault' })).toBeTruthy();
   });
 
   const holding = (chainId: number, verseId: string): RefundHolding => ({

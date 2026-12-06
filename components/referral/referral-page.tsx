@@ -47,7 +47,7 @@ export async function ReferralPage({ locale, host }: { locale: Locale; host: str
   const displayAccount = await getDisplayAccount()
 
   // Link URL: fixed at SSR from the host header (no hydration flicker); /ref/<shortcode> is
-  // locale-independent, shared by both languages. Onchain mode has no code source (null) →
+  // locale-independent, shared by both languages. There is no code source on-chain (null) →
   // the link panel renders nothing (never an empty-code /ref/ link)
   const origin = host
     ? host.startsWith('localhost') || host.startsWith('127.')
@@ -263,7 +263,7 @@ export async function ReferralPage({ locale, host }: { locale: Locale; host: str
   )
 }
 
-function TransactionsPanel({
+export function TransactionsPanel({
   locale,
   referral,
   now,
@@ -284,6 +284,7 @@ function TransactionsPanel({
     <>
     <div className="pf-table-wrap">
       <table className="pf-table ref-tx">
+        <caption className="sr-only">{copy.tabTransactions}</caption>
         <colgroup>
           <col className="ref-tx__col-transaction" />
           <col className="ref-tx__col-commission" />
@@ -293,11 +294,11 @@ function TransactionsPanel({
         </colgroup>
         <thead>
           <tr>
-            <th>{copy.tx.transaction}</th>
-            <th className="ref-tx__commission">{copy.tx.commission}</th>
-            <th className="ref-tx__net">{copy.tx.network}</th>
-            <th>{copy.tx.referred}</th>
-            <th data-numeric>{copy.tx.time}</th>
+            <th scope="col">{copy.tx.transaction}</th>
+            <th scope="col" className="ref-tx__commission">{copy.tx.commission}</th>
+            <th scope="col" className="ref-tx__net">{copy.tx.network}</th>
+            <th scope="col">{copy.tx.referred}</th>
+            <th scope="col" data-numeric>{copy.tx.time}</th>
           </tr>
         </thead>
         <tbody>
@@ -377,7 +378,7 @@ function TransactionsPanel({
   )
 }
 
-function FriendsPanel({ locale, referral }: { locale: Locale; referral: Referral }) {
+export function FriendsPanel({ locale, referral }: { locale: Locale; referral: Referral }) {
   const copy = getCopy(locale).referral
   if (referral.friends.length === 0) {
     return (
@@ -391,6 +392,7 @@ function FriendsPanel({ locale, referral }: { locale: Locale; referral: Referral
     <>
     <div className="pf-table-wrap">
       <table className="pf-table ref-friends">
+        <caption className="sr-only">{copy.tabFriends}</caption>
         <colgroup>
           <col className="ref-friends__col-address" />
           <col className="ref-friends__col-joined" />
@@ -399,10 +401,10 @@ function FriendsPanel({ locale, referral }: { locale: Locale; referral: Referral
         </colgroup>
         <thead>
           <tr>
-            <th>{copy.friendsTable.address}</th>
-            <th className="ref-dim">{copy.friendsTable.joined}</th>
-            <th className="ref-dim">{copy.friendsTable.volume}</th>
-            <th data-numeric>{copy.friendsTable.earned}</th>
+            <th scope="col">{copy.friendsTable.address}</th>
+            <th scope="col" className="ref-dim">{copy.friendsTable.joined}</th>
+            <th scope="col" className="ref-dim">{copy.friendsTable.volume}</th>
+            <th scope="col" data-numeric>{copy.friendsTable.earned}</th>
           </tr>
         </thead>
         <tbody>

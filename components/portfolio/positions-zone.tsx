@@ -10,7 +10,7 @@
  * (1) to-do aggregation card). Vault row actions deep-link to the verse vault tab (Memeverse
  * domain actions live on the verse page).
  *
- * All-chain (brief portfolio.md A3; user ruling 2026-11-22): rows arrive from every landed
+ * All-chain (brief portfolio.md A3): rows arrive from every landed
  * chain. Savings cards and CDP rows already carry their chain; a chain-bound action (CDP
  * redeem, USR deposit/withdraw) executes on ITS row's chain — the dialog takes the row's chain
  * and the wallet follows silently — and a row's uAsset balance leg reads that same chain.
@@ -114,8 +114,13 @@ export function StakedPositionsZone({
     )
 
   return (
-    <section className="pf-positions" id="pf-positions">
-      <SectionHeading title={copy.title} description={copy.sub} aside={filterChips} />
+    <section className="pf-positions" id="pf-positions" aria-labelledby="pf-positions-title">
+      <SectionHeading
+        id="pf-positions-title"
+        title={copy.title}
+        description={copy.sub}
+        aside={filterChips}
+      />
       <div className="pf-panel">
         <header className="pf-panel__bar">
           <span>
@@ -139,6 +144,7 @@ export function StakedPositionsZone({
         </header>
         <div className="pf-table-wrap">
           <table className="pf-table">
+            <caption className="sr-only">{copy.title}</caption>
             <colgroup>
               {/* Column widths = header ink width + shared gap (solved in globals.css): equal
                   visual whitespace between adjacent headers, content left-aligned */}
@@ -309,8 +315,8 @@ export function SavingsZone({
   if (usrSavings.length === 0) return null
 
   return (
-    <section className="pf-savings" id="pf-savings">
-      <SectionHeading title={copy.title} description={copy.sub} />
+    <section className="pf-savings" id="pf-savings" aria-labelledby="pf-savings-title">
+      <SectionHeading id="pf-savings-title" title={copy.title} description={copy.sub} />
       <div className="pf-holdings">
         {usrSavings.map((vault) => (
           <article key={vault.id} className="pf-card" data-type="usr">
@@ -387,8 +393,8 @@ export function VaultZone({ locale, vaultRows }: { locale: Locale; vaultRows: Va
   if (vaultRows.length === 0) return null
 
   return (
-    <section className="pf-vault" id="pf-vault">
-      <SectionHeading title={copy.title} description={copy.sub} />
+    <section className="pf-vault" id="pf-vault" aria-labelledby="pf-vault-title">
+      <SectionHeading id="pf-vault-title" title={copy.title} description={copy.sub} />
       <div className="pf-panel">
         <header className="pf-panel__bar">
           <span>{copy.shares}</span>
@@ -396,6 +402,7 @@ export function VaultZone({ locale, vaultRows }: { locale: Locale; vaultRows: Va
         </header>
         <div className="pf-table-wrap">
           <table className="pf-table">
+            <caption className="sr-only">{copy.title}</caption>
             <colgroup>
               {/* Column widths = header ink width + shared gap (solved in globals.css): equal
                   visual whitespace between adjacent headers, content left-aligned */}

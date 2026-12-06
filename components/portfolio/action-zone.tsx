@@ -1,7 +1,7 @@
 'use client'
 
 /**
- * (1) To-do zone — two kinds of content, nothing else (user ruling 2026-11-22):
+ * (1) To-do zone — two kinds of content, nothing else:
  *
  * - The protection-window reminder, first. It is the one item on this page where missing the
  *   deadline has consequences — once the 24-hour window after unlock closes, price and
@@ -128,8 +128,12 @@ export function ActionZone({
 
   const body =
     cards.length === 0 && rows.length === 0 ? null : (
-      <section className="pf-actions" id="pf-actions">
-        <SectionHeading title={actionCopy.title} description={actionCopy.sub} />
+      <section className="pf-actions" id="pf-actions" aria-labelledby="pf-actions-title">
+        <SectionHeading
+          id="pf-actions-title"
+          title={actionCopy.title}
+          description={actionCopy.sub}
+        />
         {cards.length > 0 ? (
           <ul className="pf-actions__list">
             {cards.map((action) => {

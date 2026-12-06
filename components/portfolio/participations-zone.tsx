@@ -7,7 +7,7 @@
  * holdings). POL/PT/YT on different chains are different tokens — quantities never sum
  * across chains, only the uAsset-denominated USD value does (partial sums). Genesis rows
  * keep the legacy anatomy. Valuation math lives in participation-valuation.ts (pure);
- * claimable magenta = the locked stage's voice (user ruling); the locked row's date =
+ * claimable magenta = the locked stage's voice; the locked row's date =
  * projected unlock (genesis deadline + 365d fixed lockup, a contract constant). The
  * claimable filter = in-component client-state buttons (URL navigation would cause a full
  * page refresh, same precedent as the positions-zone chain filter); actions deep-link to
@@ -316,13 +316,13 @@ function ChainSection({
     const value = toUsd(valueUAsset, prices.uAssetUsd)
     return value == null ? null : `≈ $${fmtUsd(value, locale)}`
   }
-  // Two categories only (user ruling): display rows first (position facts, shown as-is),
+  // Two categories only: display rows first (position facts, shown as-is),
   // claimable rows second (money you can take now, each with its Claim button)
   const groups: Array<{ key: string; label: string, rows: DrawerRow[] }> = [
     { key: 'display', label: copy.groupDisplay, rows: [] },
     { key: 'claimable', label: copy.groupClaimable, rows: [] },
   ]
-  // Display order (user ruling): primary-pool LP → aux-pool LP → own aux LP → residual
+  // Display order: primary-pool LP → aux-pool LP → own aux LP → residual
   const DISPLAY_ORDER: Record<string, number> = { 'main-lp': 0, lp: 1, 'own-lp': 2, residual: 3 }
   const byKey = (key: string): DrawerRow[] =>
     groups.find((group) => group.key === key)?.rows ?? []
@@ -334,7 +334,7 @@ function ChainSection({
     const pendingYt = chain.holdings?.claimableYt ?? null
     const levPending = chain.entitlements.leveragedPendingYt ?? null
     const ytTotal = (pendingYt ?? 0) + (levPending ?? 0)
-    // One YT tile (user ruling): initial and leveraged YT are the same token on this
+    // One YT tile: initial and leveraged YT are the same token on this
     // chain — one marker, one amount, one Claim that batches both legs
     if ((pendingYt != null && pendingYt > 0) || (levPending != null && levPending > 0))
       pushRow('claimable', {
@@ -400,7 +400,7 @@ function ChainSection({
       hint: copy.hintOwnAuxLp,
       value: ownAuxLpUsd,
     })
-  // One fees tile (user ruling): the genesis-share fee split and the own-LP maker fees are
+  // One fees tile: the genesis-share fee split and the own-LP maker fees are
   // both "fees owed to you" — one marker, one amount run, one Claim batching both kinds
   const feeValue: Array<{ amount: string; symbol?: string }> = []
   if (entitlements.feeUAsset != null && entitlements.feeUAsset > 0)
@@ -844,7 +844,7 @@ export function ParticipationRowItem({
     <li
       className="pf-participation-row"
       data-kind={isPositionRow ? 'position' : 'legacy'}
-      // The whole row toggles the drawer (user ruling) — except anything with its own
+      // The whole row toggles the drawer — except anything with its own
       // click behaviour (links, the claim-marker/chevron buttons, the drawer's tiles).
       onClick={
         isPositionRow
@@ -972,8 +972,8 @@ export function ParticipationRowItem({
   )
 }
 
-/** Genesis-stage verse head for the client-side participation scan (onchain builds: one
- *  head per (verse, landed chain) — each head scans on its own chain) */
+/** Genesis-stage verse head for the client-side participation scan (one head per
+ *  (verse, landed chain) — each head scans on its own chain) */
 export type ParticipationCandidate = ParticipationRow['verse'] & { execChain: number }
 
 type ChainScanPiece = {
@@ -1314,7 +1314,7 @@ async function scanVerseChain(
     }
 
     // Round 6 — pricing + memecoin balance, slot-keyed. PT rides the PT/uAsset pool market
-    // price (2026-11-05 user ruling: YT = POL market − PT market, floor 0).
+    // price (YT = POL market − PT market, floor 0).
     const scopedHeads = new Map(lockedScopes.map(({ id }) => [id, scopes.find(({ id: vid }) => vid === id)?.head]))
     const raiseAsset = scopedHeads.get(lockedScopes[0].id)?.raiseAsset ?? null
     const uAssetUsd = await readUAssetUsd(client, chainId, raiseAsset)
@@ -1798,7 +1798,7 @@ export function ParticipationsZone({
     }
   }, [walletReady])
 
-  // Live scan (onchain builds): every landed chain scans in parallel on its own browser
+  // Live scan: every landed chain scans in parallel on its own browser
   // client (three chains ≈ 3× the single-chain RPC budget, all chunked at 100 legs); the
   // per-chain pieces then fold back into one row per verse.
   useEffect(() => {
@@ -2069,8 +2069,17 @@ export function ParticipationsZone({
   if (rowsToRender.length === 0) return null
 
   return (
-    <section className="pf-participations" id="pf-participations">
-      <SectionHeading title={copy.title} description={copy.sub} aside={filterToggle} />
+    <section
+      className="pf-participations"
+      id="pf-participations"
+      aria-labelledby="pf-participations-title"
+    >
+      <SectionHeading
+        id="pf-participations-title"
+        title={copy.title}
+        description={copy.sub}
+        aside={filterToggle}
+      />
       {claimIntent != null && (
         <ParticipationClaimDialog
           locale={locale}

@@ -204,8 +204,8 @@ export function AssetsZone({
   }
 
   return (
-    <section className="pf-assets" id="pf-assets">
-      <SectionHeading title={copy.title} description={copy.sub} />
+    <section className="pf-assets" id="pf-assets" aria-labelledby="pf-assets-title">
+      <SectionHeading id="pf-assets-title" title={copy.title} description={copy.sub} />
       <div className="pf-panel">
         <header className="pf-panel__bar">
           <span>{copy.balancesLabel}</span>
