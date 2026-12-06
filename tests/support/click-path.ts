@@ -9,6 +9,8 @@
 //   vi.mock('@/components/global/use-account-center', () => accountCenterMock())
 import { arbitrumSepolia } from 'viem/chains';
 import {
+  createPublicClient,
+  custom,
   decodeFunctionData,
   encodeFunctionResult,
   getAbiItem,
@@ -17,6 +19,7 @@ import {
   type Abi,
   type AbiFunction,
   type Hex,
+  type PublicClient,
 } from 'viem';
 
 import { launcherAbi } from '@/lib/web3/abis';
@@ -124,6 +127,16 @@ export function clickPathChain(chainId: number, routes: FakeRoute[]) {
       }
     },
   };
+  /** Resolves once no request is in flight — a read that was issued, or that the code under
+   *  test is about to issue from a settled response's continuation (a microtask), counts. */
+  const idle = (): Promise<void> =>
+    new Promise((resolve) => {
+      const check = (): void => {
+        if (pendingAny === 0) resolve();
+        else setTimeout(check, 0);
+      };
+      setTimeout(check, 0);
+    });
   return {
     provider,
     state,
@@ -135,16 +148,20 @@ export function clickPathChain(chainId: number, routes: FakeRoute[]) {
       state.inflight = 0;
       state.calls = [];
     },
-    /** Resolves once no request is in flight — a read that was issued, or that the code under
-     *  test is about to issue from a settled response's continuation (a microtask), counts. */
-    idle: (): Promise<void> =>
-      new Promise((resolve) => {
-        const check = (): void => {
-          if (pendingAny === 0) resolve();
-          else setTimeout(check, 0);
-        };
-        setTimeout(check, 0);
-      }),
+    idle,
+    /** Resolves once the ledger has stayed still for `ms` with nothing in flight. A host whose
+     *  debounced display effects or background retries own timers needs that before the click
+     *  starts the ledger: idle() only drains what was already issued, so a timer still pending
+     *  would land its read inside the click window. Gives up after ten restless windows. */
+    quiet: async (ms: number): Promise<void> => {
+      for (let tries = 0; tries < 10; tries += 1) {
+        await idle();
+        const seen = state.calls.length;
+        await new Promise<void>((resolve) => setTimeout(resolve, ms));
+        await idle();
+        if (state.calls.length === seen) return;
+      }
+    },
     count: (label: string): number => state.calls.filter((call) => call === label).length,
   };
 }
@@ -172,9 +189,17 @@ export function snapshotAtRequest(chain: ClickPathChain): {
 }
 
 /** The verse registry tuple (getMemeverseByVerseId) for one verse on CLICK's addresses.
- *  `memecoin` can be moved to a token no earlier case read decimals for: the decimals cache is
- *  module state keyed on chain + token, and a cold round count must be real. */
-export function verseRegistryRoute(verse: { memecoin?: `0x${string}` } = {}): FakeRoute {
+ *  `memecoin` and `uAsset` can be moved to tokens no earlier case read decimals for: the
+ *  decimals cache is module state keyed on chain + token, and a cold round count must be real.
+ *  `yieldVault` and `governor` can be zeroed for a verse whose governance is not deployed yet. */
+export function verseRegistryRoute(
+  verse: {
+    memecoin?: `0x${string}`;
+    uAsset?: `0x${string}`;
+    yieldVault?: `0x${string}`;
+    governor?: `0x${string}`;
+  } = {},
+): FakeRoute {
   return {
     abi: launcherAbi,
     name: 'getMemeverseByVerseId',
@@ -184,13 +209,13 @@ export function verseRegistryRoute(verse: { memecoin?: `0x${string}` } = {}): Fa
       'VRS',
       'uri',
       'desc',
-      CLICK.UASSET,
+      verse.uAsset ?? CLICK.UASSET,
       3,
       false,
       verse.memecoin ?? CLICK.MEME,
       CLICK.POL,
-      CLICK.VAULT,
-      CLICK.GOV,
+      verse.yieldVault ?? CLICK.VAULT,
+      verse.governor ?? CLICK.GOV,
       CLICK.GOV,
       0n,
       0n,
@@ -276,6 +301,37 @@ export async function chainConfigMock(addresses: Record<string, `0x${string}`>) 
     ...actual,
     getClientChainConfig: (chainId: number) =>
       chainId === CLICK.CHAIN ? deployed : actual.getClientChainConfig(chainId),
+  };
+}
+
+/** A browser read client (`lib/web3/browser-rpc.ts` hands these out per chain) over the fake
+ *  chain. A host whose click path reads through the browser RPC instead of the wallet provider
+ *  must land those reads in the same ledger: a test's `@/lib/web3/browser-rpc` mock returns this
+ *  from `getBrowserReadClient`. One request per read, no multicall batching — batching only packs
+ *  same-tick reads, so the round count is unchanged and every read keeps its own label. */
+export function browserReadClient(chain: ClickPathChain): PublicClient {
+  return createPublicClient({
+    chain: arbitrumSepolia,
+    transport: custom({ request: chain.provider.request }),
+  });
+}
+
+/** The same fake chain behind a wallet that reports `chainId` until `align()` runs. The
+ *  background prewarm probes the live chain first and stays off, so a click has to align the
+ *  wallet before it can build — the cold-miss path. Every request still reaches the ledger. */
+export function walletOnOtherChain(chain: ClickPathChain, chainId: number) {
+  const state = { aligned: false };
+  const provider = {
+    request: async ({ method, params }: { method: string; params?: readonly unknown[] }) => {
+      const raw = await chain.provider.request({ method, params });
+      return method === 'eth_chainId' && !state.aligned ? `0x${chainId.toString(16)}` : raw;
+    },
+  };
+  return {
+    provider,
+    align: (): void => {
+      state.aligned = true;
+    },
   };
 }
 

@@ -12,17 +12,16 @@
     "components/global/use-transfer-retry.ts#useTransferRetry": "tests/unit/click-path-transfer-retry.test.ts",
     "components/verse/pol-mint-dialog.tsx#PolMintDialog": "tests/unit/click-path-liquidity.test.ts",
     "components/verse/pool-add-liquidity-dialog.tsx#PoolAddLiquidityDialog": "tests/unit/click-path-liquidity.test.ts",
-    "components/verse/pool-remove-liquidity-dialog.tsx#PoolRemoveLiquidityDialog": "tests/unit/click-path-liquidity.test.ts"
+    "components/verse/pool-remove-liquidity-dialog.tsx#PoolRemoveLiquidityDialog": "tests/unit/click-path-liquidity.test.ts",
+    "components/portfolio/portfolio-dialogs.tsx#BridgeDialog": "tests/unit/click-path-bridge.test.ts",
+    "components/verse/pol-flash-swap-dialog.tsx#PolFlashSwapDialog": "tests/unit/click-path-pol-flash-swap.test.ts",
+    "components/verse/end-genesis-button.tsx#EndGenesisButton": "tests/unit/click-path-end-genesis.test.ts",
+    "components/create/create-form.tsx#CreateForm": "tests/unit/click-path-create-form.test.ts",
+    "components/verse/swap-panel.tsx#SwapPanel": "tests/unit/click-path-swap.test.ts",
+    "components/global/use-psm-swap.ts#usePsmSwap": "tests/unit/click-path-psm-swap.test.ts",
+    "components/verse/refund-claim.tsx#useRefundClaim": "tests/unit/click-path-refund-claim.test.ts",
+    "components/faucet/faucet-claims.tsx#FaucetClaims": "tests/unit/click-path-faucet-claims.test.ts",
+    "components/verse/participation-panel.tsx#ParticipationPanel": "tests/unit/click-path-participation.test.ts"
   },
-  "pending": {
-    "components/create/create-form.tsx#CreateForm": "Launch submit: no budget test yet; the symbol gate running before the quote is deliberate (an occupied symbol is never priced), not a budget violation",
-    "components/faucet/faucet-claims.tsx#FaucetClaims": "faucet claim: no budget test yet",
-    "components/global/use-psm-swap.ts#usePsmSwap": "PSM mint/redeem and faucet swap hosts: no budget test yet",
-    "components/portfolio/portfolio-dialogs.tsx#BridgeDialog": "bridge transfer: no budget test yet",
-    "components/verse/end-genesis-button.tsx#EndGenesisButton": "End genesis: no budget test yet",
-    "components/verse/participation-panel.tsx#ParticipationPanel": "genesis participation: the click takes the alignment's chain hand-off and reads decimals + allowances in one round (components/verse/participation-pull-plan.ts, pinned by tests/unit/participation-pull-plan.test.ts), but the panel itself has no jsdom budget test yet — it needs a panel mount harness",
-    "components/verse/pol-flash-swap-dialog.tsx#PolFlashSwapDialog": "POL flash swap: no budget test yet",
-    "components/verse/refund-claim.tsx#useRefundClaim": "refund claim: no budget test yet",
-    "components/verse/swap-panel.tsx#SwapPanel": "swap: no budget test yet"
-  }
+  "pending": {}
 }
