@@ -94,6 +94,29 @@ import { createPublicClient, custom, type Hex } from 'viem'
 // ⊙ hover tooltip beside labels (Info)
 const NAME_SYMBOL_MAX_BYTES = 31
 const DESC_MAX_BYTES = 255
+/** Paragraph padding is not a description: the textarea grows with its content, so a value built
+ *  out of blank lines renders as an empty-looking box that still counts as filled (each break is
+ *  one byte, so 255 of them fit the budget). Any whitespace that does not end the line fills it,
+ *  so an ideographic-space or NBSP line is blank too. One blank line between paragraphs stays
+ *  legal — a run of two or more is padding. */
+const BLANK_LINE_RUN = /\n[^\S\n]*\n[^\S\n]*\n/
+
+/** Invisible fillers a paste can carry: zero-width space/joiners and the Hangul filler glyph. They
+ *  paint nothing, so a description made of them is as empty as one made of breaks. */
+const ZERO_WIDTH = /[\u200b-\u200d\u2060\u3164]/g
+
+/** What the box actually shows: outer whitespace and the invisible fillers above removed. */
+export function descContent(raw: string) {
+  return raw.trim().replace(ZERO_WIDTH, '')
+}
+
+/** Description issue, or null when the value is publishable. `empty` covers a value with nothing
+ *  visible left; the byte budget is judged separately, against the value that gets submitted. */
+export function descIssue(raw: string): 'empty' | 'blank-lines' | null {
+  const content = descContent(raw)
+  if (content.length < 1) return 'empty'
+  return BLANK_LINE_RUN.test(content) ? 'blank-lines' : null
+}
 // Input-side floor and ceiling for the logo pick: the crop station resolves everything else by
 // construction (square 512×512 output), so validation only guards what the crop cannot fix —
 // undecodable files, decode-busting input sizes, and images too small to crop from
@@ -287,7 +310,7 @@ export function registrationInputsOk(input: {
     byteLength(input.symbol) <= NAME_SYMBOL_MAX_BYTES &&
     !input.occupiedSymbols.includes(input.symbol) &&
     input.symbolAvailable !== false &&
-    input.desc.length >= 1 &&
+    descIssue(input.desc) == null &&
     byteLength(input.desc) <= DESC_MAX_BYTES &&
     durationInRange(input.duration, input.config)
   )
@@ -466,9 +489,11 @@ export function CreateForm({
   const [descTouched, setDescTouched] = useState(false)
   const [linksTouched, setLinksTouched] = useState(false)
 
-  const nameBytes = byteLength(name)
-  const symbolBytes = byteLength(symbol)
-  const descBytes = byteLength(desc)
+  // Counters read the submitted value: the payload is trimmed on the way out, so a raw count would
+  // paint an error and a red counter for trailing spaces the submit gate would never block
+  const nameBytes = byteLength(name.trim())
+  const symbolBytes = byteLength(symbol.trim())
+  const descBytes = byteLength(desc.trim())
   const numericDuration = Number(duration || 0)
 
   const logoInvalid = invalid && logoUrl == null
@@ -492,8 +517,15 @@ export function CreateForm({
     symbolTaken ||
     symbolBytes > NAME_SYMBOL_MAX_BYTES ||
     ((symbolTouched || invalid) && symbolBytes < 1)
+  // A box filled with breaks or invisible fillers carries no content at all: report it while
+  // typing as missing, like the byte limit. A truly empty field still waits for blur so an
+  // untouched one raises no early alarm. A blank-line run inside real text is its own case — the
+  // padding is what has to go.
+  const descIssueState = descIssue(desc)
   const descInvalid =
-    descBytes > DESC_MAX_BYTES || ((descTouched || invalid) && descBytes < 1)
+    descBytes > DESC_MAX_BYTES ||
+    descIssueState === 'blank-lines' ||
+    (descIssueState === 'empty' && (desc.length > 0 || descTouched || invalid))
   const durationRangeOk = durationInRange(numericDuration, config)
   // With config=null the submit button is already disabled; blur must not misreport "params
   // unavailable" as a user input error
@@ -1619,7 +1651,11 @@ export function CreateForm({
                 />
                 {descInvalid ? (
                   <FieldError id={descErrorId}>
-                    {descBytes < 1 ? copy.create.descRequired : copy.create.descError}
+                    {descBytes > DESC_MAX_BYTES
+                      ? copy.create.descError
+                      : descIssueState === 'blank-lines'
+                        ? copy.create.descBlankLinesError
+                        : copy.create.descRequired}
                   </FieldError>
                 ) : null}
               </Field>

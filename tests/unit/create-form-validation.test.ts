@@ -9,6 +9,7 @@ import {
   buildCommunities,
   byteLength,
   communitiesInputsOk,
+  descIssue,
   durationInRange,
   fill,
   handleOk,
@@ -205,5 +206,38 @@ describe('registrationInputsOk (submit gate)', () => {
     // 85 CJK chars = 255 bytes exactly (budget edge); 86 = 258 bytes is over
     expect(registrationInputsOk({ ...base, desc: '中'.repeat(85) })).toBe(true);
     expect(registrationInputsOk({ ...base, desc: '中'.repeat(86) })).toBe(false);
+  });
+
+  it('rejects a description padded with blank lines', () => {
+    // 255 breaks stay inside the byte budget yet paint nothing, so the submit gate has to reject
+    // the padding itself — the predicate covers it, and this pins the wiring
+    expect(registrationInputsOk({ ...base, desc: '\n'.repeat(255) })).toBe(false);
+    expect(registrationInputsOk({ ...base, desc: 'First paragraph\n\n\nSecond paragraph' })).toBe(
+      false,
+    );
+    expect(registrationInputsOk({ ...base, desc: '   \n\t ' })).toBe(false);
+  });
+});
+
+describe('descIssue (description content gate)', () => {
+  it('flags a value with nothing visible in it as empty', () => {
+    expect(descIssue('')).toBe('empty');
+    expect(descIssue('   \n\t ')).toBe('empty');
+    expect(descIssue('\n'.repeat(255))).toBe('empty');
+    // invisible fillers a paste can carry: zero-width space/joiners and the Hangul filler
+    expect(descIssue('\u200b'.repeat(40))).toBe('empty');
+    expect(descIssue('\u3164'.repeat(10))).toBe('empty');
+    // an invisible filler between real characters is not content of its own and stays publishable
+    expect(descIssue('a\u200bb')).toBeNull();
+  });
+
+  it('flags blank-line runs, including the ones padded with invisible characters', () => {
+    expect(descIssue('First paragraph\n\nSecond paragraph')).toBeNull();
+    expect(descIssue('First paragraph\n\n\nSecond paragraph')).toBe('blank-lines');
+    // an ideographic space or NBSP line is still a blank line (Chinese IME, pasted documents)
+    expect(descIssue('a\n\u3000\n\u3000\nb')).toBe('blank-lines');
+    expect(descIssue('a\n\u00a0\n\u00a0\nb')).toBe('blank-lines');
+    // a zero-width character masking a blank line does not save it
+    expect(descIssue('a\n\u200b\n\u200b\nb')).toBe('blank-lines');
   });
 });
