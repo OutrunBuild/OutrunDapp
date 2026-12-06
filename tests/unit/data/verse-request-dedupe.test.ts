@@ -135,7 +135,7 @@ function beginRender(): void {
 const byChain = (calls: readonly [chainId: number, ...unknown[]][]) =>
   calls.map(([chainId]) => chainId).sort((a, b) => a - b);
 
-const { getVerse } = await import('@/lib/data/onchain-source');
+const { getVerse, getVerseReadState } = await import('@/lib/data/onchain-source');
 
 beforeEach(() => {
   graphMock.getVerseDetail.mockImplementation((chainId, id) =>
@@ -202,5 +202,19 @@ describe('verse source reads, per render', () => {
     await getVerse('123');
 
     expect(graphMock.getVerseDetail).toHaveBeenCalledTimes(6);
+  });
+
+  it('answers the reason for a miss without another point read', async () => {
+    beginRender();
+    graphMock.getVerseDetail.mockImplementation(() =>
+      Promise.resolve({ status: 'unavailable', reason: 'rpc-error', detail: 'timeout' }),
+    );
+
+    expect(await getVerse('123')).toBeNull();
+    const pointReads = graphMock.getVerseDetail.mock.calls.length;
+    expect(await getVerseReadState('123')).toBe('unavailable');
+
+    // The detail page asks this on its miss path; the copies are already in this render.
+    expect(graphMock.getVerseDetail.mock.calls).toHaveLength(pointReads);
   });
 });

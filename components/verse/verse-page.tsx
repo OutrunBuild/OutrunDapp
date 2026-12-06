@@ -14,6 +14,7 @@ import {
   getStaking,
   getSwapReserves,
   getVerse,
+  getVerseReadState,
   getVerseTrade,
   getWalletBalances,
   getAssetUsdPrice,
@@ -180,7 +181,15 @@ export async function VersePage({
     getDisplayAccount(),
     getVerse(verseId, verseKeyChain),
   ])
-  if (!verse) notFound()
+  if (!verse) {
+    // Only a positive "no record" from every indexed chain is a not-found answer. A failed
+    // read leaves the verse's existence unknown, and that belongs to the route error surface
+    // (danger card + retry) — the neutral not-found card would claim it does not exist.
+    if ((await getVerseReadState(verseId)) === 'unavailable') {
+      throw new Error('outrun: verse detail unavailable (a chain read failed, none landed a copy)')
+    }
+    notFound()
+  }
   // View chain: the ?chain= selection when it names a landed chain. A chain the community
   // has NOT landed on renders the empty face below (notice + switch back) instead of
   // silently substituting the governance copy. Each landed chain settles its own genesis

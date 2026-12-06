@@ -1399,16 +1399,24 @@ export async function getChainVersePage(
  */
 const readVerseCopy = cache((chainId: number, id: bigint) => graph().getVerseDetail(chainId, id));
 
-async function loadVerse(verseId: string, chainId?: number): Promise<Verse | null> {
+/** Why a verse id did or did not load. `absent` is a positive answer — every indexed chain
+ *  reported no record. `unavailable` means at least one chain read failed and none landed a
+ *  copy, so whether the verse exists is unknown. */
+type VerseReadState = 'present' | 'absent' | 'unavailable';
+
+/** One id's point reads across the indexed chains. `landed` holds only the chains that answered
+ *  with a record; `state` keeps the two ways it can come back empty apart. Null for an id that
+ *  is not a verse id at all. */
+async function readVerseCopies(verseId: string): Promise<{
+  landed: Array<{ chainId: number; view: VerseSummaryView }>;
+  state: VerseReadState;
+} | null> {
   const match = /^(?:verse-)?(\d+)$/i.exec(verseId);
   if (!match) return null;
   // uint256 ids exceed Number precision — compare normalized decimal strings
   const digits = match[1].replace(/^0+(?=\d)/, '');
   const id = BigInt(digits);
   // Point reads: the same id on every indexed chain, one query each (never the full list).
-  // The requested chain's copy (the detail page's ?chain= view chain) supplies the row when
-  // landed; otherwise the governance-chain (omnichainIds[0]) copy supplies the canonical
-  // metadata; when that chain's subgraph has no record, the first landed copy stands in.
   const details = await Promise.all(
     TESTNETS.map(async (chainId) => ({
       chainId,
@@ -1416,12 +1424,32 @@ async function loadVerse(verseId: string, chainId?: number): Promise<Verse | nul
     })),
   );
   // Absence is ok(null); a non-ok status is a failed read. The failed chain simply never
-  // enters `found`, so every cross-chain total below (raised, participants, cap) is the
+  // enters `landed`, so every cross-chain total below (raised, participants, cap) is the
   // partial sum over the chains that answered.
-  const found = details
+  const landed = details
     .map((entry) => ({ chainId: entry.chainId, view: unwrap(entry.result) }))
     .filter((entry): entry is { chainId: number; view: VerseSummaryView } => entry.view != null);
-  if (found.length === 0) return null;
+  // An empty landed set proves absence only when every chain answered: one failed read leaves
+  // whether the id exists unknown.
+  const state =
+    landed.length > 0
+      ? 'present'
+      : details.every((entry) => entry.result.status === 'ok')
+        ? 'absent'
+        : 'unavailable';
+  return { landed, state };
+}
+
+async function loadVerse(verseId: string, chainId?: number): Promise<Verse | null> {
+  // A miss stays null for every getter that merely skips a missing row. The one consumer that
+  // would present a miss as "not found" (the detail route) asks getVerseReadState first: a
+  // failed read on every chain is an unknown, not an absent verse.
+  const copies = await readVerseCopies(verseId);
+  if (copies?.state !== 'present') return null;
+  const found = copies.landed;
+  // The requested chain's copy (the detail page's ?chain= view chain) supplies the row when
+  // landed; otherwise the governance-chain (omnichainIds[0]) copy supplies the canonical
+  // metadata; when that chain's subgraph has no record, the first landed copy stands in.
   const governanceChain = Number(found[0]!.view.omnichainIds[0] ?? REGISTRATION_HUB);
   const canonical =
     (chainId != null ? found.find((entry) => entry.chainId === chainId) : undefined) ??
@@ -1561,6 +1589,16 @@ async function loadVerse(verseId: string, chainId?: number): Promise<Verse | nul
  *  and assembles its own row; the network reads under every slot are deduped per render by
  *  the source readers (`readVerseCopy`, `readTokenStats`) and by the process caches. */
 export const getVerse = cache(loadVerse);
+
+/** The reason behind a `getVerse` miss, for a consumer that would otherwise turn the miss into
+ *  a user-facing claim. The detail route renders `unavailable` as its error surface: a
+ *  not-found card would say the verse does not exist while the chain is merely unreadable.
+ *  Shares readVerseCopy's per-render slots with loadVerse, so asking on the miss path adds no
+ *  network round. */
+export const getVerseReadState = cache(async (verseId: string): Promise<VerseReadState> => {
+  const copies = await readVerseCopies(verseId);
+  return copies?.state ?? 'absent';
+});
 
 // --- chains / registration --------------------------------------------------------------
 

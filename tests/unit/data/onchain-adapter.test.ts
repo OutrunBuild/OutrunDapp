@@ -59,6 +59,7 @@ describe('onchain adapter seam', () => {
       'PROTECTION_WINDOW_MS',
       'getSnapshot',
       'getVerse',
+      'getVerseReadState',
       'getChains',
       'getCreateConfig',
       'getOccupiedSymbols',
@@ -501,6 +502,83 @@ describe('getVerse wallet-chain rows + omni participant count', () => {
     // 421614 failed; the verse still read on 11155111 (1 raised, 2 count) and 84532 (6, 5).
     expect(verse!.omniRaised).toBe(7);
     expect(verse!.omniParticipantCount).toBe(7);
+  });
+});
+
+// A `getVerse` miss has two causes that must render differently: every indexed chain
+// positively answered "no record" (a not-found answer), or at least one read failed while
+// none landed a copy (existence unknown — a load failure, never a "not found" claim).
+describe('getVerseReadState', () => {
+  const E = 10n ** 18n;
+  const failed = {
+    status: 'unavailable' as const,
+    reason: 'rpc-error' as const,
+    detail: 'timeout',
+  };
+  const absent = { status: 'ok' as const, data: null };
+  const copy = (chainId: number) => ({
+    chainId,
+    verseId: 77n,
+    name: 'Omnichain Verse',
+    symbol: 'OCV',
+    stage: 'genesis' as const,
+    flashGenesis: false,
+    uAsset: '0x0000000000000000000000000000000000000uasset',
+    memecoin: null,
+    pol: null,
+    yieldVault: null,
+    governor: null,
+    incentivizer: null,
+    endTime: 1800000000n,
+    unlockTime: 1800000000n + 86_400n,
+    omnichainIds: [11155111n, 84532n, 421614n],
+    communities: [],
+    registeredAt: 1790000000n,
+    raised: { genesis: 1n * E, leveraged: 0n, leveragedDebt: 0n, preorder: 0n },
+    participantCount: 2,
+  });
+
+  beforeEach(() => graphMock.getVerseDetail.mockReset());
+
+  it('reports unavailable when every chain read fails; getVerse still answers null', async () => {
+    const adapter = await import('../../../lib/data/onchain-source');
+    graphMock.getVerseDetail.mockResolvedValue(failed);
+
+    expect(await adapter.getVerse('77')).toBeNull();
+    expect(await adapter.getVerseReadState('77')).toBe('unavailable');
+  });
+
+  it('reports absent only when every chain positively answers no record', async () => {
+    const adapter = await import('../../../lib/data/onchain-source');
+    graphMock.getVerseDetail.mockResolvedValue(absent);
+
+    expect(await adapter.getVerseReadState('77')).toBe('absent');
+  });
+
+  it('keeps an unread id unavailable when a chain failed and none landed a copy', async () => {
+    const adapter = await import('../../../lib/data/onchain-source');
+    graphMock.getVerseDetail.mockImplementation((chainId: number) =>
+      Promise.resolve(chainId === 11155111 ? failed : absent),
+    );
+
+    expect(await adapter.getVerseReadState('77')).toBe('unavailable');
+  });
+
+  it('reports present when a chain landed a copy, even with a failed sibling', async () => {
+    const adapter = await import('../../../lib/data/onchain-source');
+    graphMock.getVerseDetail.mockImplementation((chainId: number) =>
+      Promise.resolve(chainId === 11155111 ? { status: 'ok', data: copy(11155111) } : failed),
+    );
+
+    expect((await adapter.getVerse('77'))?.id).toBe('77');
+    expect(await adapter.getVerseReadState('77')).toBe('present');
+  });
+
+  it('treats a malformed id as absent: a garbage URL stays a not-found answer', async () => {
+    const adapter = await import('../../../lib/data/onchain-source');
+
+    expect(await adapter.getVerseReadState('not-a-verse')).toBe('absent');
+    expect(graphMock.getVerseDetail).not.toHaveBeenCalled();
   });
 });
 

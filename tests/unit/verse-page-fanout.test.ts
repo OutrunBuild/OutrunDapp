@@ -15,6 +15,7 @@ const reads = vi.hoisted(() => ({
   /** `started` as it stood each time a read settled, oldest settle first. */
   settles: [] as string[][],
   verse: null as unknown,
+  readState: 'present',
 }));
 
 vi.mock('@/lib/data/site-data', () => {
@@ -36,6 +37,7 @@ vi.mock('@/lib/data/site-data', () => {
     getDisplayAccount: () =>
       read('getDisplayAccount', () => ({ address: '', sourceRef: 'onchain:wallet' })),
     getVerse: () => read('getVerse', () => reads.verse),
+    getVerseReadState: () => read('getVerseReadState', () => reads.readState),
     getChains: () => read('getChains', () => []),
     getParticipationOptions: () => read('getParticipationOptions', () => emptyOptions),
     getSwapReserves: () => read('getSwapReserves', () => []),
@@ -108,10 +110,11 @@ vi.mock('@/components/verse/verse-unlanded-notice', () => ({ VerseUnlandedNotice
 
 import { VersePage } from '@/components/verse/verse-page';
 
-function reset(verse: unknown) {
+function reset(verse: unknown, readState = 'present') {
   reads.started = [];
   reads.settles = [];
   reads.verse = verse;
+  reads.readState = readState;
 }
 
 describe('VersePage read fan-out', () => {
@@ -145,5 +148,25 @@ describe('VersePage read fan-out', () => {
 
     expect(reads.started).not.toContain('getSwapReserves');
     expect(reads.started).not.toContain('getParticipationOptions');
+  });
+
+  // A miss has two causes. `notFound()` is itself a thrown error (next/navigation marks it with
+  // a digest), so both outcomes are read off the rejected promise.
+  it('answers not-found for an id every indexed chain positively reported missing', async () => {
+    reset(null, 'absent');
+
+    await expect(VersePage({ locale: 'en', verseId: '404' })).rejects.toMatchObject({
+      digest: 'NEXT_HTTP_ERROR_FALLBACK;404',
+    });
+  });
+
+  it('renders a verse unreadable on every chain as an error, never as not-found', async () => {
+    reset(null, 'unavailable');
+
+    const page = VersePage({ locale: 'en', verseId: '404' });
+    await expect(page).rejects.toBeInstanceOf(Error);
+    await expect(page).rejects.not.toMatchObject({ digest: 'NEXT_HTTP_ERROR_FALLBACK;404' });
+    // The miss reason is the only read the page needs before it gives up.
+    expect(reads.started).toEqual(['getDisplayAccount', 'getVerse', 'getVerseReadState']);
   });
 });
