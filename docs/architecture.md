@@ -50,7 +50,7 @@ Outrun DApp 提供 Memeverse 与 OutStake 的完整用户功能、全部核心�
 - 同时提供中文和英文内容，禁止只验证一种语言后推断另一种语言可用。
 - 覆盖未连接、连接中、错误网络、普通 EOA、智能账户启用中、已启用智能账户、授权、签名、提交、确认、成功、失败、Loading…、Empty 和 Error 状态。
 - 所有主流程可点击完成，禁止静态拼图、空按钮、占位页面和 lorem 文本。
-- 数据只有一条路径：链上（RPC + 各链 subgraph）。不存在第二数据源、构建开关或数据快照；页面统一经 `lib/data/site-data.ts` 取数。
+- 数据只有一条路径：链上（RPC + 各链 subgraph）。不存在第二数据源、构建开关或数据快照；页面统一经 `lib/data/site-data.ts` 取数，客户端组件经 `lib/data` 的在册面（`'use server'` action 模块与 client-safe 纯模块，名单以 `eslint.config.mjs` 的 allowlist 为准）取数。
 - 每轮设计反馈维护“本轮关闭的差异项”。连续两轮没有有效关闭差异时，停止生成并进入人工对齐。
 
 原型载体是可运行的 Next.js 应用。验收通过的原型代码直接成为生产 UI 层，避免重新翻译设计稿。设计真相固定在 `PRODUCT.md`、`DESIGN.md`、设计 token、页面 brief、桌面截图和移动截图中。
@@ -414,7 +414,7 @@ Memeverse 动态部署的 Memecoin、POL、PT、YT、YieldVault 和 Governor 使
 
 Playwright 只跑 Chromium，两套配置都不自建构建、未进 CI，指向一个已在运行的测试网服务。
 
-- `pnpm test:e2e`（`playwright.config.ts`，`E2E_BASE_URL` 指向运行中的链上服务）：三档视口（1280×800 桌面、860×900 平板、390×844 移动）× 中英文路由表。冒烟（`e2e/smoke.spec.ts`）验每条路由返回成功、外壳渲染、无未捕获的客户端错误，以及 not-found 边界与发现卡跳转详情；axe（`e2e/a11y.spec.ts`）做全量 WCAG 2.0/2.1 A+AA 扫描——面为中英文路由表加活发现的 verse 详情页（verseId 是链上活数据，pin 死的 id 失效后会静默扫 not-found DOM，故从发现卡活链接进入，测试网无 verse 时显式 skip），对照 `e2e/a11y-baseline.json`，新增违规或节点数上升即失败。没有像素基线，不断言任何链上数值。
+- `pnpm test:e2e`（`playwright.config.ts`，`E2E_BASE_URL` 指向运行中的链上服务）：三档视口（1280×800 桌面、860×900 平板、390×844 移动）× 中英文路由表。冒烟（`e2e/smoke.spec.ts`）验每条路由返回成功、外壳渲染、无未捕获的客户端错误、客户端水合真实提交，以及 not-found 边界与发现卡跳转详情；axe（`e2e/a11y.spec.ts`）做全量 WCAG 2.0/2.1 A+AA 扫描——面为中英文路由表加活发现的 verse 详情页（verseId 是链上活数据，pin 死的 id 失效后会静默扫 not-found DOM，故从发现卡活链接进入，测试网无 verse 时显式 skip），对照 `e2e/a11y-baseline.json`，新增违规或节点数上升即失败。没有像素基线，不断言任何链上数值。
 - 钱包边界套件（`playwright.wallet.config.ts`，`WALLET_E2E=1` + Anvil fork + `VERSE_ID` 门控）：真实页面经注入的外部 EOA 形态钱包走完整参与矩阵，batch 在 fork 上执行，钱包侧与链侧双向断言（`e2e/wallet-participation.spec.ts`）。页面不直接访问 fork：钱包 JSON-RPC 经注入 shim 的 Node 桥转发，被 fork 链的浏览器 RPC 读数（余额、额度、授权）由请求路由改答 fork；`VERSE_ID` 须是已部署子图索引、且在 fork 链上仍处 Genesis 的 verse，服务须跑在 `http://localhost:3000`，fork 上游须能在整套运行期间提供归档状态读数（约束见配置头注释）。
 - 账户形态口径为未连接、外部 EOA、embedded EOA、Kernel delegated、unsupported delegation。e2e 覆盖前两种（冒烟与 axe 在未连接状态下跑，钱包套件驱动外部 EOA）；其余形态由 `tests/unit/web3` 的接口级单测与 §11.3 的 fork 套件覆盖。
 - 弹窗、瞬态、交互态、视觉验收与溢出检查不在 e2e，交付前用 `agent-browser` 人工截图自查（`docs/design-system/agent-workflow.md` §3.2）。
@@ -501,9 +501,10 @@ CSP 违规报告走同源中转：浏览器的 `report-to` / `report-uri` 指向
 - Type-4 交易固定由活动 EOA 支付原生 gas；余额不足时禁止进入签名阶段。
 - 所有写操作先 simulation；免审阅的简单直调（直接 EOA 写）例外——不做站内 eth_call，失败面=钱包自身预检与链上 revert（用户裁定）。Kernel 路径按第 6.3 节标准 Type-4 pipeline 执行，禁止脱离 session batch 模拟 Router。账户、链、EOA nonce、authorization、报价、callData 或 deployment manifest 变化时重新准备；签名后任一交易字段变化必须废弃签名。
 - Approval 默认使用精确额度；只有用户明确选择时才允许无限授权，并提供撤销入口。
-- 内容安全策略（Content Security Policy，CSP）使用 Next.js App Router 的每请求 nonce 模式。Next.js 16 `proxy.ts` 必须用 Web Crypto 为每次请求生成独立高熵 nonce，将同一 nonce 写入 request 的 `x-nonce`、request CSP header 和 response CSP header；`script-src` 固定包含 `'self'`、`'nonce-<request-value>'`、`'strict-dynamic'` 与已登记的 Cloudflare challenge origin，生产环境禁止 `'unsafe-inline'`/`'unsafe-eval'`。根 layout（`app/layout.tsx`）读取 `x-nonce` 并传给显式 `next/script`；Next.js 从 request CSP 自动为 framework/page scripts 附 nonce。Nonce 页面全部动态渲染，明确放弃静态优化、ISR、PPR 和默认 Edge CDN 页面缓存；这一安全取舍不得在实现阶段改回静态模式或 SRI。
-- CSP 的 origin 注册表是 `docs/security/csp-origins.json`，`directives` **只承载三组**被 `proxy.ts` 消费的指令：`frame-src`/`child-src` 允许 `auth.privy.io`、WalletConnect verify 域名和 Cloudflare challenge；`connect-src` 允许 Privy auth/RPC、WalletConnect relay/explorer、`'self'`、浏览器读通道 RPC origin（`lib/web3/browser-rpc.ts` 的端点表；`tests/unit/csp-registry.test.ts` 双向派生锁——端点 origin 必须登记，登记的 RPC origin 不得超出端点表）以及客户端子图 origin `api.studio.thegraph.com`。注册表的 `runtimeOrigins` 只登记运行时来源，不参与 `directives` 生成：监控项目的 ingest origin 在请求时从 DSN 解析并追加进 `connect-src`（`tests/unit/csp-registry.test.ts` 锁响应侧），CSP 上报指向本站 `/csp-report`。其余指令（`script-src`/`style-src`/`img-src`/`font-src`/`object-src`/`base-uri`/`form-action`/`frame-ancestors`/`report-to`/`report-uri`）以 `proxy.ts` 为唯一所有者，禁止在 JSON 里另写一份（两份取值曾出现 `font-src` 不一致且 JSON 侧从不生效）。六条链的服务端 RPC 与 Graph endpoint 不进浏览器策略（读数走服务端，钱包 provider 自带 RPC），浏览器侧读数只走上述公共读通道；Vercel/其他分析域名默认不加入，启用前必须先在该文件登记 origin 并重新审查。当前 header 未下发 `default-src`/`worker-src`/`manifest-src`（未列指令因此不受约束）；补齐前不得在 JSON 里保留这三项造成"已配置"的错觉。JSON 的 `noncePolicy`/`version`/`runtimeOrigins` 为登记性字段：`noncePolicy.minimumEncodedLength` 是 nonce 形状下界的单一来源、由 `check-csp-policy.mjs` 消费，其余字段仅登记不设运行时消费，`version` 作收缩轮次标记与 `docs/page-briefs/source-map.md` 的 sha256 登记呼应。禁止未登记的 bare `*` 或任意第三方脚本源。CI 必须对两次独立 production 请求证明 nonce 形状有效且互不相同、response CSP 中恰有一个 nonce，并用 Playwright 证明每个可执行 `<script>` 的 DOM `nonce` 与该响应一致；只校验 JSON、只发 `Content-Security-Policy-Report-Only` 或复用 nonce 均失败。
-- 响应头隔离由 `next.config.ts` 的 `headers()` 统一声明，`tests/unit/response-headers.test.ts` 锁值：`X-Frame-Options: DENY` 配 `frame-ancestors 'none'`，`Cross-Origin-Opener-Policy: same-origin-allow-popups` 阻断 opener 引用（XS-Leaks 与跨窗导航）。COOP **不得改为 `same-origin`**：Coinbase Wallet SDK 读该头，取值恰为 `same-origin` 时拒绝工作；`same-origin-allow-popups` 保留站内钱包 popup。取值经真 MetaMask 13.60.0 实测：账户连接、`outrun_account` cookie 与单个 Privy iframe 均不受影响。
+- 内容安全策略（Content Security Policy，CSP）使用 Next.js App Router 的每请求 nonce 模式。Next.js 16 `proxy.ts` 必须用 Web Crypto 为每次请求生成独立高熵 nonce，将同一 nonce 写入 request 的 `x-nonce`、request CSP header 和 response CSP header；`script-src` 固定包含 `'self'`、`'nonce-<request-value>'`、`'strict-dynamic'` 与已登记的 Cloudflare challenge origin，生产环境禁止 `'unsafe-inline'`/`'unsafe-eval'`。Next.js 从 request CSP 自动为 framework/page scripts 附 nonce；站点代码不输出内联脚本，目前没有读取 `x-nonce` 的消费方。Nonce 页面全部动态渲染，明确放弃静态优化、ISR、PPR 和默认 Edge CDN 页面缓存；这一安全取舍不得在实现阶段改回静态模式或 SRI。
+- `style-src` 的取值固定为 `'self' 'unsafe-inline'`、不带 nonce：`'unsafe-inline'` 与 nonce/hash 在同一条 style source list 里不能并存，而十余处 React `style` 内联值与 base-ui Positioner 的定位变量都落在 nonce 管不到的属性面，属性面只能由 `'unsafe-inline'` 放行；元素面的内联 `<style>`（如 `components/design-system/font-preload.tsx` 的 CJK `@font-face`、`react-easy-crop` 在创建页裁切弹窗里的运行时注入）要放行就得给 nonce，而响应头因此出现第二个 nonce，与本节「response CSP 中恰有一个 nonce」的判据冲突。拆 `style-src-elem`/`style-src-attr` 能保住属性面，但要付老引擎回落账：不支持这两条指令的引擎回落到 `style-src`，写严则属性样式全丢、写宽则对它们等于没收紧，收益只剩元素面。nonce 只在 `proxy.ts` 组装的 `script-src` 上，`csp-origins.json` 的 `noncePolicy.directive` 是登记字段、不驱动运行时。该取值的任何变化须同轮改本句与 `tests/unit/csp-registry.test.ts` 的取值锁；变化若引入 nonce，还要同轮改该文件的 nonce 计数断言与 `scripts/check-csp-policy.mjs` 判据 2。
+- CSP 的 origin 注册表是 `docs/security/csp-origins.json`，`directives` **只承载三组**被 `proxy.ts` 消费的指令：`frame-src`/`child-src` 允许 `auth.privy.io`、WalletConnect verify 域名和 Cloudflare challenge；`connect-src` 允许 Privy auth/RPC、WalletConnect relay/explorer、`'self'`、浏览器读通道 RPC origin（`lib/web3/browser-rpc.ts` 的端点表；`tests/unit/csp-registry.test.ts` 双向派生锁——端点 origin 必须登记，登记的 RPC origin 不得超出端点表）以及客户端子图 origin `api.studio.thegraph.com`。注册表的 `runtimeOrigins` 只登记运行时来源，不参与 `directives` 生成：监控项目的 ingest origin 在请求时从 DSN 解析并追加进 `connect-src`（`tests/unit/csp-registry.test.ts` 锁响应侧），CSP 上报指向本站 `/csp-report`。其余指令（`default-src`/`script-src`/`style-src`/`img-src`/`font-src`/`object-src`/`base-uri`/`form-action`/`frame-ancestors`/`report-to`/`report-uri`）以 `proxy.ts` 为唯一所有者，禁止在 JSON 里另写一份（两份取值曾出现 `font-src` 不一致且 JSON 侧从不生效）。六条链的服务端 RPC 与 Graph endpoint 不进浏览器策略（读数走服务端，钱包 provider 自带 RPC），浏览器侧读数只走上述公共读通道；Vercel/其他分析域名默认不加入，启用前必须先在该文件登记 origin 并重新审查。`default-src` 固定为 `'self'`：兜住 header 未点名的取数指令（manifest、media、prefetch 等），未列指令默认同源而非不受约束；当前每个有消费面的指令都已显式列出，它不改变现状，`worker-src` 仍回落到显式的 `child-src`。`worker-src`/`manifest-src` 未下发，首个 Worker/manifest 消费面落地时再补；补齐前不得在 JSON 里保留这两项造成"已配置"的错觉。`proxy.ts` 所有的指令取值（`script-src` 的 nonce 以占位符归一，上报地址取无部署变量时 `http://localhost` 请求的源）与三组注册表指令在响应侧的 token 序列都由 `tests/unit/csp-registry.test.ts` 锁定，上报组的两个响应头同轮锁定，取值变化须同轮改该测试。JSON 的 `noncePolicy`/`version`/`runtimeOrigins` 为登记性字段：`noncePolicy.minimumEncodedLength` 是 nonce 形状下界的单一来源、由 `check-csp-policy.mjs` 消费，其余字段仅登记不设运行时消费，`version` 作收缩轮次标记与 `docs/page-briefs/source-map.md` 的 sha256 登记呼应。禁止未登记的 bare `*` 或任意第三方脚本源。CI 必须对两次独立 production 请求证明 nonce 形状有效且互不相同、response CSP 中恰有一个 nonce，并用 Playwright 证明每个可执行 `<script>` 的 DOM `nonce` 与该响应一致；只校验 JSON、只发 `Content-Security-Policy-Report-Only` 或复用 nonce 均失败。
+- 响应头隔离由 `next.config.ts` 的 `headers()` 统一声明，`tests/unit/response-headers.test.ts` 锁值：`X-Frame-Options: DENY` 配 `frame-ancestors 'none'`，`Cross-Origin-Opener-Policy: same-origin-allow-popups` 阻断 opener 引用（XS-Leaks 与跨窗导航）。`Cross-Origin-Resource-Policy: same-origin` 拒绝其他源的 no-cors 资源加载（存在性探测、热链字体与图片）：全站资源只被同源消费，导航不受该头约束，故不设路径例外；出现跨源消费方时，仅为对应路径在 `/(.*)` 规则之后追加取值不同的规则（同键后者覆盖）。COOP **不得改为 `same-origin`**：Coinbase Wallet SDK 读该头，取值恰为 `same-origin` 时拒绝工作；`same-origin-allow-popups` 保留站内钱包 popup。取值经真 MetaMask 13.60.0 实测：账户连接、`outrun_account` cookie 与单个 Privy iframe 均不受影响。框架自身发出的两个响应头去向固定：`X-Powered-By` 由顶层 `poweredByHeader: false` 关闭（Next 在渲染出口写入，`headers()` 规则先应用、覆盖会被后写盖掉，故不设头规则）；`X-Middleware-Rewrite` 是 `proxy.ts` 调 `NextResponse.rewrite` 的传输头，自托管服务端把它原样下发、应用层没有删除通道（头规则在中间件之前应用，proxy 内删除会让路由退化成 `x-middleware-refresh` 空响应），属已知残留，消除只能在 CDN 或反向代理层剥离，Vercel 生产是否已剥离须在部署环境实测确认；不得为此改动 rewrite 结构。
 - 前端不得根据 `tx.origin`、URL 地址或客户端参数推断链上权限。
 
 ## 15. 模块完成标准
@@ -630,7 +631,7 @@ CSP 违规报告走同源中转：浏览器的 `report-to` / `report-uri` 指向
 
 ## 21. 架构修订记录
 
-用户于阶段 2 执行中授权一次架构修订窗口（会话裁决「基线+默认en」「我代改」，决策证据见 `docs/design/decision-log.md`），本节记录事实面；已有 handoff 按 §19 规则判 superseded，阶段 1 审批证据以 v1.1.0 重新生成并重新签字。
+用户于阶段 2 执行中授权一次架构修订窗口（会话裁决「基线+默认en」「我代改」），本节记录事实面；已有 handoff 按 §19 规则判 superseded，阶段 1 审批证据以 v1.1.0 重新生成并重新签字。
 
 - OutStake 基线自 `73c9b1637c4953dad99fb702cf0c4fbda3150997` 推进到 `731541109f058e6df1dc042d8fa65b8221e12bcb`（两个 commit `d56939f`/`7315411` 均已在 origin/main）。经只读核验：`73c9b163..7315411` 的 diff 仅触及 `script/harness/slither-baseline.json` 与 `test/upgradeable/SYAdaptersUpgradeable.t.sol`，不触及 `docs/spec/` 与 `src/`，合约 spec 事实无差异。
 - §2 默认 locale 由 `/zh` 修订为 `/en`：单语言页面经 `/{locale}` 切换、默认英文。产品语义（页面单语、切换而非双语混排）以此为据。
@@ -671,7 +672,7 @@ x-locale 头伪造面封堵与「rewrite 二次进入」实证修正（P0-1 裁�
 - CI lint 门恢复阻断（用户裁决「现在就摘掉」）：存量 11 处 lint 债已随重构清零（实测 `pnpm lint` 零问题），ci.yml 移除 `continue-on-error`，lint 回归红线拦截；§12 现状句同步改写。
 - e2e/视觉基线视口口径对齐实况（用户裁定「一切以最新代码优先」）：§1/§11.2 的「1440px 桌面 + 390px 移动」改为已冻结的三档 1280×800 / 860×900 / 390×844（DPR 固定 1）；不新增 1440 档。
 - §3/§18 补登记 `@base-ui/react 1.5.0`（shadcn base 变体组件原语运行时，本仓 12 个 `components/ui` 组件的渲染依赖）及四个随附样式工具（cva/clsx/tailwind-merge/tw-animate-css）——既成事实补录，非新增依赖。
-- 冻结清单收敛（用户裁定「清单和文档如果有问题就处理」）：`docs/design/final-artifacts.sha256` 重生成（两条漂移已核为有意改动：decision-log 极简口径清理、`.prettierignore` 增 `test-results/`）；阶段 2 遗留的 `docs/page-briefs/freeze-artifacts.sha256` 及其失修生成脚本 `write-stage02-freeze-manifest.mjs` 废弃删除（防篡改统一由 CI 在用的 final-artifacts 清单承担；brief/样本 覆盖面如需并入，阶段 8 CI 轮处理）；`check-handoff-integrity.mjs` 按 §24 既定裁定物理删除并移出清单生成范围。
+- 冻结清单收敛（用户裁定「清单和文档如果有问题就处理」）：`docs/design/final-artifacts.sha256` 重生成（漂移已核为有意改动，含 `.prettierignore` 增 `test-results/`）；阶段 2 遗留的 `docs/page-briefs/freeze-artifacts.sha256` 及其失修生成脚本 `write-stage02-freeze-manifest.mjs` 废弃删除（防篡改统一由 CI 在用的 final-artifacts 清单承担；brief/样本 覆盖面如需并入，阶段 8 CI 轮处理）；`check-handoff-integrity.mjs` 按 §24 既定裁定物理删除并移出清单生成范围。
 
 ## 26. 架构修订记录（nonce-4 部署实况对齐轮）
 
@@ -735,24 +736,24 @@ MemeverseYTFlashSwapRouter 三测试网补部署（阶段 4「未部署」遗留
 
 `docs/security/csp-origins.json` 与 `proxy.ts` 曾各写一份指令值：JSON 承载 14 条，proxy 只 join `connect-src`/`frame-src`/`child-src` 三组，其余 11 条硬编码在 `cspHeader()` 里从未被读取——`font-src` 因此长期两值并存（JSON `'self'` / header `'self' data:`），而 proxy 注释又指示"新 origin 先登记 JSON"，按该指示改 `script-src`/`style-src`/`img-src`/`font-src` 会静默不生效。本轮把 JSON 收缩为被消费的三组（version 3→4），并钉死唯一所有者：origin 三组归 JSON，其余指令归 `proxy.ts`（§14 同步改写）。最终 header 逐字节不变（三个 `join()` 输入未动，`data:` 一直由 proxy 自带）；`tests/unit/csp-registry.test.ts` 锁住「注册表键集 == 被消费键集」。
 
-- 已知缺口（不在本轮修）：header 未下发 `default-src`/`worker-src`/`manifest-src`，未列指令因此不受约束、同源 Worker 会被 `child-src` 回落拦截；当前零消费面，不在本轮修。
+- 指令缺口：该轮未下发 `default-src`/`worker-src`/`manifest-src`；现状见 §14——`default-src 'self'` 已下发，`worker-src`/`manifest-src` 仍待首个消费面落地时补（同源 Worker 继续被显式的 `child-src` 拦截）。
 - 相邻修正：§14 的「根 locale layout」改为「根 layout（`app/layout.tsx`）」——仓库只有根 layout，不存在 `app/[locale]/layout.tsx`。
 - 前端面（非架构级，仅登记）：6 个深页补页级 metadata（title 复用既有页面标题键、详情页按 verse 名动态取），根 `<html lang>` 改由 `getDisplayLocale()` 派生。
 
 ## 33. 架构修订记录（check-csp-policy 建成补录轮）
 
-登记滞后补录：`check-csp-policy.mjs` 已随 `f04daec`建成入仓，自带 `--self-test` 本地自证——§24 勘误「§4 移除未建的 `check-csp-policy.mjs`」的「未建」表述就此翻旧（脚本现已建成，按 §25「既成事实补录」）。运行面两种跑法：`node scripts/check-csp-policy.mjs --base-url http://localhost:4175 [--path /]`（验收 onchain build，脚本自带三条判据，非零退出即失败）与 `node scripts/check-csp-policy.mjs --self-test`（本地自证）；CI 接线见 §12 的 `csp-nonce` job。
+登记滞后补录：`check-csp-policy.mjs` 已随 `f04daec`建成入仓，自带 `--self-test` 本地自证——§24 勘误「§4 移除未建的 `check-csp-policy.mjs`」的「未建」表述就此翻旧（脚本现已建成，按 §25「既成事实补录」）。运行面两种跑法：`node scripts/check-csp-policy.mjs --base-url http://localhost:4175 [--path /]`（验收生产构建，脚本自带三条判据，非零退出即失败）与 `node scripts/check-csp-policy.mjs --self-test`（本地自证）；CI 接线见 §12 的 `csp-nonce` job。
 
 ## 34. 架构修订记录（B1-ADJ-P3-005/006 裁决修复轮）
 
 两条 CSP 配置面 finding 经 adjudicate standard 三层裁决（3 sampler + coverage-diff，均 TRUE/high）后收口：
 
 - B1-ADJ-P3-006（阈值漂移）：`check-csp-policy.mjs` 的 nonce 形状下界不再硬编码 20，改为从 `csp-origins.json` 的 `noncePolicy.minimumEncodedLength` 读取并加正整数守卫——脚本注释所述阈值来源自此为真，改 JSON 即时生效；脚本头注声明取舍：阈值源自工作区注册表、校验对象是部署产物，树/构建偏斜只影响形状下界、不影响 origin 裁决（header 仍是唯一策略面）。`noncePolicy` 其余字段、`version`、`runtimeOrigins` 按 §14 明示为登记性字段，不设运行时消费。
-- B1-ADJ-P3-005（指令缺口登记维持）：header 维持不下发 `default-src`/`worker-src`/`manifest-src`，补齐推迟至首个 Worker/manifest/media 消费面落地；`tests/unit/csp-registry.test.ts` 追加 header 指令全集反向断言——`cspHeader()` 必须精确输出既定 11 条指令，未按触发轮纪律的静默增删即刻失败（此前仅锁 nonce/strict-dynamic 与 JSON 三组键集，无全集锁）。补齐前禁止把三条写回 JSON 的纪律不变（§14 措辞 + 注册表键集锁双轨强制）。
+- B1-ADJ-P3-005（指令缺口）：`default-src 'self'` 已下发（未列取数指令默认同源），`worker-src`/`manifest-src` 维持不下发，补齐推迟至首个 Worker/manifest/media 消费面落地；`tests/unit/csp-registry.test.ts` 追加 header 指令全集反向断言——`cspHeader()` 必须精确输出指令全集且 `default-src` 取值锁为 `'self'`，未按触发轮纪律的静默增删即刻失败（此前仅锁 nonce/strict-dynamic 与 JSON 三组键集，无全集锁）。补齐前禁止把 `worker-src`/`manifest-src` 写回 JSON 的纪律不变（§14 措辞 + 注册表键集锁双轨强制）。
 
 ## 35. 架构修订记录（品红小字号禁令放宽轮）
 
-B6-FR-P3-002（首页生命周期段 14px 品红信号标题与「正文与小字号全层禁用」字面冲突，复核 UNPROVEN 待拍板）经用户裁定收口：品红三层管辖保留，删除「正文与小字号全层禁用」统一禁令——阶段色等数据语义文本不再受字号下限约束，StageBadge 14px locked 品红与生命周期段 14px 信号标题同口径合法；品牌铬层回声纪律（1–2px 线/徽章/≥20px 大字或图形）与「不与黄/青争语义」不变。同步口径：README §3.4 第 4 条删禁令句；token-contract §2.3 第 3 条删「正文与小字号禁用（对比 5.19~5.89:1 档）」；tokens.css `--accent-echo` 注释、globals.css 生命周期段注释与 verse-lifecycle-tokens.test.ts 头注改为陈述本组件阶段色范围（测试断言不变，12px meta/node 中性化继续锁定）。按 decision-log 极简收录标准（裁定完全落地于文档条文），不入册。
+B6-FR-P3-002（首页生命周期段 14px 品红信号标题与「正文与小字号全层禁用」字面冲突，复核 UNPROVEN 待拍板）经用户裁定收口：品红三层管辖保留，删除「正文与小字号全层禁用」统一禁令——阶段色等数据语义文本不再受字号下限约束，StageBadge 14px locked 品红与生命周期段 14px 信号标题同口径合法；品牌铬层回声纪律（1–2px 线/徽章/≥20px 大字或图形）与「不与黄/青争语义」不变。同步口径：README §3.4 第 4 条删禁令句；token-contract §2.3 第 3 条删「正文与小字号禁用（对比 5.19~5.89:1 档）」；tokens.css `--accent-echo` 注释、globals.css 生命周期段注释与 verse-lifecycle-tokens.test.ts 头注改为陈述本组件阶段色范围（测试断言不变，12px meta/node 中性化继续锁定）。
 
 ## 36. 架构修订记录（单一数据源收口 + ABI v1-rc3 轮）
 
@@ -782,7 +783,7 @@ ABI 版本从 `v1-rc2` 升到 `v1-rc3`（Memeverse `3aaa71668ab8001e75b2cbbe0a15
 
 matchstick 套件从只覆盖少数模块扩到覆盖全部被 manifest 接线的 handler 模块，并修掉两处映射缺陷：
 
-- 覆盖地板：`scripts/check-subgraph-test-coverage.mjs`（`pnpm check:subgraph-tests`，入 vitest contract gates）要求每个被 `subgraph/subgraph*.yaml` 接线且导出 handler 的 `subgraph/src` 模块被至少一个 matchstick 测试直接 import——此前 6 个 handler 模块（48 个 handler）没有任何测试 import。套件统一经 `subgraph/tests/helpers.ts` 的 `begin()` 钉网络名（hub = `sepolia`），不再落在 matchstick 默认的 `mainnet`；`pnpm test:subgraph` 进 CI（§12）。
+- 覆盖地板：`scripts/check-subgraph-test-coverage.mjs`（`pnpm check:subgraph-tests`，入 vitest contract gates）要求两层：每个被 `subgraph/subgraph*.yaml` 接线且导出 handler 的 `subgraph/src` 模块被至少一个 matchstick 测试直接 import；且 manifest 列出的每个 `handler:` 必须被 import 该模块的套件文件（测试或 helpers.ts）点名——模块级 import 挡不住「往已被 import 的模块里新加 handler」，曾放行 15 个零调用的 handler。带理由的 pending 登记走 `subgraph/tests/coverage-pending.json`，指向未接线 handler 的 stale 行即 FAIL。套件统一经 `subgraph/tests/helpers.ts` 的 `begin()` 钉网络名（hub = `sepolia`），不再落在 matchstick 默认的 `mainnet`；`pnpm test:subgraph` 进 CI（§12）。
 - network → chainId 映射：hub 在役网络名 `sepolia` 自 bnb-testnet 改名起在 `subgraph/src/utils.ts` 一直没有分支，实体 id 前缀退化为 `sepolia-…`、数值 chainId 为 0，与前端 `<chainId>-…` 的读法失配；现补 `sepolia → 11155111`。双表耦合改由机器闸守住：`scripts/check-subgraph-network-mapping.mjs`（`pnpm check:subgraph-networks`，入 vitest contract gates）要求生成器 `NETWORKS` 与 `utils.ts` 的 `chainId()`/`chainIdInt()` 分支双向一致、各 manifest 的 `network:` 已声明；`gen-subgraph-config.mjs` 写 yaml 前以内存中的 `NETWORKS` 跑同一比较，不一致即拒绝生成。
 - `GovernanceCycle` 行的 `startTime`：`handleCycleFinalized` 原先整行重建并把 `startTime` 写 0，销毁 `CycleStarted` 写入的真实起点；现改为 load-or-create，已有行只更新 finalize 携带的字段。cycle 1 的 `CycleStarted` 在代理部署器的 `initialize()` 内发射、早于激励器模板创建，永不被索引，故该行在 finalize 时才出生，其起点取自合约 `cycleInfo` 视图（映射内合约调用的既有先例：`participation-polend.ts` 的 `getLeveragedDebtInfo`）。
 - 映射变更须重部署三网子图后才在索引数据里生效（重部署见 §40）。

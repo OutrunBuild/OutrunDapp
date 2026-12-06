@@ -61,6 +61,5 @@
 1. **状态无同义词**：只用 state-catalog 规范名（A/B/C 系 + 账户九态子机）。
 2. **术语无新造**：文案键栏的术语来自定稿 glossary.md；定稿前标 `pending-glossary`。
 3. **链上事实必有 sourceRef**：每个机制事实旁标 source map 条目（M/S/OutrunBook + commit）；写不出 sourceRef 的字段标「依赖冻结 ABI/manifest 后确认」，禁止猜测。
-4. **产品性选择必有决策 ID**：排序键、指标集、信息优先级、命名、挂载点等 → `PD-xx`（docs/design/decision-log.md）。
-5. **写操作三件套**：可点击主流程 + 全状态标注 + 错误恢复；缺任一即 brief 不完整。
-6. **每页 N/A 也列全状态表**：审阅者靠完整表格做交叉检查（汇总成 state-coverage-matrix.md）。
+4. **写操作三件套**：可点击主流程 + 全状态标注 + 错误恢复；缺任一即 brief 不完整。
+5. **每页 N/A 也列全状态表**：审阅者靠完整表格做交叉检查（汇总成 state-coverage-matrix.md）。

@@ -1,6 +1,6 @@
 # Product Intent（定稿）— 7 路由 + 详情页五标签 + 4 嵌入动线 + 全局交互面
 
-> 本文件为产品事实层（PRODUCT.md 只引用不复制）；与 glossary.md、decision-log（docs/design/decision-log.md）共同构成 brief 的强制依据。
+> 本文件为产品事实层（PRODUCT.md 只引用不复制）；与 glossary.md 共同构成 brief 的强制依据。
 > 依据：OutrunBook（行级引用，路径相对 OutrunBook 根）× architecture.md §2；引用缩写：OB:文件:行 = OutrunBook；SPEC-M/SPEC-S=Memeverse/OutStake 基线 spec（source map M/S 条目）；§=architecture.md；PD-xx=产品拍板决策项。
 
 ## 0. 受众基线（每条意图的目标用户都引自这里）

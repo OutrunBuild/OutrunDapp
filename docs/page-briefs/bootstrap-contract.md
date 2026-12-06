@@ -8,7 +8,7 @@
 |---|---|
 | `package.json`（`outrun-dapp`，private，engines `node 24.x`/`pnpm 11.24.0`，`packageManager: pnpm@11.24.0`） | **只允许增量添加** architecture §3 已锁版本的依赖；发现 §3 之外依赖即停止并报告 |
 | `pnpm-workspace.yaml`（`packages: ['.', 'subgraph', 'vendor/typescript-bridge']`；override `@typescript/old: npm:typescript@6.0.2`；`allowBuilds` 构建脚本白名单） | 不得创建第二套 alias/override 规则 |
-| `pnpm-lock.yaml`（sha256 见 `docs/page-briefs/pnpm-lock.sha256`） | 依赖增量后必须重新运行 `rtk node scripts/write-file-hash.mjs --input pnpm-lock.yaml --output docs/page-briefs/pnpm-lock.sha256 --replace`（防篡改守卫拒绝不带 `--replace` 的覆盖，重出必须显式带上） |
+| `pnpm-lock.yaml`（sha256 见 `docs/page-briefs/pnpm-lock.sha256`） | 依赖增量后必须重新运行 `rtk node scripts/write-file-hash.mjs --input pnpm-lock.yaml --output docs/page-briefs/pnpm-lock.sha256 --replace`（重出守卫拒绝不带 `--replace` 的覆盖，重出必须显式带上），再过 `rtk pnpm check:lock-hash`（记录与锁文件不一致即 FAIL） |
 | 双编译器断言 | `test "$(rtk pnpm exec tsc --version)" = "Version 7.0.2"`；`test "$(rtk node -p "require('typescript').version")" = "6.0.2"`；任何依赖变更后复跑两条断言 |
 | `.node-version`(24.20.0) / `.prettierrc.json` / `.prettierignore` / `scripts/check-runtime.mjs` / `scripts/bootstrap-pnpm.mjs`（Vercel installCommand，含 `--check-only` 模式） | 不改语义；`check-runtime --strict` 每次变更门复跑 |
 

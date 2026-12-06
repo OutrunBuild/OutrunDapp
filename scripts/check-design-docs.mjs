@@ -2,7 +2,8 @@
 // Registration doc gate (check:design-docs)
 //
 // Scope: Markdown docs under docs/design-system/ plus the root AGENTS.md for predicates 1-2;
-//        every repo Markdown file (tracked, or untracked but not ignored) for predicates 3-5
+//        every repo Markdown file (tracked, or untracked but not ignored) for predicates 3-5;
+//        every non-binary repo file (same listing) for predicate 6
 // Predicates:
 //   1) FAIL  duplicate pattern-name rows in section 6 of the components doc -- guards against the
 //            "append a new row on update without deleting the old one" accident; a missing or
@@ -11,15 +12,15 @@
 //   2) FAIL  any single line in any file exceeding MAX_LINE_CHARS (12,000) -- guards against new
 //            giant single lines; the loose ceiling fits the legacy big-table format and can be
 //            tightened as the table is split into per-pattern sections
-//   3) FAIL  narrative dates (YYYY-MM-DD, also the bare YYYY-MM) in any file but the decision
-//            log, the one sanctioned home of dated history. A date-shaped token inside a path
+//   3) FAIL  narrative dates (YYYY-MM-DD, also the bare YYYY-MM) in any file: docs state the
+//            current state, not a history. A date-shaped token inside a path
 //            (`specs/2026-11-01-<name>.md`) names a file, not a day, and is ignored. A fixed value
 //            that merely looks like a date (an e2e clock pin) is cited by its config path, never
 //            spelled out in prose. Other spellings (Sep 18, 2026 / 2026年9月18日) are not detected:
 //            the copy contract carries date-format examples in those forms.
 //   4) FAIL  a decision number cited as a reference: the word 决议 followed by digits (any spacing
 //            or letter-suffixed form), or a standalone zero-padded ordinal such as 023, 010 修订,
-//            047a -- decisions are purged once they have landed, so a cited number always ends up
+//            047a -- the repo keeps no decision register, so a cited number always ends up
 //            dangling; the rule itself belongs in the doc body (AGENTS.md 文档现行态). A
 //            zero-padded number glued to an identifier (B4-ADJ-P3-005, verse-020), a quantity
 //            (1,000), a hex color (#000) or sitting inside a code span is not a decision
@@ -30,13 +31,19 @@
 //            two cells: excess cells are dropped when the table renders, and a skipped middle
 //            column shifts every later cell one column left. A literal pipe is written `\|`. A
 //            delimiter row that does not match its header means no table renders at all.
+//   6) FAIL  any file outside DECISION_LOG_BAN_FILES that names a decision log. The repo keeps
+//            none: a decision's why lives in the doc it belongs to, so naming a log anywhere ends
+//            up dangling: the rule itself belongs in the referencing file (AGENTS.md 文档现行态).
+//            The allowlist holds only the files that state and enforce this ban: AGENTS.md carries
+//            the rule, and the two gates must contain the words in order to reject them. Code
+//            comments count: a pointer in a comment dangles exactly like one in a doc.
 //
-// Self-test: --self-test runs positive and negative cases for all five FAIL predicates.
+// Self-test: --self-test runs positive and negative cases for all six FAIL predicates.
 // Exit code: any FAIL = 1.
 
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
-import { join, dirname } from 'node:path';
+import { join, dirname, extname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -46,8 +53,6 @@ const ROOT_FILES = ['AGENTS.md'];
 const MAX_LINE_CHARS = 12000;
 // YYYY-MM-DD or YYYY-MM: never a longer number, never glued to a leading digit or hyphen.
 const DATE_RE = /(?<![\d-])\d{4}-\d{2}(?!\d)(?:-\d{2}(?!\d))?/g;
-// The one sanctioned home of dated history.
-const EXEMPT_DATE_FILES = new Set(['docs/design/decision-log.md']);
 // A date-shaped token inside a path names a file: `specs/2026-11-01-million-verse-metrics-design.md`.
 const DATE_LIKE_PATH = /\/[\w.-]*\d{4}-\d{2}(?:-\d{2})?[\w.-]*/g;
 // A zero-padded three-digit number is never a quantity in this repo's prose (36px, 52px, 109×28),
@@ -55,6 +60,37 @@ const DATE_LIKE_PATH = /\/[\w.-]*\d{4}-\d{2}(?:-\d{2})?[\w.-]*/g;
 const DECISION_REF_RE = /决议\s*\d|(?<![\w,\-./:#`])0\d{2}(?![\d,\-./:])/g;
 // Fenced blocks and inline code carry hashes, amounts and identifiers, not prose references.
 const CODE_SPANS = /```[\s\S]*?```|`[^`\n]*`/g;
+// The repo keeps no decision log, so naming one anywhere ends in a dangling pointer. Only the
+// files that state and enforce the ban may carry the words: AGENTS.md holds the rule, and the
+// two gates must contain them in order to reject them.
+const DECISION_LOG_BAN_FILES = new Set([
+  'AGENTS.md',
+  'scripts/check-design-docs.mjs',
+  'scripts/check-comment-narrative.mjs',
+]);
+// The file name, the English phrase, and the Chinese names a rule text would use for a log.
+const DECISION_LOG_REF_RE = /decision[- ]log|决策日志|决议日志/gi;
+// Never decoded for one word: fonts, images, archives and other binaries carry no prose.
+const BINARY_EXTENSIONS = new Set([
+  '.png',
+  '.jpg',
+  '.jpeg',
+  '.gif',
+  '.webp',
+  '.ico',
+  '.pdf',
+  '.woff',
+  '.woff2',
+  '.ttf',
+  '.otf',
+  '.gz',
+  '.zip',
+  '.tar',
+  '.7z',
+  '.mp4',
+  '.webm',
+  '.wasm',
+]);
 
 function parseSection6Rows(text) {
   const lines = text.split('\n');
@@ -107,7 +143,6 @@ function findOverlongLines(files, max) {
 function findNarrativeDates(files) {
   const hits = [];
   for (const [name, text] of files) {
-    if (EXEMPT_DATE_FILES.has(name)) continue;
     const n = (text.replace(DATE_LIKE_PATH, '').match(DATE_RE) || []).length;
     if (n > 0) hits.push(`${name}: ${n}`);
   }
@@ -129,6 +164,31 @@ function findDecisionRefs(files) {
   const hits = [];
   for (const [name, text] of files) {
     const n = (text.replace(CODE_SPANS, '').match(DECISION_REF_RE) || []).length;
+    if (n > 0) hits.push(`${name}: ${n}`);
+  }
+  return hits;
+}
+
+// Tracked files plus untracked ones that are not ignored, as for Markdown: a reference is caught
+// the moment the file lands, before it is staged.
+function listNonBinaryRepoFiles() {
+  const out = execFileSync(
+    'git',
+    ['ls-files', '-z', '--cached', '--others', '--exclude-standard'],
+    { cwd: REPO_ROOT, encoding: 'utf8' },
+  );
+  return [...new Set(out.split('\0').filter(Boolean))].filter(
+    (f) => !BINARY_EXTENSIONS.has(extname(f).toLowerCase()),
+  );
+}
+
+// `files` are [repo-relative path, text] pairs. Code spans are not stripped: a pointer in
+// backticks dangles just the same.
+function findDecisionLogRefs(files) {
+  const hits = [];
+  for (const [name, text] of files) {
+    if (DECISION_LOG_BAN_FILES.has(name)) continue;
+    const n = (text.match(DECISION_LOG_REF_RE) || []).length;
     if (n > 0) hits.push(`${name}: ${n}`);
   }
   return hits;
@@ -237,13 +297,23 @@ function runChecks() {
   const dates = findNarrativeDates(repo);
   if (dates.length)
     failures.push(
-      `narrative dates (only docs/design/decision-log.md may carry them): ${dates.join(', ')}`,
+      `narrative dates (docs state the current state, not a history): ${dates.join(', ')}`,
     );
 
   const decisionRefs = findDecisionRefs(repo);
   if (decisionRefs.length)
     failures.push(
-      `numbered decision references (state the rule in the doc body; decision numbers dangle once the log is purged): ${decisionRefs.join(', ')}`,
+      `numbered decision references (state the rule in the doc body; the repo keeps no decision register): ${decisionRefs.join(', ')}`,
+    );
+
+  const logRefs = findDecisionLogRefs(
+    listNonBinaryRepoFiles()
+      .filter((f) => existsSync(join(REPO_ROOT, f)))
+      .map((f) => [f, readFileSync(join(REPO_ROOT, f), 'utf8')]),
+  );
+  if (logRefs.length)
+    failures.push(
+      `decision-log references (the repo keeps no decision log; state the rule where it applies): ${logRefs.join(', ')}`,
     );
 
   const tableShape = findTableShapeMismatches(repo);
@@ -304,10 +374,6 @@ function selfTest() {
       findNarrativeDates([['docs/page-briefs/x.md', '复核 2026-10-10']]).length === 1,
     ],
     [
-      'narrative date negative case (the decision log is the sanctioned home of dated history)',
-      findNarrativeDates([['docs/design/decision-log.md', '## 2026-10-10']]).length === 0,
-    ],
-    [
       'narrative date negative case (a date-shaped file name is an identifier)',
       findNarrativeDates([
         [
@@ -330,7 +396,7 @@ function selfTest() {
     ],
     [
       'numbered decision reference negative case (the word without a number)',
-      findDecisionRefs([['t.md', '不引用决议编号；决议日志定期清理']]).length === 0,
+      findDecisionRefs([['t.md', '不引用决议编号；规则写进文档正文']]).length === 0,
     ],
     [
       'numbered decision reference reports the file and its count',
@@ -415,6 +481,39 @@ function selfTest() {
       'table shape negative case (a heading ends the table instead of joining it)',
       findTableShapeMismatches([['t.md', '| a | b |\n|---|---|\n| 1 | 2 |\n## h\n']]).length === 0,
     ],
+    [
+      'decision log reference positive case (a doc names the log)',
+      findDecisionLogRefs([['docs/page-briefs/x.md', '口径见 docs/design/decision-log.md']])
+        .length === 1,
+    ],
+    [
+      'decision log reference positive case (a code comment names the log with a date)',
+      findDecisionLogRefs([['lib/web3/t.ts', '// read channel (decision-log.md 2026-10-31)']])
+        .length === 1,
+    ],
+    [
+      'decision log reference positive case (the English phrase and the Chinese names of the log)',
+      findDecisionLogRefs([
+        ['t.md', '理由见决策日志'],
+        ['u.ts', 'per the decision log'],
+        ['v.ts', '按决议日志口径'],
+      ]).length === 3,
+    ],
+    [
+      'decision log reference counts every mention and reports the file',
+      findDecisionLogRefs([['t.md', 'decision-log.md:90 与 decision-log 2026-11-16']])[0] ===
+        't.md: 2',
+    ],
+    [
+      'decision log reference negative case (the files that state and enforce the ban may name it)',
+      [...DECISION_LOG_BAN_FILES].every(
+        (f) => findDecisionLogRefs([[f, 'docs/design/decision-log.md 决策日志']]).length === 0,
+      ),
+    ],
+    [
+      'decision log reference negative case (the words without naming the log)',
+      findDecisionLogRefs([['t.md', '决策与裁定不进注释；日志']]).length === 0,
+    ],
   ];
   let ok = true;
   for (const [name, pass] of cases) {
@@ -434,5 +533,5 @@ if (failures.length) {
   process.exit(1);
 }
 console.log(
-  'registration doc gate (docs/design-system + AGENTS.md; narrative dates, decision-number refs and table shape across all repo md): all checks passed',
+  'registration doc gate (docs/design-system + AGENTS.md; narrative dates, decision-number refs and table shape across all repo md; decision-log references across all repo files): all checks passed',
 );

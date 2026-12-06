@@ -2,7 +2,7 @@
 
 > 状态：**定稿**（视觉真相源）。唯一架构真相源为 `docs/architecture.md`。
 > **可执行设计系统入口：`docs/design-system/README.md`**（基础/组件索引/页面模式/文案/Agent 工作流）。本文件定义「是什么」，该目录定义「怎么用」。
-> 决策链：`docs/design/decision-log.md`（决议与逐日裁定的唯一归宿）。**纪律：本文件正文只反映最新状态——变更叙事（已删/已改 + 日期）只进 decision-log 对应条目，正文不出现追注；现行约束连同其 why 直接写正文。**本文件示例片段（/pol 演示等）仅为视觉载体，不代表产品 UI/UX——产品 UX 以阶段 2 brief 为准。token 唯一源：`components/design-system/tokens.css`（契约：`token-contract.md`）。
+> **纪律：本文件正文只反映最新状态——变更叙事（已删/已改 + 日期）不落文档，正文不出现追注；现行约束连同其 why 直接写正文。**本文件示例片段（/pol 演示等）仅为视觉载体，不代表产品 UI/UX——产品 UX 以阶段 2 brief 为准。token 唯一源：`components/design-system/tokens.css`（契约：`token-contract.md`）。
 
 ## 1. 视觉世界：暗端信号台 · 复古未来主义全浓度
 
@@ -76,6 +76,5 @@
 
 ## 8. 依据与产出索引
 
-- 决策：`decision-log.md`（现行裁定的唯一归宿）
 - Token：`components/design-system/tokens.css` + `token-contract.md`
 - 依据：architecture.md §1/§2/§3/§10/§14/§18；Skill：frontend-design（SHA256 `1608ea77…b3f45dd`）

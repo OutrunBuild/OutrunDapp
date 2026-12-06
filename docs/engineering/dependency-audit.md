@@ -49,7 +49,7 @@ pnpm node scripts/check-dependency-audit.mjs
 2. 声明范围够不着，或该包是 pnpm 不会随 `update` 联动的自动安装 peer：在 `pnpm-workspace.yaml` 的 `overrides` 里钉 `<包>@<修复线最新 patch>: <同一版本>`。选择子按 `semver.intersects(选择子, 声明范围)` 命中，消费方范围整体越过该版本后自动失效。例外：声明范围为 `*` 的消费方（isows、isomorphic-ws 对 ws 的 peer 就是 `*`）与任何选择子恒相交，override 不会自行失效，是一道要人工移除的常驻 pin；它只是落后而没有新 advisory 时闸不报。
 3. 需要跨 major 且被上游钉死：登记为已接受。
 
-改 `pnpm-lock.yaml` 后按 `AGENTS.md` §1.5 重出 `docs/page-briefs/pnpm-lock.sha256`。
+改 `pnpm-lock.yaml` 后按 `AGENTS.md` §1.5 重出 `docs/page-briefs/pnpm-lock.sha256`，再跑 `pnpm check:lock-hash` 对账（入 vitest contract gates，`pnpm test` / pre-push / CI 同跑）。
 
 ## 4. dev 链
 

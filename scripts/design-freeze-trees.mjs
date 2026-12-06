@@ -16,7 +16,6 @@ export const TREES = [
   'docs/design/brand',
   'docs/design/logo-variants',
   'docs/design/token-icons',
-  'docs/design/decision-log.md',
   'scripts/design-freeze-trees.mjs',
   'scripts/write-design-artifact-manifest.mjs',
   'scripts/check-design-freeze.mjs',
