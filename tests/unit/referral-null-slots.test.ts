@@ -1,5 +1,5 @@
-// ReferralPage view-layer null-slot guards (onchain degradation): the adapter emits
-// referralCode/ratePercent null on the onchain build and keeps the three per-referrer KPI
+// ReferralPage view-layer null-slot guards (source degradation): the adapter emits
+// referralCode/ratePercent null today and keeps the three per-referrer KPI
 // scalars null until their reads are wired; the page must hide the link panel, an unknown
 // stat cell (incl. the whole stats cluster when every cell is unknown), the split bar's
 // you/protocol share and the {rate}-bearing step — never a fabricated 0% split, an
@@ -42,7 +42,6 @@ vi.mock('@/lib/data/site-data', async (importOriginal) => {
   return {
     ...actual,
     getReferral: async () => ({
-      owner: '',
       referralCode: null,
       ratePercent: referralState.ratePercent,
       totalEarnedUsd: referralState.totalEarnedUsd,

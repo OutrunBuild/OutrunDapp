@@ -1938,7 +1938,6 @@ export async function getReferral(): Promise<Referral | null> {
   );
   const ratePercent = snapshot?.ratePercent ?? null;
   return {
-    owner: '',
     referralCode: null,
     ratePercent,
     totalEarnedUsd: null,

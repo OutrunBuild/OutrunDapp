@@ -39,12 +39,11 @@ export type ReferralFriend = {
 };
 
 export type Referral = {
-  /** Link owner=sample account (owner is not in referral.json, derived from accounts to prevent drift between the two) */
-  owner: string;
-  /** Invite short code (sample slot; on-chain has no code→address registry yet).
-   *  null=onchain mode → the whole link panel renders nothing (never an empty-code link) */
+  /** Invite short code. There is no code→address registry on-chain yet, so this is always null
+   *  and the link panel then renders nothing (never an empty-code /ref/ link) */
   referralCode: string | null;
-  /** Rebate rate (percentage of total fees; onchain mode reads hook referrerRebateBps()).
+  /** Rebate rate (percentage of total fees; getReferralSnapshot on the hub chain multicalls the
+   *  hook's referrerRebateBps(), a global config identical for the zero address).
    *  null=snapshot read failed (unknown, never 0%) → rate cell / split you+protocol /
    *  {rate} step render no slot */
   ratePercent: number | null;
