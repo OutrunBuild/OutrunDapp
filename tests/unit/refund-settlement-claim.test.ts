@@ -9,7 +9,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 import { RefundSettlement } from '../../components/verse/refund-settlement';
-import { getVerseSession } from '../../components/global/write-session';
 
 const LAUNCHER = '0x0000000000000000000000000000000000000001';
 const POLEND = '0x0000000000000000000000000000000000000002';
@@ -73,17 +72,6 @@ vi.mock('@/components/global/use-execution-chain', () => ({
   useEnsureExecutionChain: () => async () => true,
 }));
 
-vi.mock('@/components/global/write-session', () => ({
-  getVerseSession: vi.fn(async () => ({
-    chainId: 421614,
-    verseId: '7',
-    launcher: LAUNCHER,
-    kernel: '0x000000000000000000000000000000000000000a',
-    contracts: { POLend: POLEND },
-    manifestVersion: 'v1-rc3',
-  })),
-}));
-
 vi.mock('@/lib/web3/active-provider', () => ({
   isWeb3Configured: () => true,
   getActiveEip1193Provider: () => ({ request: async () => '0x66eee' }),
@@ -132,11 +120,12 @@ describe('RefundSettlement claim-all flow', () => {
     expect(screen.getByText('Refund total').parentElement?.textContent).toMatch(/11\.00\sK/);
 
     fireEvent.click(cta);
-    // Wait for the review itself, not for the session read that precedes it: a dialog closed before
-    // its popup has committed never unmounts (Base UI runs the exit once, finds no element and never
-    // retries), and a `confirmed` flip landing in between strands the review's shell in the DOM.
+    // Wait for the review itself: a dialog closed before its popup has committed never unmounts
+    // (Base UI runs the exit once, finds no element and never retries), and a `confirmed` flip
+    // landing in between strands the review's shell in the DOM. The review opening is also the
+    // proof the claim assembled its spec: it stages one before the popup and reads nothing for
+    // it — every target comes from the deployment table.
     await screen.findByRole('dialog', {}, { timeout: 5_000 });
-    expect(getVerseSession).toHaveBeenCalled();
 
     act(() => {
       tx.display = 'confirmed';

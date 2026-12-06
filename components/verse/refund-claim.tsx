@@ -20,6 +20,7 @@ import type { Hex } from 'viem'
 import type { Locale, Participation } from '@/lib/data/site-data'
 import { encodeKernelExecute } from '@/lib/web3/kernel'
 import { getActiveEip1193Provider } from '@/lib/web3/active-provider'
+import { getClientChainConfig } from '@/lib/web3/chains'
 import {
   claimRefundCall,
   refundCall,
@@ -32,7 +33,6 @@ import { retireRefundClaim } from '../global/refund-claim-retirement'
 import { formatAmount } from '../global/signal-ui'
 import { useAccountCenter } from '../global/use-account-center'
 import { useEnsureExecutionChain } from '../global/use-execution-chain'
-import { getVerseSession } from '../global/write-session'
 import { useTxCenter, type WriteOutcome } from '../global/use-tx-center'
 import { useTxConfirm, TxConfirmDialog } from '../global/tx-confirm-dialog'
 import { TxProgressDialog } from '../global/tx-progress-dialog'
@@ -87,12 +87,20 @@ export function useRefundClaim(locale: Locale) {
         setResolveFailed(true)
         return undefined
       }
-      const session = await getVerseSession({
-        provider,
-        chains: [input.chainId],
-        eoa,
-        verseId: BigInt(input.verseId),
-      })
+      // The claim needs only what the deployment table names for this chain — the launcher,
+      // POLend and the kernel — so it reads nothing. A verse session would first resolve the
+      // tuple and the uAsset decimals: two static rounds for a send that uses neither.
+      const resolved = getClientChainConfig(input.chainId)
+      if (resolved.status !== 'ok' || resolved.config.contracts.status !== 'deployed') {
+        setResolveFailed(true)
+        return undefined
+      }
+      const contracts = resolved.config.contracts.addresses
+      const launcher = contracts.MemeverseLauncher as Hex | undefined
+      if (launcher == null) {
+        setResolveFailed(true)
+        return undefined
+      }
       const bigId = BigInt(input.verseId)
       // A confirmed claim is final per leg (one-shot): retire the claimed kinds from every
       // ledger surface now, so the receipt never sits over legs the lagging probe still
@@ -111,10 +119,10 @@ export function useRefundClaim(locale: Locale) {
       }
       const batch: BatchExecution[] = []
       for (const leg of input.legs) {
-        if (leg.kind === 'normal') batch.push(refundCall(session.launcher, bigId))
+        if (leg.kind === 'normal') batch.push(refundCall(launcher, bigId))
         else if (leg.kind === 'leverage')
-          batch.push(claimRefundCall(session.contracts.POLend as Hex, { verseId: bigId, to: eoa }))
-        else batch.push(refundPreorderCall(session.launcher, bigId))
+          batch.push(claimRefundCall(contracts.POLend as Hex, { verseId: bigId, to: eoa }))
+        else batch.push(refundPreorderCall(launcher, bigId))
       }
       setBatchLegs(input.legs)
       const base = {
@@ -123,14 +131,14 @@ export function useRefundClaim(locale: Locale) {
         minOutput: '—',
         slippageBps: 0,
         deadline: Math.floor(Date.now() / 1000) + 3600,
-        manifestVersion: session.manifestVersion,
+        manifestVersion: resolved.config.contracts.abiVersion,
         crossChain: false,
-        writeScope: { kind: 'portfolio' as const, chainId: session.chainId },
+        writeScope: { kind: 'portfolio' as const, chainId: input.chainId },
       }
       if (batch.length === 1) {
         return await confirm.request(
           {
-            expectedChainId: session.chainId,
+            expectedChainId: input.chainId,
             batchCallData: batch[0].callData,
             direct: { to: batch[0].target, data: batch[0].callData },
             ...base,
@@ -142,8 +150,8 @@ export function useRefundClaim(locale: Locale) {
       // so no single direct call covers them.
       return await confirm.request(
         {
-          kernel: session.kernel,
-          expectedChainId: session.chainId,
+          kernel: resolved.config.kernel7702Implementation as Hex,
+          expectedChainId: input.chainId,
           batchCallData: encodeKernelExecute(batch),
           calls: batch,
           ...base,

@@ -30,16 +30,6 @@ vi.mock('../../components/global/use-execution-chain', () => ({
   useEnsureExecutionChain: () => async () => true,
 }));
 
-vi.mock('../../components/global/write-session', () => ({
-  getVerseSession: async () => ({
-    launcher: '0x1111111111111111111111111111111111111111',
-    contracts: { POLend: '0x2222222222222222222222222222222222222222' },
-    kernel: '0x3333333333333333333333333333333333333333',
-    manifestVersion: 'v1',
-    chainId: 11155111,
-  }),
-}));
-
 vi.mock('../../components/global/use-tx-center', () => ({
   useTxCenter: () => ({
     display: 'idle',
