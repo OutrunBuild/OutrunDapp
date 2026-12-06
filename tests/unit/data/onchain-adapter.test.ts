@@ -375,6 +375,7 @@ describe('getChainVersePage server page', () => {
     const rows = [
       { raiseAsset: 'UUSD', participationSize: 100, participationSizeUsd: null },
       { raiseAsset: 'UUSD', participationSize: 50, participationSizeUsd: null },
+      { raiseAsset: 'UUSD', participationSize: null, participationSizeUsd: null },
       { raiseAsset: 'UETH', participationSize: 10, participationSizeUsd: null },
       { raiseAsset: 'UBNB', participationSize: 7, participationSizeUsd: null },
       { raiseAsset: null, participationSize: 9, participationSizeUsd: null },
@@ -383,10 +384,17 @@ describe('getChainVersePage server page', () => {
       calls.push(asset);
       return asset === 'UUSD' ? 1 : asset === 'UETH' ? 2000 : null;
     });
-    // One price read per distinct asset (Set order); UBNB unpriced and the unresolved
-    // address keep the null key — those rows sink in the size sort.
+    // One price read per distinct asset (Set order); UBNB unpriced, the unresolved
+    // address and the uncomputed raw size keep the null key — those rows sink in the size sort.
     expect(calls).toEqual(['UUSD', 'UETH', 'UBNB']);
-    expect(rows.map((row) => row.participationSizeUsd)).toEqual([100, 50, 20_000, null, null]);
+    expect(rows.map((row) => row.participationSizeUsd)).toEqual([
+      100,
+      50,
+      null,
+      20_000,
+      null,
+      null,
+    ]);
   });
 
   it('chain-0 probe returns the static option set with zero reads', async () => {

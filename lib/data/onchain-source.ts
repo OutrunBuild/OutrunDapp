@@ -490,7 +490,8 @@ type VerseSiblingSidecar = {
 
 /** The `size` axis ranks the raise's USD value (same axis as the rank table's cross-asset
  *  merge): uAsset sums of different raise assets are only comparable priced. An unpriced or
- *  unresolved asset leaves the key null and the size sort sinks those rows. */
+ *  unresolved asset — or a row whose raw size has not been computed — leaves the key null
+ *  and the size sort sinks those rows. */
 export async function applySizeUsdKey(
   rows: Verse[],
   priceOf: (asset: string) => Promise<number | null>,
@@ -500,7 +501,8 @@ export async function applySizeUsdKey(
     const usd = await priceOf(asset);
     if (usd == null) continue;
     for (const row of rows) {
-      if (row.raiseAsset === asset) row.participationSizeUsd = row.participationSize * usd;
+      if (row.raiseAsset === asset && row.participationSize != null)
+        row.participationSizeUsd = row.participationSize * usd;
     }
   }
 }

@@ -369,7 +369,7 @@ function blankVerse(id: string, chainId: number, stage: VerseStage): Verse {
     normalRaised: 0,
     leverageInterest: 0,
     preorderRaised: 0,
-    participationSize: 0,
+    participationSize: null,
     participationSizeUsd: null,
     raiseAsset: null,
     normalProgress: null,
@@ -457,7 +457,7 @@ function hydrateRow(
     normalRaised: normal,
     leverageInterest: leverage,
     preorderRaised: preorder,
-    participationSize: sizeBase ?? 0,
+    participationSize: sizeBase,
     participationSizeUsd: sizeBase != null && usdPrice != null ? sizeBase * usdPrice : null,
     minSuccessThreshold: threshold,
     // No derivable threshold -> the ratio is unknown, not 0% (the slot renders unavailable).

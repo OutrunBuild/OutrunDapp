@@ -119,8 +119,21 @@ describe('sortVerses', () => {
       sampleVerse({ id: 'a', participationSize: 182_000, participationSizeUsd: null }),
       sampleVerse({ id: 'b', participationSize: 27_000, participationSizeUsd: null }),
       sampleVerse({ id: 'c', participationSize: 562_000, participationSizeUsd: null }),
+      // An uncomputed raw size is unknown, not zero — it sinks like every nullable key.
+      sampleVerse({ id: 'x', participationSize: null, participationSizeUsd: null }),
     ];
-    expect(sortVerses(verses, 'size', 'desc').map((verse) => verse.id)).toEqual(['c', 'a', 'b']);
+    expect(sortVerses(verses, 'size', 'desc').map((verse) => verse.id)).toEqual([
+      'c',
+      'a',
+      'b',
+      'x',
+    ]);
+    expect(sortVerses(verses, 'size', 'asc').map((verse) => verse.id)).toEqual([
+      'b',
+      'a',
+      'c',
+      'x',
+    ]);
   });
 
   it('progress sorts by the larger of the two thresholds', () => {

@@ -95,8 +95,9 @@ export type Verse = SourceRecord & {
    *  counted as raised size. Cross-chain: the sum of every readable landed chain's legs —
    *  same metric as the rank table's `verse_totals.size_uasset` (sum over stored rows), so
    *  db and live rungs rank one verse identically. List assemblies overwrite the
-   *  single-chain placeholder from `toVerse` with the cross-chain sum. */
-  participationSize: number;
+   *  single-chain placeholder from `toVerse` with the cross-chain sum. null = the db row's
+   *  size has not been computed yet; the size axis sinks it instead of ranking it as 0. */
+  participationSize: number | null;
   /** participationSize × the raise asset's USD price — the `size` sort compares this (uAsset
    *  sums of different assets are only comparable priced, same axis as the rank table's
    *  cross-asset merge). null = unpriced; the size sort sinks nulls. */

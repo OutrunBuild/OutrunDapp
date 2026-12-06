@@ -51,10 +51,10 @@ export function compareVerses(a: Verse, b: Verse, sort: string, order: VerseSort
     // Both unpriced (price feed down): fall back to the raw sum so the order never collapses
     // to input order; a single unpriced row still sinks — it is genuinely incomparable.
     if (a.participationSizeUsd == null && b.participationSizeUsd == null)
-      return direction * (a.participationSize - b.participationSize);
+      return nullableNumberOrder(direction, a.participationSize, b.participationSize);
     return nullableNumberOrder(direction, a.participationSizeUsd, b.participationSizeUsd);
   }
-  return direction * (a.participationSize - b.participationSize);
+  return nullableNumberOrder(direction, a.participationSize, b.participationSize);
 }
 
 export function sortVerses(verses: Verse[], sort: string, order: VerseSortOrder) {

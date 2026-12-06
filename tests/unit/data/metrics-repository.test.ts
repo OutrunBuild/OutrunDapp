@@ -580,7 +580,9 @@ describe('ranked repository', () => {
     const byId = new Map(page.rows.map((row) => [row.id, row]));
 
     expect(byId.get('1')!.omniRaised).toBe(3);
+    expect(byId.get('1')!.participationSize).toBe(3);
     expect(byId.get('2')!.omniRaised).toBeNull();
+    expect(byId.get('2')!.participationSize).toBeNull();
   });
 
   it('opens the breaker on the first database failure and recovers after a half-open probe', async () => {
