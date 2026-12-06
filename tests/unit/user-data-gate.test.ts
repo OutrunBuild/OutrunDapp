@@ -102,12 +102,12 @@ describe('no-user-participation state (disconnected SSR)', () => {
   });
 });
 
-// 2026-10-15 user ruling: zero-data portfolio sections render nothing at all — no empty
+// Zero-data portfolio sections render nothing at all — no empty
 // shell cards, no zero-value placeholders
 import { AssetsZone } from '../../components/portfolio/assets-zone';
 import { ParticipationsZone } from '../../components/portfolio/participations-zone';
 
-describe('zero-data portfolio zones unmount (2026-10-15 user ruling)', () => {
+describe('zero-data portfolio zones unmount', () => {
   it('participations zone renders nothing with zero rows', () => {
     const html = renderToString(
       createElement(ParticipationsZone, { locale: 'en', rows: [], candidates: [] }),
@@ -133,11 +133,11 @@ describe('zero-data portfolio zones unmount (2026-10-15 user ruling)', () => {
   });
 });
 
-// ExploreCta (2026-10-15 user ruling): connected wallet with every portfolio zone empty keeps
+// ExploreCta: connected wallet with every portfolio zone empty keeps
 // exactly one action — the jump-to-discovery CTA
 import { ExploreCta } from '../../components/global/connect-wallet-cta';
 
-describe('ExploreCta (2026-10-15 user ruling)', () => {
+describe('ExploreCta', () => {
   it('renders the explore jump with its note when connected', () => {
     mockConnected = true;
     const html = renderToString(createElement(ExploreCta, { locale: 'en' }));
@@ -154,7 +154,7 @@ describe('ExploreCta (2026-10-15 user ruling)', () => {
     expect(html).not.toContain('connect-cta');
   });
 
-  // 2026-10-31 fix: the gate subscribes to the two-source live presence aggregate — a wallet
+  // The gate subscribes to the two-source live presence aggregate — a wallet
   // with landed ledger rows (assets/savings/CDP/vault/actions) must not see the empty-state
   // card, even when the participations scan found nothing on its chain
   it('renders nothing when the ledger probe landed rows (presence aggregate)', () => {

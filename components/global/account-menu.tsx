@@ -31,8 +31,7 @@ import { formatHex } from './signal-ui'
  * (Account / Portfolio / Disconnect) instead of the old Login dialog.
  * Trigger skin matches the Login button (wallet-control ax-ghost-cta);
  * menu skin follows the locale-menu dropdown anatomy.
- * Mounted only on onchain builds when connected (same gate as the old
- * IdentityButton — useUser must never run in e2e shells).
+ * Mounted only when connected — useUser must never run in test/e2e shells.
  */
 export function AccountMenu({
   locale,

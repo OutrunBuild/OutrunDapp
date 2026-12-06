@@ -66,7 +66,7 @@ export function useWalletSelectorOpen(): [boolean, (open: boolean) => void] {
   ];
 }
 
-/** Dialog host: mount once per page (inside WalletControl); null on non-onchain builds. */
+/** Dialog host: mount once per page (inside WalletControl); null when web3 is not configured. */
 export function WalletSelectorHost({ locale }: { locale: Locale }) {
   const [open, setOpen] = useWalletSelectorOpen();
   return <WalletSelectorDialog locale={locale} open={open} onOpenChange={setOpen} />;

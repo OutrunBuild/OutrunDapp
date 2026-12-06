@@ -17,10 +17,13 @@ import { formatHex } from './signal-ui'
 
 /**
  * Connected onchain identity label: Google name (else email), X @username
- * (else name), MetaMask falls back to the address. Mounted only on onchain
- * builds (e2e shells have no PrivyProvider, so useUser must never run
- * there) and only when connected. The aria-label carries the same string as
- * the visible text (WCAG 2.5.3: accessible name contains visible label).
+ * (else name), MetaMask falls back to the address. The label renders only
+ * when connected; the hook itself runs in every tree — without
+ * NEXT_PUBLIC_PRIVY_APP_ID the SDK context default answers (`authenticated`
+ * false, `user` null), pinned against the real SDK by
+ * tests/unit/web3/privy-out-of-provider.test.ts. The aria-label carries the
+ * same string as the visible text (WCAG 2.5.3: accessible name contains
+ * visible label).
  */
 function useIdentityLabel(fallbackAddress: string): string {
   const { user, authenticated } = usePrivy()
