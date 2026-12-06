@@ -54,6 +54,7 @@ import { useVerseLive } from './genesis-live'
 import {
   getVerseSession,
   prefetchVerseSession,
+  primeTokenDecimals,
   probeVerseChain,
   VerseChainError,
   type VerseWriteContext,
@@ -323,8 +324,12 @@ export function ParticipationPanel({
     const client = browserClient
     const reader: ContractReader = { read: (params) => client.readContract(params) as Promise<unknown> }
     void (async () => {
-      // One parallel read per payable token (decimals come from the chain+token cache): a
-      // per-token serial loop turns N tokens into N wallet round trips on every selection.
+      // One parallel read per payable token: a per-token serial loop turns N tokens into N
+      // round trips on every selection. The decimals this read lands are seeded into the
+      // chain+token cache the write's session resolves from too, so a click that finds the
+      // session cold (the wallet had not followed the page chain) reads the tuple and the
+      // allowance only. Seeding only — a stalled browser channel never holds the click: it
+      // then reads its decimals over the wallet provider, as it always did.
       const rows = await Promise.all(
         [...targets].map(async ([symbol, addr]) => {
           try {
@@ -335,7 +340,10 @@ export function ParticipationPanel({
                 functionName: 'balanceOf',
                 args: [eoa],
               }),
-              readErc20Meta(reader, addr as Hex).then((meta) => meta.decimals),
+              readErc20Meta(reader, addr as Hex).then((meta) => {
+                primeTokenDecimals(chainId, addr as Hex, meta.decimals);
+                return meta.decimals;
+              }),
             ])
             return [symbol, { base: BigInt(String(raw)), decimals }] as const
           } catch {

@@ -13,6 +13,7 @@ import {
   handOffAlignedChain,
   invalidateUndeployedVerseSession,
   prefetchVerseSession,
+  primeTokenDecimals,
   probeVerseChain,
   VerseChainError,
 } from '../../components/global/write-session';
@@ -229,6 +230,39 @@ describe('getTokenDecimals: ERC20 precision is a deployment constant', () => {
     await expect(getTokenDecimals(reader, 97, other)).rejects.toThrow('decode');
     const healthy = { read: async () => 18n };
     await expect(getTokenDecimals(healthy, 97, other)).resolves.toBe(18);
+  });
+});
+
+describe('primeTokenDecimals: a value another channel already read seeds the cache', () => {
+  it('serves a primed value to the next caller without a read', async () => {
+    let calls = 0;
+    const reader = {
+      read: async () => {
+        calls += 1;
+        return 6n;
+      },
+    };
+    const token = '0x7777777777777777777777777777777777777777' as Hex;
+    primeTokenDecimals(97, token, 6);
+    await expect(getTokenDecimals(reader, 97, token)).resolves.toBe(6);
+    expect(calls).toBe(0);
+  });
+
+  it('leaves an entry already in flight alone: its own caller settles on its own read', async () => {
+    let release: (value: bigint) => void = () => undefined;
+    const walletReader = {
+      read: () =>
+        new Promise<bigint>((resolve) => {
+          release = resolve;
+        }),
+    };
+    const token = '0x6666666666666666666666666666666666666666' as Hex;
+    const inFlight = getTokenDecimals(walletReader, 97, token);
+    primeTokenDecimals(97, token, 18);
+    release(6n);
+    await expect(inFlight).resolves.toBe(6);
+    // The settled wallet read holds the slot: a later caller reuses it.
+    await expect(getTokenDecimals({ read: async () => 0n }, 97, token)).resolves.toBe(6);
   });
 });
 

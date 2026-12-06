@@ -1,12 +1,13 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { createPublicClient, custom, formatUnits, type Hex } from 'viem';
+import { createPublicClient, custom, formatUnits, type Chain, type Hex } from 'viem';
 
 import type { Locale } from '@/lib/data/site-data';
 import { psmAbi } from '@/lib/web3/abis';
 import { executionChainId, getClientChainConfig } from '@/lib/web3/chains';
 import { getActiveEip1193Provider } from '@/lib/web3/active-provider';
+import { getBrowserReadClient } from '@/lib/web3/browser-rpc';
 import { encodeKernelExecute } from '@/lib/web3/kernel';
 import { toBaseUnits } from '@/lib/web3/base-units';
 import {
@@ -28,9 +29,49 @@ import { useTxCenter, type WriteSpec } from './use-tx-center';
 import { specMatches } from './write-prewarm';
 
 /**
+ * Both directions' allowance over the wallet provider, probed only while the wallet sits on
+ * `chainId`: the provider serves no other chain, and stamping another chain's legs with this
+ * chain id would let the click skip a required approval. Check-then-read — the live chain is
+ * probed again once the reads land, and a wallet chain move inside the window drops them.
+ */
+async function warmAllowances(
+  provider: NonNullable<ReturnType<typeof getActiveEip1193Provider>>,
+  chain: Chain,
+  eoa: Hex,
+  reserveToken: Hex,
+  uAsset: Hex,
+  psm: Hex,
+  chainId: number,
+): Promise<Partial<Record<Hex, bigint>>> {
+  const client = createPublicClient({
+    chain,
+    transport: custom({ request: provider.request }),
+  });
+  const reader: ContractReader = {
+    read: (readParams) => client.readContract(readParams) as Promise<unknown>,
+  };
+  const [reserveAllowance, uAssetAllowance] = await Promise.all([
+    readAllowances(reader, eoa, [{ token: reserveToken, spender: psm }])
+      .then(([value]) => value)
+      .catch(() => null),
+    readAllowances(reader, eoa, [{ token: uAsset, spender: psm }])
+      .then(([value]) => value)
+      .catch(() => null),
+  ]);
+  const liveAfter = Number.parseInt(String(await provider.request({ method: 'eth_chainId' })), 16);
+  if (liveAfter !== chainId) return {};
+  const allowance: Partial<Record<Hex, bigint>> = {};
+  if (reserveAllowance != null) allowance[reserveToken] = reserveAllowance;
+  if (uAssetAllowance != null) allowance[uAsset] = uAssetAllowance;
+  return allowance;
+}
+
+/**
  * Shared PSM face-value swap flow (Faucet Get-UUSD dialog + Portfolio Mint dialog).
  * Static reads (PSM pair addresses, token decimals) are pre-read once per account/chain
- * and cached; the click path only probes the mutable allowance and fires the wallet.
+ * over the browser RPC — wallet-independent, so they warm whatever chain the wallet sits on —
+ * and cached; the click path only probes the mutable allowance over the wallet provider and
+ * fires the wallet.
  * The review object is a state-machine anchor only: no estimateGas/balance read happens on
  * the click path (a rendered fee row comes from useGasQuote inside the review dialogs).
  * The two dialogs keep their own copy and layout; only the pipeline is shared.
@@ -81,7 +122,10 @@ export function usePsmSwap(
 
   // Pre-read static PSM data once the account/chain is known (async-* waterfall rule:
   // independent reads in one Promise.all, started before the click so the click path
-  // needs only the mutable allowance probe).
+  // needs only the mutable allowance probe). The pair addresses and decimals are deployment
+  // constants: they ride the browser RPC, which serves this chain whatever chain the wallet
+  // sits on. The mutable allowance stays on the wallet provider — the channel the click reads
+  // it on — and is warmed only while the wallet sits on this chain.
   useEffect(() => {
     if (center.source !== 'real' || !connected || targetChainId == null || center.address == null) {
       setPairCache(null);
@@ -91,61 +135,56 @@ export function usePsmSwap(
     const chainId = executionChainId(targetChainId);
     const eoa = center.address;
     const resolved = getClientChainConfig(chainId);
-    if (!provider || resolved.status !== 'ok' || resolved.config.contracts.status !== 'deployed')
-      return;
+    if (resolved.status !== 'ok' || resolved.config.contracts.status !== 'deployed') return;
     const psm = resolved.config.contracts.addresses[`OutrunPSM.${uAssetSymbol}`] as
       | Hex
       | undefined;
     if (!psm) return;
+    // Without a browser endpoint the statics have no wallet-independent channel: the cache
+    // stays cold and the click reads them inline.
+    const browser = getBrowserReadClient(chainId);
+    if (!browser) return;
     let cancelled = false;
-    const client = createPublicClient({
-      chain: resolved.config.viemChain,
-      transport: custom({ request: provider.request }),
-    });
-    const reader: ContractReader = {
-      read: (readParams) => client.readContract(readParams) as Promise<unknown>,
+    const staticReader: ContractReader = {
+      read: (readParams) => browser.readContract(readParams) as Promise<unknown>,
     };
     void (async () => {
       try {
-        // The pre-read rides the wallet provider, which serves only the wallet's live chain:
-        // a Mint chain other than that one would cache another chain's token/allowance
-        // legs. Skip the warm-up; the click switches first and reads inline.
-        const live = Number.parseInt(String(await provider.request({ method: 'eth_chainId' })), 16);
-        if (live !== chainId) {
-          if (!cancelled) setPairCache(null);
-          return;
-        }
-        const [reserveToken, uAsset] = (await Promise.all([
-          reader.read({ address: psm, abi: psmAbi, functionName: 'reserveToken' }),
-          reader.read({ address: psm, abi: psmAbi, functionName: 'uAsset' }),
-        ])) as [Hex, Hex];
-        const [{ decimals: reserveDecimals }, { decimals: uAssetDecimals }] = await Promise.all([
-          readErc20Meta(reader, reserveToken),
-          readErc20Meta(reader, uAsset),
+        // The wallet's live chain is probed beside the pair: only a wallet already on this
+        // chain gets its allowances warmed, in the decimals' round over the wallet provider.
+        const [[reserveToken, uAsset], live] = await Promise.all([
+          Promise.all([
+            staticReader.read({ address: psm, abi: psmAbi, functionName: 'reserveToken' }),
+            staticReader.read({ address: psm, abi: psmAbi, functionName: 'uAsset' }),
+          ]) as Promise<[Hex, Hex]>,
+          provider
+            ? provider
+                .request({ method: 'eth_chainId' })
+                // A wallet that answers nothing (locked, reconnecting) only forgoes the
+                // allowance warm-up: the statics are this read's to give regardless.
+                .then((value) => Number.parseInt(String(value), 16))
+                .catch(() => null)
+            : Promise.resolve(null),
         ]);
-        // Warm the mutable allowance for both directions in the same tick. The click reuses
-        // it when it already covers and re-probes silently in the background — the popup
-        // never waits for this read.
-        const [reserveAllowance, uAssetAllowance] = await Promise.all([
-          readAllowances(reader, eoa as Hex, [{ token: reserveToken, spender: psm }])
-            .then(([value]) => value)
-            .catch(() => null),
-          readAllowances(reader, eoa as Hex, [{ token: uAsset, spender: psm }])
-            .then(([value]) => value)
-            .catch(() => null),
-        ]);
-        // The probe above is check-then-read: a wallet chain move inside the read window
-        // would stamp another chain's legs with this chain id. Verify the live chain again
-        // before caching; a mismatch simply leaves the cache cold (the click reads inline).
-        const liveAfter = Number.parseInt(String(await provider.request({ method: 'eth_chainId' })), 16);
-        if (liveAfter !== chainId) {
-          if (!cancelled) setPairCache(null);
-          return;
-        }
+        const [{ decimals: reserveDecimals }, { decimals: uAssetDecimals }, allowance] =
+          await Promise.all([
+            readErc20Meta(staticReader, reserveToken),
+            readErc20Meta(staticReader, uAsset),
+            // A wallet chain move or a failed re-probe leaves the statics in place with no
+            // warmed allowance — the click probes it.
+            provider != null && live === chainId
+              ? warmAllowances(
+                  provider,
+                  resolved.config.viemChain,
+                  eoa as Hex,
+                  reserveToken,
+                  uAsset,
+                  psm,
+                  chainId,
+                ).catch(() => ({}))
+              : {},
+          ]);
         if (!cancelled) {
-          const allowance: Partial<Record<Hex, bigint>> = {};
-          if (reserveAllowance != null) allowance[reserveToken] = reserveAllowance;
-          if (uAssetAllowance != null) allowance[uAsset] = uAssetAllowance;
           setPairCache({
             chainId,
             address: eoa,
@@ -175,8 +214,8 @@ export function usePsmSwap(
   type Prepared = { spec: WriteSpec; chainId: number; pair: PairInfo }
   type StartOptions = {
     previewQuote?: boolean
-    /** Receipt-echo pair resolved on the click path (needed when the pre-read was skipped
-     *  because the wallet sat on another chain). */
+    /** Receipt-echo pair resolved on the click path (needed until the pre-read lands — or
+     *  for a chain with no browser endpoint, where it never does). */
     onResolvedPair?: (pair: PairInfo) => void
     /** A spec prewarmed while the draft was still (Layer 2). Used only when it was built
      *  for the chain this click executes on. */
@@ -209,12 +248,15 @@ export function usePsmSwap(
     const kernel = resolved.config.kernel7702Implementation as Hex
     if (!psm) return null
     // Static pair data comes from the pre-read cache; only the mutable allowance is
-    // probed on the click path. A missing cache (pre-read still in flight) falls back
-    // to the same reads inline so the click never dead-ends.
+    // probed on the click path. A missing cache (pre-read still in flight, or no browser
+    // endpoint for the chain) falls back to the same reads inline so the click never dead-ends.
     let reserveToken: Hex
     let uAsset: Hex
     let reserveDecimals: number
     let uAssetDecimals: number
+    // The pay leg's allowance when the pair had to be read inline: it depends on the pair
+    // addresses alone, so it rides beside the decimals instead of waiting a round for them.
+    let inlineAllowance: bigint | null = null
     if (
       pairCache != null &&
       pairCache.chainId === chainId &&
@@ -238,12 +280,17 @@ export function usePsmSwap(
       ])) as [Hex, Hex]
       reserveToken = warmReserve
       uAsset = warmUAsset
-      const [reserveMeta, uAssetMeta] = await Promise.all([
+      const inlinePayToken = mode === 'mint' ? reserveToken : uAsset
+      const [reserveMeta, uAssetMeta, probedAllowance] = await Promise.all([
         readErc20Meta(warmReader, reserveToken),
         readErc20Meta(warmReader, uAsset),
+        readAllowances(warmReader, eoa, [{ token: inlinePayToken, spender: psm }]).then(
+          ([value]) => value ?? null,
+        ),
       ])
       reserveDecimals = reserveMeta.decimals
       uAssetDecimals = uAssetMeta.decimals
+      inlineAllowance = probedAllowance
     }
     const payDecimals = mode === 'mint' ? reserveDecimals : uAssetDecimals
     const client = createPublicClient({
@@ -279,7 +326,12 @@ export function usePsmSwap(
     }
     const cachedAllowance = allowanceCacheKey?.allowance[payToken]
     let allowance: bigint
-    if (cachedAllowance != null && cachedAllowance >= amountIn) {
+    if (inlineAllowance != null) {
+      allowance = inlineAllowance
+      // A pre-read that landed while this build was reading still gets the value: the next
+      // click on a covering allowance then skips its probe.
+      mergeAllowance(payToken, inlineAllowance)
+    } else if (cachedAllowance != null && cachedAllowance >= amountIn) {
       allowance = cachedAllowance
       const refreshReader: ContractReader = {
         read: (readParams) => client.readContract(readParams) as Promise<unknown>,
@@ -409,8 +461,8 @@ export function usePsmSwap(
         setResolveFailed(true)
         return
       }
-      // A cross-chain Mint skips the pre-read (the wallet provider cannot read another
-      // chain), so the host's receipt echo needs this pair before the write opens.
+      // The host's receipt echo reads the hook's pair, null until the pre-read lands: hand it
+      // the pair this click resolved before the write opens.
       options?.onResolvedPair?.(prepared.pair)
       await confirm.request(prepared.spec, {
         onOutcome: (outcome) => {

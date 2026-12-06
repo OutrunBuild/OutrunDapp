@@ -332,3 +332,18 @@ export function getTokenDecimals(
   }
   return promise;
 }
+
+/**
+ * 把别的通道已经读到的精度放进同一个 chain+token 缓存：展示读（浏览器读通道）落地后，
+ * 点击链路直接复用这个已结算的静态事实。只做播种——在途或已结算的条目不动，调用方也
+ * 不会因此等待另一条通道的读：浏览器端点劣化时，点击链路仍走钱包 provider 自己读。
+ */
+export function primeTokenDecimals(chainId: number, token: Hex, decimals: number): void {
+  const key = `${chainId}:${token.toLowerCase()}`;
+  if (decimalsCache.has(key)) return;
+  decimalsCache.set(key, Promise.resolve(decimals));
+  if (decimalsCache.size > MAX_DECIMALS) {
+    const oldest = decimalsCache.keys().next();
+    if (!oldest.done && oldest.value !== key) decimalsCache.delete(oldest.value);
+  }
+}
