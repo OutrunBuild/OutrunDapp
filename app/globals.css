@@ -12322,19 +12322,19 @@ button.pf-action__link {
 }
 
 .pf-vault .pf-table col.pf-vault__col-verse {
-  width: 20.27%;
+  width: 19.73%;
 }
 
 .pf-vault .pf-table col.pf-vault__col-shares {
-  width: 20.98%;
+  width: 22.63%;
 }
 
 .pf-vault .pf-table col.pf-vault__col-apr {
-  width: 20.98%;
+  width: 20.59%;
 }
 
 .pf-vault .pf-table col.pf-vault__col-redeems {
-  width: 24.4%;
+  width: 23.68%;
 }
 
 /* Same constant-column treatment as the positions action column (Withdraw + Stake pair) */
