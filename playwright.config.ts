@@ -4,14 +4,16 @@ import { defineConfig } from '@playwright/test';
 // deterministic sample build to screenshot: this config drives a running onchain server and
 // asserts structure + accessibility, never pixels.
 //
-//   E2E_BASE_URL=http://127.0.0.1:3000 pnpm test:e2e
+//   E2E_BASE_URL=http://localhost:3000 pnpm test:e2e
 //
 // The server is not managed here (same contract as playwright.wallet.config.ts); start it with
-// `pnpm dev` or `pnpm build && pnpm start` and point E2E_BASE_URL at it. Fail closed when the
-// variable is missing instead of silently driving whatever occupies a default port.
+// `pnpm dev` or `pnpm build && pnpm start` and point E2E_BASE_URL at it. Under `pnpm dev` the
+// origin must be localhost exactly: next dev blocks its runtime resources for other origins, so
+// a 127.0.0.1 page never hydrates. Fail closed when the variable is missing instead of silently
+// driving whatever occupies a default port.
 if (!process.env.E2E_BASE_URL) {
   throw new Error(
-    'E2E_BASE_URL must point at a running onchain server (e.g. http://127.0.0.1:3000)',
+    'E2E_BASE_URL must point at a running onchain server (e.g. http://localhost:3000)',
   );
 }
 const BASE = process.env.E2E_BASE_URL;

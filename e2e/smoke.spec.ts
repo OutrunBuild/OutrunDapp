@@ -2,9 +2,11 @@ import { expect, test } from '@playwright/test';
 import { FALLBACK_PAGES, PAGES, ZH_PAGES } from './pages';
 
 // Testnet smoke: every route must come back from the running onchain server with its shell
-// rendered and no uncaught client error. Numbers are live chain data, so nothing here pins a
-// value — presentation correctness is covered by unit/component tests, and visual acceptance
-// runs manually (agent-browser) against the same testnet.
+// rendered and no uncaught client error, and the client must actually hydrate — every other
+// assertion here passes on a never-hydrated shell (127.0.0.1 under next dev), so hydration
+// gets its own test. Numbers are live chain data, so nothing here pins a value — presentation
+// correctness is covered by unit/component tests, and visual acceptance runs manually
+// (agent-browser) against the same testnet.
 
 for (const { name, path } of [...PAGES, ...ZH_PAGES]) {
   test(`${name} loads with the product shell`, async ({ page }) => {
@@ -17,6 +19,26 @@ for (const { name, path } of [...PAGES, ...ZH_PAGES]) {
     expect(errors, `${name} uncaught client errors`).toEqual([]);
   });
 }
+
+// The client committing is what separates a live page from a decorated SSR shell. The observed
+// failure mode is silent: scripts load and hydrateRoot even runs, but the tree never commits
+// (next dev blocks Origin-bearing requests for origins outside its allowlist, so a 127.0.0.1
+// page hangs with the Login placeholder stuck and every assertion above passing on that dead
+// DOM). Only the per-node __reactFiber$ key proves a committed tree — the __reactContainer$
+// key is stamped on hydrateRoot() even when hydration never lands, so accepting it would be a
+// false green. A hydration-mismatch fallback to client render also passes: this test pins
+// liveness, not mismatch-freedom.
+test('the home page client actually hydrates', async ({ page }) => {
+  await page.goto('/', { waitUntil: 'domcontentloaded' });
+  await page.waitForFunction(
+    () => {
+      const nodes = [document.body, ...document.body.querySelectorAll('*')];
+      return nodes.some((node) => Object.keys(node).some((key) => key.startsWith('__reactFiber$')));
+    },
+    undefined,
+    { timeout: 45_000 },
+  );
+});
 
 for (const { name, path } of FALLBACK_PAGES) {
   test(`${name} renders the not-found boundary`, async ({ page }) => {
