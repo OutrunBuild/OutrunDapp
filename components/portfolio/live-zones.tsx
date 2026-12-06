@@ -1,15 +1,14 @@
 'use client'
 
 /**
- * Live overlays for the portfolio page's personal zones (onchain builds): each wrapper mounts
- * the shared ledger probe (live-balances.ts — one network run per account+chain, all chains
- * merged) and swaps the
- * zone's SSR props for the landed rows; before the probe lands (or without a connected wallet, where the
- * probe is inert) the SSR props render unchanged, so sample baselines keep their samples and
- * onchain SSR keeps its accountless empty faces. Every wrapper stays inside UserDataGate on the
- * page — a disconnected wallet never mounts a probe.
+ * Live overlays for the portfolio page's personal zones: each wrapper mounts the shared ledger
+ * probe (live-balances.ts — one network run per account+chain, all chains merged) and swaps the
+ * zone's SSR props for the landed rows; before the probe lands (or without a connected wallet,
+ * where the probe is inert) the SSR props render unchanged, keeping their accountless empty
+ * faces. Every wrapper stays inside UserDataGate on the page — a disconnected wallet never
+ * mounts a probe.
  *
- * Chain scope: the page is all-chain (brief portfolio.md A3; user ruling 2026-11-22) — the
+ * Chain scope: the page is all-chain (brief portfolio.md A3) — the
  * ledger probes every landed chain and merges the rows, each tagged with its chain, so what the
  * page shows never depends on the chain selector. Actions pick their own chain (Mint's chain
  * chips, Bridge's From/To, row-bound CDP/USR/Exit writes). The
@@ -206,7 +205,7 @@ export function LiveActionZone({
 }) {
   const all = useAllChainLedger(usdPrices, verseHeads, graphEndpoints)
   const actions = all.landed ? all.actions : ssrActions
-  // Refund rows are the to-do zone's second kind (user ruling): the ledger has no SSR face for
+  // Refund rows are the to-do zone's second kind: the ledger has no SSR face for
   // them, so nothing landed yet means none to show.
   const refunds = all.landed ? all.refunds : []
   return (

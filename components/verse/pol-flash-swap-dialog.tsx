@@ -52,9 +52,8 @@ import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 
 /**
  * Flash Swap action dialog: YT's dedicated tool, living on the Tokenization page's YT well.
- * Mechanism (see docs/superpowers/specs/2026-11-01-flash-swap-dual-asset-design.md):
- * the flash router reuses PT/POL liquidity and both directions specify the YT amount —
- * buy=receive y YT and pay y−R POL, sell=pay y YT and receive y−Q POL.
+ * Mechanism: the flash router reuses PT/POL liquidity and both directions specify the YT
+ * amount — buy=receive y YT and pay y−R POL, sell=pay y YT and receive y−Q POL.
  *
  * Quote side is selectable: uAsset (default) or POL. uAsset mode composes a POL/uAsset
  * wrapper leg with the PT/POL flash leg in one atomic session batch; both legs' bounds come
@@ -151,9 +150,9 @@ export function PolFlashSwapDialog({
 
   const ytSymbol = `YT-${verse.symbol}`
   const polSymbol = `POL-${verse.symbol}`
-  // Short forms live ONLY in the details dl (2026-11-07 用户裁定: the rate/bound rows drop
+  // Short forms live ONLY in the details dl (the rate/bound rows drop
   // the verse-suffix — the freed width fits the dollar paren on the rate line). Fields,
-  // selector, review and receipt keep the full symbol (same-day user ruling).
+  // selector, review and receipt keep the full symbol.
   const ytShort = 'YT'
   const polShort = 'POL'
   const uAssetSymbol = verse.raiseAsset ?? ''
@@ -301,7 +300,7 @@ export function PolFlashSwapDialog({
           locale,
         )} ${asset === 'pol' ? polShort : uAssetSymbol}`
 
-  // USD echo for the ASSET side, POL mode only (2026-11-06 用户裁定 two rounds: a bare POL
+  // USD echo for the ASSET side, POL mode only (a bare POL
   // figure is unreadable — the dollar value is the comprehension layer; but uAsset IS the
   // dollar-terms asset, so echoing dollars under a UUSD figure is redundancy).
   const assetSideNumber = mode === 'buy' ? payNumber : receiveNumber
@@ -372,7 +371,7 @@ export function PolFlashSwapDialog({
               ? '--'
               : `${fmtTokenAmountExact(freshBound, boundDecimals, locale)} ${boundSymbol}`,
         },
-        // No fee/residue rows (2026-11-06/07 用户裁定): the fee rides the PT-leg full
+        // No fee/residue rows: the fee rides the PT-leg full
         // notional and reads as noise; the residue is dust nobody decides on.
         rows: [],
       },
@@ -705,8 +704,8 @@ export function PolFlashSwapDialog({
                 {copy.swapRate}
                 <SettingsTip text={copy.flashRateTip} />
               </dt>
-              {/* Always YT-direction (2026-11-06 用户裁定: no direction flip). Short
-                  symbols (2026-11-07 用户裁定: YT/POL drop the verse-suffix) leave room
+              {/* Always YT-direction (no direction flip). Short
+                  symbols (YT/POL drop the verse-suffix) leave room
                   for the dollar paren ON the line — one composite, no toggle, no sub-line.
                   POL mode carries the dollar (POL is not dollar-terms); uAsset mode does
                   not (UUSD already is). */}
@@ -720,11 +719,10 @@ export function PolFlashSwapDialog({
                 </span>
               </dd>
             </div>
-            {/* YT nominal (2026-11-07 用户裁定, final: sits ADJACENT to the rate — both are
+            {/* YT nominal (sits ADJACENT to the rate — both are
                 per-1-YT valuations, read as one pair; the bound row follows. Same ledger
                 anatomy as the wells so the number matches what the user just saw there.
-                uAsset terms ONLY, no dollar paren — the same-day dollar-paren round was
-                reverted by the user viewing it; a second figure on the row reads as
+                uAsset terms ONLY, no dollar paren — a second figure on the row reads as
                 clutter, uAsset already is the dollar-terms asset. */}
             {ytNominalUAsset != null && ytNominalUAsset > 0 ? (
               <div>
@@ -737,10 +735,10 @@ export function PolFlashSwapDialog({
                 </dd>
               </div>
             ) : null}
-            {/* No fee/impact rows (2026-11-06 用户裁定): on the flash channel both hinge on
+            {/* No fee/impact rows: on the flash channel both hinge on
                 the PT-leg full notional and read as noise (fee ≈ 100% of the net cost on a
                 PT≈1 pool); the rate + bound + input/output legs carry the decision.
-                Residue row removed (2026-11-07 用户裁定): not a decision input, dust-sized,
+                Residue row removed: not a decision input, dust-sized,
                 its comprehension cost outweighs the information. */}
             <div>
               <dt>{mode === 'buy' ? copy.maxPaid : copy.minReceived}</dt>

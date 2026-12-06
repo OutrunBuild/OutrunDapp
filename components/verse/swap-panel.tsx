@@ -113,7 +113,7 @@ export function swapReceiptRows(
  * (par 1:1), Meme side=memecoin/POL/PT — each meme leg swaps its own pool (memecoin↔uAsset
  * primary; POL↔uAsset and PT↔uAsset auxiliary, four-pools.md); reserve legs have no verse
  * pool (the PSM par channel is their exit) and stay listed but disabled with the reason on
- * the row (onchain builds only). YT stays off the card: Flash Swap is a single
+ * the row. YT stays off the card: Flash Swap is a single
  * POL↔YT channel tool (both buy and sell specify the YT amount), living in the Tokenization
  * page's YT-well dedicated dialog PolFlashSwapDialog.
  */
@@ -140,9 +140,9 @@ export function SwapPanel({
    *  option stays listed but unpickable (unavailable) and every symbol-keyed lookup fails
    *  closed instead of borrowing a deployed family's contracts */
   uAssetSymbol: string | null
-  /** Main-pool price: 1 Memecoin = price uAsset (onchain builds: real candles; sample: sample) */
+  /** Main-pool price: 1 Memecoin = price uAsset (real candles) */
   price: number
-  /** uAsset USD price (onchain builds: PSM par / Chainlink feed; null=hide the USD conversion row) */
+  /** uAsset USD price (PSM par / Chainlink feed; null=hide the USD conversion row) */
   uAssetUsd: number | null
   /** Account memecoin/uAsset balance (SSR samples; onchain personal values are client-side probes; null=slot --) */
   memecoinBalance: number | null
@@ -151,7 +151,7 @@ export function SwapPanel({
    *  reserve token address on deployed builds (the onchain adapter keys assets by address);
    *  `name` is the token's own name, falling back to its symbol. */
   reserves: { id: string; symbol: string; name?: string; decimals?: number }[]
-  /** Reserve wallet balance (probe value on onchain builds; null=slot '--') */
+  /** Reserve wallet balance (probe value; null=slot '--') */
   reserveBalance: number | null
   /** POL/PT pool price and balance sample (null=quote/balance slot state) */
   pol: PolPosition | null
@@ -198,7 +198,7 @@ export function SwapPanel({
   const confirm = useTxConfirm(locale, tx)
   const [snapshot, setSnapshot] = useState<SwapSnapshot | null>(null)
 
-  // Wallet-provider balance probe (onchain builds): fills the supply-side Balance rows the SSR
+  // Wallet-provider balance probe: fills the supply-side Balance rows the SSR
   // leaves slotted — accountless server payload, personal values client-side only. Without a
   // connected wallet the probe returns null and the SSR samples stay. Re-reads when a swap confirms here.
   const [settleTick, setSettleTick] = useState(0)

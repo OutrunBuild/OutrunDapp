@@ -23,8 +23,8 @@ export type SwapTokenOption = {
   /** Exact wallet read (raw base units + decimals) when the probe landed; wins over
    * `balance` for the row display — the float sample stays the sample fallback */
   exact?: { base: bigint; decimals: number } | null
-  /** True when this pair has no executable route yet (onchain builds): the row stays listed
-   *  but cannot be picked — the reason rides the row, not a toast */
+  /** True when this pair has no executable route yet: the row stays listed but cannot be
+   *  picked — the reason rides the row, not a toast */
   unavailable?: boolean
 }
 

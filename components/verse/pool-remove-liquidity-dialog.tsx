@@ -116,7 +116,7 @@ export function PoolRemoveLiquidityDialog({
   const [rateInverted, setRateInverted] = useState(false)
   useClearOnConfirmed(tx.display, () => setLpAmount(''))
 
-  // Wallet-provider LP balance for this pool (onchain builds); re-reads when a remove confirms.
+  // Wallet-provider LP balance for this pool; re-reads when a remove confirms.
   const [settleTick, setSettleTick] = useState(0)
   const prevDisplayRef = useRef<string | null>(null)
   useEffect(() => {
@@ -711,7 +711,7 @@ export function PoolRemoveLiquidityDialog({
         confirmLabel={copy.removeLiquidity}
         review={confirmReview}
       />
-      {/* Feedback pair (2026-10-26 弹窗序列纪律): progress = its own button-less dialog
+      {/* Feedback pair: progress = its own button-less dialog
           (second-to-last), confirmed yields to the generic receipt dialog (last). */}
       <TxProgressDialog
         locale={locale}

@@ -762,7 +762,7 @@ describe.skipIf(!DATABASE_URL_TEST)('metrics repository (real Postgres)', () => 
     });
 
     const row = result.rows.find((entry) => entry.id === '78')!;
-    // One stale chain never blanks the slot (user ruling): the raised total falls back to the
+    // One stale chain never blanks the slot: the raised total falls back to the
     // unconditional size_uasset sum, the count to the stored per-chain holders sum, and the
     // size sort key keeps its USD value.
     expect(row.omniRaised).toBe(700);

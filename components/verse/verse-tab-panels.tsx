@@ -256,7 +256,7 @@ export async function PolPanel({
   // PT/uAsset pool's own read (NOT the PT/POL×POL/uAsset composite — that prices PT through a
   // route users don't trade); YT market=the Flash Swap channel's implied price ((1 − PT/POL
   // ratio) × POL uAsset market — the 1 POL=1 PT+1 YT identity on the venue YT actually
-  // executes against; 2026-11-06 用户裁定, replaces the POL−PT cross-pool subtraction that
+  // executes against; replaces the POL−PT cross-pool subtraction that
   // priced YT through pools that never trade it). Compare=market vs nominal Δ% (the gauge's
   // caliber); missing pool read → null → '--' slot.
   const ptMarket = pol?.marketPricePerPt ?? null
@@ -366,8 +366,8 @@ export async function PolPanel({
                     </Tooltip>
                   </span>
                   {/* Dual legs = the two token amounts behind 1 POL (same anatomy as the YT
-                      well); the $ valuation rides the same line in parens (user ruling
-                      2026-11-04) — the deviation scale still reads market-$ vs nominal-$ */}
+                      well); the $ valuation rides the same line in parens — the deviation
+                      scale still reads market-$ vs nominal-$ */}
                   <div className="pol-twin__legs" data-numeric>
                     <span>
                       {polMemeLeg != null ? (

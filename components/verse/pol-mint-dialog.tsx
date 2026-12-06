@@ -117,7 +117,7 @@ export function PolMintDialog({
     setUAmount('')
   })
 
-  // Wallet-provider balances (onchain builds): fills the supply-side Balance rows the SSR leaves
+  // Wallet-provider balances: fills the supply-side Balance rows the SSR leaves
   // slotted; re-reads when a mint confirms here. Unconnected renders keep the SSR samples.
   const [settleTick, setSettleTick] = useState(0)
   const prevDisplayRef = useRef<string | null>(null)
@@ -746,7 +746,7 @@ export function PolMintDialog({
         confirmLabel={copy.mintPol}
         review={confirmReview}
       />
-      {/* Feedback pair (2026-10-26 弹窗序列纪律): progress = its own button-less dialog
+      {/* Feedback pair: progress = its own button-less dialog
           (second-to-last), confirmed yields to the generic receipt dialog (last). */}
       <TxProgressDialog
         locale={locale}

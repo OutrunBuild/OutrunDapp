@@ -1353,7 +1353,7 @@ export function CreateForm({
                   </FieldLabel>
                   <div className="create-logo">
                     {/* Replace = click the box itself: the label always re-opens the picker,
-                        no separate action buttons (2026-10-31 user ruling) */}
+                        no separate action buttons */}
                     <label className="create-logo__box" htmlFor="create-logo">
                       {logoUrl ? (
                         <img src={logoUrl} alt="" />

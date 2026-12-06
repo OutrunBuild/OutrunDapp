@@ -2,9 +2,9 @@
 import { useSyncExternalStore } from 'react'
 
 /**
- * Client-live zone presence for the portfolio page's all-zones-empty gate: onchain builds read
- * every personal zone through the wallet provider (SSR hasZoneData is structurally empty
- * there), so the client scans publish whether they found any row and the page-level ExploreCta
+ * Client-live zone presence for the portfolio page's all-zones-empty gate: every personal zone
+ * is read through the wallet provider (SSR hasZoneData is structurally empty), so the client
+ * scans publish whether they found any row and the page-level ExploreCta
  * subscribes to the aggregate — client-only zone data decides the empty-state card. Three
  * publish sources feed one gate: the participations scan (participations-zone.tsx), the shared
  * ledger probe (live-balances.ts — assets/savings/CDP/vault/actions rows), the cross-chain

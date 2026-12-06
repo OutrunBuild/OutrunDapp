@@ -40,11 +40,10 @@ export type Verse = SourceRecord & {
   stage: VerseStage;
   governanceChain: number;
   governanceChainName: string;
-  /** Viewing chain id: the chain whose local genesis state this row shows (equals governanceChain
-   * in single-row sources; in the onchain build each omnichain verse expands to one row per
-   * registered chain, each row carrying that chain's own raised/progress/participants). Detail
-   * links keep the verse id only — the detail page scopes to the ?chain= view chain, falling
-   * back to the governance chain when absent or unlanded. */
+  /** Viewing chain id: the chain whose local genesis state this row shows (each omnichain verse
+   * expands to one row per registered chain, each row carrying that chain's own
+   * raised/progress/participants). Detail links keep the verse id only — the detail page scopes
+   * to the ?chain= view chain, falling back to the governance chain when absent or unlanded. */
   chainId: number;
   chainName: string;
   /** Cross-chain totals for the fact row (same uAsset denomination on every chain): the verse's
@@ -102,8 +101,8 @@ export type Verse = SourceRecord & {
    *  sums of different assets are only comparable priced, same axis as the rank table's
    *  cross-asset merge). null = unpriced; the size sort sinks nulls. */
   participationSizeUsd: number | null;
-  /** Raise uAsset symbol resolved from the on-chain address via the deployment tables
-   *  (onchain build); null = address outside the tables — every raise-asset slot degrades
+  /** Raise uAsset symbol resolved from the on-chain address via the deployment tables;
+   *  null = address outside the tables — every raise-asset slot degrades
    *  (cap/labels hide, participation and swap lookups fail closed) instead of borrowing a
    *  known symbol with a real price */
   raiseAsset: string | null;
@@ -149,10 +148,10 @@ export type Verse = SourceRecord & {
 
 export type Asset = SourceRecord & {
   symbol: string;
-  /** ERC20 decimals (chain meta on the onchain build, assets.json sample from the chain);
-   * amount math parses typed strings straight into these units — never via float */
+  /** Optional ERC20 decimals (display metadata; the deployed-asset rows carry symbol/address
+   *  only, so amount math parses typed strings per-token — never via float) */
   decimals?: number;
-  /** Token proper name (assets.json name; missing=components fall back to symbol) */
+  /** Optional token name (missing=components fall back to the symbol) */
   name?: string;
   anchorNote?: string;
   /** sy asset to anchor-asset conversion sample rate (1 sy ≈ N anchor assets -> N uAsset, changes in real time; missing=falls back to face value 1, no slot) */
@@ -308,7 +307,7 @@ export type PolPosition = {
    *  pol-splitter.md); 0=empty pool, null=read failed. NOT a POL-route composite: the
    *  PT/POL×POL/uAsset derivation prices PT through a pool users don't trade PT on. */
   marketPricePerPt: number | null;
-  /** YT market price = the Flash Swap channel's BUY-side price (2026-11-06 用户裁定，两轮):
+  /** YT market price = the Flash Swap channel's BUY-side price:
    *  (1 − PT/POL 池 dust 边际价) × POL 的 uAsset 市价 —— mint 1 POL、把 PT 半边按边际价卖
    *  回的成本，费已含（买入方付）。废跨池相减（PT/uAsset 与 POL/uAsset 不给 YT 定价）与
    *  储备比恒等式（1:1 种子池把 YT 价坍缩成 0，读作「免费」）。null=读失败/空池/PT≥1。 */
@@ -338,8 +337,8 @@ export type PolPosition = {
   ytRedeemUAssetPerUnit: number | null;
   /** Memecoin redeemed per 1 YT (settlementMemecoin × share / circulating YT; null=leg value unavailable, dialog Receive box falls back to 0.00) */
   ytRedeemMemecoinPerUnit: number | null;
-  /** Claim-center sample legs (fifth tab; null=that claim row's sample is absent → row not rendered;
-   *  onchain builds read the wallet's own entitlements client-side instead) */
+  /** Claim-center sample legs (fifth tab; null=that claim row's sample is absent → row not
+   *  rendered; the wallet's own entitlements are read client-side instead) */
   claimablePreorder: number | null;
   claimedPreorder: number | null;
   /** User's total preorder memecoin (purchasedMemecoin; no public on-chain view — live mode derives it from the vesting clock) */
@@ -482,9 +481,9 @@ export type VaultRow = {
   readyUsd: number | null;
 };
 
-/** The to-do zone carries the protection-window reminder alone (user ruling 2026-11-22) —
- *  refunds, matured vault withdrawals and cycle incentives are not to-dos and live in their own
- *  zones. */
+/** The protection-window reminder is the only action kind: refund rows reach the to-do zone
+ *  as their own ledger (RefundHolding), and matured vault withdrawals and cycle incentives are
+ *  not to-dos — they live in their own zones. */
 export type PortfolioActionKind = 'protection';
 
 export type PortfolioAction = {
@@ -595,7 +594,7 @@ export type ParticipationRow = {
    *  chain could assert an unrefunded portion. Absent on non-refund rows. */
   unrefundedTotal?: number | null;
   /** POL/PT/YT/LP holdings (locked/unlocked); null=genesis stage has no vouchers; per-field
-   *  null=accountless slot (mirrors PolPosition — sample snapshots fill every field) */
+   *  null=accountless slot (same nullable-leg shape as PolPosition) */
   holdings: {
     pol: number | null;
     pt: number | null;

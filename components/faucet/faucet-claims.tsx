@@ -414,8 +414,8 @@ export function FaucetClaims({ locale, faucet }: { locale: Locale; faucet: Fauce
       </header>
       <div className="pf-panel__body">
         {faucet.tokens.map((token) => {
-          // Onchain build: absolute deadline minus wall clock (the interval above re-renders
-          // every second while any window is open). undefined = unprobed → render nothing.
+          // Absolute deadline minus wall clock (the interval above re-renders every second while
+          // any window is open). undefined = unprobed → render nothing.
           const ready = token.cooldownRemainingMs == null ? readyAt[token.symbol] : undefined
           const liveMs = ready != null ? Math.max(0, ready - Date.now()) : undefined
           return (
@@ -564,7 +564,7 @@ export function FaucetClaims({ locale, faucet }: { locale: Locale; faucet: Fauce
         confirmLabel={copy.claim}
         review={confirmReview}
       />
-      {/* Feedback pair (2026-10-26 用户裁定): progress = its own button-less dialog (always
+      {/* Feedback pair: progress = its own button-less dialog (always
           second-to-last); confirmed yields to the claim-success dialog, the last one.
           Cancelled/reverted outcomes stay in the progress dialog until dismissed via the
           shell ✕; error rows meanwhile render in the page status block above. */}

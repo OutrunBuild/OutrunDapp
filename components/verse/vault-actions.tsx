@@ -168,7 +168,7 @@ export function VaultActions({
     setRedeemAmount('')
   })
 
-  // Wallet-provider account probe (onchain builds): fills the vault's account half — shares,
+  // Wallet-provider account probe: fills the vault's account half — shares,
   // redeem queue, delegate, plus the page-chain memecoin balance behind Stake. Re-reads when a
   // vault write confirms here. Unconnected renders keep the SSR samples (probe returns null).
   const [settleTick, setSettleTick] = useState(0)
@@ -1100,7 +1100,7 @@ export function VaultActions({
         confirmLabel={confirmTitle}
         review={confirmReview}
       />
-      {/* Feedback pair (2026-10-26 弹窗序列纪律): progress = its own button-less dialog
+      {/* Feedback pair: progress = its own button-less dialog
           (second-to-last), confirmed yields to the generic receipt dialog (last). */}
       <TxProgressDialog
         locale={locale}

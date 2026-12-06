@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Faucet write-feedback pair (2026-10-26 用户裁定): execution progress lives in its own
+// Faucet write-feedback pair: execution progress lives in its own
 // button-less dialog — never a strip appended to the action dialog — and confirmed yields
 // to the success dialog, the last one. The success dialog is the site-generic
 // TxSuccessDialog (participation-genesis receipt anatomy). These suites pin both halves.

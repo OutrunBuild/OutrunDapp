@@ -169,7 +169,7 @@ export function PoolAddLiquidityDialog({
     }
   }, [successOpen, receipt, addSettlement])
 
-  // Wallet-provider supply-side balances (onchain builds); re-reads when an add confirms here.
+  // Wallet-provider supply-side balances; re-reads when an add confirms here.
   const [settleTick, setSettleTick] = useState(0)
   const prevDisplayRef = useRef<string | null>(null)
   useEffect(() => {
@@ -841,7 +841,7 @@ export function PoolAddLiquidityDialog({
         confirmLabel={copy.addLiquidity}
         review={confirmReview}
       />
-      {/* Feedback pair (2026-10-26 弹窗序列纪律): progress = its own button-less dialog
+      {/* Feedback pair: progress = its own button-less dialog
           (second-to-last), confirmed yields to the generic receipt dialog (last). */}
       <TxProgressDialog
         locale={locale}

@@ -14,7 +14,7 @@ export type VerseTabKey = 'liquidity' | 'pol' | 'vault' | 'dao' | 'claim'
  * Tab container: Locked/Unlocked detail page = head card (=Overview) + trade desk +
  * Liquidity/POL/Yield Vault/DAO/Claim Center. Panels are passed in as RSC children; this
  * component only toggles visibility. The claim tab is standing: the page mounts this
- * component inside ClaimCenterProvider, whose tabAvailable is always true (the ruling lives
+ * component inside ClaimCenterProvider, whose tabAvailable is always true (the call is made
  * at the provider), so all five tabs render on every locked/unlocked page and the claim
  * item never disappears there. The claimAvailable gate, the Liquidity fallback and the
  * deferred activation below remain as the contract for a mount outside that provider

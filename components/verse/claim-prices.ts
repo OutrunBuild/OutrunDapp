@@ -1,8 +1,8 @@
 // Claim-card USD pricing — pure. Unit prices derive server-side (page-render snapshot,
 // same sources the POL gauge's $ rows read: asset usdPrice + main-pool price + the POL
 // position's pool reads) and map onto claim legs by symbol. A missing/non-positive sample
-// drops its leg's USD row (null 不渲染 — never a fabricated $0). YT is the exception
-// (user adjudication 2026-11-16): its row prices at the NOMINAL settlement-residual
+// drops its leg's USD row (null 不渲染 — never a fabricated $0). YT is the exception:
+// its row prices at the NOMINAL settlement-residual
 // derivation (ytWellValues) with the ⊙ tip, not the Flash-Swap market price — every
 // other leg prices at the market it trades on (the portfolio's valuation convention).
 import type { PolPosition } from '@/lib/data/site-data'

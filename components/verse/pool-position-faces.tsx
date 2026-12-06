@@ -4,9 +4,9 @@
 // connected wallet holds this pool's LP, a small 池/我的 segmented toggle lands in the head
 // row and the stats zone flips between the pool face (TVL/24h volume, server data) and the
 // mine face (≈$ valuation / pool share) — the two faces share the exact stat-cell anatomy,
-// so the card's geometry never changes (2026-11-20 user direction: fixed card size, switch
-// the display inside). Positionless visitors never see the toggle; their card is the plain
-// pool face, identical for everyone else.
+// so the card's geometry never changes (fixed card size, switch the display inside).
+// Positionless visitors never see the toggle; their card is the plain pool face, identical
+// for everyone else.
 //
 // Composition: PoolPositionProvider (this file) hosts the shared wallet probe + face state
 // and wraps the server card children; PoolFaceToggle (head slot) and PoolStatsFaces (stats
@@ -75,7 +75,7 @@ export function PoolPositionProvider({
   pool: PoolKind
   /** The card's server TVL (may be null) — feeds the ≈$ valuation */
   tvl: number | null
-  /** SSR slot value (null on onchain builds; parity with the dialogs' fallback) */
+  /** SSR slot value (null server-side; parity with the dialogs' fallback) */
   fallback: number | null
   children: ReactNode
 }) {

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 // PortfolioZoneTabs to-do presence: the deck gates the to-do tab + wrap on the LIVE ledger.
-// SSR personal data is always empty on onchain builds (getPortfolioActions → []), so a gate
+// SSR personal data is always empty (getPortfolioActions → []), so a gate
 // pinned to the SSR actions never mounts the to-do zone — the probe's refund / vault-ready /
 // incentive rows are computed but stranded (the KPI strip's to-do count pointed at a zone
 // that was not in the DOM).

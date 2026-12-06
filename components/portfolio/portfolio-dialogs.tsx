@@ -158,9 +158,9 @@ export function BridgeDialog({
   /** Selectable chains (execution family: the deployed testnets) */
   chains: Array<{ chainId: number; name: string }>;
   /** This asset's per-chain balances (source for the From-side Max; chains without balance are
-   *  selectable but Max is unavailable). Rows carry the same execution ids as the chips — the
-   *  sample repository re-homes samples onto the twins and the wallet probe reads the wallet
-   *  chain directly — so the From pick and Max lookup line up with the chips. */
+   *  selectable but Max is unavailable). Legs come from the on-chain balance reads and carry the
+   *  same execution chain ids as the chips, so the From pick and Max lookup line up with the
+   *  chips. */
   balancesByChain: Array<{ chainId: number; name: string; amount: number }>;
 }) {
   const copy = getCopy(locale).portfolio.assets
@@ -720,7 +720,7 @@ export function BridgeDialog({
         confirmLabel={copy.bridgeSend}
         review={confirmReview}
       />
-      {/* Feedback pair (2026-10-26 弹窗序列纪律): progress = its own button-less dialog
+      {/* Feedback pair: progress = its own button-less dialog
           (second-to-last), confirmed yields to the generic receipt dialog (last). Bridge
           done = source-chain send confirmed; arrival follows separately. */}
       <TxProgressDialog
@@ -883,8 +883,8 @@ export function MintDialog({
   }
 
   // Receipt legs at click time; the echo stream needs the pair's token addresses/decimals.
-  // A cross-chain Mint resolves that pair on the click path (the pre-read was skipped),
-  // hence the same builder runs again from onResolvedPair.
+  // The pair is null until the pre-read lands, hence the same builder runs again from
+  // onResolvedPair with the pair this click resolved.
   const mintRowsWith = (
     pair: {
       reserveToken: Hex
@@ -1059,8 +1059,8 @@ export function MintDialog({
           onAction={() => {
             if (arming || resolving) return
             // Echo legs ride the click-time rows: the receipt's Transfers replace the
-            // quoted pay/receive figures. The pre-read pair is absent on a cross-chain
-            // pick, so the hook hands the click-resolved pair back for the same rows.
+            // quoted pay/receive figures. Until the pre-read lands the pair is absent, so
+            // the hook hands the click-resolved pair back for the same rows.
             setMintRows(mintRowsWith(psm.pair))
             setArming(true)
             void (async () => {
@@ -1103,7 +1103,7 @@ export function MintDialog({
         confirmLabel={flowVerb}
         review={confirmReview}
       />
-      {/* Feedback pair (2026-10-26 弹窗序列纪律): progress = its own button-less dialog
+      {/* Feedback pair: progress = its own button-less dialog
           (second-to-last), confirmed yields to the generic receipt dialog (last). */}
       <TxProgressDialog
         locale={locale}
@@ -1528,7 +1528,7 @@ export function CdpRedeemDialog({
         confirmLabel={copy.cdpRedeem}
         review={confirmReview}
       />
-      {/* Feedback pair (2026-10-26 弹窗序列纪律): progress = its own button-less dialog
+      {/* Feedback pair: progress = its own button-less dialog
           (second-to-last), confirmed yields to the generic receipt dialog (last). */}
       <TxProgressDialog
         locale={locale}
@@ -1884,7 +1884,7 @@ export function UsrSavingsDialog({
         confirmLabel={mode === 'deposit' ? copy.depositCta : copy.withdrawCta}
         review={confirmReview}
       />
-      {/* Feedback pair (2026-10-26 弹窗序列纪律): progress = its own button-less dialog
+      {/* Feedback pair: progress = its own button-less dialog
           (second-to-last), confirmed yields to the generic receipt dialog (last). */}
       <TxProgressDialog
         locale={locale}

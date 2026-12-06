@@ -270,7 +270,7 @@ export function EndGenesisButton({
         )}
         review={confirmReview}
       />
-      {/* Feedback pair (2026-10-26 弹窗序列纪律): progress = its own button-less dialog
+      {/* Feedback pair: progress = its own button-less dialog
           (always second-to-last); confirmed yields to the generic receipt dialog, the last
           one. A stage advance has no receipt legs — the receipt carries the ✓ and hash. */}
       <TxProgressDialog

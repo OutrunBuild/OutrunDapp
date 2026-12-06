@@ -1,4 +1,4 @@
-// Browser read-channel (decision-log.md 2026-10-31): display-side public RPCs per deployed
+// Browser read-channel: display-side public RPCs per deployed
 // testnet chain — first entry preferred, the rest are failover in strict order. The
 // MAINNET SWAP edits this table only: key-carrying endpoints must be referer-allowlisted and
 // rate-capped, bare public endpoints never reach mainnet. These URLs must never merge into

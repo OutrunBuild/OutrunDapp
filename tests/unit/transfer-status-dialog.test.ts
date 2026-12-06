@@ -242,7 +242,7 @@ describe('TransferRoute', () => {
       );
       const item = container.querySelector('.cc-status__item')!;
       // The state stays on the block for the note's colour; the route is the in-flight one.
-      // A token parked mid-route read as a frozen animation (overturned 2026-11-28).
+      // A token parked mid-route reads as a frozen animation.
       expect(item.getAttribute('data-state')).toBe(phase);
       expect(item.querySelector('.cc-status__mover')).toBeTruthy();
       expect(item.querySelector('.cc-status__trail')).toBeTruthy();

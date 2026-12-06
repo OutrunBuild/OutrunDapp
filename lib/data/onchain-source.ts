@@ -1570,8 +1570,9 @@ async function loadVerse(verseId: string, chainId?: number): Promise<Verse | nul
   // A zero threshold carries no ratio (the contract has none configured, or the read came
   // back empty): every percent slot stays null instead of claiming "0 UUSD minimum / 0%".
   const threshold = fin.minSuccessThreshold > 0 ? fin.minSuccessThreshold : null;
-  // Progress bars share the sample semantics (sample-repository progress()): each raised
-  // pool vs the min success threshold, percent, unclamped — the meter bounds display
+  // Progress bars: each raised pool vs the min success threshold, percent, unclamped on
+  // purpose — the meter clamps aria-valuenow to [0,100] and announces the true value via
+  // aria-valuetext, so the reached state can be read off the raw ratio
   const pct = (raised: number) => (threshold != null ? (raised / threshold) * 100 : null);
   return {
     ...verse,
@@ -1745,8 +1746,8 @@ export async function getHomeMetrics() {
   return { tvlUsd, deployedVerseCount, participantCount };
 }
 
-/** Shell account slot: onchain builds never carry a demo account (the connected wallet owns
- * identity client-side) */
+/** Shell account slot: the server carries no account (the connected wallet owns identity
+ * client-side) */
 export async function getDisplayAccount() {
   return { address: '', sourceRef: 'onchain:wallet' };
 }
@@ -1792,9 +1793,9 @@ export async function getCreateConfig(): Promise<CreateConfig | null> {
  *  the symbol the user is typing. The create form probes it on the client — debounced while
  *  typing and again at submit, where a false verdict fails the send closed instead of letting
  *  registration() revert with SymbolNotUnlock.
- *  This getter exists to keep the repository contract's shape; a local build fills it from
- *  its verses snapshot. It returns the empty set here and MUST NOT be read as "no symbol is
- *  occupied" — the authoritative answer is the client probe, never this list. */
+ *  This getter exists to keep the repository contract's shape; it always returns the empty set
+ *  and MUST NOT be read as "no symbol is occupied" — the authoritative answer is the client
+ *  probe, never this list. */
 export async function getOccupiedSymbols(): Promise<string[]> {
   return [];
 }
@@ -2174,9 +2175,9 @@ function polPricePerPol(comp: VersePoolComposition, kind: PoolKind): number | nu
   return poolPriceOf(comp, kind);
 }
 
-/** YT market price = the Flash Swap channel's BUY-side price (2026-11-06 用户裁定，两轮：
- *  先废跨池相减、再废储备比恒等式——1:1 种子池储备比恒为 1，把 YT 价坍缩成 0，读作
- *  「免费」)：买 1 极小 YT 的成本 = mint 1 POL、把 PT 半边按池子边际价卖回 ≈ (1 −
+/** YT market price = the Flash Swap channel's BUY-side price（不用跨池相减，也不用储备比恒等式——
+ *  1:1 种子池储备比恒为 1，会把 YT 价坍缩成 0，读作「免费」）：买 1 极小 YT 的成本 = mint 1 POL、
+ *  把 PT 半边按池子边际价卖回 ≈ (1 −
  *  dust) POL（dust 已含费——买入方付），× POL 的 uAsset 市价折本位。dust 缺失/PT≥1
  *  （套利态无诚实参照）→ null → '--'。 */
 function flashYtPrice(ptPolDust: number | null, polUAssetPrice: number | null): number | null {
@@ -3034,9 +3035,9 @@ export async function getWalletAssets(): Promise<WalletAsset[]> {
 export async function getReserveBalances(): Promise<Record<string, number>> {
   const account = await getConnectedAccount();
   if (!account) return {};
-  // Per-request reads (account-scoped, no disk seed); symbols summed cross-chain like the
-  // sample map (balances.json 按符号跨链合计). Chains fan out; within a chain the PSM states
-  // fan out and the deduped reserves read as ONE batched multicall (6 round trips, not 18).
+  // Per-request reads (account-scoped); symbols summed cross-chain. Chains fan out; within a
+  // chain the PSM states fan out and the deduped reserves read as ONE batched multicall
+  // (6 round trips, not 18).
   const totals: Record<string, number> = {};
   await Promise.all(
     TESTNETS.map(async (chainId) => {

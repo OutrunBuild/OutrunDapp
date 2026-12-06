@@ -8,7 +8,7 @@ import {
   getBrowserReadClient,
 } from '../../lib/web3/browser-rpc';
 
-// Decision-log 2026-10-31: the browser read-channel table carries exactly the deployed
+// The browser read-channel table carries exactly the deployed
 // testnet chains — a mainnet row may only land with the deployment certification round.
 describe('browser RPC endpoint table', () => {
   it('carries exactly the deployed testnet chains', () => {

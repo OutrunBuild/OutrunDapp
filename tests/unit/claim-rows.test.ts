@@ -21,7 +21,7 @@ describe('deriveClaimRows', () => {
       fees: { uAsset: 18.2, pt: 3.4 },
       lp: { meme: 320.6, uAsset: 4.1, pol: 2.2, pt: 1.05 },
     });
-    // 2026-11-17 user adjudication: no separate aux-share card — its uAsset/PT legs sum
+    // No separate aux-share card — its uAsset/PT legs sum
     // into the LP-fee card's per-token legs (both sources ride one batched claim).
     expect(rows.map((row) => row.kind)).toEqual(['preorder', 'yt', 'lp']);
     expect(rows[0].main).toEqual({ amount: 1240.5, symbol: 'CACTUS' });

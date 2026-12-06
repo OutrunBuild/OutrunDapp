@@ -243,9 +243,10 @@ export function ParticipationPanel({
 
   const [invalid, setInvalid] = useState(false)
 
-  // Pay-asset balances read client-side through the wallet provider: personal values never ride
-  // SSR — same pattern as the faucet PSM dialog; the `walletBalances` prop below is only the
-  // `source: 'harness'` seam's input (unit tests feed it fixed balances).
+  // Pay-asset balances read client-side over the browser read channel, the account riding as a
+  // read parameter: personal values never ride SSR — same pattern as the faucet PSM dialog; the
+  // `walletBalances` prop below is only the `source: 'harness'` seam's input (unit tests feed it
+  // fixed balances).
   const activeProvider = useActiveEip1193Provider()
   const [liveBalances, setLiveBalances] = useState<
     Record<string, { base: bigint; decimals: number }>

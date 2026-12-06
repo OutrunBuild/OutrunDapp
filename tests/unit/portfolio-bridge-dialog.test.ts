@@ -22,7 +22,7 @@ import { RECEIPT_LOGS, SRC_TX_HASH } from '../support/bridge-transfer-fixture';
 
 // Controlled samples shared by the mock factories below (vi.hoisted stays ahead of the
 // import hoisting): `undeployedIds` simulates the registry/twin-map change that strips a
-// deployed target's contracts shape (the B5-ADJ-P3-004 ruling's trigger), and
+// deployed target's contracts shape, and
 // `providerRequest` stands in for the wallet provider so the quote flow answers without a
 // chain. The pure-function suites below are indifferent to this state.
 const bridgeState = vi.hoisted(() => ({

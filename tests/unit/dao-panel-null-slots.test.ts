@@ -2,7 +2,7 @@
 // time has actually passed AND is representable — a dirty index row (cycleEndsAt=null) keeps
 // it down, and an unreadable subgraph (finalized=null) degrades the cycle chip to "--"
 // instead of masquerading as "not finalized" (GovernanceState field notes in
-// sample-repository). The passed-representable contrast case proves the banner path is alive.
+// lib/data/domain.ts). The passed-representable contrast case proves the banner path is alive.
 // The future-date leg (finalized=false, cycleEndsAt ahead — B2-ADJ-P3-042) pins the
 // "Ends on" chip branch the contrast cases alone leave unpinned.
 import { createElement } from 'react';

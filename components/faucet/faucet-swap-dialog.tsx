@@ -11,9 +11,8 @@
  * dialog. Balance display:
  * the SSR payload carries accountless values only — the connected wallet reads its own
  * PSM-pair balances through its provider when the dialog opens. Signed-out
- * gate: on onchain builds the yellow trigger keeps its look
- * but opens the login selector instead of the dialog; the harness (e2e/sample)
- * path keeps opening the dialog so baselines stay meaningful.
+ * gate: the yellow trigger keeps its look but opens the login selector instead
+ * of the dialog.
  */
 import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
@@ -531,7 +530,7 @@ export function FaucetSwapDialog({ locale, swap }: { locale: Locale; swap: Fauce
       confirmLabel={mode === 'get' ? copy.ctaGet : copy.ctaBack}
       review={confirmReview}
     />
-    {/* Feedback pair (2026-10-26 用户裁定): progress = its own button-less dialog stacked on
+    {/* Feedback pair: progress = its own button-less dialog stacked on
         this one (always second-to-last); confirmed yields to the success dialog, the last
         one. Failure rows stay in this dialog underneath. */}
     <TxProgressDialog

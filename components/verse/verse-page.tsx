@@ -309,7 +309,7 @@ export async function VersePage({
   }
 
   // Execution chain scopes the stake-source registry (SP instances differ per chain); the
-  // participations read is accountless-empty on onchain builds and ignores the id.
+  // participations read is accountless-empty and ignores the id.
   // Independent reads start together: awaited one by one they serialize their cold-cache
   // network legs into the first screen (this RSC path blocks the route HTML until it returns).
   const [

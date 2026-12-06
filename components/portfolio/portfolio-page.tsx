@@ -81,7 +81,7 @@ export async function PortfolioPage({ locale }: { locale: Locale }) {
     getWalletAssets(),
     getReserveBalances(),
     // uAsset price table for the live zones (wallet-provider probes price their rows through it;
-    // onchain = PSM par / Chainlink feeds, sample = assets.json samples — null hides the USD row)
+    // prices come from UUSD par / Chainlink native-USD feeds — null hides the USD row)
     Promise.all([
       getAssetUsdPrice('UETH'),
       getAssetUsdPrice('UUSD'),
@@ -225,8 +225,8 @@ export async function PortfolioPage({ locale }: { locale: Locale }) {
           participation — including when every zone's data is empty */}
       <UserDataGate>
         {/* hasZoneData keeps the sample semantics (ExploreCta's !hasZoneData face unchanged);
-            onchain builds carry no server account data, so the deck also renders for the
-            client-side participation scan — every zone self-hides when empty */}
+            the server carries no account data, so the deck also renders for the client-side
+            participation scan — every zone self-hides when empty */}
         {hasZoneData || participationCandidates.length > 0 ? (
         <PortfolioZoneTabs
         locale={locale}

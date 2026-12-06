@@ -101,7 +101,7 @@ export function PolSplitMergeDialog({
   const [resolveFailed, setResolveFailed] = useState(false)
   useClearOnConfirmed(tx.display, () => setAmount(''))
 
-  // Wallet-provider POL/PT/YT balances (onchain builds); re-reads when a split/merge confirms.
+  // Wallet-provider POL/PT/YT balances; re-reads when a split/merge confirms.
   const [settleTick, setSettleTick] = useState(0)
   const prevDisplayRef = useRef<string | null>(null)
   useEffect(() => {
@@ -497,7 +497,7 @@ export function PolSplitMergeDialog({
         confirmLabel={mode === 'split' ? copy.splitPol : copy.mergePol}
         review={confirmReview}
       />
-      {/* Feedback pair (2026-10-26 弹窗序列纪律): progress = its own button-less dialog
+      {/* Feedback pair: progress = its own button-less dialog
           (second-to-last), confirmed yields to the generic receipt dialog (last). */}
       <TxProgressDialog
         locale={locale}

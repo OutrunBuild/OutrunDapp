@@ -1,4 +1,4 @@
-// All-chain merge of the portfolio ledgers (user ruling 2026-11-22: the portfolio page is
+// All-chain merge of the portfolio ledgers (the portfolio page is
 // all-chain — what it shows never depends on the chain selector): rows from every landed chain
 // concatenate in ascending chain order, to-do and refund rows carry the chain they live on,
 // protection reminders sort soonest-deadline first, the KPI counts do not double-count a verse

@@ -23,7 +23,7 @@ export function PolBalanceLive({
   verseId: string
   /** Detail page view chain for the shared wallet probe (POL is chain-local) */
   viewChain: number
-  /** SSR slot value (sample; null on onchain builds) */
+  /** SSR slot value (null server-side) */
   fallback: number | null
   /** POL/uAsset pool market price; 0=empty pool, null=read failed (unknown — hides the ≈ valuation) */
   market: number | null
@@ -75,7 +75,7 @@ export function PtYtBalanceLive({
   viewChain: number
   /** Which twin-well leg to read */
   kind: 'pt' | 'yt'
-  /** SSR slot value (null on onchain builds; account-scoped by data boundary) */
+  /** SSR slot value (null server-side; account-scoped by data boundary) */
   fallback: number | null
   /** Unit ticker shown after the amount (PT-/YT-<verse symbol>) */
   symbol: string

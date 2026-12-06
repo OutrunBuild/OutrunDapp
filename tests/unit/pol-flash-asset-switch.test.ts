@@ -274,7 +274,7 @@ describe('PolFlashSwapDialog', () => {
       target: { value: '10' },
     });
     // uAsset mode, buy: the pay leg is the slipped uAssetMax 2.01 → 0.201 per YT. No
-    // dollar echo anywhere — uAsset IS the dollar-terms asset (2026-11-06 user ruling).
+    // dollar echo anywhere — uAsset IS the dollar-terms asset.
     expect(await screen.findByText('1 YT ≈ 0.201 UUSD')).toBeTruthy();
     expect(screen.queryByText('≈ $0.2')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Flip rate' })).toBeNull();
@@ -315,7 +315,7 @@ describe('PolFlashSwapDialog', () => {
     // same derivation, so the number the user just saw on the well matches inside.
     expect(await screen.findByText('0.05 UUSD')).toBeTruthy();
     // The nominal row sits ADJACENT to the rate (both are per-1-YT valuations); the
-    // bound row follows them (2026-11-07 user ruling).
+    // bound row follows them.
     const rows = Array.from(document.querySelectorAll('.swap-panel__details dt'));
     const labels = rows.map((row) => row.textContent);
     expect(labels.indexOf('Nominal value')).toBe(labels.indexOf('Rate') + 1);

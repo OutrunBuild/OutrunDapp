@@ -1,8 +1,8 @@
 'use client'
 
 // Refund rows of the to-do zone: every Refund-stage verse where this wallet still has funds
-// to claim back, one ledger row per (verse, chain). A refund may sit in the to-do (user
-// ruling) — it is the zone's second kind, after the protection-window reminder — but it is a
+// to claim back, one ledger row per (verse, chain). A refund may sit in the to-do —
+// it is the zone's second kind, after the protection-window reminder — but it is a
 // ledger, not an alert: it rides a Data-surface panel with the zone instead of a floating card.
 // Purely presentational: the zone owns the claim flow, because the dialogs have to outlive the
 // row, which the shared flow retires from the confirmed outcome (the ledger re-read follows as

@@ -35,8 +35,8 @@ export function hasTokenIcon(symbol: string): boolean {
 // paying the yield, so mapped sources render the protocol's icon+wordmark logo INSTEAD of any
 // symbol text — sUSDS = Sky Savings Rate → Sky's official logo lockup (sky.money
 // Logo-Monochrome, white pinwheel + wordmark built for dark surfaces). The colored pinwheel
-// alone was rejected (icon-only reads too small to name), as was icon+ticker text (user
-// ruling: no token symbol in the Source slot). Unmapped sources keep the symbol text
+// alone was rejected (icon-only reads too small to name), as was icon+ticker text (no
+// token symbol in the Source slot). Unmapped sources keep the symbol text
 const SOURCE_ICON: Record<string, string> = {
   sUSDS: '/tokens/sky-logo.svg',
 }

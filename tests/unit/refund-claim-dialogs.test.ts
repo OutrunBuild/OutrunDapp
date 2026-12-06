@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// RefundClaimDialogs voice contract (user ruling 2026-11-23): the confirmation keys its legs
+// RefundClaimDialogs voice contract: the confirmation keys its legs
 // by kind label in body copy, the amount unit (the raise uAsset being paid back) carries the
 // misregistration ticker on both the confirmation and the receipt, and the verse's memecoin
 // symbol never appears — the claim pays the uAsset.

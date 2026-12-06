@@ -1,8 +1,6 @@
-// Shared base type source for all three layers: Locale/VerseStage/ChainInfo are site-wide
-// shared vocabulary, not sample data. This module must keep zero data-layer dependencies:
-// importing samples/** or the sample repository is forbidden (governed by the
-// direct-sample-import / illegal-bridge-consumer rules of check-sample-boundary); any other
-// layer may import it.
+// Shared base vocabulary: Locale/VerseStage/ChainInfo are site-wide terms, not data. This module
+// imports nothing, so any layer (client, server, tests) may import it; pages and domain
+// components reach data only through lib/data/site-data.ts (AGENTS.md §1.2).
 export type ChainInfo = {
   chainId: number;
   name: string;
@@ -15,8 +13,8 @@ export type Locale = 'zh' | 'en';
 export type VerseStage = 'genesis' | 'locked' | 'unlocked' | 'refund';
 
 // 24h liquidity protection window (protocol constant). Lives in this client-safe module —
-// client components import it here; sample-repository and the onchain adapter re-export from
-// this single source.
+// client components import it here; lib/data/onchain-source.ts re-exports it from this
+// single source.
 export const PROTECTION_WINDOW_MS = 24 * 60 * 60 * 1000;
 
 /** Whether one chain's launcher already holds the registered Verse. */

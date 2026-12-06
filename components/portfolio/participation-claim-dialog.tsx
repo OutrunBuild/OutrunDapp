@@ -154,7 +154,7 @@ export function ParticipationClaimDialog({
             },
           ]
         } else if (intent.kind === 'lp-fees' || intent.kind === 'fees-all') {
-          // fees-all (user ruling): genesis-share fees + own-LP maker fees in one send —
+          // fees-all: genesis-share fees + own-LP maker fees in one send —
           // the normal leg rides only when the scan saw genesis-share fees; the lp lanes
           // below are click-time resolved (pool keys + pending preview), one claimFeesCore
           // leg per lane with pending fees — claim-center 同机制
