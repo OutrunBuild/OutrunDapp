@@ -8,7 +8,6 @@ import { describe, expect, it } from 'vitest';
 import { buildPacketLog } from '../../support/lz-packet-fixture';
 import {
   buildLzReceiveCalldata,
-  decodeRegistrationParam,
   PACKET_SENT_TOPIC,
   parsePacketsFromReceiptLogs,
   type LzPacket,
@@ -148,20 +147,5 @@ describe('buildLzReceiveCalldata', () => {
     expect(guidOut).toBe(packet.guid);
     expect(messageOut).toBe(packet.message);
     expect(extraData).toBe('0x');
-  });
-});
-
-describe('decodeRegistrationParam', () => {
-  it('round-trips the hub-side payload fields the drop re-quote needs', () => {
-    const message = buildMessage();
-
-    const param = decodeRegistrationParam(message);
-
-    expect(param.name).toBe('Moon Verse');
-    expect(param.symbol).toBe('MOON');
-    expect(param.omnichainIds).toEqual([97]);
-    expect(param.uAsset).toBe('0x1D8A1DD4622b63F3A4b28556C4f0d100c6899134');
-    expect(param.flashGenesis).toBe(true);
-    expect(param.durationDays).toBe(2n);
   });
 });

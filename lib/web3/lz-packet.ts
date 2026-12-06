@@ -2,7 +2,7 @@
 // rebuild the destination endpoint's lzReceive calldata for a redelivery. Pure byte plumbing —
 // no RPC, no server: client-side callers compose these with their own clients (the retry
 // hook in use-transfer-retry.ts, the transfer journal in cross-chain-transfer-journal.ts).
-import { decodeAbiParameters, encodeFunctionData, keccak256, toBytes, toHex, type Hex } from 'viem';
+import { encodeFunctionData, keccak256, toBytes, toHex, type Hex } from 'viem';
 
 // PacketSent(bytes encodedPayload) — LayerZero V2 endpoint event
 export const PACKET_SENT_TOPIC =
@@ -98,50 +98,4 @@ export function buildLzReceiveCalldata(packet: LzPacket): Hex {
       '0x',
     ],
   });
-}
-
-// RegistrationParam (hub-side message payload) — decoded back out of a spoke-origin packet so
-// the hub-side fan-out cost can be re-quoted when computing the redelivery's msg.value.
-const REGISTRATION_PARAM_TUPLE = [
-  {
-    type: 'tuple',
-    components: [
-      { type: 'string' },
-      { type: 'string' },
-      { type: 'string' },
-      { type: 'string' },
-      { type: 'string[]' },
-      { type: 'uint256' },
-      { type: 'uint32[]' },
-      { type: 'address' },
-      { type: 'bool' },
-    ],
-  },
-] as const;
-
-export type DecodedRegistrationParam = {
-  name: string;
-  symbol: string;
-  uri: string;
-  desc: string;
-  communities: string[];
-  durationDays: bigint;
-  omnichainIds: number[];
-  uAsset: Hex;
-  flashGenesis: boolean;
-};
-
-export function decodeRegistrationParam(message: Hex): DecodedRegistrationParam {
-  const [param] = decodeAbiParameters(REGISTRATION_PARAM_TUPLE, message);
-  return {
-    name: param[0],
-    symbol: param[1],
-    uri: param[2],
-    desc: param[3],
-    communities: [...param[4]],
-    durationDays: param[5],
-    omnichainIds: [...param[6]].map(Number),
-    uAsset: param[7],
-    flashGenesis: param[8],
-  };
 }

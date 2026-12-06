@@ -14,9 +14,8 @@ import { encodeAbiParameters, type AbiParameter, type Hex } from 'viem';
 // the drop MUST ride as the lzReceive msg.value. Magnitude: the same-shape quoteSend sampled 8×
 // across a 2.5-minute window drifted 1.0001× (0.01%), so 1.1× leaves a ~1000× margin over the
 // observed minute-scale drift while paying less dust than the earlier 1.2×. Re-calibrate from
-// real drift statistics before mainnet (the launch status dialog's retry entry covers the
-// failure path when the margin is exceeded anyway). Single source for the form's drop and the
-// retry action's re-quote — keep one magnitude, not two.
+// real drift statistics before mainnet. Single source for the form's quoted drop and its
+// submit-time re-quote — keep one magnitude, not two.
 export const REGISTRATION_VALUE_HEADROOM_NUM = 11n;
 export const REGISTRATION_VALUE_HEADROOM_DEN = 10n;
 
