@@ -2,7 +2,7 @@
 // check-cjk-copy.mjs -- hardcoded-CJK literal scan
 // Usage:
 //   node scripts/check-cjk-copy.mjs            scan product code (default)
-//   node scripts/check-cjk-copy.mjs --self-test  built-in canary injection -> comment/URL
+//   node scripts/check-cjk-copy.mjs --self-test  built-in canary in the OS temp dir -> comment/URL
 //     exemptions verified + attribute/JSX-text/ternary/template hits all killed -> auto cleanup
 // Scope: *.ts/*.tsx under components/**, app/**, lib/**, excluding the dictionary itself
 // (components/global/copy.ts), tests, and stories. Enforcement of the copy-and-i18n.md §1
@@ -10,7 +10,8 @@
 // hardcoded copy, which is invisible to the font-subset corpus (copy.ts) -- an
 // uncovered glyph would fall back to system fonts with every other gate green.
 // Note: comments (// and /* */) are stripped before scanning; // inside URLs is unaffected.
-import { readdirSync, readFileSync, existsSync, writeFileSync, rmSync, mkdirSync } from 'node:fs';
+import { readdirSync, readFileSync, existsSync, writeFileSync, rmSync, mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join, relative, extname } from 'node:path';
 import { argv, cwd, exit } from 'node:process';
 
@@ -78,8 +79,10 @@ function report() {
 }
 
 async function selfTest() {
-  const tmp = join(ROOT, 'components', '__selftest__');
-  mkdirSync(tmp, { recursive: true });
+  // the canary lives outside the repo: writing it under components/ would pollute the working tree
+  // (one `git add -A` away from a commit), make a concurrent default scan report its own canary,
+  // and survive as an untracked leftover if the process dies mid-run
+  const tmp = mkdtempSync(join(tmpdir(), 'cjk-copy-'));
   let pass = false;
   try {
     // five violation lines (attribute / JSX text / ternary / href+text / template) + three
@@ -102,14 +105,14 @@ export function Canary({ ok }: { ok: boolean }) {
     const file = join(tmp, 'canary.tsx');
     writeFileSync(file, canary);
     violations.length = 0;
-    scanSource(relative(ROOT, file), canary);
+    scanSource(relative(tmp, file), canary);
 
     const hitLines = violations.map((v) => v.line);
     // title=6, JSX text=8, ternary=9, href+text=10, template=11; comments on 2/3/7 escape
     pass =
       violations.length === 5 &&
       JSON.stringify(hitLines) === JSON.stringify([6, 8, 9, 10, 11]) &&
-      violations.every((v) => v.file === 'components/__selftest__/canary.tsx');
+      violations.every((v) => v.file === 'canary.tsx');
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }
@@ -121,7 +124,7 @@ export function Canary({ ok }: { ok: boolean }) {
     console.log(violations);
     exit(1);
   }
-  console.log('self-test temp file cleaned up');
+  console.log('self-test temp dir cleaned up');
 }
 
 if (args.has('--self-test')) {

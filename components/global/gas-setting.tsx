@@ -97,6 +97,7 @@ export function GasEditor({
               <span className="gas-custom__input">
                 <input
                   className="numeric-input"
+                  data-numeric
                   inputMode="decimal"
                   aria-invalid={quote.baseInvalid || undefined}
                   value={quote.baseGwei}
@@ -112,6 +113,7 @@ export function GasEditor({
               <span className="gas-custom__input">
                 <input
                   className="numeric-input"
+                  data-numeric
                   inputMode="decimal"
                   aria-invalid={quote.tipInvalid || undefined}
                   value={quote.tipGwei}

@@ -3,6 +3,7 @@
 // checkers are read-only and exit non-zero on failure.
 import { describe, expect, it } from 'vitest';
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
@@ -32,6 +33,25 @@ const failureStderr = (cwd: string, script: string) => {
     return typeof stderr === 'string' ? stderr : String(stderr ?? error);
   }
 };
+// Status and streams from one run: an exit-code assertion re-executes nothing and
+// cannot drift from the message assertion it ships with.
+const runCapture = (cwd: string, script: string, args: string[]) => {
+  try {
+    const stdout = execFileSync(process.execPath, [join(repo, 'scripts', script), ...args], {
+      cwd,
+      encoding: 'utf8',
+      stdio: ['pipe', 'pipe', 'pipe'],
+    });
+    return { status: 0, stdout, stderr: '' };
+  } catch (error) {
+    const failed = error as { status?: number; stdout?: unknown; stderr?: unknown };
+    return {
+      status: failed.status ?? -1,
+      stdout: String(failed.stdout ?? ''),
+      stderr: String(failed.stderr ?? ''),
+    };
+  }
+};
 // throwaway tree for check-css-class-usage: one consumed class in source plus whatever the stylesheet adds
 const classTree = (dir: string, css: string, pattern: string) => {
   mkdirSync(join(dir, 'app'), { recursive: true });
@@ -49,7 +69,7 @@ const classTree = (dir: string, css: string, pattern: string) => {
   );
 };
 
-describe('contract gates (design bare values / contrast / design docs / architecture compliance / CJK font subset / CJK copy literals / copy punctuation / subgraph test coverage / subgraph network mapping / CSS class usage / IDREF targets)', () => {
+describe('contract gates (design bare values / contrast / design docs / architecture compliance / CJK font subset / CJK copy literals / copy punctuation / subgraph test coverage / subgraph network mapping / CSS class usage / IDREF targets / numeric input contract / lock hash / comment narrative)', () => {
   it('check-design-bare-values: zero bare values in product code', () => {
     expect(run('check-design-bare-values.mjs')).toContain('0 hits');
   });
@@ -107,22 +127,91 @@ describe('contract gates (design bare values / contrast / design docs / architec
     // subset → new Han chars fall back to system fonts → this gate goes red
     expect(run('check-cjk-subset.mjs')).toContain('reconciliation passed');
   });
+  it('check-lock-hash: the recorded digest matches pnpm-lock.yaml', () => {
+    // The anchor used to be write-only: a lockfile change without a re-record left a
+    // stale digest that no gate could see, so two such windows sat in the repo history.
+    const result = runCapture(repo, 'check-lock-hash.mjs', []);
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain('lock hash OK');
+  });
+  it('check-lock-hash: drift, a retargeted anchor, and a malformed record all fail the gate', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'lock-hash-'));
+    try {
+      const lock = join(dir, 'pnpm-lock.yaml');
+      const record = join(dir, 'pnpm-lock.sha256');
+      const gate = () => runCapture(dir, 'check-lock-hash.mjs', ['--record', record]);
+      writeFileSync(lock, 'lockfile-v1\n');
+      const digest = createHash('sha256').update(readFileSync(lock)).digest('hex');
+      writeFileSync(record, `${digest}  pnpm-lock.yaml\n`);
+      const ok = gate();
+      expect(ok.status).toBe(0);
+      expect(ok.stdout).toContain('lock hash OK');
+
+      // the lockfile moved on but the record did not -- the silent drift this gate owns
+      writeFileSync(lock, 'lockfile-v2\n');
+      const drift = gate();
+      expect(drift.status).toBe(1);
+      expect(drift.stderr).toContain('lock hash drift');
+
+      // an anchor retargeted at another file must fail rather than verify the wrong file
+      writeFileSync(record, `${digest}  pnpm-workspace.yaml\n`);
+      const retargeted = gate();
+      expect(retargeted.status).toBe(1);
+      expect(retargeted.stderr).toContain('names pnpm-workspace.yaml');
+
+      // a record cut from an absolute path only verifies on the machine that cut it
+      writeFileSync(record, `${digest}  ${lock}\n`);
+      expect(gate().stderr).toContain(`names ${lock}`);
+
+      // an unparseable or multi-line record fails closed instead of reading as OK
+      writeFileSync(record, 'not-a-digest  pnpm-lock.yaml\n');
+      expect(gate().stderr).toContain('is not a sha256sum line');
+      writeFileSync(record, `${digest}  pnpm-lock.yaml\n${digest}  pnpm-lock.yaml\n`);
+      expect(gate().stderr).toContain('exactly one sha256sum line');
+
+      // a missing lockfile or record is an input error (exit 2), not a drift verdict
+      writeFileSync(record, `${digest}  pnpm-lock.yaml\n`);
+      rmSync(lock);
+      expect(gate().status).toBe(2);
+      expect(
+        runCapture(dir, 'check-lock-hash.mjs', ['--record', join(dir, 'absent.sha256')]).status,
+      ).toBe(2);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
   it('check-cjk-copy: no hardcoded CJK literals outside the copy dictionary', () => {
     // Component-level hardcoded Chinese is invisible to the font-subset corpus
     // (copy.ts + samples) → an uncovered glyph falls back to system fonts with
     // every other gate green → this gate owns the dictionary contract
     expect(run('check-cjk-copy.mjs')).toContain('0 hits');
   });
-  it('check-copy-punctuation: no semicolons in user-visible copy', () => {
-    // copy-and-i18n.md §2 bans semicolons in en and zh copy; the gate scans the
-    // dictionary and the showcase label table so the rule cannot drift back through a
-    // new string. The scanned-count floor keeps a broken walk from passing vacuously.
+  it('check-copy-punctuation: no semicolons or straight apostrophes in user-visible copy', () => {
+    // copy-and-i18n.md §2 bans semicolons in en and zh copy and the straight apostrophe in
+    // copy; the gate scans the dictionary and the showcase label table so neither rule can
+    // drift back through a new string. The scanned-count floor keeps a broken walk from
+    // passing vacuously.
     const output = run('check-copy-punctuation.mjs');
     expect(output).toContain('0 hits');
     const scanned = /scanned (\d+) files \/ (\d+) string literals/.exec(output);
     expect(scanned).not.toBeNull();
     expect(Number(scanned?.[1])).toBe(2);
     expect(Number(scanned?.[2])).toBeGreaterThan(1000);
+  });
+  it('check-copy-punctuation: the self-test fails every smuggled form and passes the legitimate ones', () => {
+    // A predicate that matched nothing, or that matched the typographic apostrophe as well,
+    // would leave the gate above vacuous or unusable; the canaries pin both directions (a raw,
+    // an escaped and a unicode-escaped straight apostrophe fail, ’ / a comment / a URL / an
+    // escaped backslash pass), plus the two fail-closed paths: an unreadable literal and a
+    // template inside the showcase label table are reported, one outside it is not.
+    const selfTest = execFileSync(
+      process.execPath,
+      [join(repo, 'scripts', 'check-copy-punctuation.mjs'), '--self-test'],
+      { encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'] },
+    );
+    expect(selfTest).toContain(
+      'canary hits exact ✓ (hits=1,5,6,7,8,12,14, unreadable=ok, mask=ok)',
+    );
   });
   it('check-subgraph-test-coverage: every manifest-wired handler module is imported by a matchstick test', () => {
     const output = run('check-subgraph-test-coverage.mjs');
@@ -132,6 +221,10 @@ describe('contract gates (design bare values / contrast / design docs / architec
     const wired = /(\d+) handler modules wired/.exec(output);
     expect(wired).not.toBeNull();
     expect(Number(wired?.[1])).toBeGreaterThanOrEqual(12);
+    // The handler floor keeps an already-imported module from hiding a new handler.
+    const handlers = /(\d+) handlers wired/.exec(output);
+    expect(handlers).not.toBeNull();
+    expect(Number(handlers?.[1])).toBeGreaterThanOrEqual(100);
   });
   it('check-subgraph-test-coverage: a wired module no test imports fails the gate', () => {
     const dir = mkdtempSync(join(tmpdir(), 'subgraph-coverage-'));
@@ -153,6 +246,65 @@ describe('contract gates (design bare values / contrast / design docs / architec
       );
       expect(failureStderr(dir, 'check-subgraph-test-coverage.mjs')).toContain(
         'subgraph module without a test import: orphan',
+      );
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+  it('check-subgraph-test-coverage: a wired handler no suite file names fails the gate', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'subgraph-coverage-'));
+    try {
+      mkdirSync(join(dir, 'subgraph', 'src'), { recursive: true });
+      mkdirSync(join(dir, 'subgraph', 'tests'), { recursive: true });
+      writeFileSync(
+        join(dir, 'subgraph', 'subgraph.fixture.yaml'),
+        'dataSources:\n  - kind: ethereum\n    mapping:\n      eventHandlers:\n        - event: Wired(address)\n          handler: handleWired\n      file: src/wired.ts\n',
+      );
+      writeFileSync(
+        join(dir, 'subgraph', 'src', 'wired.ts'),
+        'export function handleWired(): void {}\n',
+      );
+      // importing the module satisfies the module floor, but never naming the handler must fail
+      writeFileSync(
+        join(dir, 'subgraph', 'tests', 'wired.test.ts'),
+        "import { handleWired } from '../src/wired';\n",
+      );
+      expect(failureStderr(dir, 'check-subgraph-test-coverage.mjs')).toContain(
+        'subgraph handler without a test reference: wired/handleWired',
+      );
+      // naming the handler in the same suite file closes the floor
+      writeFileSync(
+        join(dir, 'subgraph', 'tests', 'wired.test.ts'),
+        "import { handleWired } from '../src/wired';\nhandleWired();\n",
+      );
+      expect(runIn(dir, 'check-subgraph-test-coverage.mjs')).toContain('subgraph test coverage OK');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+  it('check-subgraph-test-coverage: a pending entry whose handler is not wired fails as stale', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'subgraph-coverage-'));
+    try {
+      mkdirSync(join(dir, 'subgraph', 'src'), { recursive: true });
+      mkdirSync(join(dir, 'subgraph', 'tests'), { recursive: true });
+      writeFileSync(
+        join(dir, 'subgraph', 'subgraph.fixture.yaml'),
+        'dataSources:\n  - kind: ethereum\n    mapping:\n      file: src/wired.ts\n',
+      );
+      writeFileSync(
+        join(dir, 'subgraph', 'src', 'wired.ts'),
+        'export function handleWired(): void {}\n',
+      );
+      writeFileSync(
+        join(dir, 'subgraph', 'tests', 'wired.test.ts'),
+        "import { handleWired } from '../src/wired';\nhandleWired();\n",
+      );
+      writeFileSync(
+        join(dir, 'subgraph', 'tests', 'coverage-pending.json'),
+        JSON.stringify({ pending: { 'wired#handleGhost': 'gone' } }),
+      );
+      expect(failureStderr(dir, 'check-subgraph-test-coverage.mjs')).toContain(
+        'stale coverage-pending entry (handler not wired): wired#handleGhost',
       );
     } finally {
       rmSync(dir, { recursive: true, force: true });
@@ -422,12 +574,105 @@ describe('contract gates (design bare values / contrast / design docs / architec
       rmSync(dir, { recursive: true, force: true });
     }
   });
-  it('check-architecture-compliance: direct Privy wallet hook imports outside the seam fail the gate', () => {
-    // The no-App-ID tree renders write hosts unconditionally; a direct useWallets /
-    // useSign7702Authorization import brings the provider-less SDK warning back on every
-    // render. The seam module and the three mount-gated components are allowlisted; a new
-    // direct import must fail here, not in review. `above.tsx` pins the statement anchor: a
-    // lazy match that starts at an earlier import swallows the hook name and misses it.
+  it('check-numeric-input-contract: every .numeric-input carrier carries data-numeric', () => {
+    // The class declares the same two properties as [data-numeric], so a carrier that loses the
+    // attribute still renders right and the drift is invisible in the browser — this gate is
+    // its only net. The carrier floor keeps a broken walk from passing vacuously.
+    const output = run('check-numeric-input-contract.mjs');
+    expect(output).toContain('numeric-input contract OK');
+    const carriers = /(\d+) carrier\(s\)/.exec(output);
+    expect(carriers).not.toBeNull();
+    expect(Number(carriers?.[1])).toBeGreaterThanOrEqual(30);
+  });
+  it('check-numeric-input-contract: a carrier without the attribute fails the gate', () => {
+    // className sits after the arrow-function prop on purpose: a scanner that ends the tag at
+    // `=>` would read a className-less tag and pass vacuously.
+    const dir = mkdtempSync(join(tmpdir(), 'numeric-input-'));
+    try {
+      mkdirSync(join(dir, 'components'), { recursive: true });
+      writeFileSync(
+        join(dir, 'components', 'probe.tsx'),
+        [
+          'export const Probe = () => (',
+          '  <div>',
+          '    <Input',
+          '      value="1"',
+          '      onChange={(event) => {',
+          '        void event;',
+          '      }}',
+          '      className="numeric-input"',
+          '    />',
+          '    <output className="swap-panel__output numeric-input" data-numeric>',
+          '      1',
+          '    </output>',
+          '  </div>',
+          ');',
+          '',
+        ].join('\n'),
+      );
+      const stderr = failureStderr(dir, 'check-numeric-input-contract.mjs');
+      expect(stderr).toContain('components/probe.tsx:3: .numeric-input without data-numeric');
+      expect(stderr).toContain('numeric-input contract failed: 1 problem(s)');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+  it('check-numeric-input-contract: a registered exception passes and a stale one fails the gate', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'numeric-input-registry-'));
+    try {
+      mkdirSync(join(dir, 'components'), { recursive: true });
+      mkdirSync(join(dir, 'tests', 'support'), { recursive: true });
+      writeFileSync(
+        join(dir, 'tests', 'support', 'numeric-input-registry.json'),
+        JSON.stringify({
+          exceptions: {
+            'components/probe.tsx#name="live"': { reason: 'identifier voice' },
+            'components/probe.tsx#name="ghost"': { reason: 'gone' },
+          },
+        }),
+      );
+      writeFileSync(
+        join(dir, 'components', 'probe.tsx'),
+        '<Input name="live" className="numeric-input" />',
+      );
+      const stderr = failureStderr(dir, 'check-numeric-input-contract.mjs');
+      expect(stderr).toContain(
+        'stale registry entry: components/probe.tsx#name="ghost" matches no tag anymore',
+      );
+      expect(stderr).not.toContain('name="live"');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+  it('check-numeric-input-contract: a registration without a reason fails the gate', () => {
+    // The registry exempts a carrier from the gate, so every entry has to say why. A reason-less
+    // entry is reported even where it matches a carrier: the exemption is not honoured silently.
+    const dir = mkdtempSync(join(tmpdir(), 'numeric-input-reason-'));
+    try {
+      mkdirSync(join(dir, 'components'), { recursive: true });
+      mkdirSync(join(dir, 'tests', 'support'), { recursive: true });
+      writeFileSync(
+        join(dir, 'tests', 'support', 'numeric-input-registry.json'),
+        JSON.stringify({ exceptions: { 'components/probe.tsx#name="live"': {} } }),
+      );
+      writeFileSync(
+        join(dir, 'components', 'probe.tsx'),
+        '<Input name="live" className="numeric-input" />',
+      );
+      const stderr = failureStderr(dir, 'check-numeric-input-contract.mjs');
+      expect(stderr).toContain('registry entry without a reason: components/probe.tsx#name="live"');
+      expect(stderr).toContain('numeric-input contract failed: 1 problem(s)');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+  it('check-architecture-compliance: Privy SDK imports outside the named files fail the gate', () => {
+    // The no-App-ID tree renders its hosts unconditionally, so every @privy-io import is confined
+    // to the files whose place in that tree is named in PRIVY_ALLOWED (the seam, the provider
+    // shell, the mount-gated hooks, the silent state reads). The boundary is the import, not a
+    // list of hook names: a name-based list let usePrivy / useExportWallet / @privy-io/wagmi in.
+    // `above.tsx` pins the statement anchor: a lazy match that starts at an earlier import
+    // swallows the name and misses it.
     const dir = mkdtempSync(join(tmpdir(), 'privy-seam-'));
     try {
       mkdirSync(join(dir, 'components', 'global'), { recursive: true });
@@ -468,6 +713,49 @@ describe('contract gates (design bare values / contrast / design docs / architec
           '',
         ].join('\n'),
       );
+      // Hooks a name-based list never knew about, the sibling package, a dynamic import and a
+      // default import are all the same boundary.
+      writeFileSync(
+        join(dir, 'components', 'global', 'state.tsx'),
+        "import { usePrivy } from '@privy-io/react-auth';\nexport const useState = () => usePrivy();\n",
+      );
+      writeFileSync(
+        join(dir, 'components', 'global', 'wagmi.ts'),
+        "import { useSetActiveWallet } from '@privy-io/wagmi';\nexport const useSetActive = () => useSetActiveWallet();\n",
+      );
+      writeFileSync(
+        join(dir, 'components', 'global', 'dynamic.ts'),
+        "export const load = () => import('@privy-io/react-auth');\n",
+      );
+      // A type-only import is erased at compile time and never reaches the degraded tree.
+      writeFileSync(
+        join(dir, 'components', 'global', 'typeonly.tsx'),
+        "import type { useExportWallet } from '@privy-io/react-auth';\nexport type Probe = ReturnType<typeof useExportWallet>;\n",
+      );
+      // A sub-path entry of the SDK is the same import.
+      writeFileSync(
+        join(dir, 'components', 'global', 'subpath.ts'),
+        "import { usePrivy } from '@privy-io/react-auth/hooks';\nexport const probe = () => usePrivy();\n",
+      );
+      // Forms the gate cannot classify must not pass silently either.
+      writeFileSync(
+        join(dir, 'components', 'global', 'mixed.ts'),
+        "import Privy, * as privy from '@privy-io/react-auth';\nexport default Privy;\n",
+      );
+      writeFileSync(
+        join(dir, 'components', 'global', 'required.ts'),
+        "const { usePrivy } = require('@privy-io/react-auth');\nmodule.exports = { usePrivy };\n",
+      );
+      // import() in a type query counts too: the same text in a value position loads the module.
+      writeFileSync(
+        join(dir, 'components', 'global', 'typequery.ts'),
+        "export type Wallets = typeof import('@privy-io/react-auth').useWallets;\n",
+      );
+      // A file whose place in the degraded tree is named in PRIVY_ALLOWED stays silent.
+      writeFileSync(
+        join(dir, 'components', 'global', 'wallet-control.tsx'),
+        "import { usePrivy } from '@privy-io/react-auth';\nexport const probe = () => usePrivy();\n",
+      );
       const stderr = failureStderr(dir, 'check-architecture-compliance.mjs');
       expect(stderr).toContain(
         'components/global/above.tsx: imports useWallets directly from @privy-io/react-auth',
@@ -482,7 +770,30 @@ describe('contract gates (design bare values / contrast / design docs / architec
         'components/global/reexport.ts: re-exports useWallets directly from @privy-io/react-auth',
       );
       expect(stderr).toContain('components/global/namespace.tsx: namespaces @privy-io/react-auth');
+      expect(stderr).toContain(
+        'components/global/state.tsx: imports usePrivy directly from @privy-io/react-auth',
+      );
+      expect(stderr).toContain(
+        'components/global/wagmi.ts: imports useSetActiveWallet directly from @privy-io/wagmi',
+      );
+      expect(stderr).toContain(
+        "components/global/dynamic.ts: dynamically imports '@privy-io/react-auth'",
+      );
+      expect(stderr).toContain(
+        'components/global/subpath.ts: imports usePrivy directly from @privy-io/react-auth/hooks',
+      );
+      expect(stderr).toContain(
+        'components/global/mixed.ts: uses @privy-io/react-auth in a form the gate does not classify',
+      );
+      expect(stderr).toContain(
+        'components/global/required.ts: uses @privy-io/react-auth in a form the gate does not classify',
+      );
+      expect(stderr).toContain(
+        "components/global/typequery.ts: dynamically imports '@privy-io/react-auth'",
+      );
       expect(stderr).not.toContain('commented.tsx');
+      expect(stderr).not.toContain('typeonly.tsx');
+      expect(stderr).not.toContain('components/global/wallet-control.tsx:');
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

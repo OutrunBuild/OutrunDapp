@@ -55,7 +55,7 @@ for f in "${staged[@]}"; do
 done
 
 if [ "${#skipped[@]}" -gt 0 ]; then
-  echo "pre-commit: skipped outside the prettier domain (.prettierignore byte-freeze ruling): ${skipped[*]}" >&2
+  echo "pre-commit: skipped outside the prettier domain (.prettierignore byte-freeze policy): ${skipped[*]}" >&2
 fi
 
 for f in "${eslint_targets[@]}"; do

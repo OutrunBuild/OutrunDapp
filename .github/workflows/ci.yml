@@ -3,7 +3,8 @@
 # tests/unit/contract-gates.test.ts) + ABI/manifest integrity check + subgraph matchstick suite
 # (ABI check wired in the freeze round); csp-nonce proves the §14 CSP nonce policy against a production build,
 # then re-runs the architecture compliance gate on it (the client-bundle leak scan is deferred in `gates`,
-# where vitest runs before any build); the Playwright e2e suite follows with the full §12 compliance round.
+# where vitest runs before any build); the Playwright e2e suite is not wired in this workflow — it stays
+# manual (pnpm test:e2e) until the full §12 compliance round.
 # Gate policy stays consistent with .githooks/pre-push.
 name: ci
 on:

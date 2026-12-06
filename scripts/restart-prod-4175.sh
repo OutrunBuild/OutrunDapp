@@ -21,7 +21,7 @@ fi
 pnpm build
 
 # 3) restart on 4175 — -p only, all interfaces: -H 127.0.0.1 degrades proxy.ts rewrites
-# into a 307 self-redirect loop (all-interface -p is the ruling); setsid detaches from
+# into a 307 self-redirect loop (all-interface -p is the standing config); setsid detaches from
 # the current session; log /tmp/outrun-4175.log.
 setsid bash -c 'exec pnpm exec next start -p 4175' >/tmp/outrun-4175.log 2>&1 </dev/null &
 for _ in $(seq 1 20); do

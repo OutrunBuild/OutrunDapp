@@ -6,9 +6,9 @@
 // 4) click-path budget (docs/engineering/performance.md): every write dialog must resolve its verse session
 // through the shared prefetch cache; importing the raw resolver in a component is where the
 // per-click verse-tuple read came from, so it is rejected here instead of found by hand later.
-// 6) Privy wallet-state seam (lib/web3/README.md · 无 App ID 退化): components in the provider-less
-// tree must not import the two hooks that warn outside PrivyProvider; the seam module owns the
-// unconditional import and three mount-gated call sites are allowlisted.
+// 6) Privy SDK boundary (lib/web3/README.md · 无 App ID 退化): components in the provider-less
+// tree import @privy-io only where that tree's behaviour is named in PRIVY_ALLOWED — the seam
+// for the hooks that warn, the provider shell, the mount-gated hooks and the silent state reads.
 import { readFileSync, existsSync, readdirSync } from 'node:fs';
 import { exit } from 'node:process';
 import { scanServerBundle } from './check-server-bundle.mjs';
@@ -184,59 +184,156 @@ if (existsSync('components')) {
     }
   }
 
-  // 6) Privy wallet-state seam: the seam module holds the only unconditional import; the three
-  // allowlisted components ride mount gates (wallet-control.tsx:43, wallet-selector-dialog.tsx:123,
-  // web3-providers.tsx:54-58). Import-shaped on purpose: a runtime test can only pin the consumers
-  // it knows, while an import allowlist keeps the roster closed for new files.
-  const PRIVY_ALLOWED = new Set([
-    'components/global/use-privy-wallet.ts',
-    'components/global/account-menu.tsx',
-    'components/global/wallet-selector-dialog.tsx',
-    'components/global/login-session-restore.tsx',
+  // 6) Privy SDK boundary (lib/web3/README.md · 无 App ID 退化): without NEXT_PUBLIC_PRIVY_APP_ID the
+  // provider shell never mounts PrivyProvider, so every @privy-io import is confined to the files
+  // whose place in that tree is named here. The boundary is the import, not a list of hook names —
+  // a name list let usePrivy, useExportWallet and @privy-io/wagmi through. Import-shaped on
+  // purpose: a runtime test can only pin the consumers it knows, while an import allowlist keeps
+  // the roster closed for new files.
+  const PRIVY_ALLOWED = new Map([
+    ['components/global/use-privy-wallet.ts', 'seam for the hooks that warn outside PrivyProvider'],
+    ['components/global/web3-providers.tsx', 'provider shell'],
+    ['lib/web3/active-provider.ts', 'provider config factory'],
+    ['components/global/login-session-restore.tsx', 'mounted in the PrivyProvider branch only'],
+    ['components/global/wallet-selector-dialog.tsx', 'mounted behind the isWeb3Configured gate'],
+    ['components/global/account-menu.tsx', 'mounted behind connected && isWeb3Configured()'],
+    ['components/global/account-dialog.tsx', 'opened from the connected account menu only'],
+    // state reads: the SDK context default answers outside PrivyProvider
+    // (tests/unit/web3/privy-out-of-provider.test.ts)
+    ['components/global/wallet-control.tsx', 'state read'],
+    ['components/global/use-account-center.ts', 'state read'],
+    ['components/global/use-privy-availability.ts', 'state read'],
   ]);
-  const PRIVY_HOOKS = new Set(['useWallets', 'useSign7702Authorization']);
+  // Any SDK specifier, sub-paths included: @privy-io/react-auth/hooks is a documented entry point.
+  const PRIVY_SPECIFIER = `['"]@privy-io\\/[^'"]+['"]`;
   // Statement-anchored: an import inside a string literal is not an import. `[^}]` (not
   // `[\s\S]`) keeps the specifier list inside its own braces — a lazy cross-statement match
-  // swallows every earlier import and never sees the hook name.
-  const PRIVY_IMPORT =
-    /(?:^|\n)[ \t]*import\s+(?!type\s)\{([^}]*)\}\s*from\s*['"]@privy-io\/react-auth['"]/g;
-  const PRIVY_EXPORT =
-    /(?:^|\n)[ \t]*export\s+(?!type\s)\{([^}]*)\}\s*from\s*['"]@privy-io\/react-auth['"]/g;
-  const PRIVY_WHOLESALE =
-    /(?:^|\n)[ \t]*(import|export)\s+(?!type\s)\*\s*(?:as\s+\w+\s*)?from\s*['"]@privy-io\/react-auth['"]/;
+  // swallows every earlier import and never sees the name.
+  const PRIVY_IMPORT = new RegExp(
+    `(?:^|\\n)[ \\t]*import\\s+(?!type\\s)\\{([^}]*)\\}\\s*from\\s*${PRIVY_SPECIFIER}`,
+    'g',
+  );
+  const PRIVY_DEFAULT_IMPORT = new RegExp(
+    `(?:^|\\n)[ \\t]*import\\s+(?!type\\s)([\\w$]+(?:\\s*,\\s*\\{[^}]*\\})?)\\s*from\\s*${PRIVY_SPECIFIER}`,
+  );
+  const PRIVY_EXPORT = new RegExp(
+    `(?:^|\\n)[ \\t]*export\\s+(?!type\\s)\\{([^}]*)\\}\\s*from\\s*${PRIVY_SPECIFIER}`,
+    'g',
+  );
+  const PRIVY_WHOLESALE = new RegExp(
+    `(?:^|\\n)[ \\t]*(import|export)\\s+(?!type\\s)\\*\\s*(?:as\\s+\\w+\\s*)?from\\s*${PRIVY_SPECIFIER}`,
+  );
+  // Any import() counts, `typeof import('…')` included: the same text in a value position loads the
+  // module, so a type query names its type through an `import type` statement instead.
+  const PRIVY_DYNAMIC_IMPORT = new RegExp(`\\bimport\\(\\s*${PRIVY_SPECIFIER}\\s*\\)`);
+  // Erased at compile time, so a type-only statement may name the SDK from any file.
+  const PRIVY_TYPE_ONLY = new RegExp(
+    `(?:import|export)\\s+type\\s[^;]*?\\bfrom\\s*${PRIVY_SPECIFIER}`,
+    'g',
+  );
+  const PRIVY_HINT =
+    'route hooks through components/global/use-privy-wallet.ts, or name this file and its gate in PRIVY_ALLOWED (no-App-ID degradation)';
+  const privyPackage = (statement) => statement.match(/@privy-io\/[\w./-]+/)[0];
+  const privyNames = (list) =>
+    list
+      .split(',')
+      .map((part) => part.trim().replace(/\s+as\s+\w+$/, ''))
+      .filter(Boolean);
+  // Every @privy-io import form in one stripped source, as { verb, pkg, names }.
+  function privySdkImports(source) {
+    const wholesale = PRIVY_WHOLESALE.exec(source);
+    if (wholesale) {
+      return [
+        {
+          verb: wholesale[1] === 'import' ? 'namespaces' : 're-exports wholesale',
+          pkg: privyPackage(wholesale[0]),
+          names: [],
+        },
+      ];
+    }
+    const defaultImport = PRIVY_DEFAULT_IMPORT.exec(source);
+    if (defaultImport) {
+      return [
+        {
+          verb: 'imports',
+          pkg: privyPackage(defaultImport[0]),
+          names: [defaultImport[1].replace(/\s+/g, ' ')],
+        },
+      ];
+    }
+    const found = [];
+    for (const [verb, re] of [
+      ['imports', PRIVY_IMPORT],
+      ['re-exports', PRIVY_EXPORT],
+    ]) {
+      for (const match of source.matchAll(re)) {
+        found.push({ verb, pkg: privyPackage(match[0]), names: privyNames(match[1]) });
+      }
+    }
+    const dynamic = PRIVY_DYNAMIC_IMPORT.exec(source);
+    if (dynamic) {
+      found.push({ verb: 'dynamically imports', pkg: privyPackage(dynamic[0]), names: [] });
+    }
+    return found;
+  }
+  function privyProblems(file, imports) {
+    return imports.flatMap(({ verb, pkg, names }) =>
+      names.length
+        ? names.map((name) => `${file}: ${verb} ${name} directly from ${pkg} — ${PRIVY_HINT}`)
+        : [`${file}: ${verb} ${verb === 'dynamically imports' ? `'${pkg}'` : pkg} — ${PRIVY_HINT}`],
+    );
+  }
+  // Fail closed: blank every form the classifiers know plus the type-only statements, and whatever
+  // still names the SDK is an import shape this checker does not know (default together with
+  // namespace, require(), a computed specifier). An unrecognised shape must not read as "no import".
+  function unclassifiedPrivyReferences(source) {
+    let residual = source;
+    for (const { source: pattern } of [
+      PRIVY_WHOLESALE,
+      PRIVY_DEFAULT_IMPORT,
+      PRIVY_IMPORT,
+      PRIVY_EXPORT,
+      PRIVY_DYNAMIC_IMPORT,
+      PRIVY_TYPE_ONLY,
+    ]) {
+      residual = residual.replace(new RegExp(pattern, 'g'), (match) =>
+        match.replace(/[^\n]/g, ' '),
+      );
+    }
+    return [...residual.matchAll(/@privy-io\/[\w./-]*/g)].map((match) => match[0]);
+  }
   let privyScanned = 0;
+  const privyImporters = new Set();
   for (const root of ['components', 'app', 'lib']) {
     if (!existsSync(root)) continue;
     for (const file of walk(root)) {
       if (/\.(?:test|spec|d)\.(?:ts|tsx)$/.test(file)) continue;
       privyScanned += 1;
-      if (PRIVY_ALLOWED.has(file)) continue;
       const source = stripComments(readFileSync(file, 'utf8'));
-      const wholesale = PRIVY_WHOLESALE.exec(source);
-      if (wholesale) {
-        problems.push(
-          `${file}: ${wholesale[1] === 'import' ? 'namespaces' : 're-exports'} @privy-io/react-auth — use components/global/use-privy-wallet.ts (no-App-ID degradation)`,
-        );
-        continue;
-      }
-      for (const [verb, re] of [
-        ['imports', PRIVY_IMPORT],
-        ['re-exports', PRIVY_EXPORT],
-      ]) {
-        for (const match of source.matchAll(re)) {
-          const names = match[1].split(',').map((part) => part.trim().replace(/\s+as\s+\w+$/, ''));
-          for (const name of names) {
-            if (!PRIVY_HOOKS.has(name)) continue;
-            problems.push(
-              `${file}: ${verb} ${name} directly from @privy-io/react-auth — use components/global/use-privy-wallet.ts (no-App-ID degradation)`,
-            );
-          }
-        }
-      }
+      const imports = privySdkImports(source);
+      const unclassified = unclassifiedPrivyReferences(source);
+      if (imports.length === 0 && unclassified.length === 0) continue;
+      privyImporters.add(file);
+      if (PRIVY_ALLOWED.has(file)) continue;
+      problems.push(
+        ...privyProblems(file, imports),
+        ...unclassified.map(
+          (reference) =>
+            `${file}: uses ${reference} in a form the gate does not classify — ${PRIVY_HINT}`,
+        ),
+      );
     }
   }
   if (privyScanned === 0) {
     problems.push('privy wallet-state seam scan found no source files (broken walk)');
+  }
+  // A named file that no longer imports the SDK is a stale roster entry, not a harmless leftover.
+  for (const [file, reason] of PRIVY_ALLOWED) {
+    if (!privyImporters.has(file)) {
+      problems.push(
+        `${file}: named in PRIVY_ALLOWED (${reason}) but imports no @privy-io module — remove the entry`,
+      );
+    }
   }
 }
 

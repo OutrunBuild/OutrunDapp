@@ -113,7 +113,7 @@ const PAIRS = [
     why: 'CTA/KPI readings (>=20px large-text tier)',
   },
   { fg: '--color-success', bg: '--color-surface', doc: 10.69, min: 4.5, why: 'status text AAA' },
-  // on the success-tinted arrival-notice face (user 2026-11-25)
+  // on the success-tinted arrival-notice face
   {
     fg: '--color-text',
     bg: '--color-surface-notice',
@@ -215,7 +215,7 @@ function run() {
     const below = ratio < p.min;
     if (drift) {
       failures.push(
-        `${p.fg} on ${p.bg}: computed ${ratio.toFixed(2)}:1 drifted >0.05 from the registered doc value ${p.doc}:1 -- token and doc must be synced (color changes require a decision-log entry)`,
+        `${p.fg} on ${p.bg}: computed ${ratio.toFixed(2)}:1 drifted >0.05 from the registered doc value ${p.doc}:1 -- token and doc must be synced (a color change needs the user's call, not a routine edit)`,
       );
     }
     if (below) {

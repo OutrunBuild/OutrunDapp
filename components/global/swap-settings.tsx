@@ -109,6 +109,7 @@ export function SwapSettings({
             <span className="swap-settings__unit">
               <Input
                 className="swap-settings__custom numeric-input"
+                data-numeric
                 inputMode="decimal"
                 aria-label={`${copy.slippageTolerance} %`}
                 aria-invalid={slippageIssue != null || undefined}
@@ -145,6 +146,7 @@ export function SwapSettings({
               <span className="swap-settings__unit">
                 <Input
                   className="swap-settings__custom numeric-input"
+                  data-numeric
                   inputMode="numeric"
                   aria-label={`${copy.transactionDeadline} ${copy.deadlineUnit}`}
                   aria-invalid={!deadlineValid || undefined}

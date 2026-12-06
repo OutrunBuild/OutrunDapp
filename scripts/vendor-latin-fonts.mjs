@@ -11,7 +11,6 @@
 // Latin-subset only: the site's own copy is en/zh and the CJK side self-hosts its own
 // subset; latin-ext/cyrillic/greek/vietnamese faces are intentionally not vendored
 // (out-of-range glyphs fall through the stack exactly as they did via unicode-range).
-// See docs/design/decision-log.md 2026-11-16.
 
 import { copyFile, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';

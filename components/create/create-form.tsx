@@ -1447,7 +1447,7 @@ export function CreateForm({
                     autoComplete="off"
                     autoCapitalize="characters"
                     spellCheck={false}
-                    className="numeric-input"
+                    className="num"
                     required
                     aria-invalid={symbolInvalid ? true : undefined}
                     aria-describedby={symbolInvalid ? symbolErrorId : undefined}
@@ -1484,6 +1484,7 @@ export function CreateForm({
                       id="create-duration"
                       name="create-duration"
                       className="numeric-input"
+                      data-numeric
                       inputMode="numeric"
                       autoComplete="off"
                       required

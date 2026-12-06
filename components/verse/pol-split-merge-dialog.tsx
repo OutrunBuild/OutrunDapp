@@ -366,6 +366,7 @@ export function PolSplitMergeDialog({
               <div className="swap-panel__field-row">
                 <Input
                   className="numeric-input"
+                  data-numeric
                   inputMode="decimal"
                   placeholder="0.00"
                   value={amount}
@@ -412,6 +413,7 @@ export function PolSplitMergeDialog({
                 <div className="swap-panel__field-row">
                   <Input
                     className="numeric-input"
+                    data-numeric
                     inputMode="decimal"
                     placeholder="0.00"
                     value={amount}
@@ -456,6 +458,7 @@ export function PolSplitMergeDialog({
                 <div className="swap-panel__field-row">
                   <Input
                     className="numeric-input"
+                    data-numeric
                     inputMode="decimal"
                     placeholder="0.00"
                     value={amount}

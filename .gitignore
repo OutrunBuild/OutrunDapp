@@ -93,6 +93,8 @@ playwright-report/
 # subgraph codegen/build artifacts (graph build output, not source)
 subgraph/generated/
 subgraph/build/
+# stray graph codegen output from running `graph codegen` at the repo root (canonical home: subgraph/generated/)
+/generated/
 
 # matchstick runtime artifacts (subgraph tests)
 subgraph/tests/.bin/

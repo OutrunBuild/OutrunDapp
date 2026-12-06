@@ -1609,6 +1609,7 @@ export function ParticipationPanel({
         id="participation-amount"
         name="participation-amount"
         className="numeric-input"
+        data-numeric
         inputMode="decimal"
         autoComplete="off"
         value={amount}
@@ -2137,6 +2138,7 @@ export function ParticipationPanel({
                     id="preorder-amount"
                     name="preorder-amount"
                     className="numeric-input"
+                    data-numeric
                     inputMode="decimal"
                     autoComplete="off"
                     value={preorderAmount}
