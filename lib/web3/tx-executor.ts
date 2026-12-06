@@ -45,7 +45,7 @@ import {
   type UnsignedType4,
 } from './type4-pipeline';
 import { buildType4Ports, extractRevertData } from './viem-type4-adapter';
-import { classifyWriteError, isUserRejection } from './write-errors';
+import { classifyWriteError, isSignerUnavailable, isUserRejection } from './write-errors';
 
 export type WriteSpec = {
   /** Legacy review-panel metadata (the site-side review station was removed — the wallet's
@@ -150,13 +150,6 @@ function isMethodUnavailable(error: unknown): boolean {
   const message = String((error as { message?: unknown }).message ?? '');
   return /not supported|not implemented|method not found|does not exist|not available|unsupported/i.test(
     message,
-  );
-}
-
-/** Privy signer missing for the active address (external wallet not in its registry). */
-function isSignerUnavailable(error: unknown): boolean {
-  return /signing wallet not found|signer not available/i.test(
-    String((error as { message?: unknown }).message ?? ''),
   );
 }
 
@@ -394,6 +387,8 @@ export async function runDirect(
       dispatch({ type: 'user-rejected' });
       return 'cancelled';
     }
+    // Same class as the session catches: a missing signer is a capability gap, not a revert.
+    if (isSignerUnavailable(error)) return unsupported(deps);
     dispatch({ type: 'tx-reverted', kind: classifyWriteError(error) });
     return 'failed';
   }
@@ -639,6 +634,8 @@ export async function runSession(spec: WriteSpec, deps: ExecDeps): Promise<Write
           dispatch({ type: 'user-rejected' });
           return { sent: false as const, outcome: 'cancelled' as const };
         }
+        // Before isMethodUnavailable: "signer not available" also matches its /not available/.
+        if (isSignerUnavailable(error)) return { sent: false as const, outcome: unsupported(deps) };
         if (isMethodUnavailable(error)) deps.reportProviderLimitation();
         dispatch({ type: 'tx-reverted', kind: classifyWriteError(error) });
         return { sent: false as const, outcome: 'failed' as const };

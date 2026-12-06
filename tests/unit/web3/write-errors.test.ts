@@ -3,7 +3,11 @@
 import { describe, expect, it } from 'vitest';
 import { encodeErrorResult, type Hex } from 'viem';
 
-import { classifyWriteError, isUserRejection } from '../../../lib/web3/write-errors';
+import {
+  classifyWriteError,
+  isSignerUnavailable,
+  isUserRejection,
+} from '../../../lib/web3/write-errors';
 
 const STANDARD_ERROR_ABI = [
   { type: 'error', name: 'Error', inputs: [{ name: 'message', type: 'string' }] },
@@ -97,5 +101,20 @@ describe('isUserRejection', () => {
   it('does not treat other failures as refusals', () => {
     expect(isUserRejection(new Error('execution reverted'))).toBe(false);
     expect(isUserRejection(Object.assign(new Error('boom'), { code: -32603 }))).toBe(false);
+  });
+});
+
+describe('isSignerUnavailable', () => {
+  it('matches the signer-missing texts', () => {
+    expect(isSignerUnavailable(new Error('Signing wallet not found.'))).toBe(true);
+    expect(isSignerUnavailable(new Error('signer not available'))).toBe(true);
+  });
+
+  it('does not claim unrelated failures', () => {
+    expect(isSignerUnavailable(new Error('execution reverted'))).toBe(false);
+    expect(isSignerUnavailable(Object.assign(new Error('boom'), { code: -32603 }))).toBe(false);
+    expect(isSignerUnavailable(new Error('insufficient funds for gas'))).toBe(false);
+    expect(isSignerUnavailable(null)).toBe(false);
+    expect(isSignerUnavailable(undefined)).toBe(false);
   });
 });

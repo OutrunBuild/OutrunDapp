@@ -79,6 +79,17 @@ export function isUserRejection(error: unknown): boolean {
   return /user rejected|rejected the request|denied/i.test(textOf(chain));
 }
 
+/** Signer missing on the provider side for the connected address: the write has no
+ *  signature path, so callers exit through the unsupported wording, not a failure line.
+ *  Text-keyed like the predicates above — Privy's registry lookup is the current
+ *  producer; add keys if the wording drifts, never a brand branch. */
+export function isSignerUnavailable(error: unknown): boolean {
+  if (typeof error !== 'object' || error === null) return false;
+  return /signing wallet not found|signer not available/i.test(
+    String((error as { message?: unknown }).message ?? ''),
+  );
+}
+
 /**
  * Map one thrown wallet/provider error to the shared write-failure taxonomy.
  * Known revert data wins over transport noise: a revert wrapped in an RPC error still
