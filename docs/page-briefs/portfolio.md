@@ -2,7 +2,7 @@
 
 - routes.json ID：R-05；用户裁定（PD-02/08 分区结构、PD-10 跨链在途提醒；跨链功能并入本页——v1 无独立 bridge 页，资产区行内 BridgeDialog 发起）
 - 依据：architecture §2（修订行）/§5/§9；product-intent.md R-05；OB:reference/participation-map.md:30-44（凭证兑付时间线）；asset-flows.md EF-3/EF-4（就地展开）
-- 信息优先级=四分区（分区结构的现行版）：①待办（保护期提醒+创世退款）②资产与跨链 ③仓位/储蓄/收益金库 ④参与凭证；页头签名=标题+右上总资产 hero（与标题同排）、副标题下的 KPI 状态带
+- 信息优先级=四分区（分区结构的现行版）：①待办（保护期提醒+创世退款）②资产与跨链 ③仓位/储蓄/收益库 ④参与凭证；页头签名=标题+右上总资产 hero（与标题同排）、副标题下的 KPI 状态带
 
 ## 1. 用户任务
 
@@ -16,9 +16,9 @@
 | 分区 | 组件 |
 |---|---|
 | 页头签名 | KPI 状态带（`.pf-kpi`：待办/可领双芯片，摘要即导航、锚点滚动）；总资产 hero（`.pf-hero`：Total Assets 口径=钱包+跨链+储蓄+退款待领+参与凭证上翻，mono 主读数）；**位置**（用户裁定：总资产不得与待办芯片同行）：总资产在页头右上、与标题同排（标签顶着标题上沿、数字贴着标题下沿，块高恰为一行标题），KPI 芯片按 1/4 内容栏宽（288px 下限）排在副标题下 |
-| ①待办（置顶） | **只收两类，不是杂物堆**（用户裁定：收益库可取出、周期激励、LP 费都不是待办，各有归属——③收益金库表「可取出」列 / Verse 领取中心；用户随后澄清「退款可以做成待办」，但 UI 不得粗制滥造）：**其一，保护期提醒**——24 小时保护期倒计时卡（解锁后，genesis.md:43）。**判定**（探针 `protectionActionsFromLegs`）=链上 stage=Unlocked + 本钱包标准创世本金>0 且未在解锁后领取（`isRedeemed=false`，`redeemAuxiliaryLiquidity` 翻旗标，MemeverseLiquidityImpl.sol:664——退出的第一步；已领取=已介入退出，不再提醒）+ 窗口未关；**窗口起点=推进到 Unlocked 的那笔交易的区块时间**（genesis.md:59，struct 的计划 `unlockTime` 只是资格门槛）——读法=服务端动作 `readVerseUnlockedAt`（RPC ChangeStage 日志优先、子图 `VerseStageChange` 兜底，与锁定时间读法同构），终点=起点+24h；卡=铭牌/倒计时/剩余条/创世本金/「去退出」；全链（每条落地链各出卡），按截止时间升序；**出口规则**：卡上 symbol 与「去退出」→深链对应 Verse 领取中心（`?tab=claim&chain=<卡所在链>`）。**其二，创世退款**——Refund 阶段 verse 上本钱包未退的资金，一个 Data-surface 面板（`.pf-actions__panel`）排在保护期卡之下，没有卡时紧接标题；一行一个 (verse, chain)：链徽+symbol（深链 Verse 退款结算卡，带 `?chain=`）+ 分腿金额（普通资金/杠杆利息/预购资金）／合计+raise 资产／「领取」。**退款判定**（探针 `refundHoldingsFromLegs`）：launcher 两腿随一次性 `isRefunded` 退场；杠杆利息腿无任何视图暴露已领旗标（POLend claimFlags 私有），只由服务端动作 `readInterestRefundClaimed`（ClaimRefund/CreditRefunded 日志，按 verse+user 过滤）确认「未领」才武装，读失败=该腿不出。**退款出口**：「领取」→页内确认→签名→回执（`components/verse/refund-claim.tsx`，与 Verse 页退款结算卡同一套写面；写后只重读客户端探针）。KPI「待办」计数=保护期卡数+退款行数；两类皆无=整区连同页签、KPI 待办芯片不显示；**页签层的待办 wrap 常驻挂载**，不随行数归零卸载——领取后行退场、回执必须比行活得久 |
+| ①待办（置顶） | **只收两类，不是杂物堆**（用户裁定：收益库可取出、周期激励、LP 费都不是待办，各有归属——③收益库表「可取出」列 / Verse 领取中心；用户随后澄清「退款可以做成待办」，但 UI 不得粗制滥造）：**其一，保护期提醒**——24 小时保护期倒计时卡（解锁后，genesis.md:43）。**判定**（探针 `protectionActionsFromLegs`）=链上 stage=Unlocked + 本钱包标准创世本金>0 且未在解锁后领取（`isRedeemed=false`，`redeemAuxiliaryLiquidity` 翻旗标，MemeverseLiquidityImpl.sol:664——退出的第一步；已领取=已介入退出，不再提醒）+ 窗口未关；**窗口起点=推进到 Unlocked 的那笔交易的区块时间**（genesis.md:59，struct 的计划 `unlockTime` 只是资格门槛）——读法=服务端动作 `readVerseUnlockedAt`（RPC ChangeStage 日志优先、子图 `VerseStageChange` 兜底，与锁定时间读法同构），终点=起点+24h；卡=铭牌/倒计时/剩余条/创世本金/「去退出」；全链（每条落地链各出卡），按截止时间升序；**出口规则**：卡上 symbol 与「去退出」→深链对应 Verse 领取中心（`?tab=claim&chain=<卡所在链>`）。**其二，创世退款**——Refund 阶段 verse 上本钱包未退的资金，一个 Data-surface 面板（`.pf-actions__panel`）排在保护期卡之下，没有卡时紧接标题；一行一个 (verse, chain)：链徽+symbol（深链 Verse 退款结算卡，带 `?chain=`）+ 分腿金额（普通资金/杠杆利息/预购资金）／合计+raise 资产／「领取」。**退款判定**（探针 `refundHoldingsFromLegs`）：launcher 两腿随一次性 `isRefunded` 退场；杠杆利息腿无任何视图暴露已领旗标（POLend claimFlags 私有），只由服务端动作 `readInterestRefundClaimed`（ClaimRefund/CreditRefunded 日志，按 verse+user 过滤）确认「未领」才武装，读失败=该腿不出。**退款出口**：「领取」→页内确认→签名→回执（`components/verse/refund-claim.tsx`，与 Verse 页退款结算卡同一套写面；写后只重读客户端探针）。KPI「待办」计数=保护期卡数+退款行数；两类皆无=整区连同页签、KPI 待办芯片不显示；**页签层的待办 wrap 常驻挂载**，不随行数归零卸载——领取后行退场、回执必须比行活得久 |
 | ②资产与跨链 | uAsset 清单+Credit 清单（UETH/UUSD/UBNB，链徽+法币折算）+ SY 独立持产行（未入仓位的抵押物）+ 不可跨链资产页脚行；行内铸造（Mint，`MintDialog`；弹窗内按方向说铸造 / 赎回）/Bridge 弹窗入口，移动端=整行 hit 层开底部操作面板；卡片铭牌行右端的跨链状态按钮（取代资产条数）+ 跨链状态弹窗（每笔一块，发送后自动弹出），行总额计入在途金额但行内不显示任何在途信息 |
-| ③仓位/储蓄/收益金库 | CDP 仓位表（Redeem 就地，EF-4——「无到期·无利息·无清算·随时可赎」glossary 口径）；USR 储蓄卡（EF-3 存取+APY/份额）；收益金库表（Stake 深链 `?tab=vault` 常驻、Withdraw 仅成熟赎回时并存） |
+| ③仓位/储蓄/收益库 | CDP 仓位表（Redeem 就地，EF-4——「无到期·无利息·无清算·随时可赎」glossary 口径）；USR 储蓄卡（EF-3 存取+APY/份额）；收益库表（Stake 深链 `?tab=vault` 常驻、Withdraw 仅成熟赎回时并存） |
 | ④参与凭证 | 按阶段分组（genesis/locked/unlocked）：内嵌面板+阶段顶线+台账行；创世行=参与额+截止注、锁定行=可领 YT+预计解锁日（创世截止+365d 固定锁期，MemeverseRegistrationLib.sol:14）；行尾深链 verse |
 
 另有 GenesisCredit 余额行（uAsset 族计，跨 Verse 通用——genesis-credit.md:17；付息入口→选择目标 Verse：参与中 Verse 直达其参与面板，无则跳发现页）。

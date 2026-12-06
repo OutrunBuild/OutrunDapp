@@ -37,7 +37,7 @@ const en = {
       brandOutrun: 'Outrun',
       insufficientBalance: 'Insufficient balance.',
       // CTA-label twins of the field-error line, without the trailing period — button
-      // copy never carries sentence punctuation (2026-11-12 user ruling)
+      // copy never carries sentence punctuation
       insufficientBalanceCta: 'Insufficient balance',
       insufficientLiquidityCta: 'Insufficient liquidity',
       // The action button while the click's chain reads run (alignment, allowance, gas)
@@ -66,6 +66,7 @@ const en = {
       unavailable: 'Next route batch',
       languageEn: 'English',
       languageZh: '中文',
+      languageEnShort: 'EN',
       languageLabel: 'Language',
       skip: 'Skip to content',
       primaryNav: 'Primary',
@@ -396,7 +397,7 @@ const en = {
       action: {
         title: 'Needs Attention',
         // Two kinds, nothing else: the protection-window reminder (the one item on this page
-        // where missing the deadline has consequences) and refunds (user ruling: a refund may
+        // where missing the deadline has consequences) and refunds (a refund may
         // sit in the to-do).
         sub: 'Exit your principal while the protection window is open, and claim refunds for launches that missed their target.',
         protectionTitle: 'Liquidity Protection Window',
@@ -492,7 +493,7 @@ const en = {
         redeemDoneLead: 'Redeem ',
         mintDoneAccent: 'Success',
       },
-      // —— Refund rows of the to-do zone (user ruling: a refund may sit in the to-do) ——
+      // —— Refund rows of the to-do zone (a refund may sit in the to-do) ——
       refund: {
         nameplate: 'Genesis Refund Ready',
         cta: 'Claim',
@@ -521,7 +522,7 @@ const en = {
         sub: 'Idle uAsset earns in the matching vault — the protocol sets the rate. Withdraw anytime.',
         badge: 'Savings',
         apy: 'APY',
-        sharesLabel: 'Shares',
+        sharesLabel: 'Savings share',
         myDeposit: 'My deposit',
         depositCta: 'Deposit',
         withdrawCta: 'Withdraw',
@@ -536,9 +537,9 @@ const en = {
       },
       vault: {
         title: 'Yield Vault',
-        sub: 'Your memecoin staking shares in the communities you joined.',
+        sub: 'Your vault shares from staking memecoins in the communities you joined.',
         colVerse: 'Verse',
-        shares: 'Shares',
+        shares: 'Vault share',
         apr: '7d APR',
         redeems: 'Redemptions',
         ready: 'Ready to withdraw',
@@ -1142,7 +1143,7 @@ const en = {
       delegateAddressLabel: 'Delegate address',
       delegateAddressPlaceholder: '0x…',
       delegateAddressError: 'Not a valid address — enter 0x followed by 40 hex characters.',
-      delegateNote: 'Delegation gives your staked shares DAO voting power — to yourself or a chosen representative. Defaults to yourself.',
+      delegateNote: 'Delegation gives your vault shares DAO voting power — to yourself or a chosen representative. Defaults to yourself.',
       crossNote: 'Cross-chain to the governance chain — staked on arrival.',
       // —— Action card chain awareness (cross-chain staking: tokens route to the
       // governance chain's Yield Vault) ——
@@ -1362,6 +1363,7 @@ const zh: typeof en = {
       unavailable: '下一批路由',
       languageEn: 'English',
       languageZh: '中文',
+      languageEnShort: 'EN',
       languageLabel: '语言',
       skip: '跳到主要内容',
       primaryNav: '主导航',
@@ -1680,7 +1682,7 @@ const zh: typeof en = {
       totalLabel: '总资产',
       action: {
         title: '待办',
-        // 只收两类：保护期提醒，以及未达标资金的退款（用户裁定退款可以做成待办）
+        // 只收两类：保护期提醒，以及未达标资金的退款
         sub: '保护期内及时退出本金，未达标的资金在这里领取。',
         protectionTitle: '流动性保护期',
         principalLabel: '创世本金',
@@ -1798,7 +1800,7 @@ const zh: typeof en = {
         sub: '闲置的 uAsset 放进对应的储蓄金库就能生息——利率由协议设定，随时可以取出。',
         badge: '储蓄',
         apy: '年化',
-        sharesLabel: '份额',
+        sharesLabel: '储蓄份额',
         myDeposit: '我的存款',
         depositCta: '存入',
         withdrawCta: '取出',
@@ -1812,10 +1814,10 @@ const zh: typeof en = {
         max: '最大',
       },
       vault: {
-        title: '收益金库',
-        sub: '你参与社区的 Memecoin 质押份额。',
+        title: '收益库',
+        sub: '你在各社区质押 Memecoin 获得的收益库份额。',
         colVerse: 'Verse',
-        shares: '份额',
+        shares: '收益库份额',
         apr: '7日年化',
         redeems: '赎回',
         ready: '可取出',
@@ -2221,7 +2223,7 @@ const zh: typeof en = {
       claimLpNote: '池内交易手续费：你的做市费与创世辅助池分成。',
       feeSettleTitle: '结算池费',
       feeSettleFlowLead: '本次结算将池内费用分配至：',
-      feeSettleDestVault: '收益金库',
+      feeSettleDestVault: '收益库',
       feeSettleDestTreasury: '国库',
       feeSettleDestParticipants: '创世参与者',
       feeSettleDestParticipantsTip: '按创世出资比例分配，在领取中心领取。',
@@ -2231,12 +2233,12 @@ const zh: typeof en = {
         '按杠杆债务占创世总资金的比例分配：国库取杠杆份额，其余由标准创世参与者按出资比例在领取中心领取（仅锁仓期，解锁后新增费用全归国库）。POL 费用直接销毁。',
       feeSettleYouGet: '你将获得（执行激励）',
       feeSettleDoneTitle: '池费已结算',
-      feeSettleDoneLead: '费用已分配至国库、收益金库与创世参与者。',
+      feeSettleDoneLead: '费用已分配至国库、收益库与创世参与者。',
       feeSettleDoneAccent: '已结算',
       feeSettleLabel: '待分配',
       feeSettleLzFee: '跨链费',
       feeSettleLzFeeTip:
-        '收益金库与国库部署在治理链，在非治理链触发时，国库份额经 LayerZero 跨链送达，产生跨链费。',
+        '收益库与国库部署在治理链，在非治理链触发时，国库份额经 LayerZero 跨链送达，产生跨链费。',
       feeSettleReward: '执行激励',
       claimableLabel: '可领',
       claimPreorderTotalLabel: '预购总量',
@@ -2385,7 +2387,7 @@ const zh: typeof en = {
       delegateAddressLabel: '委托地址',
       delegateAddressPlaceholder: '0x…',
       delegateAddressError: '地址无效——请输入 0x 开头的 42 位十六进制字符。',
-      delegateNote: '委托让质押份额获得 DAO 投票权，可委托给自己或指定代表。默认委托给自己。',
+      delegateNote: '委托让收益库份额获得 DAO 投票权，可委托给自己或指定代表。默认委托给自己。',
       crossNote: '跨链至治理链，到账后自动质押。',
       crossBannerTitle: '跨链质押',
       crossBannerSub: '由 LayerZero 驱动',
@@ -2417,11 +2419,11 @@ const zh: typeof en = {
       finalizeNote: '结束当前周期并开启下一个周期。',
       // 协议费用结算行（redeemAndDistributeFees——任何人可触发，触发者获执行激励）
       daoFeePending: '待结算池费',
-      daoFeeNote: '结算后费用分配至国库、收益金库与创世参与者，结算者获执行激励。',
+      daoFeeNote: '结算后费用分配至国库、收益库与创世参与者，结算者获执行激励。',
       daoFeeSettle: '结算费用',
       daoFeeDialogTitle: '结算池费',
       daoFeeDoneTitle: '池费已结算',
-      daoFeeDoneLead: '费用已分配至国库、收益金库与参与者。',
+      daoFeeDoneLead: '费用已分配至国库、收益库与参与者。',
       daoFeeDoneAccent: '已结算',
       // Settlement window banner title (the note stays in the ⊙
       // bubble after the button)

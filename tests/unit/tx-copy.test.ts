@@ -1,4 +1,4 @@
-// Transaction error copy contract tests (决议 033): every center/revert kind resolves in
+// Transaction error copy contract tests: every center/revert kind resolves in
 // both locales to a single short line with no interpolated values.
 import { describe, expect, it } from 'vitest';
 

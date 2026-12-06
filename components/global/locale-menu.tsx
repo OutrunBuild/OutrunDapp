@@ -101,7 +101,7 @@ function LocaleMenuInner({ locale }: { locale: Locale }) {
     <DropdownMenu>
       <DropdownMenuTrigger className="locale-menu__trigger" aria-label={copy.common.languageLabel}>
         <Languages aria-hidden="true" className="size-4" />
-        <span>{locale === 'zh' ? copy.common.languageZh : 'EN'}</span>
+        <span>{locale === 'zh' ? copy.common.languageZh : copy.common.languageEnShort}</span>
         <ChevronDown aria-hidden="true" className="size-3.5" data-size="14" />
       </DropdownMenuTrigger>
       <DropdownMenuContent className="locale-menu__content">

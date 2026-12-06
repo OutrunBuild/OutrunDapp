@@ -454,7 +454,7 @@ describe('ParticipationRow v2 (per-chain sections)', () => {
     const text = textOf(html);
     expect(text).not.toContain('Preorder unlock');
     expect(text).not.toContain('+');
-    // locked rows carry no Manage CTA (user ruling: the symbol link owns navigation)
+    // locked rows carry no Manage CTA (the symbol link owns navigation)
     expect(text).not.toContain('Manage');
   });
 

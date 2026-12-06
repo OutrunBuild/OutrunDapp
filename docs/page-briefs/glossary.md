@@ -1,6 +1,6 @@
 # Glossary（定稿）— 合约术语 ↔ zh 用户文案 ↔ en 用户文案
 
-> brief 的文案键一律引本表；不得新造同义词。语言基调（PD-06）：分层语气——verse 详情页交易台与 POL/Vault 标签允许交易台密度，其余页面消费化；专有词保留英文+中文解释（OB glossary.md:3 政策）。
+> brief 的文案键一律引本表；不得新造同义词——执行闸：`tests/unit/copy-glossary-terms.test.ts`（`RETIRED_TERMS` 登记废弃词，扫 zh 字典与本目录 `*.md`）。语言基调（PD-06）：分层语气——verse 详情页交易台与 POL/Vault 标签允许交易台密度，其余页面消费化；专有词保留英文+中文解释（OB glossary.md:3 政策）。
 > 机制词不上 UI：Kernel、会话（session）、open-term、PSM、CDP、SY、EwVWAP、Permit2（界面只说「授权」）、drawUAsset（已删除，勿用）。
 
 ## A. 资产与供给（能力呈现，品牌隐藏——决议 C8：全部动作表述）

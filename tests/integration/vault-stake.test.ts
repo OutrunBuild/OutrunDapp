@@ -117,7 +117,7 @@ describe.skipIf(!seeded)(
     const votesOf = (account: Hex) => read<bigint>(vault, yieldVaultAbi, 'getVotes', [account]);
     const delegateOf = () => read<Hex>(vault, yieldVaultAbi, 'delegates', [staker.address]);
 
-    it('deposit then delegate(self): the staked shares vote for the staker', async () => {
+    it('deposit then delegate(self): the vault shares vote for the staker', async () => {
       // Start from a delegate that is not the staker, so the leg is what moves it.
       await send(vaultDelegateCall(vault, OTHER));
       const before = await sharesOf(staker.address);

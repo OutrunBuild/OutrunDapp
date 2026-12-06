@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Fee-settlement confirm body: ONE ROW PER FLOW (2026-11-20 十轮 user adjudication) —
+// Fee-settlement confirm body: ONE ROW PER FLOW —
 // reading order amount → token symbol → destination, and a token that feeds two
 // destinations gets one row each (never two destinations in one row). Columns are a fixed
 // grid so amounts, symbols and destinations line up across rows; each row carries the
@@ -80,7 +80,7 @@ describe('FeeSettleConfirmBody', () => {
     const rows = Array.from(document.querySelectorAll('.fee-settle-confirm__flow')).map(
       (row) => row.textContent,
     );
-    // Zero-amount flows drop their row (no fee pending = not a flow) — 收益金库 and 销毁
+    // Zero-amount flows drop their row (no fee pending = not a flow) — 收益库 and 销毁
     // disappear when their pools have nothing pending.
     expect(rows).toEqual(['40.12UUSD国库', '16.69UUSD创世参与者', '3.4PT-RGAS3创世参与者']);
   });
