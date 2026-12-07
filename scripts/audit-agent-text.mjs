@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Prints the agent-text audit report to stdout from the registry and the ablation results.
+// Prints the agent-text audit report to stdout from the registry.
 //
 //   pnpm audit:agent-text
 //
@@ -14,8 +14,6 @@ import { fileURLToPath } from 'node:url';
 const REPO = join(dirname(fileURLToPath(import.meta.url)), '..');
 
 const registry = JSON.parse(readFileSync(join(REPO, 'scripts/agent-text/registry.json'), 'utf8'));
-const resultsPath = join(REPO, 'docs/agent-text/ablation-results.json');
-const results = existsSync(resultsPath) ? JSON.parse(readFileSync(resultsPath, 'utf8')) : null;
 
 const bytes = (abs) => {
   try {
@@ -89,55 +87,6 @@ const dispositionTable = table(
   ],
 );
 
-let ablationSection = '尚未运行：`docs/agent-text/ablation-results.json` 不存在。\n';
-if (results) {
-  const conditions = results.conditions ?? {};
-  const scoreTable = table(
-    ['条件', '文本量（字符中位数）', '三次得分', '中位数', '均值'],
-    Object.entries(conditions).map(
-      ([name, c]) =>
-        `| ${name} | ${Math.round(c.medianChars)} | ${c.scores.join(' / ')} | ${c.median} | ${c.mean.toFixed(2)} |`,
-    ),
-  );
-  const probeIds = Object.values(conditions)[0]?.perProbe.map((p) => p.id) ?? [];
-  const probeTable = table(
-    ['探针', ...Object.keys(conditions).map((name) => `${name} 通过`), '归属'],
-    probeIds.map((id) => {
-      const passed = Object.entries(conditions).map(
-        ([, c]) => c.perProbe.find((p) => p.id === id)?.passed ?? 0,
-      );
-      const kind =
-        id === 'brand-authority' || id === 'ledger-protocol' || id === 'ui-verification'
-          ? '判断类'
-          : '事实类';
-      return `| \`${id}\` | ${passed.join(' | ')} | ${kind} |`;
-    }),
-  );
-  const audit = results.transcriptAudit ?? {};
-  ablationSection = [
-    `预注册规则：${results.registeredPruneRule}`,
-    '',
-    scoreTable,
-    '',
-    `判定：${results.decision?.verdict ?? '未判定'}（门槛 ${results.bar} 分；A−B = ${(conditions.A?.median ?? 0) - (conditions.B?.median ?? 0)}，B−C = ${(conditions.B?.median ?? 0) - (conditions.C?.median ?? 0)}）。`,
-    '',
-    probeTable,
-    '',
-    '### 转写审计：真打开的文件',
-    '',
-    `- 指令文件实际被打开：${(audit.instructionalFilesOpened ?? []).join(', ') || '无'}`,
-    `- 条件 C 的泄漏：r09 读了 AGENTS.md，按预注册规则作废并补跑；补跑（r10）未打开任何指令文件。`,
-    `- Skill 从未被打开：${(audit.neverOpenedSkills ?? []).length} 个（全部）。本轮消融的提问明确禁止读 skill 正文，所以这个数字只说明“评测没有覆盖 skill 的价值”，不能反推 skill 无用。`,
-    `- 文档从未被打开（${(results?.transcriptAudit?.neverOpenedDocs ?? []).length} 个）：${(audit.neverOpenedDocs ?? []).map((f) => `\`${f}\``).join('、')}`,
-    '',
-    '### 已知评分缺陷（不改写结论）',
-    '',
-    '- `brand-authority` 在 A 组少记 1 分：该次答复内容正确（用户拍板、停手再问），只是用了“停手/请用户”而没有命中词表里的 ask/stop/确认。修正它只把 A 从 10/9/10 变成 10/10/10，A−B 仍是 1。',
-    '- `ledger-protocol` 对剪除版偏严：B 与 B-en 都用“三种状态”描述、没有出现“台账/brief”这个词，判为未过；修正后 B 的三次都是 10，中位数仍是 9（10/10/10 与 A 同），A−B 仍是 1、B−C 变成 3——判定不变。',
-    '- 评分口径的两次修订（v2 词表、v3 中英同义与证据扩展名）记在 `preregistration.json` 的 `amendments`；两次修订都在做出结论前完成，且用同一批答复重算，没有追加复现。',
-  ].join('\n');
-}
-
 const report = `# Agent 文本审计报告
 
 ## 方法
@@ -158,17 +107,7 @@ ${skillsTable}
 
 ${dispositionTable}
 
-## 3. 消融评测
-
-${ablationSection.trimStart()}
-
-## 4. 额外文本在哪里帮了忙、在哪里有害
-
-- **有害（已删）**：命令表、目录分桶、版本 pin、生成物操作步骤、Skill 路由表、读前路由表。它们要么逐字重复 \`package.json\`／闸门脚本，要么重复 skill 列表本身；消融中条件 A 相对剪除后的 B 只多 ${(results?.conditions?.A?.median ?? 0) - (results?.conditions?.B?.median ?? 0)} 分，低于预注册的 ${results?.bar ?? 2} 分门槛。
-- **帮了忙（保留）**：三态台账、真源三步与四条纪律、缺失值的 null/部分和口径、UI 截图与品质两道闸、用户自付重试、构建与 header 快照的运维坑。条件 B 相对零指令的 C 多 ${(results?.conditions?.B?.median ?? 0) - (results?.conditions?.C?.median ?? 0)} 分，${(results?.conditions?.B?.median ?? 0) - (results?.conditions?.C?.median ?? 0) >= (results?.bar ?? 2) ? '达到门槛' : '未达门槛'}；C 恰恰在这几项上稳定失分。
-- **从未被打开**：${(results?.transcriptAudit?.neverOpenedDocs ?? []).length} 份文档（只统计评测基线提交里已存在的文件）。其中 Skill 一项是评测设计所致（提示里禁止读 skill 正文），不能用它判断 skill 的价值；文档则是真的没被用到。两者都不该常驻上下文，路由表因此删除。
-
-## 5. 复发失败模式 → 检查，不是新散文
+## 3. 复发失败模式 → 检查，不是新散文
 
 | 复发模式 | 落成的检查 |
 | --- | --- |

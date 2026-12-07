@@ -2,7 +2,8 @@
   "version": 1,
   "budget": {
     "agentsBytes": 16000,
-    "judgmentClaims": 24
+    "judgmentClaims": 24,
+    "why": "AGENTS.md 只保留不可机械化的判断；可强制的规则都落成了检查，更大的指令面在两组消融里都没有可测增益"
   },
   "skills": [
     "agent-browser",
