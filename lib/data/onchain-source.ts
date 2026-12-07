@@ -705,31 +705,17 @@ function withListProgress(row: Verse, threshold: number | undefined): Verse {
 
 // Graph views behind the last snapshot build, keyed by verse id — the detail getter needs the
 // raw view (chainId/uAsset/verseId) to run the RPC financial overlay below
-const snapshotViews = new Map<string, VerseSummaryView>();
-
 /** Detail views are only needed for the render that reads them; a process-lifetime map would
  *  grow with every verse ever viewed (the million-verse target). Insertion-ordered bound. */
 const SNAPSHOT_VIEWS_LIMIT = 2_000;
-function rememberSnapshotView(key: string, view: VerseSummaryView) {
-  snapshotViews.delete(key);
+const snapshotViews = new LruMap<string, VerseSummaryView>(SNAPSHOT_VIEWS_LIMIT);
+const rememberSnapshotView = (key: string, view: VerseSummaryView): void => {
   snapshotViews.set(key, view);
-  while (snapshotViews.size > SNAPSHOT_VIEWS_LIMIT) {
-    const oldest = snapshotViews.keys().next().value;
-    if (oldest == null) break;
-    snapshotViews.delete(oldest);
-  }
-}
+};
 
 /** Read-through LRU refresh: a hit moves the key to the newest position so frequently read
  *  detail views are evicted last. */
-function readSnapshotView(key: string): VerseSummaryView | undefined {
-  const view = snapshotViews.get(key);
-  if (view !== undefined) {
-    snapshotViews.delete(key);
-    snapshotViews.set(key, view);
-  }
-  return view;
-}
+const readSnapshotView = (key: string) => snapshotViews.get(key);
 
 /** Detail-view key: one selected chain view per verse+chain — the detail getters run mixed
  *  chains in one render (page chain for trade/POL, governance chain for vault/dao), so an

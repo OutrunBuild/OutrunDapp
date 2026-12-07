@@ -153,7 +153,6 @@ export type Asset = SourceRecord & {
   decimals?: number;
   /** Optional token name (missing=components fall back to the symbol) */
   name?: string;
-  anchorNote?: string;
   /** sy asset to anchor-asset conversion sample rate (1 sy ≈ N anchor assets -> N uAsset, changes in real time; missing=falls back to face value 1, no slot) */
   anchorValue?: number;
   /** PSM mint-side fee (tin) for a reserve payable on the face-value direct path; null/absent=rate unread
@@ -168,24 +167,6 @@ export type Asset = SourceRecord & {
   /** Stake-manager address driving the stake-funded genesis leg (FundInput.sp); carried only by
    *  the on-chain pay-asset registry — samples have no SP */
   sp?: string;
-};
-
-export type Snapshot = {
-  timeAnchor: string;
-  verses: Verse[];
-  assets: Asset[];
-  /** Mirrors the live getHomeMetrics() shape: TVL is protocol-absorbed uAsset supply, the
-   *  economy count comes from the derived index (Graph fallback), and participants are the
-   *  sum of per-chain distinct counts over the chains that answered (null when none did). */
-  homeMetrics: {
-    tvlUsd: number | null;
-    deployedVerseCount: number | null;
-    participantCount: number | null;
-  };
-  displayAccount: {
-    address: string;
-    sourceRef: string;
-  };
 };
 
 export type Participation = {
@@ -560,8 +541,6 @@ export type ParticipationChainPosition = {
     ytUAsset: number | null;
   };
 };
-
-export type ParticipationPosition = ParticipationChainPosition;
 
 export type ParticipationRow = {
   verse: {
