@@ -10,6 +10,7 @@
 // wrote, and an arrival once learned is never rolled back to transit.
 import type { Hex } from 'viem';
 import { padHex } from 'viem';
+import { z } from 'zod';
 
 import { parsePacketsFromReceiptLogs, type LzPacket } from './lz-packet';
 import { parseErc20TransferTotals, type ReceiptLogView } from './transfer-receipt';
@@ -131,61 +132,56 @@ export function buildBridgeTransferRecord(draft: BridgeTransferDraft): BridgeTra
   };
 }
 
+const integer = z.number().refine(Number.isInteger);
+
+const transferRecordSchema = z
+  .object({
+    version: z.literal(TRANSFER_JOURNAL_VERSION),
+    kind: z.literal('bridge'),
+    id: z.string(),
+    account: z.string(),
+    srcChainId: integer,
+    dstChainId: integer,
+    srcEid: z.number().nullable(),
+    dstEid: z.number().nullable(),
+    token: z.string(),
+    symbol: z.string(),
+    tokenKind: z.enum(TOKEN_KINDS),
+    // Untrusted sizes: formatUnits on a million-digit decimal string can stall the tab.
+    amountLD: z.string().regex(/^\d+$/).max(78),
+    decimals: integer.refine((value) => value >= 0 && value <= 255),
+    broadcastAt: z.number(),
+    confirmedAt: z.number(),
+    nonce: z
+      .number()
+      .refine((value) => value >= 0)
+      .nullable(),
+    guid: z.string().nullable(),
+    sender: z.string().nullable(),
+    receiver: z.string().nullable(),
+    state: z.enum(STATES),
+    arrivedAt: z.number().nullable(),
+    deliveredTxHash: z.string().nullable().optional(),
+  })
+  .superRefine((record, ctx) => {
+    if (record.state === 'arrived' && record.arrivedAt == null) {
+      ctx.addIssue({ code: 'custom', message: 'arrivedAt required for arrived records' });
+    }
+    if (
+      record.state === 'transit' &&
+      (record.nonce == null ||
+        record.srcEid == null ||
+        record.sender == null ||
+        record.receiver == null ||
+        record.guid == null)
+    ) {
+      // A transit record is only readable on a complete lane; a null field would poison the group.
+      ctx.addIssue({ code: 'custom', message: 'transit records require a complete lane' });
+    }
+  });
+
 function isRecord(value: unknown): value is BridgeTransferRecord {
-  if (value == null || typeof value !== 'object') return false;
-  const record = value as Record<string, unknown>;
-  const stringField = (key: string) => typeof record[key] === 'string';
-  const integerField = (key: string) =>
-    typeof record[key] === 'number' && Number.isInteger(record[key] as number);
-  const numberField = (key: string) =>
-    typeof record[key] === 'number' && Number.isFinite(record[key] as number);
-  const nullableString = (key: string) => record[key] === null || typeof record[key] === 'string';
-  const nullableNumber = (key: string) => record[key] === null || numberField(key);
-  if (!(
-    record.version === TRANSFER_JOURNAL_VERSION &&
-    record.kind === 'bridge' &&
-    stringField('id') &&
-    stringField('account') &&
-    integerField('srcChainId') &&
-    integerField('dstChainId') &&
-    nullableNumber('srcEid') &&
-    nullableNumber('dstEid') &&
-    stringField('token') &&
-    stringField('symbol') &&
-    TOKEN_KINDS.includes(record.tokenKind as TransferTokenKind) &&
-    typeof record.amountLD === 'string' &&
-    /^\d+$/.test(record.amountLD as string) &&
-    integerField('decimals') &&
-    numberField('broadcastAt') &&
-    numberField('confirmedAt') &&
-    nullableNumber('nonce') &&
-    nullableString('guid') &&
-    nullableString('sender') &&
-    nullableString('receiver') &&
-    STATES.includes(record.state as StoredTransferState) &&
-    nullableNumber('arrivedAt') &&
-    (record.deliveredTxHash === undefined || nullableString('deliveredTxHash'))
-  )) {
-    return false;
-  }
-  // Untrusted sizes: formatUnits on a million-digit decimal string can stall the tab.
-  if ((record.amountLD as string).length > 78) return false;
-  if ((record.decimals as number) < 0 || (record.decimals as number) > 255) return false;
-  if ((record.nonce as number | null) != null && (record.nonce as number) < 0) return false;
-  if (record.state === 'arrived') {
-    return typeof record.arrivedAt === 'number' && record.arrivedAt != null;
-  }
-  if (record.state === 'transit') {
-    // A transit record is only readable on a complete lane; a null field would poison the group.
-    return (
-      typeof record.nonce === 'number' &&
-      typeof record.srcEid === 'number' &&
-      typeof record.sender === 'string' &&
-      typeof record.receiver === 'string' &&
-      typeof record.guid === 'string'
-    );
-  }
-  return true;
+  return transferRecordSchema.safeParse(value).success;
 }
 
 /** Parse a raw journal payload; anything unreadable or foreign-version reads as empty. */
