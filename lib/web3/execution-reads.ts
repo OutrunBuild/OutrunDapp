@@ -111,11 +111,7 @@ export function readStaticCall<T = unknown>(
  * 治理组件）发生在 `changeStage` 里：确认后由写失效路径调用，下一次取用重新读。
  * 零地址本就不入缓存，这里防的是「部署前的预测值/旧部署」被当成常量固化。
  */
-export function invalidateStaticReads(chainId?: number): void {
-  if (chainId == null) {
-    staticReads.clear();
-    return;
-  }
+export function invalidateStaticReads(chainId: number): void {
   const prefix = `${chainId}:`;
   for (const key of staticReads.keys()) {
     if (key.startsWith(prefix)) staticReads.delete(key);
@@ -382,8 +378,6 @@ export async function readSwapQuote(
     protocolFeeOnInput: Boolean(tuple[5]),
   };
 }
-
-export type { RegistrationQuoteShape } from '@/lib/web3/registration-message';
 
 /** Live registration native fee: the center's own outbound LayerZero quote over the exact target
  *  set registration() will fan out to (MemeverseRegistrationCenterUpgradeable.sol:127-167). Null

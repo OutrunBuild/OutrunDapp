@@ -4,13 +4,7 @@
 // probe results instead.
 import type { PublicClient } from 'viem';
 import { ContractFunctionExecutionError } from 'viem';
-import type {
-  ContractCallSpec,
-  ContractLogSpec,
-  ProbeResult,
-  ReceiptView,
-  RpcPort,
-} from './rpc-port';
+import type { ContractCallSpec, ContractLogSpec, ReceiptView, RpcPort } from './rpc-port';
 
 const asAddress = (a: string) => a as `0x${string}`;
 
@@ -103,6 +97,3 @@ export function createViemRpcPort(client: PublicClient): RpcPort {
       (await client.getBlock({ blockNumber: BigInt(blockNumber) })).timestamp,
   };
 }
-
-// ProbeResult re-export keeps the type colocated with its producer for consumers importing both
-export type { ProbeResult };

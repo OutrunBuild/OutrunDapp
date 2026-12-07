@@ -19,23 +19,22 @@ export const PREORDER_STATES_OFFSET = 18n;
 /** PreorderState.settlementTimestamp sits at entry + 2 (uint40, packed in the word's low bytes). */
 export const PREORDER_SETTLEMENT_TIMESTAMP_OFFSET = 2n;
 
-export function executorRewardRateSlot(base: bigint = LAUNCHER_BASE): bigint {
-  return base + EXECUTOR_REWARD_RATE_OFFSET;
+export function executorRewardRateSlot(): bigint {
+  return LAUNCHER_BASE + EXECUTOR_REWARD_RATE_OFFSET;
 }
 
-export function preorderVestingDurationSlot(base: bigint = LAUNCHER_BASE): bigint {
-  return base + PREORDER_VESTING_DURATION_OFFSET;
+export function preorderVestingDurationSlot(): bigint {
+  return LAUNCHER_BASE + PREORDER_VESTING_DURATION_OFFSET;
 }
 
-export function preorderStateEntrySlot(verseId: bigint, base: bigint = LAUNCHER_BASE): bigint {
+export function preorderStateEntrySlot(verseId: bigint): bigint {
   return BigInt(
-    keccak256(encodePacked(['uint256', 'uint256'], [verseId, base + PREORDER_STATES_OFFSET])),
+    keccak256(
+      encodePacked(['uint256', 'uint256'], [verseId, LAUNCHER_BASE + PREORDER_STATES_OFFSET]),
+    ),
   );
 }
 
-export function preorderSettlementTimestampSlot(
-  verseId: bigint,
-  base: bigint = LAUNCHER_BASE,
-): bigint {
-  return preorderStateEntrySlot(verseId, base) + PREORDER_SETTLEMENT_TIMESTAMP_OFFSET;
+export function preorderSettlementTimestampSlot(verseId: bigint): bigint {
+  return preorderStateEntrySlot(verseId) + PREORDER_SETTLEMENT_TIMESTAMP_OFFSET;
 }

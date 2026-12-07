@@ -4,7 +4,7 @@
 // PSM mint/redeem never route through a hook pool). The calls land in the wallet
 // through wallet_sendCalls; 7702-capable wallets (MetaMask smart account etc.) upgrade
 // internally instead of asking the dapp to sign an authorization.
-import type { Chain, Hex } from 'viem';
+import { toHex, type Chain, type Hex } from 'viem';
 
 import type { BatchExecution } from './kernel';
 import type { ReceiptLogView } from './transfer-receipt';
@@ -46,17 +46,13 @@ export function sendCallsParams(input: {
       calls: input.calls.map((call) => ({
         to: call.to,
         ...(call.data !== undefined ? { data: call.data } : {}),
-        value: toQuantityHex(call.value ?? 0n),
+        value: toHex(call.value ?? 0n),
       })),
-      chainId: toQuantityHex(BigInt(input.chain.id)),
+      chainId: toHex(BigInt(input.chain.id)),
       from: input.from,
       version: '2.0.0',
     },
   ];
-}
-
-function toQuantityHex(value: bigint): `0x${string}` {
-  return `0x${value.toString(16)}` as `0x${string}`;
 }
 
 /** BatchExecution → wallet_sendCalls call; `value` is carried on every leg (0n = `0x0`). */

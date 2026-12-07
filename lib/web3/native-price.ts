@@ -19,13 +19,12 @@ export function chainlinkAnswerToUsd(input: {
   decimals: number;
   updatedAt: number;
   now: number;
-  maxAgeSec?: number;
 }): number | null {
   const { answer, decimals, updatedAt, now } = input;
-  const maxAge = input.maxAgeSec ?? MAX_PRICE_AGE_SEC;
   if (answer <= 0n) return null;
   if (!Number.isInteger(decimals) || decimals < 0 || decimals > 18) return null;
-  if (!Number.isFinite(updatedAt) || updatedAt <= 0 || now - updatedAt > maxAge) return null;
+  if (!Number.isFinite(updatedAt) || updatedAt <= 0 || now - updatedAt > MAX_PRICE_AGE_SEC)
+    return null;
   const value = Number(answer) / 10 ** decimals;
   return Number.isFinite(value) && value > 0 ? value : null;
 }

@@ -21,7 +21,6 @@ import ytFlashRouterJson from '../../contracts/abi/v1-rc5/MemeverseYTFlashSwapRo
 import outrunRouterJson from '../../contracts/abi/v1-rc5/OutrunRouter.json';
 import permit2Json from '../../contracts/abi/v1-rc5/Permit2.json';
 import polendJson from '../../contracts/abi/v1-rc5/POLendUpgradeable.json';
-import governorJson from '../../contracts/abi/v1-rc5/MemecoinDaoGovernorUpgradeable.json';
 import incentivizerJson from '../../contracts/abi/v1-rc5/GovernanceCycleIncentivizerUpgradeable.json';
 import registrarOmnichainJson from '../../contracts/abi/v1-rc5/MemeverseRegistrarOmnichainUpgradeable.json';
 import splitterJson from '../../contracts/abi/v1-rc5/POLSplitterUpgradeable.json';
@@ -52,7 +51,6 @@ export const ytFlashRouterAbi = asAbi(ytFlashRouterJson);
 export const outrunRouterAbi = asAbi(outrunRouterJson);
 export const permit2Abi = asAbi(permit2Json);
 export const polendAbi = asAbi(polendJson);
-export const governorAbi = asAbi(governorJson);
 export const incentivizerAbi = asAbi(incentivizerJson);
 export const registrarOmnichainAbi = asAbi(registrarOmnichainJson);
 export const splitterAbi = asAbi(splitterJson);

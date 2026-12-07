@@ -9,7 +9,6 @@ import { encodeFunctionData, maxUint256, type Hex } from 'viem';
 import {
   erc20ReadAbi,
   faucetAbi,
-  governorAbi,
   hookAbi,
   interoperationAbi,
   launcherAbi,
@@ -597,39 +596,6 @@ export function redeemMemecoinLiquidityUnwrapCall(
   };
 }
 
-export function registerMemeverseCall(
-  launcher: Hex,
-  input: {
-    name: string;
-    symbol: string;
-    uniqueId: bigint;
-    endTime: bigint;
-    unlockTime: bigint;
-    omnichainIds: number[];
-    uAsset: Hex;
-    flashGenesis: boolean;
-  },
-): BatchExecution {
-  return {
-    target: launcher,
-    value: 0n,
-    callData: encodeFunctionData({
-      abi: launcherAbi,
-      functionName: 'registerMemeverse',
-      args: [
-        input.name,
-        input.symbol,
-        input.uniqueId,
-        input.endTime,
-        input.unlockTime,
-        input.omnichainIds,
-        input.uAsset,
-        input.flashGenesis,
-      ],
-    }),
-  };
-}
-
 export function registerAtCenterCall(
   center: Hex,
   param: {
@@ -894,41 +860,6 @@ export function faucetBatchClaimCall(faucet: Hex, tokens: Hex[]): BatchExecution
     target: faucet,
     value: 0n,
     callData: encodeFunctionData({ abi: faucetAbi, functionName: 'batchClaim', args: [tokens] }),
-  };
-}
-
-export function claimFeesCoreCall(hook: Hex, key: PoolKey, recipient: Hex): BatchExecution {
-  return {
-    target: hook,
-    value: 0n,
-    callData: encodeFunctionData({
-      abi: hookAbi,
-      functionName: 'claimFeesCore',
-      args: [
-        {
-          key: {
-            currency0: key.currency0,
-            currency1: key.currency1,
-            fee: key.fee,
-            tickSpacing: key.tickSpacing,
-            hooks: key.hooks,
-          },
-          recipient,
-        },
-      ],
-    }),
-  };
-}
-
-export function castVoteCall(governor: Hex, proposalId: bigint, support: number): BatchExecution {
-  return {
-    target: governor,
-    value: 0n,
-    callData: encodeFunctionData({
-      abi: governorAbi,
-      functionName: 'castVote',
-      args: [proposalId, support],
-    }),
   };
 }
 
