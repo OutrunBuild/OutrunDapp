@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 // A navigation CTA across a client navigation. The app has no loading boundary, so the router
-// keeps the old page on screen until the new route's RSC payload arrives; the CTA used to sit
-// there unchanged for that whole stretch and read as a missed click. It now takes the busy skin
-// for exactly that stretch, driven by the framework's own link status.
+// keeps the current page on screen until the new route's RSC payload arrives; the CTA takes
+// the busy skin for exactly that stretch, driven by the framework's own link status — otherwise
+// it reads as a missed click.
 import { createElement } from 'react';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';

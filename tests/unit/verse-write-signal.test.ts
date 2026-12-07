@@ -1,7 +1,7 @@
 // verse-write-signal pub/sub unit tests: data probes must not re-read until the browser RPC
 // can serve the write's receipt (the read-after-write race), with the bounded 3s/8s fallback
 // kept for a channel that cannot serve it; a newer write supersedes the previous run,
-// teardown drops it, and a no-hash arrival keeps the legacy immediate window. Module listeners
+// teardown drops it, and a no-hash arrival keeps the immediate window. Module listeners
 // persist across tests, so every subscription is tracked and torn down after each test — the
 // module only reaches its empty-set behavior on a clean slate.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';

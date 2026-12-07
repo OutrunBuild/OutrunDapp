@@ -10,7 +10,7 @@
 //            empty section 6 fails closed, so a renamed/renumbered heading cannot silently
 //            disable this predicate
 //   2) FAIL  any single line in any file exceeding MAX_LINE_CHARS (12,000) -- guards against new
-//            giant single lines; the loose ceiling fits the legacy big-table format and can be
+//            giant single lines; the loose ceiling fits the existing big-table format and can be
 //            tightened as the table is split into per-pattern sections
 //   3) FAIL  narrative dates (YYYY-MM-DD, also the bare YYYY-MM) in any file: docs state the
 //            current state, not a history. A date-shaped token inside a path
@@ -37,6 +37,12 @@
 //            The allowlist holds only the files that state and enforce this ban: AGENTS.md carries
 //            the rule, and the two gates must contain the words in order to reject them. Code
 //            comments count: a pointer in a comment dangles exactly like one in a doc.
+//   7) FAIL  historical narration phrases in any repo Markdown file (exempt: the rule files that
+//            must name them). A doc states the current rule, not how it changed: "user ruled",
+//            "formerly X", "already removed/retired", "overturned", "stage 3", "corrected", or a
+//            PD-nn decision id. The phrase list is deliberately narrow -- only wording that has no
+//            current-state reading -- so ordinary words (删除 as an instruction, 原型 as a JS
+//            prototype) are not caught. Rule files may quote the phrases to forbid them.
 //
 // Self-test: --self-test runs positive and negative cases for all six FAIL predicates.
 // Exit code: any FAIL = 1.
@@ -70,6 +76,17 @@ const DECISION_LOG_BAN_FILES = new Set([
 ]);
 // The file name, the English phrase, and the Chinese names a rule text would use for a log.
 const DECISION_LOG_REF_RE = /decision[- ]log|决策日志|决议日志/gi;
+// Historical narration: phrases whose only reading is "this changed from something else". Kept
+// narrow so current-state prose is never caught (删除 as an instruction, 原型 as a JS prototype,
+// 兼容 as an EVM-wallet property). Rule files that must quote the phrases are exempt.
+const HISTORICAL_NARRATION_RE =
+  /用户裁定|用户裁决|产品裁定|去极客|原 Tally|已退役|已更名|已撤除|已移除|已删除|推翻|老版 demo|发布认证轮|阶段 3|待后续版本|勘误|PD-\d+|onchain 构建|样本构建|两构建|双构建|Stage-01|步骤 1\d/g;
+const HISTORICAL_NARRATION_EXEMPT_FILES = new Set([
+  'AGENTS.md',
+  'docs/design-system/README.md',
+  'docs/design-system/agent-workflow.md',
+  'docs/engineering/code-style.md',
+]);
 // Never decoded for one word: fonts, images, archives and other binaries carry no prose.
 const BINARY_EXTENSIONS = new Set([
   '.png',
@@ -194,6 +211,18 @@ function findDecisionLogRefs(files) {
   return hits;
 }
 
+// `files` are [repo-relative path, text] pairs. The rule files that state the ban are exempt;
+// every other doc must describe the current state instead of quoting the change.
+function findHistoricalNarration(files) {
+  const hits = [];
+  for (const [name, text] of files) {
+    if (HISTORICAL_NARRATION_EXEMPT_FILES.has(name)) continue;
+    const n = (text.match(HISTORICAL_NARRATION_RE) || []).length;
+    if (n > 0) hits.push(`${name}: ${n}`);
+  }
+  return hits;
+}
+
 // GFM counts one cell per unescaped pipe, code spans included; the outer pipes are optional.
 function countTableCells(line) {
   let pipes = 0;
@@ -304,6 +333,12 @@ function runChecks() {
   if (decisionRefs.length)
     failures.push(
       `numbered decision references (state the rule in the doc body; the repo keeps no decision register): ${decisionRefs.join(', ')}`,
+    );
+
+  const historical = findHistoricalNarration(repo);
+  if (historical.length)
+    failures.push(
+      `historical narration (state the current rule, not how it changed): ${historical.join(', ')}`,
     );
 
   const logRefs = findDecisionLogRefs(
@@ -514,6 +549,30 @@ function selfTest() {
       'decision log reference negative case (the words without naming the log)',
       findDecisionLogRefs([['t.md', '决策与裁定不进注释；日志']]).length === 0,
     ],
+    [
+      'historical narration positive case (provenance, former name, removal, decision id in one doc)',
+      findHistoricalNarration([
+        ['docs/page-briefs/x.md', '用户裁定；原 Tally；已退役；PD-07'],
+      ])[0] === 'docs/page-briefs/x.md: 4',
+    ],
+    [
+      'historical narration positive case (change narration in a contract doc)',
+      findHistoricalNarration([
+        ['components/design-system/contracts/x.md', '已删除；推翻旧版布局；阶段 3；onchain 构建'],
+      ]).length === 1,
+    ],
+    [
+      'historical narration negative case (ordinary current-state words are not narration)',
+      findHistoricalNarration([
+        ['docs/page-briefs/x.md', '删除登记；原型上读 this；兼容 EVM 钱包；状态稍旧'],
+      ]).length === 0,
+    ],
+    [
+      'historical narration negative case (the rule files may quote the phrases they forbid)',
+      [...HISTORICAL_NARRATION_EXEMPT_FILES].every(
+        (f) => findHistoricalNarration([[f, '用户裁定、原 Tally、已删除、PD-07']]).length === 0,
+      ),
+    ],
   ];
   let ok = true;
   for (const [name, pass] of cases) {
@@ -533,5 +592,5 @@ if (failures.length) {
   process.exit(1);
 }
 console.log(
-  'registration doc gate (docs/design-system + AGENTS.md; narrative dates, decision-number refs and table shape across all repo md; decision-log references across all repo files): all checks passed',
+  'registration doc gate (docs/design-system + AGENTS.md; narrative dates, decision-number refs, historical narration and table shape across all repo md; decision-log references across all repo files): all checks passed',
 );

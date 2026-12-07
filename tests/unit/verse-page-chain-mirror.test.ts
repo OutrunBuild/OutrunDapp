@@ -3,7 +3,7 @@
 // wins back on a document boot onto that URL (refresh/deep link, path-matched), a
 // popstate (back/forward), or a soft navigation whose URL carries an explicit ?chain=
 // (the sender's view intent — a param-less soft navigation keeps the pick). Any other
-// mismatch is the pick's own write landing — the exact race that used to revert a
+// mismatch is the pick's own write landing — the exact race that must not revert a
 // user's click (selector says X, page shows Y).
 import { StrictMode, createElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -137,7 +137,7 @@ describe('VersePageChainMirror direction gates', () => {
 
   it('an in-flight URL adoption survives React StrictMode effect re-runs', async () => {
     // StrictMode re-runs mount effects before the adoption's state update has rendered.
-    // A marker cleared by that second run used to let the context→URL effect rewrite the
+    // A marker cleared by that second run would let the context→URL effect rewrite the
     // URL back to the stale pick — the discovery→detail "stuck on ETH until refresh" bug.
     setLocation('/memeverse/explore', '');
     const { VersePageChainMirror } = await import('../../components/verse/verse-page-chain-mirror');

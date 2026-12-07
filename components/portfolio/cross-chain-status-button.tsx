@@ -1,6 +1,6 @@
 'use client'
-// The cross-chain status entry: one icon in the assets card's nameplate row, where the asset count
-// used to sit. It exists only while something is on its way or has just landed — no transfers, no
+// The cross-chain status entry: one icon in the assets card's nameplate row, replacing the asset
+// count. It exists only while something is on its way or has just landed — no transfers, no
 // button — and it carries no information of its own: which chains and how many belong to the window
 // it opens.
 //

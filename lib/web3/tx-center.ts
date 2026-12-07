@@ -86,7 +86,7 @@ export type TxContext = {
   state: TxState;
   review: TxReview | null;
   /** Chain the write targets, off the spec's expectedChainId — the receipt/gas-quote chain
-   *  without depending on the legacy review object. */
+   *  without depending on the review object. */
   chainId: number | null;
   /** §6.4: insufficient native balance blocks authorization AND signature requests. */
   gasGate: 'ok' | 'insufficient';

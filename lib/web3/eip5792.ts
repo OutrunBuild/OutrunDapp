@@ -145,7 +145,7 @@ export function sendCallsId(response: unknown): string | null {
 /**
  * Parse a wallet_getCallsStatus response. EIP-5792 status is numeric:
  * 100s pending, 200s confirmed, 400/500/600 failure (viem normalizes the same way;
- * it also accepts the legacy 'CONFIRMED'/'PENDING' labels). Receipt statuses are
+ * it also accepts the string 'CONFIRMED'/'PENDING' labels). Receipt statuses are
  * preserved so callers can reject a mixed/partial batch.
  */
 /** Validate one raw wallet-reported log into the receipt-log view shape (drop on doubt). */

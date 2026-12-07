@@ -1,8 +1,8 @@
 # Brief：`/memeverse/explore`（Memeverse 发现）
 
-- routes.json ID：R-02；用户裁定（PD-07：阶段 tab）
+- routes.json ID：R-02
 - 依据：architecture §2；SPEC-M9 verse/state-machines.md、SPEC-M7 lifecycle-details.md；OB:memeverse/{lifecycle,vs-pump-fun}.md；product-intent.md R-02
-- 产品性选择：PD-07（阶段=分组维度；默认创世中 tab；排序/过滤项）
+- 产品性选择：阶段=分组维度；默认创世中 tab；排序/过滤项见下文
 - 实现：`components/discovery/discovery-page.tsx` 等 `components/discovery/*`
 
 ## 1. 用户任务
@@ -21,7 +21,7 @@
 | 黄昏区 | 已截止未推进的 Verse 留在创世中 tab，卡片只显示绝对截止时间、排序按截止时间数值无「末位」特判；截止后的推进与倒计时由详情页 EndGenesisButton 承载（口径见 verse-overview 黄昏区段） |
 | 过滤器 | 查看链（单链单选，无「全部链」：各链创世独立结算，跨链合计进度无合约定义；默认第一条有子图端点的链；无子图端点的链在选项中禁用并标注，URL `?chain=` 常写）/创世模式（全部/Normal Mode/Fast Genesis——按链上 fastGenesis 创建参数过滤，URL `?mode=normal\|fast`）。创世模式筛选仅创世中 tab 显示（Locked/Unlocked 无模式筛选）；其余阶段 `mode` 参数忽略不生效、切换 tab 时从 URL 收敛 |
 | 搜索框 | 名称/symbol 为 trim+小写+子串包含；完整 CA（`0x`+40 位 hex）精确匹配（子图以 Bytes 存地址，无子串字段）；query 非空时不按 tab 阶段过滤，跨阶段生效。CA=子图 `verse.memecoin`——代币合约在注册时即部署（MemeverseLaunchImpl.sol:76），创世中/退款/锁定/已解锁全阶段携带；创世成功后才部署的是四池流动性与治理组件 |
-| Verse 列表 | 行/卡（按阶段 tab 明示字段集，不同阶段展示不同信息）：通用列=名称、symbol、阶段徽章、治理链标识、缩略图（仅样本行有 bundled 媒体资产；onchain 行无资产→空框=null 槽，symbol 字标在卡头）；**卡头市值**=（名称与徽章之间）单行 `MC:` 标签+美元口径（`$` 前缀，B/M/K 缩写固定两位小数、随 locale 不换算亿/万、无 ≈），数值=`Verse.marketCapUsd` 分阶段：创世=Σ 各落地链 ((normal+杠杆本金)×7/10+preorder)（uAsset 计；杠杆本金=子图 `totalLeveragedDebt`=POLend `getTotalLeveragedDebt`，即创世参与资金「普通资金+杠杆本金」进主池的 70%，不是杠杆利息）× 当前 uAsset 美元价、已部署（锁定/已解锁）=Σ 各链（本链代币供应 × 本链主池价，uAsset 计）× uAsset 美元价、退款=0（该链未部署流动性、代币零供应——供应仅在创世成功结算时铸造；链上定义为 0 而非 null）；任一链缺价或缺供应时该链贡献缺失→显示其余链合计（部分和）；全部链不可读、或该 uAsset 无美元价时不渲染；排序表路径由后端在 USD 单位内折算同口径；**创世中（默认）**=所选链单链口径进度（普通资金+杠杆利息距该链最低成功额度 %，lifecycle.md:35-49；每条链的 genesis 各自独立结算，禁用跨链合计进度）+创世截止（`genesisEndtime` 键，绝对时间戳）+Fast Genesis 徽章（fastGenesis=true，青色功能信号）+全链筹集槽（`omniRaised`=Σ 各落地链 (normal+leverage)，不含预购；**部分和**——读失败的链跳过、不整槽作废，db 路径回退 `size_uasset`/Σ`local_holders` 同行为）；**锁定中与已解锁**（两阶段卡内容一致）=Staking APR (7D)+Volume (24h)（$，美元口径）+参与人数（信号区三行读数，APR 置顶；参与人数=全链参与地址合计 `omni_holders`（各链 distinct 计数相加，跨链不去重；排序项同口径））+国库资金（$，美元口径；排序表=后端按资产白名单估值，live 回退仅计治理方本币 uAsset 余额，标签统一为「国库资金」）+解锁时间（绝对，`endTime+FIXED_LOCKUP_DURATION(365d)` 推导——MemeverseRegistrationLib.sol:14）；数据口径=Staking APR 取金库 7D 档 ratio→百分数（db `staking_apr`，live 同链金库 7d 窗口，与详情页同窗口同值）；Volume 为 USD（db `volume_uasset_24h × uAsset 美元价`，live 各落地链小时桶求和 × uAsset 美元价）；国库资金为 USD（db `treasury_usd`，live 治理链金库余额 × uAsset 美元价）；机制口径 OB:memeverse/memecoin-staking.md+dao-governance.md，生产读链上值；卡片不展示描述行。无列表「展示模式切换」（Normal/Flash 切换不采纳）；Fast Genesis 徽章+筛选按链上创建参数，属采纳范围（glossary B） |
+| Verse 列表 | 行/卡（按阶段 tab 明示字段集，不同阶段展示不同信息）：通用列=名称、symbol、阶段徽章、治理链标识、缩略图（仅内置媒体资产的行有；链上数据行无资产→空框=null 槽，symbol 字标在卡头）；**卡头市值**=（名称与徽章之间）单行 `MC:` 标签+美元口径（`$` 前缀，B/M/K 缩写固定两位小数、随 locale 不换算亿/万、无 ≈），数值=`Verse.marketCapUsd` 分阶段：创世=Σ 各落地链 ((normal+杠杆本金)×7/10+preorder)（uAsset 计；杠杆本金=子图 `totalLeveragedDebt`=POLend `getTotalLeveragedDebt`，即创世参与资金「普通资金+杠杆本金」进主池的 70%，不是杠杆利息）× 当前 uAsset 美元价、已部署（锁定/已解锁）=Σ 各链（本链代币供应 × 本链主池价，uAsset 计）× uAsset 美元价、退款=0（该链未部署流动性、代币零供应——供应仅在创世成功结算时铸造；链上定义为 0 而非 null）；任一链缺价或缺供应时该链贡献缺失→显示其余链合计（部分和）；全部链不可读、或该 uAsset 无美元价时不渲染；排序表路径由后端在 USD 单位内折算同口径；**创世中（默认）**=所选链单链口径进度（普通资金+杠杆利息距该链最低成功额度 %，lifecycle.md:35-49；每条链的 genesis 各自独立结算，禁用跨链合计进度）+创世截止（`genesisEndtime` 键，绝对时间戳）+Fast Genesis 徽章（fastGenesis=true，青色功能信号）+全链筹集槽（`omniRaised`=Σ 各落地链 (normal+leverage)，不含预购；**部分和**——读失败的链跳过、不整槽作废，db 路径回退 `size_uasset`/Σ`local_holders` 同行为）；**锁定中与已解锁**（两阶段卡内容一致）=Staking APR (7D)+Volume (24h)（$，美元口径）+参与人数（信号区三行读数，APR 置顶；参与人数=全链参与地址合计 `omni_holders`（各链 distinct 计数相加，跨链不去重；排序项同口径））+国库资金（$，美元口径；排序表=后端按资产白名单估值，live 回退仅计治理方本币 uAsset 余额，标签统一为「国库资金」）+解锁时间（绝对，`endTime+FIXED_LOCKUP_DURATION(365d)` 推导——MemeverseRegistrationLib.sol:14）；数据口径=Staking APR 取金库 7D 档 ratio→百分数（db `staking_apr`，live 同链金库 7d 窗口，与详情页同窗口同值）；Volume 为 USD（db `volume_uasset_24h × uAsset 美元价`，live 各落地链小时桶求和 × uAsset 美元价）；国库资金为 USD（db `treasury_usd`，live 治理链金库余额 × uAsset 美元价）；机制口径 OB:memeverse/memecoin-staking.md+dao-governance.md，生产读链上值；卡片不展示描述行。无列表「展示模式切换」（Normal/Flash 切换不采纳）；Fast Genesis 徽章+筛选按链上创建参数，属采纳范围（glossary B） |
 
 桌面：tab+搜索一排，过滤器左列，列表主区（表格型——four.meme/pons 列表为密度参照系，非视觉参照）。移动：tab 横滑，过滤器抽屉，列表卡片纵排。密度=中。
 
@@ -55,4 +55,4 @@ DESIGN.md 四轴；阶段徽章=VerseStage 契约；进度条零 glow、tabular-
 
 ## 10. 数据场景
 
-`normal`/`zero-balance`（创世中空态）/`index-lag`/`undeployed`（过滤项禁用）/`rpc-fail`；列表数据=数据记录 `链上数据，退款态=verse-004，经搜索可达、动线由 Portfolio 承接）；Fast Genesis 筛选=verse-020（已达标待推进）/verse-022（未达标）。
+`normal`/`zero-balance`（创世中空态）/`index-lag`/`undeployed`（过滤项禁用）/`rpc-fail`；列表数据=链上数据；退款态 Verse 经搜索可达、动线由 Portfolio 承接；Fast Genesis 筛选按链上 `fastGenesis` 创建参数。

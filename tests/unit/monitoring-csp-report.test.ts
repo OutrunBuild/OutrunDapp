@@ -18,7 +18,7 @@ import {
 const DOCUMENT = 'https://app.example.com/zh/portfolio?privy_oauth_code=SECRET_CODE&state=S#frag';
 
 describe('parseCspBody', () => {
-  it('reads the legacy wrapper and the Reporting API array', () => {
+  it('reads the report-uri wrapper and the Reporting API array', () => {
     const legacy = parseCspBody({ 'csp-report': { 'document-uri': DOCUMENT } });
     expect(legacy?.kind).toBe('legacy');
     expect(legacy?.items).toHaveLength(1);
@@ -98,7 +98,7 @@ describe('sanitizeViolations', () => {
     expect(JSON.stringify(report)).not.toContain('SECRET');
   });
 
-  it('reads the legacy dashed field names too', () => {
+  it('reads the report-uri dashed field names too', () => {
     const [report] = sanitizeViolations({
       kind: 'legacy',
       items: [

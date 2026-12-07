@@ -286,11 +286,6 @@ export function invalidateUndeployedVerseSession(verseId: bigint | string): void
   verseEpochs.set(target, verseEpochOf(target) + 1);
 }
 
-/** @deprecated 语义已收窄为「只清未部署会话」，新代码用 `invalidateUndeployedVerseSession`。
- *  旧名保留给并发改在途键的调用方（`tests/unit/write-session-inflight-chain.test.ts`），
- *  该文件换成新名后删除。 */
-export const invalidateVerseSessionCache = invalidateUndeployedVerseSession;
-
 /**
  * 使用时的预热（结果可观察）：失败原样拒绝，由调用方决定是否重试。
  * 预热不取用对齐交接：它没有自己的对齐，必须自己探链（见对齐交接的说明）。

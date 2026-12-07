@@ -6,7 +6,7 @@
  * bounded ledger rows: per-mode entitlements, LP positions, the chain's four-token
  * holdings). POL/PT/YT on different chains are different tokens — quantities never sum
  * across chains, only the uAsset-denominated USD value does (partial sums). Genesis rows
- * keep the legacy anatomy. Valuation math lives in participation-valuation.ts (pure);
+ * keep the four-segment anatomy. Valuation math lives in participation-valuation.ts (pure);
  * claimable magenta = the locked stage's voice; the locked row's date =
  * projected unlock (genesis deadline + 365d fixed lockup, a contract constant). The
  * claimable filter = in-component client-state buttons (URL navigation would cause a full
@@ -251,7 +251,7 @@ async function readUAssetUsd(
   }
 }
 
-/** Breakdown line for legacy sample rows: unit inline, zeros omitted. */
+/** Breakdown line for genesis/unlocked sample rows: unit inline, zeros omitted. */
 function MakeupLine({
   locale,
   holdings,
@@ -752,7 +752,7 @@ export function ParticipationRowItem({
   const chainIds = [...new Set(chains.map((chain) => chain.chainId))]
   const [expanded, setExpanded] = useState(defaultExpanded)
 
-  // Legacy (genesis/sample) anatomy: genesis = participation amount; unlocked holdings =
+  // Genesis/unlocked sample anatomy: genesis = participation amount; unlocked holdings =
   // claimable YT (magenta) or the lead leg; nothing readable = the "--" null slot
   const leadLeg =
     row.holdings != null && claimable <= 0
@@ -799,7 +799,7 @@ export function ParticipationRowItem({
       </span>
     ) : null
 
-  // Breakdown line (legacy rows only — chain rows carry the strips in the drawer)
+  // Breakdown line (genesis/unlocked rows only — chain rows carry the strips in the drawer)
   const makeup =
     !isPositionRow && row.holdings != null ? (
       <MakeupLine locale={locale} holdings={row.holdings} />
@@ -979,7 +979,7 @@ export type ParticipationCandidate = ParticipationRow['verse'] & { execChain: nu
 type ChainScanPiece = {
   chainId: number
   stage: VerseStage
-  /** per-chain genesis totals (legacy genesis rows; null on settled chains) */
+  /** per-chain genesis totals (genesis rows; null on settled chains) */
   genesis: ParticipationRow['genesis'] | null
   /** Refund-claim flags from the same ledger tuples (null = the ledger read failed; the
    *  contract never zeroes refunded funds, so the flags are the only unrefunded truth) */
@@ -1901,7 +1901,7 @@ export function ParticipationsZone({
                 : 'unlocked'
           const verse: ParticipationRow['verse'] = { ...head, stage }
           if (stage === 'genesis' || stage === 'refund') {
-            // Legacy genesis anatomy: the per-chain participation totals fold in uAsset
+            // Genesis anatomy: the per-chain participation totals fold in uAsset
             // units (same raiseAsset across chains)
             const totals = pieces
               .map((piece) => piece.genesis)

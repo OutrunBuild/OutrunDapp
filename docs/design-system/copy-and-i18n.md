@@ -26,7 +26,7 @@
 
 | 类型 | 函数 | 输出示例（en / zh） |
 |---|---|---|
-| 金额 | `formatAmount(v, locale, compact?)`（通用读数：余额/数量常规量级，无大数分层；compact 层钉 en-US，zh 不出万/亿，用户裁定） | `12,400.5` / `12,400.5`；compact `1.20 M` / `1.20 M`（中英同形 K/M/B/T；层后缀前恒留一个细空格 U+2009（非普通空格：普通空格过宽，用户裁定）） |
+| 金额 | `formatAmount(v, locale, compact?)`（通用读数：余额/数量常规量级，无大数分层；compact 层钉 en-US，zh 不出万/亿） | `12,400.5` / `12,400.5`；compact `1.20 M` / `1.20 M`（中英同形 K/M/B/T；层后缀前恒留一个细空格 U+2009（非普通空格：普通空格过宽）） |
 | Claim Center 卡面金额 | `formatCompactAmount(v, locale)`（`components/global/signal-ui.tsx`：≥1,000 进固定 K/M/B 三层 + 3 位小数，zh 不出万/亿，同 `formatMarketCap` 口径；<1,000 回落 `formatAmount`——K/M/B 层无法表示 17.33 量级；档内商数四舍五入到 1000 时升档，不输出 `1000.000 K`） | `267.673 M` / `1.240 K`、`17.33`（K/M/B 后缀前同样留细空格 U+2009） |
 | 百分比 | `formatPercent(v, locale)` + `%` | `64.2%` |
 | 时间戳 | `formatStamp(iso)`（UTC+8，en/zh 同形；调用位后拼 `copy.discovery.stampZone` 标注时区） | `YYYY-MM-DD HH:mm UTC+8`（en/zh 同形） |

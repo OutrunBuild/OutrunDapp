@@ -35,7 +35,7 @@ export type VerseWriteNotice = {
   stageOnly?: 'locked' | 'refund'
   /** The write's receipt hash. Probes wait for this receipt to become visible on the browser
    *  read channel; absent = the caller asserts the write is already visible (cross-chain
-   *  arrival) and the legacy fallback window applies. */
+   *  arrival) and the fallback window applies. */
   txHash?: string
 }
 

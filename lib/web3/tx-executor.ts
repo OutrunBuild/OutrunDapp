@@ -48,9 +48,9 @@ import { buildType4Ports, extractRevertData } from './viem-type4-adapter';
 import { classifyWriteError, isSignerUnavailable, isUserRejection } from './write-errors';
 
 export type WriteSpec = {
-  /** Legacy review-panel metadata (the site-side review station was removed — the wallet's
-   *  own confirm screen is the only review). New flows omit it; the fields consumers still
-   *  read (chainId/account) live on the spec itself (expectedChainId / account). */
+  /** Review metadata for the in-app confirm surface and the write state machine; flows that
+   *  never render it may still stage it. Consumers read chainId/account from the spec itself
+   *  (expectedChainId / account). */
   review?: TxReview;
   /** Payer EOA for gas-quote metadata (useGasQuote consumers); supersedes review.account. */
   account?: Hex;

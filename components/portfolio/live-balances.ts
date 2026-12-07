@@ -954,7 +954,7 @@ async function probePortfolioLedger(
 
   // Vault cluster + incentivizer claimable per settled verse. The calls are pushed in
   // settledClusterLayout's exact order and consumed through the same layout — producer and
-  // consumer share one definition (a stride drift here once dropped every settled verse after
+  // consumer share one definition (a stride drift here drops every settled verse after
   // the first; the shared layout makes that class unreachable).
   const vaultRows: VaultRow[] = []
   const incentiveVerses: VerseHead[] = []

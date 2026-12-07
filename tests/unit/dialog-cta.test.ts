@@ -1,8 +1,7 @@
 // @vitest-environment jsdom
 // The action button while the write is being prepared: between the click and the review card
-// there are several chain reads (chain alignment, allowance, gas). That wait used to be
-// invisible — the button only went grey — so the dialog looked frozen. The button now says
-// it is working, in place, the instant it is clicked.
+// there are several chain reads (chain alignment, allowance, gas). The wait must not be
+// invisible: the button says it is working, in place, the instant it is clicked.
 import { createElement } from 'react';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';

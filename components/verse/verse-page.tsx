@@ -77,7 +77,7 @@ function CurrentAction({
 }: {
   verse: Verse
   locale: Locale
-  /** Numeric URL segment (route 307s legacy shapes before the page renders) */
+  /** Numeric URL segment (route 307s verse-NNN shapes before the page renders) */
   verseIdParam: string
 }) {
   const copy = getCopy(locale)

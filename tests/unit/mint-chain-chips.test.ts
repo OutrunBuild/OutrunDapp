@@ -152,7 +152,7 @@ describe('MintDialog chain chips', () => {
     wording('zh', '铸造', '铸造 UUSD', '赎回 USDC', '赎回');
   });
   it('keeps the click path read-free of the quote it already shows', async () => {
-    // The dialog computes the receive figure itself; a second quote pair on the click used to
+    // The dialog computes the receive figure itself; a second quote pair on the click would
     // cost two chain round trips (about three seconds on a slow link) before the review card.
     psmMock.start.mockClear();
     render(

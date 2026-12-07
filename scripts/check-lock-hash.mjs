@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 // Reconciliation gate for the pnpm-lock external anchor
 // (docs/page-briefs/pnpm-lock.sha256). The writer
-// scripts/write-file-hash.mjs only refuses a silent overwrite; nothing used to
-// compare the record with the file it names, so a lockfile change without a
-// re-record left a stale anchor that no gate could see. This gate reads the
+// scripts/write-file-hash.mjs only refuses a silent overwrite; this gate
+// compares the record with the file it names, so a lockfile change without a
+// re-record fails instead of leaving a stale anchor no gate can see. It reads the
 // record the way `sha256sum -c` does -- the single line names the file and
 // carries its digest -- and pins that name to the one lockfile the anchor
 // exists for, so a record retargeted at another file fails loudly instead of

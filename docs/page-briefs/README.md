@@ -6,11 +6,11 @@
 
 1. **路由清单唯一真相 = [`routes.json`](routes.json)**：7 条产品路由（`kind: route`）+ 1 条内部工具页（`kind: internal`，/design-system）+ 1 条全局交互面（`kind: global-surface`）+ 4 条嵌入型资产动线（`kind: embedded-flow`）。URL 方案：en 无前缀（proxy.ts 内部 rewrite 到 /en/**），zh 带 /zh 前缀；外部直连 /en/** 由 proxy.ts 307 收敛（防伪造守卫）；语言切换走 `components/global/routes.ts` 的 `localePath`。
 2. **状态词汇唯一真相 = [`state-catalog.md`](state-catalog.md)**：brief 不得发明状态同义词；每个状态标 `rendered-here` / `delegated` / `N/A(原因)`。
-3. **产品事实唯一真相 = [`product-intent.md`](product-intent.md)**：产品性选择（排序键、指标集、信息优先级、动线挂载）以 `product-intent.md` 登记的现行口径为准；未拍板条目不得携带默认值进 brief。
+3. **产品事实唯一真相 = [`product-intent.md`](product-intent.md)**：产品性选择（排序键、指标集、信息优先级、动线挂载）以 `product-intent.md` 登记的现行口径为准；未定条目不得携带默认值进 brief。
 4. **术语唯一真相 = [`glossary.md`](glossary.md)**：zh/en 双列；brief 文案键一律引术语表。
 5. **链上事实唯一入口 = [`source-map.md`](source-map.md)**：brief 只引用表内登记的 commit+文件+章节；不写部署地址、ABI tuple、凭记忆的函数签名。
 6. **唯一数据源 = 链上**：页面经 `lib/data/site-data.ts` 读取，禁止引入第二数据源或样本快照。
-7. **完整性**：外部锚点哈希见 [`pnpm-lock.sha256`](pnpm-lock.sha256)、[`outrunbook-hashes.txt`](outrunbook-hashes.txt)。原 `freeze-artifacts.sha256` 对账表及其生成脚本已废弃删除（防篡改统一由 CI 在用的 `docs/design/final-artifacts.sha256` 承担，见 architecture §25）。
+7. **完整性**：外部锚点哈希见 [`pnpm-lock.sha256`](pnpm-lock.sha256)、[`outrunbook-hashes.txt`](outrunbook-hashes.txt)。防篡改对账由 CI 在用的 `docs/design/final-artifacts.sha256` 承担。
 
 ## 清单速览（详表见 routes.json）
 
@@ -18,7 +18,7 @@
 |---|---|
 | 页面路由 ×7 | `/`、`/memeverse/explore`、`/memeverse/launch`、`/memeverse/[verseId]`（单页五标签 liquidity/pol/vault/dao/claim）、`/portfolio`、`/referral`、`/faucet` |
 | 内部工具页 ×1 | `/design-system`（不进导航，e2e 基线承载页） |
-| 全局交互面 ×1 | 主网/测试网、链选择器（钱包链切换）、钱包选择器、交易中心、跨链消息详情、通知中心（v1 延后）、locale 切换 |
+| 全局交互面 ×1 | 主网/测试网、链选择器（钱包链切换）、钱包选择器、交易中心、跨链消息详情、通知中心（当前不提供）、locale 切换 |
 | 嵌入型资产动线 ×4 | EF-1 创世质押铸 uAsset · EF-2 PSM 面值兑换 · EF-3 USR 储蓄 · EF-4 CDP 仓位管理与债务赎回 |
 
 ## 文档地图

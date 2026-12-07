@@ -196,7 +196,7 @@ describe('useSwapLiveQuote stable-side identity', () => {
     view.unmount();
   });
 
-  it('drops the stored quote when returning to a previously quoted identity', async () => {
+  it('drops the stored quote when returning to an already quoted identity', async () => {
     const view = render(createElement(Harness, BASE));
     await settle();
     expect(view.getByTestId('state').textContent).not.toBe('null');

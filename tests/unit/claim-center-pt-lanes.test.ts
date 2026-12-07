@@ -5,7 +5,7 @@
 // symmetric — so a row whose only leg is the memecoin still represents pending fees in the
 // PT lanes. The tab's live read already folds every lane into the card amount, so the click
 // must claim every lane it counted; deriving the lane set from `PT-` display legs silently
-// dropped the PT pools' fees (claim-center startClaim).
+// drops the PT pools' fees (claim-center startClaim).
 import {
   CLICK,
   VERSE_ADDRESSES,
@@ -61,7 +61,7 @@ vi.mock('@/lib/data/verse-reads', () => ({
 // The tab's live read (provider reader): a wallet with genesis weight, one pending
 // memecoin-side main-pool fee and one pending uAsset-side PT/uAsset fee. The PT-lane uAsset
 // fee lands in the card's uAsset leg; the PT side is zero, so the row still carries no
-// `PT-` symbol — exactly the shape that used to skip the PT lanes at click time.
+// `PT-` symbol — exactly the shape that must not skip the PT lanes at click time.
 vi.mock('@/components/global/wallet-provider-reader', () => {
   const reader = {
     read: async (params: { functionName: string }) => {

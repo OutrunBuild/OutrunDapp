@@ -1,5 +1,5 @@
 // Graph seed admission policy: per-verse/page documents stay memory-only; only the explicit
-// bounded chain-level allowlist reaches the disk seed. The legacy per-verse key is pruned by
+// bounded chain-level allowlist reaches the disk seed. The per-verse key is pruned by
 // the first persistable write's keep predicate, so a deploy does not keep shipping the old
 // unbounded key space.
 import { existsSync, readFileSync, rmSync } from 'node:fs';
@@ -63,7 +63,7 @@ describe('graph seed admission policy', () => {
     expect(existsSync(FILE)).toBe(false);
   });
 
-  it('persists the chain-level aggregate and prunes the legacy per-verse key', async () => {
+  it('persists the chain-level aggregate and prunes the per-verse key', async () => {
     writeSeed(NS, legacyDetailKey, Date.now(), { status: 'ok', data: { verses: [] } });
     const port = new StubPort();
     const repo = make(port);

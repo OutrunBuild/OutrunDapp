@@ -331,7 +331,7 @@ describe('resolveType4GasLimit', () => {
 
   it('measures by execution when the transport drops the list (dateless reverts = gas short)', async () => {
     // The exact production failure: estimateGas answers intrinsic, and a mid-bisection
-    // dateless revert used to be thrown instead of treated as "this bound is too small".
+    // a dateless revert is treated as "this bound is too small", not thrown.
     const limit = await resolveType4GasLimit({
       provider: providerStrippingEstimate(250_000n),
       chain: arbitrumSepolia,

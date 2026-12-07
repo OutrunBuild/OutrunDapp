@@ -25,7 +25,7 @@ const reviver = (_k: string, v: unknown) => {
 
 /** Optional bounds for one seed write. The store is TTL-agnostic: callers pass the stale
  *  window for their namespace (graph 2×60s, config 2×30s). `keep` prunes keys the caller no
- *  longer admits (allowlist/schema migration); `maxEntries` is the namespace safety cap. */
+ *  longer admits (allowlist/schema changes); `maxEntries` is the namespace safety cap. */
 export type SeedWriteBounds = {
   maxAgeMs?: number;
   maxEntries?: number;
@@ -50,7 +50,7 @@ export function readSeed<T>(
     ) as Record<string, { at: number; value: T }>;
     const entry = parsed[key] ?? null;
     if (!entry) return null;
-    // A seed older than the caller's stale window is no longer a seed: the caller must pay
+    // A seed older than the caller's stale window is not a seed: the caller must pay
     // the cold fetch instead of serving pre-idle figures. The read stays read-only (a prune
     // here would turn every stale read into a full-file rewrite).
     if (maxAgeMs != null && now() - entry.at > maxAgeMs) return null;

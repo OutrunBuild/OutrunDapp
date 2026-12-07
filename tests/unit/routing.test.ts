@@ -42,7 +42,7 @@ describe('localeFromPathname (client fallback read side)', () => {
 });
 
 describe('versePathSegment / verseHref', () => {
-  it('legacy row id strips prefix and leading zeros into a numeric segment', () => {
+  it('verse-NNN row id strips prefix and leading zeros into a numeric segment', () => {
     expect(versePathSegment('verse-021')).toBe('21');
     expect(versePathSegment('verse-001')).toBe('1');
     expect(versePathSegment('verse-100')).toBe('100');
@@ -99,7 +99,7 @@ describe('parseVerseIdParam (uint256 precision)', () => {
     expect(BigInt(Math.trunc(Number(SMOKE_VERSE_ID)))).not.toBe(BigInt(SMOKE_VERSE_ID));
   });
 
-  it('rejects legacy, scientific, empty and non-string forms', () => {
+  it('rejects verse-NNN, scientific, empty and non-string forms', () => {
     expect(parseVerseIdParam('verse-021')).toBeNull();
     expect(parseVerseIdParam('1e3')).toBeNull();
     expect(parseVerseIdParam('')).toBeNull();

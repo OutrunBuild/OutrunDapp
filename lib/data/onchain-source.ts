@@ -144,8 +144,8 @@ export function invalidateVerseConfig(verseId: string): void {
   // All per-verse cachedConfig groups rerun after a confirmed verse write: swaps/LP move the
   // trade composition, stakes move vault totals, POL moves the split legs, a stage advance
   // moves the stage head read and the settlement timestamp, and the DAO panel's pending-fee
-  // snapshot moves as the launcher-held fees settle. The legacy `pending-protocol-fees-*`
-  // spelling is matched too so old seeds are swept, not just the `verse-` form.
+  // snapshot moves as the launcher-held fees settle. The `pending-protocol-fees-*`
+  // spelling is matched too so seeds from both forms are swept.
   dropConfigKeys(
     (key) =>
       (/^verse-(fin|trade|split|gov|vault|stage|lockedat|pending-protocol-fees)-\d+-/.test(key) ||
@@ -167,7 +167,7 @@ function dropConfigKeys(matches: (key: string) => boolean): void {
     configCache.delete(key);
     // Keep this process's disk entry in lockstep with the Map delete; the sweep below also
     // covers restart leftovers the Map never materialized. The config namespace is bounded
-    // (chain-level keys; per-verse pending fees are no longer persisted), so the per-key
+    // (chain-level keys; per-verse pending fees are not persisted), so the per-key
     // rewrite is not the unbounded path this fix addresses.
     deleteSeed(CONFIG_SEED_NS, key);
   }
@@ -187,8 +187,8 @@ export function clearHomeMetricsCache(): void {
 }
 
 /** Config keys admitted to the seed file. `pending-protocol-fees-*` is per verse despite not
- *  carrying the `verse-` prefix; the prefix is kept here so legacy keys are pruned too. The
- *  retired combined `participation:*` key is swept the same way — its two halves now cache
+ *  carrying the `verse-` prefix; the prefix is kept here so both forms are pruned. The
+ *  combined `participation:*` key is swept the same way — its two halves cache
  *  under `swap-reserves:*` / `stake-registry:*`, so a leftover seed would never be read. */
 function isPersistableConfigKey(key: string): boolean {
   return (
@@ -228,7 +228,7 @@ function cachedConfig<T>(key: string, run: () => Promise<T | null>): Promise<T |
         // Per-verse keys are not persisted: the seed file rewrites its whole namespace per
         // write, and one JSON rewrite per verse read is unbounded at the million-verse target.
         // Chain-config/list seeds (create config, thresholds, home supplies) still persist;
-        // the predicate also prunes legacy `pending-protocol-fees-*` keys in the same rewrite.
+        // the predicate also prunes `pending-protocol-fees-*` keys in the same rewrite.
         if (value != null && isPersistableConfigKey(key)) {
           writeSeed(CONFIG_SEED_NS, key, entry.at, value, {
             maxAgeMs: CONFIG_TTL_MS * 2,
@@ -254,7 +254,7 @@ function cachedConfig<T>(key: string, run: () => Promise<T | null>): Promise<T |
       entry.lastFailedAt != null && Date.now() - entry.lastFailedAt < CONFIG_TTL_MS;
     if (staleOk || failedRecently || entry.inflight === null)
       return Promise.resolve(entry.value as T | null);
-    // Past 2× the last value is no longer returned blind: wait for the refreshing read,
+    // Past 2× the last value is not returned blind: wait for the refreshing read,
     // bounded, then fall back to it when the refresh fails (degradation keeps the page).
     const settled = entry.value as T | null;
     const wait = entry.inflight.then((value) => (value ?? settled) as T | null);
@@ -657,7 +657,7 @@ function toVerse(view: VerseSummaryView): Verse {
 /** List-path threshold overlay: the subgraph carries raised sums but no min-success threshold
  * (fundMetaDatas is per-uAsset RPC). Group views by chain+uAsset, fetch one threshold per
  * distinct asset (cached per chain+asset, degraded to null on any failure), then fill each
- * row's threshold + progress with the sample semantics (raised / threshold * 100, unclamped).
+ * row's threshold + progress with the list-card semantics (raised / threshold * 100, unclamped).
  * Detail pages keep their full per-verse financial overlay; this is the list-card equivalent so
  * cards with real raised funds never sit at 0%. */
 async function thresholdByAsset(views: VerseSummaryView[]): Promise<Map<string, number>> {

@@ -30,7 +30,7 @@ describe('legalSortForStage', () => {
     expect(legalSortForStage('genesis', '')).toBe('createtime');
   });
 
-  it('pre-rename stakingapy links resolve to the stakingapr key', () => {
+  it('stakingapy links resolve to the stakingapr key', () => {
     expect(legalSortForStage('locked', 'stakingapy')).toBe('stakingapr');
     expect(legalSortForStage('unlocked', 'stakingapy')).toBe('stakingapr');
   });

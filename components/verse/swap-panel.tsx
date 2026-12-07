@@ -617,8 +617,8 @@ export function SwapPanel({
       }
       setResolveFailed(true)
     } finally {
-      // Every exit releases the busy button — an alignment the wallet refused used to leave
-      // \`resolving\` stuck for good.
+      // Every exit releases the busy button — an alignment refusal must never leave
+      // `resolving` stuck.
       setResolving(false)
     }
   }

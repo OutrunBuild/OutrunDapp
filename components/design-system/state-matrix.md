@@ -1,8 +1,8 @@
 # 状态矩阵
 
-> 路径以现役路由为准（verse 子功能=详情页 tab）。（Stage-01 步骤 11 产物；状态编号引用以 state-catalog 为准）
+> 路径以现役路由为准（verse 子功能=详情页 tab）。状态编号引用以 state-catalog 为准。
 
-> 覆盖 architecture.md §1（原型全状态）、§6.2（账户九态）、§7（交易十一态）、§10（边界状态）、§11.2（账户形态口径）、§15（模块完成状态）。页面 brief（阶段 2）的状态词汇与**编号以 `docs/page-briefs/state-catalog.md` 为唯一源**（catalog A 系 15 态忠于 architecture §1 原序）；本矩阵编号是组件层 A/T/D 分类，与 catalog 编号不同、勿按编号互查，同语义对照登记于 state-catalog.md「与视觉/组件层的关系」。
+> 覆盖 architecture.md §1（全部状态）、§6.2（账户九态）、§7（交易十一态）、§10（边界状态）、§11.2（账户形态口径）、§15（模块完成状态）。页面 brief 的状态词汇与**编号以 `docs/page-briefs/state-catalog.md` 为唯一源**（catalog A 系 15 态忠于 architecture §1 原序）；本矩阵编号是组件层 A/T/D 分类，与 catalog 编号不同、勿按编号互查，同语义对照登记于 state-catalog.md「与视觉/组件层的关系」。
 > 视觉语言全部走 tokens.css；文案消费化。
 
 ## 1. 连接与账户状态（§1 + §11.2）

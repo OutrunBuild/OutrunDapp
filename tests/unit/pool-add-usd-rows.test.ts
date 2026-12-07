@@ -177,7 +177,7 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('PoolAddLiquidityDialog ≈$ rows', () => {
-  it('converts the base side at the live ratio the settled pair uses (stale sample no longer diverges)', async () => {
+  it('converts the base side at the live ratio the settled pair uses (the stale sample does not diverge)', async () => {
     // The screenshot scenario: pair linked at the live pool ratio 0.00429192 while the page
     // data still carries the pre-trade sample 0.0031623 — both rows must agree.
     state.liveRatio = 0.00429192;

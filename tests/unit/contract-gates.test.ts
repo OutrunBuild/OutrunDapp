@@ -76,7 +76,7 @@ describe('contract gates (design bare values / contrast / design docs / architec
   it('check-design-contrast: all tokens.css contrast pairs pass', () => {
     expect(run('check-design-contrast.mjs')).toContain('all pairs pass');
   });
-  it('check-design-docs: docs carry no duplicate rows, overlong lines, narrative dates, numbered decision references, references to a decision record, or misshapen table rows', () => {
+  it('check-design-docs: docs carry no duplicate rows, overlong lines, narrative dates, numbered decision references, historical narration, references to a decision record, or misshapen table rows', () => {
     // components.md §6 updated by appending a row instead of rewriting the
     // existing one → the registry keeps two versions of the same pattern
     // a content pipe (`a|b` in backticks) or a skipped middle column → cells are
@@ -92,7 +92,7 @@ describe('contract gates (design bare values / contrast / design docs / architec
       { encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'] },
     );
     expect(selfTest).not.toContain('FAIL');
-    expect(selfTest.match(/^PASS /gm)?.length).toBe(39);
+    expect(selfTest.match(/^PASS /gm)?.length).toBe(43);
   });
   // The gate reads every source file in the repo (about two seconds on its own) and a
   // full-suite run roughly doubles that, inside the five-second default
@@ -147,8 +147,8 @@ describe('contract gates (design bare values / contrast / design docs / architec
     expect(run('check-cjk-subset.mjs')).toContain('reconciliation passed');
   });
   it('check-lock-hash: the recorded digest matches pnpm-lock.yaml', () => {
-    // The anchor used to be write-only: a lockfile change without a re-record left a
-    // stale digest that no gate could see, so two such windows sat in the repo history.
+    // The anchor is read by this gate: a lockfile change without a re-record leaves a
+    // stale digest, and the gate fails it.
     const result = runCapture(repo, 'check-lock-hash.mjs', []);
     expect(result.status).toBe(0);
     expect(result.stdout).toContain('lock hash OK');
@@ -391,7 +391,7 @@ describe('contract gates (design bare values / contrast / design docs / architec
       expect(stderr).toContain(
         'subgraph/src/utils.ts: no chainIdInt() branch for network "base-sepolia"',
       );
-      // mapped, but no longer declared
+      // mapped, but not declared
       expect(stderr).toContain(
         'subgraph/src/utils.ts: chainId() maps "chapel", which NETWORKS does not declare',
       );
@@ -422,8 +422,9 @@ describe('contract gates (design bare values / contrast / design docs / architec
     }
   });
   it('check-css-class-usage: every class in globals.css has a product consumer or an allowlist registration', () => {
-    // A refactor that drops a component's last consumer used to leave its rules in the global
-    // stylesheet — shipped on every page and still reading as an available pattern in the registry.
+    // A refactor that drops a component's last consumer leaves its rules in the global
+    // stylesheet — shipped on every page and still reading as an available pattern in the registry;
+    // this gate fails that.
     // The token floor keeps a broken walk from passing vacuously: an unreadable stylesheet would
     // otherwise read as a silent OK.
     const output = run('check-css-class-usage.mjs');

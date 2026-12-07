@@ -693,7 +693,7 @@ export async function PolPanel({
   )
 }
 
-/** DAO tab: overview + Cactus (formerly Tally) external-link card + current/last cycle incentives (no proposal list) */
+/** DAO tab: overview + Cactus external-link card + current/last cycle incentives (no proposal list) */
 export function DaoPanel({
   locale,
   verse,
@@ -992,7 +992,7 @@ export function DaoPanel({
                   the breakdown dialog is triggered only by
                   the claim button itself (triggerButton variant), the >>> glyph (DaoDots) lives
                   in the button copy;
-                  without a sample composition it falls back to a disabled button */}
+                  without claimable composition (claimableAssets=null) it falls back to a disabled button */}
               <div>
                 <dt className="cycle-card__claim-label">
                   {copy.yourClaimable}

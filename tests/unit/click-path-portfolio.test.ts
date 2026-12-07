@@ -282,7 +282,7 @@ describe('Protection-window Exit (LP mode): click → confirm.request', () => {
         locale: 'en',
         triggerLabel: 'Open exit',
         context: {
-          // The legacy row id doubles as the verse id on /portfolio (no route segment there).
+          // The verse-NNN row id doubles as the verse id on /portfolio (no route segment there).
           verse: sampleVerse({ id: 'verse-77', chainId: CLICK.CHAIN, stage: 'unlocked' }),
           pol: { myPol: 100, uAssetPerPol: 1 } as never,
           price: null,

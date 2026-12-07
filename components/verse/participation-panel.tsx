@@ -507,8 +507,8 @@ export function ParticipationPanel({
       : { label: copy.verse.genesisAmount, amount: convertedAmount }
 
   function resetReview() {
-    // Bumping the generation also strands the in-flight preparation (its `finally` no longer
-    // owns the flag), so the close must clear it here — otherwise `resolving` sticks and the
+    // Bumping the generation also strands the in-flight preparation (its `finally` does not
+    // own the flag), so the close must clear it here — otherwise `resolving` sticks and the
     // form CTA stays disabled until a reload.
     prepareSeq.current += 1
     setResolving(false)
@@ -532,7 +532,7 @@ export function ParticipationPanel({
         if (!cancelled && live !== preparedChainId) resetReview()
       })
       .catch(() => {
-        // No longer on an executable chain — the same reset applies, resubmission re-aligns.
+        // Not on an executable chain — the same reset applies, resubmission re-aligns.
         if (!cancelled) resetReview()
       })
     return () => {

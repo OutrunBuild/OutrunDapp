@@ -337,7 +337,7 @@ describe('ClaimCenter failed-latch state machine', () => {
     state.failReads = true;
     focusWindow();
     await waitFor(() => expect(screen.getByText(FAILED_COPY)).toBeDefined());
-    // The failed branch takes priority over the previously landed rows.
+    // The failed branch takes priority over already landed rows.
     expect(screen.queryByText(PREORDER_TITLE)).toBeNull();
   });
 });
@@ -381,7 +381,7 @@ describe('ClaimCenter tab standing (fee-distribution card is permanent)', () => 
 
   it('a failed gating read keeps the tab standing (the focus listener re-reads)', async () => {
     // The preorder slot failed while everything else read zero — the round is unproven, but
-    // the tab no longer tracks round provenance: the distribution card needs no read.
+    // the tab does not track round provenance: the distribution card needs no read.
     state.scopedPreview = '0';
     state.failPreorderSlot = true;
     renderCenterWithTabs();

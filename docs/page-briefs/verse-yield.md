@@ -1,6 +1,6 @@
 # Brief：Verse 详情页 · POL 标签 + Yield Vault 标签（POL 凭证操作与 Memecoin 收益库）
 
-- routes.json ID：R-04 子规范（`/memeverse/[verseId]` 单页标签 `?tab=pol|vault`；父规范=[verse-overview.md](verse-overview.md)）；用户裁定（PD-06 交易台密度、PD-11 无代付、C1 储备金不露出、C5 保护期口径、C9 原子口径）
+- routes.json ID：R-04 子规范（`/memeverse/[verseId]` 单页标签 `?tab=pol|vault`；父规范=[verse-overview.md](verse-overview.md)）；交易台密度、无代付、储备金不露出、保护期口径、原子口径
 - 依据：architecture §2/§7；SPEC-M13 polend/genesis.md、SPEC-M6 verse/accounting.md、SPEC-M7 lifecycle-details.md、SPEC-M4 swap/yt-flash-swap.md；OB:memeverse/{polend,pol-splitter,genesis-credit}.md、genesis.md:60-77；POL 名义价值口径=Memeverse spec polend/pt-yt-splitter.md §4
 - 落位：POL 标签=Operate（Mint（locked 起）/Redeem（unlocked 起））+ Split/Merge（仅 locked）——代码口径 mintPOLToken/redeemMemecoinLiquidity/POLSplitter；Yield Vault 标签=**Memecoin 收益库质押**（Stake + Redeem/Withdraw 两页签、两步异步赎回）；杠杆头寸读数与付息入口=参与面板 credit 行 + Portfolio 资产区 Credit 清单；保护期完整退出（六步）=Portfolio 保护期 Exit 弹窗；实现 `components/verse/verse-tab-panels.tsx`（PolPanel）+ `verse-vault-panel.tsx` + `pol-split-merge-dialog.tsx`/`pol-redeem-pt-yt-dialog.tsx` + `components/portfolio/protection-exit-dialog.tsx`
 
@@ -30,7 +30,7 @@
 
 ## 3. 数据依赖
 
-头寸/份额/上限=RPC 实时；YT 兑换报价=RPC（PT/POL 池 quoter）；赎回各步资格与到账预估=RPC；历史=Graph（B3 降级）。全部写操作经 Kernel batch（§6.3）；结算储备金**不露出**（决议 C1）。
+头寸/份额/上限=RPC 实时；YT 兑换报价=RPC（PT/POL 池 quoter）；赎回各步资格与到账预估=RPC；历史=Graph（B3 降级）。全部写操作经 Kernel batch（§6.3）；结算储备金**不露出**。
 
 ## 4. URL 状态
 
@@ -38,7 +38,7 @@
 
 ## 5. 文案键
 
-pol.invariant（1 POL = 1 PT + 1 YT）/ flash.exact-out（买入=精确拿到指定数量 YT）/ redeem.six-steps（六步完整退出）/ redeem.warning（领到凭证≠本金退出）/ leverage.rate-note（一次性创世利息比例，非年化）/ credit.burn-note（创世积分付息：结算时销毁——本页「积分」均指创世积分 GenesisCredit，首现全称）/ protection（C5 短标签+OB 原句展开）。
+pol.invariant（1 POL = 1 PT + 1 YT）/ flash.exact-out（买入=精确拿到指定数量 YT）/ redeem.six-steps（六步完整退出）/ redeem.warning（领到凭证≠本金退出）/ leverage.rate-note（一次性创世利息比例，非年化）/ credit.burn-note（创世积分付息：结算时销毁——本页「积分」均指创世积分 GenesisCredit，首现全称）/ protection（保护期短标签+OB 原句展开）。
 
 ## 6. 全状态标注
 
@@ -55,12 +55,12 @@ A1 rendered-here；A3 rendered-here（错链禁写）；A4 rendered-here；A5–
 
 ## 8. 错误恢复
 
-阶段门控违规（如解锁后拆分）：前置禁用（不可点）而非提交后报错；赎回中断：两步异步凭等待期状态恢复（六步向导步骤持久化=规范项未实装）；闪电兑换价差扩大：保护线拦截+重报；结算相关失败：保持锁定可重试口径（C9——不出现「解锁成功但结算失败」文案）。
+阶段门控违规（如解锁后拆分）：前置禁用（不可点）而非提交后报错；赎回中断：两步异步凭等待期状态恢复（六步向导步骤持久化=规范项未实装）；闪电兑换价差扩大：保护线拦截+重报；结算相关失败：保持锁定可重试口径（不出现「解锁成功但结算失败」文案）。
 
 ## 9. 视觉证据
 
-DESIGN.md 四轴；交易台密度（PD-06）；六步向导=进度指示器（线性、可回溯步骤状态）；数字 tabular-nums；红色语义仅损失场景；风险披露用警示条非弹窗（不打断）。
+DESIGN.md 四轴；交易台密度；六步向导=进度指示器（线性、可回溯步骤状态）；数字 tabular-nums；红色语义仅损失场景；风险披露用警示条非弹窗（不打断）。
 
 ## 10. 数据场景
 
-`normal`/`zero-position`/`zero-balance`/`paused`/`index-lag`/`user-rejected`/`tx-failure`；页面特有数据变体见 数据记录：`链上数据）+`链上数据）；债务上限余量/积分余额=运行时读链展示。
+`normal`/`zero-position`/`zero-balance`/`paused`/`index-lag`/`user-rejected`/`tx-failure`；债务上限余量/积分余额=运行时读链展示。

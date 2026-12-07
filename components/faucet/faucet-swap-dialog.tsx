@@ -102,7 +102,7 @@ export function FaucetSwapDialog({ locale, swap }: { locale: Locale; swap: Fauce
   // Connected balances are read client-side through the wallet provider when the dialog opens
   // (personal values never ride the SSR path — the server carries accountless
   // values only). In flight / failed → null → AmountField '--' (null-不渲染); disconnected → the
-  // server-passed value (a sample rate, 0 when unread).
+  // server-passed accountless value (0; the server path carries no account balances).
   const [balances, setBalances] = useState<{ uAsset: number; reserve: number } | null>(null)
   // Token decimals resolved with the balances read: the exact receive quote needs them.
   const [tokenDecimals, setTokenDecimals] = useState<{ uAsset: number; reserve: number } | null>(

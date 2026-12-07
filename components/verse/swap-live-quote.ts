@@ -493,7 +493,7 @@ export function useSwapLiveQuote(input: SwapLiveQuoteInput): SwapLiveQuote {
     if (prevIdentity.current !== identityKey) {
       prevIdentity.current = identityKey
       setDebouncedAmount(input.amount)
-      // Drop the stored quote on an identity switch: coming back to a previously quoted
+      // Drop the stored quote on an identity switch: coming back to an already quoted
       // identity must not resurrect an old settled value (a same-identity refresh keeps it).
       setLoaded(null)
       return
@@ -589,7 +589,7 @@ export function useSwapLiveQuote(input: SwapLiveQuoteInput): SwapLiveQuote {
     // projection, since the token object is rebuilt every render) re-runs this effect on a
     // uAsset↔reserve switch — the debounced-amount resync alone bails out on an unchanged amount.
     stableKey,
-    // Stamped onto the fetched value so a legacy value cannot render under a new identity.
+    // Stamped onto the fetched value so a stale value cannot render under a new identity.
     identityKey,
     input.uAssetSymbol,
     debouncedAmount,

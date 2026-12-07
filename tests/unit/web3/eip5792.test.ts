@@ -159,7 +159,7 @@ describe('parseCallsStatus', () => {
     expect(parseCallsStatus({ status: 600 }).status).toBe('failure');
   });
 
-  it('prefers statusCode and keeps legacy string labels', () => {
+  it('prefers statusCode and keeps string labels', () => {
     expect(parseCallsStatus({ statusCode: 200 }).status).toBe('success');
     expect(parseCallsStatus({ status: 'CONFIRMED' }).status).toBe('success');
     expect(parseCallsStatus({ status: 'PENDING' }).status).toBe('pending');

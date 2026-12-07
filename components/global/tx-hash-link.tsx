@@ -9,9 +9,9 @@ import { formatHex } from './signal-ui'
 
 /** The external-link mark for receipts: Fluent UI System Icons "open", 24px filled (MIT,
  *  microsoft/fluentui-system-icons) — a box with a gap at its top-right corner and a short
- *  arrow inside pointing at it, so nothing pokes out past the box. The path is the one that
- *  asset shipped with when it was taken; upstream `main` has since re-traced the same glyph,
- *  so it no longer matches there byte for byte. */
+ *  arrow inside pointing at it, so nothing pokes out past the box. The path is fixed to this
+ *  asset's shipped form; do not re-trace it from upstream (upstream `main` renders the same
+ *  glyph with different bytes). */
 function ReceiptExternalIcon() {
   return (
     <svg

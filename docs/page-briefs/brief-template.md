@@ -6,7 +6,7 @@
 # Brief：<route>（<页面职责>）
 
 - routes.json ID：R-xx / GS-01 / EF-x
-- 依据：architecture §（…）；source map 条目（M…/S…/OutrunBook…）；决策 ID（PD-xx，凡产品性选择必标）
+- 依据：architecture §（…）；source map 条目（M…/S…/OutrunBook…）
 
 ## 1. 用户任务（该页存在的理由）
 - 目标用户（引 OutrunBook audience）：
@@ -32,7 +32,7 @@
 ## 5. 文案键（zh/en；en 优先引 glossary en 列——两者皆无的键标「en=文案轮补」，禁止留空占位）
 | 键 | zh | en | glossary 术语引用 |
 |---|---|---|---|
-（术语必须来自定稿 glossary.md，brief 不得新造同义词；glossary 未定稿前本栏标 pending-glossary，步骤 5 后回填）
+（术语必须来自定稿 glossary.md，brief 不得新造同义词；glossary 未定稿前本栏标 pending-glossary，定稿后回填）
 
 ## 6. 全状态标注（对照 state-catalog.md，逐状态一行）
 | 状态（规范名） | 标注（rendered-here / delegated / N/A(原因)） | 本页可见布局/链接目标（rendered-here 必填） |
@@ -41,7 +41,7 @@
 
 ## 7. 可点击主流程（怎么点通）
 - 主流程步骤（编号：用户动作 → 系统响应 → 进入状态）：
-- 写操作注明：「原型只演示 ViewModel 状态，业务集成待实装」
+- 写操作注明：真实写路径或未接线状态
 - 完成后出口（回到哪里）：
 
 ## 8. 错误恢复（失败如何恢复）
@@ -49,11 +49,11 @@
 
 ## 9. 视觉证据（长什么样）
 - 视觉依据：DESIGN.md 四轴、tokens.css token 名（不写色值）、component-contract 行为条目、motion-and-a11y（唯一品牌 moment）
-- 禁止：引用已废弃的 UI 片段版面
+- 禁止：引用不存在的 UI 片段版面
 
 ## 10. 数据场景（用什么数据验证）
 - 引用 场景清单 的场景 ID + 每场景本页期望观察点：
-- 动态路由 样本路径：
+- 动态路由示例路径：
 ```
 
 ## 模板级硬规则

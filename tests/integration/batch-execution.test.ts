@@ -99,8 +99,8 @@ import {
 
 const ANVIL_URL = process.env.ANVIL_URL ?? '';
 // Default = the first registered testnet; the chain object must follow TEST_CHAIN_ID, because
-// the suite's wallet client signs for whatever TEST_CHAIN_ID names (the old BSC default went
-// stale when deployments/97.json was removed).
+// the suite's wallet client signs for whatever TEST_CHAIN_ID names. deployments/97.json does
+// not exist, so no default may point at chain 97.
 const TEST_CHAIN_ID = Number(process.env.TEST_CHAIN_ID ?? 421614);
 const VERSE_ID = process.env.VERSE_ID ?? '';
 const CHAIN: Chain = WALLET_CHAINS.find((chain) => chain.id === TEST_CHAIN_ID) ?? WALLET_CHAINS[0];

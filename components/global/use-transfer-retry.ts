@@ -5,8 +5,7 @@
 // hand back the packet the source chain emitted. Rebuilding that packet from the source receipt
 // keeps the retry honest — the bytes come from the chain, not from anything stored locally. The
 // user's own wallet pays the destination gas: no relayer, no privileged key, no server-side
-// signing (the owner-signed relay path was removed on purpose; this is its permissionless
-// replacement).
+// signing. Owner-signed relay is not provided; this is the permissionless path.
 //
 // A retry is only offered while the destination still holds the message: the pre-flight read of
 // the stored payload hash turns "already executed" into an honest answer instead of spending gas

@@ -31,7 +31,7 @@ export default async function LocalizedVerse({
     searchParams,
     getDisplayLocale(),
   ]);
-  // Legacy verse-021 shape converges to the numeric segment (canonical = /memeverse/<numeric verseId>; 307 so browsers must not cache the redirect while the legacy paths still resolve)
+  // verse-NNN shape converges to the numeric segment (canonical = /memeverse/<numeric verseId>; 307 so browsers do not cache the redirect while these paths resolve)
   const legacy = /^verse-(\d+)$/i.exec(verseId);
   if (legacy) {
     const { tab, action, chain } = narrowVerseQuery(search);

@@ -103,9 +103,9 @@ export function ProtectionExitDialog({
   const [exitRows, setExitRows] = useState<TxSuccessRow[]>([])
   const params = useParams()
   const rawVerseId = params?.verseId
-  // Numeric verse id: route segment on verse pages, legacy verse-NNN row id on /portfolio.
+  // Numeric verse id: route segment on verse pages, verse-NNN row id on /portfolio.
   const legacy = /^verse-(\d+)$/i.exec(context.verse.id)
-  // Legacy sample ids carry leading zeros (verse-021 → 021); strip before BigInt use.
+  // verse-NNN ids may carry leading zeros (verse-021 → 021); strip before BigInt use.
   const legacyId = legacy ? legacy[1].replace(/^0+(?=\d)/, '') : null
   const verseId = parseVerseIdParam(rawVerseId) ?? legacyId
   const { verse, pol, price, uAssetUsd } = context

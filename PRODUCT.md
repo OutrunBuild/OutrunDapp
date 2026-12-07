@@ -13,19 +13,19 @@
 | 链上事实：合约、ABI、部署 | `docs/page-briefs/source-map.md` |
 | 视觉与设计系统 | `DESIGN.md`、`docs/design-system/README.md` |
 
-- 冲突处理：叙事与用户解释以 OutrunBook 为准；机制是否被强制以合约入场校验为准（`AGENTS.md:13-30`）。
+- 冲突处理：叙事与用户解释以 OutrunBook 为准；机制是否被强制以合约入场校验为准（`AGENTS.md:19-36`）。
 - 本仓内，`docs/architecture.md` 与 `docs/page-briefs/*` 高于本文件；登记冲突在同一改动内修正（`docs/page-briefs/README.md:3`）。
 - 引用缩写：`OB:` = `~/Web3Project/OutrunBook/` 根。
 
 ## 1. 产品定义与范围
 
-Outrun DApp 是 Memeverse 与 OutStake 的统一客户端。Memeverse 承担 Memecoin 的创建、交易、流动性与治理；OutStake 承担 uAsset 的发行、储蓄与仓位管理。OutStake 对终端用户隐藏：不设独立品牌页，uAsset 铸造与兑换、USR 储蓄、CDP 仓位赎回以嵌入动线进入 Memeverse 参与流程与 `/portfolio`（`docs/architecture.md:76`）。
+Outrun DApp 是 Memeverse 与 OutStake 的统一客户端。Memeverse 承担 Memecoin 的创建、交易、流动性与治理；OutStake 承担 uAsset 的发行、储蓄与仓位管理。OutStake 对终端用户隐藏：不设独立品牌页，uAsset 铸造与兑换、USR 储蓄、CDP 仓位赎回以嵌入动线进入 Memeverse 参与流程与 `/portfolio`（`docs/architecture.md:74`）。
 
 | 维度 | 现行范围 |
 | --- | --- |
-| 路由 | 7 条产品路由、1 条内部工具页、4 条嵌入动线、1 个全局交互面（`docs/architecture.md:62-74`） |
+| 路由 | 7 条产品路由、1 条内部工具页、4 条嵌入动线、1 个全局交互面（`docs/architecture.md:60-72`） |
 | 详情页 | 单页承载五个标签域（§4） |
-| 数据 | 唯一数据源为链上（RPC + 各链 subgraph）；页面经 `lib/data/site-data.ts` 取数，无第二数据源、构建开关或样本快照（`AGENTS.md:46`） |
+| 数据 | 唯一数据源为链上（RPC + 各链 subgraph）；页面经 `lib/data/site-data.ts` 取数，无第二数据源、构建开关或预置数据快照（`AGENTS.md:52`） |
 | 语言 | en / zh；每页单语渲染，默认 en，zh 带 `/zh` 前缀（`docs/page-briefs/routes.json:2-10`） |
 | 网络 | 链集与地址以 `deployments/*.json` 为唯一来源，不写死；主网/测试网独立模式尚未提供（`docs/page-briefs/global-interactions.md:8-12`） |
 | 准入 | 创建 Verse 无门槛、无特权（`OB:memeverse/README.md:25`） |
@@ -66,7 +66,7 @@ Outrun DApp 是 Memeverse 与 OutStake 的统一客户端。Memeverse 承担 Mem
 | `liquidity` | 交易与流动性 | Swap、加池铸 POL、领取 LP 费 | 动态费率；参考价不等于保证成交；LP 分成 65/35，有推荐人时 65/25/10 |
 | `pol` | 杠杆创世 | 付息放大创世份额、POL 铸造与赎回、split/merge、YT Flash Swap | 损失上限为利息；无清算、无预言机；创世失败利息全额退；完整退出为六步，须在 24 小时保护窗内完成 |
 | `vault` | 收益库 | 解锁期赎回系列 | 兑换与赎回口径以组件契约为准 |
-| `dao` | 治理 | 查看国库、触发结算、领取周期激励 | 提案创建与执行外链 Cactus；提案列表与站内投票待后续版本；周期与门槛读链显示实际值；启动期不能提案 |
+| `dao` | 治理 | 查看国库、触发结算、领取周期激励 | 提案创建与执行外链 Cactus；提案列表与站内投票当前不提供；周期与门槛读链显示实际值；启动期不能提案 |
 | `claim` | 领取 | 领取 YT、辅助池分成、LP 费、预购已解锁份额；触发费用结算 | 已解锁预购份额须主动领取；领到 LP/POL/PT/YT 不等于完成本金退出；结算触发可选自付跨链费换 0.25% 执行奖励 |
 
 - 业务口径见 `docs/page-briefs/product-intent.md:43-81`；界面用词见 `docs/page-briefs/glossary.md`。
@@ -88,37 +88,37 @@ Outrun DApp 是 Memeverse 与 OutStake 的统一客户端。Memeverse 承担 Mem
 | --- | --- | --- |
 | GS-1 | 主网 / 测试网 | 未提供独立模式切换；链选择器固定列部署链集，并持续显示测试网标识 |
 | GS-2 | 链选择器 | 切换页面链，钱包静默跟随；不写 URL、不切数据源；信息页不渲染 |
-| GS-3 | 钱包选择器 | Privy 连接、活动账户选择与能力检测；承载连接与错误态 |
+| GS-3 | 钱包选择器 | Privy 连接、活动账户选择；承载连接与错误态（能力检测未接线） |
 | GS-4 | 交易中心 | 逻辑承载面；当前由各流程动作弹窗 `ActionDialogShell` 与三步状态条 `TxStatus` 实现，无独立面板 |
 | GS-5 | 跨链消息详情 | 纯转账两阶段（发送、到账），质押类三阶段（发送、到账、落位）；各阶段独立成败；滞留态提供恢复路径 |
-| GS-6 | 通知中心 | v1 不实现；待办由 `/portfolio` 可行动区与操作完成 toast 承接 |
+| GS-6 | 通知中心 | 当前不实现；待办由 `/portfolio` 可行动区与操作完成 toast 承接 |
 | GS-7 | 语言切换 | `/{locale}` 路径切换；保留当前路径与查询参数，整页单语 |
 
 - 面板清单与状态承载见 `docs/page-briefs/global-interactions.md:8-44`。
-- 跨链重试仅允许用户钱包自付的开放 `lzReceive` 调用；禁止赞助或服务端中继（`AGENTS.md:91`）。
+- 跨链重试仅允许用户钱包自付的开放 `lzReceive` 调用；禁止赞助或服务端中继（`AGENTS.md:97`）。
 
 ## 7. 数据、状态与执行契约
 
-- **单一数据源**：页面经 `lib/data/site-data.ts` 取数；客户端组件只用 `lib/data` 的在册面，可用面以 `eslint.config.mjs` 白名单为准。不存在链下第二数据源、构建开关或数据快照（`AGENTS.md:44-46`）。
-- **缺失值**：未读到的字段为 `null`，禁止以 `0` 或近似值顶替。null 槽默认整槽不渲染；仅经济体卡信号区与首页 KPI 带允许 `unavailable` 结构性占位（`AGENTS.md:48`）。
-- **跨链聚合**：累计募集、参与人数、市值、供应量为可读链的部分和；单链读取失败时跳过该链，不将整槽置 `null`（`AGENTS.md:50`）。
-- **可用性**：数据不可得不得构成禁用功能或交白屏的理由；只降级链上确实不存在的字段（`AGENTS.md:51`）。
+- **单一数据源**：页面经 `lib/data/site-data.ts` 取数；客户端组件只用 `lib/data` 的在册面，可用面以 `eslint.config.mjs` 白名单为准。不存在链下第二数据源、构建开关或数据快照（`AGENTS.md:52`）。
+- **缺失值**：未读到的字段为 `null`，禁止以 `0` 或近似值顶替。null 槽默认整槽不渲染；仅经济体卡信号区与首页 KPI 带允许 `unavailable` 结构性占位（`AGENTS.md:54`）。
+- **跨链聚合**：累计募集、参与人数、市值、供应量为可读链的部分和；单链读取失败时跳过该链，不将整槽置 `null`（`AGENTS.md:55`）。
+- **可用性**：数据不可得不得构成禁用功能或交白屏的理由；只降级链上确实不存在的字段（`AGENTS.md:56`）。
 - **状态覆盖**：状态词汇以 `docs/page-briefs/state-catalog.md` 为准；每个状态在页面 brief 标注 `rendered-here`、`delegated` 或 `N/A`；异步状态映射见 `components/design-system/state-matrix.md`（`docs/page-briefs/README.md:8`）。
-- **链上执行**：Memeverse 写操作以 EIP-7702 Type-4 在 Kernel 中原子执行 `approval? → beginAccountSession → Router → endAccountSession`，gas 由用户自付；batch 内任一调用失败整笔回滚（`docs/architecture.md:21`、`docs/architecture.md:275`）。
+- **链上执行**：Memeverse 写操作以 EIP-7702 Type-4 在 Kernel 中原子执行 `approval? → beginAccountSession → Router → endAccountSession`，gas 由用户自付；batch 内任一调用失败整笔回滚（`docs/architecture.md:23`、`docs/architecture.md:273`）。
 - **术语与文案**：用户侧术语以 `docs/page-briefs/glossary.md` 为准，不得新造同义词；Kernel、session、PSM、CDP、SY 等机制词不进界面，Permit2 统一称「授权」（`docs/page-briefs/glossary.md:3-4`）。
 
 ## 8. 质量门槛
 
-- 日常：`pnpm typecheck && pnpm lint && pnpm test`；交付前：`pnpm gates`（`AGENTS.md:5-10`）。
-- UI 变更在真实浏览器中按受影响状态截图，zh 与 en 各一轮，覆盖 loading、pending、success、error、empty；过完整性与品质两道闸（`AGENTS.md:52-63`）。
-- `pnpm test:e2e` 仅做冒烟与 axe，不判设计品质，不覆盖弹窗与瞬态，不能替代人工验收（`AGENTS.md:63`）。
+- 日常：`pnpm typecheck && pnpm lint && pnpm test`；交付前：`pnpm gates`（`AGENTS.md:5-11`）。
+- UI 变更在真实浏览器中按受影响状态截图，zh 与 en 各一轮，覆盖 loading、pending、success、error、empty；过完整性与品质两道闸（`AGENTS.md:64-69`）。
+- `pnpm test:e2e` 仅做冒烟与 axe，不判设计品质，不覆盖弹窗与瞬态，不能替代人工验收（`AGENTS.md:69`）。
 - 设计硬约束见 `docs/design-system/README.md:36-47`；token、组件与文案规则见 `docs/design-system/`。
 
 ## 9. 非目标
 
-- 独立 OutStake 品牌页，以及 `/outstake`、`/outstake/[market]`、`/positions`、`/bridge`、`/account` 路由（`docs/architecture.md:76`）。
+- 独立 OutStake 品牌页，以及 `/outstake`、`/outstake/[market]`、`/positions`、`/bridge`、`/account` 路由（`docs/architecture.md:74`）。
 - 通知中心；待办提醒由 `/portfolio` 可行动区与操作完成 toast 承接（`docs/page-briefs/global-interactions.md:37-39`）。
-- DAO 提案创建与执行；站内不建创建表单，外链 Cactus；提案列表与站内投票待后续版本（`docs/page-briefs/product-intent.md:70`）。
+- DAO 提案创建与执行；站内不建创建表单，外链 Cactus；提案列表与站内投票当前不提供（`docs/page-briefs/product-intent.md:70`）。
 - POLend 代付入口；合约保留 `genesisUser` 能力，前端不提供（`docs/page-briefs/product-intent.md:66`）。
-- 赞助或服务端中继的跨链重试；仅允许用户自付的开放 `lzReceive` 调用（`AGENTS.md:91`）。
-- 第二数据源、样本快照或构建开关；阶段推进、费分发与治理结算均为 permissionless 手动触发，无 keeper（`AGENTS.md:46`、`docs/architecture.md:69`）。
+- 赞助或服务端中继的跨链重试；仅允许用户自付的开放 `lzReceive` 调用（`AGENTS.md:97`）。
+- 第二数据源、预置数据或构建开关；阶段推进、费分发与治理结算均为 permissionless 手动触发，无 keeper（`AGENTS.md:52`、`docs/architecture.md:67`）。

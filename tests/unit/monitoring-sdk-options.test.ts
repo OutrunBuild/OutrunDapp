@@ -1,7 +1,7 @@
 // SDK option lock.
 //
 // Three things fail here instead of silently in production: a keep list naming an integration the
-// installed SDK no longer ships (an SDK upgrade that renames or removes it would open a monitoring
+// installed SDK does not ship (an SDK upgrade that renames or removes it would open a monitoring
 // gap nobody notices), a collector finding its way onto a keep list, and a `dataCollection` switch
 // left to the SDK's "collect" default.
 import { createRequire } from 'node:module';

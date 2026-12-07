@@ -1163,8 +1163,8 @@ div > .wallet-select__note:last-child {
   align-items: center;
   min-block-size: calc(var(--control-height) - var(--space-1));
   padding-inline: var(--space-3);
-  /* Label one tier brighter than secondary (=text); hover brightening removed —
-    hover signal = chip appearing + index turning yellow */
+  /* Label one tier brighter than secondary (=text); hover signal = chip appearing + index
+    turning yellow, with no brightness change */
   color: var(--color-text);
   /* 16px (--text-base, one tier up from --text-sm, the smallest one-tier step
     in the type scale) */
@@ -1305,10 +1305,9 @@ div > .wallet-select__note:last-child {
       color-mix(in srgb, var(--or-cyan) 7%, transparent),
       transparent 60%
     );
-  /* Soften both the top and bottom edges of the glow: the bottom already faded out; the top
-    previously went solid from 0% — with the glow circle at 42%/radius 60% its upper edge extends
-    beyond the hero's top edge and got hard-cut, so the top needs the same fade-in (otherwise the
-    top looks cut off) */
+  /* Soften both the top and bottom edges of the glow: with the glow circle at 42%/radius 60%
+    its upper edge extends beyond the hero's top edge and would be hard-cut, so the top needs
+    the same fade-in as the bottom (otherwise the top looks cut off) */
   mask-image: linear-gradient(180deg, transparent, black 12%, black 68%, transparent);
 }
 
@@ -3666,7 +3665,7 @@ div > .wallet-select__note:last-child {
   grid-template-columns: minmax(0, 1fr);
   gap: var(--space-4);
   /* Top spacing tightened: the main container's 24px is all the top
-    whitespace, the hero no longer stacks */
+    whitespace; the hero stays on one line */
   padding-block: 0 var(--space-4);
   /* Bottom signature line follows the stage double-line rule (data-stage driven, see the
     economy-card stage double-line rule comment) */
@@ -3875,7 +3874,7 @@ button.verse-identity__spoke-label:hover {
 
 /* ── Verse share group ──────────────────
    Single gift button = the share button itself (the gift doubles as share):
-   hero's top-right corner (the titlerow badge slot, stage badges removed to yield the spot);
+   hero's top-right corner (the titlerow badge slot, which carries no stage badges);
    borderless ghost icon button — hover shows a random promotional-tone bubble, click opens the
    share dialog; looping shake draws attention — a deliberate exception to the motion contract's
    infinite decorative-animation ban (reduced-motion stops the shake automatically via the
@@ -6706,8 +6705,7 @@ button.verse-identity__spoke-label:hover {
    for the row):
    head row = glyph plate ⇢ pair ⇢ APR inline readout; second row = TVL/24h volume stacked cells (KPI grammar) ⇢
    equal-width dual buttons at right.
-   Also avoids the single-row version's three ailments: stat cells no longer squeezed
-   into wrapping (APR moved to the head row so only two cells remain), the four cards are always
+   Also avoids three layout ailments: stat cells are not squeezed into wrapping (APR moved to the head row so only two cells remain), the four cards are always
    equal height,
    dual buttons equal width (1fr tracks take the wider); ≤640px three sections stack vertically (the
    two-row horizontal ~341px inner width doesn't fit).
@@ -7799,7 +7797,7 @@ button.verse-identity__spoke-label:hover {
   color: var(--or-cyan);
 }
 
-/* <30rem mobile: the head row no longer stacks fully — contract address joins the title row
+/* <30rem mobile: the head row does not stack fully — contract address joins the title row
    right-aligned,
    LIVE ON takes the next line alone, left-start; the rest of the three-column paradigm unchanged,
    vault/dao in step */
@@ -8215,8 +8213,7 @@ button.verse-identity__spoke-label:hover {
   font-size: 12px;
 }
 
-/* ⊙ bubble beside the Tally chip label (the note no longer occupies cell
-   space) */
+/* ⊙ bubble beside the Tally chip label (the note sits outside cell space) */
 .dao-panel__tally-label {
   display: inline-flex;
   align-items: center;
@@ -8304,7 +8301,7 @@ button.verse-identity__spoke-label:hover {
 }
 
 /* Clickable chip (fund-detail entry): whole card clickable, hover lights the border; falls back to a
-   plain chip when no sample composition exists */
+   plain chip when no asset composition exists */
 .cycle-card__hit {
   cursor: pointer;
   transition: border-color var(--motion-fast) var(--ease-out);
@@ -8573,8 +8570,8 @@ button.verse-identity__spoke-label:hover {
   padding-inline: var(--space-3) !important;
 }
 
-/* ⊙ bubble beside the claimable-rewards label: claimWindowNote folded into the bubble, no longer
-   occupying layout space
+/* ⊙ bubble beside the claimable-rewards label: claimWindowNote folded into the bubble, outside
+   layout space
    (tallyNote same paradigm; no panel-note copy at the card bottom); ⊙ 12px,
    matching the dt type tier */
 .cycle-card__claim-label {
@@ -8808,7 +8805,7 @@ button.verse-identity__spoke-label:hover {
     flex-wrap: wrap;
   }
 
-  /* No badge row left-anchor override: stage badges removed; the container holds
+  /* No badge row left-anchor override: the container holds no stage badges; it holds
      FastBadge + the share group — the top-right-corner semantics apply at all tiers, the base
      margin-auto right push stays;
      when wrapping, the share group hangs right with its line */
@@ -9339,7 +9336,7 @@ button.verse-identity__spoke-label:hover {
 @media (max-width: 30rem) {
   /* —— K-line head price/CA: after wrapping at the narrow tier a right-anchored CA looks
      broken,
-     ≤30rem switches to a deterministic two centered rows, no longer relying on natural wrap; the
+     ≤30rem switches to a deterministic two centered rows, not relying on natural wrap; the
      480–640 tier keeps the same-line right anchor —— */
   .candle-chart__row {
     flex-direction: column;
@@ -9373,7 +9370,7 @@ button.verse-identity__spoke-label:hover {
   display: grid;
   gap: var(--space-4);
   /* The card's own padding already provides whitespace (panel top whitespace
-    tightened); the form-head spacing no longer stacks */
+    tightened); the form-head spacing does not stack */
 }
 
 .participation-form [data-slot='field-legend'] {
@@ -10787,7 +10784,7 @@ button.verse-identity__spoke-label:hover {
 }
 
 /* Stage-advance CTA pending label: the deadline countdown lives in the button (the stats
-   card no longer carries a deadline row), urgency bands shared with the rest of the site
+   card carries no deadline row), urgency bands shared with the rest of the site
    (<72h warning / <24h danger). The outline bridge pins text color with !important, so the
    tone selectors repeat that weight; border and fill stay the outline language. */
 .advance-countdown[data-tone='warning'] {
@@ -11571,7 +11568,7 @@ button.verse-identity__spoke-label:hover {
   line-height: 1.05;
 }
 
-/* Portfolio zone-head signature lines removed (the earnings portfolio page carries no cyan line on
+/* Portfolio zone heads carry no signature lines (the earnings portfolio page has no cyan line on
    its cards):
    the cyan line + magenta echo = the .ax-echo-bar signature; only the portfolio page retires the
    whole
@@ -11633,7 +11630,7 @@ button.verse-identity__spoke-label:hover {
   padding: var(--space-2) var(--space-4) var(--space-3);
 }
 
-/* In-panel tables: outer margin removed; first/last columns align with the nameplate row */
+/* In-panel tables: no outer margin; first/last columns align with the nameplate row */
 .pf-panel .pf-table-wrap {
   margin-block-start: 0;
 }
@@ -12016,8 +12013,8 @@ button.pf-action__link {
   }
 
   /* Connected state: the address text also collapses (aria-label = the address carries the
-    accessible name; the green dot is removed
-    so the connection signal is carried by the signature line; this tier goes pure icon) */
+    accessible name; no green dot, so the connection signal is carried by the signature line;
+    this tier goes pure icon) */
   .product-topbar .wallet-control__connected > span {
     display: none;
   }
@@ -12350,8 +12347,8 @@ button.pf-action__link {
    facts alike): the ticker rides --text-md beside the 14px data mono, so plain inline flow
    pins both to one baseline and the symbol's taller face towers over the figure — register
    the pair on a shared midline instead (the positions __token grammar: inline-flex centered,
-   without the icon margins). Gap = space-2 keeps the distance the inline mono space used to
-   render (flex swallows whitespace-only text nodes) */
+   without the icon margins). Gap = space-2 keeps the distance the inline mono space rendered
+   (flex swallows whitespace-only text nodes) */
 .pf-vault__pair {
   display: inline-flex;
   align-items: center;
@@ -12852,7 +12849,7 @@ button.pf-action__link {
 }
 
 /* Clickable position rows: the whole row toggles the drawer, so it takes hover + pointer;
-   legacy rows (genesis/refund, no drawer) stay inert. The hover is a signal change, never a
+   genesis/refund rows (no drawer) stay inert. The hover is a signal change, never a
    brightness change (a white lift reads off-brand). Three signals, all colour
    only: the row's left edge lights up 4px in its STAGE colour and fades downward (same
    stage-colour language as the group's top mainline — inherited from [data-stage]); the
@@ -12911,7 +12908,7 @@ button.pf-action__link {
   border-block-end: none;
 }
 
-/* Row line grid — legacy rows (genesis/unlocked) keep the four-segment ledger; locked
+/* Row line grid — genesis/unlocked rows keep the four-segment ledger; locked
    position rows carry the six-segment compact line (total / claim voice / unlock live as
    their own cells, the entitlement detail sits behind the expansion handle) */
 .pf-participation-row__line {
@@ -13558,8 +13555,8 @@ button.pf-action__link {
     language) */
   .pf-hero {
     flex-basis: 100%;
-    /* Full cross-axis width: the allocation bar that used to stretch this box is gone, so
-       the stretch must be explicit (column flex + align-items:flex-start shrink-wraps it) */
+    /* Full cross-axis width: with no allocation bar in the box, the stretch must be explicit
+       (column flex + align-items:flex-start shrink-wraps it) */
     align-self: stretch;
     justify-items: start;
     text-align: start;
@@ -13643,7 +13640,7 @@ button.pf-action__link {
 
   /* Receipt rows stack: identity stack on its own line, the ≈$ total gets a full-width
     right-aligned line (it must not center against the taller identity stack), and the third
-    line carries claim voice / unlock date / action; legacy rows keep the two-row pair */
+    line carries claim voice / unlock date / action; genesis/unlocked rows keep the two-row pair */
   .pf-participation-row__line {
     grid-template-columns: auto minmax(0, 1fr) auto;
     grid-template-areas:
@@ -14272,7 +14269,7 @@ button.pf-action__link {
 
 @media (max-width: 68rem) {
   .lifecycle-tabs {
-    /* Three tabs equally split, shrinking to fit the viewport; narrow screens no longer
+    /* Three tabs equally split, shrinking to fit the viewport; narrow screens do not
       horizontal-scroll-crop */
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
@@ -15112,7 +15109,7 @@ button.pf-action__link {
     gap: var(--space-3);
   }
 
-  /* The well downgraded to an evidence row: frame and fill removed, uniform 14px secondary gray (a
+  /* The well is an evidence row: no frame or fill, uniform 14px secondary gray (a
     link is something to "use", not to "read") */
   .ref-link__url {
     min-block-size: 0;

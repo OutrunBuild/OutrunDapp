@@ -164,8 +164,8 @@ describe('useTxConfirm routing', () => {
   });
 
   it('opens the review the moment the write is staged — it never waits for the gas quote', async () => {
-    // A slow RPC used to hold the card back for up to four seconds while the form sat there
-    // with a greyed button. The fee row now holds its own place instead (see the body suite).
+    // A slow RPC must not hold the card back while the form sits there with a greyed button.
+    // The fee row holds its own place instead (see the body suite).
     H.gas.ready = false;
     H.gas.settled = false;
     const harness = mount('embedded');
@@ -518,7 +518,7 @@ describe('TxConfirmDialog body', () => {
 
   it('draws no fee row in a window that has no staged write', () => {
     // A prepare that failed opens the window with nothing staged. No quote is coming there, so
-    // a "calculating" row would spin for good — it has none, as before the pending row existed.
+    // a "calculating" row would spin for good — it has none.
     const copy = getCopy('en');
     const noSpec = {
       ready: false,

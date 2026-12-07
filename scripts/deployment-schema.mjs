@@ -154,10 +154,10 @@ export const contractEntrySchema = z.object({
 
 // ABI release directory name. A release directory is immutable once written: a semantic ABI
 // change opens a NEW version directory instead of overwriting the old one, so one version never
-// holds two different byte sets. Only the current directory ships in the tree — a superseded RC
-// directory is removed once deployments/*.json points at the new version (docs/architecture.md
-// §36), and rolling back to a pruned release uses git history. The enum keeps historical names
-// parseable; new artifacts are always written with CURRENT_ABI_VERSION.
+// holds two different byte sets. deployments/*.json name the version they use; a non-current RC
+// directory may be pruned once deployments point at the new version (docs/architecture.md §8),
+// with rollback from git history. The enum lists every parseable
+// version name; new artifacts are always written with CURRENT_ABI_VERSION.
 export const ABI_VERSIONS = ['v1-rc', 'v1-rc2', 'v1-rc3', 'v1-rc4', 'v1-rc5'];
 export const CURRENT_ABI_VERSION = 'v1-rc5';
 

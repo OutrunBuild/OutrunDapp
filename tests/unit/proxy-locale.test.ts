@@ -51,7 +51,7 @@ describe('proxy x-locale (URL prefix is the single source of truth for locale)',
     );
   });
 
-  it('legacy-looking non-verse paths are NOT redirected: /launch falls through to the /en rewrite (not-found surface)', () => {
+  it('non-verse paths that resemble verse rows are NOT redirected: /launch falls through to the /en rewrite (not-found surface)', () => {
     const res = proxy(requestFor('/launch'));
     expect(res.status).toBe(200);
     expect(res.headers.get('x-middleware-rewrite')).toContain('/en/launch');

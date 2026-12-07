@@ -27,7 +27,7 @@ export function localeFromPathname(pathname: string): Locale {
   return pathname === '/zh' || pathname.startsWith('/zh/') ? 'zh' : 'en'
 }
 
-/** Legacy row id (verse-021) → numeric URL segment (21); returns the input unchanged
+/** verse-NNN row id (verse-021) → numeric URL segment (21); returns the input unchanged
  * if parsing fails */
 export function versePathSegment(verseId: string): string {
   const match = /^verse-0*(\d+)$/i.exec(verseId)

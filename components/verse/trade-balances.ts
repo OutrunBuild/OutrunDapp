@@ -10,7 +10,7 @@
 // bounded ≤50 calls per eth_call) — three dependency-ordered batches resolve PT/YT+reserve,
 // then LP token addresses, then balances/vault/queue, ~4 round trips instead of 20+ parallel
 // requests (parallel bursts are what trip public-RPC rate limits, the transient failures
-// that used to pin the card at '--').
+// that would otherwise pin the card at '--').
 //
 // Shared runs: one page mounts far more probe consumers than distinct read shapes (the dialog
 // group alone mounts several instances over the same verse), so concurrent probes of the same
@@ -41,7 +41,7 @@ import { useVerseWriteNonce } from '../global/verse-write-signal'
 // attempt that is a whole ~4-request batch set; TanStack Query's 1s→2s→4s→…→30s cap is the
 // closest analog, paced one notch gentler here — fast phase 2s→4s→8s, then a 60s floor forever.
 // The floor bounds steady-state cost at one batch set per minute per consumer instance (jitter
-// deliberately staggers same-key consumers, so they no longer collapse into one shared run)
+// deliberately staggers same-key consumers, so same-key reads do not collapse into one shared run)
 // while keeping a sustained provider outage self-healing; ±25% jitter desynchronizes coincident
 // retries across tabs and
 // users on shared-no-quota public RPCs. All errors retry: misreading a deterministic revert as

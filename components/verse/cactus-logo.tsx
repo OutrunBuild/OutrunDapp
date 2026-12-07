@@ -1,5 +1,5 @@
 /**
- * Cactus (formerly Tally, renamed "Tally is now Cactus" in 2026) official full logo —
+ * Cactus official full logo —
  * tally.xyz/brand/CACTUS-black.svg inlined as a whole (cactus mark + CACTUS wordmark side by side),
  * fill switched to currentColor (dark face follows the button text color, no raw hex).
  * Used by the DAO label external-link button; the title is plain text, not this logo.

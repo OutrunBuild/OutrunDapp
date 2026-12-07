@@ -34,7 +34,7 @@ export function DaoDots() {
 /**
  * DAO fund breakdown dialog: shows Total Value + multi-asset rows. Trigger = tappable data card
  * with the >>> animated glyph (current/prior
- * treasury, unclaimed rewards). Composition = governance sample asset samples,
+ * treasury, unclaimed rewards). Composition = governance treasury assets + on-chain balances;
  * totals anchored to treasuryUAsset/remainingRewards. The trigger renders as the original
  * chip div (DialogTrigger render pattern); layout by breakpoint: >640px=KPI chip grid,
  * ≤640px=hairline rows (globals.css).

@@ -452,7 +452,7 @@ describe.skipIf(!ANVIL_URL)('anvil fork Type-4 session', () => {
     // The delegated send is the pipeline's natural product: a plain type-2 with no
     // authorizationList. (An empty list is invalid per EIP-7702 — every pool rejects it;
     // verified on Arbitrum/Base Sepolia 2026-10-20, where the type-2 form mined and the
-    // empty-list form was refused outright. The old refreshAuth workaround is deleted.)
+    // empty-list form was refused outright. No refreshAuth workaround is needed.)
     assertByteIdentical(depositResult.prepared, { ...depositResult.prepared });
     const depositReceipt = await receiptWithResend(() => ports.sendType4(depositResult.prepared));
     expect(depositReceipt.status).toBe('success');

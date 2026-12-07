@@ -173,7 +173,7 @@ export function resolveWriteCapability(
 
 /**
  * Connection trigger policy (§7): connecting must originate from a user action. Page load
- * may only restore a previously authorized session — never open a popup, request accounts,
+ * may only restore an already authorized session — never open a popup, request accounts,
  * or sign. The providers shell encodes this (reconnectOnMount restores the stored session
  * only); this constant is the unit-testable anchor of that rule.
  */

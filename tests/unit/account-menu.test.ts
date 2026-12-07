@@ -33,7 +33,7 @@ async function renderShell(
 
 const count = (html: string, needle: string) => (html.match(new RegExp(needle, 'g')) ?? []).length;
 
-describe('portfolio removed from navigation', () => {
+describe('portfolio is not in navigation', () => {
   it('desktop + mobile navs carry no portfolio entry', async () => {
     const html = await renderShell({ current: 'discover' });
     expect(html).not.toContain('/portfolio');

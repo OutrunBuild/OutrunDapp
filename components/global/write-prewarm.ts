@@ -1,8 +1,8 @@
 'use client'
 
 // Layer 2 · write prewarm: while the user is still typing, the write they are about to
-// submit is built in the background — the same reads and batch assembly the click used to
-// run. A click on the same draft reuses that product, so the confirm window opens with its
+// submit is built in the background — the same reads and batch assembly the click would
+// otherwise run. A click on the same draft reuses that product, so the confirm window opens with its
 // review rows already final and the network fee already measured (gas prewarm).
 //
 // A product is trusted only when all of these hold, so a stale build can never be signed:

@@ -1,7 +1,7 @@
 # State Catalog — 全状态目录（唯一状态词汇源）
 
 > brief 禁止发明同义词或在其他文件重定义状态；所有页面 brief 引用本目录的规范名。
-> 来源（architecture.md）：§1 L27（15 态）、§6.2 L246-256（账户九态子机）、§10 L395 + L382/L475（4 态）、§11.2 L410（3 账户形态）。
+> 来源（architecture.md）：§1（15 态）、§6.2（账户九态子机）、§10/§15（4 态）、§11.2（3 账户形态）。
 
 ## 使用规则（每个 brief 必须遵守）
 
@@ -38,8 +38,8 @@
 | # | 规范名 | 语义 | 恢复动作 | aria-live |
 |---|---|---|---|---|
 | B1 | `Paused` | 目标池/模块暂停（合约暂停位）；写操作禁用并说明 | 等待恢复；可查看只读信息 | assertive（进入页面时） |
-| B2 | `Undeployed` | 目标合约在当前链未部署（结构化 `undeployed`，禁零地址/占位符，architecture §8 L200） | 引导切换到已部署链或提示不可用 | assertive |
-| B3 | `Index lag >120s` | Graph 索引落后超过 120 秒；静默降级（聚合历史数据稍旧，无用户可见状态——§9/§24 勘误口径） | **余额/授权/回执仍以 RPC 为准**（§9/§16）；自动重查 | –（无用户可见面） |
+| B2 | `Undeployed` | 目标合约在当前链未部署（结构化 `undeployed`，禁零地址/占位符，architecture §5） | 引导切换到已部署链或提示不可用 | assertive |
+| B3 | `Index lag >120s` | Graph 索引落后超过 120 秒；静默降级（聚合历史数据稍旧，无用户可见状态——§9 口径） | **余额/授权/回执仍以 RPC 为准**（§9/§16）；自动重查 | –（无用户可见面） |
 | B4 | `User rejected` | 用户在钱包拒签/拒绝 authorization；非错误，回发起页 | 回到发起步骤保留草稿参数（除非切换环境清空） | polite |
 
 ## C. 账户形态（§11.2 账户形态口径，3 形态）
@@ -48,20 +48,20 @@
 
 | # | 规范名 | 语义 | 备注 |
 |---|---|---|---|
-| C1 | `External EOA` | 外部钱包 EOA（MetaMask 等）；authorization 由钱包 provider 签 | 能力不满足→保留读取+提示升级钱包（§6.2 L242） |
-| C2 | `Embedded EOA` | Privy embedded EOA；Privy signer 完成签名；用户主动选择的独立账户入口 | L240/L242 |
-| C3 | `Unsupported delegation` | code `0xef0100` 开头但 implementation 不匹配；须先替换 delegation | §6.2 L253/L291；只读保留 |
+| C1 | `External EOA` | 外部钱包 EOA（MetaMask 等）；authorization 由钱包 provider 签 | 能力不满足→保留读取+提示升级钱包（§6.2） |
+| C2 | `Embedded EOA` | Privy embedded EOA；Privy signer 完成签名；用户主动选择的独立账户入口 | §6.2 |
+| C3 | `Unsupported delegation` | code `0xef0100` 开头但 implementation 不匹配；须先替换 delegation | §6.2/§6.5；只读保留 |
 
-## D. 账户九态子机（§6.2 L246-256，逐字；架构层状态模型）
+## D. 账户九态子机（§6.2，逐字；架构层状态模型）
 
 `Disconnected → Connected EOA → Authorization requested → Authorization signed → Delegation pending → Kernel delegated`；异常分支：`Unsupported delegation`、`Delegation replacement pending`、`Delegation revoked`。
 
 - `A5 Smart account enabling` 展开为 `Authorization requested/signed + Delegation pending` 三步；`A7 Authorization` 对应签名请求呈现。账户九态语境用子机名，其他页用 A 系规范名。
 - 当前无独立账户页：A4/A5/A6 由首次写操作行内引导与交易中心承载；逐链 delegation 矩阵、实现地址、codehash、撤销/替换入口属账户面（待实装）。
-- UI 不得把「Swap 失败」解释为「智能账户未启用」（授权生效与执行失败独立，L273）。
+- UI 不得把「Swap 失败」解释为「智能账户未启用」（授权生效与执行失败独立，§6.3）。
 
 ## 与视觉/组件层的关系
 
-- `components/design-system/state-matrix.md` 的路由×状态适用表继续有效（视觉/组件层）；本目录是 brief 的**词汇与语义**唯一源，A 系编号忠于 architecture §1 十五态原序；冲突时以本目录+architecture 原文为准。
+- `components/design-system/state-matrix.md` 的路由×状态适用表继续有效（视觉/组件层）；本目录是 brief 的**词汇与语义**唯一源，A 系编号与 architecture §1 十五态同序；冲突时以本目录+architecture 原文为准。
 - 组件层编号与本目录**不同、勿按编号互查**（组件层为 A/T/D 三系分类）。同语义对照（本目录↔组件层）：A1↔A1、A2↔A2、**A3 Wrong network↔A8 错误网络**、A4 Connected EOA↔A3 普通外部 EOA、A5↔A5、A6↔A6、A7 Authorization↔T2、A8 Signing↔T4、A9 Submitting/A10 Confirming↔T5、A11 Success↔T6、A12 Failure↔T7/T8、A13↔D1、A14↔D2、A15↔D3、B1↔D4、B2↔D5、B3↔D6、B4 User rejected↔T9、C1 External EOA↔A3、C2 Embedded EOA↔A4、C3 Unsupported delegation↔A7；组件层细分态不一一映射。
 - 跨页可观察性由 `state-coverage-matrix.md` 统一证明（每个状态至少一个可观察承载面）。

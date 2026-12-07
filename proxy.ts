@@ -113,7 +113,7 @@ function localeRouting(request: NextRequest, requestHeaders: Headers, csp: strin
     return rewritten;
   }
 
-  // Legacy /en/** addresses converge to the canonical prefix-less form.
+  // /en/** addresses converge to the canonical prefix-less form.
   // Internal rewrites never re-enter the proxy, so this branch only sees external direct requests.
   // 307 so browsers do not cache the redirect (flip to 301 once URLs freeze at launch);
   // redirecting /en/** away also removes the URL surface a client-forged x-locale could pair with.

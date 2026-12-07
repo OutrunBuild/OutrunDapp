@@ -1,5 +1,5 @@
-// The sample chain fixture is the wallet chain set, not a hand copy of it: a copied list is how
-// a retired testnet stayed in the fixtures after the product dropped its chain.
+// The sample chain fixture must mirror the wallet chain set, not a hand copy: a copied list can
+// drift when a chain leaves the set.
 import { describe, expect, it } from 'vitest';
 
 import { WALLET_CHAINS } from '@/lib/web3/wallet-chains';

@@ -95,7 +95,7 @@ function integer(value: unknown): number {
   return typeof value === 'number' && Number.isInteger(value) && value >= 0 ? value : 0;
 }
 
-/** Reads both the Reporting API field names and the legacy dashed ones. */
+/** Reads both the Reporting API field names and the report-uri dashed ones. */
 function field(item: Record<string, unknown>, reportingKey: string, legacyKey: string): unknown {
   return item[reportingKey] ?? item[legacyKey];
 }

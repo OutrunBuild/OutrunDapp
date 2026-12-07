@@ -25,7 +25,7 @@ function getConfig(): ReturnType<typeof buildWagmiConfig> {
  * The wagmi provider always mounts (disconnected reads stay safe); Privy mounts only with
  * NEXT_PUBLIC_PRIVY_APP_ID — without it (local, e2e, unprovisioned previews) every
  * wallet hook keeps seeing Disconnected.
- * reconnectOnMount restores a previously authorized session only — it never opens a
+ * reconnectOnMount restores an already authorized session only — it never opens a
  * popup, requests accounts, or signs (CONNECTION_TRIGGER_POLICY).
  */
 export function Web3Providers({ children }: { children: ReactNode }) {

@@ -8,8 +8,8 @@ import localFont from 'next/font/local'
 // the previous next/font/google setup (refresh via
 // scripts/vendor-latin-fonts.mjs after a deliberate family upgrade). next/font/local
 // still self-hosts: visitors fetch fonts from this site's own origin, never from
-// Google — the removed dependency is the build machine's, whose offline state used to
-// lock every face onto the system fallback silently (dev) or fail the build (prod).
+// Google — the build machine has no network dependency: an unreachable font service
+// cannot lock every face onto the system fallback silently (dev) or fail the build (prod).
 //
 // unicode-range on every face pins each file to Google's latin-subset range, so glyphs
 // outside it (≈ / CJK / exotic scripts) fall through the stack exactly as the ranged

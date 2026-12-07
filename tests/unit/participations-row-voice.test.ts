@@ -373,7 +373,7 @@ describe('ParticipationRow v2 (per-chain sections)', () => {
     expect(single).not.toContain('pf-participation-card__alloc');
   });
 
-  it('a legs-unreadable row keeps the legacy -- anatomy', () => {
+  it('a legs-unreadable row keeps the genesis/unlocked -- anatomy', () => {
     const html = renderZone([
       { verse: verse(), genesis: null, holdings: null, chains: null, totalUAsset: null },
     ]);

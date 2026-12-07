@@ -59,7 +59,7 @@ describe('check-server-bundle', () => {
   });
 
   it('fails on a template literal that evaluates a server env var', () => {
-    // The broad `\$\{[^}]*\}` placeholder matcher used to erase this expression entirely.
+    // The broad `\$\{[^}]*\}` placeholder matcher would erase this expression entirely; the\n// narrowed matcher must not.
     const root = fixture({ 'app.js': 'const db = `${process.env.PGDATABASE}`;' });
     const result = run(root);
     expect(result.status).toBe(1);

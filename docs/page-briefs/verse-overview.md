@@ -1,6 +1,6 @@
 # Brief：`/memeverse/[verseId]`（Verse 详情单页）
 
-- routes.json ID：R-04（动态 `[verseId]`，= 链上 uint256 verseId；样本行 id 不进 URL）；用户裁定（PD-01/03/05 参与面板；asset-flows.md §0 为组件规范）
+- routes.json ID：R-04（动态 `[verseId]`，= 链上 uint256 verseId；非链上 ID 不进 URL）；asset-flows.md §0 为参与面板组件规范
 - 依据：architecture §2/§7；SPEC-M7 lifecycle-details.md、SPEC-M9 state-machines.md、SPEC-S1 router-and-user-flows.md；OB:memeverse/{lifecycle,genesis,preorder,four-pools}.md；product-intent.md R-04
 - 子规范：交易台+Liquidity 标签=[verse-trade.md](verse-trade.md)；POL+Yield Vault 标签=[verse-yield.md](verse-yield.md)；DAO 标签=[verse-governance.md](verse-governance.md)
 - 实现：`components/verse/verse-page.tsx`（按阶段双形态）+ `components/verse/*`
@@ -23,12 +23,12 @@
 | 判定面板（threshold-panel） | 双门槛进度条：普通资金与杠杆利息**独立**判断（预购与债务本金不计入，lifecycle.md:35-49）；最低成功额度；**Fast Genesis 状态行**（fastGenesis 创世 verse 专属）：未达标=「任一门槛达标即可提前结束创世，无需等到截止时间」；达标=青色 `verse.fastGenesisReachedLine`（单键整句，标点归 locale 字典；未达标=`verse.fastGenesisNote`，state-machines:33-35/lifecycle.md:52-54） |
 | 当前操作卡（action-panel） | 当前阶段开放的操作集（创世期：参与+预购；退款态：退款领取——按 SPEC-M9 状态机门控，**读链判定不前端硬编码**）；`data-stage` 阶段色 |
 | 参与面板 | **完整规范见 [asset-flows.md](asset-flows.md) §0**（普通创世默认+杠杆切换+预购分配器；直接参与/质押参与）——本页为 EF-1/EF-2 挂载节点 |
-| 统计面板（stats-panel，仅创世态挂载——locked/unlocked 的指标面由交易台承载） | 全链筹集（omniRaised 跨链合计）/参与地址（omni 合计）/预计市值（`marketCapUsd`：Σ 各落地链按自身阶段贡献（uAsset 计）后 × 当前 uAsset 美元价——创世链=((normal+杠杆本金)×7/10+preorder)，杠杆本金=POLend `getTotalLeveragedDebt`（利息×1e18÷利率），不是杠杆利息、已部署链=本链代币供应×本链主池价、退款链=0（链上定义为 0 而非 null）；任一链缺价或缺供应时该链贡献缺失→合计其余可读链（部分和）；全部链不可读、或 uAsset 美元样本价读不到时不渲染该槽；与发现卡共用同一推导，`MC:` 标签为 Explore 卡头格式）/你的参与（零参与=未参与文案）；截止行已撤——截止时间只落推进钮倒计时（分钟级，<72h 黄/<24h 红） |
+| 统计面板（stats-panel，仅创世态挂载——locked/unlocked 的指标面由交易台承载） | 全链筹集（omniRaised 跨链合计）/参与地址（omni 合计）/预计市值（`marketCapUsd`：Σ 各落地链按自身阶段贡献（uAsset 计）后 × 当前 uAsset 美元价——创世链=((normal+杠杆本金)×7/10+preorder)，杠杆本金=POLend `getTotalLeveragedDebt`（利息×1e18÷利率），不是杠杆利息、已部署链=本链代币供应×本链主池价、退款链=0（链上定义为 0 而非 null）；任一链缺价或缺供应时该链贡献缺失→合计其余可读链（部分和）；全部链不可读、或 uAsset 美元价读不到时不渲染该槽；与发现卡共用同一推导，`MC:` 标签为 Explore 卡头格式）/你的参与（零参与=未参与文案）；截止时间只落推进钮倒计时（分钟级，<72h 黄/<24h 红） |
 | 触发费分发 | **permissionless 入口**（锁定期起）：任何人触发手续费分发、获执行奖励（主池 uAsset 费 0.25% 当前默认——lifecycle.md:75/playbooks.md:102）；显示可触发状态+预估奖励+手续费提示 |
 | 触发阶段推进 | **permissionless 入口**：阶段推进需链上交易触发、不随时间自动发生（lifecycle.md:51/state-machines:69）——显示当前可推进阶段+触发按钮（手续费由触发者承担；到点未触发则后续操作阻塞，此入口即出口） |
-| 四池概览 | 主池（Memecoin/uAsset）+三辅助池；资金流向 70/30 与 POL 2:3:2、PT 1:2（four-pools.md:22-23）；剩余资金去向不展示（决议 C2） |
-| 领取/退款中心 | **已落地为第五签 Claim Center**（用户裁定：tab 形态、确认弹窗一步、未连接不渲染徽章、四行一次做全；**用户裁定修订：第五签常驻，推翻此前的条件可见——未连接/读数中/首轮失败/个人卡全空一律显示签**）：锁定期起领取项（预购线性解锁可领量、创世 YT、辅助池分成、LP 费——用户裁定 LP 扩为四池聚合：主池+辅助池 POL/uAsset、PT/uAsset、PT/POL 按币归并一张卡，一次领取带全部有待领费的池 key）集中第五签，`?tab=claim` 深链；契约见 component-contract §38；退款领取（每地址一次；POLend 杠杆退款领受益人、普通/预购退款领领取人——无代付下两者同为本账户）仍在退款态 `.refund-settle` 整区，与领取中心阶段互斥不共面 |
-| 链部署状态（跨阶段，身份行内联） | `components/verse/verse-chains-row.tsx`：未上线的链（治理链与 Spoke 同规则，治理链徽章并入同一状态面）在**链图标右上角**带一个小转圈（同 `.tx-status` 三步条 spinner），该链上线后转圈消失；只要仍有链在注册，点击**图标或「Spoke chains」文案**弹出逐链状态面板（注册中 / 已上线），全部上线后恢复为普通标签（不可点）。数据源同 Launch 弹窗（各链 launcher `getStageByVerseId`，revert=未落地；`omnichainIds` 是注册请求、不是落地证据）；RSC 首读后客户端 5s 轮询；`omnichainIds` 为空不渲染角标也不可弹窗（样本 快照无该字段→普通图标）。 |
+| 四池概览 | 主池（Memecoin/uAsset）+三辅助池；资金流向 70/30 与 POL 2:3:2、PT 1:2（four-pools.md:22-23）；剩余资金去向不展示 |
+| 领取/退款中心 | **已落地为第五签 Claim Center**（tab 形态、确认弹窗一步、未连接不渲染徽章、四行一次做全；第五签常驻——未连接/读数中/首轮失败/个人卡全空一律显示签）：锁定期起领取项（预购线性解锁可领量、创世 YT、辅助池分成、LP 费——LP 扩为四池聚合：主池+辅助池 POL/uAsset、PT/uAsset、PT/POL 按币归并一张卡，一次领取带全部有待领费的池 key）集中第五签，`?tab=claim` 深链；契约见 component-contract §38；退款领取（每地址一次；POLend 杠杆退款领受益人、普通/预购退款领领取人——无代付下两者同为本账户）仍在退款态 `.refund-settle` 整区，与领取中心阶段互斥不共面 |
+| 链部署状态（跨阶段，身份行内联） | `components/verse/verse-chains-row.tsx`：未上线的链（治理链与 Spoke 同规则，治理链徽章并入同一状态面）在**链图标右上角**带一个小转圈（同 `.tx-status` 三步条 spinner），该链上线后转圈消失；只要仍有链在注册，点击**图标或「Spoke chains」文案**弹出逐链状态面板（注册中 / 已上线），全部上线后恢复为普通标签（不可点）。数据源同 Launch 弹窗（各链 launcher `getStageByVerseId`，revert=未落地；`omnichainIds` 是注册请求、不是落地证据）；RSC 首读后客户端 5s 轮询；`omnichainIds` 为空不渲染角标也不可弹窗（链上数据无该字段→普通图标）。 |
 
 **Locked/Unlocked 态**：交易台持久区（`VerseTradeDesk`，规范见 verse-trade.md）+ 五标签（`VerseTabs`，白名单 `liquidity|pol|vault|dao|claim`——components/global/routes.ts `VERSE_TAB_KEYS`；第五签=领取中心，`ClaimCenterProvider` 包住标签区共享一次 entitlements 读）。
 
@@ -44,11 +44,11 @@ Verse 元数据/阶段=RPC（阶段变更需链上交易触发——lifecycle.md
 
 ## 5. 文案键
 
-阶段徽章=VerseStage 契约（`copy.common.stages`）；successTitle/successBody（双门槛判定说明）；verse.fastGenesis/fastGenesisNote/fastGenesisReachedLine（Fast Genesis 徽章与判定面板状态行，glossary B）；verse.metricsTitle/genesisEnds/participantsLabel/estMarketCap/yourParticipation/notParticipating（统计面板）；participate.*（见 asset-flows）；protection（C5 短标签+详情展开——OB 原句 genesis.md:37,58）；refundAction（每地址一次，退给受益人）。
+阶段徽章=VerseStage 契约（`copy.common.stages`）；successTitle/successBody（双门槛判定说明）；verse.fastGenesis/fastGenesisNote/fastGenesisReachedLine（Fast Genesis 徽章与判定面板状态行，glossary B）；verse.metricsTitle/genesisEnds/participantsLabel/estMarketCap/yourParticipation/notParticipating（统计面板）；participate.*（见 asset-flows）；protection（保护期短标签+详情展开——OB 原句 genesis.md:37,58）；refundAction（每地址一次，退给受益人）。
 
 ## 6. 全状态标注
 
-A1 rendered-here（只读完整；参与面板引导连接）；A2 delegated-to-global-surface（钱包选择器）；A3 rendered-here（错链禁写：参与/领取禁用+说明）；A4 rendered-here（首次写前启用引导；**三分支**：code 为空→启用引导；code 非空但不匹配（C3）→「检测到其他应用的启用，需先替换」行内引导；已启用→直付）；A5–A12 delegated（交易中心；参与/领取交易状态）；A13 rendered-here（阶段/进度骨架）；A14 rendered-here（未参与→统计面板「未参与」文案+入口；退款态无记录→说明）；A15 rendered-here（数据失败重试）；B1 rendered-here（Verse 暂停位/池暂停→写操作禁用）；B2 rendered-here（该 Verse 未在当前钱包链部署→引导切换链）；B3 rendered-here（静默降级，阶段以 RPC）；B4 rendered-here（回面板草稿保留）。
+A1 rendered-here（只读完整；参与面板引导连接）；A2 delegated-to-global-surface（钱包选择器）；A3 rendered-here（错链禁写：参与/领取禁用+说明）；A4 rendered-here（首次写前启用引导；**三分支**：code 为空→启用引导；code 非空但 implementation 不匹配→「检测到其他应用的启用，需先替换」行内引导；已启用→直付）；A5–A12 delegated（交易中心；参与/领取交易状态）；A13 rendered-here（阶段/进度骨架）；A14 rendered-here（未参与→统计面板「未参与」文案+入口；退款态无记录→说明）；A15 rendered-here（数据失败重试）；B1 rendered-here（Verse 暂停位/池暂停→写操作禁用）；B2 rendered-here（该 Verse 未在当前钱包链部署→引导切换链）；B3 rendered-here（静默降级，阶段以 RPC）；B4 rendered-here（回面板草稿保留）。
 
 ## 7. 可点击主流程（写操作——已接 useTxCenter 真实写路径，type-4 直签 + EIP-1559）
 
@@ -67,4 +67,4 @@ DESIGN.md 四轴；阶段徽章+倒计时=VerseStage 契约；双门槛进度条
 
 ## 10. 数据场景
 
-`normal`/`zero-balance`/`paused`/`undeployed`/`wrong-network`/`user-rejected`/`index-lag`；页面特有数据变体见 数据记录：`链上数据 routes.json 样本路径）；`genesis.fastGenesis`=verse-020（已达标待推进）/verse-022（未达标）；`链上数据）。
+`normal`/`zero-balance`/`paused`/`undeployed`/`wrong-network`/`user-rejected`/`index-lag`；Fast Genesis 筛选按链上 `fastGenesis` 创建参数。

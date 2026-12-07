@@ -1,6 +1,6 @@
 // Session-write serialization: two dialogs (faucet + swap) preparing Kernel type-4 batches
-// concurrently used to read the same pending nonce N and sign authorizations at N+1 —
-// whichever transaction landed first consumed the sibling's authorization. The module
+// concurrently read the same pending nonce N and sign authorizations at N+1 — whichever
+// transaction lands first would consume the sibling's authorization. The module
 // session lock (per chain+eoa, prepare → broadcast) forces the second flow to re-prepare
 // on the consumed nonce instead.
 import { describe, expect, it, vi } from 'vitest';

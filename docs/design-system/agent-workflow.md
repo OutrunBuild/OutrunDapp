@@ -1,6 +1,6 @@
 # Agent 工作流（Agent Workflow）
 
-> 面向在本仓库继续开发 UI 的任何 Agent。目标：不重新发明、不违反决议、交付可验证。
+> 面向在本仓库继续开发 UI 的任何 Agent。目标：不重新发明、不违反规范、交付可验证。
 
 ## 1. 开工前（5 分钟）
 
@@ -15,10 +15,10 @@
 - 复用顺序：格式化函数 → `components/ui` → `signal-ui` 原子 → `globals.css` 页面 class → 新建。
 - import 路径风格：components↔components 一律相对（同桶 `./x`、跨桶 `../bucket/x`）；到 `ui` 基件与 `lib` 一律别名（`@/components/ui/x`、`@/lib/x`）；`app`→components 一律别名（`@/components/<桶>/x`）。
 - 新 token 先进 `tokens.css` + `token-contract.md`；新组件/模式登记到 `components.md`。
-- 登记条目=现行状态单一版本：更新=改写原条目，不追加重复行、不续写裁定流水；日期/轮数/被否候选编年不落文档，条目内至多保留一句禁令或 rationale（`pnpm check:design-docs` 拦重复、超长、日期、决议编号、日志名引用与表格行形状）。
+- 登记条目=现行状态单一版本：更新=改写既有条目，不追加重复行、不续写决策流水；日期/轮数/被否候选编年不落文档，条目内至多保留一句禁令或 rationale（`pnpm check:design-docs` 拦重复、超长、日期、决议编号、日志名引用与表格行形状）。
 - 文案两语言同时加；数字全部 `data-numeric`。
 - 不在页面里重复壳层内容（网格、扫描线、链选择器、语言切换、钱包）。
-- CSS 命名 `block__element`，状态 `data-*`；`!important` 只走两条通道：全局皮肤段可用（`app/globals.css` 的主题桥 `!important` 段——对 shadcn 原语槽 `[data-slot='…']` 的统一皮肤，建立属性级覆盖压不过的通道；`tokens.css` 的全局 reduced-motion 段同属此列）；页面级覆盖——压过这些段，或压过别的页面级 `!important` 声明（如移动档压桌面档）——只许沿用 `components.md` / `component-contract.md` 登记在案的对冲先例。此外禁散点新增，存量声明不回填。
+- CSS 命名 `block__element`，状态 `data-*`；`!important` 只走两条通道：全局皮肤段可用（`app/globals.css` 的主题桥 `!important` 段——对 shadcn 原语槽 `[data-slot='…']` 的统一皮肤，建立属性级覆盖压不过的通道；`tokens.css` 的全局 reduced-motion 段同属此列）；页面级覆盖——压过这些段，或压过别的页面级 `!important` 声明（如移动档压桌面档）——只许沿用 `components.md` / `component-contract.md` 登记在案的对冲先例。此外禁散点新增，既有声明不回填。
 - shadcn 用 `pnpm dlx shadcn@latest add <name>`；添加后读一遍文件，确认没有硬编码颜色、`asChild`（本项目是 base 原语，用 `render`）。
 
 ## 3. 交付前验证
@@ -33,7 +33,7 @@ pnpm check:contrast   # token 对比度双闸门（scripts/check-design-contrast
 pnpm check:design-docs # 登记文档闸（scripts/check-design-docs.mjs，--self-test 自检）
 ```
 
-登记文档闸：components.md §6 模式名重复 FAIL（防「更新时追加新行不删旧行」事故）、docs/design-system/*.md 与根 AGENTS.md 单行超 12,000 字符 FAIL；叙事日期（YYYY-MM-DD 或 YYYY-MM）= FAIL，扫全仓 md（含未跟踪的新文件；路径里的日期形文件名不算日期，定值类日期只写配置路径、不在散文里拼写）；决议编号引用（「决议」后接数字，或独立的「0NN」裸编号——带前缀的标识符、数量、色值与代码段内不算）= FAIL，同一范围——仓库不设决议登记簿，挂在编号上的引用必悬空，规则直接写进正文。点名决策记录文件（文件名、英文词组或中文名称）= FAIL，扫全仓非二进制文件（含未跟踪的新文件；代码注释同样算）——仓库不设这类文件，规则正文见 AGENTS.md，白名单见脚本 `DECISION_LOG_BAN_FILES`。
+登记文档闸：components.md §6 模式名重复 FAIL（防「更新时追加新行不删旧行」事故）、docs/design-system/*.md 与根 AGENTS.md 单行超 12,000 字符 FAIL；叙事日期（YYYY-MM-DD 或 YYYY-MM）= FAIL，扫全仓 md（含未跟踪的新文件；路径里的日期形文件名不算日期，定值类日期只写配置路径、不在散文里拼写）；决议编号引用（「决议」后接数字，或独立的「0NN」裸编号——带前缀的标识符、数量、色值与代码段内不算）= FAIL，同一范围——仓库不设决议登记簿，挂在编号上的引用必悬空，规则直接写进正文。点名决策记录文件（文件名、英文词组或中文名称）= FAIL，扫全仓非二进制文件（含未跟踪的新文件；代码注释同样算）——仓库不设这类文件，规则正文见 AGENTS.md，白名单见脚本 `DECISION_LOG_BAN_FILES`；历史叙事短语（用户裁定、去极客、原 Tally、已删/已退役、推翻、阶段 3、PD-nn 等）= FAIL，扫全仓 md（规则文件在定义禁令时例外）——现行规则直接写正文。
 
 裸值扫描（实现与豁免表见脚本文件头）：产品 `components/`、`app/` 的 `.tsx` 与 `.css` 中裸 `#hex`、Tailwind 原始调色板类、`space-x/y-*`、`transition: 'all'`（含内联样式引号形态）；token 源 `tokens.css` 除外（裸色只属于它）；注释先剥离（注释里的 issue 号 `#1178` 不误报）；豁免表每条带理由（viewport `themeColor` 镜像、流向导线 mask 止点），以脚本 `ALLOWLIST` 为准。
 
@@ -69,7 +69,7 @@ agent-browser set viewport 390 844  && agent-browser screenshot /tmp/agent-brows
 - **核对清单**（每帧过一遍再交）：无溢出/截断/意外换行；间距行高对齐 token 节奏；状态色/图标正确；一屏一个黄 CTA；focus 青环完好；暗色下无对比度塌陷。
 - **触达手段**：UI 藏在门后（登录/钱包/链上数据）时先打通——模拟开关、harness 构建、测试账号；打通成本高到不值得时，向用户说明并给出替代证据（如 jsdom 断言），**明说未做视觉验证**，禁止默认沉默跳过。
 - **留存**：截图入 `.zcode/`（或 /tmp）并在交付说明附路径；每帧命名 `step<N>-<状态>.png`。
-- **破相处理**：发现即修复重截；涉及审美取舍拿不准时回退到改动前状态、把争议留给用户裁决，不硬交付。
+- **破相处理**：发现即修复重截；涉及审美取舍拿不准时回退到改动前状态、把争议留给用户决定，不硬交付。
 
 ### 3.3 设计检测器（本仓已装）
 
@@ -79,5 +79,5 @@ agent-browser set viewport 390 844  && agent-browser screenshot /tmp/agent-brows
 rtk node .agents/skills/impeccable/scripts/detect.mjs --target components/<域>/<file>.tsx
 ```
 
-v0 平台侧的同名技能位于其团队记忆（`v0_memories/`），不在本仓库；两份规则以本目录真相源层级为准。
+同名技能的规则以本目录真相源层级为准。
 

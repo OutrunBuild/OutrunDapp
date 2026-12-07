@@ -1,13 +1,13 @@
 # Brief：`/`（产品落地页）
 
-- routes.json ID：R-01；用户裁定（落地页定位）
+- routes.json ID：R-01
 - 依据：architecture §2；OB:vision.md、ecosystem/business-model.md:5-8、ecosystem/playbooks.md:7-11、ecosystem/audience.md；source map §5.3
 - 产品事实层：product-intent.md R-01
 - 实现：`components/home/home-page.tsx`（RSC）
 
 ## 1. 用户任务
 
-- 目标用户：**陌生访客**（首次到达，无钱包也可完整浏览）；回访用户经导航直达内页（仅桌面：`.marketing-nav` ≥1024 可见；移动端首页不设导航，只保留发现入口——首页是访客层页面，其余导航项都是用户层入口，用户裁定）
+- 目标用户：**陌生访客**（首次到达，无钱包也可完整浏览）；回访用户经导航直达内页（仅桌面：`.marketing-nav` ≥1024 可见；移动端首页不设导航，只保留发现入口——首页是访客层页面，其余导航项都是用户层入口）
 - 用户任务：①3 秒明白这是什么（Hero 定位）②判断可信度（证据带指标）③看懂三引擎机制（引擎卡+机制入门段）④看懂生命周期（教育段）⑤进入产品（CTA）
 - 完成定义：点击 CTA 进入 `/memeverse/explore` 或外跳文档
 - 最重要的一个决策：**要不要进产品**（Hero 主 CTA 与收尾 CTA 双出口；CTA 落发现页创世视图=有意漏斗）
@@ -16,9 +16,9 @@
 
 | 组件 | 职责 | 实现锚点 |
 |---|---|---|
-| SiteFooter | 品牌字标+一句话陈述；Protocol 组（发现页链接、#engines、#lifecycle 锚点）；Resources 组（OutrunBook 文档、GitHub 外链）；社交位（仅 GitHub 真链；X/Discord/Telegram 官方账号待拍板，未定前不上线）；© 2026+tagline | `home-page.tsx` SiteFooter |
+| SiteFooter | 品牌字标+一句话陈述；Protocol 组（发现页链接、#engines、#lifecycle 锚点）；Resources 组（OutrunBook 文档、GitHub 外链）；社交位（仅 GitHub 真链；X/Discord/Telegram 官方账号未确定，未确定前不上线）；© 2026+tagline | `home-page.tsx` SiteFooter |
 | Hero 定位区 | 标题（lead+accent 两段式，accent 多行折行渲染、句号单独着色）+副文案+主 CTA（→`/memeverse/explore`） | `.home-hero` |
-| 证据带（proof band） | 3 个数字：协议内 uAsset 供给（TVL=各链各 uAsset totalSupply×当前美元价求和，含钱包余额；v1 缺两项：池内 memecoin/POL 库存、国库非 uAsset 白名单资产；$ 缩写格式）、已部署经济体数（派生索引 `COUNT(DISTINCT verse_id)`，Graph 回退）、累计参与地址数（各链 ProtocolStats distinct 计数相加）；`data-numeric` 数字语义 | `.home-proof-band`；实现锚点分槽：TVL=`formatMarketCap`、已部署经济体数=原值、参与人数=`formatCount` |
+| 证据带（proof band） | 3 个数字：协议内 uAsset 供给（TVL=各链各 uAsset totalSupply×当前美元价求和，含钱包余额；当前缺两项：池内 memecoin/POL 库存、国库非 uAsset 白名单资产；$ 缩写格式）、已部署经济体数（派生索引 `COUNT(DISTINCT verse_id)`，Graph 回退）、累计参与地址数（各链 ProtocolStats distinct 计数相加）；`data-numeric` 数字语义 | `.home-proof-band`；实现锚点分槽：TVL=`formatMarketCap`、已部署经济体数=原值、参与人数=`formatCount` |
 | 引擎卡带（#engines） | 三引擎卡（title/description/note 三层：断言句+好处+机制注脚）；公平发射口径=供应全部在池内、无池外份额、三种参与同一套规则、未达标全额退款 | `.home-engine-strip`/`.home-engine` |
 | 机制入门段 | 营销文案分层（note=提炼钩子、desc=好处背后的 why）；POL 与权益注解（glosses） | `MechanismPrimer`（`mechanism-primer.tsx`） |
 | 生命周期教育段（#lifecycle） | 四阶段教育叙事+术语注解（复用机制段 POL/权益 gloss） | `VerseLifecycle`（`verse-lifecycle.tsx`、`term-gloss.tsx`） |
@@ -68,7 +68,7 @@
 ## 8. 错误恢复
 
 - 指标取数故障：不可读腿渲染「暂无数据 / Not available」文字，无骨架、无带内重试（KPI 三腿在 `getHomeMetrics` 内 catch 为 null，不抛错）；路由级抛错由 `app/error.tsx` 边界重试；不影响 Hero/引擎卡/教育段渲染
-- 社交外链仅 GitHub（真实仓库地址）；X/Discord/Telegram 官方账号待拍板（Q 项），未定前不渲染图标，避免把访客送到平台首页
+- 社交外链仅 GitHub（真实仓库地址）；X/Discord/Telegram 官方账号未确定，未确定前不渲染图标，避免把访客送到平台首页
 
 ## 9. 视觉证据
 

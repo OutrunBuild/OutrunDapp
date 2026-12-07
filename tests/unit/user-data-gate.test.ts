@@ -54,7 +54,7 @@ vi.mock('@/components/global/live-presence', async (importOriginal) => ({
 // baselines are sensitive to "what got rendered extra" but insensitive to a
 // single attribute, so assert card class-name absence/presence here directly.
 // Async server components: the page tree embeds async children
-// (OutrunShell), so legacy renderToString throws on suspension — render through the streaming
+// (OutrunShell), so non-streaming renderToString throws on suspension — render through the streaming
 // API and wait for allReady, exactly what the server render does
 function renderAsync(node: ReactNode): Promise<string> {
   return new Promise<string>((resolve, reject) => {

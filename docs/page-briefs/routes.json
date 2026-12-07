@@ -150,7 +150,7 @@
         ]
       },
       "briefFile": "portfolio.md",
-      "note": "三分区（可行动/仓位与储蓄/凭证）；跨链功能并入本页（v1 无独立 bridge 页）；索引延迟降级不得覆盖余额/授权/回执；不得写死地址/ABI"
+      "note": "三分区（可行动/仓位与储蓄/凭证）；跨链功能并入本页（无独立 bridge 页）；索引延迟降级不得覆盖余额/授权/回执；不得写死地址/ABI"
     },
     {
       "id": "R-06",
@@ -180,7 +180,7 @@
         ]
       },
       "briefFile": null,
-      "note": "机制细节台账与行为契约见 components/design-system/contracts/pages.md §32；Friends 表=样本数据；链接短码样式为样本（链上无 code 注册表，生产映射待定）；/ref/<code> 落地路由与 swap 侧 ref 接线不在本期"
+      "note": "机制细节台账与行为契约见 components/design-system/contracts/pages.md §32；Friends 表无链上源（空数组）；链接短码为占位值（链上无 code 注册表，生产映射未实现）；/ref/<code> 落地路由与 swap 侧 ref 接线不在本期"
     },
     {
       "id": "R-07",
@@ -229,7 +229,7 @@
       "id": "GS-01",
       "kind": "global-surface",
       "path": null,
-      "responsibility": "全局交互面（非 URL 路由）：主网/测试网模式、链选择器（页面链切换，钱包静默跟随；信息页隐藏）、钱包选择器、交易中心、跨链消息详情、通知中心（v1 延后）、中英文切换",
+      "responsibility": "全局交互面（非 URL 路由）：主网/测试网模式、链选择器（页面链切换，钱包静默跟随；信息页隐藏）、钱包选择器、交易中心、跨链消息详情、通知中心（当前不提供）、中英文切换",
       "dynamicParams": [],
       "sources": [
         "docs/architecture.md#2",

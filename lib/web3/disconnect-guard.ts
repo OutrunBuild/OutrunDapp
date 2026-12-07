@@ -9,7 +9,7 @@
 //   disconnect silently "bounced back" to the previous social wallet.
 // - The stored flag only survives a reload and is a timestamp: a checkout
 //   interrupted by a refresh leaves litter, so anything older than MAX_AGE_MS is
-//   removed on sight (legacy boolean '1' parses to 1 and is stale by definition).
+//   removed on sight (boolean '1' parses to 1 and is stale by definition).
 // A module-memory flag backs the storage path, so private-mode storage failures
 // degrade to memory. Same-tab only — cross-tab logout races stay out of scope.
 const FLAG = 'outrun:disconnecting';
@@ -20,7 +20,7 @@ let memoryActive = false;
 function freshStamp(raw: string | null, now: number): boolean {
   if (raw === null) return false;
   const parsed = Number(raw);
-  // Legacy '1' parses to 1 and is therefore stale, which is the intent.
+  // '1' parses to 1 and is therefore stale, which is the intent.
   if (!Number.isFinite(parsed)) return false;
   return Math.abs(now - parsed) <= MAX_AGE_MS;
 }

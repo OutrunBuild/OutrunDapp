@@ -96,7 +96,7 @@ describe('settledClusterLayout', () => {
     expect(all).toHaveLength(3 * VAULT_CLUSTER_CALLS_PER_VERSE);
     expect(Math.min(...all)).toBe(0);
     expect(Math.max(...all)).toBe(3 * VAULT_CLUSTER_CALLS_PER_VERSE - 1);
-    // Verse 2 starts where verse 1 ends — the exact off-by-one that used to drop it
+    // Verse 2 starts where verse 1 ends — the exact off-by-one that must not drop it
     expect(layout[1].shares).toBe(VAULT_CLUSTER_CALLS_PER_VERSE);
   });
 

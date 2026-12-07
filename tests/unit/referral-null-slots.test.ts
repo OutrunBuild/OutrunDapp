@@ -59,7 +59,7 @@ vi.mock('@/lib/data/site-data', async (importOriginal) => {
 import { ReferralPage } from '../../components/referral/referral-page';
 
 // Same streaming render as user-data-gate.test: the page tree embeds async children
-// (OutrunShell), so legacy renderToString throws on suspension
+// (OutrunShell), so non-streaming renderToString throws on suspension
 function renderAsync(node: ReactNode): Promise<string> {
   return new Promise<string>((resolve, reject) => {
     let html = '';

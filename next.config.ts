@@ -46,7 +46,7 @@ const nextConfig: NextConfig = {
           { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
           { key: 'Strict-Transport-Security', value: 'max-age=63036000; includeSubDomains' },
           { key: 'Permissions-Policy', value: 'camera=(), microphone=(), geolocation=()' },
-          // Legacy fallback paired with proxy.ts's frame-ancestors 'none': only clients without
+          // Fallback paired with proxy.ts's frame-ancestors 'none': only clients without
           // frame-ancestors support act on it, and no page here is meant to be framed.
           { key: 'X-Frame-Options', value: 'DENY' },
           // Keeps another site's opener from holding a reference to this window (XS-Leaks via

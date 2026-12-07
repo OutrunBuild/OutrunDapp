@@ -8,7 +8,7 @@ const NO_ENV = {};
 const SEPOLIA_ENV = { ALCHEMY_KEY_ETHEREUM_SEPOLIA: 'key', INFURA_KEY_ETHEREUM_SEPOLIA: 'key' };
 
 // A chain that does not resolve has no product name. The id itself is shown — never a retired
-// chain's name, which is what every unresolved id used to read as.
+// chain's name, which is what every unresolved id reads as.
 describe('chainNameOf', () => {
   it('returns the registered display name for a chain that resolves', () => {
     // An undeployed mainnet carries its name in the registry itself: no endpoint is needed.

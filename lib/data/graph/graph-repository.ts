@@ -579,7 +579,7 @@ function isPersistableDocument(document: string): boolean {
 }
 
 /** `writeSeed` gets raw `endpoint|document|variables` keys, so the same allowlist must be
- *  expressible as a key predicate for the prune that removes legacy/out-of-scope entries. */
+ *  expressible as a key predicate for the prune that removes out-of-scope entries. */
 export function isPersistableSeedKey(key: string): boolean {
   const sep = key.indexOf('|');
   const sep2 = key.indexOf('|', sep + 1);

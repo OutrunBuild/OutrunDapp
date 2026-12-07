@@ -159,7 +159,7 @@ describe('BridgeDialog close reset', () => {
 
 describe('BridgeDialog From-chain independence', () => {
   it('sends on the selected From chain even when the page chain is another chain', async () => {
-    // The regression: header on Base used to lock a From pick of Arbitrum Sepolia.
+    // The regression: a Base header must not lock a From pick of Arbitrum Sepolia.
     bridgeState.pageChainId = 84532;
     await openDialog();
     const arbitrum = screen.getByRole('button', {
@@ -531,9 +531,9 @@ describe('BridgeDialog src-leg guards (component level)', () => {
 
 // ---------------------------------------------------------------------------
 // The stretch between the click and the review card. It is chain round trips (alignment,
-// the send quote, gas) — seconds on a slow link — and used to be invisible: the button only
-// went grey. It now says it is working from the instant it is clicked, and it skips the one
-// read the fee preview had already made for the same token.
+// the send quote, gas) — seconds on a slow link — and must not be invisible: the button says
+// it is working from the instant it is clicked, and it skips the one read the fee preview had
+// already made for the same token.
 // ---------------------------------------------------------------------------
 describe('BridgeDialog click path', () => {
   const sendButton = () => screen.getByRole('button', { name: COPY.bridgeSend });

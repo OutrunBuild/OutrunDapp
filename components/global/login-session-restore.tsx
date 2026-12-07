@@ -30,7 +30,7 @@ import { isDisconnecting } from '@/lib/web3/disconnect-guard';
  * (embedded only — injected wallets are never auto-touched, so no popup can
  * fire). Retries briefly because the Privy connector may not be registered yet
  * when the wallets first appear. Session restore on load is explicitly allowed
- * (§7: page load may restore a previously authorized session).
+ * (§7: page load may restore an already authorized session).
  */
 export function LoginSessionRestore() {
   // Mount the SDK's own OAuth-return consumer. Return value unused on purpose:

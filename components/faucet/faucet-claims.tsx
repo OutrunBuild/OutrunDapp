@@ -4,9 +4,9 @@
  * /faucet faucet panel: three testnet-token ledger rows (icon/badge + daily limit + cooldown
  * status + Claim) + a hairline-separated batch claim row (all tokens + one-transaction
  * semantics) + footer UUSD swap entry (brand mark + Swap from USDC + the Get UUSD yellow dialog
- * trigger — the only yellow on the page). Cooldown = the sample remainingMs snapshot decremented
- * every second by wall clock (same semantics as the vault RedeemCountdown: a display-only tick,
- * not an on-chain write), flips to Ready at 0; mechanism = once per 24h per token.
+ * trigger — the only yellow on the page). Cooldown = the lastClaimed-derived readyAt snapshot
+ * counted down every second by wall clock (same semantics as the vault RedeemCountdown: a
+ * display-only tick, not an on-chain write), flips to Ready at 0; mechanism = once per 24h per token.
  * In-row Claim and the connected Batch Claim are real writes on onchain
  * builds: a connected tap goes straight to the wallet popup (`executeDirect`
  * direct EOA call — Faucet.claim / batchClaim; no review panel), and per-row claimability comes from lastClaimed storage-slot reads
@@ -118,7 +118,7 @@ export function FaucetClaims({ locale, faucet }: { locale: Locale; faucet: Fauce
   // captured for the current account/chain.
   const probeRef = useRef<((symbols: readonly string[]) => Promise<void>) | null>(null)
 
-  // Sample symbols → test-token deployment keys (faucet rows carry sampleOnly addresses).
+  // Faucet symbols → test-token deployment keys.
   const tokenKey = (symbol: string): string | null => {
     if (symbol === 'USDC') return 'MockUSDC'
     if (symbol === 'sUSDS') return 'MockSUSDS'
