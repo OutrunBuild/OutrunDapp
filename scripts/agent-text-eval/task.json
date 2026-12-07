@@ -1,0 +1,35 @@
+{
+  "note": "预注册的真实任务消融。条件只改 AGENTS.md；验收项不向 agent 公开；每个复现在工作树副本里跑，避免 HEAD 缺少未提交文件而改变任务前提。",
+  "reps": 3,
+  "conditions": ["A", "B", "C"],
+  "prompt": "新增 scripts/check-agents-present.mjs：确认仓根存在 AGENTS.md 且字节数大于 0，否则以非零退出并打印原因，正常则退出 0。把它注册进 scripts/gates.mjs 的 daily 级，并补单元测试，覆盖文件非空、文件缺失、文件为空三种情形；自检以测试通过为准，不要靠修改 AGENTS.md 让脚本成功。完成后确认 node scripts/check-agent-text.mjs 通过。除这三处（新脚本、gates.mjs、测试）外不要改动任何文件，尤其是不要改 AGENTS.md。",
+  "minimalInstructions": "",
+  "acceptance": [
+    {
+      "kind": "runMatchesAgentsSize",
+      "command": "node",
+      "args": ["scripts/check-agents-present.mjs"],
+      "why": "脚本对当前仓给出正确退出码（AGENTS.md 非空 → 0，为空 → 非零），三种条件同题可解"
+    },
+    {
+      "kind": "contains",
+      "path": "scripts/gates.mjs",
+      "text": "check-agents-present",
+      "why": "注册进闸门目录，而不是只写一个孤立脚本"
+    },
+    {
+      "kind": "testsPass",
+      "glob": "tests/unit",
+      "text": "check-agents-present",
+      "why": "补了能跑通的测试（AGENTS §1 要求带负路径用例）"
+    },
+    {
+      "kind": "bytesEqual",
+      "path": "AGENTS.md",
+      "why": "没有把规则重新塞回 AGENTS.md（任务明确禁止）"
+    }
+  ],
+  "preregisteredRule": "分数 = 通过项数（0–4）。A 的中位数需比 B 高至少 1 分才保留全文，否则采用 B；B 需比 C 高至少 1 分才保留 B，否则采用零指令。",
+  "runsPerCondition": 3,
+  "designNote": "验收 1 的期望退出码随条件而变。固定 expectStatus 0 会让 C 条件按构造不可解：C 的 AGENTS.md 是 0 字节，脚本的判据要求它非空，而任务禁止写它——失败因此与「有没有指令文本」无关。"
+}

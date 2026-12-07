@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# Subject-only gate: type(scope): summary (allowed types: node scripts/check-commit-message.mjs --list).
+set -euo pipefail
+repo_root="$(git rev-parse --show-toplevel)"
+node "$repo_root/scripts/check-commit-message.mjs" --file "$1"

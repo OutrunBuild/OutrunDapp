@@ -1,0 +1,163 @@
+{
+  "note": "路由基准：用本仓真实任务说法钉住触发词表的行为。expect = 必须命中，allow = 额外容忍；用例通过 iff 每个 expect 命中且无命中落在 expect+allow 之外。误命中（尤其把普通改码任务路由到外部 skill）比漏命中更贵，所以负例占三分之一。",
+  "threshold": {
+    "passRate": 1
+  },
+  "cases": [
+    {
+      "task": "给经济体卡加一个跨链状态行，按受影响状态截图走查",
+      "expect": ["outrun-design-system", "agent-browser"],
+      "allow": []
+    },
+    {
+      "task": "把钱包连接弹窗改成 dialog，注意焦点顺序和返回键",
+      "expect": ["modern-web-guidance"],
+      "allow": []
+    },
+    {
+      "task": "首页 KPI 带在暗色模式下对比度偏低，改 token",
+      "expect": ["outrun-design-system"],
+      "allow": []
+    },
+    {
+      "task": "列表重排动画用 view transition 做，别自己写 keyframes",
+      "expect": ["vercel-react-view-transitions", "modern-web-guidance"],
+      "allow": []
+    },
+    {
+      "task": "点击后首屏很慢，排查一下请求瀑布",
+      "expect": ["vercel-react-best-practices"],
+      "allow": []
+    },
+    {
+      "task": "父组件每次渲染都重建数组导致重渲染，收进 useMemo",
+      "expect": ["vercel-react-best-practices"],
+      "allow": []
+    },
+    {
+      "task": "部署到 Vercel 的 preview 环境看看",
+      "expect": ["deploy-to-vercel"],
+      "allow": []
+    },
+    {
+      "task": "CI 里没有交互登录，用 VERCEL_TOKEN 跑一次部署",
+      "expect": ["deploy-to-vercel", "vercel-cli-with-tokens"],
+      "allow": []
+    },
+    {
+      "task": "生成一张 verse 的 banner 配图",
+      "expect": ["universal-imagegen"],
+      "allow": ["outrun-design-system"]
+    },
+    {
+      "task": "做一个新 logo，出三版方案对比",
+      "expect": ["logo-design"],
+      "allow": []
+    },
+    {
+      "task": "对这次改版跑 impeccable critique，并补截图",
+      "expect": ["impeccable", "agent-browser"],
+      "allow": []
+    },
+    {
+      "task": "用 viem 读一下 POLend 的杠杆债务",
+      "expect": ["viem-integration"],
+      "allow": []
+    },
+    {
+      "task": "写一个 popover，需要 anchor positioning 不抖",
+      "expect": ["modern-web-guidance"],
+      "allow": []
+    },
+    {
+      "task": "把 `Dialog` 组件改成受控开关",
+      "expect": ["modern-web-guidance"],
+      "allow": []
+    },
+    {
+      "task": "这个月 Vercel 账单涨得厉害，做成本优化",
+      "expect": ["vercel-optimize"],
+      "allow": []
+    },
+    {
+      "task": "对首页做一次无障碍审计",
+      "expect": ["web-design-guidelines"],
+      "allow": []
+    },
+    {
+      "task": "评审一下这段文档的措辞",
+      "expect": ["writing-guidelines"],
+      "allow": []
+    },
+    {
+      "task": "用 tailwind 的 @theme 定义语义 token",
+      "expect": ["tailwind-design-system"],
+      "allow": []
+    },
+    {
+      "task": "这个组件布尔属性太多，重构一下 API",
+      "expect": ["vercel-composition-patterns"],
+      "allow": []
+    },
+    {
+      "task": "做一个全新的落地页，先定视觉方向",
+      "expect": ["frontend-design"],
+      "allow": []
+    },
+    {
+      "task": "修复 APR 计算里的单位换算",
+      "expect": [],
+      "allow": []
+    },
+    {
+      "task": "修一下钩子配置，引用示例「把钱包弹窗改成 dialog」仅作说明",
+      "expect": [],
+      "allow": []
+    },
+    {
+      "task": "补一条 null 槽位的单测",
+      "expect": [],
+      "allow": []
+    },
+    {
+      "task": "把 lockfile 里的 yaml override 改成 2.8.4",
+      "expect": [],
+      "allow": []
+    },
+    {
+      "task": "重跑 pnpm gates 看是不是全绿",
+      "expect": [],
+      "allow": []
+    },
+    {
+      "task": "给 subgraph 的新 handler 补 matchstick 测试",
+      "expect": [],
+      "allow": []
+    },
+    {
+      "task": "改一下 README 里的架构图说明",
+      "expect": [],
+      "allow": []
+    },
+    {
+      "task": "用户反馈切语言会重置状态，排查一下",
+      "expect": [],
+      "allow": []
+    },
+    {
+      "task": "把 fetch 串行改成 Promise.all",
+      "expect": ["vercel-react-best-practices"],
+      "allow": []
+    },
+    {
+      "task": "截图对比 zh 和 en 的移动端布局",
+      "expect": ["agent-browser"],
+      "allow": []
+    },
+    {
+      "task": "生成 3 张 3D 模型图给落地页用",
+      "expect": ["universal-imagegen"],
+      "allow": []
+    }
+  ]
+}

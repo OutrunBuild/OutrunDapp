@@ -1,0 +1,115 @@
+{
+  "note": "触发词表：pnpm skill:route 用它把「该加载哪个 skill」变成一次命令输出，而不是靠模型记得读过路由散文。每项必须与 registry.skills 一一对应（check:agent-text 的 skill-routes 判据）。",
+  "skills": {
+    "agent-browser": {
+      "triggers": [
+        "截图",
+        "screenshot",
+        "浏览器",
+        "browser",
+        "走查",
+        "点一下",
+        "登录页",
+        "e2e 验证"
+      ],
+      "why": "交互验证与逐状态截图必须真开浏览器"
+    },
+    "deploy-to-vercel": {
+      "triggers": ["部署", "deploy", "上线到 vercel", "preview 部署", "production 部署"],
+      "why": "默认 preview、方法按 linked/remote/认证状态分支"
+    },
+    "frontend-design": {
+      "triggers": ["全新页面", "视觉方向", "大改版", "品牌视觉", "设计语言"],
+      "why": "与仓库设计系统冲突时以 DESIGN.md 为准"
+    },
+    "impeccable": {
+      "triggers": ["设计评审", "critique", "品质", "打磨", "polish", "视觉审查", "design review"],
+      "why": "品质闸的四维口径与 optimize 诊断"
+    },
+    "logo-design": {
+      "triggers": ["logo", "标志", "品牌标", "标识设计"],
+      "why": "logo 专项的多版决策材料"
+    },
+    "modern-web-guidance": {
+      "triggers": [
+        "dialog",
+        "popover",
+        "anchor positioning",
+        "container quer",
+        "view transition",
+        "滚动动画",
+        "autofill",
+        "日期时区",
+        "web 平台能力"
+      ],
+      "why": "写 HTML/CSS/客户端 JS 前查最新平台做法"
+    },
+    "outrun-design-system": {
+      "triggers": [
+        "Outrun",
+        "memeverse",
+        "Verse",
+        "Genesis",
+        "经济体卡",
+        "tokens.css",
+        "设计系统",
+        "组件契约",
+        "页面样式",
+        "KPI",
+        "首页 KPI",
+        "对比度"
+      ],
+      "why": "本仓 UI 任务的默认入口与真相源层级"
+    },
+    "tailwind-design-system": {
+      "triggers": ["tailwind", "@theme", "token 分层", "语义 token", "响应式断点"],
+      "why": "Tailwind v4 token 与组件库实现"
+    },
+    "universal-imagegen": {
+      "triggers": ["生成图片", "文生图", "插画", "banner", "配图", "mockup", "3D", "模型图"],
+      "why": "位图资产；确定性图标仍走 SVG"
+    },
+    "vercel-cli-with-tokens": {
+      "triggers": ["VERCEL_TOKEN", "vercel 登录", "token 部署", "CI 部署"],
+      "why": "无交互登录时用环境变量驱动 CLI，禁 --token 明文"
+    },
+    "vercel-composition-patterns": {
+      "triggers": ["组件组合", "compound component", "组件库 API", "布尔属性"],
+      "why": "组件库 API 重构才用，日常页面任务不调"
+    },
+    "vercel-optimize": {
+      "triggers": ["成本优化", "账单", "vercel 指标", "慢请求归因"],
+      "why": "必须先有生产指标与门控"
+    },
+    "vercel-react-best-practices": {
+      "triggers": [
+        "React 性能",
+        "重渲染",
+        "请求瀑布",
+        "包体积",
+        "bundle",
+        "use client",
+        "服务端渲染",
+        "Promise.all",
+        "串行请求"
+      ],
+      "why": "点击链路与取数性能的默认口径"
+    },
+    "vercel-react-view-transitions": {
+      "triggers": ["转场", "view transition", "列表重排动画", "路由切换动画"],
+      "why": "说不清空间关系就不加"
+    },
+    "viem-integration": {
+      "triggers": ["viem", "wagmi", "provider", "发交易", "读链", "合约调用", "签名"],
+      "why": "链交互读写；仓库执行面仍以 lib/web3/README.md 为准"
+    },
+    "web-design-guidelines": {
+      "triggers": ["无障碍审计", "a11y 审计", "UI 评审", "web 规范核对"],
+      "why": "外部评审口径，跑前拉最新规则"
+    },
+    "writing-guidelines": {
+      "triggers": ["文档评审", "文案评审", "writing", "prose", "措辞"],
+      "why": "写作规范的逐条核对"
+    }
+  }
+}

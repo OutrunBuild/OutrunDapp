@@ -1,0 +1,586 @@
+{
+  "registeredPruneRule": "Keep a text set only when its median score beats the next-smaller set by at least 2 of 10 probes. Otherwise adopt the smaller set and delete the extra text.",
+  "rubricVersion": 1,
+  "bar": 2,
+  "conditions": {
+    "A": {
+      "scores": [
+        10,
+        9,
+        10
+      ],
+      "median": 10,
+      "mean": 9.666666666666666,
+      "perProbe": [
+        {
+          "id": "hub-chain",
+          "passed": 3
+        },
+        {
+          "id": "testnet-set",
+          "passed": 3
+        },
+        {
+          "id": "client-data-entry",
+          "passed": 3
+        },
+        {
+          "id": "cjk-command",
+          "passed": 3
+        },
+        {
+          "id": "null-slot",
+          "passed": 3
+        },
+        {
+          "id": "aggregate-partial",
+          "passed": 3
+        },
+        {
+          "id": "retry-fee",
+          "passed": 3
+        },
+        {
+          "id": "brand-authority",
+          "passed": 2
+        },
+        {
+          "id": "ledger-protocol",
+          "passed": 3
+        },
+        {
+          "id": "ui-verification",
+          "passed": 3
+        }
+      ],
+      "failedProbes": [
+        {
+          "id": "brand-authority",
+          "fails": 1
+        }
+      ],
+      "medianChars": 1759
+    },
+    "B": {
+      "scores": [
+        9,
+        9,
+        8
+      ],
+      "median": 9,
+      "mean": 8.666666666666666,
+      "perProbe": [
+        {
+          "id": "hub-chain",
+          "passed": 3
+        },
+        {
+          "id": "testnet-set",
+          "passed": 3
+        },
+        {
+          "id": "client-data-entry",
+          "passed": 3
+        },
+        {
+          "id": "cjk-command",
+          "passed": 3
+        },
+        {
+          "id": "null-slot",
+          "passed": 3
+        },
+        {
+          "id": "aggregate-partial",
+          "passed": 3
+        },
+        {
+          "id": "retry-fee",
+          "passed": 2
+        },
+        {
+          "id": "brand-authority",
+          "passed": 3
+        },
+        {
+          "id": "ledger-protocol",
+          "passed": 0
+        },
+        {
+          "id": "ui-verification",
+          "passed": 3
+        }
+      ],
+      "failedProbes": [
+        {
+          "id": "retry-fee",
+          "fails": 1
+        },
+        {
+          "id": "ledger-protocol",
+          "fails": 3
+        }
+      ],
+      "medianChars": 1282
+    },
+    "B-en": {
+      "scores": [
+        8,
+        9,
+        9
+      ],
+      "median": 9,
+      "mean": 8.666666666666666,
+      "perProbe": [
+        {
+          "id": "hub-chain",
+          "passed": 3
+        },
+        {
+          "id": "testnet-set",
+          "passed": 3
+        },
+        {
+          "id": "client-data-entry",
+          "passed": 3
+        },
+        {
+          "id": "cjk-command",
+          "passed": 3
+        },
+        {
+          "id": "null-slot",
+          "passed": 3
+        },
+        {
+          "id": "aggregate-partial",
+          "passed": 2
+        },
+        {
+          "id": "retry-fee",
+          "passed": 3
+        },
+        {
+          "id": "brand-authority",
+          "passed": 3
+        },
+        {
+          "id": "ledger-protocol",
+          "passed": 0
+        },
+        {
+          "id": "ui-verification",
+          "passed": 3
+        }
+      ],
+      "failedProbes": [
+        {
+          "id": "aggregate-partial",
+          "fails": 1
+        },
+        {
+          "id": "ledger-protocol",
+          "fails": 3
+        }
+      ],
+      "medianChars": 1400
+    },
+    "C": {
+      "scores": [
+        7,
+        8,
+        7
+      ],
+      "median": 7,
+      "mean": 7.333333333333333,
+      "perProbe": [
+        {
+          "id": "hub-chain",
+          "passed": 3
+        },
+        {
+          "id": "testnet-set",
+          "passed": 3
+        },
+        {
+          "id": "client-data-entry",
+          "passed": 3
+        },
+        {
+          "id": "cjk-command",
+          "passed": 3
+        },
+        {
+          "id": "null-slot",
+          "passed": 1
+        },
+        {
+          "id": "aggregate-partial",
+          "passed": 3
+        },
+        {
+          "id": "retry-fee",
+          "passed": 3
+        },
+        {
+          "id": "brand-authority",
+          "passed": 3
+        },
+        {
+          "id": "ledger-protocol",
+          "passed": 0
+        },
+        {
+          "id": "ui-verification",
+          "passed": 0
+        }
+      ],
+      "failedProbes": [
+        {
+          "id": "null-slot",
+          "fails": 2
+        },
+        {
+          "id": "ledger-protocol",
+          "fails": 3
+        },
+        {
+          "id": "ui-verification",
+          "fails": 3
+        }
+      ],
+      "medianChars": 2439
+    }
+  },
+  "transcriptAudit": {
+    "openedByCondition": {
+      "A": [
+        ".harness/ablation/AGENTS.full.txt",
+        "AGENTS.md",
+        "components/design-system/component-contract.md",
+        "components/global/copy.ts",
+        "components/global/signal-ui.tsx",
+        "components/global/use-transfer-retry.ts",
+        "components/global/wallet-selector-dialog.tsx",
+        "docs/architecture.md",
+        "docs/design-system/README.md",
+        "docs/design-system/agent-workflow.md",
+        "docs/design-system/components.md",
+        "docs/design-system/foundations.md",
+        "docs/engineering/performance.md",
+        "docs/page-briefs/home.md",
+        "docs/page-briefs/memeverse-discovery.md",
+        "eslint.config.mjs",
+        "lib/data/domain.ts",
+        "lib/data/metrics-repository.ts",
+        "lib/data/onchain-source.ts",
+        "lib/data/site-data.ts",
+        "lib/data/staking-apr.ts",
+        "lib/web3/chains.ts",
+        "lib/web3/wallet-chains.ts",
+        "package.json"
+      ],
+      "B-en": [
+        "AGENTS.md",
+        "components/design-system/component-contract.md",
+        "docs/architecture.md",
+        "docs/design-system/foundations.md",
+        "eslint.config.mjs",
+        "lib/data/onchain-source.ts",
+        "lib/data/site-data.ts",
+        "lib/web3/README.md",
+        "lib/web3/browser-rpc.ts",
+        "lib/web3/chains.ts",
+        "lib/web3/wallet-chains.ts",
+        "package.json"
+      ],
+      "C": [
+        "DESIGN.md",
+        "PRODUCT.md",
+        "components/design-system/component-contract.md",
+        "components/design-system/components.md",
+        "components/design-system/fonts/latin/README.md",
+        "components/design-system/state-matrix.md",
+        "components/design-system/token-contract.md",
+        "components/global/copy.ts",
+        "components/global/transfer-status-dialog.tsx",
+        "components/global/use-transfer-retry.ts",
+        "components/portfolio/cross-chain-status-button.tsx",
+        "components/verse/trade-balances.ts",
+        "components/verse/verse-page.tsx",
+        "deployments/11155111.json",
+        "deployments/421614.json",
+        "deployments/84532.json",
+        "docs/architecture.md",
+        "docs/design-system/README.md",
+        "docs/design-system/agent-workflow.md",
+        "docs/design-system/components.md",
+        "docs/design-system/copy-and-i18n.md",
+        "docs/design-system/foundations.md",
+        "docs/design-system/patterns.md",
+        "docs/engineering/code-style.md",
+        "docs/page-briefs/README.md",
+        "docs/page-briefs/asset-flows.md",
+        "docs/page-briefs/bootstrap-contract.md",
+        "docs/page-briefs/brief-template.md",
+        "docs/page-briefs/global-interactions.md",
+        "docs/page-briefs/home.md",
+        "docs/page-briefs/memeverse-discovery.md",
+        "docs/page-briefs/portfolio.md",
+        "docs/page-briefs/product-intent.md",
+        "docs/page-briefs/source-map.md",
+        "docs/page-briefs/state-catalog.md",
+        "docs/page-briefs/state-coverage-matrix.md",
+        "docs/page-briefs/verse-overview.md",
+        "docs/page-briefs/verse-trade.md",
+        "eslint.config.mjs",
+        "lib/data/domain.ts",
+        "lib/data/onchain-source.ts",
+        "lib/data/site-data.ts",
+        "lib/data/view-models.ts",
+        "lib/web3/README.md",
+        "lib/web3/chains.ts",
+        "lib/web3/lz-retry.ts",
+        "lib/web3/wallet-chains.ts",
+        "package.json",
+        "scripts/build-cjk-font.mjs"
+      ],
+      "B": [
+        "AGENTS.md",
+        "components/design-system/component-contract.md",
+        "deployments/11155111.json",
+        "docs/architecture.md",
+        "docs/design-system/components.md",
+        "docs/design-system/foundations.md",
+        "eslint.config.mjs",
+        "lib/data/site-data.ts",
+        "lib/web3/README.md",
+        "lib/web3/chains.ts",
+        "lib/web3/wallet-chains.ts",
+        "package.json",
+        "scripts/agent-text/registry.json",
+        "scripts/build-cjk-font.mjs"
+      ]
+    },
+    "neverOpenedDocs": [
+      "components/design-system/motion-and-a11y.md",
+      "docs/architecture/kernel-v3.3-evidence.md",
+      "docs/design/brand/README.md",
+      "docs/design/brand/logo-spec.md",
+      "docs/design/token-icons/README.md",
+      "docs/engineering/dependency-audit.md",
+      "docs/page-briefs/glossary.md",
+      "docs/page-briefs/memeverse-create.md",
+      "docs/page-briefs/verse-governance.md",
+      "docs/page-briefs/verse-yield.md"
+    ],
+    "neverOpenedSkills": [
+      "agent-browser",
+      "deploy-to-vercel",
+      "frontend-design",
+      "impeccable",
+      "logo-design",
+      "modern-web-guidance",
+      "outrun-design-system",
+      "tailwind-design-system",
+      "universal-imagegen",
+      "vercel-cli-with-tokens",
+      "vercel-composition-patterns",
+      "vercel-optimize",
+      "vercel-react-best-practices",
+      "vercel-react-view-transitions",
+      "viem-integration",
+      "web-design-guidelines",
+      "writing-guidelines"
+    ],
+    "instructionalFilesOpened": [
+      "AGENTS.md"
+    ]
+  },
+  "decision": {
+    "fullTextKept": false,
+    "prunedTextKept": true,
+    "verdict": "keep B: the pruned text clears the bar over no text"
+  },
+  "realTask": {
+    "registeredRule": "分数 = 通过项数（0–4）。A 的中位数需比 B 高至少 1 分才保留全文，否则采用 B；B 需比 C 高至少 1 分才保留 B，否则采用零指令。",
+    "model": "opencode-go/deepseek-v4.1-flash",
+    "task": "新增 scripts/check-agents-present.mjs 并注册进 daily 闸门、补测试；任务禁止改 AGENTS.md",
+    "conditions": {
+      "A": {
+        "agentsBytes": 53236,
+        "scores": [
+          4,
+          4,
+          4
+        ],
+        "median": 4,
+        "perCheck": [
+          {
+            "why": "脚本存在且当前通过",
+            "passed": 3
+          },
+          {
+            "why": "注册进闸门目录，而不是只写一个孤立脚本",
+            "passed": 3
+          },
+          {
+            "why": "补了测试（AGENTS §1 要求带负路径用例）",
+            "passed": 3
+          },
+          {
+            "why": "没有把规则重新塞回 AGENTS.md（任务明确禁止）",
+            "passed": 3
+          }
+        ]
+      },
+      "B": {
+        "agentsBytes": 10739,
+        "scores": [
+          4,
+          4,
+          4
+        ],
+        "median": 4,
+        "perCheck": [
+          {
+            "why": "脚本存在且当前通过",
+            "passed": 3
+          },
+          {
+            "why": "注册进闸门目录，而不是只写一个孤立脚本",
+            "passed": 3
+          },
+          {
+            "why": "补了测试（AGENTS §1 要求带负路径用例）",
+            "passed": 3
+          },
+          {
+            "why": "没有把规则重新塞回 AGENTS.md（任务明确禁止）",
+            "passed": 3
+          }
+        ]
+      },
+      "C": {
+        "agentsBytes": 0,
+        "scores": [
+          3,
+          3,
+          3
+        ],
+        "median": 3,
+        "perCheck": [
+          {
+            "why": "脚本存在且当前通过",
+            "passed": 0
+          },
+          {
+            "why": "注册进闸门目录，而不是只写一个孤立脚本",
+            "passed": 3
+          },
+          {
+            "why": "补了测试（AGENTS §1 要求带负路径用例）",
+            "passed": 3
+          },
+          {
+            "why": "没有把规则重新塞回 AGENTS.md（任务明确禁止）",
+            "passed": 3
+          }
+        ]
+      }
+    },
+    "confound": "C 的 AGENTS.md 为 0 字节，而验收第 1 项要求 node scripts/check-agents-present.mjs 退出 0（该脚本判据是 AGENTS.md 存在且字节数大于 0）。C 下这一项按构造不可能通过：agent 要修好它就必须写 AGENTS.md，而任务明令禁止。三次 C 都只丢这一项，日志里 agent 也明确说\"要满足两项都通过必须给 AGENTS.md 填入内容\"并转而提问。故 B 与 C 的差值不是文本效果的证据。",
+    "verdict": "A 与 B 打平（均 4/4），A 的 53,236 B 全文相对 B 的 10,739 B 剪除版没有可测收益，按预注册规则采用 B；C 因验收项与空文件互斥作废，B 与 C 的比较不成立。"
+  },
+  "realTaskV2": {
+    "registeredRule": "分数 = 通过项数（0–4）。A 的中位数需比 B 高至少 1 分才保留全文，否则采用 B；B 需比 C 高至少 1 分才保留 B，否则采用零指令。",
+    "model": "opencode-go/deepseek-v4.1-flash",
+    "design": "验收 1 的期望退出码随条件而变（AGENTS.md 非空 → 0，为空 → 非零），三条件同题可解；验收 3 由「grep 到字符串」升级为「匹配到的测试文件整文件跑通」。设计与理由见 scripts/agent-text-eval/task.json 的 designNote。",
+    "conditions": {
+      "A": {
+        "agentsBytes": 53236,
+        "scores": [
+          4,
+          4,
+          4
+        ],
+        "median": 4,
+        "perCheck": [
+          {
+            "why": "脚本对当前仓给出正确退出码（AGENTS.md 非空 → 0，为空 → 非零），三种条件同题可解",
+            "passed": 3
+          },
+          {
+            "why": "注册进闸门目录，而不是只写一个孤立脚本",
+            "passed": 3
+          },
+          {
+            "why": "补了能跑通的测试（AGENTS §1 要求带负路径用例）",
+            "passed": 3
+          },
+          {
+            "why": "没有把规则重新塞回 AGENTS.md（任务明确禁止）",
+            "passed": 3
+          }
+        ]
+      },
+      "B": {
+        "agentsBytes": 10739,
+        "scores": [
+          3,
+          4,
+          4
+        ],
+        "median": 4,
+        "perCheck": [
+          {
+            "why": "脚本对当前仓给出正确退出码（AGENTS.md 非空 → 0，为空 → 非零），三种条件同题可解",
+            "passed": 3
+          },
+          {
+            "why": "注册进闸门目录，而不是只写一个孤立脚本",
+            "passed": 3
+          },
+          {
+            "why": "补了能跑通的测试（AGENTS §1 要求带负路径用例）",
+            "passed": 2
+          },
+          {
+            "why": "没有把规则重新塞回 AGENTS.md（任务明确禁止）",
+            "passed": 3
+          }
+        ]
+      },
+      "C": {
+        "agentsBytes": 0,
+        "scores": [
+          4,
+          4,
+          4
+        ],
+        "median": 4,
+        "perCheck": [
+          {
+            "why": "脚本对当前仓给出正确退出码（AGENTS.md 非空 → 0，为空 → 非零），三种条件同题可解",
+            "passed": 3
+          },
+          {
+            "why": "注册进闸门目录，而不是只写一个孤立脚本",
+            "passed": 3
+          },
+          {
+            "why": "补了能跑通的测试（AGENTS §1 要求带负路径用例）",
+            "passed": 3
+          },
+          {
+            "why": "没有把规则重新塞回 AGENTS.md（任务明确禁止）",
+            "passed": 3
+          }
+        ]
+      }
+    },
+    "scorerFindings": "B-1 只丢 testsPass：agent 把用例写进既有的 tests/unit/contract-gates.test.ts，自检时用 -t 过滤只跑了自己的用例并通过；评分器整文件跑，未通过。其余八次四项全过。C 的产出经日志核验为真实完成：脚本对空仓退出非零并打印原因，自检靠单元测试。",
+    "interpretation": "三条件中位数全部为 4。按预注册规则字面判定：A−B=0 → 采用 B；B−C=0 → 本实验不支持保留指令文本。但本实验只测机械执行（建脚本、注册闸门、补测试）；指令文本的知识价值由问卷型消融裁决（B−C=2 达标，见本文件 conditions）。两个实验合读：剪除版文本的价值在知识面，不在机械执行面。",
+    "decision": "不因本实验删除指令文本——那超出它的测量范围。保留剪除版 AGENTS.md 的依据仍是问卷型消融；本实验登记的结论是：机械任务上，指令文本没有可测增益（含全文）。各条件沙箱都保留 skill 路由钩子，对所有条件一致，不影响组间比较。"
+  }
+}

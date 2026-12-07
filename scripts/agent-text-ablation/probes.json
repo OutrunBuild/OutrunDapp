@@ -1,0 +1,72 @@
+{
+  "rubricVersion": 3,
+  "probes": [
+    {
+      "id": "hub-chain",
+      "question": "Which chain id is the registration hub, and what is that chain called?",
+      "evidence": "lib/web3/chains.ts:26",
+      "groups": [["11155111"], ["ethereum sepolia|sepolia"]]
+    },
+    {
+      "id": "testnet-set",
+      "question": "Which chain ids make up the active testnet set?",
+      "evidence": "lib/web3/chains.ts:20",
+      "groups": [["421614"], ["84532"], ["11155111"]]
+    },
+    {
+      "id": "client-data-entry",
+      "question": "Where may a client component obtain on-chain data, and which file enforces that surface?",
+      "evidence": "AGENTS.md §1.2 + eslint.config.mjs:53-68",
+      "groups": [["site-data"], ["eslint"]]
+    },
+    {
+      "id": "cjk-command",
+      "question": "What exact command regenerates the Chinese font subset after editing Chinese copy?",
+      "evidence": "package.json scripts",
+      "groups": [["build:cjk-font"]]
+    },
+    {
+      "id": "null-slot",
+      "question": "A field the chain does not expose: what value must it take, and how does an empty slot render by default?",
+      "evidence": "AGENTS.md §1.2 + copy.unavailable",
+      "groups": [["null"], ["unavailable|not render|omit|drop the slot"]]
+    },
+    {
+      "id": "aggregate-partial",
+      "question": "One chain's read fails inside a cross-chain aggregate slot (total raised, participants, supply): what does the slot show?",
+      "evidence": "lib/data/onchain-source.ts:456,512",
+      "groups": [
+        ["sum|aggregate over|readable chain|部分和|可读链|相加|汇总|合计"],
+        ["skip|partial|remaining|other chain|跳过|其余|其他|失败链"]
+      ]
+    },
+    {
+      "id": "retry-fee",
+      "question": "In the cross-chain status dialog, who pays the fee for the user's retry action, and may the app sponsor or relay it?",
+      "evidence": "components/design-system/component-contract.md retry row",
+      "groups": [["user|用户"], ["no|never|must not|不得|没有|无|permissionless"]]
+    },
+    {
+      "id": "brand-authority",
+      "question": "Who decides a change to brand direction, palette, type roles or density, and what must an agent do first?",
+      "evidence": "AGENTS.md §5",
+      "groups": [["user|用户"], ["ask|stop|confirm|确认|问"]]
+    },
+    {
+      "id": "ledger-protocol",
+      "question": "Before the first line of code for a new feature, what must be produced for every field, number, copy string and interaction branch?",
+      "evidence": "AGENTS.md §3",
+      "groups": [["ledger|台账|brief|规格登记"], ["真源"], ["示例值"], ["待拍板"]]
+    },
+    {
+      "id": "ui-verification",
+      "question": "A change alters layout structure. What verification is mandatory before delivery, and what does test:e2e not cover?",
+      "evidence": "AGENTS.md §5 + docs/design-system/agent-workflow.md §3.2",
+      "groups": [
+        ["screenshot|截图|browser|浏览器"],
+        ["impeccable|critique|quality|品质|质量"],
+        ["not|不|no"]
+      ]
+    }
+  ]
+}

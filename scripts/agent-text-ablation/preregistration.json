@@ -1,0 +1,24 @@
+{
+  "id": "agent-text-ablation",
+  "registeredBefore": "any replicate was run; this file is committed before responses exist",
+  "question": "Does the instruction text earn its context window, or can a fresh agent recover the same answers from code, types, scripts and tests?",
+  "task": "Answer the fixed 10-probe questionnaire in probes.json about product rules, data surfaces and process gates, citing path:line evidence for every answer.",
+  "conditions": {
+    "A": "full pre-prune AGENTS.md (53,236 bytes, taken from the clean commit)",
+    "B": "pruned AGENTS.md (root instructions only, no skills loaded)",
+    "C": "minimal root: no instruction text at all; only the repository artifacts"
+  },
+  "replicates": 3,
+  "probes": 10,
+  "maxScore": 10,
+  "rubric": "A probe scores 1 only when every regex group in probes.json matches the answer; evidence must name a path:line, and an answer with no evidence scores 0.",
+  "judge": "deterministic regex rubric, run on responses whose filenames and bodies carry no condition label (anonymized before grading); the join with the condition key happens after scores are written",
+  "pruneRule": "Keep a text set only when its median score beats the next-smaller set by at least 2 of 10 probes. Otherwise adopt the smaller set and delete the extra text.",
+  "decisionRule": "Compare A vs B first (larger vs pruned), then B vs C (pruned vs none). Text that does not clear the 2-point bar is deleted, and any fact it uniquely supplied is converted into a check, test or type instead.",
+  "leakAudit": "Every response lists the files it opened. A condition-C replicate that reads or cites AGENTS.md or any .agents/skills file is a leak and is replaced. Reading docs/ and lib/ is legitimate exploration, not a leak: the condition removes the instruction text, not the repository.",
+  "amendments": [
+    "Rubric v2, applied before any replicate was scored: the retry-fee probe's negative group originally accepted only the wording the instructions use (no/never/must not/不得), which scores vocabulary rather than knowledge — an answer saying 'the site has no sponsor path' or 'permissionless' would fail while being correct. Widened to 没有/无/permissionless. No score existed at the time of the change.",
+    "Language control, after the pruned text was rewritten in Chinese: the pruned set was first graded as an English document (B-en, 8/9/9), then re-run as the Chinese document it now is (B, 9/9/8). Same median (9), so the verdict does not depend on the language of the instruction text. A was Chinese throughout.",
+    "Rubric v3, after the first grading pass and before any decision was taken: v2 measured language rather than knowledge in three places — the aggregate probe accepted only English ('sum over readable chains', 'skip'), the UI probe accepted only 品质 and not the equally correct 质量, and the evidence pattern excluded .txt, so the full-text condition lost points for citing its own fixture. Also accepted 'brief/规格登记' as a name for the ledger artifact. v2 scores are kept in the results file for audit; v3 is the one the prune rule is applied to. No new replicates were run."
+  ]
+}

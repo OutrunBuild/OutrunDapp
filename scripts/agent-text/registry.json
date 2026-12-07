@@ -1,0 +1,769 @@
+{
+  "version": 1,
+  "budget": {
+    "agentsBytes": 16000,
+    "judgmentClaims": 24
+  },
+  "skills": [
+    "agent-browser",
+    "deploy-to-vercel",
+    "frontend-design",
+    "impeccable",
+    "logo-design",
+    "modern-web-guidance",
+    "outrun-design-system",
+    "tailwind-design-system",
+    "universal-imagegen",
+    "vercel-cli-with-tokens",
+    "vercel-composition-patterns",
+    "vercel-optimize",
+    "vercel-react-best-practices",
+    "vercel-react-view-transitions",
+    "viem-integration",
+    "web-design-guidelines",
+    "writing-guidelines"
+  ],
+  "allowlist": {
+    "walletBrand": [
+      {
+        "file": "components/global/injected-session-restore.tsx",
+        "reason": "EIP-6963 announcement fallback: identifies an injected provider that never announced itself; it restores a session, it does not route a write"
+      }
+    ]
+  },
+  "corpus": {
+    "AGENTS.md": {
+      "role": "root-instructions",
+      "readBy": "always"
+    },
+    "docs/agent-text/scorecard.md": {
+      "role": "audit-report",
+      "readBy": "on-demand"
+    },
+    "DESIGN.md": {
+      "role": "visual-truth",
+      "readBy": "ui"
+    },
+    "PRODUCT.md": {
+      "role": "product-brief",
+      "readBy": "on-demand"
+    },
+    "components/design-system/component-contract.md": {
+      "role": "component-contract-index",
+      "readBy": "ui"
+    },
+    "components/design-system/motion-and-a11y.md": {
+      "role": "motion-a11y-contract",
+      "readBy": "ui"
+    },
+    "components/design-system/state-matrix.md": {
+      "role": "state-contract",
+      "readBy": "ui"
+    },
+    "components/design-system/token-contract.md": {
+      "role": "token-contract",
+      "readBy": "ui"
+    },
+    "components/design-system/fonts/latin/README.md": {
+      "role": "font-vendoring",
+      "readBy": "never"
+    },
+    "docs/architecture.md": {
+      "role": "architecture-spec",
+      "readBy": "on-demand"
+    },
+    "docs/architecture/kernel-v3.3-evidence.md": {
+      "role": "evidence",
+      "readBy": "on-demand"
+    },
+    "docs/design-system/README.md": {
+      "role": "design-entry",
+      "readBy": "ui"
+    },
+    "docs/design-system/agent-workflow.md": {
+      "role": "ui-workflow",
+      "readBy": "ui"
+    },
+    "docs/design-system/components.md": {
+      "role": "component-index",
+      "readBy": "ui"
+    },
+    "docs/design-system/copy-and-i18n.md": {
+      "role": "copy-contract",
+      "readBy": "copy"
+    },
+    "docs/design-system/foundations.md": {
+      "role": "foundations",
+      "readBy": "ui"
+    },
+    "docs/design-system/patterns.md": {
+      "role": "page-patterns",
+      "readBy": "ui"
+    },
+    "docs/design/brand/README.md": {
+      "role": "brand-spec",
+      "readBy": "on-demand"
+    },
+    "docs/design/brand/logo-spec.md": {
+      "role": "brand-spec",
+      "readBy": "on-demand"
+    },
+    "docs/design/token-icons/README.md": {
+      "role": "asset-spec",
+      "readBy": "on-demand"
+    },
+    "docs/engineering/code-style.md": {
+      "role": "code-style",
+      "readBy": "on-demand"
+    },
+    "docs/engineering/dependency-audit.md": {
+      "role": "dependency-audit-register",
+      "readBy": "on-demand"
+    },
+    "docs/engineering/performance.md": {
+      "role": "performance-discipline",
+      "readBy": "on-demand"
+    },
+    "docs/page-briefs/README.md": {
+      "role": "brief-index",
+      "readBy": "on-demand"
+    },
+    "docs/page-briefs/asset-flows.md": {
+      "role": "brief",
+      "readBy": "on-demand"
+    },
+    "docs/page-briefs/bootstrap-contract.md": {
+      "role": "brief",
+      "readBy": "on-demand"
+    },
+    "docs/page-briefs/brief-template.md": {
+      "role": "brief-template",
+      "readBy": "on-demand"
+    },
+    "docs/page-briefs/global-interactions.md": {
+      "role": "brief",
+      "readBy": "on-demand"
+    },
+    "docs/page-briefs/glossary.md": {
+      "role": "glossary",
+      "readBy": "on-demand"
+    },
+    "docs/page-briefs/home.md": {
+      "role": "brief",
+      "readBy": "on-demand"
+    },
+    "docs/page-briefs/memeverse-create.md": {
+      "role": "brief",
+      "readBy": "on-demand"
+    },
+    "docs/page-briefs/memeverse-discovery.md": {
+      "role": "brief",
+      "readBy": "on-demand"
+    },
+    "docs/page-briefs/portfolio.md": {
+      "role": "brief",
+      "readBy": "on-demand"
+    },
+    "docs/page-briefs/product-intent.md": {
+      "role": "brief",
+      "readBy": "on-demand"
+    },
+    "docs/page-briefs/source-map.md": {
+      "role": "source-register",
+      "readBy": "on-demand"
+    },
+    "docs/page-briefs/state-catalog.md": {
+      "role": "brief",
+      "readBy": "on-demand"
+    },
+    "docs/page-briefs/state-coverage-matrix.md": {
+      "role": "brief",
+      "readBy": "on-demand"
+    },
+    "docs/page-briefs/verse-governance.md": {
+      "role": "brief",
+      "readBy": "on-demand"
+    },
+    "docs/page-briefs/verse-overview.md": {
+      "role": "brief",
+      "readBy": "on-demand"
+    },
+    "docs/page-briefs/verse-trade.md": {
+      "role": "brief",
+      "readBy": "on-demand"
+    },
+    "docs/page-briefs/verse-yield.md": {
+      "role": "brief",
+      "readBy": "on-demand"
+    },
+    "lib/web3/README.md": {
+      "role": "web3-channel-spec",
+      "readBy": "on-demand"
+    },
+    "components/design-system/contracts/primitives.md": {
+      "role": "component-primitives",
+      "readBy": "ui"
+    },
+    "components/design-system/contracts/global.md": {
+      "role": "component-global",
+      "readBy": "ui"
+    },
+    "components/design-system/contracts/verse.md": {
+      "role": "component-verse",
+      "readBy": "ui"
+    },
+    "components/design-system/contracts/portfolio.md": {
+      "role": "component-portfolio",
+      "readBy": "ui"
+    },
+    "components/design-system/contracts/pages.md": {
+      "role": "component-pages",
+      "readBy": "ui"
+    }
+  },
+  "claims": [
+    {
+      "id": "baseline-pins",
+      "area": "build",
+      "disposition": "enforced",
+      "enforcement": {
+        "kind": "script",
+        "file": "scripts/check-architecture-compliance.mjs"
+      }
+    },
+    {
+      "id": "runtime-pins",
+      "area": "build",
+      "disposition": "enforced",
+      "enforcement": {
+        "kind": "script",
+        "file": "scripts/check-runtime.mjs",
+        "test": "--strict"
+      }
+    },
+    {
+      "id": "client-data-surface",
+      "area": "data",
+      "disposition": "enforced",
+      "enforcement": {
+        "kind": "eslint",
+        "file": "eslint.config.mjs",
+        "test": "no-restricted-imports"
+      }
+    },
+    {
+      "id": "design-bare-values",
+      "area": "design",
+      "disposition": "enforced",
+      "enforcement": {
+        "kind": "script",
+        "file": "scripts/check-design-bare-values.mjs"
+      }
+    },
+    {
+      "id": "design-contrast",
+      "area": "design",
+      "disposition": "enforced",
+      "enforcement": {
+        "kind": "script",
+        "file": "scripts/check-design-contrast.mjs"
+      }
+    },
+    {
+      "id": "cjk-font-subset",
+      "area": "design",
+      "disposition": "enforced",
+      "enforcement": {
+        "kind": "script",
+        "file": "scripts/check-cjk-subset.mjs"
+      }
+    },
+    {
+      "id": "design-freeze-manifest",
+      "area": "design",
+      "disposition": "enforced",
+      "enforcement": {
+        "kind": "script",
+        "file": "scripts/check-design-freeze.mjs"
+      }
+    },
+    {
+      "id": "lock-digest",
+      "area": "build",
+      "disposition": "enforced",
+      "enforcement": {
+        "kind": "script",
+        "file": "scripts/check-lock-hash.mjs"
+      }
+    },
+    {
+      "id": "docs-current-state",
+      "area": "docs",
+      "disposition": "enforced",
+      "enforcement": {
+        "kind": "script",
+        "file": "scripts/check-design-docs.mjs"
+      }
+    },
+    {
+      "id": "comment-why-only",
+      "area": "code",
+      "disposition": "enforced",
+      "enforcement": {
+        "kind": "script",
+        "file": "scripts/check-comment-narrative.mjs"
+      }
+    },
+    {
+      "id": "click-path-session",
+      "area": "perf",
+      "disposition": "enforced",
+      "enforcement": {
+        "kind": "script",
+        "file": "scripts/check-architecture-compliance.mjs",
+        "test": "write-session"
+      }
+    },
+    {
+      "id": "privy-sdk-boundary",
+      "area": "web3",
+      "disposition": "enforced",
+      "enforcement": {
+        "kind": "script",
+        "file": "scripts/check-architecture-compliance.mjs",
+        "test": "PRIVY_ALLOWED"
+      }
+    },
+    {
+      "id": "client-bundle-leak",
+      "area": "web3",
+      "disposition": "enforced",
+      "enforcement": {
+        "kind": "script",
+        "file": "scripts/check-architecture-compliance.mjs",
+        "test": "bundle"
+      }
+    },
+    {
+      "id": "cjk-copy-literals",
+      "area": "copy",
+      "disposition": "enforced",
+      "enforcement": {
+        "kind": "script",
+        "file": "scripts/check-cjk-copy.mjs"
+      }
+    },
+    {
+      "id": "copy-punctuation",
+      "area": "copy",
+      "disposition": "enforced",
+      "enforcement": {
+        "kind": "script",
+        "file": "scripts/check-copy-punctuation.mjs"
+      }
+    },
+    {
+      "id": "css-class-consumers",
+      "area": "design",
+      "disposition": "enforced",
+      "enforcement": {
+        "kind": "script",
+        "file": "scripts/check-css-class-usage.mjs"
+      }
+    },
+    {
+      "id": "aria-idref-targets",
+      "area": "a11y",
+      "disposition": "enforced",
+      "enforcement": {
+        "kind": "script",
+        "file": "scripts/check-idref-targets.mjs"
+      }
+    },
+    {
+      "id": "numeric-input-contract",
+      "area": "design",
+      "disposition": "enforced",
+      "enforcement": {
+        "kind": "script",
+        "file": "scripts/check-numeric-input-contract.mjs"
+      }
+    },
+    {
+      "id": "subgraph-handler-coverage",
+      "area": "subgraph",
+      "disposition": "enforced",
+      "enforcement": {
+        "kind": "script",
+        "file": "scripts/check-subgraph-test-coverage.mjs"
+      }
+    },
+    {
+      "id": "subgraph-network-mapping",
+      "area": "subgraph",
+      "disposition": "enforced",
+      "enforcement": {
+        "kind": "script",
+        "file": "scripts/check-subgraph-network-mapping.mjs"
+      }
+    },
+    {
+      "id": "production-dependency-audit",
+      "area": "build",
+      "disposition": "enforced",
+      "enforcement": {
+        "kind": "script",
+        "file": "scripts/check-dependency-audit.mjs"
+      }
+    },
+    {
+      "id": "abi-manifest-integrity",
+      "area": "contracts",
+      "disposition": "enforced",
+      "enforcement": {
+        "kind": "script",
+        "file": "scripts/check-abi-manifest.mjs"
+      }
+    },
+    {
+      "id": "csp-nonce-policy",
+      "area": "security",
+      "disposition": "enforced",
+      "enforcement": {
+        "kind": "script",
+        "file": "scripts/check-csp-policy.mjs"
+      }
+    },
+    {
+      "id": "gitignore-source-surface",
+      "area": "build",
+      "disposition": "enforced",
+      "enforcement": {
+        "kind": "script",
+        "file": "scripts/check-agent-text.mjs",
+        "test": "gitignore-surface"
+      }
+    },
+    {
+      "id": "shadcn-render-not-aschild",
+      "area": "design",
+      "disposition": "enforced",
+      "enforcement": {
+        "kind": "script",
+        "file": "scripts/check-agent-text.mjs",
+        "test": "no-aschild"
+      }
+    },
+    {
+      "id": "no-wallet-brand-branch",
+      "area": "web3",
+      "disposition": "enforced",
+      "enforcement": {
+        "kind": "script",
+        "file": "scripts/check-agent-text.mjs",
+        "test": "wallet-brand"
+      }
+    },
+    {
+      "id": "production-naming",
+      "area": "code",
+      "disposition": "enforced",
+      "enforcement": {
+        "kind": "script",
+        "file": "scripts/check-agent-text.mjs",
+        "test": "production-naming"
+      }
+    },
+    {
+      "id": "skill-routing",
+      "area": "skills",
+      "disposition": "enforced",
+      "enforcement": {
+        "kind": "script",
+        "file": "scripts/check-agent-text.mjs",
+        "test": "skill-routes"
+      }
+    },
+    {
+      "id": "skills-registered",
+      "area": "skills",
+      "disposition": "enforced",
+      "enforcement": {
+        "kind": "script",
+        "file": "scripts/check-agent-text.mjs",
+        "test": "skills-registry"
+      }
+    },
+    {
+      "id": "agent-text-budget",
+      "area": "skills",
+      "disposition": "enforced",
+      "enforcement": {
+        "kind": "script",
+        "file": "scripts/check-agent-text.mjs",
+        "test": "agents-budget"
+      }
+    },
+    {
+      "id": "no-command-table",
+      "area": "skills",
+      "disposition": "enforced",
+      "enforcement": {
+        "kind": "script",
+        "file": "scripts/check-agent-text.mjs",
+        "test": "no-command-table"
+      }
+    },
+    {
+      "id": "docs-corpus-registered",
+      "area": "docs",
+      "disposition": "enforced",
+      "enforcement": {
+        "kind": "script",
+        "file": "scripts/check-agent-text.mjs",
+        "test": "not in registry.corpus"
+      }
+    },
+    {
+      "id": "secret-read-ban",
+      "area": "security",
+      "disposition": "enforced",
+      "enforcement": {
+        "kind": "config",
+        "file": ".claude/settings.json",
+        "test": "Read(.env)"
+      }
+    },
+    {
+      "id": "destructive-git-ban",
+      "area": "security",
+      "disposition": "enforced",
+      "enforcement": {
+        "kind": "config",
+        "file": ".claude/settings.json",
+        "test": "Bash(git checkout"
+      }
+    },
+    {
+      "id": "routing-table",
+      "area": "routing",
+      "disposition": "delete",
+      "absent": "## 0. 读前路由"
+    },
+    {
+      "id": "version-pin-prose",
+      "area": "build",
+      "disposition": "delete",
+      "absent": "版本 pin 以"
+    },
+    {
+      "id": "generated-artifact-prose",
+      "area": "build",
+      "disposition": "delete",
+      "absent": "### 1.5 生成物不直改"
+    },
+    {
+      "id": "compiler-bridge-prose",
+      "area": "build",
+      "disposition": "delete",
+      "absent": "### 1.6 双编译器桥"
+    },
+    {
+      "id": "git-secret-prose",
+      "area": "security",
+      "disposition": "delete",
+      "absent": "### 1.7 destructive-git 与密钥"
+    },
+    {
+      "id": "docs-policy-prose",
+      "area": "docs",
+      "disposition": "delete",
+      "absent": "### 1.8 文档现行态"
+    },
+    {
+      "id": "directory-buckets-prose",
+      "area": "routing",
+      "disposition": "delete",
+      "absent": "### 2.2 目录分桶"
+    },
+    {
+      "id": "gate-table-prose",
+      "area": "build",
+      "disposition": "delete",
+      "absent": "### 7.2 命令清单"
+    },
+    {
+      "id": "gate-table-rows",
+      "area": "build",
+      "disposition": "delete",
+      "absent": "| `pnpm check:design`"
+    },
+    {
+      "id": "skill-routing-prose",
+      "area": "skills",
+      "disposition": "delete",
+      "absent": "（仓库版，UI 任务默认入口）"
+    },
+    {
+      "id": "skill-registration-prose",
+      "area": "skills",
+      "disposition": "delete",
+      "absent": "新增/移除项目级 Skill 必须同步更新本节"
+    },
+    {
+      "id": "bsc-retired-prose",
+      "area": "ops",
+      "disposition": "delete",
+      "absent": "BSC Testnet 已弃用"
+    },
+    {
+      "id": "relay-history-prose",
+      "area": "ops",
+      "disposition": "delete",
+      "absent": "旧的手动 relay 链路"
+    },
+    {
+      "id": "anvil-command-prose",
+      "area": "ops",
+      "disposition": "delete",
+      "absent": "TEST_CHAIN_ID=11155111 ANVIL_URL"
+    },
+    {
+      "id": "truth-source-protocol",
+      "area": "product",
+      "disposition": "judgment",
+      "why": "which of three repos wins on a given sentence is not derivable from the repos themselves"
+    },
+    {
+      "id": "no-permission-from-data",
+      "area": "product",
+      "disposition": "judgment",
+      "why": "a reading can never prove a rule; deciding that is the judgment the rule exists for"
+    },
+    {
+      "id": "reading-vs-spec-conflict",
+      "area": "product",
+      "disposition": "judgment",
+      "why": "choosing to re-read instead of narrating is a behavioural discipline, not a check"
+    },
+    {
+      "id": "docs-code-disagreement",
+      "area": "docs",
+      "disposition": "judgment",
+      "why": "code wins and the doc moves in the same change; no check can tell which side is stale"
+    },
+    {
+      "id": "detail-ledger",
+      "area": "product",
+      "disposition": "judgment",
+      "why": "the three states are a declaration protocol; only a human can accept a 真源 citation"
+    },
+    {
+      "id": "light-path-stop-rule",
+      "area": "product",
+      "disposition": "judgment",
+      "why": "when two sources agree enough to start is a scoping call"
+    },
+    {
+      "id": "null-slots",
+      "area": "data",
+      "disposition": "judgment",
+      "why": "which slot may keep a placeholder instead of disappearing is a per-surface product decision"
+    },
+    {
+      "id": "aggregate-readable-sum",
+      "area": "data",
+      "disposition": "judgment",
+      "why": "partial-chain sums are a product口径, not an invariant a type can carry"
+    },
+    {
+      "id": "no-feature-disable-for-missing-data",
+      "area": "data",
+      "disposition": "judgment",
+      "why": "turning 'missing' into 'disabled' is a product regression no lint can see"
+    },
+    {
+      "id": "brand-change-needs-user",
+      "area": "design",
+      "disposition": "judgment",
+      "why": "palette/type/density are the user's authority; nothing in code encodes who decides"
+    },
+    {
+      "id": "ui-must-be-seen",
+      "area": "design",
+      "disposition": "judgment",
+      "why": "a screenshot gate depends on judgement of what 'affected state' means"
+    },
+    {
+      "id": "large-vs-small-change",
+      "area": "design",
+      "disposition": "judgment",
+      "why": "classifying a change by structure/hierarchy is a design call"
+    },
+    {
+      "id": "registration-duty",
+      "area": "design",
+      "disposition": "judgment",
+      "why": "no check knows that a new token also needs a role line in token-contract.md"
+    },
+    {
+      "id": "skill-no-invention",
+      "area": "skills",
+      "disposition": "judgment",
+      "why": "an agent inventing a plausible skill name is a behaviour, not a file"
+    },
+    {
+      "id": "build-server-exclusion",
+      "area": "ops",
+      "disposition": "judgment",
+      "why": "chunk mixing is a runtime accident; scripts cannot observe a foreign process"
+    },
+    {
+      "id": "header-snapshot",
+      "area": "ops",
+      "disposition": "judgment",
+      "why": "next start reads a build-time manifest; nothing warns at runtime"
+    },
+    {
+      "id": "lz-no-relay-user-paid-retry",
+      "area": "ops",
+      "disposition": "judgment",
+      "why": "the retry fee is the user's, and rebuilding a relay trust面 is a security call"
+    },
+    {
+      "id": "integration-suite-trigger",
+      "area": "ops",
+      "disposition": "judgment",
+      "why": "which pushed surfaces require the fork suite is a risk judgement"
+    },
+    {
+      "id": "locale-prefix",
+      "area": "routing",
+      "disposition": "enforced",
+      "enforcement": {
+        "kind": "script",
+        "file": "scripts/check-agent-text.mjs",
+        "test": "manual-locale-prefix"
+      }
+    },
+    {
+      "id": "commit-subject",
+      "area": "code",
+      "disposition": "enforced",
+      "enforcement": {
+        "kind": "script",
+        "file": "scripts/check-commit-message.mjs"
+      }
+    },
+    {
+      "id": "doc-paths",
+      "area": "docs",
+      "disposition": "enforced",
+      "enforcement": {
+        "kind": "script",
+        "file": "scripts/check-agent-text.mjs",
+        "test": "doc-paths"
+      }
+    }
+  ]
+}
