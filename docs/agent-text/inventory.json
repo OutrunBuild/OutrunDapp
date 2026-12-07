@@ -86,6 +86,12 @@
       "bytes": 11642
     },
     {
+      "file": "PRODUCT.md",
+      "role": "product-brief",
+      "readBy": "on-demand",
+      "bytes": 11520
+    },
+    {
       "file": "docs/design-system/foundations.md",
       "role": "foundations",
       "readBy": "ui",
@@ -107,7 +113,7 @@
       "file": "AGENTS.md",
       "role": "root-instructions",
       "readBy": "always",
-      "bytes": 10739
+      "bytes": 10700
     },
     {
       "file": "docs/page-briefs/memeverse-discovery.md",
@@ -119,7 +125,7 @@
       "file": "DESIGN.md",
       "role": "visual-truth",
       "readBy": "ui",
-      "bytes": 9297
+      "bytes": 9217
     },
     {
       "file": "docs/page-briefs/verse-trade.md",
@@ -218,12 +224,6 @@
       "bytes": 5078
     },
     {
-      "file": "PRODUCT.md",
-      "role": "product-brief",
-      "readBy": "on-demand",
-      "bytes": 4677
-    },
-    {
       "file": "docs/page-briefs/README.md",
       "role": "brief-index",
       "readBy": "on-demand",
@@ -279,8 +279,8 @@
     }
   ],
   "totals": {
-    "corpusBytes": 822985,
-    "rootInstructionsBytes": 10739,
+    "corpusBytes": 829709,
+    "rootInstructionsBytes": 10700,
     "skillsTotalBytes": 8373647
   },
   "dispositions": {

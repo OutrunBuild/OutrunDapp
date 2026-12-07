@@ -2,11 +2,11 @@
 
 > 状态：**定稿**（视觉真相源）。唯一架构真相源为 `docs/architecture.md`。
 > **可执行设计系统入口：`docs/design-system/README.md`**（基础/组件索引/页面模式/文案/Agent 工作流）。本文件定义「是什么」，该目录定义「怎么用」。
-> **纪律：本文件正文只反映最新状态——变更叙事（已删/已改 + 日期）不落文档，正文不出现追注；现行约束连同其 why 直接写正文。**本文件示例片段（/pol 演示等）仅为视觉载体，不代表产品 UI/UX——产品 UX 以阶段 2 brief 为准。token 唯一源：`components/design-system/tokens.css`（契约：`token-contract.md`）。
+> **纪律：本文件只写现行视觉约束与理由——变更叙事、日期与轮次不落正文。**token 唯一源：`components/design-system/tokens.css`（契约：`token-contract.md`）。产品 UX 不在本文件范围，以 `docs/page-briefs/product-intent.md` 与页面 brief 为准。
 
 ## 1. 视觉世界：暗端信号台 · 复古未来主义全浓度
 
-- **方向**：cyberpunk 主导，synthwave 作光（黄主光 `#FCEE0A` + 品红回声 `#FF06B5` + 青功能 `#00F0FF`，BRAND 错位回声机制为融合桥）。证据链：BRAND + v0 r10 部署提取。
+- **方向**：cyberpunk 主导，synthwave 作光（黄主光 `#FCEE0A` + 品红回声 `#FF06B5` + 青功能 `#00F0FF`，BRAND 错位回声机制为融合桥）。依据：`docs/design/brand/` 字标成品与 `components/design-system/tokens.css`。
 - **气质（去极客结构保留；去极客≠去风格）**：日常消费产品的信息结构（常规无衬线正文/导航/按钮、人话文案、等宽字仅数据字段），但**复古未来主义装饰层全浓度**：
   1. **HUD 网格底纹**：全站青色网格（44px 外层 `#00f0ff09`，主区加密 22px `#00f0ff06`）+ 主区品红 135° 角部渐隐洗色
   2. **品红错位回声轨**：侧栏右缘 1px 品红线+glow；标题条青线与品红回声线（右端左移 `--space-6`、下移 1px、长度减半）——错位回声作为结构元素
@@ -18,7 +18,7 @@
   8. **精修纪律**：环境层低对比、结构层一处一强调、数据层零 glow；信号线只用主信号 2px（`--line-accent`，品牌黄或阶段色）+ 错位回声 1px（`--line-echo`，品红或下一阶段色），不铺粗重全宽霓虹线；面板只在可交互或关键状态时提升信号强度
 - **不变**：黑底 `#0A0A10` 家族、黄唯一主光、品红分层管辖（品牌铬层=回声纪律；数据语义层=按数据规则可作语义标记/面填充；营销层逐例放行）、青仅功能/focus、数据层文本零 glow（glow 只照结构记号与强调层，不照数据文本）。
 
-## 2. 色彩（P2 冷石墨，实测对比度）
+## 2. 色彩（冷石墨，实测对比度）
 
 | 角色 | Token | 值 | 对比（on surface） |
 |---|---|---|---|
@@ -36,11 +36,11 @@
 
 品牌锚（`--logo-magenta-*` 四档、`--site-black`）原样来自 `logo-spec.md`，页面不得覆盖。
 
-## 3. 字体与密度（T2）
+## 3. 字体与密度
 
 - 角色（next/font 自托管）：display=**Saira Condensed**（窄体复古未来主义大标题，600/700，clamp(30px,1em+22px,44px)+tracking .015em）/ body=**IBM Plex Sans**/ data=**IBM Plex Mono**+`tabular-nums`（地址/哈希/时间戳与小号表格）/ num=**IBM Plex Sans**+`tabular-nums`（展示级金额，`--font-num`）/ 中文 Noto Sans SC。约束不变：非默认 Inter。
 - 字阶：12/14/**16 基准**/18/20/28px（`--text-title` 17px 半档）；KPI 读数 22px。
-- 密度：表格行高 **44px**（T2）；36px 仅 `.pf-table` 表格（Portfolio 仓位/参与表、Referral 流水表）；56px 仅 gas 档位行与首页证明带。控制高度 40px。
+- 密度：表格行高 **44px**；36px 仅 `.pf-table` 表格（Portfolio 仓位/参与表、Referral 流水表）；56px 仅 gas 档位行与首页证明带。控制高度 40px。
 - 间距 8px 基线网格（`--space-1..9`，`--space-9` 仅存宽度类消费位）。
 
 ### 3.1 组件视觉语法
@@ -77,4 +77,4 @@
 ## 8. 依据与产出索引
 
 - Token：`components/design-system/tokens.css` + `token-contract.md`
-- 依据：architecture.md §1/§2/§3/§10/§14/§18；Skill：frontend-design（SHA256 `1608ea77…b3f45dd`）
+- 依据：architecture.md §1/§2/§3/§10/§14/§18；Skill：`.agents/skills/frontend-design/SKILL.md`

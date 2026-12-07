@@ -8,7 +8,7 @@
 
 ## 1. 清单
 
-根指令 `AGENTS.md` 从 53,236 字节降到 10,739 字节（−80%）；语料合计 822,985 字节；项目级 Skill 目录合计 8,373,647 字节（其中 `SKILL.md` 常驻候选，其余按需加载）。
+根指令 `AGENTS.md` 从 53,236 字节降到 10,700 字节（−80%）；语料合计 829,709 字节；项目级 Skill 目录合计 8,373,647 字节（其中 `SKILL.md` 常驻候选，其余按需加载）。
 
 | 文件 | 角色 | 读取时机 | 字节 |
 | --- | --- | --- | --- |
@@ -26,12 +26,13 @@
 | `docs/page-briefs/portfolio.md` | brief | on-demand | 12,353 |
 | `components/design-system/token-contract.md` | token-contract | ui | 12,174 |
 | `docs/page-briefs/glossary.md` | glossary | on-demand | 11,642 |
+| `PRODUCT.md` | product-brief | on-demand | 11,520 |
 | `docs/design-system/foundations.md` | foundations | ui | 11,123 |
 | `docs/page-briefs/verse-overview.md` | brief | on-demand | 10,916 |
 | `docs/page-briefs/asset-flows.md` | brief | on-demand | 10,876 |
-| `AGENTS.md` | root-instructions | always | 10,739 |
+| `AGENTS.md` | root-instructions | always | 10,700 |
 | `docs/page-briefs/memeverse-discovery.md` | brief | on-demand | 10,035 |
-| `DESIGN.md` | visual-truth | ui | 9,297 |
+| `DESIGN.md` | visual-truth | ui | 9,217 |
 | `docs/page-briefs/verse-trade.md` | brief | on-demand | 9,143 |
 | `docs/design-system/agent-workflow.md` | ui-workflow | ui | 8,625 |
 | `docs/design-system/copy-and-i18n.md` | copy-contract | copy | 7,903 |
@@ -48,7 +49,6 @@
 | `docs/page-briefs/verse-governance.md` | brief | on-demand | 5,553 |
 | `components/design-system/motion-and-a11y.md` | motion-a11y-contract | ui | 5,118 |
 | `docs/page-briefs/global-interactions.md` | brief | on-demand | 5,078 |
-| `PRODUCT.md` | product-brief | on-demand | 4,677 |
 | `docs/page-briefs/README.md` | brief-index | on-demand | 4,469 |
 | `docs/engineering/code-style.md` | code-style | on-demand | 4,393 |
 | `docs/page-briefs/state-coverage-matrix.md` | brief | on-demand | 3,823 |

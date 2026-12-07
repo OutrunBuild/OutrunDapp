@@ -1,6 +1,6 @@
 # AGENTS.md — Outrun DApp
 
-面向在本仓库工作的任何 Agent（v0 / Cursor / Claude Code / Codex）。这里只写「自动检查无法判定」的规则；凡是命令、lint、测试、类型或闸门已经能决定的，**不在这里复述**——它属于闸门，而本文件受字节预算约束（`pnpm check:agent-text`）。
+面向在本仓库工作的任何 Agent。这里只写「自动检查无法判定」的规则；凡是命令、lint、测试、类型或闸门已经能决定的，**不在这里复述**——它属于闸门，而本文件受字节预算约束（`pnpm check:agent-text`）。
 
 ## 1. 闸门就是规则
 
