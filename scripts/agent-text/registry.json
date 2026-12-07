@@ -662,6 +662,12 @@
       "why": "when two sources agree enough to start is a scoping call"
     },
     {
+      "id": "change-delivery-judgment",
+      "area": "code",
+      "disposition": "judgment",
+      "why": "no check can find implicit state machines, choose prior art, or judge task completion"
+    },
+    {
       "id": "null-slots",
       "area": "data",
       "disposition": "judgment",
