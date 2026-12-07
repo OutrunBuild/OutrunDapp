@@ -203,7 +203,7 @@ export function ProgressMeter({
 }: {
   label: string
   /** null = the threshold needed for the ratio is unavailable → the unavailable slot, never
-   *  a fabricated 0% (AGENTS §1.2: a missing field stays null) */
+   *  a fabricated 0% (AGENTS §4: a missing field stays null) */
   value: number | null
   amount: number
   threshold: number | null

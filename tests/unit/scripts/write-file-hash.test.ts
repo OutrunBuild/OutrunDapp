@@ -1,6 +1,6 @@
 // write-file-hash re-records a generated artifact's sha256 line. The tamper guard is the contract under
 // test: a changed input is refused by name so an update cannot happen by accident, and --replace is how a
-// deliberate re-record (AGENTS.md §1.5) asks for it. Exercised through the CLI in a throwaway directory.
+// deliberate re-record (AGENTS.md §7) asks for it. Exercised through the CLI in a throwaway directory.
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';

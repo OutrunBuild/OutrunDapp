@@ -1,6 +1,6 @@
 // Shared base vocabulary: Locale/VerseStage/ChainInfo are site-wide terms, not data. This module
 // imports nothing, so any layer (client, server, tests) may import it; pages and domain
-// components reach data only through lib/data/site-data.ts (AGENTS.md §1.2).
+// components reach data only through lib/data/site-data.ts (AGENTS.md §4).
 export type ChainInfo = {
   chainId: number;
   name: string;

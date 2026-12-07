@@ -180,7 +180,7 @@
         ]
       },
       "briefFile": null,
-      "note": "机制细节台账与行为契约见 components/design-system/component-contract.md §32；Friends 表=样本数据；链接短码样式为样本（链上无 code 注册表，生产映射待定）；/ref/<code> 落地路由与 swap 侧 ref 接线不在本期"
+      "note": "机制细节台账与行为契约见 components/design-system/contracts/pages.md §32；Friends 表=样本数据；链接短码样式为样本（链上无 code 注册表，生产映射待定）；/ref/<code> 落地路由与 swap 侧 ref 接线不在本期"
     },
     {
       "id": "R-07",
@@ -205,7 +205,7 @@
         ]
       },
       "briefFile": null,
-      "note": "行为契约见 components/design-system/component-contract.md §34；batchClaim 前端只传可领集合（合约按传入数组原子执行，任一冷却中整笔回滚）；侧栏+移动底栏导航可见"
+      "note": "行为契约见 components/design-system/contracts/pages.md §34；batchClaim 前端只传可领集合（合约按传入数组原子执行，任一冷却中整笔回滚）；侧栏+移动底栏导航可见"
     },
     {
       "id": "INT-01",

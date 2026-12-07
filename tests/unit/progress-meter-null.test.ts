@@ -1,6 +1,6 @@
 // ProgressMeter null slot: a ratio is only rendered when both the percent and its threshold
 // are known. An unknown threshold (multicall failed, RPC degraded) renders the shared
-// unavailable copy and no bar — never a fabricated "0%" or a "0 / 0" row (AGENTS §1.2).
+// unavailable copy and no bar — never a fabricated "0%" or a "0 / 0" row (AGENTS §4).
 import { createElement } from 'react';
 import { describe, expect, it } from 'vitest';
 import { renderToString } from 'react-dom/server';

@@ -1,6 +1,6 @@
 // Pure valuation math for the locked-stage participation card. Every function is
 // all-or-nothing per output: a null/invalid leg nulls only its own result, and the USD
-// total folds only the priced legs (partial-sum semantics, AGENTS.md §1.2 — unpriced is
+// total folds only the priced legs (partial-sum semantics, AGENTS.md §4 — unpriced is
 // never treated as zero). No component state, no reads — the zone wires the legs.
 
 import type { ParticipationRow } from '@/lib/data/domain'

@@ -1,7 +1,7 @@
 // pre-push range checks: tests/integration is ANVIL_URL-gated and runs in neither CI nor the heavy
-// pre-push gates, so AGENTS.md §9.3 makes the run mandatory for pushes touching the write-path
+// pre-push gates, so AGENTS.md §9 makes the run mandatory for pushes touching the write-path
 // surfaces -- the reminder names the exact command and, only when a terminal is attached, requires an
-// explicit confirmation. The same range read triggers the dependency audit gate (AGENTS.md §7.2) for a
+// explicit confirmation. The same range read triggers the dependency audit gate (AGENTS.md §1) for a
 // push that changes what the gate judges; that gate needs the npm audit endpoint, so the tests answer
 // `pnpm` with a stub on PATH. Exercised against a throwaway git repository so the range math (known
 // remote tip / new branch / no-op) is real plumbing, not a mock.
@@ -138,7 +138,7 @@ describe('push-range-checks', () => {
     const { work, main, shas } = fixture();
     const result = run(work, shas[WEB3], main);
     expect(result.status).toBe(0);
-    expect(result.stderr).toContain('AGENTS.md §9.3');
+    expect(result.stderr).toContain('AGENTS.md §9');
     expect(result.stderr).toContain('lib/web3/example.ts');
     expect(result.stderr).toContain('pnpm exec vitest run tests/integration');
     expect(result.stderr).toContain('TEST_CHAIN_ID=11155111');
@@ -212,7 +212,7 @@ describe('push-range-checks', () => {
       const { result, invoked } = runGate(fx, fx.shas[path], fx.main);
       expect(result.status).toBe(0);
       expect(invoked).toBe(GATE_COMMAND);
-      expect(result.stderr).toContain('AGENTS.md §7.2');
+      expect(result.stderr).toContain('AGENTS.md §1');
     },
   );
 
@@ -238,7 +238,7 @@ describe('push-range-checks', () => {
     const tip = commitFile(work, 'lib/web3/example.ts', 'touch web3');
     const { result, invoked } = runGate(fx, tip, main);
     expect(invoked).toBe(GATE_COMMAND);
-    expect(result.stderr).toContain('AGENTS.md §9.3');
+    expect(result.stderr).toContain('AGENTS.md §9');
     expect(result.stderr).toContain('lib/web3/example.ts');
   });
 

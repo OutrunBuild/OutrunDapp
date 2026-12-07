@@ -32,7 +32,7 @@
 | T7 | Reverted | 错误解码+恢复动作；明确「Swap 失败≠账户未启用」（§6.3） |
 | T8 | Replaced / Cancelled | 终态说明+去向 |
 | T9 | User rejected（拒签） | 非错误语气：「Request cancelled in your wallet」+重试入口 |
-| T10 | 跨链发送完成（源腿） | 源链回执即收尾进 Confirmed；Bridge 纯转账随后自动打开跨链状态弹窗；到账移入「最近到账」历史（24h/5 条，含目的链送达交易链接）；窗口关着时只出站内通知，不弹窗（`component-contract.md` §48）；测试网与主网都由 LayerZero 官方 DVN 自动投递（§7） |
+| T10 | 跨链发送完成（源腿） | 源链回执即收尾进 Confirmed；Bridge 纯转账随后自动打开跨链状态弹窗；到账移入「最近到账」历史（24h/5 条，含目的链送达交易链接）；窗口关着时只出站内通知，不弹窗（`components/design-system/contracts/global.md` §48）；测试网与主网都由 LayerZero 官方 DVN 自动投递（§7） |
 | T11 | gas 不足 | 签名前阻断（§6.4）+原生币补充入口 |
 
 ## 3. 数据与页面状态（§1 + §10 + §15）

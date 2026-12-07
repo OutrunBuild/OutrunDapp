@@ -53,6 +53,9 @@ function report({ total, bad, unlisted }, manifestPath) {
     console.error(
       `check-design-freeze: ${bad.length} bad of ${total} entries, ${unlisted.length} unlisted tree files (${manifestPath})`,
     );
+    console.error(
+      'the manifest is generated: rerun `node scripts/write-design-artifact-manifest.mjs` after the tree change is intended, then rerun this gate',
+    );
     process.exit(1);
   }
   console.log(

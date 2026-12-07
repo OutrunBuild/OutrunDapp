@@ -19,7 +19,7 @@ const toHex32 = (value: bigint) => `0x${value.toString(16).padStart(64, '0')}`;
 
 describe('launcher vesting slot derivation', () => {
   it('derives the documented ERC-7201 base for "outrun.storage.MemeverseLauncher"', () => {
-    // component-contract.md §38 pins the base as 0xe4d6…8f500
+    // components/design-system/contracts/global.md §38 pins the base as 0xe4d6…8f500
     expect(toHex32(LAUNCHER_BASE)).toBe(
       '0xe4d68b4f0bdabf27c869795dba7c9a87fd97b24006928b28f58769be5bd8f500',
     );

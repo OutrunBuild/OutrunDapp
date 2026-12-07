@@ -39,8 +39,8 @@
 | R-03 `/memeverse/launch` | [memeverse-create.md](memeverse-create.md) | 创建页 |
 | R-04 `/memeverse/[verseId]` | [verse-overview.md](verse-overview.md)（页）+ [verse-trade.md](verse-trade.md)（交易台+Liquidity）+ [verse-yield.md](verse-yield.md)（POL+Yield Vault）+ [verse-governance.md](verse-governance.md)（DAO） | 详情单页五标签 |
 | R-05 `/portfolio` | [portfolio.md](portfolio.md) | 资产组合（含跨链 BridgeDialog） |
-| R-06 `/referral` | （无独立 brief；契约=component-contract.md §32） | 推荐返佣 |
-| R-07 `/faucet` | （无独立 brief；契约=component-contract.md §34） | 测试网水龙头 |
+| R-06 `/referral` | （无独立 brief；契约=components/design-system/contracts/pages.md §32） | 推荐返佣 |
+| R-07 `/faucet` | （无独立 brief；契约=components/design-system/contracts/pages.md §34） | 测试网水龙头 |
 | GS-01 | [global-interactions.md](global-interactions.md) | 全局交互面 |
 | EF-1~4 | [asset-flows.md](asset-flows.md) | 嵌入型资产动线 |
 

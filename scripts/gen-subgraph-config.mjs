@@ -3,7 +3,7 @@
 // address source (architecture.md §5). Rerun after any deployment change:
 //   node scripts/gen-subgraph-config.mjs
 // Per-source startBlocks default to the chain's deploymentBlock; MemeverseYTFlashSwapRouter uses
-// its own later deployment blocks (architecture.md §27 broadcast records). Optional per-chain
+// its own later deployment blocks (the broadcast records behind deployments/*.json). Optional per-chain
 // sources (RegistrationCenter/GenesisCredit/StakingPosition variants) are emitted only where the
 // deployment manifest carries the key.
 import { readFileSync, writeFileSync } from 'node:fs';

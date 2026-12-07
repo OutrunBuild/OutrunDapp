@@ -76,8 +76,8 @@
 - 目标用户：持有可领权益的参与者——稳健档的标准创世参与者（领初始 YT 与辅助池分成，lifecycle.md:69）、平衡档的杠杆参与者（领杠杆 YT，:70）与预购参与者（线性解锁逐段领，:74）、LP（领累计 LP 费，:73）；执行者为专门角色（触发费分发，:75）
 - 用户任务：集中领取各类权益——YT、辅助池分成、LP 费、预购已解锁部分（lifecycle.md:15，均 From Locked）；触发费用结算（:75）；这是「六步完整退出」的第一步（genesis.md:66-71）
 - 完成定义：可领权益到账（领取交易确认）。已解锁的预购份额不会自动进钱包，须本人发起领取（preorder.md:45）；领到 LP/POL/PT/YT ≠ 完成本金退出（genesis.md:73）
-- 最重要的一个决策：**是否由自己触发费用结算**——非治理链触发需自付跨链费，换主池 uAsset 费 0.25% 的执行激励（现值，lifecycle.md:75）；契约把跨链费与执行激励做成结算池费卡上的两行供用户比较（component-contract.md §38）
-- 机制依据：领取入口 external、按地址记已领（MemeverseLauncherUpgradeable.sol:421 claimNormalYT、:444 claimNormalFees；MemeverseUniswapHookUpgradeable.sol:648 claimFeesCore）；费用结算触发面 redeemAndDistributeFees(verseId, rewardReceiver)（MemeverseLauncherUpgradeable.sol:542，执行激励 :548，费率 :102）；行为契约=component-contract.md §38
+- 最重要的一个决策：**是否由自己触发费用结算**——非治理链触发需自付跨链费，换主池 uAsset 费 0.25% 的执行激励（现值，lifecycle.md:75）；契约把跨链费与执行激励做成结算池费卡上的两行供用户比较（components/design-system/contracts/global.md §38）
+- 机制依据：领取入口 external、按地址记已领（MemeverseLauncherUpgradeable.sol:421 claimNormalYT、:444 claimNormalFees；MemeverseUniswapHookUpgradeable.sol:648 claimFeesCore）；费用结算触发面 redeemAndDistributeFees(verseId, rewardReceiver)（MemeverseLauncherUpgradeable.sol:542，执行激励 :548，费率 :102）；行为契约=components/design-system/contracts/global.md §38
 
 ### R-05 `/portfolio` 统一资产与活动
 - 目标用户：P2/P4（多凭证持仓管理）＋全部参与者
@@ -92,13 +92,13 @@
 - 完成定义：claimRebate 到账（逐币 pull，无批量）
 - 最重要的一个决策：**领哪个币种的待领返佣**
 - 机制依据：LP 分成 65/25/10（有推荐人，hook.md:64-67）；referrerRebateBps 默认 1000bps（SPEC-M5:106 单层无绑定/自推荐合法/按链独立）；in-kind 多币种累积不进国库（docs/GLOSSARY.md:34）；链上事件只记 referrer+币种+金额，被推荐人明细走索引器口径（Friends 表=样本）
-- 行为契约：component-contract.md §32；`/ref/<code>` 落地路由与 swap 侧 ref 接线不在本期
+- 行为契约：components/design-system/contracts/pages.md §32；`/ref/<code>` 落地路由与 swap 侧 ref 接线不在本期
 
 ### R-07 `/faucet` 测试网水龙头
 - 目标用户：测试网参与者
 - 用户任务：领三 mock 代币（逐 token 24h 冷却 claim/batchClaim——Faucet.sol `ClaimTooSoon`、日限一次性全额 mint）；Get UUSD（PSM 面值 1:1 双向、tin/tout 费率）；生息资产（sUSDS/aUSDC）直达创世（不经 UUSD——唯一铸造入口 SP.stakeForGenesis，router-and-user-flows §4）
 - 完成定义：mock 代币/UUSD 到账
-- 行为契约：component-contract.md §34；batchClaim 前端只传可领集合（任一冷却中整笔回滚）
+- 行为契约：components/design-system/contracts/pages.md §34；batchClaim 前端只传可领集合（任一冷却中整笔回滚）
 
 ## 2. 嵌入型资产动线（4，非路由）
 

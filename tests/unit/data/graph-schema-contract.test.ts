@@ -13,7 +13,7 @@
 // Classification is mechanical, like the invalidation table next door: every GraphQL-bearing
 // literal is either a document the audit parses or an entry registered below with its reason,
 // so a document written in a shape this file does not recognise fails loudly instead of being
-// skipped. Documents live in graph-repository.ts (AGENTS.md §1.2 single source); a document
+// skipped. Documents live in graph-repository.ts (AGENTS.md §4 single source); a document
 // moved to another module must move this audit with it.
 import { readFileSync } from 'node:fs';
 

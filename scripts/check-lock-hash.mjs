@@ -73,7 +73,7 @@ if (actual !== recorded) {
   console.error(
     `lock hash drift: ${recordPath} records ${recorded}, computed ${actual} for ${LOCKFILE}. ` +
       'The lockfile changed without a re-record -- run scripts/write-file-hash.mjs with --replace ' +
-      'after the dependency change is intentional (AGENTS.md 1.5).',
+      'after the dependency change is intentional (AGENTS.md §7).',
   );
   process.exit(1);
 }

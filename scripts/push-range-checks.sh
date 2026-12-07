@@ -2,14 +2,14 @@
 # pre-push range checks (called from .githooks/pre-push with the hook's stdin). Both read the files
 # the push changes from the ref lines on stdin.
 #
-# Integration reminder (AGENTS.md §9.3): tests/integration is ANVIL_URL-gated and runs in neither CI
+# Integration reminder (AGENTS.md §9): tests/integration is ANVIL_URL-gated and runs in neither CI
 # nor the heavy pre-push gates, so the run is mandatory for pushes that touch the write-path surfaces
 # and for a dependency upgrade, which owes the transaction regression (docs/architecture.md §3). This
 # names the exact command when one of those surfaces changes and -- only when stderr is a terminal --
 # requires an explicit confirmation. Without a terminal (CI, automation) it prints the reminder and lets
 # the push continue: a hard block would stall unattended pushes that have no way to answer.
 #
-# Dependency audit gate (AGENTS.md §7.2): a push that changes what the gate judges -- the lockfile,
+# Dependency audit gate (AGENTS.md §1): a push that changes what the gate judges -- the lockfile,
 # the overrides, the acceptance registry or the gate itself -- runs scripts/check-dependency-audit.mjs
 # first, and a failing gate aborts the push. It is a hard gate because it costs one audit request, and
 # it runs only when relevant because that request needs the npm audit endpoint; CI runs it on every
@@ -54,7 +54,7 @@ done
 
 # grep reads the whole list (no -q): an early exit could turn the writer's SIGPIPE into a false "no".
 if printf '%s\n' "${changed[@]}" | grep -E "$DEPENDENCY_SURFACE" >/dev/null; then
-  echo "pre-push: this push changes the dependency surface -- running the production dependency audit gate (AGENTS.md §7.2)" >&2
+  echo "pre-push: this push changes the dependency surface -- running the production dependency audit gate (AGENTS.md §1)" >&2
   pnpm node scripts/check-dependency-audit.mjs
 fi
 
@@ -62,7 +62,7 @@ hits="$(printf '%s\n' "${changed[@]}" | grep -E "$SURFACES" | sort -u || true)"
 [ -n "$hits" ] || exit 0
 
 {
-  echo "pre-push: this push changes surfaces that make the Anvil fork integration run mandatory (AGENTS.md §9.3):"
+  echo "pre-push: this push changes surfaces that make the Anvil fork integration run mandatory (AGENTS.md §9):"
   while IFS= read -r path; do echo "  $path"; done <<< "$hits"
   cat <<'USAGE'
 Run it before relying on this push (the verse flows need the seeded verse):
