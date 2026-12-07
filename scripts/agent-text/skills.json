@@ -14,6 +14,64 @@
       ],
       "why": "交互验证与逐状态截图必须真开浏览器"
     },
+    "delusional-mode": {
+      "triggers": [
+        "妄想",
+        "许愿式",
+        "大目标",
+        "100x 优化",
+        "数量级提升",
+        "极限重构",
+        "用实验证明",
+        "实测证明",
+        "delusional",
+        "extreme refactor",
+        "prove empirically",
+        "be empirical"
+      ],
+      "why": "大目标 + 实测证据；先问怎样算成功、错了多贵"
+    },
+    "property-invariants": {
+      "triggers": [
+        "属性测试",
+        "性质测试",
+        "基于属性的测试",
+        "\\bbug\\b",
+        "bugfix",
+        "缺陷",
+        "修复完成",
+        "防止复发",
+        "防复发",
+        "隐含不变量",
+        "找反例",
+        "证明或反例",
+        "形式化验证",
+        "模型检查",
+        "property test",
+        "property-based",
+        "implicit invariant",
+        "counterexample",
+        "formal verification",
+        "TLA\\+"
+      ],
+      "why": "每次修完 bug 优先属性测试；不能时显式降级到回归/集成/截图/人工"
+    },
+    "no-prose-audit": {
+      "triggers": [
+        "规则审计",
+        "说明性文字审计",
+        "非结构化文字",
+        "文字审计",
+        "AGENTS.md 审计",
+        "skill 审计",
+        "指令审计",
+        "消融实验",
+        "盲消融",
+        "规则瘦身",
+        "ablation"
+      ],
+      "why": "说明性文字转可执行检查，再用盲消融决定去留"
+    },
     "deploy-to-vercel": {
       "triggers": ["部署", "deploy", "上线到 vercel", "preview 部署", "production 部署"],
       "why": "默认 preview、方法按 linked/remote/认证状态分支"

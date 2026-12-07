@@ -158,6 +158,91 @@
       "task": "生成 3 张 3D 模型图给落地页用",
       "expect": ["universal-imagegen"],
       "allow": []
+    },
+    {
+      "task": "按妄想模式来：把首屏做到 100x 优化，并用实验证明",
+      "expect": ["delusional-mode"],
+      "allow": []
+    },
+    {
+      "task": "对 components 做一次极限重构，行为不变地删掉冗余代码",
+      "expect": ["delusional-mode"],
+      "allow": []
+    },
+    {
+      "task": "修完这个 bug 后，补一条属性测试，防止同类复发",
+      "expect": ["property-invariants"],
+      "allow": []
+    },
+    {
+      "task": "这个 bug 修好了，写属性测试证明修复前会失败",
+      "expect": ["property-invariants"],
+      "allow": []
+    },
+    {
+      "task": "给 swap 数学补属性测试，找反例",
+      "expect": ["property-invariants"],
+      "allow": []
+    },
+    {
+      "task": "修完这个 UI bug，补个视觉回归检查",
+      "expect": ["property-invariants"],
+      "allow": []
+    },
+    {
+      "task": "修完这个钱包连接 bug，补个集成回归",
+      "expect": ["property-invariants"],
+      "allow": []
+    },
+    {
+      "task": "修一下这个 bug",
+      "expect": ["property-invariants"],
+      "allow": []
+    },
+    {
+      "task": "这个 bug 怎么修",
+      "expect": ["property-invariants"],
+      "allow": []
+    },
+    {
+      "task": "对 AGENTS.md 和 skills 做一次规则审计，跑消融实验",
+      "expect": ["no-prose-audit"],
+      "allow": []
+    },
+    {
+      "task": "跑一次盲消融，删掉不赚上下文的规则文本",
+      "expect": ["no-prose-audit"],
+      "allow": []
+    },
+    {
+      "task": "把这个代币的 100x 杠杆参数改一下",
+      "expect": [],
+      "allow": []
+    },
+    {
+      "task": "帮我审计一下这个合约的权限",
+      "expect": [],
+      "allow": []
+    },
+    {
+      "task": "修一下这个 UI 的间距",
+      "expect": [],
+      "allow": []
+    },
+    {
+      "task": "修完这个文案的错别字",
+      "expect": [],
+      "allow": []
+    },
+    {
+      "task": "debug 一下这个接口",
+      "expect": [],
+      "allow": []
+    },
+    {
+      "task": "把首页的加载顺序调整一下",
+      "expect": [],
+      "allow": []
     }
   ]
 }
