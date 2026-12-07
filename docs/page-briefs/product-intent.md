@@ -35,7 +35,7 @@
 
 ### R-03 `/memeverse/launch` 创建（Consensus Launch）
 - 目标用户：P5（发起人）
-- 用户任务：设定规则（选链、创世时长 OB:memeverse/lifecycle.md:22）、多链启动（无门槛无特权 OB:memeverse/README.md:23）、支付费用、跟踪跨链注册
+- 用户任务：设定规则（选链、创世时长 OB:memeverse/lifecycle.md:22）、多链启动（无门槛无特权 OB:memeverse/README.md:25）、支付费用、跟踪跨链注册
 - 完成定义：创世开启并进入阶段推进
 - 最重要的一个决策：**治理链选哪条**（lifecycle.md:22、:36；治理链选择 omnichain.md:13）；次级：是否开快速创世（lifecycle.md:52-54）
 - 信任面：365 天硬锁定（lifecycle.md:62）；协议保留创世判定前调参权限（lifecycle.md:77）
