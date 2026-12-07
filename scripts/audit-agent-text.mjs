@@ -1,22 +1,20 @@
 #!/usr/bin/env node
-// Renders the agent-text scorecard from the registry plus the ablation results.
+// Prints the agent-text audit report to stdout from the registry and the ablation results.
 //
-//   pnpm audit:agent-text                 # writes docs/agent-text/{inventory.json,scorecard.md}
-//   pnpm audit:agent-text --check         # fails when the committed scorecard is stale
+//   pnpm audit:agent-text
 //
-// The report is generated so it cannot drift from the registry the gate enforces; do not
-// hand-edit it.
+// Nothing is written to the repo: the enforcement lives in scripts/agent-text/registry.json
+// (claims, `absent` fragments) checked by check:agent-text. A committed report would only
+// narrate what those files already enforce, so the report is generated on demand instead.
 
-import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), '..');
-const OUT_DIR = join(REPO, 'docs/agent-text');
-const CHECK = process.argv.includes('--check');
 
 const registry = JSON.parse(readFileSync(join(REPO, 'scripts/agent-text/registry.json'), 'utf8'));
-const resultsPath = join(OUT_DIR, 'ablation-results.json');
+const resultsPath = join(REPO, 'docs/agent-text/ablation-results.json');
 const results = existsSync(resultsPath) ? JSON.parse(readFileSync(resultsPath, 'utf8')) : null;
 
 const bytes = (abs) => {
@@ -36,11 +34,7 @@ function dirBytes(abs) {
   return total;
 }
 
-// The report cannot measure itself: its own byte count changes every time it is
-// regenerated, so an audit-report entry would make `--check`永不稳定. Report files are
-// registered in the corpus (so the gate still knows them) but excluded from the totals.
 const rows = Object.entries(registry.corpus)
-  .filter(([, meta]) => meta.role !== 'audit-report')
   .map(([file, meta]) => ({
     file,
     role: meta.role,
@@ -75,21 +69,6 @@ const table = (headers, body) =>
   [`| ${headers.join(' | ')} |`, `| ${headers.map(() => '---').join(' | ')} |`, ...body].join('\n');
 
 const fmtBytes = (n) => n.toLocaleString('en-US');
-
-const inventory = {
-  generatedBy: 'scripts/audit-agent-text.mjs',
-  corpus: rows,
-  totals: {
-    corpusBytes: rows.reduce((sum, r) => sum + r.bytes, 0),
-    rootInstructionsBytes: rows.find((r) => r.file === 'AGENTS.md')?.bytes ?? 0,
-    skillsTotalBytes: skills.reduce((sum, s) => sum + s.totalBytes, 0),
-  },
-  dispositions: Object.fromEntries(
-    Object.entries(byDisposition).map(([key, list]) => [key, list.length]),
-  ),
-  skills,
-};
-writeFileSync(join(OUT_DIR, 'inventory.json'), `${JSON.stringify(inventory, null, 2)}\n`);
 
 const inventoryTable = table(
   ['文件', '角色', '读取时机', '字节'],
@@ -142,8 +121,6 @@ if (results) {
     '',
     `判定：${results.decision?.verdict ?? '未判定'}（门槛 ${results.bar} 分；A−B = ${(conditions.A?.median ?? 0) - (conditions.B?.median ?? 0)}，B−C = ${(conditions.B?.median ?? 0) - (conditions.C?.median ?? 0)}）。`,
     '',
-    '`B-en` 是剪除版改回中文之前的英文稿（语言对照，不参与判定）：它与中文稿 B 同分（中位 9），说明判定不受指令语言影响。',
-    '',
     probeTable,
     '',
     '### 转写审计：真打开的文件',
@@ -161,9 +138,7 @@ if (results) {
   ].join('\n');
 }
 
-const scorecard = `# Agent 文本审计评分卡
-
-> 由 \`pnpm audit:agent-text\` 生成，\`pnpm check:agent-text\` 校验其与注册表一致。不要手改。
+const report = `# Agent 文本审计报告
 
 ## 方法
 
@@ -171,7 +146,7 @@ const scorecard = `# Agent 文本审计评分卡
 
 ## 1. 清单
 
-根指令 \`AGENTS.md\` 从 ${fmtBytes(53236)} 字节降到 ${fmtBytes(inventory.totals.rootInstructionsBytes)} 字节（−${(100 - (inventory.totals.rootInstructionsBytes / 53236) * 100).toFixed(0)}%）；语料合计 ${fmtBytes(inventory.totals.corpusBytes)} 字节；项目级 Skill 目录合计 ${fmtBytes(inventory.totals.skillsTotalBytes)} 字节（其中 \`SKILL.md\` 常驻候选，其余按需加载）。
+根指令 \`AGENTS.md\` 现为 ${fmtBytes(inventoryBytes(rows, 'AGENTS.md'))} 字节；语料合计 ${fmtBytes(rows.reduce((sum, r) => sum + r.bytes, 0))} 字节；项目级 Skill 目录合计 ${fmtBytes(skills.reduce((sum, s) => sum + s.totalBytes, 0))} 字节（其中 \`SKILL.md\` 常驻候选，其余按需加载）。
 
 ${inventoryTable}
 
@@ -213,14 +188,9 @@ ${ablationSection.trimStart()}
 新增规则的顺序固定：先写带负路径用例的检查，接入 \`tests/unit/agent-text.test.ts\`，再删散文，最后在注册表登记 \`absent\` 片段。
 `;
 
-const target = join(OUT_DIR, 'scorecard.md');
-if (CHECK) {
-  const current = existsSync(target) ? readFileSync(target, 'utf8') : '';
-  if (current !== scorecard) {
-    console.error('audit-agent-text: scorecard is stale — run pnpm audit:agent-text');
-    process.exit(1);
-  }
-} else {
-  writeFileSync(target, scorecard);
+function inventoryBytes(rows, file) {
+  return rows.find((r) => r.file === file)?.bytes ?? 0;
 }
+
+console.log(report);
 console.log(`audit-agent-text OK (${rows.length} docs, ${skills.length} skills)`);

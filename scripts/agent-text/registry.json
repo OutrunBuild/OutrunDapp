@@ -36,10 +36,6 @@
       "role": "root-instructions",
       "readBy": "always"
     },
-    "docs/agent-text/scorecard.md": {
-      "role": "audit-report",
-      "readBy": "on-demand"
-    },
     "DESIGN.md": {
       "role": "visual-truth",
       "readBy": "ui"

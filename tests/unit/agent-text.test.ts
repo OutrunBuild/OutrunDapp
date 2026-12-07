@@ -54,14 +54,4 @@ describe('agent-text (instructions vs. executable checks)', () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
-
-  it('audit-agent-text: the committed scorecard matches the registry', () => {
-    expect(
-      execFileSync(process.execPath, [join(repo, 'scripts', 'audit-agent-text.mjs'), '--check'], {
-        cwd: repo,
-        encoding: 'utf8',
-        stdio: ['pipe', 'pipe', 'pipe'],
-      }),
-    ).toContain('audit-agent-text OK');
-  });
 });
