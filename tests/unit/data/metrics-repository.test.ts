@@ -1000,6 +1000,29 @@ describe('ranked repository', () => {
     expect(calls.some((call) => call.text.includes('service_heartbeat'))).toBe(true);
   });
 
+  it('degrades when the worker note reports an unhealthy lane', async () => {
+    const now = Date.UTC(2026, 10, 3, 12, 0, 0);
+    const ready = STAGES.map((chain_id) => ({ chain_id, backfill_done: true }));
+    const { repo } = repository(
+      (call) => {
+        if (call.text.includes('sync_state')) return { rows: ready };
+        if (call.text.includes('service_heartbeat')) {
+          return {
+            rows: [
+              {
+                beat_at: new Date(now).toISOString(),
+                note: JSON.stringify({ ok: false, reason: 'structure: stale' }),
+              },
+            ],
+          };
+        }
+        return { rows: [metricsRow()] };
+      },
+      { sourceMode: 'auto', now: () => now },
+    );
+    expect((await repo.getRankedVerseRows(baseParams)).source).toBe('live');
+  });
+
   it('honours a configurable METRICS_STALE_MS window', async () => {
     const now = Date.UTC(2026, 10, 3, 12, 0, 0);
     const ready = STAGES.map((chain_id) => ({ chain_id, backfill_done: true }));

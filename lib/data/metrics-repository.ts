@@ -921,10 +921,23 @@ export function createMetricsRepository(deps: MetricsRepositoryDeps): MetricsRep
   async function heartbeatFresh(pool: MetricsPool, current: number): Promise<boolean> {
     const result = await run(
       pool,
-      'SELECT beat_at FROM service_heartbeat ORDER BY beat_at DESC LIMIT 1',
+      "SELECT beat_at, note FROM service_heartbeat WHERE id = 'worker' ORDER BY beat_at DESC LIMIT 1",
     );
-    const beatAt = asIso(result.rows[0]?.beat_at);
+    const row = result.rows[0];
+    const beatAt = asIso(row?.beat_at);
     if (beatAt == null) return false;
+    // The worker note carries the lane-health verdict; a fresh beat alone only
+    // proves the process is alive. A null note is an older worker (compatible:
+    // the beat remains the only signal); a malformed note is not evidence.
+    const note = row?.note;
+    if (typeof note === 'string') {
+      try {
+        const parsed = JSON.parse(note) as { ok?: unknown };
+        if (parsed.ok === false) return false;
+      } catch {
+        return false;
+      }
+    }
     const ageMs = current - Date.parse(beatAt);
     return Number.isFinite(ageMs) && ageMs <= staleMs;
   }
