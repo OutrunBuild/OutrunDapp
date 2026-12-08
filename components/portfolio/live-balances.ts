@@ -41,7 +41,6 @@ import {
   yieldVaultAbi,
 } from '@/lib/web3/abis'
 import { PROTECTION_WINDOW_MS } from '@/lib/data/types'
-import { useActiveEip1193Provider } from '@/lib/web3/active-provider'
 import { browserReadChainIds } from '@/lib/web3/browser-rpc'
 
 import { useAccountCenter } from '../global/use-account-center'
@@ -1347,7 +1346,6 @@ export function useAllChainLedger(
   const center = useAccountCenter()
   const writeNonce = useVerseWriteNonce()
   const retiredClaims = useRetiredRefundClaims()
-  const activeWalletProvider = useActiveEip1193Provider()
 
   const active = center.source === 'real' && center.connected && center.address != null
   const account = center.address
@@ -1411,7 +1409,7 @@ export function useAllChainLedger(
           console.error('[portfolio-ledger] probe run failed', { chainId, error })
         })
     }
-  }, [active, account, pricesKey, versesKey, writeNonce, activeWalletProvider, endpointsKey])
+  }, [active, account, pricesKey, versesKey, writeNonce, endpointsKey])
 
   const merged = useMemo(() => mergeChainLedgers(Object.values(ledgers)), [ledgers])
   // A confirmed claim retires its row locally; the probe's stale first read must not bring it

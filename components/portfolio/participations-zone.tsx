@@ -27,7 +27,7 @@ import type {
   VerseStage,
 } from '@/lib/data/site-data'
 import { erc20ReadAbi, launcherAbi, polendAbi, splitterAbi, swapRouterAbi } from '@/lib/web3/abis'
-import { browserReadChainIds, getBrowserReadClient } from '@/lib/web3/browser-rpc'
+import { browserReadChainIds } from '@/lib/web3/browser-rpc'
 import { getClientChainConfig } from '@/lib/web3/chains'
 import { readNativeUsdPrice } from '@/lib/web3/native-price'
 
@@ -40,6 +40,7 @@ import {
   type ParticipationClaimKind,
 } from './participation-claim-dialog'
 import { chainDisplayName } from './row-chain'
+import { browserReaderFor, type WalletProviderReader } from '../global/wallet-provider-reader'
 import { getCopy } from '../global/copy'
 import { publishLiveParticipations } from '../global/live-presence'
 import {
@@ -88,29 +89,6 @@ const auxLpTokenCache = new Map<string, Hex>()
 const CLAIM_LEVERAGED_YT_EVENT = parseAbi([
   'event ClaimLeveragedYT(uint256 indexed verseId, address indexed user, address indexed to, uint256 amount)',
 ])
-
-/** Chain-scoped reader bundle (browser RPC — wallet-independent display reads). */
-type ChainReader = {
-  client: Parameters<typeof readNativeUsdPrice>[0] & {
-    multicall: (args: { contracts: never; allowFailure: boolean }) => Promise<unknown>
-    getLogs: (args: never) => Promise<unknown>
-  }
-  addresses: Record<string, string>
-}
-
-/** Per-chain reader built from the browser RPC endpoints + that chain's deployment
- *  manifest (mirrors useBrowserReader without the hook constraint — the scan needs one
- *  reader per landed chain). */
-function chainReader(chainId: number): ChainReader | null {
-  const client = getBrowserReadClient(chainId)
-  const resolved = getClientChainConfig(chainId)
-  if (!client || resolved.status !== 'ok' || resolved.config.contracts.status !== 'deployed')
-    return null
-  return {
-    client: client as ChainReader['client'],
-    addresses: resolved.config.contracts.addresses as Record<string, string>,
-  }
-}
 
 /** viem decodes named struct outputs as objects keyed by field name (insertion-ordered) or
  *  plain arrays — normalize both to the positional tuple; anything else reads as empty */
@@ -1045,7 +1023,7 @@ type ParticipationFoldInputs = {
 async function scanVerseChain(
   chainId: number,
   scopes: Array<{ head: ParticipationCandidate; id: string }>,
-  reader: ChainReader,
+  reader: WalletProviderReader,
   account: Hex,
 ): Promise<Map<string, ChainScanPiece>> {
   const pieces = new Map<string, ChainScanPiece>()
@@ -1800,8 +1778,8 @@ export function ParticipationsZone({
     const account = center.address as Hex
     const chainIds = browserReadChainIds()
     const readers = chainIds
-      .map((cid) => ({ cid, reader: chainReader(cid) }))
-      .filter((entry): entry is { cid: number; reader: ChainReader } => entry.reader != null)
+      .map((cid) => ({ cid, reader: browserReaderFor(cid) }))
+      .filter((entry): entry is { cid: number; reader: WalletProviderReader } => entry.reader != null)
     const scopesByChain = new Map<number, Array<{ head: ParticipationCandidate; id: string }>>()
     candidates.forEach((head) => {
       const id = parseVerseIdParam(head.id)
