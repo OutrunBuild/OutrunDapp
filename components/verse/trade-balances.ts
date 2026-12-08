@@ -89,13 +89,6 @@ export type VerseBalancesExact = {
     assetsPerShare: bigint | null
     /** Matured withdrawable assets (claimableRedeemRequest converted through the share rate) */
     claimableTotal: ExactTokenBalance
-    pending: Array<{
-      lockedAssetsBase: bigint
-      requestedAt: string
-      maturesAt: string
-      ready: boolean
-      remainingMs: number
-    }>
   } | null
 }
 
@@ -405,7 +398,6 @@ async function probeVerseBalances(deps: ProbeDeps): Promise<VerseBalances> {
         const delayMs = Number(BigInt(String(delay.value))) * 1000
         const pending: Array<{
           lockedAssets: number
-          lockedAssetsBase: bigint
           requestedAt: string
           maturesAt: string
           ready: boolean
@@ -422,7 +414,6 @@ async function probeVerseBalances(deps: ProbeDeps): Promise<VerseBalances> {
             // lockedAssets is the vault ASSET amount frozen by requestRedeem
             // (_convertToAssets(shares)); it carries memecoin decimals, not share decimals
             lockedAssets: Number(formatUnits(lockedAssets, decimalsByKind.memecoin ?? 18)),
-            lockedAssetsBase: lockedAssets,
             requestedAt: new Date(Number(requestTime) * 1000).toISOString(),
             maturesAt: new Date(maturesMs).toISOString(),
             ready: maturesMs <= nowMs,
@@ -443,13 +434,6 @@ async function probeVerseBalances(deps: ProbeDeps): Promise<VerseBalances> {
           // the vault ASSET's decimals, not the share decimals — only .base is consumed
           // today, but a future formatBaseUnits/gate here must divide by the asset radix
           claimableTotal: { base: claimableAssetsRaw, decimals: decimalsByKind.memecoin ?? 18 },
-          pending: pending.map(({ lockedAssetsBase, requestedAt, maturesAt, ready, remainingMs }) => ({
-            lockedAssetsBase,
-            requestedAt,
-            maturesAt,
-            ready,
-            remainingMs,
-          })),
         }
       }
     }
@@ -593,16 +577,4 @@ export function useVerseBalances(input: {
   }, [active, account, execChain, input.verseId, input.uAssetSymbol, input.refreshKey, retryTick, writeNonce])
 
   return active && balances?.chain === execChain ? balances.value : null
-}
-
-/** Trade-desk subset (swap panel supply sides). Kept as its own name for the swap panel's
- *  narrower concern; the full probe costs the same shared session. */
-export function useTradeBalances(input: {
-  verseId: string | null
-  uAssetSymbol?: string
-  /** Execution chain to probe (detail page view chain) */
-  chainId: number
-  refreshKey?: number
-}) {
-  return useVerseBalances(input)
 }

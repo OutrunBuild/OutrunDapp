@@ -61,7 +61,6 @@ export async function readFlashQuote(input: {
   slippageBps: number
   eoa: Hex
   tokens: FlashTokens
-  decimals: FlashDecimals
 }): Promise<FlashQuoteRead> {
   const { reader, router, mode, asset, ytAmount, slippageBps, eoa, tokens } = input
   if (ytAmount <= 0n) return { quote: null, wrapperKey: null }
@@ -268,7 +267,6 @@ export function useFlashQuote({
       slippageBps,
       eoa: center.address as Hex,
       tokens: stat.tokens,
-      decimals: stat.decimals,
     })
     return { ...result, decimals: stat.decimals, tokens: stat.tokens }
   }, [asset, center.address, mode, resolveStatic, slippageBps, verseId, ytAmount])

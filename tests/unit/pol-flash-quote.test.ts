@@ -61,7 +61,6 @@ const base = {
 };
 
 const tokens = (pt: Hex, pol: Hex, uAsset: Hex) => ({ pt, yt: '0xaa' as Hex, pol, uAsset });
-const decimals = { yt: 18, pol: 18, uAsset: 18 };
 
 describe('readFlashQuote', () => {
   beforeEach(() => {
@@ -82,7 +81,6 @@ describe('readFlashQuote', () => {
         '0x0000000000000000000000000000000000000002' as Hex,
         '0x0000000000000000000000000000000000000005' as Hex,
       ),
-      decimals,
     });
     expect(quote?.polCost).toBe(100n);
     expect(quote?.maxPolIn).toBe(101n);
@@ -105,7 +103,6 @@ describe('readFlashQuote', () => {
         '0x0000000000000000000000000000000000000002' as Hex,
         '0x0000000000000000000000000000000000000005' as Hex,
       ),
-      decimals,
     });
     expect(quote?.flashZeroForOne).toBe(true);
     expect(state.calls[0]!.sqrtPriceLimitX96).toBe(MIN_SQRT_PRICE_X96 + 1n);
@@ -127,7 +124,6 @@ describe('readFlashQuote', () => {
         '0x0000000000000000000000000000000000000002' as Hex,
         '0x0000000000000000000000000000000000000001' as Hex,
       ),
-      decimals,
     });
     expect(wrapperKey).not.toBeNull();
     expect(quote?.uAssetIn).toBe(200n);
@@ -154,7 +150,6 @@ describe('readFlashQuote', () => {
         '0x0000000000000000000000000000000000000002' as Hex,
         '0x0000000000000000000000000000000000000001' as Hex,
       ),
-      decimals,
     });
     expect(quote?.polOut).toBe(600n);
     expect(quote?.uAssetOut).toBe(100n);
@@ -181,7 +176,6 @@ describe('readFlashQuote', () => {
         '0x0000000000000000000000000000000000000002' as Hex,
         '0x0000000000000000000000000000000000000001' as Hex,
       ),
-      decimals,
     });
     const firstCalls = state.calls.length;
 
@@ -201,7 +195,6 @@ describe('readFlashQuote', () => {
         '0x0000000000000000000000000000000000000002' as Hex,
         '0x0000000000000000000000000000000000000001' as Hex,
       ),
-      decimals,
     });
     expect(state.calls.length).toBe(firstCalls * 2);
     expect(quote?.uAssetMax).toBe(202n);

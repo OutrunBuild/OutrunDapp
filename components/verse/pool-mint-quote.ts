@@ -36,8 +36,6 @@ export function usePoolMintQuote({
   enabled: boolean
 }) {
   const [quote, setQuote] = useState<PoolMintQuote | null>(null)
-  const [pending, setPending] = useState(false)
-  const [failed, setFailed] = useState(false)
   const staticRef = useRef<{
     key: string
     reader: Awaited<ReturnType<typeof resolveBrowserVerseSession>>['reader']
@@ -91,16 +89,12 @@ export function usePoolMintQuote({
     let cancelled = false
     const load = async () => {
       const id = ++seq.current
-      setPending(true)
       try {
         const next = await read()
         if (cancelled || id !== seq.current) return
         setQuote(next)
-        setFailed(next == null)
       } catch {
-        if (!cancelled && id === seq.current) setFailed(true)
-      } finally {
-        if (!cancelled && id === seq.current) setPending(false)
+        // A failed poll keeps the last quote; the dialog has no error face for it.
       }
     }
     void load()
@@ -113,5 +107,5 @@ export function usePoolMintQuote({
     }
   }, [enabled, read])
 
-  return { quote, pending, failed, read }
+  return { quote }
 }

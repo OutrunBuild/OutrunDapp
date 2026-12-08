@@ -6,10 +6,9 @@
  * pool's CURRENT ratio. Wiring the live ratio into the form keeps the displayed rate, the
  * linked amount and the LP estimate on the same number the click will use.
  *
- * Read once on open, then every 10s while the form is open (hidden tabs skip). The click
- * path calls `readRatio()` for a fresh value; a failed/empty-pool read leaves the caller on
- * its reference ratio. Rides the chain-scoped browser RPC — the view chain's pool price is
- * a wallet-independent read.
+ * Read once on open, then every 10s while the form is open (hidden tabs skip). A
+ * failed/empty-pool read leaves the caller on its reference ratio. Rides the chain-scoped
+ * browser RPC — the view chain's pool price is a wallet-independent read.
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Hex } from 'viem'
@@ -29,9 +28,6 @@ export type PoolLiveRatio = {
   /** Quote units per one base unit at the pool's current price; null until a read lands. */
   ratio: number | null
   pending: boolean
-  failed: boolean
-  /** Fresh read for the click path (throws when the pool cannot quote). */
-  readRatio: () => Promise<number | null>
 }
 
 export function usePoolLiveRatio({
@@ -48,7 +44,6 @@ export function usePoolLiveRatio({
 }): PoolLiveRatio {
   const [ratio, setRatio] = useState<number | null>(null)
   const [pending, setPending] = useState(false)
-  const [failed, setFailed] = useState(false)
   const seq = useRef(0)
 
   const readRatio = useCallback(async (): Promise<number | null> => {
@@ -85,14 +80,10 @@ export function usePoolLiveRatio({
       try {
         const next = await readRatio()
         if (cancelled || id !== seq.current) return
-        if (next == null) {
-          setFailed(true)
-          return
-        }
+        if (next == null) return
         setRatio(next)
-        setFailed(false)
       } catch {
-        if (!cancelled && id === seq.current) setFailed(true)
+        // A failed poll keeps the last ratio; the form falls back to its reference.
       } finally {
         if (!cancelled && id === seq.current) setPending(false)
       }
@@ -107,5 +98,5 @@ export function usePoolLiveRatio({
     }
   }, [enabled, readRatio])
 
-  return { ratio, pending, failed, readRatio }
+  return { ratio, pending }
 }

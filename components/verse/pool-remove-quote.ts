@@ -57,8 +57,6 @@ export function usePoolRemoveQuote({
   enabled: boolean
 }) {
   const [quote, setQuote] = useState<PoolRemoveQuote | null>(null)
-  const [pending, setPending] = useState(false)
-  const [failed, setFailed] = useState(false)
   const staticRef = useRef<RemoveStatic | null>(null)
   const seq = useRef(0)
 
@@ -130,19 +128,14 @@ export function usePoolRemoveQuote({
     }
     let cancelled = false
     const id = ++seq.current
-    setPending(true)
     const timer = window.setTimeout(() => {
       void read(lpAmount)
         .then((next) => {
           if (cancelled || id !== seq.current) return
           setQuote(next)
-          setFailed(next == null)
         })
         .catch(() => {
-          if (!cancelled && id === seq.current) setFailed(true)
-        })
-        .finally(() => {
-          if (!cancelled && id === seq.current) setPending(false)
+          // A failed read keeps the last quote; the dialog has no error face for it.
         })
     }, REFRESH_DEBOUNCE_MS)
     return () => {
@@ -151,5 +144,5 @@ export function usePoolRemoveQuote({
     }
   }, [enabled, lpAmount, read])
 
-  return { quote, pending, failed }
+  return { quote }
 }

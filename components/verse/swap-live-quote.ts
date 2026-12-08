@@ -452,10 +452,6 @@ export type SwapLiveQuoteInput = {
 }
 
 export type SwapLiveQuote = {
-  /** A usable quote is on screen (the display rows read its values) */
-  ready: boolean
-  /** Fetch in flight with nothing to show yet */
-  loading: boolean
   /** The latest attempt for the current request errored — the card falls back to the
    *  reference conversion until a retry succeeds */
   failed: boolean
@@ -468,7 +464,6 @@ export function useSwapLiveQuote(input: SwapLiveQuoteInput): SwapLiveQuote {
   // previous pair's settled numbers. The card keeps its own amount check for the debounce
   // window (the amount is not part of the identity key).
   const [loaded, setLoaded] = useState<{ identity: string; value: SwapQuoteValue } | null>(null)
-  const [loading, setLoading] = useState(false)
   const [failed, setFailed] = useState(false)
   // Latest-probe-wins: a slow fetch for a superseded request must not overwrite a newer one.
   const seq = useRef(0)
@@ -508,14 +503,12 @@ export function useSwapLiveQuote(input: SwapLiveQuoteInput): SwapLiveQuote {
     if (!armed || eoa == null || chainId == null || verseId == null) {
       seq.current += 1
       setLoaded(null)
-      setLoading(false)
       setFailed(false)
       return
     }
     let cancelled = false
     const run = ++seq.current
     const load = async () => {
-      setLoading(true)
       setFailed(false)
       try {
         const ctx = await resolveSwapQuoteContext({
@@ -560,8 +553,6 @@ export function useSwapLiveQuote(input: SwapLiveQuoteInput): SwapLiveQuote {
               : null,
           )
         }
-      } finally {
-        if (run === seq.current && !cancelled) setLoading(false)
       }
     }
     void load()
@@ -596,7 +587,7 @@ export function useSwapLiveQuote(input: SwapLiveQuoteInput): SwapLiveQuote {
   ])
 
   const value = loaded != null && loaded.identity === identityKey ? loaded.value : null
-  return { ready: value != null, loading: loading && value == null, failed, value }
+  return { failed, value }
 }
 
 /** Linear reference TOTAL for a quote: per-unit pool spot × display input amount — the

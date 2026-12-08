@@ -74,7 +74,7 @@ vi.mock('../../components/verse/trade-balances', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../components/verse/trade-balances')>();
   return {
     ...actual,
-    useTradeBalances: (input: { chainId: number }) => {
+    useVerseBalances: (input: { chainId: number }) => {
       // The probe chain is part of the contract under test: it must be the desk's view chain.
       state.probeChainId = input.chainId;
       return state.balances as VerseBalances | null;

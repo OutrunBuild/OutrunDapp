@@ -79,7 +79,7 @@ vi.mock('../../components/verse/trade-balances', async (importOriginal) => {
     ...actual,
     // The balance probe's landed shape for the uAsset sell leg: an exact read of 100 UUSD, so
     // the amount gate arms on '1'.
-    useTradeBalances: () => LANDED,
+    useVerseBalances: () => LANDED,
   };
 });
 

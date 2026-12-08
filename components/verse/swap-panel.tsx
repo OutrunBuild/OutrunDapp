@@ -56,7 +56,7 @@ import {
   type MemeTokenId,
   type SwapQuoteValue,
 } from './swap-live-quote'
-import { useTradeBalances } from './trade-balances'
+import { useVerseBalances } from './trade-balances'
 
 /** One formatted swap leg — the amount is 6-dp display tier, the symbol rides the ticker face;
  *  an `echo` stream lets the receipt's real Transfers replace the quoted amount */
@@ -209,7 +209,7 @@ export function SwapPanel({
     }
     prevDisplayRef.current = tx.display
   }, [tx.display])
-  const walletBalances = useTradeBalances({
+  const walletBalances = useVerseBalances({
     verseId,
     uAssetSymbol: uAssetSymbol ?? undefined,
     chainId: viewChain,
