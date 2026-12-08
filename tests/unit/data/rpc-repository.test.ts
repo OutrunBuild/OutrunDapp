@@ -115,40 +115,7 @@ const setup = () => {
   return { repo, port };
 };
 
-describe('getAccountState (§9.1 balance/nonce/EIP-7702 code)', () => {
-  it('maps empty code to eoa', async () => {
-    const { repo, port } = setup();
-    const p = port(11155111);
-    p.state = { ...p.state, balance: 10n ** 18n, nonce: 5, code: '0x' };
-    const r = await repo.getAccountState(11155111, USER);
-    expect(r).toMatchObject({
-      status: 'ok',
-      data: { address: USER, nativeBalance: 10n ** 18n, nonce: 5, delegation: 'eoa' },
-    });
-  });
-
-  it('maps 0xef0100+manifest address to kernel-delegated, mismatched to unsupported', async () => {
-    const { repo, port } = setup();
-    const p = port(11155111);
-    const kernel = 'd6cedde84be40893d153be9d467cd6ad37875b28';
-    p.state.code = '0xef0100' + kernel;
-    const delegated = await repo.getAccountState(11155111, USER);
-    expect(delegated).toMatchObject({ status: 'ok', data: { delegation: 'kernel-delegated' } });
-
-    p.state.code = '0xef0100' + 'ab'.repeat(20);
-    const unsupported = await repo.getAccountState(11155111, USER);
-    expect(unsupported).toMatchObject({
-      status: 'ok',
-      data: { delegation: 'unsupported-delegation' },
-    });
-
-    p.state.code = '0xdeadbeef';
-    const contract = await repo.getAccountState(11155111, USER);
-    expect(contract).toMatchObject({ status: 'ok', data: { delegation: 'contract' } });
-  });
-});
-
-describe('token balances / allowances (bounded multicall)', () => {
+describe('token balances (bounded multicall)', () => {
   it('maps balanceOf/symbol/decimals triples per token', async () => {
     const { repo, port } = setup();
     const p = port(11155111);
@@ -165,20 +132,6 @@ describe('token balances / allowances (bounded multicall)', () => {
       { address: t2, symbol: 'USDC', decimals: 18, balance: 0n },
     ]);
     expect(p.received.find((s) => s.functionName === 'balanceOf')?.args).toEqual([USER]);
-  });
-
-  it('maps allowances per token', async () => {
-    const { repo, port } = setup();
-    const p = port(11155111);
-    const spender = '0xcccc000000000000000000000000000000000003';
-    p.enqueue('allowance', 50n, 0n);
-    const r = await repo.getAllowances(11155111, USER, spender, ['0x1', '0x2']);
-    expect(r.status).toBe('ok');
-    if (r.status !== 'ok') return;
-    expect(r.data).toEqual([
-      { token: '0x1', spender, amount: 50n },
-      { token: '0x2', spender, amount: 0n },
-    ]);
   });
 });
 
@@ -310,34 +263,6 @@ describe('R-03 registration preview', () => {
 });
 
 describe('R-04 verse entitlements and runtime', () => {
-  it('maps userGenesis/userPreorder/claim state (msg.sender read carries the account)', async () => {
-    const { repo, port } = setup();
-    const p = port(11155111);
-    p.enqueue('userGenesisData', [100n, false, false]);
-    p.enqueue('userPreorderData', [50n, 0n, false]);
-    p.enqueue('normalYTClaimed', true);
-    p.enqueue('claimablePreorderMemecoin', 25n);
-    p.enqueue('pendingAuxiliaryGovFeeStates', [1n, 2n]);
-    const r = await repo.getGenesisEntitlements(11155111, 21n, USER);
-    expect(r).toEqual({
-      status: 'ok',
-      data: {
-        genesisFund: 100n,
-        genesisIsRefunded: false,
-        genesisIsRedeemed: false,
-        preorderFunds: 50n,
-        preorderClaimedMemecoin: 0n,
-        preorderIsRefunded: false,
-        normalYTClaimed: true,
-        claimablePreorderMemecoin: 25n,
-        pendingUAssetFee: 1n,
-        pendingPTFee: 2n,
-      },
-    });
-    const claimable = p.received.find((s) => s.functionName === 'claimablePreorderMemecoin')!;
-    expect(claimable.account).toBe(USER);
-  });
-
   it('getAccountGenesisFunds sums the normal leg and the on-chain leveraged conversion', async () => {
     const { repo, port } = setup();
     const p = port(11155111);
@@ -433,7 +358,7 @@ describe('R-04 verse financials (preorder ratio / min success / leverage market)
   });
 });
 
-describe('PSM / USR vault / CDP reads (rates & capacity)', () => {
+describe('PSM reads (rates & capacity)', () => {
   it('maps PSM tin/tout/stockCap/netMinted', async () => {
     const { repo, port } = setup();
     const p = port(11155111);
@@ -456,53 +381,12 @@ describe('PSM / USR vault / CDP reads (rates & capacity)', () => {
       stockCap: 100n,
     });
   });
-
-  it('maps USR vault state with optional account holdings', async () => {
-    const { repo, port } = setup();
-    const p = port(11155111);
-    p.enqueue('usrRate', 0n);
-    p.enqueue('accrualIndex', 1n * 10n ** 18n);
-    p.enqueue('totalAssets', 500n);
-    p.enqueue('asset', '0xuusd');
-    p.enqueue('balanceOf', 12n);
-    p.enqueue('convertToAssets', 24n);
-    const r = await repo.getUsrVaultState(11155111, '0xvault', USER);
-    expect(r).toEqual({
-      status: 'ok',
-      data: {
-        vault: '0xvault',
-        asset: '0xuusd',
-        usrRate: 0n,
-        accrualIndex: 1n * 10n ** 18n,
-        totalAssets: 500n,
-        account: { address: USER, shares: 12n, assets: 24n },
-      },
-    });
-  });
-
-  it('maps a CDP position tuple', async () => {
-    const { repo, port } = setup();
-    const p = port(11155111);
-    p.enqueue('positions', [USER, 100n, 80n, 2n, 0n]);
-    const r = await repo.getCdpPosition(11155111, '0xsp', 7n);
-    expect(r).toEqual({
-      status: 'ok',
-      data: {
-        positionId: 7n,
-        owner: USER,
-        syStaked: 100n,
-        principalDebt: 80n,
-        accruedInterest: 2n,
-        lastRate: 0n,
-      },
-    });
-  });
 });
 
 describe('structured unavailable states (never throws, never falls back)', () => {
   it('not-configured when the chain has no provisioned port', async () => {
     const { repo } = setup();
-    const r = await repo.getAccountState(11155111, USER);
+    const r = await repo.getSafeBlockNumber(11155111);
     expect(r).toMatchObject({ status: 'unavailable', reason: 'not-configured' });
   });
 

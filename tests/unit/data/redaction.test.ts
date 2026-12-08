@@ -16,7 +16,6 @@ const RPC_ENV = {
 };
 
 const CHAIN = 421614;
-const ADDRESS = '0x1111111111111111111111111111111111111111';
 const PROVIDER_URL = 'https://arb-sepolia.g.alchemy.com/v2/SECRET-KEY-123';
 
 function throwingPort(): RpcPort {
@@ -44,7 +43,7 @@ describe('RPC error redaction', () => {
       (chainId) => resolveOutrunChain(chainId, RPC_ENV),
     );
 
-    const result = await repo.getAccountState(CHAIN, ADDRESS);
+    const result = await repo.getSafeBlockNumber(CHAIN);
     expect(result.status).toBe('unavailable');
     if (result.status !== 'unavailable') return;
     expect(result.detail).not.toContain('SECRET-KEY-123');

@@ -57,7 +57,6 @@ describe('onchain adapter seam', () => {
     const adapter = await import('../../../lib/data/onchain-source');
     const surface = [
       'PROTECTION_WINDOW_MS',
-      'getSnapshot',
       'getVerse',
       'getVerseReadState',
       'getChains',
@@ -102,7 +101,6 @@ describe('onchain adapter seam', () => {
   it('exposes the chain-scoped row getters alongside the snapshot surface', async () => {
     const adapter = await import('../../../lib/data/onchain-source');
     expect(adapter).toHaveProperty('getChainVerses');
-    expect(adapter).toHaveProperty('getVerseChainIds');
     expect(adapter).toHaveProperty('getChainVersePage');
   });
 });
@@ -206,26 +204,6 @@ describe('getChainVerses chain-scoped rows', () => {
     // participants 1 + 1 — one outage never blanks the all-chain slots.
     expect(rows[0]!.omniRaised).toBe(4);
     expect(rows[0]!.omniParticipantCount).toBe(2);
-  });
-
-  it('snapshot keeps one canonical row per verse (governance chain); chain ids list the indexed chains', async () => {
-    const adapter = await import('../../../lib/data/onchain-source');
-    perChain({
-      421614: [view(421614, 1n, { genesis: 1n * E, leveraged: 0n, preorder: 0n }, 1)],
-      84532: null,
-      11155111: [
-        view(11155111, 1n, { genesis: 3n * E, leveraged: 0n, preorder: 0n }, 1),
-        view(11155111, 2n, { genesis: 0n, leveraged: 0n, preorder: 2n * E }, 4),
-      ],
-    });
-    const snapshot = await adapter.getSnapshot();
-    expect(snapshot.verses.map((verse) => verse.id)).toEqual(['1', '2']);
-    // verse 1: governance-chain (11155111) canonical row — local 11155111 state, not the 1+3 sum
-    expect(snapshot.verses[0]!.chainId).toBe(11155111);
-    expect(snapshot.verses[0]!.normalRaised).toBe(3);
-    expect(snapshot.verses[0]!.participantCount).toBe(1);
-    expect(snapshot.verses[1]!.preorderRaised).toBe(2);
-    expect(await adapter.getVerseChainIds()).toEqual([421614, 11155111]);
   });
 
   it('an unrepresentable timestamp degrades its own slot instead of failing the list', async () => {

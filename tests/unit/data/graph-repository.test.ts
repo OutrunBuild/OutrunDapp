@@ -200,14 +200,12 @@ describe('① silent degrade: index lag never changes the payload', () => {
 
 describe('② RPC-authoritative fields never come from the graph', () => {
   const FORBIDDEN = /balance|allowance|delegation|nonce|receipt|codehash|accountcode/i;
-  it('verse/home/history views carry no balance/allowance/code/receipt keys', async () => {
+  it('verse/home views carry no balance/allowance/code/receipt keys', async () => {
     const { repo } = setup();
     const summaries = await repo.getVerseSummaries(421614);
     const metrics = await repo.getHomeMetrics(421614);
-    const history = await repo.getParticipationHistory(421614, '0xa');
-    const referral = await repo.getReferralHistory(421614, '0xa');
     const replacer = (_k: string, v: unknown) => (typeof v === 'bigint' ? v.toString() : v);
-    for (const result of [summaries, metrics, history, referral]) {
+    for (const result of [summaries, metrics]) {
       expect(result.status).toBe('ok');
       expect(JSON.stringify(result, replacer)).not.toMatch(FORBIDDEN);
     }

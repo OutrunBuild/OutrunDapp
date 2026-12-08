@@ -117,20 +117,6 @@ export type HomeMetricsView = {
   participationTotal: bigint;
 };
 
-export type ParticipationHistoryView = {
-  chainId: number;
-  genesis: Array<{ verseId: bigint; payer: string; depositer: string; amount: bigint; at: bigint }>;
-  preorder: Array<{ verseId: bigint; caller: string; user: string; amount: bigint; at: bigint }>;
-  leveraged: Array<{ verseId: bigint; payer: string; user: string; amount: bigint; at: bigint }>;
-  claims: Array<{ verseId: bigint; kind: string; receiver: string; at: bigint }>;
-};
-
-export type ReferralHistoryView = {
-  chainId: number;
-  accrued: Array<{ currency: string; amount: bigint; at: bigint }>;
-  claimed: Array<{ currency: string; amount: bigint; at: bigint }>;
-};
-
 const META_FRAGMENT = '_meta { block { number } hasIndexingErrors }';
 
 type VerseRow = {
@@ -442,11 +428,6 @@ export interface GraphOnchainRepository {
   getDeployedVerseIds(
     chainId: number,
   ): Promise<DataResult<{ verseIds: string[]; complete: boolean }>>;
-  getParticipationHistory(
-    chainId: number,
-    address: string,
-  ): Promise<DataResult<ParticipationHistoryView>>;
-  getReferralHistory(chainId: number, referrer: string): Promise<DataResult<ReferralHistoryView>>;
   /** DAO tab sidecar: one cycle's finalized status (RPC has no view for it) and the governor's
    *  proposal counts. Cycle not yet indexed → finalized=false (the tab's own timing hides the
    *  finalize button until endTime anyway). */
@@ -542,14 +523,6 @@ export const LIST_DOC_PREFIXES: readonly string[] = [
  *  A document missing from all three lists fails the coverage contract test — that is the
  *  point of the list: a new document must be classified, never silently forgotten. */
 export const NOT_INVALIDATED: ReadonlyMap<string, string> = new Map([
-  [
-    'ParticipationHistory',
-    'address-keyed and consumed by no production read today (interface + tests only); a flush would refetch every reader’s history for one address’s write',
-  ],
-  [
-    'ReferralHistory',
-    'address-keyed, same as ParticipationHistory: no production consumer moves on a write',
-  ],
   [
     'VaultAccrualBefore',
     'moved by keeper accrual (AccumulateYields), which no site write performs',
@@ -1370,101 +1343,6 @@ class GraphRepository implements GraphOnchainRepository {
     return ok({
       verseIds: r.data.verses.map((verse) => verse.verseId),
       complete: r.data.verses.length < 1000,
-    });
-  }
-
-  async getParticipationHistory(
-    chainId: number,
-    address: string,
-  ): Promise<DataResult<ParticipationHistoryView>> {
-    const r = await this.querySilently<{
-      genesisParticipations: Array<GenesisRow & { blockTimestamp: string }>;
-      preorderParticipations: Array<PreorderRow & { blockTimestamp: string }>;
-      leveragedGenesisParticipations: Array<LeveragedRow & { blockTimestamp: string }>;
-      participationClaims: Array<{
-        verseId: string;
-        kind: string;
-        receiver: string;
-        blockTimestamp: string;
-      }>;
-    }>(
-      chainId,
-      `query ParticipationHistory($address: Bytes!) {
-        genesisParticipations(first: 1000, where: { depositer: $address }) { verseId payer depositer amount blockTimestamp }
-        preorderParticipations(first: 1000, where: { user: $address }) { verseId caller user amountInUAsset blockTimestamp }
-        leveragedGenesisParticipations(first: 1000, where: { user: $address }) { verseId payer user amount blockTimestamp }
-        participationClaims(first: 1000, where: { receiver: $address }) { verseId kind receiver blockTimestamp }
-        ${META_FRAGMENT}
-      }`,
-      { address },
-    );
-    if (r.status !== 'ok') return r;
-    const d = r.data;
-    return ok({
-      chainId,
-      genesis: d.genesisParticipations.map((row) => ({
-        verseId: BigInt(row.verseId),
-        payer: row.payer,
-        depositer: row.depositer,
-        amount: BigInt(row.amount),
-        at: BigInt(row.blockTimestamp),
-      })),
-      preorder: d.preorderParticipations.map((row) => ({
-        verseId: BigInt(row.verseId),
-        caller: row.caller,
-        user: row.user,
-        amount: BigInt(row.amountInUAsset),
-        at: BigInt(row.blockTimestamp),
-      })),
-      leveraged: d.leveragedGenesisParticipations.map((row) => ({
-        verseId: BigInt(row.verseId),
-        payer: row.payer,
-        user: row.user,
-        amount: BigInt(row.amount),
-        at: BigInt(row.blockTimestamp),
-      })),
-      claims: d.participationClaims.map((row) => ({
-        verseId: BigInt(row.verseId),
-        kind: row.kind,
-        receiver: row.receiver,
-        at: BigInt(row.blockTimestamp),
-      })),
-    });
-  }
-
-  async getReferralHistory(
-    chainId: number,
-    referrer: string,
-  ): Promise<DataResult<ReferralHistoryView>> {
-    const r = await this.querySilently<{
-      referralRebates: Array<{
-        kind: string;
-        currency: string;
-        amount: string;
-        blockTimestamp: string;
-      }>;
-    }>(
-      chainId,
-      `query ReferralHistory($referrer: Bytes!) {
-        referralRebates(first: 1000, where: { referrer: $referrer }) { kind currency amount blockTimestamp }
-        ${META_FRAGMENT}
-      }`,
-      { referrer },
-    );
-    if (r.status !== 'ok') return r;
-    const d = r.data;
-    const map = (kind: string) =>
-      d.referralRebates
-        .filter((row) => row.kind === kind)
-        .map((row) => ({
-          currency: row.currency,
-          amount: BigInt(row.amount),
-          at: BigInt(row.blockTimestamp),
-        }));
-    return ok({
-      chainId,
-      accrued: map('accrued'),
-      claimed: map('claimed'),
     });
   }
 

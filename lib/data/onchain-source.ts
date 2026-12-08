@@ -777,13 +777,10 @@ export type ChainVersePage = {
   chainIds: number[];
 };
 
-/** Single-build loader: one fan-out builds the chain rows, the canonical snapshot rows, the
- * chain option set, and the raw views for the detail overlay — every page getter below reads
- * from one build, never a second subgraph pull. */
+/** Single-build loader: one fan-out builds the chain rows and the raw views for the detail
+ *  overlay — every page getter below reads from one build, never a second subgraph pull. */
 async function buildChainRows(): Promise<{
   rows: Verse[];
-  canonical: Verse[];
-  chainIds: number[];
   views: Map<string, VerseSummaryView>;
 }> {
   // three per-chain subgraph round trips are independent — fan out instead of serializing
@@ -803,7 +800,6 @@ async function buildChainRows(): Promise<{
     }
   }
   const rows: Verse[] = [];
-  const canonical: Verse[] = [];
   const views = new Map<string, VerseSummaryView>();
   // List rows need the same raised/threshold progress as detail rows (fundMetaDatas is
   // per-uAsset RPC, not a subgraph field): resolve one threshold per distinct chain+uAsset
@@ -841,7 +837,6 @@ async function buildChainRows(): Promise<{
       omniPreorder,
     );
     const groupRows: Verse[] = [];
-    let canonicalRow: Verse | null = null;
     for (const view of group) {
       const row = withListProgress(
         {
@@ -855,57 +850,20 @@ async function buildChainRows(): Promise<{
         thresholds.get(`${view.chainId}:${view.uAsset.toLowerCase()}`),
       );
       groupRows.push(row);
-      if (view === canonicalView) canonicalRow = row;
     }
-    const fallbackRow = toVerse(canonicalView);
-    const canonicalVerse = canonicalRow ?? {
-      ...fallbackRow,
-      participationSize: omniRaised,
-      omniRaised,
-      deployedChainIds,
-      marketCapUsd: await verseMarketCapUsd(
-        fallbackRow.stage,
-        fallbackRow.raiseAsset,
-        omniGenesisDebt,
-        omniPreorder,
-      ),
-    };
-    return { id, canonicalView, groupRows, canonicalVerse };
+    return { id, canonicalView, groupRows };
   };
   const built = await Promise.all([...byVerseId].map(buildVerseRows));
   // Promise.all preserves input order, so rows keep the byVerseId order.
-  for (const { id, canonicalView, groupRows, canonicalVerse } of built) {
+  for (const { id, canonicalView, groupRows } of built) {
     views.set(id, canonicalView);
     views.set(snapshotKey(id, canonicalView.chainId), canonicalView);
     rows.push(...groupRows);
-    canonical.push(canonicalVerse);
   }
   // Merge, never replace: detail renders hold selected-chain views (snapshotKey) whose
   // lifecycle is the detail getter's own getVerse call — a list build must not drop them.
   for (const [key, view] of views) rememberSnapshotView(key, view);
-  return {
-    rows,
-    canonical,
-    chainIds: [...new Set(rows.map((row) => row.chainId))].sort((a, b) => a - b),
-    views,
-  };
-}
-
-export async function getSnapshot() {
-  const { canonical } = await buildChainRows();
-  // The snapshot keeps one row per verse (governance-chain canonical) so every existing
-  // consumer — home metrics, detail page, portfolio lookups — is untouched; the discovery
-  // browser reads the full chain-scoped rows via getChainVerses directly
-  const verses = canonical;
-  return {
-    timeAnchor: new Date().toISOString(),
-    verses,
-    assets: deployedAssets(),
-    // One KPI-band shape for every consumer: the snapshot mirrors getHomeMetrics() instead of
-    // carrying its own derived totals.
-    homeMetrics: await getHomeMetrics(),
-    displayAccount: { address: '', sourceRef: 'onchain:wallet' },
-  };
+  return { rows, views };
 }
 
 /** Chain-scoped verse rows: one row per (verse, registered chain). The row's local legs
@@ -916,11 +874,6 @@ export async function getSnapshot() {
  * settles its own genesis independently. A chain whose subgraph failed contributes no rows. */
 export async function getChainVerses(): Promise<Verse[]> {
   return (await buildChainRows()).rows;
-}
-
-/** Chain ids that have at least one indexed verse — the discovery chain filter's option set */
-export async function getVerseChainIds(): Promise<number[]> {
-  return (await buildChainRows()).chainIds;
 }
 
 /** Derived-sort list cache: the full filtered list must be enriched (prices, supply, volume,

@@ -34,7 +34,6 @@ import {
   stakingPositionAbi,
   swapRouterAbi,
   syReadAbi,
-  usrVaultAbi,
   yieldVaultAbi,
   incentivizerAbi,
 } from '../web3/abis';
@@ -71,22 +70,12 @@ const spec = (
 // §9.1 ViewModels (already-mapped contract reads; pages never see ABI tuples)
 // ---------------------------------------------------------------------------
 
-export type AccountStateView = {
-  address: string;
-  nativeBalance: bigint;
-  nonce: number;
-  /** EIP-7702 delegation state read from eth_getCode (§6.5 detection order) */
-  delegation: 'eoa' | 'kernel-delegated' | 'unsupported-delegation' | 'contract';
-};
-
 export type TokenBalanceView = {
   address: string;
   symbol: string;
   decimals: number;
   balance: bigint;
 };
-
-export type AllowanceView = { token: string; spender: string; amount: bigint };
 
 export type FaucetTokenView = {
   address: string;
@@ -136,20 +125,6 @@ export type RegistrationPreviewView = {
   lockupDays: number;
 };
 
-export type GenesisEntitlementsView = {
-  genesisFund: bigint;
-  genesisIsRefunded: boolean;
-  genesisIsRedeemed: boolean;
-  preorderFunds: bigint;
-  preorderClaimedMemecoin: bigint;
-  preorderIsRefunded: boolean;
-  normalYTClaimed: boolean;
-  /** msg.sender-scoped read: the account must ride on the eth_call from-address */
-  claimablePreorderMemecoin: bigint;
-  pendingUAssetFee: bigint;
-  pendingPTFee: bigint;
-};
-
 export type VerseRuntimeView = {
   /** Launcher Stage enum: 0 Genesis / 1 Refund / 2 Locked / 3 Unlocked */
   stage: 'genesis' | 'refund' | 'locked' | 'unlocked';
@@ -183,24 +158,6 @@ export type PsmStateView = {
   toutWad: bigint;
   stockCap: bigint;
   netMinted: bigint;
-};
-
-export type UsrVaultStateView = {
-  vault: string;
-  asset: string;
-  usrRate: bigint;
-  accrualIndex: bigint;
-  totalAssets: bigint;
-  account?: { address: string; shares: bigint; assets: bigint };
-};
-
-export type CdpPositionView = {
-  positionId: bigint;
-  owner: string;
-  syStaked: bigint;
-  principalDebt: bigint;
-  accruedInterest: bigint;
-  lastRate: bigint;
 };
 
 /** Staking-path pay asset (R-04): one SP depositable token with its live anchor preview */
@@ -260,8 +217,6 @@ export type SwapQuoteView = {
 };
 
 export interface OnchainRepository {
-  /** Balances/allowances/nonce/EIP-7702 code (§9.1) */
-  getAccountState(chainId: number, address: string): Promise<DataResult<AccountStateView>>;
   getTokenBalances(
     chainId: number,
     address: string,
@@ -278,12 +233,6 @@ export interface OnchainRepository {
     token: string,
     owners: readonly string[],
   ): Promise<DataResult<Map<string, bigint>>>;
-  getAllowances(
-    chainId: number,
-    owner: string,
-    spender: string,
-    tokens: readonly string[],
-  ): Promise<DataResult<AllowanceView[]>>;
   /** RPC head block minus the chain's safeBlockLag (finalityPolicy) */
   getSafeBlockNumber(chainId: number): Promise<DataResult<number>>;
   getTransactionReceipt(chainId: number, hash: string): Promise<DataResult<ReceiptView | null>>;
@@ -294,12 +243,6 @@ export interface OnchainRepository {
   getReferralSnapshot(chainId: number, referrer: string): Promise<DataResult<ReferralSnapshotView>>;
   /** R-03 launch: symbol gate + duration bounds from the registration hub chain */
   getRegistrationPreview(symbol: string): Promise<DataResult<RegistrationPreviewView>>;
-  /** R-04 verse: user entitlements/claim state */
-  getGenesisEntitlements(
-    chainId: number,
-    verseId: bigint,
-    account: string,
-  ): Promise<DataResult<GenesisEntitlementsView>>;
   /** R-04 verse: account's equivalent genesis funds on one chain (normal + leveraged debt
    *  principal) in uAsset base units — the per-chain leg of the all-chain 「你的参与」 sum.
    *  Mirrors the client-side readGenesisParticipation (launcher + POLend multicall). */
@@ -336,17 +279,6 @@ export interface OnchainRepository {
   ): Promise<DataResult<VerseFinancialsView>>;
   /** Rates/capacity reads (§9.1) */
   getPsmState(chainId: number, psm: string): Promise<DataResult<PsmStateView>>;
-  getUsrVaultState(
-    chainId: number,
-    vault: string,
-    account?: string,
-  ): Promise<DataResult<UsrVaultStateView>>;
-  /** CDP position detail on a named OutrunStakingPosition deployment (id discovery is Graph-side) */
-  getCdpPosition(
-    chainId: number,
-    stakingPosition: string,
-    positionId: bigint,
-  ): Promise<DataResult<CdpPositionView>>;
   /** R-04 stake route: SP instances bound to the family uAsset + their SY depositable tokens */
   getStakeSources(chainId: number, uAsset: string): Promise<DataResult<StakeSourceView[]>>;
   /** R-04 trade desk quote via MemeverseUniswapHookLens (pool key comes from verse metadata).
@@ -475,31 +407,6 @@ class RpcOnchainRepository implements OnchainRepository {
     }
   }
 
-  async getAccountState(chainId: number, address: string): Promise<DataResult<AccountStateView>> {
-    const c = this.chain(chainId);
-    if (c.status !== 'ok') return c;
-    const { port, config } = c.data;
-    return this.guard(async () => {
-      const [nativeBalance, nonce, code] = await Promise.all([
-        port.getBalance(address),
-        port.getTransactionCount(address),
-        port.getCode(address),
-      ]);
-      // §6.5 detection order: empty=EOA; 0xef0100-prefixed=7702 delegation (Kernel when the suffix
-      // address matches the manifest, otherwise unsupported); other non-empty=plain contract
-      let delegation: AccountStateView['delegation'] = 'contract';
-      if (code === '0x') delegation = 'eoa';
-      else if (code.startsWith('0xef0100')) {
-        const implementation = '0x' + code.slice('0xef0100'.length).padStart(40, '0');
-        delegation =
-          implementation.toLowerCase() === config.kernel7702Implementation.toLowerCase()
-            ? 'kernel-delegated'
-            : 'unsupported-delegation';
-      }
-      return { address, nativeBalance, nonce, delegation };
-    });
-  }
-
   async getTokenBalances(
     chainId: number,
     address: string,
@@ -570,24 +477,6 @@ class RpcOnchainRepository implements OnchainRepository {
         owners.map((owner) => spec(token, erc20ReadAbi, 'balanceOf', [owner])),
       );
       return new Map(owners.map((owner, i) => [owner.toLowerCase(), raw[i] as bigint]));
-    });
-  }
-
-  async getAllowances(
-    chainId: number,
-    owner: string,
-    spender: string,
-    tokens: readonly string[],
-  ): Promise<DataResult<AllowanceView[]>> {
-    const c = this.chain(chainId);
-    if (c.status !== 'ok') return c;
-    const { port } = c.data;
-    if (tokens.length === 0) return ok([]);
-    return this.guard(async () => {
-      const raw = await port.multicall(
-        tokens.map((token) => spec(token, erc20ReadAbi, 'allowance', [owner, spender])),
-      );
-      return raw.map((amount, i) => ({ token: tokens[i]!, spender, amount: amount as bigint }));
     });
   }
 
@@ -744,47 +633,6 @@ class RpcOnchainRepository implements OnchainRepository {
       minDurationDays: Number(minDays),
       maxDurationDays: Number(maxDays),
       lockupDays: FIXED_LOCKUP_DAYS,
-    });
-  }
-
-  async getGenesisEntitlements(
-    chainId: number,
-    verseId: bigint,
-    account: string,
-  ): Promise<DataResult<GenesisEntitlementsView>> {
-    const c = this.chain(chainId);
-    if (c.status !== 'ok') return c;
-    const launcher = this.requireContract(c.data.config, 'MemeverseLauncher');
-    if (launcher.status !== 'ok') return launcher;
-    const { port } = c.data;
-    const raw = await this.guard(() =>
-      port.multicall([
-        spec(launcher.data, launcherAbi, 'userGenesisData', [verseId, account]),
-        spec(launcher.data, launcherAbi, 'userPreorderData', [verseId, account]),
-        spec(launcher.data, launcherAbi, 'normalYTClaimed', [verseId, account]),
-        spec(launcher.data, launcherAbi, 'claimablePreorderMemecoin', [verseId], account),
-        spec(launcher.data, launcherAbi, 'pendingAuxiliaryGovFeeStates', [verseId]),
-      ]),
-    );
-    if (raw.status !== 'ok') return raw;
-    const [genesis, preorder, ytClaimed, claimable, auxFees] = raw.data as [
-      [bigint, boolean, boolean],
-      [bigint, bigint, boolean],
-      boolean,
-      bigint,
-      [bigint, bigint],
-    ];
-    return ok({
-      genesisFund: genesis[0],
-      genesisIsRefunded: genesis[1],
-      genesisIsRedeemed: genesis[2],
-      preorderFunds: preorder[0],
-      preorderClaimedMemecoin: preorder[1],
-      preorderIsRefunded: preorder[2],
-      normalYTClaimed: ytClaimed,
-      claimablePreorderMemecoin: claimable,
-      pendingUAssetFee: auxFees[0],
-      pendingPTFee: auxFees[1],
     });
   }
 
@@ -992,67 +840,6 @@ class RpcOnchainRepository implements OnchainRepository {
       string,
     ];
     return ok({ psm, reserve, uAsset, tinWad, toutWad, stockCap, netMinted });
-  }
-
-  async getUsrVaultState(
-    chainId: number,
-    vault: string,
-    account?: string,
-  ): Promise<DataResult<UsrVaultStateView>> {
-    const c = this.chain(chainId);
-    if (c.status !== 'ok') return c;
-    const { port } = c.data;
-    return this.guard(async () => {
-      const base = await port.multicall([
-        spec(vault, usrVaultAbi, 'usrRate'),
-        spec(vault, usrVaultAbi, 'accrualIndex'),
-        spec(vault, usrVaultAbi, 'totalAssets'),
-        spec(vault, usrVaultAbi, 'asset'),
-        ...(account ? [spec(vault, usrVaultAbi, 'balanceOf', [account])] : []),
-      ]);
-      if (!account) {
-        return {
-          vault,
-          asset: base[3] as string,
-          usrRate: base[0] as bigint,
-          accrualIndex: base[1] as bigint,
-          totalAssets: base[2] as bigint,
-        };
-      }
-      const shares = base[4] as bigint;
-      const assets = (await port.call(
-        spec(vault, usrVaultAbi, 'convertToAssets', [shares]),
-      )) as bigint;
-      return {
-        vault,
-        asset: base[3] as string,
-        usrRate: base[0] as bigint,
-        accrualIndex: base[1] as bigint,
-        totalAssets: base[2] as bigint,
-        account: { address: account, shares, assets },
-      };
-    });
-  }
-
-  async getCdpPosition(
-    chainId: number,
-    stakingPosition: string,
-    positionId: bigint,
-  ): Promise<DataResult<CdpPositionView>> {
-    const c = this.chain(chainId);
-    if (c.status !== 'ok') return c;
-    const raw = await this.guard(() =>
-      c.data.port.call(spec(stakingPosition, stakingPositionAbi, 'positions', [positionId])),
-    );
-    if (raw.status !== 'ok') return raw;
-    const [owner, syStaked, principalDebt, accruedInterest, lastRate] = raw.data as [
-      string,
-      bigint,
-      bigint,
-      bigint,
-      bigint,
-    ];
-    return ok({ positionId, owner, syStaked, principalDebt, accruedInterest, lastRate });
   }
 
   async getStakeSources(chainId: number, uAsset: string): Promise<DataResult<StakeSourceView[]>> {
