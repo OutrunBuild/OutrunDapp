@@ -36,7 +36,7 @@ import {
 } from '@/lib/web3/session-actions'
 import { useParams } from 'next/navigation'
 import { parseVerseIdParam } from '../global/routes'
-import { formatUnits, type Hex } from 'viem'
+import { formatUnits, isAddress, type Hex } from 'viem'
 import {
   estimateBaseUnitsFloor,
   floorDiv,
@@ -54,9 +54,6 @@ import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 
 type RedeemMode = 'redeem' | 'pending' | 'withdraw'
-
-/** EVM address scope (governance chain family = Ethereum/Base/BNB): 0x + 40 hex digits; accepts any casing, no EIP-55 validation */
-const EVM_ADDRESS_RE = /^0x[0-9a-fA-F]{40}$/
 
 /**
  * Yield Vault action cards in two columns: a left column with
@@ -96,10 +93,6 @@ export function VaultActions({
   myShares,
   myMemecoin,
   pendingRedeems,
-  // The account's standing on-chain delegate (vault `delegates(account)`). Not read by the
-  // write: the Delegate-to selector decides the delegatee of a same-chain stake.
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  delegatee,
   governanceChain,
   governanceChainName,
   viewChain,
@@ -120,7 +113,6 @@ export function VaultActions({
   myMemecoin: number | null
   /** Two-step async redemption entries (including the ready split and the remainingMs countdown start; the display layer filters by tab); null=accountless */
   pendingRedeems: Staking['pendingRedeems']
-  delegatee: string | null
   /** Governance chain chainId (the chain hosting the vault) */
   governanceChain: number
   governanceChainName: string
@@ -240,6 +232,9 @@ export function VaultActions({
   const vaultRate = live?.vault?.assetsPerShare ?? assetsPerShare
 
   const wrongChain = connected && pageWalletChain !== governanceWalletChain
+  const stakeCtaLabel = wrongChain
+    ? copy.stakeCrossCta
+    : copy.stakeCta.replace('{symbol}', symbol)
   // Cross-chain stake mode: the page chain is the send origin (its memecoin is what the user
   // holds, and the wallet follows the page), while the vault it lands in is on the governance
   // chain (OutrunBook memeverse/omnichain.md §Cross-chain staking).
@@ -251,7 +246,7 @@ export function VaultActions({
   // custom choice still blocks execution (no silent drop of intent).
   const stakeDelegateBlocked = crossStake
     ? !delegateSelf || delegateAddress !== ''
-    : !delegateSelf && !EVM_ADDRESS_RE.test(delegateAddress)
+    : !delegateSelf && !isAddress(delegateAddress, { strict: false })
   const executionReady =
     center.source === 'real' &&
     connected &&
@@ -536,7 +531,7 @@ export function VaultActions({
       ? redeemValid && toBaseUnits(redeemAmount, redeemExact.decimals) > redeemExact.base
       : mySharesLive != null && redeemParsed > mySharesLive
   const delegateInvalid =
-    !delegateSelf && delegateAddress !== '' && !EVM_ADDRESS_RE.test(delegateAddress)
+    !delegateSelf && delegateAddress !== '' && !isAddress(delegateAddress, { strict: false })
   // Cross-chain fee row: a live quote for the current send shape, debounced like the bridge /
   // create-form quotes. The display read rides the chain-scoped browser RPC (the source-chain
   // quote does not depend on the wallet's chain); the click path re-quotes and funds msg.value
@@ -873,17 +868,6 @@ export function VaultActions({
         ) : null}
         {!connected ? (
           connectCta
-        ) : wrongChain ? (
-          <Button
-            className="swap-panel__cta"
-            {...ctaBusyProps(vaultBusy)}
-            disabled={!vaultBusy && (!stakeValid || stakeOver || stakeDelegateBlocked || !executionReady || tx.running || confirm.open)}
-            onClick={() => {
-              if (!vaultBusy) void startVaultReview('stake')
-            }}
-          >
-            {vaultBusy ? <CtaBusyLabel locale={locale} action={copy.stakeCrossCta} /> : copy.stakeCrossCta}
-          </Button>
         ) : (
           <Button
             className="swap-panel__cta"
@@ -893,9 +877,7 @@ export function VaultActions({
               if (!vaultBusy) void startVaultReview('stake')
             }}
           >
-            {vaultBusy
-              ? <CtaBusyLabel locale={locale} action={copy.stakeCta.replace('{symbol}', symbol)} />
-              : copy.stakeCta.replace('{symbol}', symbol)}
+            {vaultBusy ? <CtaBusyLabel locale={locale} action={stakeCtaLabel} /> : stakeCtaLabel}
           </Button>
         )}
         {wrongChain ? <p className="panel-note">{copy.crossNote}</p> : null}

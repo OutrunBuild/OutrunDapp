@@ -30,7 +30,7 @@ import { getCopy } from '../global/copy'
 import { CtaBusyLabel, ctaBusyProps } from '../global/action-dialogs'
 import { localePath, parseVerseIdParam } from '../global/routes'
 import { formatAmount, formatPercent, ProgressMeter, SourceRef } from '../global/signal-ui'
-import { AMOUNT_MAX_CHARS, amountToInputString, sanitizeAmount } from '../global/amount-input'
+import { AMOUNT_MAX_CHARS, amountToInputString, sanitizeAmount, trimFractionZeros } from '../global/amount-input'
 import { TxProgressDialog } from '../global/tx-progress-dialog'
 import { TxSuccessDialog, type TxSuccessEcho, type TxSuccessRow } from '../global/tx-success-dialog'
 import { useTxSuccessGate } from '../global/use-tx-success'
@@ -808,10 +808,6 @@ export function ParticipationPanel({
     const harnessBalance = harnessBalanceOf(symbol)
     return harnessBalance != null ? formatAmount(harnessBalance, locale) : null
   }
-  // Exact balance as an input-fill string: full precision, trailing fraction zeros trimmed
-  // (the input cap is 40 chars; "1000" must stay "1000", never "1").
-  const trimFractionZeros = (value: string): string =>
-    value.includes('.') ? value.replace(/0+$/, '').replace(/\.$/, '') : value
   const balanceFillOf = (symbol: string): string => {
     const exact = exactBalanceOf(symbol)
     if (exact != null) return trimFractionZeros(formatUnits(exact.base, exact.decimals))

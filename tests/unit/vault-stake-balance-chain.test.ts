@@ -132,7 +132,6 @@ function renderActions(viewChain: number) {
       myShares: null,
       myMemecoin: null,
       pendingRedeems: null,
-      delegatee: null,
       governanceChain: GOVERNANCE,
       governanceChainName: 'Ethereum Sepolia',
       viewChain,

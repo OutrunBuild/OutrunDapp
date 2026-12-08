@@ -122,7 +122,6 @@ export async function VaultPanel({
             myShares={staking.myShares}
             myMemecoin={myMemecoin}
             pendingRedeems={staking.pendingRedeems}
-            delegatee={staking.delegatee}
             governanceChain={verse.governanceChain}
             governanceChainName={verse.governanceChainName}
             viewChain={verse.chainId}
