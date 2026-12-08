@@ -161,7 +161,7 @@ export function VaultActions({
   })
 
   // Wallet-provider account probe: fills the vault's account half — shares,
-  // redeem queue, delegate, plus the page-chain memecoin balance behind Stake. Re-reads when a
+  // redeem queue, plus the page-chain memecoin balance behind Stake. Re-reads when a
   // vault write confirms here. Unconnected renders keep the SSR samples (probe returns null).
   const [settleTick, setSettleTick] = useState(0)
   const prevDisplayRef = useRef<string | null>(null)

@@ -2455,7 +2455,7 @@ export async function getStaking(verseId: string, chainId?: number): Promise<Sta
     totalStaked: Number(read.totalAssets) / 1e18,
     assetsPerShare: Number(read.assetsPerShareBase) / 1e18,
     apr: read.apr,
-    // Account half (shares/queue/delegate) reads through the wallet provider client-side
+    // Account half (shares/queue) reads through the wallet provider client-side
     myShares: null,
     myShareValue: null,
     delegatee: null,

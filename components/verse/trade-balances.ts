@@ -274,7 +274,7 @@ async function probeVerseBalances(deps: ProbeDeps): Promise<VerseBalances> {
 
   // Batch 3 — balances + decimals for every leg, the LP pools' total supplies, the vault's
   // account cluster and its queue sweep, all in one eth_call
-  // (≤ 2×10 leg + 4 lp supply + 5+1 vault + 16 queue ≤ 50).
+  // (≤ 2×10 leg + 4 lp supply + 4+1 vault + 16 queue ≤ 50).
   // The queue is a fixed 16-deep sweep: no length getter exists, idle accounts decode 0
   // on the first entry and the mapping below stops there.
   const calls: ProbeCall[] = []
@@ -357,7 +357,7 @@ async function probeVerseBalances(deps: ProbeDeps): Promise<VerseBalances> {
     }
   }
 
-  // Vault account state: shares/delegate/claimable + the redeem queue with maturity
+  // Vault account state: shares/claimable + the redeem queue with maturity
   // split. The vault is an optional leg — any failed slot in its cluster degrades to the
   // null vault slot instead of blanking the balance rows.
   let vault: VerseBalances['vault'] = null
