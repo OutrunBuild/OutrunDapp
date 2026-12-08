@@ -47,11 +47,9 @@ const H = vi.hoisted(() => ({
   live: {
     viewChainId: 421614,
     dataChainId: 421614,
-    landedChains: [421614],
     chainRow: null,
     aggregates: null,
     writeNonce: 0,
-    probe: () => undefined,
     afterWrite: () => undefined,
   },
 }));

@@ -102,10 +102,6 @@ type ClaimCenterState = {
    *  pages — the cards inside follow their data instead of gating the tab. A mount outside the
    *  provider reads no state at all and hides the tab (fail-safe). */
   tabAvailable: boolean
-  /** Dialog-open retention (panel mirrors tx.active/successOpen up). Nothing gates on it:
-   *  the fifth tab is standing, so the flag has no reader — a toggle only re-creates this
-   *  context value. */
-  setTabRetention: (retain: boolean) => void
 }
 
 const ClaimCenterContext = createContext<ClaimCenterState | null>(null)
@@ -152,7 +148,6 @@ export function ClaimCenterProvider({
   // read-after-write race; without the subscription a stale round pinned the pre-claim
   // numbers until a focus re-read.
   const writeNonce = useVerseWriteNonce()
-  const [tabRetention, setTabRetention] = useState(false)
   const refresh = useCallback(() => setReadNonce((nonce) => nonce + 1), [])
 
   // Focus re-read: a stalled or failed testnet RPC read recovers without a manual reload
@@ -488,7 +483,6 @@ export function ClaimCenterProvider({
     }
   }, [eligible, providerReader, readDeps, verseIdParam, memecoinSymbol, uAssetSymbol, center.address])
 
-  const liveRows = useMemo(() => (live == null ? [] : deriveClaimRows(live)), [live])
   const state = useMemo<ClaimCenterState>(
     () => ({
       live,
@@ -501,9 +495,8 @@ export function ClaimCenterProvider({
       // face — the panel stays mounted for the life-long sweep trigger and the per-user
       // claim entries alike.
       tabAvailable: true,
-      setTabRetention,
     }),
-    [live, liveKnown, liveFailed, refresh, eligible, liveRows, tabRetention, center.source],
+    [live, liveKnown, liveFailed, refresh, eligible, center.source],
   )
   return <ClaimCenterContext.Provider value={state}>{children}</ClaimCenterContext.Provider>
 }
@@ -736,14 +729,6 @@ export function ClaimCenterPanel({
   const tx = useTxCenter()
   const confirm = useTxConfirm(locale, tx)
   const { successOpen, setSuccessOpen, receipt } = useTxSuccessGate(tx)
-  // Dialog-open retention, dialog-scoped: the panel reports tx.active or an open success
-  // dialog up for as long as either holds. With the fifth tab standing nothing gates on the
-  // flag — the panel stays mounted with or without it.
-  const retainTab = tx.active || successOpen
-  useEffect(() => {
-    ctx?.setTabRetention(retainTab)
-    return () => ctx?.setTabRetention(false)
-  }, [retainTab, ctx?.setTabRetention])
   // Receipt legs snapshotted at the click (pendingRow closes with the receipt).
   const [claimRows, setClaimRows] = useState<TxSuccessRow[]>([])
   const [pendingRow, setPendingRow] = useState<ClaimRow | null>(null)

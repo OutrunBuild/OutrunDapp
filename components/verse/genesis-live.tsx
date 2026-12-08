@@ -37,20 +37,15 @@ export type VerseLiveValue = {
   viewChainId: number
   /** Canonical chain id — the chain the SSR props (incl. `preorderRemainingBase`) describe. */
   dataChainId: number
-  /** The verse's landed set (fallback: the canonical chain alone). */
-  landedChains: readonly number[]
   /** SSR baseline row for the view chain; null = the source carries no row for it, so the
    *  canonical props stand. */
   chainRow: VerseChainAggregates | null
-  /** Latest probe read with its chain (chain-scoped truth); null until a probe lands. */
-  aggregates: (VerseAggregatesLedger & { chainId: number }) | null
+  /** Latest probe read (chain-scoped truth); null until a probe lands. */
+  aggregates: VerseAggregatesLedger | null
   /** Bumps ONLY when a participation confirms in this tab — account-scoped client readers
    *  (「你的参与」) use it as their post-write refresh signal. Baseline probes (connect/chain
    *  moves) never bump it: they change no personal ledger. */
   writeNonce: number
-  /** Baseline probe (page-chain moves): fire-and-forget read of the view chain's
-   *  aggregates; a failed read keeps the baselines. */
-  probe: () => void
   /** Post-write probe: bumps writeNonce then reads — the same RPC that confirmed the
    *  receipt, so the numbers move immediately on confirmation. */
   afterWrite: () => void
@@ -59,11 +54,9 @@ export type VerseLiveValue = {
 const FALLBACK: VerseLiveValue = {
   viewChainId: 0,
   dataChainId: 0,
-  landedChains: [],
   chainRow: null,
   aggregates: null,
   writeNonce: 0,
-  probe: () => {},
   afterWrite: () => {},
 }
 
@@ -134,7 +127,7 @@ export function VerseLiveProvider({
           BigInt(verseId),
         )
         if (seq !== probeSeq.current) return
-        setAggregates({ ...next, chainId: viewChainId })
+        setAggregates(next)
       } catch {
         // Degrade keeps the SSR baselines; no user-facing error for a refresh read.
       }
@@ -158,14 +151,12 @@ export function VerseLiveProvider({
     () => ({
       viewChainId,
       dataChainId,
-      landedChains,
       chainRow,
       aggregates,
       writeNonce,
-      probe,
       afterWrite,
     }),
-    [viewChainId, dataChainId, landedChains, chainRow, aggregates, writeNonce, probe, afterWrite],
+    [viewChainId, dataChainId, chainRow, aggregates, writeNonce, afterWrite],
   )
   return <VerseLiveContext.Provider value={value}>{children}</VerseLiveContext.Provider>
 }

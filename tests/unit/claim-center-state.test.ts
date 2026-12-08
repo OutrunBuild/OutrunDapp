@@ -222,7 +222,7 @@ function renderCenter() {
 
 /** Provider + VerseTabs integration: the claim item's visibility is a VerseTabs concern
  *  (useClaimTabAvailable), so the visibility tests need the real tab bar — plus the real
- *  panel in the claim slot, which pushes setTabRetention up while a dialog is open. */
+ *  panel in the claim slot. */
 function renderCenterWithTabs(initialTab?: 'claim') {
   render(
     createElement(ClaimCenterProvider, {
