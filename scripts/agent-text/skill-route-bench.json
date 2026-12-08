@@ -170,6 +170,41 @@
       "allow": []
     },
     {
+      "task": "把首屏优化到 100 倍，响应不变，用实验证明",
+      "expect": ["delusional-mode"],
+      "allow": []
+    },
+    {
+      "task": "这个模块太大，删掉一半代码，行为不变",
+      "expect": ["delusional-mode"],
+      "allow": []
+    },
+    {
+      "task": "不要只加缓存，从结构上把延迟降一个数量级",
+      "expect": ["delusional-mode"],
+      "allow": []
+    },
+    {
+      "task": "把大目标拆成季度 OKR",
+      "expect": [],
+      "allow": []
+    },
+    {
+      "task": "清理未使用的依赖",
+      "expect": [],
+      "allow": []
+    },
+    {
+      "task": "给首屏瘦身，减小包体积",
+      "expect": [],
+      "allow": ["vercel-react-best-practices"]
+    },
+    {
+      "task": "常规性能优化，延迟降低 10%",
+      "expect": [],
+      "allow": []
+    },
+    {
       "task": "修完这个 bug 后，补一条属性测试，防止同类复发",
       "expect": ["property-invariants"],
       "allow": []
