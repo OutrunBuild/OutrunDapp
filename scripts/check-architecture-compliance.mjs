@@ -162,7 +162,6 @@ if (!existsSync('app')) {
     'app/ exists: this checker does not statically scan the RSC/Client import boundary; check 5 only scans the built client bundle for leaked server env names',
   );
 }
-deferred.push();
 
 // 4) click-path budget: components resolve write sessions only through write-session.ts
 if (existsSync('components')) {

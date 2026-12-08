@@ -66,8 +66,6 @@ if (requirePackage) {
     if (pkg.packageManager !== 'pnpm@11.24.0')
       problems.push(`packageManager ${pkg.packageManager} != pnpm@11.24.0`);
   }
-} else if (!existsSync('package.json')) {
-  console.log('note: no frontend workspace yet — package checks deferred (no package.json yet)');
 }
 
 console.log(

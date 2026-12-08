@@ -33,7 +33,5 @@ if (!checkOnly) {
 // frozen install (requires lockfile; workspaces only)
 if (existsSync('pnpm-lock.yaml')) {
   run('pnpm', ['install', '--frozen-lockfile']);
-} else {
-  console.log('no pnpm-lock.yaml yet — runtime bootstrap complete, install deferred');
 }
 console.log(`bootstrap ok: corepack ${cv}, node ${process.version}`);
