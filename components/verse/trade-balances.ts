@@ -118,7 +118,6 @@ export type VerseBalances = {
   /** Yield vault account state; null=the verse has no vault or the read failed */
   vault: {
     shares: number
-    delegatee: string | null
     /** Vault-wide share rate (convertToAssets(1e18), same formula as the server snapshot);
      *  null=read failed — the rate rows keep the SSR value */
     assetsPerShare: number | null
@@ -297,11 +296,10 @@ async function probeVerseBalances(deps: ProbeDeps): Promise<VerseBalances> {
   }
   const vaultAddr = verse.yieldVault
   const hasVault = vaultAddr != null && vaultAddr !== ZERO_ADDRESS
-  const vaultIdx = { shares: -1, delegates: -1, claimable: -1, delay: -1, decimals: -1, rate: -1 }
+  const vaultIdx = { shares: -1, claimable: -1, delay: -1, decimals: -1, rate: -1 }
   const queueIdx: number[] = []
   if (hasVault && vaultAddr != null) {
     vaultIdx.shares = push({ address: vaultAddr, abi: yieldVaultAbi, functionName: 'balanceOf', args: [account] })
-    vaultIdx.delegates = push({ address: vaultAddr, abi: yieldVaultAbi, functionName: 'delegates', args: [account] })
     vaultIdx.claimable = push({ address: vaultAddr, abi: yieldVaultAbi, functionName: 'claimableRedeemRequest', args: [account] })
     vaultIdx.delay = push({ address: vaultAddr, abi: yieldVaultAbi, functionName: 'REDEEM_DELAY' })
     vaultIdx.decimals = push({ address: vaultAddr, abi: erc20ReadAbi, functionName: 'decimals' })
@@ -366,12 +364,11 @@ async function probeVerseBalances(deps: ProbeDeps): Promise<VerseBalances> {
   let vaultExact: VerseBalancesExact['vault'] = null
   if (hasVault && vaultAddr != null) {
     const shares = slot(vaultIdx.shares)
-    const delegates = slot(vaultIdx.delegates)
     const claimable = slot(vaultIdx.claimable)
     const delay = slot(vaultIdx.delay)
     const vDec = slot(vaultIdx.decimals)
     const rateSlot = slot(vaultIdx.rate)
-    if (shares.hit && delegates.hit && claimable.hit && delay.hit && vDec.hit) {
+    if (shares.hit && claimable.hit && delay.hit && vDec.hit) {
       const shareDecimals = Number(vDec.value)
       const claimableShares = BigInt(String(claimable.value))
       // convertToAssets depends on claimableShares, so it rides its own conditional
@@ -422,7 +419,6 @@ async function probeVerseBalances(deps: ProbeDeps): Promise<VerseBalances> {
         }
         vault = {
           shares: Number(formatUnits(BigInt(String(shares.value)), shareDecimals)),
-          delegatee: String(delegates.value),
           assetsPerShare: rateSlot.hit ? Number(formatUnits(BigInt(String(rateSlot.value)), 18)) : null,
           claimableTotal: Number(formatUnits(claimableAssetsRaw, decimalsByKind.memecoin ?? 18)),
           pending,
