@@ -205,8 +205,16 @@ function skillRoutes(root, registry) {
       fails.push(`skill-routes: .agents/skills/${name}/SKILL.md is missing`);
     }
     const entry = table[name];
-    if (!Array.isArray(entry?.triggers) || entry.triggers.length < 2) {
+    const triggers = Array.isArray(entry?.triggers) ? entry.triggers : [];
+    if (triggers.length < 2) {
       fails.push(`skill-routes: ${name} needs at least two triggers`);
+    }
+    for (const trigger of triggers) {
+      try {
+        new RegExp(trigger, 'i');
+      } catch (error) {
+        fails.push(`skill-routes: ${name} has an invalid trigger "${trigger}" (${error.message})`);
+      }
     }
     if (!entry?.why || entry.why.length < 8) fails.push(`skill-routes: ${name} needs a why`);
   }
@@ -311,7 +319,6 @@ function docPaths(root, registry) {
 }
 
 function registryClaims(root, registry) {
-  if (!registry) return ['registry: scripts/agent-text/registry.json is missing'];
   if (registry.parseError)
     return [`registry: registry.json is not valid JSON (${registry.parseError})`];
   const fails = [];
@@ -459,6 +466,7 @@ const PREDICATES = [
 
 export function run(root = DEFAULT_ROOT) {
   const registry = loadRegistry(root);
+  if (!registry) return ['registry: scripts/agent-text/registry.json is missing'];
   const fails = [];
   for (const predicate of PREDICATES) fails.push(...predicate(root, registry));
   return fails;
@@ -555,6 +563,26 @@ function selfTest() {
     'skill-routes',
   );
   check(
+    'skill-trigger-regex',
+    (d) =>
+      writeFileSync(
+        join(d, 'scripts/agent-text/skills.json'),
+        JSON.stringify({
+          skills: { alpha: { triggers: ['[', 'screenshot'], why: 'invalid regex' } },
+        }),
+      ),
+    'invalid trigger',
+  );
+  check(
+    'skill-trigger-shape',
+    (d) =>
+      writeFileSync(
+        join(d, 'scripts/agent-text/skills.json'),
+        JSON.stringify({ skills: { alpha: { triggers: 5, why: 'not an array' } } }),
+      ),
+    'needs at least two triggers',
+  );
+  check(
     'gitignore',
     (d) => writeFileSync(join(d, '.gitignore'), 'components/\n'),
     'gitignore-surface',
@@ -573,6 +601,11 @@ function selfTest() {
     'naming',
     (d) => writeFileSync(join(d, 'components/global/d.ts'), 'export type SampleRow = 1;'),
     'production-naming',
+  );
+  check(
+    'registry-missing',
+    (d) => rmSync(join(d, 'scripts/agent-text/registry.json')),
+    'registry: scripts/agent-text/registry.json is missing',
   );
   check(
     'registry-enforced',

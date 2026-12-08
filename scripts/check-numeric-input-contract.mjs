@@ -15,9 +15,11 @@
 // Inputs resolve from the working directory (as check-click-path-coverage.mjs does), so the
 // failure path can be exercised against a throwaway tree.
 // Usage: node scripts/check-numeric-input-contract.mjs
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { exit } from 'node:process';
+import { walkFiles } from './source-walk.mjs';
+import { stripCommentsBlankingBlocks } from './strip-comments.mjs';
 
 const ROOT = process.cwd();
 const REGISTRY = join(ROOT, 'tests', 'support', 'numeric-input-registry.json');
@@ -27,13 +29,6 @@ const SKIPPED_RE = /\.(?:test|spec|d)\.tsx$/;
 const TAG_START_RE = /<(?:Input|input|output)(?=[\s/>])/g;
 const CLASS_MARK = 'numeric-input';
 const ATTRIBUTE_MARK = 'data-numeric';
-
-/** Comments blanked with the line count preserved: a commented-out tag is no carrier. */
-function stripComments(source) {
-  return source
-    .replace(/\/\*[\s\S]*?\*\//g, (block) => block.replace(/[^\n]/g, ' '))
-    .replace(/(^|[\s;})])\/\/.*$/gm, '$1');
-}
 
 // Reads one JSX start tag from `start` (the `<`), skipping quoted strings and `{…}` expression
 // containers so an arrow function's `>` inside a prop never ends the tag early.
@@ -66,16 +61,6 @@ function readTag(source, start) {
 
 const lineAt = (source, index) => source.slice(0, index).split('\n').length;
 
-// A missing directory is an empty tree: the registry lines are then all stale.
-const walk = (dir) =>
-  existsSync(dir)
-    ? readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
-        const path = join(dir, entry.name);
-        if (entry.isDirectory()) return walk(path);
-        return SOURCE_RE.test(entry.name) && !SKIPPED_RE.test(entry.name) ? [path] : [];
-      })
-    : [];
-
 const registry = existsSync(REGISTRY)
   ? JSON.parse(readFileSync(REGISTRY, 'utf8'))
   : { exceptions: {} };
@@ -103,10 +88,14 @@ const problems = [...registryProblems];
 let carriers = 0;
 let exceptionsUsed = 0;
 
+// A missing directory is an empty tree: the registry lines are then all stale.
 for (const tree of TREES) {
-  for (const file of walk(join(ROOT, tree))) {
+  for (const file of walkFiles(
+    join(ROOT, tree),
+    (name) => SOURCE_RE.test(name) && !SKIPPED_RE.test(name),
+  )) {
     const rel = relative(ROOT, file).replaceAll('\\', '/');
-    const source = stripComments(readFileSync(file, 'utf8'));
+    const source = stripCommentsBlankingBlocks(readFileSync(file, 'utf8'));
     for (const match of source.matchAll(TAG_START_RE)) {
       const tag = readTag(source, match.index);
       if (!tag) {

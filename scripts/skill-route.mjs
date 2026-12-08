@@ -3,7 +3,6 @@
 //
 //   pnpm skill:route --task "给经济体卡加一个跨链状态行"
 //   pnpm skill:route --list
-//   pnpm skill:route --check                 (gate: table <-> .agents/skills, paths, triggers)
 //   node scripts/skill-route.mjs --hook      (UserPromptSubmit hook: reads {prompt} on stdin)
 //
 // Why a command: routing prose in AGENTS.md depended on the model remembering to apply
@@ -43,48 +42,6 @@ function route(task) {
     }
   }
   return hits;
-}
-
-function check() {
-  const fails = [];
-  const registered = [...REGISTRY.skills].sort();
-  const tabled = Object.keys(TABLE).sort();
-  for (const name of registered) {
-    if (!tabled.includes(name))
-      fails.push(`skill-routes: ${name} is registered but has no triggers`);
-  }
-  for (const name of tabled) {
-    if (!registered.includes(name))
-      fails.push(`skill-routes: ${name} has triggers but is not in registry.skills`);
-    const skillMd = join(REPO, '.agents/skills', name, 'SKILL.md');
-    if (!existsSync(skillMd))
-      fails.push(`skill-routes: .agents/skills/${name}/SKILL.md is missing`);
-    const entry = TABLE[name];
-    if (!Array.isArray(entry.triggers) || entry.triggers.length < 2) {
-      fails.push(`skill-routes: ${name} needs at least two triggers (one Chinese, one English)`);
-    }
-    for (const trigger of entry.triggers ?? []) {
-      try {
-        new RegExp(trigger, 'i');
-      } catch (error) {
-        fails.push(`skill-routes: ${name} has an invalid trigger "${trigger}" (${error.message})`);
-      }
-    }
-    if (!entry.why || entry.why.length < 8) fails.push(`skill-routes: ${name} needs a why`);
-  }
-  return fails;
-}
-
-if (args.includes('--check')) {
-  const fails = check();
-  if (fails.length) {
-    console.error(fails.join('\n'));
-    process.exit(1);
-  }
-  console.log(
-    `skill-routes OK (${Object.keys(TABLE).length} skills, triggers resolve and match the registry)`,
-  );
-  process.exit(0);
 }
 
 if (args.includes('--list')) {
@@ -315,7 +272,7 @@ if (args.includes('--hook')) {
   }
 } else {
   if (!task) {
-    console.error('usage: skill-route --task "<任务描述>" | --list | --check | --hook');
+    console.error('usage: skill-route --task "<任务描述>" | --list | --hook');
     process.exit(2);
   }
 

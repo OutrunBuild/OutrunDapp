@@ -17,18 +17,12 @@
 // Note: comments (// and /* */) are stripped before scanning; // inside URLs is unaffected; bare px
 // values are not in this automatic gate (legitimately common in canvas/chart configs, high
 // false-positive rate; gated manually during design review).
-import {
-  readdirSync,
-  readFileSync,
-  existsSync,
-  writeFileSync,
-  rmSync,
-  mkdirSync,
-  mkdtempSync,
-} from 'node:fs';
+import { readFileSync, writeFileSync, rmSync, mkdirSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative, extname } from 'node:path';
 import { argv, cwd, exit } from 'node:process';
+import { walkFiles } from './source-walk.mjs';
+import { stripCommentsDeletingBlocks } from './strip-comments.mjs';
 
 const args = new Set(argv.slice(2));
 const ROOT = cwd();
@@ -83,27 +77,8 @@ const ALLOWLIST = [
 
 const violations = [];
 
-function* walkSources(dir) {
-  if (!existsSync(dir)) return;
-  for (const e of readdirSync(dir, { withFileTypes: true })) {
-    const p = join(dir, e.name);
-    if (e.isDirectory()) yield* walkSources(p);
-    else if (SCAN_EXTS.includes(extname(e.name))) yield p;
-  }
-}
-
-// Strip comments but keep line numbers: /* */ blocks replaced by same-length whitespace; // line
-// comments are cut at "line start or whitespace prefix" (https:// unaffected)
-function stripComments(content) {
-  const noBlock = content.replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, ''));
-  return noBlock
-    .split('\n')
-    .map((line) => line.replace(/(^|\s)\/\/.*$/, '$1'))
-    .join('\n');
-}
-
 function scanSource(rel, raw) {
-  const content = stripComments(raw);
+  const content = stripCommentsDeletingBlocks(raw);
   const lines = content.split('\n');
   for (const { kind, re, detail } of PATTERNS) {
     for (let i = 0; i < lines.length; i++) {
@@ -151,7 +126,7 @@ function report(scanned) {
 function scanTree(root) {
   let scanned = 0;
   for (const dir of SCAN_DIRS) {
-    for (const file of walkSources(join(root, dir))) {
+    for (const file of walkFiles(join(root, dir), (name) => SCAN_EXTS.includes(extname(name)))) {
       const rel = relative(root, file).replaceAll('\\', '/');
       if (rel === TOKEN_SOURCE) continue;
       scanSource(rel, readFileSync(file, 'utf8'));

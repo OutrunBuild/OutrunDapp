@@ -11,9 +11,11 @@
 // Inputs resolve from the working directory (as check-subgraph-test-coverage.mjs does), so the
 // failure path can be exercised against a throwaway tree.
 // Usage: node scripts/check-click-path-coverage.mjs
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { exit } from 'node:process';
+import { walkFiles } from './source-walk.mjs';
+import { stripCommentsBlankingBlocks } from './strip-comments.mjs';
 
 const ROOT = process.cwd();
 const COMPONENTS = join(ROOT, 'components');
@@ -28,30 +30,17 @@ const DECLARATION_RE =
 // `function useTxConfirm(`); the lookbehinds reject member accesses such as `x.useTxConfirm(`.
 const TRIGGER_RES = [/(?<![\w$.])confirm\.request\(/, /(?<![\w$])(?<!function )useTxConfirm\(/];
 
-/** Comments blanked with the line count preserved: a call that was commented out is no entry. */
-function stripComments(source) {
-  return source
-    .replace(/\/\*[\s\S]*?\*\//g, (block) => block.replace(/[^\n]/g, ' '))
-    .replace(/(^|[\s;})])\/\/.*$/gm, '$1');
-}
-
-// A missing directory is an empty tree: the registry lines are then all stale.
-const walk = (dir) =>
-  existsSync(dir)
-    ? readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
-        const path = join(dir, entry.name);
-        if (entry.isDirectory()) return walk(path);
-        return SOURCE_RE.test(entry.name) && !SKIPPED_RE.test(entry.name) ? [path] : [];
-      })
-    : [];
-
 /** `file#symbol` -> the symbol, for every component/hook that holds a write-entry call site. */
 function writeEntries() {
   const entries = new Map();
-  for (const path of walk(COMPONENTS)) {
+  // A missing directory is an empty tree: the registry lines are then all stale.
+  for (const path of walkFiles(
+    COMPONENTS,
+    (name) => SOURCE_RE.test(name) && !SKIPPED_RE.test(name),
+  )) {
     const file = relative(ROOT, path);
     let symbol = '(module)';
-    for (const line of stripComments(readFileSync(path, 'utf8')).split('\n')) {
+    for (const line of stripCommentsBlankingBlocks(readFileSync(path, 'utf8')).split('\n')) {
       const declaration = DECLARATION_RE.exec(line);
       if (declaration) symbol = declaration[1] ?? declaration[2];
       if (TRIGGER_RES.some((re) => re.test(line))) entries.set(`${file}#${symbol}`, symbol);

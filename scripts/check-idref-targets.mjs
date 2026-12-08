@@ -13,9 +13,10 @@
 // without executing the tree. A composition expression (backtick or `+` inside the braces) is
 // skipped whole, so `{'prefix-' + id}` never yields a bogus prefix token.
 // Usage: node scripts/check-idref-targets.mjs
-import { readdirSync, readFileSync, statSync } from 'node:fs';
-import { join } from 'node:path';
+import { readFileSync } from 'node:fs';
 import { exit } from 'node:process';
+import { walkPrunedFiles } from './source-walk.mjs';
+import { stripCommentsDeletingBlocks } from './strip-comments.mjs';
 
 const SOURCE_ROOTS = ['app', 'components', 'lib'];
 const SOURCE_EXT = /\.(?:ts|tsx|js|jsx|mjs)$/;
@@ -35,27 +36,6 @@ const REF_ATTRS = [
 const ID_ATTR = 'id';
 // React's rendered `for`; raw `for=` does not appear in product source (no hand-written HTML)
 const FOR_ATTR = 'htmlFor';
-
-// Same stripping contract as the other checkers: /* */ blocks become same-length blanks (line
-// numbers survive); // is cut only at line start or after whitespace, so URLs in strings survive.
-function stripComments(content) {
-  const noBlock = content.replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, ''));
-  return noBlock
-    .split('\n')
-    .map((line) => line.replace(/(^|\s)\/\/.*$/, '$1'))
-    .join('\n');
-}
-
-function sourceFiles(dir, out = []) {
-  for (const name of readdirSync(dir)) {
-    const path = join(dir, name);
-    const stats = statSync(path);
-    if (stats.isDirectory()) {
-      if (name !== 'node_modules' && !name.startsWith('.')) sourceFiles(path, out);
-    } else if (SOURCE_EXT.test(name)) out.push(path);
-  }
-  return out;
-}
 
 function lineAt(text, index) {
   return text.slice(0, index).split('\n').length;
@@ -161,7 +141,7 @@ const problems = [];
 
 let files = [];
 try {
-  files = SOURCE_ROOTS.flatMap((root) => sourceFiles(root));
+  files = SOURCE_ROOTS.flatMap((root) => walkPrunedFiles(root, (name) => SOURCE_EXT.test(name)));
 } catch (error) {
   problems.push(`cannot read product source: ${error.message}`);
 }
@@ -172,7 +152,7 @@ const refs = []; // { attr, token, at }
 let dynamicTargets = 0;
 for (const file of files) {
   const raw = readFileSync(file, 'utf8');
-  const text = stripComments(raw);
+  const text = stripCommentsDeletingBlocks(raw);
   const scanned = scanFile(text);
   for (const { token, index } of scanned.ids) {
     if (!ids.has(token)) ids.set(token, `${file}:${lineAt(text, index)}`);

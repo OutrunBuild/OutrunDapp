@@ -10,10 +10,12 @@
 // hardcoded copy, which is invisible to the font-subset corpus (copy.ts) -- an
 // uncovered glyph would fall back to system fonts with every other gate green.
 // Note: comments (// and /* */) are stripped before scanning; // inside URLs is unaffected.
-import { readdirSync, readFileSync, existsSync, writeFileSync, rmSync, mkdtempSync } from 'node:fs';
+import { readFileSync, writeFileSync, rmSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative, extname } from 'node:path';
 import { argv, cwd, exit } from 'node:process';
+import { walkFiles } from './source-walk.mjs';
+import { stripCommentsDeletingBlocks } from './strip-comments.mjs';
 
 const args = new Set(argv.slice(2));
 const ROOT = cwd();
@@ -28,28 +30,8 @@ const CJK_RE = /[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]/;
 
 const violations = [];
 
-function* walkSources(dir) {
-  if (!existsSync(dir)) return;
-  for (const e of readdirSync(dir, { withFileTypes: true })) {
-    const p = join(dir, e.name);
-    if (e.isDirectory()) yield* walkSources(p);
-    else if (extname(e.name) === '.ts' || extname(e.name) === '.tsx') yield p;
-  }
-}
-
-// Same stripping contract as check-design-bare-values.mjs: /* */ blocks replaced by
-// same-length whitespace (line numbers preserved); // is cut only at line start or after
-// whitespace, so https:// survives.
-function stripComments(content) {
-  const noBlock = content.replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, ''));
-  return noBlock
-    .split('\n')
-    .map((line) => line.replace(/(^|\s)\/\/.*$/, '$1'))
-    .join('\n');
-}
-
 function scanSource(rel, raw) {
-  const lines = stripComments(raw).split('\n');
+  const lines = stripCommentsDeletingBlocks(raw).split('\n');
   for (let i = 0; i < lines.length; i++) {
     if (!CJK_RE.test(lines[i])) continue;
     violations.push({
@@ -132,7 +114,10 @@ if (args.has('--self-test')) {
   exit(0);
 }
 for (const dir of SCAN_DIRS) {
-  for (const file of walkSources(join(ROOT, dir))) {
+  for (const file of walkFiles(
+    join(ROOT, dir),
+    (name) => extname(name) === '.ts' || extname(name) === '.tsx',
+  )) {
     const rel = relative(ROOT, file).replaceAll('\\', '/');
     if (
       EXCLUDED_FILES.has(rel) ||

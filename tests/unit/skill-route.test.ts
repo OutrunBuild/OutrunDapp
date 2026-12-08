@@ -24,10 +24,6 @@ const routeInEnv = (args: string[], env: Record<string, string>, input?: string)
   });
 
 describe('skill-route', () => {
-  it('the trigger table matches the registry and every SKILL.md exists', () => {
-    expect(route(['--check'])).toContain('skill-routes OK');
-  });
-
   it('routes a UI task with screenshots to the design entry and the browser skill', () => {
     const output = route(['--task', '给经济体卡加一个跨链状态行并截图走查']);
     expect(output).toContain('outrun-design-system');

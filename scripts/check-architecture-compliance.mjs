@@ -12,17 +12,10 @@
 import { readFileSync, existsSync, readdirSync } from 'node:fs';
 import { exit } from 'node:process';
 import { scanServerBundle } from './check-server-bundle.mjs';
+import { stripCommentsBlankingBlocks } from './strip-comments.mjs';
 
 const problems = [];
 const deferred = [];
-
-/** Comments blanked with the line count preserved (same rationale as check-click-path-coverage.mjs):
- *  a commented-out import is not an import. */
-function stripComments(source) {
-  return source
-    .replace(/\/\*[\s\S]*?\*\//g, (block) => block.replace(/[^\n]/g, ' '))
-    .replace(/(^|[\s;})])\/\/.*$/gm, '$1');
-}
 
 // 1) version allowlist (exact versions; caret/ranges forbidden)
 // typescript allows two forms: a direct pin to npm:@typescript/typescript6@6.0.2,
@@ -308,7 +301,7 @@ if (existsSync('components')) {
     for (const file of walk(root)) {
       if (/\.(?:test|spec|d)\.(?:ts|tsx)$/.test(file)) continue;
       privyScanned += 1;
-      const source = stripComments(readFileSync(file, 'utf8'));
+      const source = stripCommentsBlankingBlocks(readFileSync(file, 'utf8'));
       const imports = privySdkImports(source);
       const unclassified = unclassifiedPrivyReferences(source);
       if (imports.length === 0 && unclassified.length === 0) continue;

@@ -18,6 +18,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { argv, exit } from 'node:process';
 import { runInNewContext } from 'node:vm';
+import { stripCommentsDeletingBlocks } from './strip-comments.mjs';
 
 const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 // showcase.tsx is a component (inline styles use templates), so only its COPY table is scanned;
@@ -40,17 +41,6 @@ const DECODE_HINT =
   'a scanned literal is not a plain string the engine can read; make the copy a plain string literal';
 const COPY_TABLE_START = 'const COPY = {';
 const COPY_TABLE_END = '} as const';
-
-// Same stripping contract as check-cjk-copy.mjs: /* */ blocks replaced by same-length
-// whitespace (line numbers preserved); // is cut only at line start or after whitespace, so
-// https:// survives inside string literals.
-function stripComments(content) {
-  const noBlock = content.replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, ''));
-  return noBlock
-    .split('\n')
-    .map((line) => line.replace(/(^|\s)\/\/.*$/, '$1'))
-    .join('\n');
-}
 
 // Blank everything outside the COPY table so the scan surface stays the label data and line
 // numbers still match the file. Returns null when the markers are missing (fail closed).
@@ -75,7 +65,7 @@ function decodeLiterals(sources) {
 }
 
 function scanCopySource(rel, raw) {
-  const stripped = stripComments(raw);
+  const stripped = stripCommentsDeletingBlocks(raw);
   const found = [];
   const tick = stripped.indexOf('`');
   if (tick !== -1) {

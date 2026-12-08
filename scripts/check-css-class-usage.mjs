@@ -14,10 +14,10 @@
 // Inputs resolve from the working directory (as check-architecture-compliance.mjs does), so the
 // failure path can be exercised against a throwaway tree.
 // Usage: node scripts/check-css-class-usage.mjs
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, readFileSync } from 'node:fs';
 import { exit } from 'node:process';
 import postcss from 'postcss';
+import { walkPrunedFiles } from './source-walk.mjs';
 
 const STYLESHEET = 'app/globals.css';
 const ALLOWLIST = 'tests/support/css-class-allowlist.json';
@@ -28,18 +28,6 @@ const CLASS_SELECTOR = /\.(-?[A-Za-z_][A-Za-z0-9_-]*)/g;
 const CATEGORIES = ['dynamic', 'external'];
 
 const read = (path) => (existsSync(path) ? readFileSync(path, 'utf8') : null);
-
-function sourceFiles(dir, out = []) {
-  // readdirSync throws on a missing root; that is a problem for the caller to report, not a silent empty walk
-  for (const name of readdirSync(dir)) {
-    const path = join(dir, name);
-    const stats = statSync(path);
-    if (stats.isDirectory()) {
-      if (name !== 'node_modules' && !name.startsWith('.')) sourceFiles(path, out);
-    } else if (SOURCE_EXT.test(name)) out.push(path);
-  }
-  return out;
-}
 
 // token -> first stylesheet line it appears on; keyframe step selectors (from / to / 0%) are not classes
 function stylesheetClasses(css) {
@@ -64,7 +52,7 @@ if (css === null) problems.push(`cannot read ${STYLESHEET}`);
 
 let files = [];
 try {
-  files = SOURCE_ROOTS.flatMap((root) => sourceFiles(root));
+  files = SOURCE_ROOTS.flatMap((root) => walkPrunedFiles(root, (name) => SOURCE_EXT.test(name)));
 } catch (error) {
   problems.push(`cannot read product source: ${error.message}`);
 }
