@@ -128,13 +128,9 @@ const action = (verseId: string | null, chainId: number): PortfolioAction => ({
   chainId,
   verse:
     verseId === null ? null : { id: verseId, symbol: 'SMPL', name: 'Sample', raiseAsset: 'UUSD' },
-  focusVerseId: verseId,
-  count: null,
   deadline: null,
   remainingMs: null,
   amount: 1,
-  amountUsd: 1,
-  bridgeMessageId: null,
 });
 
 const ROOT_READS = [

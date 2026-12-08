@@ -334,13 +334,9 @@ describe('all-chain portfolio zones', () => {
       kind: 'protection',
       chainId: A,
       verse: { id: '9', symbol: 'E2E7', name: 'Nonce7 E2E Verse', raiseAsset: 'UUSD' },
-      focusVerseId: '9',
-      count: null,
       deadline: new Date(Date.now() + 3_600_000).toISOString(),
       remainingMs: 3_600_000,
       amount: 1_200,
-      amountUsd: 1_200,
-      bridgeMessageId: null,
     };
     const { container } = render(
       createElement(ActionZone, { locale: 'en', actions: [action], refunds: [holding(B, '7')] }),

@@ -33,13 +33,9 @@ function ledger(chainId: number, overrides: Partial<PortfolioLedger> = {}): Port
 const protectionOn = (chainId: number, verseId: string, remainingMs: number): PortfolioAction => ({
   kind: 'protection',
   verse: { id: verseId, symbol: 'RGAS3', name: 'Remote Gas Verify', raiseAsset: 'UUSD' },
-  focusVerseId: verseId,
-  count: null,
   deadline: new Date(Date.parse('2026-01-10T00:00:00Z') + remainingMs).toISOString(),
   remainingMs,
   amount: 30_000,
-  amountUsd: 30_000,
-  bridgeMessageId: null,
 });
 
 const refundOn = (chainId: number, verseId: string, amount: number): RefundHolding => ({

@@ -474,10 +474,6 @@ export type PortfolioAction = {
   chainId?: number | null;
   /** Single-verse target (aggregate card=null) */
   verse: { id: string; symbol: string; name: string; raiseAsset: string | null } | null;
-  /** Deep-link target for the action row; null when the action has no single-verse destination (currently unconsumed -- incentive rows carry their own verse) */
-  focusVerseId: string | null;
-  /** Aggregate count (null=single card) */
-  count: number | null;
   /** Deadline ISO (null=no deadline; aggregate card=nearest deadline) */
   deadline: string | null;
   /** Milliseconds remaining from the snapshot anchor to the deadline (null=no deadline; non-null remaining ms=limited-window item, null=do-anytime item) */
@@ -487,9 +483,6 @@ export type PortfolioAction = {
    * (myPt + myPol×uAssetPerPol); incentive=native myClaimable
    */
   amount: number | null;
-  /** USD sample conversion (incentive=myClaimable × verse sample price; vault=Σ readyUsd; null=no sample price) */
-  amountUsd: number | null;
-  bridgeMessageId: string | null;
 };
 
 /** Participation mode of one locked verse — both can coexist on the same wallet+verse. */

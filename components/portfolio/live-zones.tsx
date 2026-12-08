@@ -68,8 +68,8 @@ export function LiveAssetsZone({
   // The page-chain pick is only Mint's initial chain (its dialog carries chain chips);
   // the page itself is all-chain and the header selector is absent on /portfolio.
   const { pageChainId } = usePageChain()
-  const defaultChainId = pageChainId ?? chains[0]?.chainId ?? 1
-  const pageLedger = pageChainId == null ? undefined : all.byChain[executionChainId(pageChainId)]
+  const defaultChainId = pageChainId
+  const pageLedger = all.byChain[executionChainId(pageChainId)]
   // Cross-chain legs: the assets section is cross-chain by contract; the page chain's rows get
   // the other testnet chains' balances merged in as extra chains[] legs
   const crossRows = useCrossChainAssetLegs(chains, usdPrices)
@@ -303,7 +303,7 @@ export function LiveNetWorthHero({
   // chain's ledger rows + the cross-chain rows, which price off the SSR table — zero-priced
   // legs stay out of the sum
   const { pageChainId } = usePageChain()
-  const pageLedger = pageChainId == null ? undefined : all.byChain[executionChainId(pageChainId)]
+  const pageLedger = all.byChain[executionChainId(pageChainId)]
   const crossRows = useCrossChainAssetLegs(chains, usdPrices)
   const crossUsd = crossRows.reduce(
     (sum, asset) => sum + (asset.usdPrice != null ? asset.total * asset.usdPrice : 0),

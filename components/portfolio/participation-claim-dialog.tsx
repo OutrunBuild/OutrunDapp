@@ -118,21 +118,21 @@ export function ParticipationClaimDialog({
           crossChain: false,
           writeScope: { kind: 'verse' as const, chainId: session.chainId, verseId: intent.verseId },
         }
+        const leveragedYtLeg = () => ({
+          target: session.contracts.POLend as Hex,
+          value: 0n,
+          callData: encodeFunctionData({
+            abi: polendAbi,
+            functionName: 'claimLeveragedYT',
+            args: [verseId, account],
+          }),
+        })
         let legs: BatchExecution[] = []
         if (intent.kind === 'yt') {
           legs = []
           if (intent.subkinds?.includes('initial-yt'))
             legs.push(claimNormalYTCall(session.launcher, verseId))
-          if (intent.subkinds?.includes('leveraged-yt'))
-            legs.push({
-              target: session.contracts.POLend as Hex,
-              value: 0n,
-              callData: encodeFunctionData({
-                abi: polendAbi,
-                functionName: 'claimLeveragedYT',
-                args: [verseId, account],
-              }),
-            })
+          if (intent.subkinds?.includes('leveraged-yt')) legs.push(leveragedYtLeg())
         } else if (intent.kind === 'initial-yt') {
           const call = claimNormalYTCall(session.launcher, verseId)
           legs = [call]
@@ -142,17 +142,7 @@ export function ParticipationClaimDialog({
         } else if (intent.kind === 'preorder') {
           legs = [claimPreorderCall(session.launcher, verseId)]
         } else if (intent.kind === 'leveraged-yt') {
-          legs = [
-            {
-              target: session.contracts.POLend as Hex,
-              value: 0n,
-              callData: encodeFunctionData({
-                abi: polendAbi,
-                functionName: 'claimLeveragedYT',
-                args: [verseId, account],
-              }),
-            },
-          ]
+          legs = [leveragedYtLeg()]
         } else if (intent.kind === 'lp-fees' || intent.kind === 'fees-all') {
           // fees-all: genesis-share fees + own-LP maker fees in one send —
           // the normal leg rides only when the scan saw genesis-share fees; the lp lanes

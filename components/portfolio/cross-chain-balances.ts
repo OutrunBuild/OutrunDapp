@@ -202,8 +202,7 @@ export function useCrossChainAssetLegs(
   const active =
     center.source === 'real' &&
     center.connected &&
-    center.address != null &&
-    pageChainId != null
+    center.address != null
   const account = center.address
   const currentChainId = executionChainId(pageChainId)
   const [rows, setRows] = useState<WalletAsset[]>([])

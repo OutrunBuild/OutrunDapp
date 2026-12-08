@@ -45,7 +45,6 @@ import { useActiveEip1193Provider } from '@/lib/web3/active-provider'
 import { browserReadChainIds } from '@/lib/web3/browser-rpc'
 
 import { useAccountCenter } from '../global/use-account-center'
-import { usePageChain } from '../global/page-chain-provider'
 import { useVerseWriteNonce } from '../global/verse-write-signal'
 import { publishLiveLedgerZones } from '../global/live-presence'
 import {
@@ -190,7 +189,7 @@ export function protectionActionsFromLegs(
       unlockedAt: number | null
     }
   >,
-  input: { nowMs: number; usdPrices: UsdPriceTable },
+  input: { nowMs: number },
 ): PortfolioAction[] {
   const actions: PortfolioAction[] = []
   for (const leg of legs) {
@@ -199,17 +198,12 @@ export function protectionActionsFromLegs(
     const deadlineMs = leg.unlockedAt * 1000 + PROTECTION_WINDOW_MS
     if (deadlineMs <= input.nowMs) continue
     const amount = Number(formatUnits(genesis[0], leg.decimals))
-    const usdPrice = input.usdPrices[leg.raiseAsset]
     actions.push({
       kind: 'protection',
       verse: { id: leg.verse.id, symbol: leg.verse.symbol, name: leg.verse.name, raiseAsset: leg.raiseAsset },
-      focusVerseId: leg.verse.id,
-      count: null,
       deadline: new Date(deadlineMs).toISOString(),
       remainingMs: deadlineMs - input.nowMs,
       amount,
-      amountUsd: usdPrice != null ? amount * usdPrice : null,
-      bridgeMessageId: null,
     })
   }
   return actions
@@ -1122,7 +1116,7 @@ async function probePortfolioLedger(
       preorder: leg.preorder,
       unlockedAt: openedAt[index] ?? null,
     })),
-    { nowMs, usdPrices },
+    { nowMs },
   )
   const claimableVerseIds = [
     ...new Set([
@@ -1351,19 +1345,11 @@ export function useAllChainLedger(
   graphEndpoints: Record<number, string | null>,
 ): AllChainLedger {
   const center = useAccountCenter()
-  const { pageChainId } = usePageChain()
   const writeNonce = useVerseWriteNonce()
   const retiredClaims = useRetiredRefundClaims()
   const activeWalletProvider = useActiveEip1193Provider()
 
-  // The page chain only gates liveness (parity with the former single-chain hook: a connected
-  // wallet whose page chain is transiently null reads zero chains) — it never selects what is
-  // read.
-  const active =
-    center.source === 'real' &&
-    center.connected &&
-    center.address != null &&
-    pageChainId != null
+  const active = center.source === 'real' && center.connected && center.address != null
   const account = center.address
 
   // The price table and verse heads arrive as fresh objects per SSR render; their serialized

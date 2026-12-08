@@ -399,22 +399,16 @@ describe('protectionActionsFromLegs', () => {
     ...overrides,
   });
   type Leg = Parameters<typeof protectionActionsFromLegs>[0][number];
-  const derive = (
-    entry: ReturnType<typeof leg>,
-    usdPrices: Record<string, number | null> = { UUSD: 1 },
-  ) => protectionActionsFromLegs([entry as Leg], { nowMs: NOW, usdPrices });
+  const derive = (entry: ReturnType<typeof leg>) =>
+    protectionActionsFromLegs([entry as Leg], { nowMs: NOW });
 
   it('reminds an unclaimed standard Genesis participant while the window is open', () => {
     expect(derive(leg())[0]).toMatchObject({
       kind: 'protection',
       verse: { id: '1', symbol: 'OSMK', name: 'Outrun Smoke Verse', raiseAsset: 'UUSD' },
-      focusVerseId: '1',
-      count: null,
       amount: 30_000,
-      amountUsd: 30_000,
       remainingMs: 21 * HOUR,
       deadline: new Date(NOW + 21 * HOUR).toISOString(),
-      bridgeMessageId: null,
     });
   });
 
@@ -435,10 +429,6 @@ describe('protectionActionsFromLegs', () => {
 
   it('no transition on record (unreadable log) = no reminder', () => {
     expect(derive(leg({ unlockedAt: null }))).toEqual([]);
-  });
-
-  it('an unpriced raise asset leaves the USD slot null, never zero', () => {
-    expect(derive(leg(), {})[0]).toMatchObject({ amount: 30_000, amountUsd: null });
   });
 });
 

@@ -39,6 +39,7 @@ import {
   type ParticipationClaimIntent,
   type ParticipationClaimKind,
 } from './participation-claim-dialog'
+import { chainDisplayName } from './row-chain'
 import { getCopy } from '../global/copy'
 import { publishLiveParticipations } from '../global/live-presence'
 import {
@@ -129,13 +130,6 @@ export function stageFromChain(raw: unknown): VerseStage | null {
   return typeof value === 'number' && Number.isInteger(value) && value >= 0 && value < CHAIN_STAGES.length
     ? CHAIN_STAGES[value]
     : null
-}
-
-/** Chain display name by wallet-execution chain id (same vocabulary as the positions-zone
- *  chain filter); unknown id degrades to no chip */
-function chainLabelOf(chainId: number): string | null {
-  const resolved = getClientChainConfig(chainId)
-  return resolved.status === 'ok' ? resolved.config.viemChain.name : null
 }
 
 /** Ledger row math: three currency legs at one token's decimals; a row summing to zero holds
@@ -435,7 +429,7 @@ function ChainSection({
   if (chain.memecoinBalance != null)
     holdingsLegs.push({ amount: chain.memecoinBalance, ticker: verseSymbol })
 
-  const chainName = chainLabelOf(chain.chainId)
+  const chainName = chainDisplayName(chain.chainId)
   const chainUsdValue = toUsd(chain.valueUAsset, prices.uAssetUsd)
 
   return (
@@ -677,7 +671,7 @@ function PositionDrawer({
       {chains.length > 1 && (
         <div className="pf-participation-card__chain-tabs">
           {chains.map((chain, index) => {
-            const name = chainLabelOf(chain.chainId)
+            const name = chainDisplayName(chain.chainId)
             return (
               <button
                 key={chain.chainId}
@@ -868,7 +862,7 @@ export function ParticipationRowItem({
                 {chainIds.length > 0 && (
                   <span className="pf-participations__chain-logos">
                     {chainIds.map((cid) => {
-                      const name = chainLabelOf(cid)
+                      const name = chainDisplayName(cid)
                       return (
                         <Tooltip key={cid}>
                           <TooltipTrigger>

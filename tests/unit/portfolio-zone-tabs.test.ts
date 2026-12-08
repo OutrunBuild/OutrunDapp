@@ -30,13 +30,9 @@ vi.mock('../../components/portfolio/live-balances', () => ({
 const refundAction: PortfolioAction = {
   kind: 'protection',
   verse: { id: '7', symbol: 'RGAS3', name: 'Remote Gas Verify', raiseAsset: 'UUSD' },
-  focusVerseId: '7',
-  count: null,
   deadline: null,
   remainingMs: null,
   amount: 11000,
-  amountUsd: 11000,
-  bridgeMessageId: null,
 };
 const EMPTY_SIGNALS = { actionCount: 0, claimableVerses: 0 };
 
