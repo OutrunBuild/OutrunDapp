@@ -54,7 +54,6 @@ export type ConfirmReview =
       /** Protective minimum line (min received / min LP). */
       min?: { label: string; value: string }
       rows?: ConfirmRow[]
-      note?: string
     }
   | {
       kind: 'ledger'
@@ -66,12 +65,9 @@ export type ConfirmReview =
       kind: 'custom'
       content: ReactNode
       rows?: ConfirmRow[]
-      note?: string
       /** Flush the Network-fee band to the body rail (custom bodies that lay out their own
        *  unframed ledger use this; framed/plated bodies keep the band's 12px gutter). */
       flush?: boolean
-      /** Rendered after the gas row (source refs, unwired notes, …). */
-      footer?: ReactNode
     }
 
 /** How long Confirm waits for a network fee that has not landed before it lets the send go
@@ -463,7 +459,6 @@ function ReviewBody({ review, rows }: { review: ConfirmReview; rows: ConfirmRow[
           <ReviewRows rows={rows} />
         </div>
       ) : null}
-      {review.note ? <p className="claim-confirm__note">{review.note}</p> : null}
     </div>
   )
 }
@@ -622,7 +617,6 @@ export function TxConfirmDialog({
                 </p>
               ) : null}
               {footer}
-              {review.kind === 'custom' ? review.footer : null}
               <div className="tx-confirm__actions">
                 {typeof actions === 'function' ? (
                   actions({ disabled: confirmLocked, feePending })

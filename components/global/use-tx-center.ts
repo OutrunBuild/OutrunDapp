@@ -51,7 +51,6 @@ export type { WriteOutcome, WriteSpec } from '@/lib/web3/tx-executor';
 export type WriteFlow = {
   context: TxContext;
   display: TxDisplay;
-  reviewing: boolean;
   /** A write is staged, running or holding a terminal state. */
   active: boolean;
   /** Direct EOA write, no review panel (§29: faucet claims). */
@@ -116,7 +115,6 @@ function useRealTxCenter(): WriteFlow {
   }, [walletKind, activeProvider, center.address, pageChainId]);
 
   const [context, setContext] = useState<TxContext>(INITIAL_TX_CONTEXT);
-  const [reviewing, setReviewing] = useState(false);
   const [active, setActive] = useState(false);
   const [running, setRunning] = useState(false);
   const specRef = useRef<WriteSpec | null>(null);
@@ -146,7 +144,6 @@ function useRealTxCenter(): WriteFlow {
   useEffect(() => {
     if (isTxTerminal(context.state)) {
       specRef.current = null;
-      setReviewing(false);
     }
   }, [context.state]);
 
@@ -308,7 +305,6 @@ function useRealTxCenter(): WriteFlow {
   const reset = useCallback(() => {
     runSeqRef.current += 1;
     specRef.current = null;
-    setReviewing(false);
     setActive(false);
     setRunning(false);
     // Do NOT clear runningRef here: an in-flight wallet request cannot be cancelled, and
@@ -330,7 +326,6 @@ function useRealTxCenter(): WriteFlow {
     async (spec: WriteSpec): Promise<WriteOutcome> => {
       if (runningRef.current) return 'pending';
       specRef.current = spec;
-      setReviewing(false);
       begin(spec);
       return run(spec, walletKind);
     },
@@ -368,7 +363,6 @@ function useRealTxCenter(): WriteFlow {
   return {
     context,
     display: txDisplayOf(active ? context.state : null, context.txHash),
-    reviewing,
     active,
     executeDirect,
     executeSession,
@@ -402,11 +396,9 @@ async function readReceiptByHash(input: {
   return null;
 }
 
-const useTxCenterImpl = useRealTxCenter;
-
-/** Unified write flow: real pipeline onchain, silent no-op otherwise (never fakes sends). */
+/** Unified write flow: the single on-chain pipeline. */
 export function useTxCenter(): WriteFlow {
-  return useTxCenterImpl();
+  return useRealTxCenter();
 }
 
 /**

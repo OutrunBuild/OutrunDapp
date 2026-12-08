@@ -27,7 +27,7 @@ const H = vi.hoisted(() => ({
   reset: vi.fn(),
   chainHex: '0x61',
   // What the gas-quote mock reports; a test flips it to model a quote still in flight.
-  gas: { ready: true, settled: true },
+  gas: { ready: true },
 }));
 
 vi.mock('@privy-io/react-auth', () => ({
@@ -52,8 +52,6 @@ vi.mock('../../../components/global/use-account-center', () => ({
 vi.mock('../../../components/global/use-gas-quote', () => ({
   useGasQuote: () => ({
     ready: H.gas.ready,
-    settled: H.gas.settled,
-    wallet: 'embedded' as const,
     invalid: false,
     options: [],
     mode: 'market' as const,
@@ -109,7 +107,6 @@ function txFlow(kind: 'embedded' | 'external', display: 'idle' | 'confirmed'): W
   return {
     context: INITIAL_TX_CONTEXT,
     display,
-    reviewing: false,
     active: false,
     executeDirect: H.executeDirect,
     executeSession: H.executeSession,
@@ -160,14 +157,12 @@ describe('useTxConfirm routing', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     H.gas.ready = true;
-    H.gas.settled = true;
   });
 
   it('opens the review the moment the write is staged — it never waits for the gas quote', async () => {
     // A slow RPC must not hold the card back while the form sits there with a greyed button.
     // The fee row holds its own place instead (see the body suite).
     H.gas.ready = false;
-    H.gas.settled = false;
     const harness = mount('embedded');
     await act(async () => {
       await harness.flow.request(spec());
@@ -227,7 +222,6 @@ describe('staged spec validity', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     H.gas.ready = true;
-    H.gas.settled = true;
   });
 
   it('never sends a spec whose deadline has already passed', async () => {
@@ -279,8 +273,6 @@ function confirmFlow(overrides: Partial<TxConfirmFlow> = {}): TxConfirmFlow {
     priceNote: null,
     gasQuote: {
       ready: true,
-      settled: true,
-      wallet: 'embedded',
       invalid: false,
       rowValue: '0.001 BNB',
       rowUsd: null,
@@ -329,10 +321,8 @@ describe('TxConfirmDialog body', () => {
     const quote = (failureKind: 'unknown' | 'gas') =>
       ({
         ready: false,
-        settled: false,
         failed: true,
         failureKind,
-        wallet: 'embedded',
         invalid: false,
         rowValue: '—',
         rowUsd: null,
@@ -438,9 +428,7 @@ describe('TxConfirmDialog body', () => {
     const copy = getCopy('en');
     const inFlight = {
       ready: false,
-      settled: false,
       failed: false,
-      wallet: 'embedded',
       invalid: false,
       rowValue: '—',
       rowUsd: null,
@@ -483,9 +471,7 @@ describe('TxConfirmDialog body', () => {
     try {
       const inFlight = {
         ready: false,
-        settled: false,
         failed: false,
-        wallet: 'embedded',
         invalid: false,
         rowValue: '—',
         rowUsd: null,
@@ -522,9 +508,7 @@ describe('TxConfirmDialog body', () => {
     const copy = getCopy('en');
     const noSpec = {
       ready: false,
-      settled: false,
       failed: false,
-      wallet: 'embedded',
       invalid: false,
       rowValue: '—',
       rowUsd: null,
@@ -546,9 +530,7 @@ describe('TxConfirmDialog body', () => {
   it('hands a host that draws its own action row the same lock as the default Confirm', () => {
     const inFlight = {
       ready: false,
-      settled: false,
       failed: false,
-      wallet: 'embedded',
       invalid: false,
       rowValue: '—',
       rowUsd: null,

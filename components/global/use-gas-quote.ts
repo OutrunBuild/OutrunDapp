@@ -58,7 +58,6 @@ export type GasPrewarmInput = {
   kernel: Hex | null
   data: Hex | null
   direct?: { to: Hex; data: Hex; value?: bigint } | null
-  nonce?: number
   /** Embedded-wallet 7702 preview signer (see `useGasQuote`). */
   previewAuthorization?: (
     kernel: Hex,
@@ -79,7 +78,6 @@ export async function measureGasLimit(input: {
   kernel: Hex | null
   data: Hex | null
   direct?: { to: Hex; data: Hex; value?: bigint } | null
-  nonce?: number
   readPreview?: () => Promise<{ authorization: SignedAuthorization; nonce: number } | null>
 }): Promise<bigint> {
   const reader = createPublicClient({
@@ -117,7 +115,6 @@ export async function measureGasLimit(input: {
     eoa: input.eoa,
     to: input.eoa,
     data: callData,
-    ...(input.nonce != null ? { nonce: input.nonce } : {}),
     ...(preview
       ? {
           authorizationList: [preview.authorization],
@@ -215,7 +212,6 @@ export function prewarmGasQuote(input: GasPrewarmInput): Promise<void> {
           kernel: input.kernel,
           data: input.data,
           direct: input.direct ?? null,
-          ...(input.nonce != null ? { nonce: input.nonce } : {}),
           ...(readPreview ? { readPreview } : {}),
         }),
         readFeeMarket(input.provider, chain.config),
@@ -394,18 +390,12 @@ export type GasQuote = {
   /** True once the wallet kind, limit and fee market are known. Until then the review card
    *  draws its Network fee row as pending — it opens without waiting for this. */
   ready: boolean
-  /** True once a quote has landed at least once. Nothing waits on it any more (the review
-   *  card opens on staging); it stays as a plain signal. */
-  settled: boolean
   /** The prepared write could not be sized: the node rejected the estimate or the batch
    *  reverts. Confirm stays locked (fail closed — never send a write whose fee is unknown). */
   failed: boolean
   /** Classified cause of `failed` (null while healthy): gas shortfall, network, revert,
    *  wallet/provider limitation. The dialog maps it to copy instead of asserting a revert. */
   failureKind: WriteErrorKind | null
-  /** The active wallet's kind once known: external wallets price in their own prompt, so a
-   *  review window must not wait on `settled` for them. */
-  wallet: 'embedded' | 'external' | null
   /** The current selection cannot be used (custom pair missing/zero). Derived, never mirrored. */
   invalid: boolean
   options: GasOption[]
@@ -448,7 +438,6 @@ export function useGasQuote({
   kernel,
   data,
   direct,
-  nonce,
   active = true,
   resetToken,
   nativeUsdPrice,
@@ -463,7 +452,6 @@ export function useGasQuote({
   /** Direct EOA write (no Kernel batch, no authorization): size it against the real call
    *  target instead of the session's self-call. */
   direct?: { to: Hex; data: Hex; value?: bigint } | null
-  nonce?: number
   /** Poll and quote only while the review window is actually waiting for input. */
   active?: boolean
   /** Identity of the prepared write: a new token starts a fresh window (defaults reset). */
@@ -601,7 +589,6 @@ export function useGasQuote({
             kernel,
             data: callData,
             direct: direct ?? null,
-            ...(nonce != null ? { nonce } : {}),
             ...(previewAuthorization ? { readPreview } : {}),
           })
         // One preview per window (chain/account included): a rejected signature drops the
@@ -727,7 +714,6 @@ export function useGasQuote({
     kernel,
     data,
     direct,
-    nonce,
     nativeUsdPrice,
     resetToken,
     previewAuthorization,
@@ -782,10 +768,8 @@ export function useGasQuote({
 
   return {
     ready,
-    settled: gasLimit != null && tiers != null,
     failed,
     failureKind,
-    wallet: embedded === null ? null : embedded ? 'embedded' : 'external',
     invalid: mode === 'custom' && !customValid,
     options:
       ready && presets

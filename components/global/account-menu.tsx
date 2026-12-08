@@ -16,7 +16,6 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { Separator } from '@/components/ui/separator'
 import type { Locale } from '@/lib/data/site-data'
-import { isWeb3Configured } from '@/lib/web3/active-provider'
 import { readLastLogin, forgetLastLogin, resolveLoginIdentity } from '@/lib/web3/login-identity'
 import { beginDisconnect, endDisconnect } from '@/lib/web3/disconnect-guard'
 import { forgetWalletLink } from '@/lib/web3/session-hint'
@@ -183,8 +182,4 @@ export function AccountPlaceholder({ label }: { label: string }) {
       <span className="wallet-control__placeholder-bar" aria-hidden="true" />
     </Button>
   )
-}
-
-export function isAccountHydrating(ready: boolean): boolean {
-  return isWeb3Configured() && !ready
 }

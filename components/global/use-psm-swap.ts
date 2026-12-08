@@ -333,10 +333,7 @@ export function usePsmSwap(
       mergeAllowance(payToken, inlineAllowance)
     } else if (cachedAllowance != null && cachedAllowance >= amountIn) {
       allowance = cachedAllowance
-      const refreshReader: ContractReader = {
-        read: (readParams) => client.readContract(readParams) as Promise<unknown>,
-      }
-      void readAllowances(refreshReader, eoa, [{ token: payToken, spender: psm }])
+      void readAllowances(reader, eoa, [{ token: payToken, spender: psm }])
         .then(([fresh]) => mergeAllowance(payToken, fresh!))
         .catch(() => undefined)
     } else {
