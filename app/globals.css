@@ -22,26 +22,9 @@
     @slot;
   }
 }
-@custom-variant data-unchecked {
-  &:where([data-state='unchecked']),
-  &:where([data-unchecked]:not([data-unchecked='false'])) {
-    @slot;
-  }
-}
-@custom-variant data-selected {
-  &:where([data-selected='true']) {
-    @slot;
-  }
-}
 @custom-variant data-disabled {
   &:where([data-disabled='true']),
   &:where([data-disabled]:not([data-disabled='false'])) {
-    @slot;
-  }
-}
-@custom-variant data-active {
-  &:where([data-state='active']),
-  &:where([data-active]:not([data-active='false'])) {
     @slot;
   }
 }
@@ -4779,14 +4762,6 @@ button.verse-identity__spoke-label:hover {
 .claim-confirm__amount-tier {
   margin-inline-start: 0.06em;
   letter-spacing: 0.06em;
-}
-
-/* Mechanism fine print: the docket's terms-over-the-signature line, directly above the CTA */
-.claim-confirm__note {
-  margin: 0;
-  color: var(--color-text-tertiary);
-  font-size: var(--text-xs);
-  line-height: 1.5;
 }
 
 /* ==========================================================================

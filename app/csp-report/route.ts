@@ -39,13 +39,7 @@ async function readBounded(request: Request): Promise<string | undefined> {
     }
     chunks.push(value);
   }
-  const joined = new Uint8Array(total);
-  let offset = 0;
-  for (const chunk of chunks) {
-    joined.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  return new TextDecoder().decode(joined);
+  return new TextDecoder().decode(Buffer.concat(chunks, total));
 }
 const ACCEPTED_TYPES = new Set([
   'application/csp-report',
