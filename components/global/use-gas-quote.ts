@@ -285,6 +285,7 @@ type FeeMarket = {
 async function readFeeMarket(
   provider: Eip1193ProviderLike,
   chain: NonNullable<Extract<ReturnType<typeof getClientChainConfig>, { status: 'ok' }>>['config'],
+  usdPromise?: Promise<number | null>,
 ): Promise<FeeMarket> {
   const reader = createPublicClient({
     chain: chain.viemChain,
@@ -301,7 +302,10 @@ async function readFeeMarket(
       baseFeePerGas?: string[]
       reward?: string[][]
     } | null>,
-    chain.nativeUsdFeed ? readNativeUsdPrice(reader, chain.nativeUsdFeed as Hex) : Promise.resolve(null),
+    usdPromise ??
+      (chain.nativeUsdFeed
+        ? readNativeUsdPrice(reader, chain.nativeUsdFeed as Hex)
+        : Promise.resolve(null)),
   ])
   const baseList = history?.baseFeePerGas ?? []
   const nextBase = baseList.length ? BigInt(baseList[baseList.length - 1]!) : 0n
@@ -623,44 +627,20 @@ export function useGasQuote({
           cachedLimit != null
             ? Promise.resolve(cachedLimit)
             : (async () => (await awaitGasPrewarm(warmKey))?.limit ?? sizeLimit())()
-        const [limit, gasPriceHex, history, usd] = await Promise.all([
-          limitPromise,
-          provider.request({ method: 'eth_gasPrice' }) as Promise<string>,
-          provider
-            .request({
-              method: 'eth_feeHistory',
-              params: ['0x14', 'latest', [10, 50, 90]],
-            })
-            .catch(() => null) as Promise<{
-            baseFeePerGas?: string[]
-            reward?: string[][]
-          } | null>,
+        const usdPromise =
           nativeUsdPrice !== undefined
             ? Promise.resolve(nativeUsdPrice)
             : usdCache.current && usdCache.current.token === resetToken
               ? Promise.resolve(usdCache.current.price)
               : chain.config.nativeUsdFeed
                 ? readNativeUsdPrice(reader, chain.config.nativeUsdFeed as Hex)
-                : Promise.resolve(null),
+                : Promise.resolve(null)
+        const [limit, market] = await Promise.all([
+          limitPromise,
+          readFeeMarket(provider, chain.config, usdPromise),
         ])
         if (!alive()) return
-        const floor = BigInt(gasPriceHex)
-        // eth_feeHistory: trailing baseFeePerGas is the NEXT block's base fee; reward[i]
-        // carries the requested percentiles per block. Nodes without feeHistory degrade to
-        // "floor only" (percentiles = 0), which still respects the chain minimum.
-        const baseList = history?.baseFeePerGas ?? []
-        const nextBase = baseList.length ? BigInt(baseList[baseList.length - 1]!) : 0n
-        const rewards = history?.reward ?? []
-        const meanReward = (index: number): bigint => {
-          if (!rewards.length) return 0n
-          return (
-            rewards.reduce((sum, row) => sum + BigInt(row[index] ?? '0x0'), 0n) /
-            BigInt(rewards.length)
-          )
-        }
-        const p10 = meanReward(0)
-        const p50 = meanReward(1)
-        const p90 = meanReward(2)
+        const { nextBase, floor, p10, p50, p90, usd } = market
         limitCache.current = { token: resetToken, limit }
         setFailed(false)
         setFailureKind(null)
