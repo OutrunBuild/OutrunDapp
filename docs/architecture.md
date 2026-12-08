@@ -241,7 +241,7 @@ Privy 负责登录、连接、linked wallets 和活动钱包选择。`useSign770
 
 外部 EOA 直接在原地址启用 delegation，不创建新账户、不迁移资产。Kernel 只作为挂载到该 EOA 的执行代码。每个钱包品牌和版本必须通过 authorization 签名与 Type-4 发送能力检测；能力不满足时保留读取功能并提示升级钱包，Privy embedded EOA 作为用户主动选择的独立账户入口。
 
-> **实现状态**：能力门未接线——纯函数 `resolveWriteCapability`（按 §6.5 站位分档，`lib/web3/account.ts`）与九态机已就位并有单测，但 `AccountCenter` 不投影能力结果，CTA 门控只看 `connected`/`chainSupported`，运行时仅有 session 写路径的 provider 能力兜底（`lib/web3/tx-executor.ts` 遇 `isMethodUnavailable` 上报 `reportProviderLimitation`）；「提示升级钱包」文案不在当前公开面（`components/global/copy.ts` wallet.account）。主动探测与 UI 接线未实现。
+> **实现状态**：能力门未接线——纯函数 `resolveWriteCapability`（按 §6.5 站位分档，`lib/web3/account.ts`）与九态机已就位并有单测，但 `AccountCenter` 不投影能力结果，CTA 门控只看 `connected`/`chainSupported`；`reportProviderLimitation` 为 no-op（session 写路径遇 `isMethodUnavailable` 仍调用它，但不再记录状态）；「提示升级钱包」文案不在当前公开面（`components/global/copy.ts` wallet.account）。主动探测与 UI 接线未实现。
 
 连接钱包不等于启用智能账户。账户状态固定为：
 

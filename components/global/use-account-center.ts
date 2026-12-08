@@ -1,17 +1,11 @@
 'use client';
 
-import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { useAccount, useBytecode, useSwitchChain } from 'wagmi';
+import { useAccount, useSwitchChain } from 'wagmi';
 import { usePrivy } from '@privy-io/react-auth';
 
-import { getClientChainConfig } from '@/lib/web3/chains';
-import {
-  advanceAccount,
-  detectCodeCapability,
-  type AccountEvent,
-  type AccountState,
-} from '@/lib/web3/account';
+import type { AccountEvent } from '@/lib/web3/account';
 import {
   getActiveEip1193Provider,
   setActiveEip1193Provider,
@@ -120,16 +114,6 @@ function useRealAccountCenter(): AccountCenter {
   const { authenticated } = usePrivy();
   const privyAvailability = usePrivyAvailability();
   const { switchChainAsync } = useSwitchChain();
-  const { data: code } = useBytecode({
-    address,
-    chainId: walletChainId,
-    query: { enabled: isConnected && !!address },
-  });
-  // Nine-state machine and the reactive provider-limitation flag stay live for the
-  // pending §6.2 capability-gate wiring; their values stay unprojected until that
-  // gate has consumers (architecture.md §6.2 实现状态).
-  const [, setAccountState] = useState<AccountState>('Disconnected');
-  const [, setProviderLimited] = useState(false);
   // Restore-window deadline: the link effect retries setActiveWallet every 500ms up
   // to 12 tries (login-session-restore.ts), so 7s covers the full retry budget plus
   // slack. Past it, a session that never lands degrades to the Login button instead
@@ -178,9 +162,7 @@ function useRealAccountCenter(): AccountCenter {
     router.refresh();
   }, [address, router]);
 
-  const dispatchAccount = useCallback((event: AccountEvent) => {
-    setAccountState((state) => advanceAccount(state, event));
-  }, []);
+  const dispatchAccount = useCallback((_event: AccountEvent) => undefined, []);
 
   const connectAction = useCallback(() => openWalletSelector(), []);
   // Wallet chain switch: resolves true on success, false on failure (user refusal,
@@ -278,49 +260,11 @@ function useRealAccountCenter(): AccountCenter {
     rememberLastLogin('metamask');
   }, [isConnected, address, connector]);
 
-  const wasConnected = useRef(false);
-  useEffect(() => {
-    if (isConnected && !wasConnected.current) {
-      wasConnected.current = true;
-      setProviderLimited(false);
-      dispatchAccount({ type: 'connect' });
-    } else if (!isConnected && wasConnected.current) {
-      wasConnected.current = false;
-      setProviderLimited(false);
-      dispatchAccount({ type: 'disconnect' });
-    }
-  }, [isConnected, dispatchAccount]);
-
-  const seenChain = useRef<number | null>(null);
-  useEffect(() => {
-    if (!isConnected || walletChainId === undefined) return;
-    if (seenChain.current === null) {
-      seenChain.current = walletChainId;
-      return;
-    }
-    if (seenChain.current !== walletChainId) {
-      seenChain.current = walletChainId;
-      setProviderLimited(false);
-      dispatchAccount({ type: 'chain-changed' });
-    }
-  }, [isConnected, walletChainId, dispatchAccount]);
-
-  useEffect(() => {
-    if (!isConnected || code === undefined || walletChainId === undefined) return;
-    const manifest = getClientChainConfig(walletChainId);
-    const implementation =
-      manifest.status === 'ok' ? manifest.config.kernel7702Implementation : '';
-    dispatchAccount({
-      type: 'delegation-observed',
-      supported: detectCodeCapability(code, implementation) === 'kernel-delegated',
-    });
-  }, [isConnected, code, walletChainId, dispatchAccount]);
-
   return {
     source: 'real',
     connected: isConnected && !!address,
     address: address ?? null,
-    reportProviderLimitation: () => setProviderLimited(true),
+    reportProviderLimitation: () => undefined,
     dispatchAccount,
     connectAction,
     switchChainAction,
