@@ -306,7 +306,7 @@ describe('bridge transfer store', () => {
     window.dispatchEvent(new StorageEvent('storage', { key: TRANSFER_JOURNAL_KEY }));
     expect(getBridgeTransfers(ACCOUNT)).toHaveLength(2);
   });
-  it('merges concurrent writes from another tab, terminal state wins', () => {
+  it('merges concurrent writes from another tab, terminal state wins', async () => {
     // 盘里已有 A(arrived) 与 B；本页内存是 A(transit) 与 C
     localStorage.setItem(
       TRANSFER_JOURNAL_KEY,
@@ -318,7 +318,7 @@ describe('bridge transfer store', () => {
         ],
       }),
     );
-    recordBridgeTransfer(bridgeRecord({ srcTxHash: HASH_C }));
+    await recordBridgeTransfer(bridgeRecord({ srcTxHash: HASH_C }));
     const ids = JSON.parse(localStorage.getItem(TRANSFER_JOURNAL_KEY)!)
       .records.map((record: { id: string; state: string }) => [record.id, record.state])
       .sort();
@@ -522,15 +522,23 @@ describe('useRecordBridgeTransfer', () => {
 });
 
 describe('live presence', () => {
-  it('publishes presence while an unfinished record exists and clears when it is gone', () => {
+  it('publishes presence while an unfinished record exists and clears when it is gone', async () => {
     connected.address = ACCOUNT;
     expect(getLiveZonePresenceSnapshot()).toBe(false);
-    recordBridgeTransfer(bridgeRecord());
+    await recordBridgeTransfer(bridgeRecord());
+    const oldValue = localStorage.getItem(TRANSFER_JOURNAL_KEY);
     const { unmount } = renderHook(() => useBridgeTransfers());
     expect(getLiveZonePresenceSnapshot()).toBe(true);
     act(() => {
-      localStorage.setItem(TRANSFER_JOURNAL_KEY, JSON.stringify({ version: 1, records: [] }));
-      window.dispatchEvent(new StorageEvent('storage', { key: TRANSFER_JOURNAL_KEY }));
+      const newValue = JSON.stringify({ version: 1, records: [] });
+      localStorage.setItem(TRANSFER_JOURNAL_KEY, newValue);
+      window.dispatchEvent(
+        new StorageEvent('storage', {
+          key: TRANSFER_JOURNAL_KEY,
+          oldValue,
+          newValue,
+        }),
+      );
     });
     expect(getLiveZonePresenceSnapshot()).toBe(false);
     unmount();

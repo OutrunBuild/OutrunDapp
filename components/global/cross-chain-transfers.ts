@@ -17,6 +17,8 @@ import {
   buildBridgeTransferRecord,
   commitTransferJournal,
   loadTransferJournal,
+  mergeTransferJournals,
+  parseTransferJournal,
   pruneTransferJournal,
   TRANSFER_JOURNAL_KEY,
   UNTRACKED_RETIRE_MS,
@@ -35,6 +37,7 @@ import {
   type InboundLane,
   type LaneClient,
 } from '@/lib/web3/lz-arrival'
+import { retryStillPending } from '@/lib/web3/lz-retry'
 import type { ReceiptLogView } from '@/lib/web3/transfer-receipt'
 
 import { publishLiveTransfers } from './live-presence'
@@ -45,10 +48,10 @@ export type BridgeTransferView = BridgeTransferRecord & {
   phase: 'transit' | 'delayed' | 'stuck' | 'arrived' | 'untracked'
   sentAgoMs: number
   /**
-   * True only when the destination provably still holds the message and it has been long enough
-   * for the executor to have given up: the one case a manual retry can actually land. Read from
-   * the same slot the arrival poll already checks, so the button never promises more than the
-   * chain state supports.
+   * True when the last arrival poll observed the destination still holding the message and it
+   * has been long enough for the executor to have given up. This is a cached display value,
+   * not a live promise: the click re-reads the slot before building the retry
+   * (`use-transfer-retry.ts`), so a message executed between polls returns `already`.
    */
   retryReady?: boolean
 }
@@ -135,10 +138,11 @@ function notify(): void {
 }
 
 /**
- * Whether a manual retry can actually land: the record must still be an unexecuted crossing, its
- * destination slot must be known to hold the verified message, and the executor must have had its
- * own attempts (see `BRIDGE_RETRY_AFTER_MS`). A slot read that has not happened yet is "unknown",
- * which is not a promise — the row simply shows no button.
+ * Whether a manual retry can actually land, from the last observed slot: the record must still be
+ * an unexecuted crossing, its destination slot must be known to hold the verified message, and the
+ * executor must have had its own attempts (see `BRIDGE_RETRY_AFTER_MS`). This only gates the
+ * button; the click re-reads the live slot before sending. An unread slot is "unknown", which is
+ * not a promise — the row simply shows no button.
  */
 export function bridgeRetryReady(
   record: BridgeTransferRecord,
@@ -187,11 +191,36 @@ function notifyLivePresence(): void {
 }
 
 /** Store one record. The journal merge keeps a same-hash record single and terminal states locked. */
-export function recordBridgeTransfer(record: BridgeTransferRecord): void {
-  records = commitTransferJournal([...records, record])
+export function recordBridgeTransfer(record: BridgeTransferRecord): Promise<BridgeTransferRecord[]> {
+  // Optimistic memory write first: the send dialog opens immediately. The locked commit
+  // below merges with the disk (including other tabs) and lands the shared table.
+  records = mergeTransferJournals(records, [record])
   notify()
   notifyLivePresence()
   reschedulePoll()
+  return persistJournal(records)
+}
+
+// The Web Lock inside commitTransferJournal serializes cross-tab commits; the sequence
+// number only stops an older background commit from replacing a newer in-memory table.
+let journalCommitSeq = 0
+
+async function persistJournal(
+  next: readonly BridgeTransferRecord[],
+): Promise<BridgeTransferRecord[]> {
+  const seq = ++journalCommitSeq
+  try {
+    const merged = await commitTransferJournal(next)
+    if (seq === journalCommitSeq) {
+      records = merged
+      invalidateViews()
+      return merged
+    }
+    return records
+  } catch {
+    // The journal is a display cache: a lock/storage failure must not fail the send.
+    return records
+  }
 }
 
 export function subscribeBridgeTransfers(listener: () => void): () => void {
@@ -230,13 +259,40 @@ function syncJournalFromDisk(): void {
     invalidateViews()
     return
   }
-  records = commitTransferJournal(records)
+  records = mergeTransferJournals(disk, records)
   invalidateViews()
+  void persistJournal(records)
 }
 
 function onStorage(event: StorageEvent): void {
-  if (event.key != null && event.key !== TRANSFER_JOURNAL_KEY) return
-  records = pruneTransferJournal(loadTransferJournal(), Date.now())
+  if (event.key === null) {
+    // localStorage.clear() from any tab: the journal is gone, not a stale snapshot to merge.
+    records = []
+    invalidateViews()
+    notify()
+    notifyLivePresence()
+    reschedulePoll()
+    return
+  }
+  if (event.key !== TRANSFER_JOURNAL_KEY) return
+  // Another tab wrote the shared table. Merge instead of replacing: this tab may hold a
+  // just-recorded row that has not been committed yet. A row that WAS on the previous disk
+  // and is absent from the new one was retired by the writer, so drop the local copy too
+  // (pruning on the union must not resurrect it).
+  const now = Date.now()
+  const disk = pruneTransferJournal(loadTransferJournal(), now)
+  const diskIds = new Set(disk.map((record) => record.id))
+  const retired = new Set(
+    parseTransferJournal(event.oldValue)
+      .map((record) => record.id)
+      .filter((id) => !diskIds.has(id)),
+  )
+  records = mergeTransferJournals(
+    disk,
+    records.filter((record) => !retired.has(record.id)),
+    now,
+  )
+  invalidateViews()
   notify()
   notifyLivePresence()
   reschedulePoll()
@@ -313,7 +369,7 @@ export function requestTransferRefresh(): void {
 function pruneExpired(now: number): boolean {
   const kept = pruneTransferJournal(records, now)
   if (kept.length === records.length) return false
-  records = commitTransferJournal(kept)
+  records = kept
   const alive = new Set(records.map((record) => record.id))
   for (const id of Array.from(deliveryAttempts.keys())) {
     if (!alive.has(id)) deliveryAttempts.delete(id)
@@ -322,6 +378,7 @@ function pruneExpired(now: number): boolean {
     if (!alive.has(id)) payloadSlots.delete(id)
   }
   invalidateViews()
+  void persistJournal(kept)
   return true
 }
 
@@ -451,7 +508,7 @@ async function retryDeliveries(): Promise<void> {
         ? { ...record, deliveredTxHash: hash }
         : record
     })
-    records = commitTransferJournal(records)
+    records = await persistJournal(records)
     notify()
   }
   scheduleDeliveryRetry()
@@ -560,7 +617,9 @@ async function runTick(hadListeners: boolean): Promise<void> {
           const pastRetry = now - record.confirmedAt >= BRIDGE_RETRY_AFTER_MS
           if (BigInt(record.nonce!) > lazyNonce && !pastRetry) return
           const slot = await readInboundPayloadHash(group.client, group.lane, record.nonce!)
-          const held = !/^0x0+$/.test(slot)
+          // Same predicate as the click preflight: a zero slot is executed and a LayerZero
+          // nil sentinel is not executable until re-verified, so neither is retry-ready.
+          const held = retryStillPending(slot)
           if (payloadSlots.get(record.id) !== held) {
             payloadSlots.set(record.id, held)
             slotChanged = true
@@ -642,7 +701,7 @@ async function runTick(hadListeners: boolean): Promise<void> {
 
   if (updates.size > 0) {
     const next = records.map((record) => updates.get(record.id) ?? record)
-    records = commitTransferJournal(next)
+    records = await persistJournal(next)
     if (listeners.size > 0) notifyLivePresence()
     if (sawArrival) {
       notifyVerseWrite()
@@ -734,7 +793,7 @@ export function useRecordBridgeTransfer(draft: BridgeTransferDraft | null): void
     const id = draft.srcTxHash.toLowerCase()
     if (recorded.current === id) return
     recorded.current = id
-    recordBridgeTransfer(buildBridgeTransferRecord(draft))
+    void recordBridgeTransfer(buildBridgeTransferRecord(draft))
     openTransferWindow('send')
   }, [draft])
 }

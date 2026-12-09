@@ -52,6 +52,27 @@ function memoryStorage() {
   };
 }
 
+const inlineLock = {
+  request<T>(_name: string, work: () => T | Promise<T>): Promise<T> {
+    return Promise.resolve(work());
+  },
+};
+
+/** One shared lock standing in for the cross-tab Web Lock; commits queue in call order. */
+function serialLock() {
+  let tail: Promise<unknown> = Promise.resolve();
+  return {
+    request<T>(_name: string, work: () => T | Promise<T>): Promise<T> {
+      const run = tail.then(work, work);
+      tail = run.then(
+        () => undefined,
+        () => undefined,
+      );
+      return run;
+    },
+  };
+}
+
 describe('findBridgePacket', () => {
   it('returns the packet whose sender is the source OFT and whose dstEid is the destination', () => {
     const packet = findBridgePacket(RECEIPT_LOGS, { sender: UASSET_UETH, dstEid: DST_EID });
@@ -144,9 +165,9 @@ describe('buildBridgeTransferRecord', () => {
 });
 
 describe('journal storage', () => {
-  it('round-trips through a Storage seam', () => {
+  it('round-trips through a Storage seam', async () => {
     const seam = memoryStorage();
-    commitTransferJournal([bridgeRecord()], seam);
+    await commitTransferJournal([bridgeRecord()], seam, inlineLock);
     expect(loadTransferJournal(seam)).toEqual([bridgeRecord()]);
   });
   it('treats corrupt or foreign-version data as empty', () => {
@@ -175,31 +196,35 @@ describe('journal storage', () => {
       ),
     ).toEqual([bridgeRecord(), oldRecord()]);
   });
-  it('backfills a delivery hash found later or by another tab', () => {
+  it('backfills a delivery hash found later or by another tab', async () => {
     const seam = memoryStorage();
-    commitTransferJournal(
+    await commitTransferJournal(
       [{ ...bridgeRecord(), state: 'arrived', arrivedAt: NOW, deliveredTxHash: null }],
       seam,
+      inlineLock,
     );
-    const merged = commitTransferJournal(
+    const merged = await commitTransferJournal(
       [{ ...bridgeRecord(), state: 'arrived', arrivedAt: NOW, deliveredTxHash: HASH_B }],
       seam,
+      inlineLock,
     );
     expect(merged[0]!.deliveredTxHash).toBe(HASH_B);
   });
-  it('merges concurrent writes from another tab by id, terminal state wins', () => {
+  it('merges concurrent writes from another tab by id, terminal state wins', async () => {
     const seam = memoryStorage();
-    commitTransferJournal(
+    await commitTransferJournal(
       [
         { ...bridgeRecord(), state: 'arrived', arrivedAt: NOW },
         bridgeRecord({ srcTxHash: HASH_B }),
       ],
       seam,
+      inlineLock,
     );
     // 本标签页的内存还是旧快照：A 仍是 transit，另有新的一笔 C
-    const merged = commitTransferJournal(
+    const merged = await commitTransferJournal(
       [bridgeRecord(), bridgeRecord({ srcTxHash: HASH_C })],
       seam,
+      inlineLock,
     );
     expect(merged.map((record) => [record.id, record.state]).sort()).toEqual([
       [SRC_TX_HASH.toLowerCase(), 'arrived'],
@@ -208,9 +233,22 @@ describe('journal storage', () => {
     ]);
     expect(loadTransferJournal(seam)).toEqual(merged);
   });
-  it('does not demote a learned packet back to untracked', () => {
+  it('serializes concurrent commits so neither tab loses a record', async () => {
     const seam = memoryStorage();
-    commitTransferJournal([bridgeRecord()], seam);
+    const lock = serialLock();
+    await Promise.all([
+      commitTransferJournal([bridgeRecord({ srcTxHash: HASH_B })], seam, lock),
+      commitTransferJournal([bridgeRecord({ srcTxHash: HASH_C })], seam, lock),
+    ]);
+    expect(
+      loadTransferJournal(seam)
+        .map((record) => record.id)
+        .sort(),
+    ).toEqual([HASH_B, HASH_C].sort());
+  });
+  it('does not demote a learned packet back to untracked', async () => {
+    const seam = memoryStorage();
+    await commitTransferJournal([bridgeRecord()], seam, inlineLock);
     const stale = {
       ...bridgeRecord(),
       nonce: null,
@@ -219,7 +257,7 @@ describe('journal storage', () => {
       receiver: null,
       state: 'untracked' as const,
     };
-    expect(commitTransferJournal([stale], seam)[0]).toMatchObject({
+    expect((await commitTransferJournal([stale], seam, inlineLock))[0]).toMatchObject({
       state: 'transit',
       nonce: 7,
     });
@@ -286,7 +324,7 @@ describe('layerZeroScanTxUrl', () => {
 export type _RecordIdIsSrcHash = BridgeTransferRecord['id'] extends string ? true : never;
 
 describe('commitTransferJournal retirement', () => {
-  it('drops expired records from disk instead of merging them back in', () => {
+  it('drops expired records from disk instead of merging them back in', async () => {
     const seam = memoryStorage();
     const expired = {
       ...bridgeRecord(),
@@ -296,7 +334,7 @@ describe('commitTransferJournal retirement', () => {
     seam.setItem(TRANSFER_JOURNAL_KEY, JSON.stringify({ version: 1, records: [expired] }));
     // Retirement is time-based: committing the already-pruned table must not resurrect the row.
     vi.setSystemTime(NOW);
-    expect(commitTransferJournal([], seam)).toEqual([]);
+    expect(await commitTransferJournal([], seam, inlineLock)).toEqual([]);
     expect(loadTransferJournal(seam)).toEqual([]);
   });
 });

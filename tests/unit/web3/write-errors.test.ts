@@ -1,7 +1,7 @@
 // One taxonomy for wallet/provider write failures: the shared dialog keys off the same
 // kind, so every case here is also the exact user-facing line (copy.ts wallet.errors).
 import { describe, expect, it } from 'vitest';
-import { encodeErrorResult, type Hex } from 'viem';
+import { ChainMismatchError, encodeErrorResult, type Hex } from 'viem';
 
 import {
   classifyWriteError,
@@ -36,6 +36,22 @@ describe('classifyWriteError', () => {
       'wrong-network',
     );
     expect(classifyWriteError(new Error('Unrecognized chain ID "0xaa36a7"'))).toBe('wrong-network');
+  });
+
+  it('classifies viem ChainMismatchError by its stable name, not its wording', () => {
+    const mismatch = new ChainMismatchError({
+      chain: { id: 421614, name: 'Arbitrum Sepolia' } as never,
+      currentChainId: 11155111,
+    });
+    expect(classifyWriteError(mismatch)).toBe('wrong-network');
+    // Cross-package copies may only carry the text.
+    expect(
+      classifyWriteError(
+        new Error(
+          'The current chain of the wallet (id: 11155111) does not match the target chain for the transaction (id: 421614 – Arbitrum Sepolia).',
+        ),
+      ),
+    ).toBe('wrong-network');
   });
 
   it('classifies an unreachable endpoint as a network failure', () => {

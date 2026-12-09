@@ -316,3 +316,89 @@ describe('txDisplayOf', () => {
     expect(txDisplayOf('Cancelled', '0xabc')).toBe('cancelled-after-send');
   });
 });
+
+describe('reducer terminal and submission invariants', () => {
+  const ALL_EVENTS: TxEvent[] = [
+    { type: 'begin', review: REVIEW, chainId: REVIEW.chainId },
+    { type: 'preflight-ok' },
+    { type: 'preflight-block-gas' },
+    { type: 'authorization-requested' },
+    { type: 'authorization-signed' },
+    { type: 'simulation-ok' },
+    { type: 'simulation-failed', kind: 'unknown' },
+    { type: 'tx-signed', hash: '0xabc' },
+    { type: 'receipt-pending' },
+    { type: 'calls-submitted', batchId: '0xbatch' },
+    { type: 'source-confirmed', hash: '0xsrc' },
+    { type: 'destination-confirmed' },
+    { type: 'receipt-success', hash: '0xabc' },
+    { type: 'tx-reverted', kind: 'unknown', hash: '0xrev' },
+    { type: 'tx-replaced', hash: '0xsub' },
+    { type: 'wallet-unsupported' },
+    { type: 'user-rejected' },
+    { type: 'scope-stale' },
+  ];
+  const CROSS_CHAIN = { sourceHash: '0xsrc', destinationConfirmed: false };
+
+  it('keeps every failed terminal state stable across the event alphabet', () => {
+    for (const state of ['Reverted', 'Replaced', 'Cancelled'] as const) {
+      for (const event of ALL_EVENTS) {
+        if (event.type === 'begin') continue; // a new flow intentionally resets the machine
+        const context: TxContext = { ...INITIAL_TX_CONTEXT, state, crossChain: CROSS_CHAIN };
+        expect(reduceTx(context, event)).toEqual(context);
+      }
+    }
+  });
+
+  it('keeps Confirmed terminal except for recording the destination arrival flag', () => {
+    for (const event of ALL_EVENTS) {
+      if (event.type === 'begin') continue;
+      const context: TxContext = {
+        ...INITIAL_TX_CONTEXT,
+        state: 'Confirmed',
+        crossChain: CROSS_CHAIN,
+      };
+      const next = reduceTx(context, event);
+      if (event.type === 'destination-confirmed') {
+        expect(next.state).toBe('Confirmed');
+        expect(next.crossChain).toEqual({ ...CROSS_CHAIN, destinationConfirmed: true });
+      } else {
+        expect(next).toEqual(context);
+      }
+    }
+  });
+
+  it('records the arrival flag on Confirming without a separate terminal state', () => {
+    const context: TxContext = {
+      ...INITIAL_TX_CONTEXT,
+      state: 'Confirming…',
+      crossChain: CROSS_CHAIN,
+    };
+    expect(reduceTx(context, { type: 'destination-confirmed' })).toMatchObject({
+      state: 'Confirmed',
+      crossChain: { sourceHash: '0xsrc', destinationConfirmed: true },
+    });
+  });
+
+  it('marks a reverted write submitted when its event carries an on-chain hash', () => {
+    const context = run([
+      { type: 'begin', review: REVIEW, chainId: REVIEW.chainId },
+      { type: 'tx-reverted', kind: 'unknown', hash: '0xrev' },
+    ]);
+    expect(context.state).toBe('Reverted');
+    expect(context.submitted).toBe(true);
+    expect(context.txHash).toBe('0xrev');
+  });
+
+  it('does not advance a 5792 batch past the gas gate', () => {
+    const context = run([
+      { type: 'begin', review: REVIEW, chainId: REVIEW.chainId },
+      { type: 'preflight-ok' },
+      { type: 'preflight-block-gas' },
+      { type: 'calls-submitted', batchId: '0xbatch' },
+    ]);
+    expect(context.state).toBe('Preflighting…');
+    expect(context.submitted).toBe(false);
+    expect(context.gasGate).toBe('insufficient');
+  });
+});

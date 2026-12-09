@@ -41,11 +41,11 @@ vi.mock('../../../lib/web3/type4-pipeline', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../../lib/web3/type4-pipeline')>();
   return {
     ...actual,
-    // scope deliberately left empty. No case in this suite reaches sendPrepared, so
-    // sessionNonceFloor is never written here and the floor gate stays simply unreachable
-    // — not NaN-neutralized as in executor-replacement.test.ts, where every runSession
-    // case broadcasts. If a send-path case is ever added here, the fill-trio prerequisite
-    // documented there applies before giving scope a real nonce.
+    // scope deliberately left empty. No case in this suite reaches sendPrepared, so the
+    // shared nonce floor is only read (it resolves to null for these EOAs); the floor is
+    // exercised in executor-session-lock.test.ts and session-lock.test.ts. If a send-path
+    // case is ever added here, give scope a real nonce and advance getPendingNonce (or use
+    // a unique EOA) as documented there.
     prepareType4: async () => ({ prepared: { scope: {} } }),
     sendPrepared: async () => session.hash,
     needsReprepare: vi.fn(() => false),

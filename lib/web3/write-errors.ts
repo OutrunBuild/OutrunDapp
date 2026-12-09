@@ -26,6 +26,12 @@ const NETWORK_ERROR_NAMES = new Set([
   'TimeoutError',
 ]);
 
+// viem's wallet actions throw a typed ChainMismatchError whose message is
+// "The current chain of the wallet (id: X) does not match the target chain ...".
+// The generic text keys below do not match it; the name is stable across viem's
+// package copies, so match it before the text heuristics.
+const CHAIN_MISMATCH_ERROR_NAMES = new Set(['ChainMismatchError']);
+
 type ErrorLike = Record<string, unknown>;
 
 function chainOf(error: unknown): ErrorLike[] {
@@ -113,6 +119,8 @@ export function classifyWriteError(error: unknown): WriteErrorKind {
     return 'gas';
   }
   if (
+    chain.some((entry) => CHAIN_MISMATCH_ERROR_NAMES.has(String(entry.name))) ||
+    /does not match the target chain|current chain of the wallet/i.test(text) ||
     codes.some((code) => code === 4900 || code === 4901 || code === 4902) ||
     /unrecognized chain|chain .*not added|wrong network|chain mismatch|chainid mismatch/i.test(text)
   ) {

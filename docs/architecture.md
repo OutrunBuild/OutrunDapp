@@ -280,6 +280,8 @@ authorization 使用当前目标 chainId，禁止使用 `chainId = 0` 的通用�
 
 直接交易准备固定遵循：读取当前 EOA pending transaction nonce `N` 和 chainId → 生成 Kernel `execute` batch callData → 如未 delegated，以当前链、Kernel 地址和 authorization nonce `N + 1` 调用 Privy `useSign7702Authorization`，并显式传入活动钱包地址 → 以 transaction nonce `N`、`authorizationList` 和 `to = EOA` 构造自执行 Type-4 交易（已 delegated 时不携带 `authorizationList`，即普通 type-2）→ 用 `publicClient.simulateContract` 在 EOA 地址上携带相同字段模拟最终 Kernel batch → 用户确认后由同一钱包签署并广播完全相同的交易字段。`N + 1` 是 signer 与 Type-4 transaction sender 为同一 EOA 时的协议要求；使用 viem 原生 authorization signer 时等价配置为 `executor: 'self'`。simulation 与广播之间 EOA nonce、chainId、authorization、报价、slippage、deadline、callData、manifest 或账户代码变化时必须重新构造和模拟。Kernel `TRY_EXEC` 禁止使用；任何嵌套 revert data 统一解码到交易错误模型并显示恢复动作。
 
+prepare → broadcast 按 `(chainId, eoa)` 串行化：同站点的多个标签页共享 Web Locks 锁与共享 nonce floor（`lib/web3/session-lock.ts`）。floor 是 fail-closed 的 RPC 滞后门，命中时给可重试的 `session-busy` 错误；floor 对应的交易被节点丢弃超过 TTL 后清理，避免永久锁死该账户的写路径。direct 写也走同一把锁，并在节点可读到时把钱包实际使用的 nonce 的下一个值写入 floor（floor 表示下一个可广播 nonce）。
+
 ### 6.4 Gas 支付
 
 Type-4 交易由活动 EOA 支付目标链原生 gas。交易中心在签名前显示预计 gas、原生币余额和不足时的补充入口；余额不足时禁止请求 authorization 和交易签名。
@@ -331,7 +333,7 @@ Cancelled
 
 直接 EOA 合约写入使用 viem `simulateContract`，但免审阅的简单直调（无输出、无费用、无授权变化的直接 EOA 写，如 Faucet 领取）例外：点击直进钱包确认弹框，不做站内模拟——必败交易由钱包自身预检拦截（确认框内警告或拒发），强签后链上 revert 的代价为微量测试网 gas（站内进度/错误 UI 不存在，模拟结果无站内消费方）。Kernel 写入使用第 6.3 节定义的完整 Type-4 pipeline：首次 delegation 先签 authorization，再以相同 `authorizationList` 模拟 EOA 地址上的 Kernel batch，最后签署并广播相同交易；已 delegated 账户跳过 authorization。任何 simulation 失败都禁止发送，并将解析后的 ABI custom error 或基础设施错误显示在交易中心。
 
-跨链操作在源链确认后保持 Message pending，直到目标链事件确认。拿到源链交易 hash 不等于跨链完成。站内的到账判据（`lazyInboundNonce` + `inboundPayloadHash` 双读数）与状态承载见 `components/design-system/contracts/global.md` §48。
+跨链操作在源链确认后保持 Message pending，直到目标链事件确认。拿到源链交易 hash 不等于跨链完成。站内的到账判据（`lazyInboundNonce` + `inboundPayloadHash` 双读数）与状态承载见 `components/design-system/contracts/global.md` §48。动作弹窗在源链回执后收尾为 Confirmed；跨链消息的 pending 状态由 journal 与跨链状态弹窗承载（§48）。TxCenter 的 `destination-confirmed` 在非终态（Confirming/Submitted）推进到 Confirmed，在已 Confirmed 时只记录到账标志，在失败终态忽略；当前没有生产派发点。
 
 ## 8. 合约并行开发与 ABI 冻结
 

@@ -31,11 +31,17 @@ export function findRetryPacket(
   return candidates[0] ?? null;
 }
 
+/** LayerZero's nil sentinel (`bytes32(type(uint256).max)`): non-zero, but the message is
+ *  not executable until it is verified again, so a retry would only revert. */
+const NIL_PAYLOAD_HASH = `0x${'f'.repeat(64)}`;
+
 /**
  * Whether the destination still holds the message: its slot clears on execution, so a stored hash
  * means "verified, not executed" and a retry is worth sending. A zero hash means it already ran
- * (or the lane never stored it), and paying gas for it would only revert.
+ * (or the lane never stored it), and a nilified slot is not executable — paying gas for either
+ * would only revert.
  */
 export function retryStillPending(payloadHash: Hex): boolean {
-  return /^0x0+$/.test(payloadHash) === false;
+  const hash = payloadHash.toLowerCase();
+  return /^0x0+$/.test(hash) === false && hash !== NIL_PAYLOAD_HASH;
 }

@@ -7,6 +7,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { Chain, Hex } from 'viem';
 
 import type { Eip1193ProviderLike } from '../../../lib/web3/active-provider';
+import type { SessionFloorStore } from '../../../lib/web3/session-lock';
 import { INITIAL_TX_CONTEXT, reduceTx, type TxEvent } from '../../../lib/web3/tx-center';
 import {
   runDirect,
@@ -29,12 +30,11 @@ const CHAIN = { id: 97 } as Chain;
 const session = vi.hoisted(() => ({
   hash: `0x${'ab'.repeat(32)}`,
   ports: { getPendingNonce: async () => 0n, getChainId: async () => 97, getCode: async () => '0x' },
-  // scope is deliberately left empty: the executor then records undefined+1=NaN into the
-  // module-level sessionNonceFloor, neutralizing the freshness floor gate for this whole
-  // suite — consistent with the receipt-settlement-only intent above. Filling scope.nonce
-  // later requires the full trio — a real nonce, getPendingNonce advancing in step (or a
-  // unique EOA per test), and matching number/bigint types — or the runSession cases flip
-  // to scope-stale. Same caveat applies to executor-read-failures.test.ts.
+  // scope is deliberately left empty: these settlement tests inject a fresh per-dependency
+  // floor store, so the session floor gate is inert here. Filling scope.nonce later requires
+  // the full trio — a real nonce, getPendingNonce advancing in step (or a unique EOA per
+  // test), and matching number/bigint types — or the runSession cases flip to session-busy.
+  // The floor itself is covered by executor-session-lock.test.ts.
   prepared: { prepared: { scope: {} } },
 }));
 
@@ -188,6 +188,19 @@ function depsFor(
   events: TxEvent[],
   isStale: () => boolean = () => false,
 ): ExecDeps {
+  // Fresh floor per dependency set: the direct cases record their wallet-chosen nonce,
+  // and the session cases in this file use an empty prepared scope; they must not inherit
+  // a floor from an earlier direct send in the same file.
+  const floor = new Map<string, { nonce: number; hash: Hex | null; at: number }>();
+  const sessionFloor: SessionFloorStore = {
+    read: (key) => floor.get(key) ?? null,
+    write: (key, value) => {
+      floor.set(key, value);
+    },
+    clear: (key) => {
+      floor.delete(key);
+    },
+  };
   return {
     provider,
     eoa: EOA,
@@ -199,6 +212,7 @@ function depsFor(
       throw new Error('signing must not happen in the settlement tests');
     },
     isStale,
+    sessionFloor,
   };
 }
 
@@ -354,6 +368,30 @@ describe('runDirect × wallet replacement', () => {
     expect(outcome).toBe('failed');
     expect(events.some((event) => event.type === 'tx-reverted')).toBe(false);
     expect(eventTypes(events).at(-1)).toBe('receipt-pending');
+  });
+
+  it('a chain switch between the pre-lock gate and viem assert maps to wrong-network', async () => {
+    let chainReads = 0;
+    const requests: string[] = [];
+    const provider: Eip1193ProviderLike = {
+      request: async (args) => {
+        requests.push(args.method);
+        if (args.method === 'eth_chainId') {
+          chainReads += 1;
+          return chainReads === 1 ? '0x61' : '0x1';
+        }
+        throw Object.assign(new Error('The method does not exist.'), { code: -32601 });
+      },
+    };
+    const events: TxEvent[] = [];
+    const outcome = await runDirect(directSpec(), {
+      ...depsFor(provider, events),
+      sessionLockWaitMs: 10,
+    });
+    expect(outcome).toBe('failed');
+    // The pre-lock gate read 97; viem's assertCurrentChain read 1 and threw before the send.
+    expect(events).toContainEqual({ type: 'tx-reverted', kind: 'wrong-network' });
+    expect(requests).not.toContain('eth_sendTransaction');
   });
 });
 

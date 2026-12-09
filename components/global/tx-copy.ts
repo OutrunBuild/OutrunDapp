@@ -65,6 +65,8 @@ export function txErrorText(locale: Locale, kind: TxErrorKind | RevertKind): str
       return errors.reserveLegUnavailable;
     case 'wallet-pending':
       return errors.walletPending;
+    case 'session-busy':
+      return errors.sessionBusy;
     case 'network':
       return errors.network;
     case 'unknown':

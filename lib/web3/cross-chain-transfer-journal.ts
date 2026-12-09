@@ -5,9 +5,11 @@
 // zero address. The account, chain ids and typed amount come from the send shape, because a
 // receipt alone cannot tell which asset row the user picked.
 //
-// Storage is shared by every tab of this site in this browser, so `commitTransferJournal` merges
-// by id instead of overwriting: a tab's stale snapshot must not erase a record another tab just
-// wrote, and an arrival once learned is never rolled back to transit.
+// Storage is shared by every tab of this site in this browser. `commitTransferJournal`
+// merges by id (a stale snapshot must not erase a record another tab just wrote, and an
+// arrival once learned is never rolled back to transit) AND runs the whole read-merge-write
+// under a cross-tab Web Lock: merge-by-id alone cannot make two tabs' interleaved
+// load/setItem sequences atomic.
 import type { Hex } from 'viem';
 import { padHex } from 'viem';
 import { z } from 'zod';
@@ -238,35 +240,83 @@ function mergeRecord(
 }
 
 /**
- * The only write entry point: read the disk copy, merge by id, write back, return the merged
- * table. Never a whole-table overwrite from the caller's snapshot — two tabs writing before the
- * `storage` event arrives would lose one of the records.
- *
- * Retirement rides the same entry: both sides are pruned by the clock before the merge, so a
- * table the caller has already pruned cannot resurrect an expired row from disk.
+ * Merge two journal snapshots by id with the terminal-rank rule. Exported for the
+ * `storage` event handler: a tab adopting another tab's write must merge, not replace,
+ * so its own in-flight record is not dropped. Pruning still runs on the union.
  */
-export function commitTransferJournal(
-  records: readonly BridgeTransferRecord[],
-  storage?: Pick<Storage, 'getItem' | 'setItem'>,
+export function mergeTransferJournals(
+  base: readonly BridgeTransferRecord[],
+  incoming: readonly BridgeTransferRecord[],
+  now = Date.now(),
 ): BridgeTransferRecord[] {
-  const seam = storage ?? safeLocalStorage();
-  const now = Date.now();
-  const onDisk = seam == null ? [] : pruneTransferJournal(loadTransferJournal(seam), now);
   const byId = new Map<string, BridgeTransferRecord>();
-  for (const record of onDisk) byId.set(record.id, record);
-  for (const record of records) byId.set(record.id, mergeRecord(byId.get(record.id), record));
-  const merged = pruneTransferJournal(Array.from(byId.values()), now);
-  if (seam != null) {
-    try {
-      seam.setItem(
-        TRANSFER_JOURNAL_KEY,
-        JSON.stringify({ version: TRANSFER_JOURNAL_VERSION, records: merged }),
-      );
-    } catch {
-      // Quota / privacy mode: the caller keeps working from the returned in-memory table.
+  for (const record of base) byId.set(record.id, record);
+  for (const record of incoming) byId.set(record.id, mergeRecord(byId.get(record.id), record));
+  return pruneTransferJournal(Array.from(byId.values()), now);
+}
+
+export type JournalLockPort = {
+  request<T>(name: string, work: () => T | Promise<T>): Promise<T>;
+};
+
+const JOURNAL_LOCK_NAME = 'outrun:journal';
+let fallbackJournalTail: Promise<unknown> = Promise.resolve();
+
+type LockManagerLike = {
+  request<T>(name: string, callback: () => T | Promise<T>): Promise<T>;
+};
+
+function defaultJournalLock(): JournalLockPort {
+  if (typeof navigator !== 'undefined') {
+    const locks = (navigator as Navigator & { locks?: LockManagerLike }).locks;
+    if (locks != null) {
+      return { request: (name, work) => locks.request(name, () => work()) };
     }
   }
-  return merged;
+  // Same-tab fallback. Web Locks is what makes the read-merge-write cross-tab atomic;
+  // without it this still serializes this tab's own commits (the old behavior).
+  return {
+    request: (_name, work) => {
+      const run = fallbackJournalTail.then(work, work);
+      fallbackJournalTail = run.then(
+        () => undefined,
+        () => undefined,
+      );
+      return run;
+    },
+  };
+}
+
+/**
+ * The only write entry point: read the disk copy, merge by id, write back, return the merged
+ * table. The whole read-merge-write runs under a cross-tab Web Lock, because localStorage's
+ * per-call atomicity does not make the sequence atomic: two tabs can both load the old table
+ * and the later write would silently drop the earlier tab's record. `mergeTransferJournals`
+ * remains the rank/retirement rule inside the lock.
+ */
+export async function commitTransferJournal(
+  records: readonly BridgeTransferRecord[],
+  storage?: Pick<Storage, 'getItem' | 'setItem'>,
+  lock?: JournalLockPort,
+): Promise<BridgeTransferRecord[]> {
+  const commit = (): BridgeTransferRecord[] => {
+    const seam = storage ?? safeLocalStorage();
+    const now = Date.now();
+    const onDisk = seam == null ? [] : pruneTransferJournal(loadTransferJournal(seam), now);
+    const merged = mergeTransferJournals(onDisk, records, now);
+    if (seam != null) {
+      try {
+        seam.setItem(
+          TRANSFER_JOURNAL_KEY,
+          JSON.stringify({ version: TRANSFER_JOURNAL_VERSION, records: merged }),
+        );
+      } catch {
+        // Quota / privacy mode: the caller keeps working from the returned in-memory table.
+      }
+    }
+    return merged;
+  };
+  return (lock ?? defaultJournalLock()).request(JOURNAL_LOCK_NAME, commit);
 }
 
 /** Retire finished records, then cap the table. In-transit records are never dropped by age. */

@@ -98,8 +98,8 @@ export function TransferRoute({
   const srcName = transferChainName(transfer.srcChainId)
   const dstName = transferChainName(transfer.dstChainId)
   const moving = transfer.phase !== 'untracked' && transfer.phase !== 'arrived'
-  // The button is a promise: it appears only when the destination still holds the message and the
-  // executor has had its own attempts (see bridgeRetryReady) — never on phase alone.
+  // The button appears when the last poll observed the destination still holding the message
+  // and the executor has had its own attempts (see bridgeRetryReady); the click re-reads the slot.
   const retryable = transfer.retryReady === true
   return (
     <section className="cc-status__item" data-state={transfer.phase}>

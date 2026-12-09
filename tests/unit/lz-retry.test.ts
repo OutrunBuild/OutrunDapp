@@ -69,4 +69,9 @@ describe('retryStillPending', () => {
     expect(retryStillPending(`0x${'7c'.repeat(32)}`)).toBe(true);
     expect(retryStillPending(`0x${'0'.repeat(64)}`)).toBe(false);
   });
+
+  it('does not offer a retry for a nilified slot', () => {
+    // LayerZero's nil sentinel is non-zero but not executable until re-verified.
+    expect(retryStillPending(`0x${'f'.repeat(64)}`)).toBe(false);
+  });
 });

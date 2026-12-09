@@ -19,6 +19,8 @@ export type TxErrorKind =
   | 'wrong-network'
   | 'wallet-unsupported'
   | 'wallet-pending'
+  /** Another write still holds the cross-tab session lock; retry shortly. */
+  | 'session-busy'
   | 'network';
 
 export const TX_STATES = [
@@ -195,7 +197,10 @@ export function reduceTx(context: TxContext, event: TxEvent): TxContext {
     case 'calls-submitted':
       // EIP-5792 path: the wallet accepted the batch (bundle id assigned), the dapp-side
       // event chain carries no staged authorization/simulation states — jump straight to
-      // the shared on-chain confirmation state.
+      // the shared on-chain confirmation state. The gas gate is a pre-signature rule
+      // (§6.4); this guard keeps a future miswired caller from advancing the machine past
+      // it. The executor still gates before the wallet call — this is the consistency net.
+      if (context.gasGate === 'insufficient') return context;
       return context.state === 'Preflighting…'
         ? { ...context, state: 'Confirming…', txHash: event.batchId, submitted: true }
         : context;
@@ -209,13 +214,24 @@ export function reduceTx(context: TxContext, event: TxEvent): TxContext {
         txHash: event.hash,
         crossChain: { sourceHash: event.hash, destinationConfirmed: false },
       };
-    case 'destination-confirmed':
+    case 'destination-confirmed': {
       if (!context.crossChain || context.crossChain.destinationConfirmed) return context;
-      return {
-        ...context,
-        state: 'Confirmed',
-        crossChain: { ...context.crossChain, destinationConfirmed: true },
-      };
+      // A failed terminal state must absorb a stray destination event: its source write
+      // reverted, so there is no LayerZero message to confirm. Do not use a blanket
+      // `isTxTerminal` early return — Confirmed is terminal too, and there the event only
+      // records the arrival flag without changing the source-chain lifecycle.
+      if (
+        context.state === 'Reverted' ||
+        context.state === 'Replaced' ||
+        context.state === 'Cancelled'
+      ) {
+        return context;
+      }
+      const crossChain = { ...context.crossChain, destinationConfirmed: true };
+      return context.state === 'Confirmed'
+        ? { ...context, crossChain }
+        : { ...context, state: 'Confirmed', crossChain };
+    }
     case 'receipt-success':
       // Bridge done = the source receipt (arrival is a separate later event — LayerZero's
       // official DVNs auto-deliver it, and watching for it is the transfer list's job via
@@ -227,7 +243,9 @@ export function reduceTx(context: TxContext, event: TxEvent): TxContext {
     case 'tx-reverted':
       // Only a dispatched hash is on chain: absent keeps the signed hash (direct/type-4
       // revert after broadcast), while an explicit null clears the 5792 bundle id a
-      // pre-receipt state carried — that id is not a transaction hash.
+      // pre-receipt state carried — that id is not a transaction hash. A non-null hash is
+      // positive proof the write left the device; `submitted` must agree even if a caller
+      // forgot the earlier tx-signed event.
       return isTxTerminal(context.state)
         ? context
         : {
@@ -235,6 +253,7 @@ export function reduceTx(context: TxContext, event: TxEvent): TxContext {
             state: 'Reverted',
             errorKind: event.kind,
             txHash: event.hash === undefined ? context.txHash : event.hash,
+            submitted: event.hash != null ? true : context.submitted,
           };
     case 'tx-replaced':
       // A replacement only exists for a broadcast nonce, so the write WAS submitted.

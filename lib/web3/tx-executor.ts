@@ -2,7 +2,7 @@
 // Pure orchestration over injected ports: no React, no Privy hooks, no global provider
 // reads — the use-tx-center hook owns state, the per-dialog re-entrancy lock and the run
 // generation, and calls executeWrite. Concurrent session flows across dialogs additionally
-// serialize prepare → broadcast on the module lock below (7702 auth-nonce race).
+// serialize prepare → broadcast on the cross-tab session lock (7702 auth-nonce race).
 // Unit-testable with plain fakes.
 import {
   createPublicClient,
@@ -46,6 +46,16 @@ import {
 } from './type4-pipeline';
 import { buildType4Ports, extractRevertData } from './viem-type4-adapter';
 import { classifyWriteError, isSignerUnavailable, isUserRejection } from './write-errors';
+import {
+  defaultSessionFloorStore,
+  readTransactionBounded,
+  resolveSessionFloor,
+  sessionFloorKey,
+  sessionLockName,
+  withSessionLock,
+  type SessionFloorStore,
+  type SessionLockPort,
+} from './session-lock';
 
 export type WriteSpec = {
   /** Review metadata for the in-app confirm surface and the write state machine; flows that
@@ -140,6 +150,12 @@ export type ExecDeps = {
   }) => Promise<readonly ReceiptLogView[] | null>;
   /** True once the hook's run generation changed (reset or a newer flow). */
   isStale: () => boolean;
+  /** Test/integration seam: cross-tab session lock (defaults to Web Locks/FIFO). */
+  sessionLock?: SessionLockPort;
+  /** Test/integration seam: shared nonce floor store (defaults to localStorage+memory). */
+  sessionFloor?: SessionFloorStore;
+  /** Test seam: bounded lock wait; production uses 60s. */
+  sessionLockWaitMs?: number;
 };
 
 /** RPC missing / not exposed by this provider (wallet_sendCalls, wallet_getCallsStatus). */
@@ -213,63 +229,13 @@ export function forgetAtomicCalls(
 }
 
 /**
- * Module-level session-write mutex: one Kernel type-4 may hold its auth nonce at a time.
- * The per-dialog useRef lock only stops re-entrancy inside the SAME hook instance — two
- * dialogs each prepare at pending nonce N and sign an authorization at N+1, and the two
- * broadcasts then collide on the same tx nonce (the §16 freshness re-read only observes
- * mined state, not the mempool, so a prepare→broadcast overlap slips through). The whole
- * prepare → broadcast section therefore runs under this lock, per (chain, eoa): a queued
- * second flow re-prepares after the first broadcasts and reads the consumed nonce fresh.
- */
-const sessionLocks = new Map<string, Promise<unknown>>();
-
-function sessionKey(chainId: number, eoa: Hex): string {
-  return `${chainId}:${eoa.toLowerCase()}`;
-}
-
-/**
- * Try-lock with a bounded wait: a queued flow whose predecessor never settles (the user
- * walked away from the wallet prompt — in-flight wallet requests cannot be cancelled)
- * must fail with retry guidance, not hang forever behind a human action.
+ * Bounded wait for the cross-tab session lock. A provider/RPC request that never settles
+ * (embedded Privy signing is silent) must fail with retry guidance, not hang every later
+ * write forever. The lock itself — Web Locks with an AbortSignal, or the test FIFO — lives
+ * in session-lock.ts; a timed-out waiter is removed from the queue without releasing a
+ * successor, which is the bug the old promise-chain lock had.
  */
 const SESSION_LOCK_WAIT_MS = 60_000;
-
-async function trySessionLock<T>(
-  chainId: number,
-  eoa: Hex,
-  work: () => Promise<T>,
-): Promise<{ acquired: true; value: T } | { acquired: false }> {
-  const key = sessionKey(chainId, eoa);
-  const previous = sessionLocks.get(key) ?? Promise.resolve();
-  let release!: () => void;
-  const current = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  sessionLocks.set(key, current);
-  let waitTimer: ReturnType<typeof setTimeout> | undefined;
-  try {
-    const settled = await Promise.race([
-      previous.then(() => true),
-      new Promise<false>((resolve) => {
-        waitTimer = setTimeout(() => resolve(false), SESSION_LOCK_WAIT_MS);
-      }),
-    ]);
-    if (!settled) return { acquired: false as const };
-    return { acquired: true as const, value: await work() };
-  } finally {
-    if (waitTimer !== undefined) clearTimeout(waitTimer);
-    if (sessionLocks.get(key) === current) sessionLocks.delete(key);
-    release();
-  }
-}
-
-/**
- * Highest broadcast nonce per (chain, eoa) in this tab: the §16 freshness re-read observes
- * mined state, not the mempool, so under RPC lag it can hand back a nonce the tab already
- * consumed. A hash returned from sendPrepared means the node accepted the transaction, so
- * its nonce is consumed even if no node has mined it yet — never broadcast at or below it.
- */
-const sessionNonceFloor = new Map<string, number>();
 
 /** What the resolved receipt actually settles once replacement detection is applied. */
 type Settlement =
@@ -333,10 +299,12 @@ export async function runDirect(
 ): Promise<WriteOutcome> {
   const direct = spec.direct;
   const { provider, eoa, dispatch } = deps;
-  // Hard live-chain verification: eth_sendTransaction is bound to the wallet's ACTIVE
-  // chain, and contract addresses are per-chain identical — a lagging wallet (failed
-  // alignment, manual in-wallet switch mid-flow) would sign an irreversible claim on the
-  // wrong chain. Submission-time alignment already ran; this is the last-line gate.
+  // Fast pre-lock chain gate: eth_sendTransaction is bound to the wallet's ACTIVE chain,
+  // and contract addresses are per-chain identical — a lagging wallet (failed alignment,
+  // manual in-wallet switch mid-flow) would sign an irreversible claim on the wrong chain.
+  // This is NOT the last line: viem's sendTransaction re-reads eth_chainId and calls
+  // assertCurrentChain inside the lock below. A wallet that switches after that assertion
+  // and still signs is wallet-owned behavior the site cannot close.
   const live = Number.parseInt(String(await provider.request({ method: 'eth_chainId' })), 16);
   if (live !== spec.expectedChainId) {
     dispatch({ type: 'tx-reverted', kind: 'wrong-network' });
@@ -356,29 +324,50 @@ export async function runDirect(
   dispatch({ type: 'authorization-requested' });
   dispatch({ type: 'authorization-signed' });
   dispatch({ type: 'simulation-ok' });
-  // Same session lock as the type-4 path: a direct EOA send from the same account consumes
-  // the next pending nonce, so an in-flight faucet claim and a Kernel batch prepared at the
-  // same nonce would invalidate each other's authorization/broadcast.
+  // Same cross-tab session lock as the type-4 path: a direct EOA send from the same
+  // account consumes the next pending nonce, so an in-flight faucet claim and a Kernel
+  // batch prepared at the same nonce would invalidate each other's authorization/broadcast.
+  // The wallet chooses the direct nonce; the best-effort floor write below records it for
+  // the next session prepare when the node can already serve the tx.
+  const floorStore = deps.sessionFloor ?? defaultSessionFloorStore;
+  const floorKey = sessionFloorKey(spec.expectedChainId, eoa);
   let hash: Hex;
   try {
-    const locked = await trySessionLock(spec.expectedChainId, eoa, () =>
-      wallet.sendTransaction({
-        account: eoa,
-        chain: deps.chain,
-        to: direct.to,
-        data: direct.data,
-        value: direct.value ?? 0n,
-        // In-app fee control (embedded wallets): the quote came from the same call shape,
-        // so the send must use it rather than let the provider re-price behind the dialog.
-        ...(spec.gasLimit != null ? { gas: spec.gasLimit } : {}),
-        ...(spec.maxFeePerGas != null ? { maxFeePerGas: spec.maxFeePerGas } : {}),
-        ...(spec.maxPriorityFeePerGas != null
-          ? { maxPriorityFeePerGas: spec.maxPriorityFeePerGas }
-          : {}),
-      }),
+    const locked = await withSessionLock(
+      deps.sessionLock,
+      sessionLockName(spec.expectedChainId, eoa),
+      deps.sessionLockWaitMs ?? SESSION_LOCK_WAIT_MS,
+      async () => {
+        const sent = await wallet.sendTransaction({
+          account: eoa,
+          chain: deps.chain,
+          to: direct.to,
+          data: direct.data,
+          value: direct.value ?? 0n,
+          // In-app fee control (embedded wallets): the quote came from the same call shape,
+          // so the send must use it rather than let the provider re-price behind the dialog.
+          ...(spec.gasLimit != null ? { gas: spec.gasLimit } : {}),
+          ...(spec.maxFeePerGas != null ? { maxFeePerGas: spec.maxFeePerGas } : {}),
+          ...(spec.maxPriorityFeePerGas != null
+            ? { maxPriorityFeePerGas: spec.maxPriorityFeePerGas }
+            : {}),
+        });
+        // Bounded best-effort room for the floor write: the wallet already broadcast, so an
+        // unresponsive getTransaction must never hold the cross-tab lock (or the UI) past a
+        // short deadline. A miss/timeout simply skips the optional lag guard.
+        const tx = await readTransactionBounded(() =>
+          reader
+            .getTransaction({ hash: sent })
+            .then((tx) => (tx == null ? null : { nonce: tx.nonce })),
+        );
+        if (tx != null) {
+          floorStore.write(floorKey, { nonce: tx.nonce + 1, hash: sent, at: Date.now() });
+        }
+        return sent;
+      },
     );
     if (!locked.acquired) {
-      dispatch({ type: 'scope-stale' });
+      dispatch({ type: 'tx-reverted', kind: 'session-busy' });
       return 'failed';
     }
     hash = locked.value;
@@ -481,171 +470,205 @@ export async function runSession(spec: WriteSpec, deps: ExecDeps): Promise<Write
   }
   dispatch({ type: 'authorization-requested' });
   deps.dispatchAccount({ type: 'request-authorization' });
-  // Prepare → broadcast holds the module session lock (per chain+eoa): a second flow
+  // Prepare → broadcast holds the cross-tab session lock (per chain+eoa): a second flow
   // queues behind the first and re-prepares on the consumed tx nonce instead of colliding
-  // on it. The wait is bounded (a predecessor stuck on its wallet prompt must not hang
-  // this flow forever) and the receipt wait below runs outside the lock so parallel
-  // Confirming… screens do not serialize on block times.
+  // on it. The wait is bounded (a predecessor stuck on a silent provider/RPC request must
+  // not hang this flow forever) and the receipt wait below runs outside the lock so
+  // parallel Confirming… screens do not serialize on block times.
   const kernel = spec.kernel;
-  const broadcast = await trySessionLock(
-    spec.expectedChainId,
-    eoa,
-    async (): Promise<{ sent: true; hash: Hex } | { sent: false; outcome: WriteOutcome }> => {
-      // Acquire-and-revalidate: a generation reset while queued abandons the flow before
-      // it prompts for a signature the reset flow will never use.
-      if (deps.isStale()) return { sent: false as const, outcome: 'failed' as const };
-      let prepared: UnsignedType4 & { scope: PrepareScope };
-      try {
-        const result = await prepareType4(ports, {
-          eoa,
-          kernel,
-          expectedChainId: spec.expectedChainId,
-          batchCallData: spec.batchCallData,
-          value: spec.value,
-          quoteId: spec.quoteId,
-          minOutput: spec.minOutput,
-          slippageBps: spec.slippageBps,
-          deadline: spec.deadline,
-          manifestVersion: spec.manifestVersion,
-          nativeBalance: balance,
-          feePerGas: gateFeePerGas,
-          ...(spec.gasLimit != null ? { gasLimit: spec.gasLimit } : {}),
-          ...(spec.maxFeePerGas != null ? { maxFeePerGas: spec.maxFeePerGas } : {}),
-          ...(spec.maxPriorityFeePerGas != null
-            ? { maxPriorityFeePerGas: spec.maxPriorityFeePerGas }
-            : {}),
-        } satisfies PrepareInput);
-        if (!('prepared' in result)) {
+  const floorStore = deps.sessionFloor ?? defaultSessionFloorStore;
+  const floorKey = sessionFloorKey(spec.expectedChainId, eoa);
+  type BroadcastResult =
+    | {
+        acquired: true;
+        value: { sent: true; hash: Hex } | { sent: false; outcome: WriteOutcome };
+      }
+    | { acquired: false };
+  let broadcast: BroadcastResult;
+  try {
+    broadcast = await withSessionLock(
+      deps.sessionLock,
+      sessionLockName(spec.expectedChainId, eoa),
+      deps.sessionLockWaitMs ?? SESSION_LOCK_WAIT_MS,
+      async (): Promise<{ sent: true; hash: Hex } | { sent: false; outcome: WriteOutcome }> => {
+        // Acquire-and-revalidate: a generation reset while queued abandons the flow before
+        // it prompts for a signature the reset flow will never use.
+        if (deps.isStale()) return { sent: false as const, outcome: 'failed' as const };
+        let prepared: UnsignedType4 & { scope: PrepareScope };
+        try {
+          const result = await prepareType4(ports, {
+            eoa,
+            kernel,
+            expectedChainId: spec.expectedChainId,
+            batchCallData: spec.batchCallData,
+            value: spec.value,
+            quoteId: spec.quoteId,
+            minOutput: spec.minOutput,
+            slippageBps: spec.slippageBps,
+            deadline: spec.deadline,
+            manifestVersion: spec.manifestVersion,
+            nativeBalance: balance,
+            feePerGas: gateFeePerGas,
+            ...(spec.gasLimit != null ? { gasLimit: spec.gasLimit } : {}),
+            ...(spec.maxFeePerGas != null ? { maxFeePerGas: spec.maxFeePerGas } : {}),
+            ...(spec.maxPriorityFeePerGas != null
+              ? { maxPriorityFeePerGas: spec.maxPriorityFeePerGas }
+              : {}),
+          } satisfies PrepareInput);
+          if (!('prepared' in result)) {
+            if (process.env.NODE_ENV !== 'production') {
+              console.error('[tx] prepare blocked', result.blocked, result.revert);
+            }
+            if (result.blocked === 'insufficient-native-balance') {
+              deps.dispatchAccount({ type: 'reject-authorization' });
+              dispatch({ type: 'preflight-block-gas' });
+            } else if (result.blocked === 'simulation-failed') {
+              dispatch({ type: 'authorization-signed' });
+              deps.dispatchAccount({ type: 'authorization-signed' });
+              dispatch({
+                type: 'simulation-failed',
+                kind: result.errorKind ?? result.revert?.kind ?? 'unknown',
+              });
+            } else if (result.blocked === 'chain-mismatch' || result.blocked === 'chain-id-zero') {
+              // The wallet answered on a chain the spec was not built for: alignment ran at
+              // submission, so this means it failed or the wallet moved mid-review — the
+              // wrong-network line is the honest verdict (not a generic unknown).
+              dispatch({ type: 'authorization-signed' });
+              deps.dispatchAccount({ type: 'authorization-signed' });
+              dispatch({ type: 'simulation-failed', kind: 'wrong-network' });
+            } else {
+              dispatch({ type: 'authorization-signed' });
+              dispatch({ type: 'simulation-failed', kind: 'unknown' });
+            }
+            return { sent: false as const, outcome: 'failed' as const };
+          }
+          prepared = result.prepared;
+        } catch (error) {
+          // Dev-only diagnostics: the chain/authorization/simulation failure classes look
+          // identical in the UI (one generic line), so keep the raw error visible on the console.
           if (process.env.NODE_ENV !== 'production') {
-            console.error('[tx] prepare blocked', result.blocked, result.revert);
+            console.error('[tx] session prepare failed', error);
           }
-          if (result.blocked === 'insufficient-native-balance') {
-            deps.dispatchAccount({ type: 'reject-authorization' });
-            dispatch({ type: 'preflight-block-gas' });
-          } else if (result.blocked === 'simulation-failed') {
-            dispatch({ type: 'authorization-signed' });
-            deps.dispatchAccount({ type: 'authorization-signed' });
-            dispatch({
-              type: 'simulation-failed',
-              kind: result.errorKind ?? result.revert?.kind ?? 'unknown',
-            });
-          } else if (result.blocked === 'chain-mismatch' || result.blocked === 'chain-id-zero') {
-            // The wallet answered on a chain the spec was not built for: alignment ran at
-            // submission, so this means it failed or the wallet moved mid-review — the
-            // wrong-network line is the honest verdict (not a generic unknown).
-            dispatch({ type: 'authorization-signed' });
-            deps.dispatchAccount({ type: 'authorization-signed' });
-            dispatch({ type: 'simulation-failed', kind: 'wrong-network' });
-          } else {
-            dispatch({ type: 'authorization-signed' });
-            dispatch({ type: 'simulation-failed', kind: 'unknown' });
+          deps.dispatchAccount({ type: 'reject-authorization' });
+          if (isUserRejection(error)) {
+            dispatch({ type: 'user-rejected' });
+            return { sent: false as const, outcome: 'cancelled' as const };
           }
+          if (isSignerUnavailable(error))
+            return { sent: false as const, outcome: unsupported(deps) };
+          // Non-4001: a capability/technical failure, never "you declined".
+          if (isMethodUnavailable(error)) deps.reportProviderLimitation();
+          dispatch({ type: 'authorization-signed' });
+          dispatch({ type: 'simulation-failed', kind: classifyWriteError(error) });
           return { sent: false as const, outcome: 'failed' as const };
         }
-        prepared = result.prepared;
-      } catch (error) {
-        // Dev-only diagnostics: the chain/authorization/simulation failure classes look
-        // identical in the UI (one generic line), so keep the raw error visible on the console.
-        if (process.env.NODE_ENV !== 'production') {
-          console.error('[tx] session prepare failed', error);
-        }
-        deps.dispatchAccount({ type: 'reject-authorization' });
-        if (isUserRejection(error)) {
-          dispatch({ type: 'user-rejected' });
-          return { sent: false as const, outcome: 'cancelled' as const };
-        }
-        if (isSignerUnavailable(error)) return { sent: false as const, outcome: unsupported(deps) };
-        // Non-4001: a capability/technical failure, never "you declined".
-        if (isMethodUnavailable(error)) deps.reportProviderLimitation();
-        dispatch({ type: 'authorization-signed' });
-        dispatch({ type: 'simulation-failed', kind: classifyWriteError(error) });
-        return { sent: false as const, outcome: 'failed' as const };
-      }
-      if (deps.isStale()) return { sent: false as const, outcome: 'failed' as const };
-      dispatch({ type: 'authorization-signed' });
-      deps.dispatchAccount({ type: 'authorization-signed' });
-      deps.dispatchAccount({ type: 'authorization-submitted' });
-      dispatch({ type: 'simulation-ok' });
-
-      // Scope freshness at send time (§16): nonce/code/chain drift voids the
-      // simulation. A failed verification read aborts too — sending on unverified scope
-      // is worse than failing while nothing is broadcast, and the await must not reject
-      // past the executor.
-      const [freshNonce, freshCode, freshChainId] = await Promise.all([
-        ports.getPendingNonce(eoa).catch((error) => {
-          if (process.env.NODE_ENV !== 'production') {
-            console.error('[tx] freshness read failed', error);
-          }
-          return null;
-        }),
-        ports.getCode(eoa).catch((error) => {
-          if (process.env.NODE_ENV !== 'production') {
-            console.error('[tx] freshness read failed', error);
-          }
-          return null;
-        }),
-        ports.getChainId().catch((error) => {
-          if (process.env.NODE_ENV !== 'production') {
-            console.error('[tx] freshness read failed', error);
-          }
-          return null;
-        }),
-      ]);
-      if (freshNonce == null || freshCode == null || freshChainId == null) {
         if (deps.isStale()) return { sent: false as const, outcome: 'failed' as const };
-        dispatch({ type: 'tx-reverted', kind: 'network' });
-        return { sent: false as const, outcome: 'failed' as const };
-      }
-      if (
-        needsReprepare(prepared.scope, {
-          ...prepared.scope,
-          chainId: freshChainId,
-          nonce: freshNonce,
-          accountCode: freshCode,
-        })
-      ) {
-        dispatch({ type: 'scope-stale' });
-        return { sent: false as const, outcome: 'failed' as const };
-      }
-      if (deps.isStale()) return { sent: false as const, outcome: 'failed' as const };
+        dispatch({ type: 'authorization-signed' });
+        deps.dispatchAccount({ type: 'authorization-signed' });
+        deps.dispatchAccount({ type: 'authorization-submitted' });
+        dispatch({ type: 'simulation-ok' });
 
-      // Nonce floor: the freshness re-read observes mined state, not the mempool, so under
-      // RPC lag it can hand back a nonce this tab already consumed. A hash returned from a
-      // prior sendPrepared means the node accepted that transaction — fail closed with
-      // retry guidance instead of broadcasting into the same nonce.
-      const floor = sessionNonceFloor.get(sessionKey(spec.expectedChainId, eoa));
-      if (floor != null && (prepared.scope.nonce < floor || freshNonce < floor)) {
-        dispatch({ type: 'scope-stale' });
-        return { sent: false as const, outcome: 'failed' as const };
-      }
+        // Scope freshness at send time (§16): nonce/code/chain drift voids the
+        // simulation. A failed verification read aborts too — sending on unverified scope
+        // is worse than failing while nothing is broadcast, and the await must not reject
+        // past the executor.
+        const [freshNonce, freshCode, freshChainId] = await Promise.all([
+          ports.getPendingNonce(eoa).catch((error) => {
+            if (process.env.NODE_ENV !== 'production') {
+              console.error('[tx] freshness read failed', error);
+            }
+            return null;
+          }),
+          ports.getCode(eoa).catch((error) => {
+            if (process.env.NODE_ENV !== 'production') {
+              console.error('[tx] freshness read failed', error);
+            }
+            return null;
+          }),
+          ports.getChainId().catch((error) => {
+            if (process.env.NODE_ENV !== 'production') {
+              console.error('[tx] freshness read failed', error);
+            }
+            return null;
+          }),
+        ]);
+        if (freshNonce == null || freshCode == null || freshChainId == null) {
+          if (deps.isStale()) return { sent: false as const, outcome: 'failed' as const };
+          dispatch({ type: 'tx-reverted', kind: 'network' });
+          return { sent: false as const, outcome: 'failed' as const };
+        }
+        if (
+          needsReprepare(prepared.scope, {
+            ...prepared.scope,
+            chainId: freshChainId,
+            nonce: freshNonce,
+            accountCode: freshCode,
+          })
+        ) {
+          dispatch({ type: 'scope-stale' });
+          return { sent: false as const, outcome: 'failed' as const };
+        }
+        if (deps.isStale()) return { sent: false as const, outcome: 'failed' as const };
 
-      try {
-        const hash = await sendPrepared(ports, prepared);
-        sessionNonceFloor.set(sessionKey(spec.expectedChainId, eoa), prepared.scope.nonce + 1);
-        return { sent: true as const, hash };
-      } catch (error) {
-        // Dev-only diagnostics, mirroring the prepare catch: sign/broadcast failures are
-        // otherwise indistinguishable (one generic reverted line).
-        if (process.env.NODE_ENV !== 'production') {
-          console.error('[tx] session send failed', error);
+        // Shared nonce floor: the freshness re-read observes mined state, not the mempool,
+        // so under RPC lag it can hand back a nonce this origin already consumed (in this
+        // tab or another one). A hash returned from a prior sendPrepared means the node
+        // accepted that transaction — fail closed with retry guidance instead of
+        // broadcasting into the same nonce. The floor is read and written under the lock;
+        // resolveSessionFloor clears one whose transaction the node no longer knows after
+        // the TTL, so a dropped transaction cannot deadlock every later write.
+        const floor = await resolveSessionFloor(
+          floorStore,
+          floorKey,
+          (hash) =>
+            readTransactionBounded(() =>
+              reader
+                .getTransaction({ hash })
+                .then((tx) => (tx == null ? null : { nonce: tx.nonce })),
+            ),
+          Date.now(),
+        );
+        if (floor != null && (prepared.scope.nonce < floor.nonce || freshNonce < floor.nonce)) {
+          dispatch({ type: 'tx-reverted', kind: 'session-busy' });
+          return { sent: false as const, outcome: 'failed' as const };
         }
-        deps.dispatchAccount({ type: 'reject-authorization' });
-        if (isUserRejection(error)) {
-          dispatch({ type: 'user-rejected' });
-          return { sent: false as const, outcome: 'cancelled' as const };
+
+        try {
+          const hash = await sendPrepared(ports, prepared);
+          floorStore.write(floorKey, {
+            nonce: prepared.scope.nonce + 1,
+            hash,
+            at: Date.now(),
+          });
+          return { sent: true as const, hash };
+        } catch (error) {
+          // Dev-only diagnostics, mirroring the prepare catch: sign/broadcast failures are
+          // otherwise indistinguishable (one generic reverted line).
+          if (process.env.NODE_ENV !== 'production') {
+            console.error('[tx] session send failed', error);
+          }
+          deps.dispatchAccount({ type: 'reject-authorization' });
+          if (isUserRejection(error)) {
+            dispatch({ type: 'user-rejected' });
+            return { sent: false as const, outcome: 'cancelled' as const };
+          }
+          // Before isMethodUnavailable: "signer not available" also matches its /not available/.
+          if (isSignerUnavailable(error))
+            return { sent: false as const, outcome: unsupported(deps) };
+          if (isMethodUnavailable(error)) deps.reportProviderLimitation();
+          dispatch({ type: 'tx-reverted', kind: classifyWriteError(error) });
+          return { sent: false as const, outcome: 'failed' as const };
         }
-        // Before isMethodUnavailable: "signer not available" also matches its /not available/.
-        if (isSignerUnavailable(error)) return { sent: false as const, outcome: unsupported(deps) };
-        if (isMethodUnavailable(error)) deps.reportProviderLimitation();
-        dispatch({ type: 'tx-reverted', kind: classifyWriteError(error) });
-        return { sent: false as const, outcome: 'failed' as const };
-      }
-    },
-  );
+      },
+    );
+  } catch (error) {
+    dispatch({ type: 'tx-reverted', kind: classifyWriteError(error) });
+    return 'failed';
+  }
   if (!broadcast.acquired) {
-    // The predecessor never settled its wallet prompt: fail with retry guidance instead
-    // of hanging behind a human action this flow cannot cancel.
-    dispatch({ type: 'scope-stale' });
+    // The predecessor never settled its provider request: fail with retry guidance
+    // instead of hanging this flow behind a write it cannot cancel.
+    dispatch({ type: 'tx-reverted', kind: 'session-busy' });
     return 'failed';
   }
   if (!broadcast.value.sent) return broadcast.value.outcome;

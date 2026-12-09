@@ -18,6 +18,7 @@ const KINDS_RECORD: Record<TxErrorKind | RevertKind, true> = {
   'wrong-network': true,
   'wallet-unsupported': true,
   'wallet-pending': true,
+  'session-busy': true,
   network: true,
   'batch-reverted': true,
   'kernel-error': true,
