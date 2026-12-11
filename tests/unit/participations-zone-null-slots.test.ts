@@ -1,4 +1,4 @@
-// Null-slot degradation for the participation row date lines (B2-ADJ-P3-007): a locked row
+// Null-slot degradation for the participation row date lines: a locked row
 // shows the projected-unlock subline only while the source timestamp is representable — a
 // dirty timestamp (null slot) drops the subline and the ends-on note instead of rendering a
 // broken date. The dated sibling in the same render proves the subline/note path itself is

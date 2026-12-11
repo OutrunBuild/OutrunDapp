@@ -36,7 +36,7 @@ const MEMECOIN = Address.fromString('0x0000000000000000000000000000000000000002'
 const GUID = Bytes.fromHexString('0x1111111111111111111111111111111111111111111111111111111111111111');
 const DST_EID = BigInt.fromI32(40232);
 const SRC_EID = BigInt.fromI32(40145);
-/** 2024-01-01T00:00:00Z — aligned boundaries like the other suites */
+/** DAY0 — aligned boundaries like the other suites */
 const DAY0 = BigInt.fromString('1704067200');
 const SENT = BigInt.fromString('1000000000000000000');
 const RECEIVED = BigInt.fromString('990000000000000000');

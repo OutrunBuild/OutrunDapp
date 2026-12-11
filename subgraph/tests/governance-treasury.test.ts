@@ -23,7 +23,7 @@ const INCENTIVIZER = Address.fromString('0x0000000000000000000000000000000000000
 const REWARD_TOKEN = Address.fromString('0x00000000000000000000000000000000000000b1');
 const RECEIVER = Address.fromString('0x70997970c51812dc3a010235711629d1188c9218');
 const CYCLE_ID = BigInt.fromI32(3);
-/** 2024-01-01T00:00:00Z — aligned boundaries like the other suites */
+/** DAY0 — aligned boundaries like the other suites */
 const DAY0 = BigInt.fromString('1704067200');
 const AMOUNT = BigInt.fromString('400000000000000000');
 const BALANCE = BigInt.fromString('9000000000000000000');

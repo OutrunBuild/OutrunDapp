@@ -27,7 +27,7 @@ export const VEE2_ID = BigInt.fromI32(9202);
 export const VAULT = Address.fromBytes(Bytes.fromHexString('0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266'));
 export const VAULT2 = Address.fromBytes(Bytes.fromHexString('0x59b670e9fa9d0a427751af201d676719a970851b'));
 export const YIELD_SOURCE = Address.fromBytes(Bytes.fromHexString('0x3c44cdddb6a900fa2b585dd299e03d12fa4293bc'));
-/** 2024-01-01T00:00:00Z — aligned to both the hour and the day boundary */
+/** DAY0 — aligned to both the hour and the day boundary */
 export const DAY0 = BigInt.fromString('1704067200');
 export const HOUR = BigInt.fromI32(3600);
 export const DAY = BigInt.fromI32(86400);

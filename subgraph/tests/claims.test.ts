@@ -41,7 +41,7 @@ const POLEND = Address.fromString('0x00000000000000000000000000000000000000f2');
 const SPLITTER = Address.fromString('0x00000000000000000000000000000000000000f3');
 const RECEIVER = Address.fromString('0x70997970c51812dc3a010235711629d1188c9218');
 const SENDER = Address.fromString('0x3c44cdddb6a900fa2b585dd299e03d12fa4293bc');
-/** 2024-01-01T00:00:00Z — aligned boundaries like the other suites */
+/** DAY0 — aligned boundaries like the other suites */
 const DAY0 = BigInt.fromString('1704067200');
 const ONE_E18 = BigInt.fromString('1000000000000000000');
 const TWO_E18 = BigInt.fromString('2000000000000000000');

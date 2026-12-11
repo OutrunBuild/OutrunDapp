@@ -14,7 +14,7 @@ export const RECEIVER = Address.fromString('0x3c44cdddb6a900fa2b585dd299e03d12fa
 export const TOKEN_OUT = Address.fromString('0x0000000000000000000000000000000000000045');
 export const POSITION_ID = BigInt.fromI32(7);
 export const VERSE_ID = BigInt.fromI32(42);
-/** 2024-01-01T00:00:00Z — aligned boundaries like the other suites */
+/** DAY0 — aligned boundaries like the other suites */
 export const DAY0 = BigInt.fromString('1704067200');
 // distinct amounts so a slot swap between same-typed BigInt legs cannot pass
 export const AMOUNT_IN_SY = BigInt.fromI32(1000);

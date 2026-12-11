@@ -36,7 +36,7 @@ class InputError extends Error {
   }
 }
 
-/** Parses YYYY-MM-DD as a UTC calendar date; NaN for anything JS would roll over (2027-02-30). */
+/** Parses YYYY-MM-DD as a UTC calendar date; NaN for anything JS would roll over (e.g. Feb 30). */
 function parseDay(value) {
   if (typeof value !== 'string' || !ISO_DAY.test(value)) return Number.NaN;
   const ms = Date.parse(`${value}T00:00:00Z`);

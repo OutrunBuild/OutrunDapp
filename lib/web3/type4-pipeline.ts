@@ -5,7 +5,7 @@
 // fields → broadcast byte-identical fields. Undelegated accounts send a Type-4 carrying the
 // authorizationList; already-delegated accounts send a plain type-2 with no authorizationList
 // at all — EIP-7702 requires at least one authorization in a type-4, so an empty list is an
-// invalid construct that every pool rejects (verified on Arbitrum/Base Sepolia 2026-10-20).
+// invalid construct that every pool rejects (verified on Arbitrum/Base Sepolia testnets).
 // Simulation failure blocks sending (§14); Router methods are never simulated standalone.
 // Chain ports are injected (§11.1 interface mocks); viem adapters land with the suites.
 import type { Hex } from 'viem';

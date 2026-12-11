@@ -49,7 +49,7 @@ const VOTER = Address.fromString('0x3c44cdddb6a900fa2b585dd299e03d12fa4293bc');
 const REWARD_TOKEN = Address.fromString('0x00000000000000000000000000000000000000b1');
 const PROPOSAL_ID = BigInt.fromI32(7);
 const CYCLE_ID = BigInt.fromI32(3);
-/** 2024-01-01T00:00:00Z — aligned boundaries like the other suites */
+/** DAY0 — aligned boundaries like the other suites */
 const DAY0 = BigInt.fromString('1704067200');
 const HOUR = BigInt.fromI32(3600);
 const ONE_E18 = BigInt.fromString('1000000000000000000');

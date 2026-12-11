@@ -37,7 +37,7 @@ const CURRENCY1 = Address.fromString('0x0000000000000000000000000000000000000066
 const TREASURY = Address.fromString('0x0000000000000000000000000000000000000067');
 const REFERRER = Address.fromString('0x0000000000000000000000000000000000000068');
 const POOL_ID = Bytes.fromHexString('0x3333333333333333333333333333333333333333333333333333333333333333');
-/** 2024-01-01T00:00:00Z — aligned boundaries like the other suites */
+/** DAY0 — aligned boundaries like the other suites */
 const DAY0 = BigInt.fromString('1704067200');
 // distinct values so a slot swap between same-typed legs cannot pass
 const LIQUIDITY = BigInt.fromI32(1000);

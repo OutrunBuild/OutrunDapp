@@ -35,7 +35,7 @@ const ACCOUNT = Address.fromString('0x70997970c51812dc3a010235711629d1188c9218')
 const GUID = Bytes.fromHexString('0x2222222222222222222222222222222222222222222222222222222222222222');
 const DST_EID = BigInt.fromI32(40232);
 const SRC_EID = BigInt.fromI32(40145);
-/** 2024-01-01T00:00:00Z — aligned boundaries like the other suites */
+/** DAY0 — aligned boundaries like the other suites */
 const DAY0 = BigInt.fromString('1704067200');
 const SENT = BigInt.fromString('1000000000000000000');
 const RECEIVED = BigInt.fromString('990000000000000000');

@@ -9,7 +9,7 @@ import { encodeAbiParameters, type AbiParameter, type Hex } from 'viem';
 // Native-drop headroom over the quoted hub fan-out fee: the hub re-quotes FRESH when the packet
 // arrives (registration() requires msg.value >= that total), so an exact value underquotes
 // whenever LayerZero prices moved during delivery and sticks the packet with the fee burned;
-// overage only settles as center dust (owner-swept). Live-tested 2026-10-30 on testnet: delivery
+// overage only settles as center dust (owner-swept). Live-tested on testnet: delivery
 // with the headroomed drop lands (EXP1), delivery without value reverts InsufficientLzFee (EXP2) —
 // the drop MUST ride as the lzReceive msg.value. Magnitude: the same-shape quoteSend sampled 8×
 // across a 2.5-minute window drifted 1.0001× (0.01%), so 1.1× leaves a ~1000× margin over the

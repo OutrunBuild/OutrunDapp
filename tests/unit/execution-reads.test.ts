@@ -66,7 +66,7 @@ describe('readVerseAddresses', () => {
 
   it('accepts the named-object decode shape (viem named struct outputs)', async () => {
     // viem returns {field: value} in ABI declaration order when the getter's outputs are
-    // named — the positional index mapping must survive both shapes (2026-10-23 incident:
+    // named — the positional index mapping must survive both shapes (incident:
     // the object shape threw 'unexpected tuple shape' on the first successful onchain read).
     const reader = stubReader({
       getMemeverseByVerseId: {

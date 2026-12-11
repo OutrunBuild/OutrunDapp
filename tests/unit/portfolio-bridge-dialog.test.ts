@@ -186,7 +186,7 @@ describe('BridgeDialog From-chain independence', () => {
 // Component-level dst-leg guards: the fee-quote effect and the click assembly
 // both fail closed on an unquotable target chain. The predicates are black-box
 // unreachable with today's registry (every twin target is deployed), so these
-// suites simulate the B5-ADJ-P3-004 trigger shapes through the partial chains
+// suites simulate the bridge trigger shapes through the partial chains
 // mock instead of waiting for a registry change to make them reachable.
 // ---------------------------------------------------------------------------
 
@@ -501,7 +501,7 @@ describe('BridgeDialog dst-leg guards (component level)', () => {
   });
 });
 
-// Src-leg mirrors: the same B5 trigger shape on the selected From chain (the bridge's
+// Src-leg mirrors: the same bridge trigger shape on the selected From chain (the bridge's
 // source). The fee-quote effect drops any standing row and the click degrades to the alert
 // row — the same fail-closed discipline the dst-leg suites above lock in.
 describe('BridgeDialog src-leg guards (component level)', () => {

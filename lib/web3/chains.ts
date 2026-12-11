@@ -58,7 +58,7 @@ export function verseSwitchChainId(
 }
 
 // Kernel V3.3 delegation implementation is the same address on all six chains (§5); per-chain
-// runtime codehashes are the 2026-08-30 onchain observations registered in §5
+// runtime codehashes are the onchain observations registered in §5
 const KERNEL_7702_IMPLEMENTATION = '0xd6CEDDe84be40893d153Be9d467CD6aD37875b28';
 const MAINNET_KERNEL_CODEHASHES: Record<number, string> = {
   1: '0xd748c6060679ccb34583963e5edc21299e4c6723e7c7a80561d255861ed209b7',

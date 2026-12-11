@@ -76,12 +76,12 @@ describe('contract gates (design bare values / contrast / design docs / architec
   it('check-design-contrast: all tokens.css contrast pairs pass', () => {
     expect(run('check-design-contrast.mjs')).toContain('all pairs pass');
   });
-  it('check-design-docs: docs carry no duplicate rows, overlong lines, narrative dates, numbered decision references, historical narration, references to a decision record, or misshapen table rows', () => {
+  it('check-design-docs: docs carry no duplicate rows, overlong lines, narrative dates, numbered decision references, historical narration, references to a separate record, or misshapen table rows', () => {
     // components.md §6 updated by appending a row instead of rewriting the
     // existing one → the registry keeps two versions of the same pattern
     // a content pipe (`a|b` in backticks) or a skipped middle column → cells are
     // dropped or shifted one column left when the table renders
-    // the repo keeps no decision record: a decision's why lives in the doc it
+    // the repo keeps no separate record: a decision's why lives in the doc it
     // belongs to, so a pointer at a record from any other file ends up dangling
     expect(run('check-design-docs.mjs')).toContain('all checks passed');
   });
@@ -98,7 +98,7 @@ describe('contract gates (design bare values / contrast / design docs / architec
   // full-suite run roughly doubles that, inside the five-second default
   it('check-comment-narrative: comments and test titles carry no decision provenance', () => {
     // "who ruled, on what date, in which round" points at a record outside the file (the
-    // decision record is temporary, review findings are local) → it ends up dangling; the
+    // record is temporary, review findings are local) → it ends up dangling; the
     // comment must state the local reason instead
     expect(run('check-comment-narrative.mjs')).toContain('0 hits');
   }, 30_000);
@@ -109,7 +109,7 @@ describe('contract gates (design bare values / contrast / design docs / architec
       { encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'] },
     );
     expect(selfTest).not.toContain('FAIL');
-    expect(selfTest.match(/^PASS /gm)?.length).toBe(33);
+    expect(selfTest.match(/^PASS /gm)?.length).toBe(34);
   });
   it('check-architecture-compliance: architecture compliance OK', () => {
     expect(run('check-architecture-compliance.mjs')).toContain('compliance OK');

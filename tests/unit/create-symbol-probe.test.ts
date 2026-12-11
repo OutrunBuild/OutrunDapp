@@ -185,7 +185,7 @@ const SPOKE_CHAINS: ChainInfo[] = [
   },
 ];
 // deployments/84532.json MemeverseRegistrarOmnichain — the real spoke table the venue branch reads.
-// Live-tested 2026-10-30: delivery WITH the headroomed drop lands (Registration event on the hub),
+// Live-tested: delivery WITH the headroomed drop lands (Registration event on the hub),
 // delivery WITHOUT value reverts InsufficientLzFee — the drop must ride as the lzReceive msg.value.
 // Registrar/center follow deployments/*.json so fixtures never drift from the deployed addresses.
 const SPOKE_REGISTRAR = (

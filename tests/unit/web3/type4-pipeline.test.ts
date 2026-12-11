@@ -115,7 +115,7 @@ describe('prepareType4', () => {
     expect(log).not.toContainEqual(expect.stringMatching(/^sign:/));
     if (!('prepared' in result)) throw new Error('unreachable');
     // Delegated accounts ride a plain type-2: no authorizationList field at all
-    // (empty lists are invalid per EIP-7702; ARS/Base testnet-verified 2026-10-20).
+    // (empty lists are invalid per EIP-7702; ARS/Base testnet-verified).
     expect(result.prepared.authorizationList).toBeUndefined();
   });
 

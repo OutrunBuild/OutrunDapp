@@ -568,7 +568,7 @@ describe('ranked repository', () => {
     expect(probes[1]).toBe(false);
   });
 
-  it('hydrates the omni slots through the F-007 fallback and keeps an uncomputed size null', async () => {
+  it('hydrates the omni slots through the null fallback and keeps an uncomputed size null', async () => {
     const { repo } = repository(() => ({
       rows: [
         metricsRow({ verse_id: '1', omni_raised: null, size_uasset: '3000000000000000000' }),

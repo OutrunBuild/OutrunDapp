@@ -1,9 +1,9 @@
-// DAO cycle null slots (B2-ADJ-P3-007): the settle banner renders only when the cycle end
+// DAO cycle null slots: the settle banner renders only when the cycle end
 // time has actually passed AND is representable — a dirty index row (cycleEndsAt=null) keeps
 // it down, and an unreadable subgraph (finalized=null) degrades the cycle chip to "--"
 // instead of masquerading as "not finalized" (GovernanceState field notes in
 // lib/data/domain.ts). The passed-representable contrast case proves the banner path is alive.
-// The future-date leg (finalized=false, cycleEndsAt ahead — B2-ADJ-P3-042) pins the
+// The future-date leg (finalized=false, cycleEndsAt ahead) pins the
 // "Ends on" chip branch the contrast cases alone leave unpinned.
 import { createElement } from 'react';
 import { describe, expect, it } from 'vitest';

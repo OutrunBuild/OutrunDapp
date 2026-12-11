@@ -237,7 +237,7 @@ describe('runSession × pre-send read failures', () => {
     const events: TxEvent[] = [];
     // Live through the gate and simulation legs, go stale only at the §16 re-read.
     // Three live checks precede it: the gate null-read guard, the post-gate check, and
-    // the lock-entry acquire-and-revalidate (P2-009 session mutex).
+    // the lock-entry acquire-and-revalidate (session mutex).
     let checks = 0;
     const flipDeps = {
       ...depsFor(gateReadProvider(), events),

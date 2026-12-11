@@ -451,7 +451,7 @@ describe.skipIf(!DATABASE_URL_TEST)('metrics repository (real Postgres)', () => 
     }
   });
 
-  it('keeps a never-computed size a null omni slot instead of a fabricated 0 (F-007 fallback)', async () => {
+  it('keeps a never-computed size a null omni slot instead of a fabricated 0', async () => {
     await insertSeed([
       { id: 41, asset: 'UUSD', stage: 'locked', createdAt: '2026-10-02T00:00:00Z' },
       {

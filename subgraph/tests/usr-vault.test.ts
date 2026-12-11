@@ -35,7 +35,7 @@ const VAULT_UBNB = Address.fromString('0x000000000000000000000000000000000000005
 const SENDER = Address.fromString('0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266');
 const RECEIVER = Address.fromString('0x3c44cdddb6a900fa2b585dd299e03d12fa4293bc');
 const OWNER = Address.fromString('0x70997970c51812dc3a010235711629d1188c9218');
-/** 2024-01-01T00:00:00Z — aligned boundaries like the other suites */
+/** DAY0 — aligned boundaries like the other suites */
 const DAY0 = BigInt.fromString('1704067200');
 // distinct values so an assets/shares slot swap between same-typed BigInts cannot pass
 const ASSETS = BigInt.fromString('1000000000000000000');

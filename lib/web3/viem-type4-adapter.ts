@@ -7,7 +7,7 @@
 // - Broadcast is the raw type-4 shape: assemble and sign locally (secp256k1_sign over the
 //   unsigned tx hash) and send via eth_sendRawTransaction. The wallet's own
 //   sendTransaction drops the authorizationList and broadcasts an empty type-2 self-send
-//   instead (verified on-chain 2026-11-02).
+//   instead (verified on-chain).
 import {
   createPublicClient,
   custom,
@@ -367,7 +367,7 @@ export function buildType4Ports(input: {
         : { ...base, type: 'eip1559' as const };
       // The embedded provider's own sendTransaction DROPS the authorizationList: it
       // broadcasts a plain type-2 self-send carrying the batch calldata, which a codeless
-      // EOA ignores — a successful, empty transaction (verified on-chain 2026-11-02:
+      // EOA ignores — a successful, empty transaction (verified on-chain:
       // type 2, no logs, gas 55,264 for 0xfad4273d…7a02). So the type-4 is assembled and
       // signed here: secp256k1_sign is Privy's own raw-hash primitive (no EIP-191), and
       // the signed transaction is broadcast directly.

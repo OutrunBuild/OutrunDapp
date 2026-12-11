@@ -2,7 +2,7 @@
 // list are the only thing standing between a write and a document serving its PRE-write value
 // until its TTL — so every document this repository can cache must be classified, and every
 // entry must actually match the document it names (`startsWith` is the real matching rule).
-// Mechanical, not by review: the tables drifted twice (F-053, and an entry that never matched
+// Mechanical, not by review: the tables drifted twice (an entry that never matched
 // because it carried a `(` the document does not have).
 import { readFileSync } from 'node:fs';
 

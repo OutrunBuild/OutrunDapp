@@ -1,8 +1,8 @@
-// Null-slot degradation for the economy-card date facts (B2-ADJ-P3-007): a dirty source
+// Null-slot degradation for the economy-card date facts: a dirty source
 // timestamp beyond the JS Date range arrives as a null slot and degrades its own dd to the
 // shared "unavailable" copy — never "Invalid Date" or a fabricated stamp. The null paths are
 // forced here by spread-overriding a sample row.
-// The signal/facts slots (B2-ADJ-P3-042) pin the same degradation for the card's non-date
+// The signal/facts slots pin the same degradation for the card's non-date
 // null ternaries.
 import { createElement } from 'react';
 import { describe, expect, it } from 'vitest';

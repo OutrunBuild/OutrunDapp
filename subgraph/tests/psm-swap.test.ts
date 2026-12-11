@@ -34,7 +34,7 @@ const PSM_UUSD = Address.fromString('0x0000000000000000000000000000000000000042'
 const PSM_UBNB = Address.fromString('0x0000000000000000000000000000000000000043');
 const RESERVE = Address.fromString('0x0000000000000000000000000000000000000044');
 const RECIPIENT = Address.fromString('0x70997970c51812dc3a010235711629d1188c9218');
-/** 2024-01-01T00:00:00Z — aligned boundaries like the other suites */
+/** DAY0 — aligned boundaries like the other suites */
 const DAY0 = BigInt.fromString('1704067200');
 const AMOUNT_IN = BigInt.fromString('1000000000000000000');
 const AMOUNT_OUT = BigInt.fromString('990000000000000000');

@@ -4,7 +4,7 @@
 // "delivered" for a message that was only *verified* and executed out of order (the endpoint
 // bumps the nonce past a gap while the message waits in its payload-hash slot), and the slot
 // alone is empty for every nonce that was never sent. Both reads agreeing is what arrival means.
-// Checked against the live testnets (2026-11-24): a delivered nonce's slot and the next never-sent
+// Checked against the live testnets: a delivered nonce's slot and the next never-sent
 // nonce's slot are both empty — reading either one alone misjudges one of the two.
 import { toFunctionSelector, type PublicClient } from 'viem';
 import { describe, expect, it } from 'vitest';

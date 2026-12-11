@@ -1,5 +1,5 @@
-// F-070 guard: the footer's social slot must not ship platform-root placeholder destinations
-// while the official X/Discord/Telegram accounts are unpinned (Q) — visitors belong on the
+// Guard: the footer's social slot must not ship platform-root placeholder destinations
+// while the official X/Discord/Telegram accounts are unpinned — visitors belong on the
 // real GitHub repository or nowhere. A source scan pins the invariant without mounting the
 // RSC page (SiteFooter is a module-private sync child of HomePage).
 import { readFileSync } from 'node:fs';

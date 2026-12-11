@@ -313,7 +313,7 @@ describe('runSession × concurrent dialogs: the second flow re-prepares on the c
   });
 
   it('clears an expired floor when the node reports the tx is gone', async () => {
-    // Wiring pin for N1: the executor must combine the bounded read with the not-found
+    // Wiring pin: the executor must combine the bounded read with the not-found
     // name mapping. Without the mapping the expired floor stays, the fresh pending nonce
     // is below it, and the flow fails session-busy instead of broadcasting.
     const GONE_EOA = '0x5555555555555555555555555555555555555555' as Hex;

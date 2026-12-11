@@ -14,7 +14,7 @@ const POOL = Bytes.fromHexString(
 );
 const UUSD = Bytes.fromHexString('0x4d137f48b56a8c2f25e82ca60f67612b0963b0a9');
 const MEME = Bytes.fromHexString('0x1111111111111111111111111111111111111111');
-/** 2024-01-01T00:00:00Z — hour-aligned */
+/** DAY0 — hour-aligned */
 const HOUR0 = BigInt.fromString('1704067200');
 const HOUR = BigInt.fromI32(3600);
 

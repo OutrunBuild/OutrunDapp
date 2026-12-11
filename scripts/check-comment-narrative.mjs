@@ -19,13 +19,11 @@
 //   - `complaint`: a quoted objection, which names whoever raised it
 //   - a pointer at the local planning tree (`docs/superpowers/…`, `design §4`): the tree is
 //     gitignored, so outside one machine the pointer dangles
-//   - a date followed by a session round (`2026-11-20 十轮`) or by 纪律 (`2026-10-26 弹窗序列纪律`):
-//     a decision named by when it was taken
-// Not flagged, by rule: empirical dates (chain observations, SDK versions, benchmarks), the RPC
+//   - a date (`YYYY-MM-DD` or `YYYY-MM`): comments and test titles carry no dates; the date
+//     belongs in the data field or the empirical record, not in prose
+// Not flagged, by rule: dates inside string literals (test data, configuration), the RPC
 // read rounds (`Round 1 — ...`), ordinary words (`hairline-ruled`, `ruled by the card's width`,
 // `一轮往返`), and narrative inside string literals -- only comments and test titles are read.
-// A bare decision date (`equal-basis legs (2026-10-30)`) has the shape of an empirical one and is
-// not told apart here: review catches it, the pattern cannot.
 //
 // How comments are read: the file is parsed and every token is visited, so template
 // substitutions, regular-expression literals and JSX text neither hide nor fake a comment. (A
@@ -56,11 +54,12 @@ const SHELL_EXTENSIONS = new Set(['.sh']);
 const HOOK_PREFIX = '.githooks/';
 const TEST_PREFIX = 'tests/';
 // Decision provenance. `ruled to` is the passive verb form ("the row hover was ruled to show").
-// The last alternative is a date followed by a session round or by 纪律 -- a decision named by
-// when it was taken. An undated round count or discipline is not matched: `一轮往返` (one round
-// trip) and "dialog-sequence discipline" are ordinary technical prose.
+// Dates are matched separately by DATE_RE, so a dated phrase reports one `date` hit plus any
+// provenance word it carries.
 const NARRATIVE_RE =
-  /\bruling\b|\badjudication\b|\bruled to\b|\boverturned\b|用户裁定|用户裁决|决议\s*\d|决议日志|决策日志|\buser (?:call|ask|direction)\b|\buser 20\d\d-\d\d-\d\d\b|\breverted by the user\b|\bcomplaint\b|docs\/superpowers\/|\bdesign §\d|20\d\d-\d\d-\d\d[^)\n]{0,16}(?:纪律|轮)/gi;
+  /\bruling\b|\badjudication\b|\bruled to\b|\boverturned\b|用户裁定|用户裁决|决议\s*\d|决议日志|决策日志|\buser (?:call|ask|direction)\b|\buser 20\d\d-\d\d-\d\d\b|\breverted by the user\b|\bcomplaint\b|docs\/superpowers\/|\bdesign §\d/gi;
+// A date in a comment or test title: the repo keeps dates in data, not prose.
+const DATE_RE = /\b20\d{2}-\d{2}(?:-\d{2})?\b/g;
 // First string literal of a vitest call: the title. `it.each\`...\`` titles are template-only and
 // are not read.
 const TEST_TITLE_RE = /\b(?:describe|it|test)(?:\.[A-Za-z]+)*\(\s*(['"`])([^'"`\n]*)\1/g;
@@ -159,13 +158,16 @@ export function collectReads(name, source) {
   return shellComments(source);
 }
 
-// `[line]: [matched word]`, one per provenance word per comment or title.
+// `[line]: [matched word]`, one per provenance word or date per comment or title.
 function narrativeHits(source, reads) {
   const hits = [];
   for (const { pos, text } of reads) {
     // Reported at the line of the word itself: a block comment may open lines earlier.
     for (const match of text.matchAll(NARRATIVE_RE)) {
       hits.push(`${lineOf(source, pos + match.index)}: ${match[0]}`);
+    }
+    for (const match of text.matchAll(DATE_RE)) {
+      hits.push(`${lineOf(source, pos + match.index)}: date`);
     }
   }
   return hits;
@@ -254,8 +256,12 @@ function selfTest() {
       ).length === 0,
     ],
     [
-      'an empirical date is not provenance',
-      scanFile('t.ts', '// measured 2026-10-31 on Sepolia: 1.7s end to end\n').length === 0,
+      'an empirical date is flagged (comments carry no dates)',
+      scanFile('t.ts', '// measured 2026-10-31 on Sepolia: 1.7s end to end\n').length === 1,
+    ],
+    [
+      'a date inside a string literal is data, not a comment',
+      scanFile('t.ts', "const measured = '2026-10-31';\n").length === 0,
     ],
     [
       'a date plus a session round is provenance (Chinese numerals)',
@@ -267,7 +273,7 @@ function selfTest() {
       scanFile(
         'tests/unit/a.test.ts',
         "describe('zero-data zones unmount (2026-10-15 user ruling)', () => {\n  it('renders nothing', () => {})\n})\n",
-      ).length === 1,
+      ).length === 2,
     ],
     [
       'test title negative case',
@@ -346,15 +352,15 @@ function selfTest() {
       scanFile(
         'c.tsx',
         '// User call (2026-10-30): title and mark ride one signal\n// (user ask 2026-11-17)\n// (2026-11-20 user direction: fixed card size)\n',
-      ).length === 3,
+      ).length === 6,
     ],
     [
       'a user followed by a decision date is provenance',
-      scanFile('app/globals.css', '/* fits the dark HUD (user 2026-11-25) */\n').length === 1,
+      scanFile('app/globals.css', '/* fits the dark HUD (user 2026-11-25) */\n').length === 2,
     ],
     [
       'an overturned decision date is provenance',
-      scanFile('t.ts', '// read as a frozen animation (overturned 2026-11-28)\n').length === 1,
+      scanFile('t.ts', '// read as a frozen animation (overturned 2026-11-28)\n').length === 2,
     ],
     [
       'a decision named by its date is provenance (a dated discipline marker)',
@@ -377,7 +383,7 @@ function selfTest() {
       scanFile(
         'c.tsx',
         '/**\n * Mechanism (see docs/superpowers/specs/2026-11-01-design.md):\n * legs (design §2)\n */\nexport const x = 1\n',
-      ).length === 2,
+      ).length === 3,
     ],
     [
       'who-decided forms negative case (user input, an undated discipline, a superseded request)',

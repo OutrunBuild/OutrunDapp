@@ -1,4 +1,4 @@
-// Network-gated regression for the claim center's msg.sender-scoped read (2026-10-26 live
+// Network-gated regression for the claim center's msg.sender-scoped read (live
 // incident): viem multicall does NOT split `account`-carrying calls out of aggregate3 — the
 // scoped claimablePreorderMemecoin silently reads msg.sender = the multicall contract and
 // returns 0, blanking the preorder card. The production path therefore runs that ONE read as

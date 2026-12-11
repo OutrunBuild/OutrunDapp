@@ -1,7 +1,7 @@
 // FROZEN wallet simulator — the Layer-2 boundary fake for the executor tests.
 //
 // Written ONCE from the EIP-5792 spec + recorded real-wallet behavior (MetaMask on BSC
-// testnet, 2026-10 captures: chain-keyed capabilities envelope, sendCalls v2.0.0 params,
+// testnet captures: chain-keyed capabilities envelope, sendCalls v2.0.0 params,
 // numeric getCallsStatus codes, the bare -32603 internal-error shape). It knows the WALLET
 // side of the protocol only — never the executor's internals — so a behavioral change in
 // lib/web3/tx-executor.ts turns these tests red instead of the fake agreeing with the code.
@@ -10,7 +10,7 @@
 // executor and the fake disagree, one of them is wrong against the spec — investigate both;
 // only a spec/transcript citation may move this file.
 
-/** Recorded MetaMask internal-error shape (inpage console, 2026-10-24): bare -32603 with a
+/** Recorded MetaMask internal-error shape (inpage console): bare -32603 with a
  * data object and no revert payload — the wallet's own machinery failed pre-send. */
 export const INTERNAL_ERROR = Object.assign(new Error('Internal JSON-RPC error.'), {
   code: -32603,

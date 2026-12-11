@@ -73,6 +73,6 @@ import('lightweight-charts').then((mod) => mod.createChart(el));
 
 ## 注释纪律
 
-代码注释只写就地原因与约束（why / 不这样做会怎样），不引用决议编号、日期或「ruling / 决议」字样——注释必须脱离外部文档独立读懂，决策变了改注释而不改引用。链上观测、SDK 版本、基准值这类经验事实可以带日期；会话轮次（round N）、「用户裁定」之类叙事一律不进注释（`pnpm check:comment-narrative` 拦 ruling / adjudication / ruled to / overturned / 用户裁定 / user call·ask·direction / reverted by the user / complaint / 决议编号 / 带日期的会话轮次与纪律标记 / 指向本地规划稿的指针（`docs/superpowers/`、`design §N`），注释与测试标题都查；裸决议日期与经验日期形状相同，模式分不开，靠评审把关）。
+代码注释只写就地原因与约束（why / 不这样做会怎样），不引用决议编号、日期或「ruling / 决议」字样——注释必须脱离外部文档独立读懂，决策变了改注释而不改引用。会话轮次（round N）、「用户裁定」之类叙事一律不进注释（`pnpm check:comment-narrative` 拦 ruling / adjudication / ruled to / overturned / 用户裁定 / user call·ask·direction / reverted by the user / complaint / 决议编号 / 带日期的会话轮次与纪律标记 / 指向本地规划稿的指针（`docs/superpowers/`、`design §N`），注释与测试标题都查）。
 
 全仓只有一条取数路径：注释不得用构建/模式对立的词汇描述它（`onchain build`、`fixture mode` 之类，暗示存在第二种构建），也不得引用已退场的产物（fixture 数据文件、像素基线）。`sample` 只承载两义：`tests/support/` 的样本工厂行，与探针落地前的 SSR 基线值。

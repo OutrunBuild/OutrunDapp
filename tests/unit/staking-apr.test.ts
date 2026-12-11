@@ -144,7 +144,7 @@ describe('buildStakingAprFromVaultState', () => {
   });
 });
 
-// Cross-repo parity with the rollup lane (finding F-073): the ranked card stores the 7D ratio
+// Cross-repo parity with the rollup lane: the ranked card stores the 7D ratio
 // the site derives from the same `Vault` row, truncated at the numeric(20,6) column — the two
 // surfaces must never disagree at the same instant. The mirrored fixtures live on the backend
 // side in OutrunBackend/tests/vault-apr-parity.test.ts; a formula drift (window start,

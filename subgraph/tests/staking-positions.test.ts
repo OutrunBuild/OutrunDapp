@@ -26,7 +26,7 @@ const SP_HUB = Address.fromString('0x00000000000000000000000000000000000000d1');
 const SP_BASE = Address.fromString('0x00000000000000000000000000000000000000d2');
 const OWNER = Address.fromString('0x3c44cdddb6a900fa2b585dd299e03d12fa4293bc');
 const POSITION_ID = BigInt.fromI32(11);
-/** 2024-01-01T00:00:00Z / +1d — aligned boundaries like the other suites */
+/** DAY0 / +1d — aligned boundaries like the other suites */
 const DAY0 = BigInt.fromString('1704067200');
 const DAY1 = BigInt.fromString('1704153600');
 

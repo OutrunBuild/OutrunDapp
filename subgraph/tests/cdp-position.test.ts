@@ -29,7 +29,7 @@ const SP = Address.fromString('0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266');
 const SP2 = Address.fromString('0x59b670e9fa9d0a427751af201d676719a970851b');
 const OWNER = Address.fromString('0x3c44cdddb6a900fa2b585dd299e03d12fa4293bc');
 const POSITION_ID = BigInt.fromI32(7);
-/** 2024-01-01T00:00:00Z / +1d — aligned boundaries like the other suites */
+/** DAY0 / +1d — aligned boundaries like the other suites */
 const DAY0 = BigInt.fromString('1704067200');
 const DAY1 = BigInt.fromString('1704153600');
 

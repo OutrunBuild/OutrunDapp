@@ -1,5 +1,5 @@
-// Layer-1 fork execution tests (batch-content truth): every participation flow wired in
-// 2026-10 (combined entries + Psm/Stake legs) is built with the REAL session-actions
+// Layer-1 fork execution tests (batch-content truth): every participation flow wired into
+// the batch (combined entries + Psm/Stake legs) is built with the REAL session-actions
 // builders and executed on the fork from a fresh anvil burner with realistic pre-state
 // (zero allowances, tokens funded through real flows). The batch's calls go out one by one
 // — exactly the legs a delegator/wallet executes inside the single batch transaction.

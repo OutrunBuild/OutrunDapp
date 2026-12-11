@@ -14,7 +14,7 @@ import { CHAIN_ID, begin } from './helpers';
 const CREDIT_UETH = Address.fromString('0x00000000000000000000000000000000000000e1');
 const CREDIT_UUSD = Address.fromString('0x00000000000000000000000000000000000000e2');
 const USER = Address.fromString('0x70997970c51812dc3a010235711629d1188c9218');
-/** 2024-01-01T00:00:00Z — aligned boundaries like the other suites */
+/** DAY0 — aligned boundaries like the other suites */
 const DAY0 = BigInt.fromString('1704067200');
 const AMOUNT = BigInt.fromString('2500000000000000000');
 
