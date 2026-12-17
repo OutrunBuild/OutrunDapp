@@ -4,6 +4,8 @@
 // backend: POST /recompute, `x-recompute-token`, body `{ chainId, verseId }` with verseId as a
 // DECIMAL STRING (JSON numbers above 2^53 are already rounded by JSON.parse). Any failure is a
 // `false` result with a log line — never an exception into the write path.
+import { readFileSync } from 'node:fs';
+
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { recomputeVerse } from '../../../lib/data/recompute';
@@ -45,6 +47,31 @@ describe('recomputeVerse', () => {
     const body = JSON.parse(String(init.body)) as { chainId: unknown; verseId: unknown };
     expect(body).toEqual({ chainId: 421614, verseId: LARGE_VERSE_ID });
     expect(typeof body.verseId).toBe('string');
+  });
+
+  it('matches the shared backend recompute contract fixture', async () => {
+    const contract = JSON.parse(
+      readFileSync(
+        new URL('../../../contracts/outrun-backend/recompute.json', import.meta.url),
+        'utf8',
+      ),
+    ) as {
+      url: string;
+      method: string;
+      header: string;
+      body: { example: { chainId: number; verseId: string } };
+    };
+    vi.stubEnv('RECOMPUTE_TOKEN', 'shared-secret');
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse(200));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(recomputeVerse(contract.body.example)).resolves.toBe(true);
+
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe(contract.url);
+    expect(init.method).toBe(contract.method);
+    expect(init.headers).toMatchObject({ [contract.header]: 'shared-secret' });
+    expect(JSON.parse(String(init.body))).toEqual(contract.body.example);
   });
 
   it.each([201, 400, 401, 502, 504])('treats status %i as failure', async (status) => {

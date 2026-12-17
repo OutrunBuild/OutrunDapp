@@ -1,0 +1,59 @@
+{
+  "note": "Columns the site reads. The migration test owns the full schema; this file pins the cross-repo read surface.",
+  "tables": {
+    "verse_metrics": {
+      "verse_id": "numeric(78,0)",
+      "chain_id": "integer",
+      "stage": "text",
+      "created_at": "timestamp with time zone",
+      "genesis_raised": "numeric(78,0)",
+      "leverage_interest": "numeric(78,0)",
+      "preorder_raised": "numeric(78,0)",
+      "local_supply": "numeric(78,0)",
+      "local_holders": "integer",
+      "local_market_value_uasset": "numeric(78,0)",
+      "progress_sort": "numeric(18,6)",
+      "chain_market_cap_uasset": "numeric(78,0)",
+      "ends_at": "timestamp with time zone",
+      "unlocks_at": "timestamp with time zone",
+      "updated_at": "timestamp with time zone",
+      "leverage_debt": "numeric(78,0)"
+    },
+    "verse_totals": {
+      "verse_id": "numeric(78,0)",
+      "raise_asset": "text",
+      "flash_genesis": "boolean",
+      "landed_chain_ids": "integer[]",
+      "market_cap_uasset": "numeric(78,0)",
+      "size_uasset": "numeric(78,0)",
+      "omni_raised": "numeric(78,0)",
+      "omni_holders": "integer",
+      "omni_supply": "numeric(78,0)",
+      "volume_uasset_24h": "numeric(78,0)",
+      "staking_apr": "numeric(20,6)",
+      "treasury_assets": "jsonb",
+      "treasury_usd": "numeric(38,6)",
+      "omni_complete": "boolean",
+      "omni_as_of": "timestamp with time zone",
+      "updated_at": "timestamp with time zone",
+      "last_rate_at": "bigint",
+      "apr_chain_id": "integer",
+      "treasury_as_of": "timestamp with time zone"
+    },
+    "sync_state": {
+      "chain_id": "integer",
+      "backfill_done": "boolean",
+      "last_activity_ts": "bigint",
+      "last_activity_verse": "numeric(78,0)",
+      "scanned_through_ts": "bigint",
+      "scanned_through_block": "bigint",
+      "updated_at": "timestamp with time zone",
+      "backfill_cursor": "jsonb"
+    },
+    "service_heartbeat": {
+      "id": "text",
+      "beat_at": "timestamp with time zone",
+      "note": "text"
+    }
+  }
+}

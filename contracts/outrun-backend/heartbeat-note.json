@@ -1,0 +1,30 @@
+{
+  "id": "worker",
+  "shape": {
+    "ok": "boolean",
+    "reason": "string | null",
+    "lanes": "Record<laneName, string | null>"
+  },
+  "ok": {
+    "ok": true,
+    "reason": null,
+    "lanes": {
+      "structure": null,
+      "price": null,
+      "rollup": null,
+      "treasury": null,
+      "reconcile": null
+    }
+  },
+  "failed": {
+    "ok": false,
+    "reason": "price: graph timeout",
+    "lanes": {
+      "structure": null,
+      "price": "graph timeout",
+      "rollup": null,
+      "treasury": null,
+      "reconcile": null
+    }
+  }
+}

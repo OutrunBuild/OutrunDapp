@@ -1,0 +1,22 @@
+{
+  "url": "http://127.0.0.1:4176/recompute",
+  "method": "POST",
+  "path": "/recompute",
+  "port": 4176,
+  "header": "x-recompute-token",
+  "contentType": "application/json",
+  "body": {
+    "fields": ["chainId", "verseId"],
+    "verseId": "decimal string (uint256, no 0x prefix)",
+    "example": { "chainId": 421614, "verseId": "1" },
+    "invalidNumberExample": { "chainId": 421614, "verseId": 1 }
+  },
+  "success": { "status": 200, "body": { "ok": true } },
+  "errors": {
+    "unauthorized": 401,
+    "invalidBody": 400,
+    "unknownChain": 400,
+    "indexerNotReady": 503,
+    "timeout": 504
+  }
+}

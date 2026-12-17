@@ -2,6 +2,8 @@
 // UNION ALL merge over raise_asset, the auto-mode backfill gate, the circuit breaker and the
 // page/last-good LRUs. All DB behaviour is driven through a fake pool; the real SQL plan and
 // ordering are covered by tests/integration/metrics-repository.test.ts.
+import { readFileSync } from 'node:fs';
+
 import { describe, expect, it, vi } from 'vitest';
 
 import {
@@ -1021,6 +1023,71 @@ describe('ranked repository', () => {
       { sourceMode: 'auto', now: () => now },
     );
     expect((await repo.getRankedVerseRows(baseParams)).source).toBe('live');
+  });
+
+  it('matches the shared backend heartbeat-note fixture', async () => {
+    const contract = JSON.parse(
+      readFileSync(
+        new URL('../../../contracts/outrun-backend/heartbeat-note.json', import.meta.url),
+        'utf8',
+      ),
+    ) as { ok: unknown; failed: unknown };
+    const now = Date.UTC(2026, 10, 3, 12, 0, 0);
+    const ready = STAGES.map((chain_id) => ({ chain_id, backfill_done: true }));
+    const withNote = (note: unknown) =>
+      repository(
+        (call) => {
+          if (call.text.includes('sync_state')) return { rows: ready };
+          if (call.text.includes('service_heartbeat')) {
+            return {
+              rows: [{ beat_at: new Date(now).toISOString(), note: JSON.stringify(note) }],
+            };
+          }
+          return { rows: [metricsRow()] };
+        },
+        { sourceMode: 'auto', now: () => now },
+      ).repo;
+
+    expect((await withNote(contract.ok).getRankedVerseRows(baseParams)).source).toBe('db');
+    expect((await withNote(contract.failed).getRankedVerseRows(baseParams)).source).toBe('live');
+  });
+
+  it('matches the shared backend schema fixture columns', () => {
+    const contract = JSON.parse(
+      readFileSync(
+        new URL('../../../contracts/outrun-backend/schema.json', import.meta.url),
+        'utf8',
+      ),
+    ) as { tables: Record<string, Record<string, string>> };
+    expect(Object.keys(contract.tables.verse_metrics ?? {})).toEqual(
+      expect.arrayContaining([
+        'verse_id',
+        'chain_id',
+        'stage',
+        'progress_sort',
+        'created_at',
+        'ends_at',
+        'unlocks_at',
+      ]),
+    );
+    expect(Object.keys(contract.tables.verse_totals ?? {})).toEqual(
+      expect.arrayContaining([
+        'verse_id',
+        'raise_asset',
+        'market_cap_uasset',
+        'size_uasset',
+        'volume_uasset_24h',
+        'omni_holders',
+        'staking_apr',
+        'treasury_usd',
+      ]),
+    );
+    expect(Object.keys(contract.tables.sync_state ?? {})).toEqual(
+      expect.arrayContaining(['backfill_done', 'last_activity_ts']),
+    );
+    expect(Object.keys(contract.tables.service_heartbeat ?? {})).toEqual(
+      expect.arrayContaining(['beat_at', 'note']),
+    );
   });
 
   it('honours a configurable METRICS_STALE_MS window', async () => {
