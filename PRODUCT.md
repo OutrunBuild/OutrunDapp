@@ -52,7 +52,7 @@ Outrun DApp 是 Memeverse 与 OutStake 的统一客户端。Memeverse 承担 Mem
 | R-03 | `/memeverse/launch` | Consensus Launch 注册：参数、symbol 校验、多链选择、费用报价、提交与跨链注册状态 | `docs/page-briefs/memeverse-create.md` |
 | R-04 | `/memeverse/[verseId]` | 详情单页；五标签 liquidity/pol/vault/dao/claim：头卡与成功判定、参与面板、交易台持久区 | `docs/page-briefs/verse-overview.md`、`verse-trade.md`、`verse-yield.md`、`verse-governance.md` |
 | R-05 | `/portfolio` | 统一资产与活动：全链余额、uAsset / SY 资产、CDP 仓位与债务赎回、USR 储蓄、GenesisCredit 与 POL/PT/YT 凭证、待领取项、跨链在途与滞留；跨链发起就地 `BridgeDialog` | `docs/page-briefs/portfolio.md` |
-| R-06 | `/referral` | 推荐返佣：邀请链接、返佣 KPI、逐币种领取、65/25/10 分账与流水 | `components/design-system/contracts/pages.md` §32 |
+| R-06 | `/referral` | 推荐返佣：邀请链接、返佣 KPI、逐币种领取、绑定与档位让利分账、流水 | `components/design-system/contracts/pages.md` §32 |
 | R-07 | `/faucet` | 测试网水龙头：三 mock 代币 24 小时冷却领取、Get UUSD（PSM 面值 1:1）、生息资产直达创世 | `components/design-system/contracts/pages.md` §34 |
 | INT-01 | `/design-system` | 设计系统活体回归面；不进导航 | `components/design-system/showcase.tsx` |
 
@@ -63,7 +63,7 @@ Outrun DApp 是 Memeverse 与 OutStake 的统一客户端。Memeverse 承担 Mem
 
 | 标签 | 域 | 核心动作 | 关键约束 |
 | --- | --- | --- | --- |
-| `liquidity` | 交易与流动性 | Swap、加池铸 POL、领取 LP 费 | 动态费率；参考价不等于保证成交；LP 分成 65/35，有推荐人时 65/25/10 |
+| `liquidity` | 交易与流动性 | Swap、加池铸 POL、领取 LP 费 | 动态费率；参考价不等于保证成交；LP 分成恒 65/35，推荐让利只从协议份额切（source-map M16） |
 | `pol` | 杠杆创世 | 付息放大创世份额、POL 铸造与赎回、split/merge、YT Flash Swap | 损失上限为利息；无清算、无预言机；创世失败利息全额退；完整退出为六步，须在 24 小时保护窗内完成 |
 | `vault` | 收益库 | 解锁期赎回系列 | 兑换与赎回口径以组件契约为准 |
 | `dao` | 治理 | 查看国库、触发结算、领取周期激励 | 提案创建与执行外链 Cactus；提案列表与站内投票当前不提供；周期与门槛读链显示实际值；启动期不能提案 |

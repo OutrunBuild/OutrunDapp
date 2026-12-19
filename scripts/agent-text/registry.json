@@ -219,6 +219,14 @@
     "components/design-system/contracts/pages.md": {
       "role": "component-pages",
       "readBy": "ui"
+    },
+    "docs/engineering/referral-contract-plan.md": {
+      "role": "working-plan",
+      "readBy": "on-demand"
+    },
+    "docs/engineering/referral-design.md": {
+      "role": "working-design",
+      "readBy": "on-demand"
     }
   },
   "claims": [

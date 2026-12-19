@@ -2,7 +2,7 @@
 
 import { Toggle as TogglePrimitive } from "@base-ui/react/toggle"
 import { cva, type VariantProps } from "class-variance-authority"
-import { cn } from "@/lib/utils"
+import { cn } from "cn"
 
 // Font size=text-base (16px body baseline): ToggleGroupItem is a native button and
 // the site-wide unlayered button{font:inherit} reset outweighs every layered font-size utility —

@@ -261,9 +261,16 @@ function parseArgs(argv) {
   return options;
 }
 
-/** Runs `pnpm audit --json`. `pnpm run` exposes the manager through npm_execpath; `pnpm node` does not set it. */
+/** Runs `pnpm audit --json`. pnpm exposes the manager through npm_execpath (pnpm 12 points it at the
+ *  native `pnpm-native` executable, not a JS entry), so a `.js`/`.cjs`/`.mjs` npm_execpath runs through
+ *  the current Node and anything else runs directly; a plain `node` invocation falls back to `pnpm` on PATH. */
 function queryAudit() {
-  const pnpm = process.env.npm_execpath ? [process.execPath, process.env.npm_execpath] : ['pnpm'];
+  const execpath = process.env.npm_execpath;
+  const pnpm = execpath
+    ? /\.(?:[cm]?js)$/.test(execpath)
+      ? [process.execPath, execpath]
+      : [execpath]
+    : ['pnpm'];
   const result = spawnSync(
     pnpm[0],
     [...pnpm.slice(1), 'audit', '--json', `--registry=${AUDIT_REGISTRY}`],

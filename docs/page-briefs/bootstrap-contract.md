@@ -6,15 +6,15 @@
 
 | 文件/职责 | 规则 |
 |---|---|
-| `package.json`（`outrun-dapp`，private，engines `node 24.x`/`pnpm 11.24.0`，`packageManager: pnpm@11.24.0`） | **只允许增量添加** architecture §3 已锁版本的依赖；发现 §3 之外依赖即停止并报告 |
-| `pnpm-workspace.yaml`（`packages: ['.', 'subgraph', 'vendor/typescript-bridge']`；override `@typescript/old: npm:typescript@6.0.2`；`allowBuilds` 构建脚本白名单） | 不得创建第二套 alias/override 规则 |
+| `package.json`（`outrun-dapp`，private，engines `node 26.x`/`pnpm 12.30.1`，`packageManager: pnpm@12.30.1`） | **只允许增量添加** architecture §3 已锁版本的依赖；发现 §3 之外依赖即停止并报告 |
+| `pnpm-workspace.yaml`（`packages: ['.', 'subgraph', 'vendor/typescript-bridge']`；override `@typescript/old: npm:typescript@6.0.3`；`allowBuilds` 构建脚本白名单） | 不得创建第二套 alias/override 规则 |
 | `pnpm-lock.yaml`（sha256 见 `docs/page-briefs/pnpm-lock.sha256`） | 依赖增量后必须重新运行 `rtk node scripts/write-file-hash.mjs --input pnpm-lock.yaml --output docs/page-briefs/pnpm-lock.sha256 --replace`（重出守卫拒绝不带 `--replace` 的覆盖，重出必须显式带上），再过 `rtk pnpm check:lock-hash`（记录与锁文件不一致即 FAIL） |
-| 双编译器断言 | `test "$(rtk pnpm exec tsc --version)" = "Version 7.0.2"`；`test "$(rtk node -p "require('typescript').version")" = "6.0.2"`；任何依赖变更后复跑两条断言 |
-| `.node-version`(24.20.0) / `.prettierrc.json` / `.prettierignore` / `scripts/check-runtime.mjs` / `scripts/bootstrap-pnpm.mjs`（Vercel installCommand，含 `--check-only` 模式） | 不改语义；`check-runtime --strict` 每次变更门复跑 |
+| 双编译器断言 | `test "$(rtk pnpm exec tsc --version)" = "Version 7.1.2"`；`test "$(rtk node -p "require('typescript').version")" = "6.0.3"`；任何依赖变更后复跑两条断言 |
+| `.node-version`(26.15.1) / `.prettierrc.json` / `.prettierignore` / `scripts/check-runtime.mjs` / `scripts/bootstrap-pnpm.mjs`（Vercel installCommand，含 `--check-only` 模式） | 固定校验语义：Node 精确 patch、运行中的 pnpm 等于 `packageManager` 钉住值（全局 pnpm 由 npm `--ignore-scripts` 安装）；`check-runtime --strict` 每次变更门复跑 |
 
 ## 2. 锁定工具链（全部精确版本，禁 caret/range；下列为契约断言对象、非全集——全集以 architecture §3 与 package.json 为准）
 
-devDependencies：`typescript7@npm:typescript@7.0.2`、`typescript@link:./vendor/typescript-bridge`（bin/tsc 走 TS 7.0.2 CLI，require 转发 TS 6.0.2 API）、`vitest@4.1.12`、`vite@8.2.6`、`prettier@3.9.6`、`@types/node@24.13.3`；dependencies：`zod@4.6.7`。
+devDependencies：`typescript7@npm:typescript@7.1.2`、`typescript@link:./vendor/typescript-bridge`（bin/tsc 走 TS 7.1.2 CLI，require 转发 TS 6.0.3 API）、`vitest@5.1.2`、`vite@8.4.4`、`prettier@3.10.3`、`@types/node@26.6.12`；dependencies：`zod@4.6.7`。
 
 ## 3. 脚手架红线
 

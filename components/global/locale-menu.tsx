@@ -97,9 +97,15 @@ function LocaleMenuInner({ locale }: { locale: Locale }) {
     { value: 'en' as Locale, label: copy.common.languageEn },
     { value: 'zh' as Locale, label: copy.common.languageZh },
   ]
+  // The visible text must be part of the accessible name (WCAG 2.5.3); use the exact
+  // short form rendered in the trigger so both locales satisfy label-content-name-mismatch.
+  const visibleLabel = locale === 'zh' ? copy.common.languageZh : copy.common.languageEnShort
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger className="locale-menu__trigger" aria-label={copy.common.languageLabel}>
+      <DropdownMenuTrigger
+        className="locale-menu__trigger"
+        aria-label={`${copy.common.languageLabel}: ${visibleLabel}`}
+      >
         <Languages aria-hidden="true" className="size-4" />
         <span>{locale === 'zh' ? copy.common.languageZh : copy.common.languageEnShort}</span>
         <ChevronDown aria-hidden="true" className="size-3.5" data-size="14" />

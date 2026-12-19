@@ -2,7 +2,7 @@
 
 import * as React from "react"
 import { Switch as SwitchPrimitive } from "@base-ui/react/switch"
-import { cn } from "@/lib/utils"
+import { cn } from "cn"
 
 function Switch({ className, children, ...props }: React.ComponentProps<typeof SwitchPrimitive.Root>) {
   return (

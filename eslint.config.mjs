@@ -1,6 +1,6 @@
 // ESLint 10 flat config; typed lint uses the `typescript` package, which package.json aliases (link:) to
-// vendor/typescript-bridge — the dual-compiler bridge: bin/tsc is the TS 7.0.2 CLI, the programmatic API is
-// TS 6.0.2. Type checking is owned separately by the TS 7 CLI.
+// vendor/typescript-bridge — the dual-compiler bridge: bin/tsc is the TS 7.1.2 CLI, the programmatic API is
+// TS 6.0.3. Type checking is owned separately by the TS 7 CLI.
 // ignores aligns with the .gitignore surface (ESLint does not read .gitignore): build artifacts (all .next* variants),
 // test artifacts (coverage, playwright-report, test-results), evidence binaries/frozen snapshots, local tooling
 // dot-directories, the vendor frozen bridge — the lint surface narrows to source code and in-repo scripts.

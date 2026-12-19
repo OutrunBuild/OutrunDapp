@@ -156,31 +156,28 @@
       "id": "R-06",
       "kind": "route",
       "path": "/referral",
-      "responsibility": "推荐返佣：邀请链接生成（/ref/<短码> 样式）、返佣 KPI（累计收益/待领/推荐人数/费率）、逐币种待领与领取入口、运作方式说明（65/25/10 分账）、返佣流水与被推荐朋友表",
+      "responsibility": "推荐返佣：邀请链接生成（/ref/<短码> 样式）、返佣 KPI（累计收益/待领/朋友数/档位）、逐币种待领与领取入口、运作方式说明（绑定与档位让利分账）、返佣流水与被推荐朋友表",
       "dynamicParams": [],
       "sources": [
-        "docs/spec/swap/uniswap-v4.md",
-        "src/swap/MemeverseUniswapHookUpgradeable.sol",
+        "docs/spec/referral/README.md",
         "docs/GLOSSARY.md",
         "memeverse/hook.md",
         "ecosystem/flywheel.md"
       ],
       "dataDependencies": {
         "graph": [
-          "返佣率（referrerRebateBps，默认 1000bps）",
-          "逐币种 pendingRebate 与累计已赚（in-kind 多币种）",
-          "被推荐人明细（索引器口径——链上事件只记 referrer+币种+金额）"
+          "绑定/档位/让利比例与逐币种 pendingRebate、累计已赚（in-kind 多币种；当前前端/subgraph 仍接旧 hook API，待对齐新 Registry 接口）",
+          "被推荐朋友表（新事件含被推荐人地址；当前仍按旧事件索引，Friends 表为空）"
         ],
         "rpc": [
-          "pendingRebateOf(referrer, currency)",
-          "referrerRebateBps()"
+          "现接旧 hook API：pendingRebateOf(referrer, currency)、referrerRebateBps()；待对齐新 Registry 接口（pendingRebate、bindingOf、referrerTier 等）"
         ],
         "tx": [
-          "claimRebate(currency, recipient)（逐币 pull，无批量）"
+          "claimRebate(currency, recipient)（逐币 pull，无批量；新机制领取入口在 Registry）"
         ]
       },
       "briefFile": null,
-      "note": "机制细节台账与行为契约见 components/design-system/contracts/pages.md §32；Friends 表无链上源（空数组）；链接短码为占位值（链上无 code 注册表，生产映射未实现）；/ref/<code> 落地路由与 swap 侧 ref 接线不在本期"
+      "note": "机制细节台账与行为契约见 components/design-system/contracts/pages.md §32；推荐返佣规则以 Memeverse referral spec 为准（source-map M16）；链接短码为占位值（链上无 code 注册表，生产映射未实现）；/ref/<code> 落地路由与 swap 侧 ref 接线不在本期"
     },
     {
       "id": "R-07",

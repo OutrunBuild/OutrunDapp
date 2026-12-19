@@ -15,7 +15,7 @@ const nextConfig: NextConfig = {
   // Next writes `X-Powered-By: Next.js` at its render exit, after headers() rules are applied — a
   // header rule would be overwritten, so this switch is the only removal path for the fingerprint.
   poweredByHeader: false,
-  // next build must invoke the project's .bin/tsc (TS 7.0.2) for a real type check; type errors must not be ignored.
+  // next build must invoke the project's .bin/tsc (TS 7.1.2) for a real type check; type errors must not be ignored.
   experimental: {
     useTypeScriptCli: true,
     // Client router cache for dynamic segments (default 0 = never cached). Chain switches and

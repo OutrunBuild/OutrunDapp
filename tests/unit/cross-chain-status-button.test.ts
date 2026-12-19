@@ -109,13 +109,16 @@ describe('CrossChainStatusButton', () => {
       'cc-button__spark',
       'cc-button__spark',
     ]);
-    // Each spark rides one of the shafts — its offset path is that shaft's own data.
+    // Each spark rides one of the shafts — its offset path is that shaft's own data
+    // (jsdom 31 serializes the path() argument with spaces and double quotes; compare normalized).
+    const pathData = (value: string) =>
+      value.replace(/^path\((['"])(.*)\1\)$/, '$2').replace(/\s+/g, '');
     for (const [spark, shaft] of [
       [sparks[0]!, paths[0]!],
       [sparks[1]!, paths[2]!],
     ] as const) {
-      expect(spark.style.getPropertyValue('offset-path')).toBe(
-        `path('${shaft.getAttribute('d')}')`,
+      expect(pathData(spark.style.getPropertyValue('offset-path'))).toBe(
+        pathData(shaft.getAttribute('d') ?? ''),
       );
     }
     // Each light is the halo plus the core, by class: the blur and the tone ride those names,

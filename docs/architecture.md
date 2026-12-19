@@ -20,7 +20,7 @@ meta:
 
 ## 主路径摘要
 
-应用覆盖 7 条产品路由（另含 `/design-system` 工具页）、双语响应式与全部页面状态，栈为 Next.js 16、React 19、TypeScript、Tailwind CSS、shadcn/ui、TanStack Query、wagmi 3、viem、Privy 和 Kernel V3.3。Privy 接入 embedded EOA 及 MetaMask、OKX Wallet、Coinbase Wallet、WalletConnect 外部 EOA（外部钱包支持面的实现状态见 §7）。Memeverse 写操作由 EOA 发送 EIP-7702 Type-4，在 Kernel 中原子执行 `approval? → beginAccountSession → Router → endAccountSession`；gas 由用户支付。数据走直接 RPC 与六链 The Graph，ABI 从固定合约 commit 冻结；测试含 Vitest、Playwright、Anvil fork 和测试网，部署 Vercel。
+应用覆盖 7 条产品路由（另含 `/design-system` 工具页）、双语响应式与全部页面状态，栈为 Next.js 16、React 19、TypeScript、Tailwind CSS、shadcn/ui、TanStack Query、wagmi 3、viem、Privy 和 Kernel V3.3。Privy 接入 embedded EOA 及外部 EOA；目标外部钱包为 MetaMask、OKX Wallet、Coinbase Wallet、WalletConnect，当前实现仅 MetaMask 单钱包（外部钱包支持面的实现状态见 §7）。Memeverse 写操作由 EOA 发送 EIP-7702 Type-4，在 Kernel 中原子执行 `approval? → beginAccountSession → Router → endAccountSession`；gas 由用户支付。数据走直接 RPC 与六链 The Graph，ABI 从固定合约 commit 冻结；测试含 Vitest、Playwright、Anvil fork 和测试网，部署 Vercel。
 
 ## 1. 产品目标与术语
 
@@ -66,7 +66,7 @@ URL 方案：zh 路径带 `/zh` 前缀；en 为无前缀 canonical（`proxy.ts` 
 | `/memeverse/launch`     | 创建 Memeverse   | 注册参数、symbol 校验、多链选择、费用报价、提交和跨链注册状态                         |
 | `/memeverse/[verseId]`  | Verse 详情单页   | 头卡+判定面板（双门槛/Fast Genesis）+参与面板（Genesis/Preorder/退款/领取）+交易台持久区（统计条/K 线/Swap）+五标签 `?tab=liquidity\|pol\|vault\|dao\|claim`（流动性与 LP、POL 铸造/赎回与拆合、收益库赎回、DAO 治理、领取中心；DAO 的提案创建/执行外置 Cactus 外链卡，站内不建创建表单；阶段推进/费分发/治理结算均为 permissionless 手动触发，无 keeper） |
 | `/portfolio`            | 统一资产与活动   | 六链余额、uAsset/SY 资产（行内跨链 BridgeDialog/面值兑换/存入储蓄入口）、CDP 仓位与债务赎回（open-term，`redeem` 唯一减借）、USR 储蓄（suToken）、GenesisCredit、Genesis/POL/PT/YT 凭证、待领取项、跨链在途/滞留提醒（跨链发起并入本页，无独立 bridge 页；交易历史归全局交易中心） |
-| `/referral`             | 推荐返佣         | 邀请链接（/ref/短码样式）、返佣 KPI（累计/待领/人数/费率）、逐币种领取、分账说明（65/25/10）、流水与朋友表 |
+| `/referral`             | 推荐返佣         | 邀请链接（/ref/短码样式）、返佣 KPI（累计/待领/人数/档位）、逐币种领取、绑定与让利分账说明、流水与朋友表 |
 | `/faucet`               | 测试网水龙头     | 三 mock 代币领取（逐 token 24h 冷却/批量）、Get UUSD（PSM 面值 1:1）、生息资产直达创世入口 |
 
 全局交互面包含主网/测试网模式、链选择器（钱包链切换）、钱包选择器、交易中心、跨链消息详情、通知中心和中英文切换。跨链消息详情由交易中心承载；通知中心当前不提供——待办提醒由 `/portfolio` 可行动区与操作完成 toast 承接。全局交互面与页面一并进入 UI 验收。
@@ -77,51 +77,51 @@ URL 方案：zh 路径带 `/zh` 前缀；en 为无前缀 canonical（`proxy.ts` 
 
 | 层                                   | 组件                               | 固定版本                           | 用途                                                                                                                                                             |
 | ------------------------------------ | ---------------------------------- | ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Runtime                              | Node.js                            | 24.20.0（本地/CI）；24.x（Vercel） | 本地与 CI 精确使用 Krypton LTS `24.20.0`；Vercel 使用受支持的 `24.x` 并记录实际 patch                                                                            |
-| Package manager                      | pnpm                               | 11.24.0                            | 严格依赖解析和高效缓存                                                                                                                                           |
-| Toolchain bootstrap                  | Corepack                           | 0.34.5                             | 显式固定版本并固定 pnpm 版本；不依赖 Node 安装包中的默认版本                                                                                                     |
-| Framework                            | Next.js                            | 16.4.6                             | App Router、React Server Components、服务端数据聚合和 Vercel 原生部署                                                                                            |
-| UI runtime                           | React                              | 19.2.8                             | 页面和交互组件                                                                                                                                                   |
-| React types                          | `@types/react`、`@types/react-dom` | 19.2.18 / 19.2.5                   | React 19 类型声明，Testing Library 必填 peer                                                                                                                     |
-| Node types                           | `@types/node`                      | 24.13.3                            | Node.js 24 类型声明，Next.js/Vitest 构建支持                                                                                                                     |
-| Language                             | TypeScript                         | 7.0.2                              | Go 原生编译器，`typescript7` alias 暴露的 `tsc` CLI 负责类型检查；满足 `wagmi 3.7.7` 的 TypeScript peer `>=5.9.3` 与 `viem 2.55.10` 的 TypeScript peer `>=5.0.4` |
-| Language（lint 侧）                  | `vendor/typescript-bridge`（内含 `@typescript/typescript6`） | 6.0.2 | 双编译器桥包；普通包名 `typescript` 经 `link:` 指向该包：`main` 转发 `@typescript/typescript6` Compiler API 供 typescript-eslint，`bin/tsc` 调用 `typescript7` 的 TS 7 CLI |
-| Lint                                 | ESLint + typescript-eslint         | 10.9.1 / 8.68.0                    | typed linting；`typescript` alias 满足 typescript-eslint peer `typescript >=4.8.4 <6.1.0`                                                                        |
-| Formatting                           | Prettier                           | 3.9.6                              | `format:check` 的唯一格式化实现，配置归仓库                                                                                                                      |
-| Styling                              | Tailwind CSS                       | 4.3.3                              | token 驱动的响应式样式                                                                                                                                           |
-| CSS build support                    | PostCSS + `@tailwindcss/postcss`   | 8.5.26 / 4.3.3                     | Tailwind CSS 4 的 Next.js/PostCSS 构建支持                                                                                                                       |
-| Components                           | shadcn/ui                          | 4.19.0                             | 可访问性基础组件，源码归仓库                                                                                                                                     |
-| Component primitives runtime         | `@base-ui/react`                   | 1.5.0                              | shadcn base 变体组件的渲染原语（本仓 ui 组件经它渲染，非 radix）                                                                                                 |
-| Icons                                | lucide-react                       | 1.37.0                             | 统一图标系统                                                                                                                                                     |
-| Charting                             | lightweight-charts                 | 5.2.1                              | Verse 详情页 K 线交易台（candle-chart），客户端渲染不进 RSC 树                                                                                                    |
-| Async state                          | TanStack Query                     | 5.102.8                            | RPC、GraphQL、交易和缓存状态                                                                                                                                     |
+| Runtime                              | Node.js                            | 26.15.1（本地/CI）；26.x（Vercel） | 本地与 CI 精确使用 Lithium LTS `26.15.1`；Vercel 使用受支持的 `26.x` 并记录实际 patch                                                                             |
+| Package manager                      | pnpm                               | 12.30.1                            | 严格依赖解析和高效缓存                                                                                                                                           |
+| Toolchain bootstrap                  | pnpm 全局安装（npm `-g --ignore-scripts`） | 12.30.1                            | Node 26 不再分发 Corepack；CI/bootstrap 全局安装钉住的 pnpm，pnpm 12 自管版本（`packageManager` + lockfile `packageManagerDependencies`）                        |
+| Framework                            | Next.js                            | 16.5.3                             | App Router、React Server Components、服务端数据聚合和 Vercel 原生部署                                                                                            |
+| UI runtime                           | React                              | 19.3.1                             | 页面和交互组件                                                                                                                                                   |
+| React types                          | `@types/react`、`@types/react-dom` | 19.3.4 / 19.3.0                   | React 19 类型声明，Testing Library 必填 peer                                                                                                                     |
+| Node types                           | `@types/node`                      | 26.6.12                            | Node.js 26 类型声明，Next.js/Vitest 构建支持                                                                                                                     |
+| Language                             | TypeScript                         | 7.1.2                              | Go 原生编译器，`typescript7` alias 暴露的 `tsc` CLI 负责类型检查；满足 `wagmi 3.7.12` 的 TypeScript peer `>=5.9.3` 与 `viem 2.58.14` 的 TypeScript peer `>=5.0.4` |
+| Language（lint 侧）                  | `vendor/typescript-bridge`（内含 `@typescript/typescript6`） | 6.0.3 | 双编译器桥包（`@typescript/typescript6 6.0.2` 转封，其 `@typescript/old` 固定为 `typescript 6.0.3`）；普通包名 `typescript` 经 `link:` 指向该包：`main` 转发 Compiler API 供 typescript-eslint，`bin/tsc` 调用 `typescript7` 的 TS 7 CLI |
+| Lint                                 | ESLint + typescript-eslint         | 10.17.0 / 8.76.0                   | typed linting；`typescript` alias 满足 typescript-eslint peer `typescript >=4.8.4 <6.1.0`                                                                        |
+| Formatting                           | Prettier                           | 3.10.3                             | `format:check` 的唯一格式化实现，配置归仓库                                                                                                                      |
+| Styling                              | Tailwind CSS                       | 4.3.5                              | token 驱动的响应式样式                                                                                                                                           |
+| CSS build support                    | PostCSS + `@tailwindcss/postcss`   | 8.5.35 / 4.3.5                     | Tailwind CSS 4 的 Next.js/PostCSS 构建支持                                                                                                                       |
+| Components                           | shadcn/ui                          | 4.19.0 定制快照（`cn` 导入对齐 4.24.1） | 可访问性基础组件，源码归仓库；CLI 不在 package.json，非依赖升级对象；15 个组件的上游 4.19.0→4.24.1 差异仅为 `cn` 导入，已迁移到 `cn` 包（组件本体为仓库定制版，不从 CLI 覆盖） |
+| Component primitives runtime         | `@base-ui/react`                   | 1.10.0                             | shadcn base 变体组件的渲染原语（本仓 ui 组件经它渲染，非 radix）                                                                                                 |
+| Icons                                | lucide-react                       | 1.94.0                             | 统一图标系统                                                                                                                                                     |
+| Charting                             | lightweight-charts                 | 5.4.0                              | Verse 详情页 K 线交易台（candle-chart），客户端渲染不进 RSC 树                                                                                                    |
+| Async state                          | TanStack Query                     | 5.108.8                            | RPC、GraphQL、交易和缓存状态                                                                                                                                     |
 | Validation                           | Zod                                | 4.6.7                              | 配置、部署 manifest、表单和 API 边界校验                                                                                                                         |
-| Ethereum state                       | wagmi                              | 3.7.7                              | 钱包连接、账户、网络和 React 链状态                                                                                                                              |
-| Ethereum client                      | viem                               | 2.55.10                            | RPC、ABI、带 `authorizationList` 的 Type-4 交易、直接交易 simulation 和 EIP-7702                                                                                 |
-| Wallet platform                      | `@privy-io/react-auth`             | 3.38.0                             | embedded EOA、外部钱包连接、登录、活动钱包选择和 EIP-7702 authorization                                                                                          |
-| wagmi bridge                         | `@privy-io/wagmi`                  | 4.0.16                             | 同步 Privy embedded/external connectors 与 wagmi 状态                                                                                                            |
+| Ethereum state                       | wagmi                              | 3.7.12                             | 钱包连接、账户、网络和 React 链状态                                                                                                                              |
+| Ethereum client                      | viem                               | 2.58.14                            | RPC、ABI、带 `authorizationList` 的 Type-4 交易、viem `call()` 模拟和 EIP-7702                                                                                 |
+| Wallet platform                      | `@privy-io/react-auth`             | 3.53.1                             | embedded EOA、外部钱包连接、登录、活动钱包选择和 EIP-7702 authorization                                                                                          |
+| wagmi bridge                         | `@privy-io/wagmi`                  | 4.0.20                             | 同步 Privy embedded/external connectors 与 wagmi 状态                                                                                                            |
 | Delegation implementation            | ZeroDev Kernel V3.3                | 合约版本 `0.3.3`                   | EIP-7702 delegated EOA 的直接 `execute` 原子调用代码                                                                                                             |
 | Kernel ABI/encoder                   | Kernel V3.3 ABI + viem             | 合约版本 `0.3.3`                   | 从固定 Kernel tag 提取 ABI，用 viem 编码默认回退型 ERC-7579 batch                                                                                                |
 | Indexing CLI                         | `@graphprotocol/graph-cli`         | 0.98.1                             | 六链 subgraph 构建与发布                                                                                                                                         |
 | Indexing mappings                     | `@graphprotocol/graph-ts`          | 0.38.2                             | subgraph AssemblyScript 映射运行库；以 pnpm workspace 子包安装在 `subgraph/`（`pnpm-workspace.yaml packages` 列入），不进根依赖、不进生产构建        |
-| Unit tests                           | Vitest                             | 4.1.12                             | 领域、数据适配器和组件单测                                                                                                                                       |
-| Test transform                       | vite                               | 8.2.6                              | Vitest 4 必填 peer（`^6 \| ^7 \| ^8`），测试转译与模块解析，不进入生产构建 |
+| Unit tests                           | Vitest                             | 5.1.2                              | 领域、数据适配器和组件单测                                                                                                                                       |
+| Test transform                       | vite                               | 8.4.4                              | Vitest 5 必填 peer（`^6 \| ^7 \| ^8`），测试转译与模块解析，不进入生产构建 |
 | UI tests                             | Testing Library                    | 16.3.3                             | 语义化组件行为测试                                                                                                                                               |
-| Testing Library peer                 | `@testing-library/dom`             | 10.4.1                             | `@testing-library/react` 16.3.3 必填 peer `^10.0.0`                                                                                                              |
-| Test DOM environment                 | jsdom                              | 30.0.1                             | 组件测试 DOM 环境                                                                                                                                                |
-| End-to-end tests                     | Playwright                         | 1.62.1                             | 双语、响应式冒烟、axe 扫描与门控的钱包交易流程套件                                                                                                                      |
-| Accessibility scan                   | `@axe-core/playwright`             | 4.13.0                             | Playwright e2e 内嵌 axe 无障碍扫描（`pnpm test:e2e` 的组成部分）                                                                                                 |
+| Testing Library peer                 | `@testing-library/dom`             | 10.4.2                             | `@testing-library/react` 16.3.3 必填 peer `^10.0.0`                                                                                                              |
+| Test DOM environment                 | jsdom                              | 31.3.0                             | 组件测试 DOM 环境                                                                                                                                                |
+| End-to-end tests                     | Playwright                         | 1.66.1                             | 双语、响应式冒烟、axe 扫描与门控的钱包交易流程套件                                                                                                                      |
+| Accessibility scan                   | `@axe-core/playwright`             | 4.14.1                             | Playwright e2e 内嵌 axe 无障碍扫描（`pnpm test:e2e` 的组成部分）                                                                                                 |
 | Ethereum Virtual Machine integration | Foundry/Anvil                      | 1.8.5                              | 与合约仓一致的本地链和 fork 测试                                                                                                                                 |
 
-shadcn 组件复制件依赖四个随附样式工具——`class-variance-authority 0.7.1`、`clsx 2.1.1`、`tailwind-merge 3.3.1`、`tw-animate-css 1.4.0`（variant 组合、类名合并与入场动画；版本证据见 §18）。
+shadcn 组件复制件依赖三个随附样式工具——`class-variance-authority 0.7.1`、`cn 0.5.2`、`tw-animate-css 1.5.0`（variant 组合、类名合并与入场动画；版本证据见 §18）。
 
-`viem` 固定为 `2.55.10`，因为 `@privy-io/wagmi 4.0.16` 当前将其声明为精确 peer 版本。依赖升级必须先通过 peer 依赖、六链 EIP-7702 和完整交易回归测试。
+`viem` 固定为 `2.58.14`，满足 `@privy-io/wagmi 4.0.20` 的 peer `^2.57.8`（Privy 内部另带 `viem 2.57.17` 的私有实例）。依赖升级必须先通过 peer 依赖、六链 EIP-7702 和完整交易回归测试。
 
-TypeScript 采用双编译器布局：package manager 以 `typescript7: npm:typescript@7.0.2` 安装主编译器；普通包名 `typescript` 经 `link:./vendor/typescript-bridge` 指向本地桥包（`pnpm-workspace.yaml` 的 `packages` 同时列入根 package 与该桥包目录）。桥包 `main` 转发 `@typescript/typescript6@6.0.2` 的 Compiler API——typescript-eslint 通过普通包名加载的就是这份 TS 6 API，不能解析主 TS 7 包；桥包 `bin/tsc` 经绝对 `file://` 路径调用 `typescript7` 的 TS 7 CLI，`pnpm exec tsc` 与 `next build` 均经它执行类型检查。不得直接修改桥包，也不得用 `typescript` 包的程序化 API 书写 TS 7 语法。`@typescript/typescript6@6.0.2` 内部依赖 `@typescript/old: npm:typescript@^6`，因此根目录 `pnpm-workspace.yaml` 必须以 `overrides` 将 `@typescript/old` 固定为 `npm:typescript@6.0.2`，禁止解析到其他 6.x patch。package manager 必须同时锁定 `typescript7` alias、桥包内两个精确依赖和该 override；运行 `pnpm exec tsc --version` 必须输出 `Version 7.0.2`，typed-lint 自检 `node -p "require('typescript').version"` 必须输出 `6.0.2`。tsconfig 必须清理 TS 6 起废弃的选项（`baseUrl`、`target: es5`、`moduleResolution: node` 等），它们在 TS 7 中是硬错误。
+TypeScript 采用双编译器布局：package manager 以 `typescript7: npm:typescript@7.1.2` 安装主编译器；普通包名 `typescript` 经 `link:./vendor/typescript-bridge` 指向本地桥包（`pnpm-workspace.yaml` 的 `packages` 同时列入根 package 与该桥包目录）。桥包 `main` 转发 `@typescript/typescript6@6.0.2` 的 Compiler API——typescript-eslint 通过普通包名加载的就是这份 TS 6 API，不能解析主 TS 7 包；桥包 `bin/tsc` 经绝对 `file://` 路径调用 `typescript7` 的 TS 7 CLI，`pnpm exec tsc` 与 `next build` 均经它执行类型检查。不得直接修改桥包，也不得用 `typescript` 包的程序化 API 书写 TS 7 语法。`@typescript/typescript6@6.0.2` 内部依赖 `@typescript/old: npm:typescript@^6`，因此根目录 `pnpm-workspace.yaml` 必须以 `overrides` 将 `@typescript/old` 固定为 `npm:typescript@6.0.3`，禁止解析到其他 6.x patch。package manager 必须同时锁定 `typescript7` alias、桥包内两个精确依赖和该 override；运行 `pnpm exec tsc --version` 必须输出 `Version 7.1.2`，typed-lint 自检 `node -p "require('typescript').version"` 必须输出 `6.0.3`。tsconfig 必须清理 TS 6 起废弃的选项（`baseUrl`、`target: es5`、`moduleResolution: node` 等），它们在 TS 7 中是硬错误。
 
 Next.js 16 production build 必须在 `next.config.ts` 显式保持 `experimental.useTypeScriptCli: true`，让 `next build` 调用项目 `.bin/tsc`（`vendor/typescript-bridge` 的 bin，转发 `typescript7` 的 TS 7 CLI）；禁止设置 `useTypeScriptCli: false` 或 `typescript.ignoreBuildErrors: true`。因此 Next build 与独立 `pnpm exec tsc --noEmit` 使用同一个 TS 7 编译器，普通包名 `typescript` 的 TS 6 API 只供 typescript-eslint typed lint 使用。
 
-Node.js `24.20.0` 是本地与 CI 的精确 pin（Krypton LTS 线）。本地和 GitHub Actions 必须通过根目录 `.node-version` 精确使用该 patch；Vercel 官方按 `24.x` 选择并自动滚动 patch，因此 Vercel 构建必须记录实际 `process.version`，不能声称其始终运行 `24.20.0`。所有环境仍必须校验 Corepack `0.34.5`，再执行 `corepack enable` 和 `corepack install --global pnpm@11.24.0`；Node.js 25+ 环境必须显式安装 Corepack，不能假设其随 Node 分发。Vercel 必须以 custom Install Command `node scripts/bootstrap-pnpm.mjs` 覆盖平台默认安装：该无依赖脚本在读取 lockfile 前用 npm `--ignore-scripts` 安装/校验 `corepack@0.34.5`，激活 `pnpm@11.24.0`，再执行 frozen install；不得把安装后的 Corepack 检查误当作安装前版本证据。统一检查入口为 `node scripts/check-runtime.mjs --strict`（本地/CI）和 `node scripts/check-runtime.mjs --vercel --require-package`（Vercel）。
+Node.js `26.15.1` 是本地与 CI 的精确 pin（Lithium LTS 线）。本地和 GitHub Actions 必须通过根目录 `.node-version` 精确使用该 patch；Vercel 官方按 `26.x` 选择并自动滚动 patch，因此 Vercel 构建必须记录实际 `process.version`，不能声称其始终运行 `26.15.1`。Node 26 不再随 Node 分发 Corepack；工具链固定的是 pnpm 本身：本地/CI 用 npm `--ignore-scripts` 全局安装 `pnpm@12.30.1`，pnpm 12 读取 `packageManager` 自行切到该版本并把它记入 `pnpm-lock.yaml` 的 `packageManagerDependencies`（frozen install 会因 pnpm 版本不一致而拒绝）。Vercel 必须以 custom Install Command `node scripts/bootstrap-pnpm.mjs` 覆盖平台默认安装：该无依赖脚本用 npm `--ignore-scripts` 安装/校验 `pnpm@12.30.1`，再执行 frozen install。统一检查入口为 `node scripts/check-runtime.mjs --strict`（本地/CI）和 `node scripts/check-runtime.mjs --vercel --require-package`（Vercel）。
 
 ## 4. 应用结构与状态边界
 
@@ -138,7 +138,7 @@ subgraph/            事件索引 schema、mapping 和 data source template
 tests/               unit、integration、e2e 和 visual
 ```
 
-仓库根目录的运行时控制文件为 `.node-version`、`pnpm-workspace.yaml`、`.prettierrc.json`、`.prettierignore`、`scripts/bootstrap-pnpm.mjs` 和 `scripts/check-runtime.mjs`；它们与 `package.json` 的 `engines`/`packageManager` 字段共同构成可执行的环境与安全策略契约，不属于业务模块目录。`pnpm-workspace.yaml` 必须包含当前根 package、subgraph 与双编译器桥包（`packages: ['.', 'subgraph', 'vendor/typescript-bridge']`）并将 `@typescript/old` override 固定为 `npm:typescript@6.0.2`。
+仓库根目录的运行时控制文件为 `.node-version`、`pnpm-workspace.yaml`、`.prettierrc.json`、`.prettierignore`、`scripts/bootstrap-pnpm.mjs` 和 `scripts/check-runtime.mjs`；它们与 `package.json` 的 `engines`/`packageManager` 字段共同构成可执行的环境与安全策略契约，不属于业务模块目录。`pnpm-workspace.yaml` 必须包含当前根 package、subgraph 与双编译器桥包（`packages: ['.', 'subgraph', 'vendor/typescript-bridge']`）并将 `@typescript/old` override 固定为 `npm:typescript@6.0.3`；pnpm 12 的供应链策略内置最小发布龄（1440 分钟），安装时会把低于该龄的包写入 `minimumReleaseAgeExclude`；仍在发布龄内的条目必须保留，手工删除会让 frozen install 报 `ERR_PNPM_MINIMUM_RELEASE_AGE_VIOLATION`；已过龄条目在后续 `pnpm add/update/remove` 写入新 lockfile 时按 `minimumReleaseAgeExcludePrune` 清理，当前保留实际仍在校验期内的两项即可。
 
 状态所有权固定如下：
 
@@ -234,14 +234,14 @@ Hook.endAccountSession()
 
 Privy 同时提供以下账户入口（当前登录面见 §7 实现状态）：
 
-- 外部 EOA：MetaMask、OKX Wallet、Coinbase Wallet，以及通过 WalletConnect 或 EIP-6963 发现的兼容 EVM 钱包（实现状态见 §7）。
+- 外部 EOA：MetaMask（EIP-6963 发现收窄为 MetaMask 单钱包；OKX Wallet、Coinbase Wallet、WalletConnect 未接入）。
 - Privy embedded EOA：邮箱、社交账号或无兼容外部钱包的用户。
 
-Privy 负责登录、连接、linked wallets 和活动钱包选择。`useSign7702Authorization` 按活动钱包地址请求 authorization；外部钱包由自身 provider 展示并确认签名，embedded EOA 由 Privy signer 完成签名。wagmi 读取 Privy connector 暴露的活动 EIP-1193 provider，viem WalletClient 使用同一 provider 发送带 `authorizationList` 的 Type-4 交易。
+Privy 负责登录、连接、linked wallets 和活动钱包选择。`useWalletAuthorization`（`components/global/use-privy-wallet.ts`，包 `useSign7702Authorization` 并带无 App ID 退化桩）按活动钱包地址请求 authorization；外部钱包由自身 provider 展示并确认签名，embedded EOA 由 Privy signer 完成签名。wagmi 读取 Privy connector 暴露的活动 EIP-1193 provider，direct EOA 写经 viem WalletClient 使用同一 provider 发送；Type-4 交易不经 wallet 的 `sendTransaction`（它会丢弃 `authorizationList`），由 `lib/web3/viem-type4-adapter.ts` 本地组装、经 provider `secp256k1_sign` 签原始哈希后 `eth_sendRawTransaction` 广播。
 
 外部 EOA 直接在原地址启用 delegation，不创建新账户、不迁移资产。Kernel 只作为挂载到该 EOA 的执行代码。每个钱包品牌和版本必须通过 authorization 签名与 Type-4 发送能力检测；能力不满足时保留读取功能并提示升级钱包，Privy embedded EOA 作为用户主动选择的独立账户入口。
 
-> **实现状态**：能力门未接线——纯函数 `resolveWriteCapability`（按 §6.5 站位分档，`lib/web3/account.ts`）与九态机已就位并有单测，但 `AccountCenter` 不投影能力结果，CTA 门控只看 `connected`/`chainSupported`；`reportProviderLimitation` 为 no-op（session 写路径遇 `isMethodUnavailable` 仍调用它，但不再记录状态）；「提示升级钱包」文案不在当前公开面（`components/global/copy.ts` wallet.account）。主动探测与 UI 接线未实现。
+> **实现状态**：能力门未接线——纯函数 `resolveWriteCapability`（按 §6.5 站位分档，`lib/web3/account.ts`）与九态机已就位并有单测，但 `AccountCenter` 不投影能力结果，CTA 门控只看 `connected`；`dispatchAccount` / `reportProviderLimitation` 在真实实现中均为 no-op（写流程虽派发 account 事件，但不落到九态机）。`components/global/copy.ts` 的 `wallet.account` 已含 `authTitle` / `authBody`（启用智能账户文案），但 `callsUnsupported` 是 5792/钱包不支持时的提示；主动 capability 探测与 UI 接线未实现。
 
 连接钱包不等于启用智能账户。账户状态固定为：
 
@@ -278,7 +278,7 @@ authorization 使用当前目标 chainId，禁止使用 `chainId = 0` 的通用�
 
 所有经 Kernel 执行的 Memeverse 写操作先冻结报价与 manifest，再以 Kernel `execute` 的默认 revert-on-failure 模式编码同一 atomic callData。禁止对 `MemeverseSwapRouter.swap`、`swapWithPermit2` 或 `YTFlashSwapRouter` 单独调用 viem `simulateContract`，因为脱离 Kernel session batch 时 Hook 没有 active account session；应模拟最终交易的完整执行上下文。首次 delegation 的 Type-4 交易携带 chain-specific authorization，`to` 固定为用户 EOA 地址，calldata 为 Kernel 的 `execute` batch；已 delegated 账户的后续交易为不含 `authorizationList` 的普通 type-2 自执行交易。
 
-直接交易准备固定遵循：读取当前 EOA pending transaction nonce `N` 和 chainId → 生成 Kernel `execute` batch callData → 如未 delegated，以当前链、Kernel 地址和 authorization nonce `N + 1` 调用 Privy `useSign7702Authorization`，并显式传入活动钱包地址 → 以 transaction nonce `N`、`authorizationList` 和 `to = EOA` 构造自执行 Type-4 交易（已 delegated 时不携带 `authorizationList`，即普通 type-2）→ 用 `publicClient.simulateContract` 在 EOA 地址上携带相同字段模拟最终 Kernel batch → 用户确认后由同一钱包签署并广播完全相同的交易字段。`N + 1` 是 signer 与 Type-4 transaction sender 为同一 EOA 时的协议要求；使用 viem 原生 authorization signer 时等价配置为 `executor: 'self'`。simulation 与广播之间 EOA nonce、chainId、authorization、报价、slippage、deadline、callData、manifest 或账户代码变化时必须重新构造和模拟。Kernel `TRY_EXEC` 禁止使用；任何嵌套 revert data 统一解码到交易错误模型并显示恢复动作。
+直接交易准备固定遵循：读取当前 EOA pending transaction nonce `N` 和 chainId → 生成 Kernel `execute` batch callData → 如未 delegated，以当前链、Kernel 地址和 authorization nonce `N + 1` 调用 `useWalletAuthorization`（封装 Privy `useSign7702Authorization`），并显式传入活动钱包地址 → 以 transaction nonce `N`、`authorizationList` 和 `to = EOA` 构造自执行 Type-4 交易（已 delegated 时不携带 `authorizationList`，即普通 type-2）→ 用 viem 原生 `call()` 在 EOA 地址上携带相同字段（含 `authorizationList`）模拟最终 Kernel batch（`simulateType4`）→ 模拟通过后由同一 provider 经 `secp256k1_sign` 签原始交易哈希并 `eth_sendRawTransaction` 广播完全相同的交易字段。`N + 1` 是 signer 与 Type-4 transaction sender 为同一 EOA 时的协议要求；使用 viem 原生 authorization signer 时等价配置为 `executor: 'self'`。simulation 与广播之间 EOA nonce、chainId、authorization、报价、slippage、deadline、callData、manifest 或账户代码变化时必须重新构造和模拟。Kernel `TRY_EXEC` 禁止使用；任何嵌套 revert data 统一解码到交易错误模型并显示恢复动作。
 
 prepare → broadcast 按 `(chainId, eoa)` 串行化：同站点的多个标签页共享 Web Locks 锁与共享 nonce floor（`lib/web3/session-lock.ts`）。floor 是 fail-closed 的 RPC 滞后门，命中时给可重试的 `session-busy` 错误；floor 对应的交易被节点丢弃超过 TTL 后清理，避免永久锁死该账户的写路径。direct 写也走同一把锁，并在节点可读到时把钱包实际使用的 nonce 的下一个值写入 floor（floor 表示下一个可广播 nonce）。
 
@@ -311,7 +311,7 @@ Type-4 交易由活动 EOA 支付目标链原生 gas。交易中心在签名前�
 
 同一钱包按 provider UUID/RDNS 去重。发现具体钱包后不再显示笼统的 “Injected Wallet”。连接必须由用户动作触发；页面加载只允许恢复已授权会话，禁止自动弹窗、自动请求账户或自动签名。
 
-> **实现状态**：发现组与 WalletConnect 行未实现——登录面只有 X / Google / MetaMask 三行（`components/global/wallet-selector-dialog.tsx:324-328`），EIP-6963 发现收窄为 MetaMask 单钱包（同文件 `:87`）。`lib/web3/wallets.ts` 及其单测不存在；多钱包发现组未接线。连接面固定为上述三行。
+> **实现状态**：发现组与 WalletConnect 行未实现——登录面只有 X / Google / MetaMask 三行（`components/global/wallet-selector-dialog.tsx` 的 `rows`），EIP-6963 发现收窄为 MetaMask 单钱包（同文件 `useMetamaskProvider`）。多钱包发现组未接线；连接面固定为上述三行。
 
 所有写操作使用统一交易中心，状态固定为：
 
@@ -331,7 +331,7 @@ Cancelled
 
 每笔交易在签名前显示目标链、活动账户、目标合约、函数语义、输入、最小输出、费用、gas 支付方和授权变化，并按执行账户进入对应 simulation 路径。
 
-直接 EOA 合约写入使用 viem `simulateContract`，但免审阅的简单直调（无输出、无费用、无授权变化的直接 EOA 写，如 Faucet 领取）例外：点击直进钱包确认弹框，不做站内模拟——必败交易由钱包自身预检拦截（确认框内警告或拒发），强签后链上 revert 的代价为微量测试网 gas（站内进度/错误 UI 不存在，模拟结果无站内消费方）。Kernel 写入使用第 6.3 节定义的完整 Type-4 pipeline：首次 delegation 先签 authorization，再以相同 `authorizationList` 模拟 EOA 地址上的 Kernel batch，最后签署并广播相同交易；已 delegated 账户跳过 authorization。任何 simulation 失败都禁止发送，并将解析后的 ABI custom error 或基础设施错误显示在交易中心。
+直接 EOA 合约写入走 `runDirect`：不调用 viem `simulateContract`（免审阅的简单直调）——点击直进钱包确认弹框，不做站内模拟；必败交易由钱包自身预检拦截（确认框内警告或拒发），强签后链上 revert 的代价为微量测试网 gas（站内进度/错误 UI 不存在，模拟结果无站内消费方）。外部钱包（非 embedded）的非 direct 写走 EIP-5792 `wallet_sendCalls`（`lib/web3/tx-executor.ts` 的 `runCalls`）：先 `wallet_getCapabilities` 探测 atomic 支持，方法缺失或无 `calls` 时落 `wallet-unsupported`。Kernel（embedded）写入使用第 6.3 节定义的完整 Type-4 pipeline：`simulateType4` 用 viem 原生 `call()` 携带相同 `authorizationList`（viem 2.58 把该字段转发到 `eth_call` 并规范化 r/s；空列表不传，EIP-7702 不接受空列表）；首次 delegation 先签 authorization，再模拟 EOA 地址上的 Kernel batch，最后签署并广播相同交易；已 delegated 账户按普通 type-2 模拟、不携带 authorizationList。任何 simulation 失败都禁止发送，并将解析后的 ABI custom error 或基础设施错误显示在交易中心。
 
 跨链操作在源链确认后保持 Message pending，直到目标链事件确认。拿到源链交易 hash 不等于跨链完成。站内的到账判据（`lazyInboundNonce` + `inboundPayloadHash` 双读数）与状态承载见 `components/design-system/contracts/global.md` §48。动作弹窗在源链回执后收尾为 Confirmed；跨链消息的 pending 状态由 journal 与跨链状态弹窗承载（§48）。TxCenter 的 `destination-confirmed` 在非终态（Confirming/Submitted）推进到 Confirmed，在已 Confirmed 时只记录到账标志，在失败终态忽略；当前没有生产派发点。
 
@@ -427,6 +427,7 @@ Anvil fork 集成套件（`tests/integration/`，Foundry `1.8.5` 的 `anvil` + `
 
 - `type4-session`：chain 与 Kernel 认证对照 manifest；faucet 给 burner 出资、PSM 铸出 uAsset、USR 接收 session 存款；创世 session 的 N/N+1 nonce、链专属授权、`to=self` 与字节一致的广播；内层腿 revert 时整个 batch 原子失败；batch 模拟失败即 fail-closed、不发送。
 - `batch-execution`：参与矩阵在 fork 上落地并消耗授权——普通与杠杆创世 × 预购的单腿与组合腿（uAsset / Psm / Stake 支付、POLend 计息腿、PSM 储备计息腿），同币种授权合并，Stake 创世开仓 CDP，PSM 代付预购页签。
+- `vault-stake`：锁定期 Verse 的收益库质押与委托批次（`VAULT_VERSE_ID`/`VAULT_STAKER_KEY` 门控，独立 seed 脚本 `script/seed-integration-vault-verse.sh`）。
 - `metrics-repository`：真实 Postgres 上的指标仓储读写（`DATABASE_URL_TEST` 门控，与链无关）。
 
 Kernel `execute` batch 编排、delegation 替换与撤销、principal / payer 一致性与 Swap 路径不在 fork 套件里，由 `tests/unit/web3` 的接口级单测覆盖。
@@ -443,9 +444,9 @@ GitHub Actions 是唯一 CI。所有 PR 必须通过：
 - Playwright 桌面/移动与中文/英文。
 - ABI/manifest schema、SHA256、地址和 codehash 校验。
 
-运行时和包管理器绑定是机器可执行契约：根目录 `.node-version` 必须为 `24.20.0`；`pnpm-workspace.yaml` 必须包含根 package 与 `vendor/typescript-bridge` 并固定 `@typescript/old: npm:typescript@6.0.2` override；前端 `package.json` 必须包含 `engines.node: "24.x"`、`engines.pnpm: "11.24.0"` 和 `packageManager: "pnpm@11.24.0"`。本地与 GitHub Actions 使用 `actions/setup-node@v4` 的 `node-version-file: .node-version`，随后校验 Corepack `0.34.5`、pnpm `11.24.0`，并运行 `node scripts/check-runtime.mjs --strict`。Vercel 项目 Node.js 设置固定为 `24.x`，`vercel.json` 的 `installCommand` 固定为 `node scripts/bootstrap-pnpm.mjs`；该脚本安装并验证 Corepack `0.34.5` 后才允许 `pnpm install --frozen-lockfile`。`ENABLE_EXPERIMENTAL_COREPACK=1` 可保留为平台兼容开关，但不作为 Corepack patch 证据。构建前仍运行 `node scripts/check-runtime.mjs --vercel --require-package` 和 `pnpm --version`；Vercel 自动更新同一 major 的 Node patch，实际版本和 bootstrap 输出必须写入构建证据。
+运行时和包管理器绑定是机器可执行契约：根目录 `.node-version` 必须为 `26.15.1`；`pnpm-workspace.yaml` 必须包含根 package 与 `vendor/typescript-bridge` 并固定 `@typescript/old: npm:typescript@6.0.3` override；前端 `package.json` 必须包含 `engines.node: "26.x"`、`engines.pnpm: "12.30.1"` 和 `packageManager: "pnpm@12.30.1"`。本地与 GitHub Actions 使用 `actions/setup-node@v4` 的 `node-version-file: .node-version`，再 `npm install -g --ignore-scripts pnpm@12.30.1`，随后运行 `node scripts/check-runtime.mjs --strict`（校验 Node 精确 patch 与运行中的 pnpm 等于 `packageManager` 钉住值）。Vercel 项目 Node.js 设置固定为 `26.x`，`vercel.json` 的 `installCommand` 固定为 `node scripts/bootstrap-pnpm.mjs`；该脚本安装/校验 `pnpm@12.30.1` 后才允许 `pnpm install --frozen-lockfile`。构建前仍运行 `node scripts/check-runtime.mjs --vercel --require-package` 和 `pnpm --version`；Vercel 自动更新同一 major 的 Node patch，实际版本和 bootstrap 输出必须写入构建证据。
 
-格式门禁固定使用 Prettier `3.9.6` 和仓库根目录 `.prettierrc.json`，命令为 `pnpm exec prettier --check .`；不得以缺少 `format:check` script 或只运行 ESLint 代替格式检查。
+格式门禁固定使用 Prettier `3.10.3` 和仓库根目录 `.prettierrc.json`，命令为 `pnpm exec prettier --check .`；不得以缺少 `format:check` script 或只运行 ESLint 代替格式检查。
 
 涉及 ABI、chain、account、Privy、external wallet、EIP-7702、Kernel、交易或 subgraph 的变更增加 Anvil fork 套件，必跑一次，触发清单与命令见 AGENTS.md §9；真实测试网实证人工执行并登记在 `docs/page-briefs/source-map.md` 对账区。
 
@@ -459,13 +460,13 @@ Vercel 环境固定为：
 | Staging    | 三条测试网       | 真实合约、Privy embedded/external wallet、Kernel 和 Graph 集成 |
 | Production | 三条主网         | 用户生产流量                                                   |
 
-生产部署只从受保护主分支产生。模块和 PR 的部署验收在需要时使用 Vercel Preview。生产环境变量与 Preview、Staging 完全隔离。Vercel 的 Node 版本按 `24.x` 运行并记录实际 patch，不将 Vercel 平台的自动 patch 更新误写为本地 `24.20.0`。
+生产部署只从受保护主分支产生。模块和 PR 的部署验收在需要时使用 Vercel Preview。生产环境变量与 Preview、Staging 完全隔离。Vercel 的 Node 版本按 `26.x` 运行并记录实际 patch，不将 Vercel 平台的自动 patch 更新误写为本地 `26.15.1`。
 
 每个生产部署记录应用 commit、依赖锁文件 hash、ABI 版本和部署 manifest hash。前端故障通过 Vercel 回滚到最近匹配部署；回滚目标必须匹配当前链上代理和 Kernel codehash。没有匹配构建时，应用进入只读维护模式并停止所有写操作。
 
 ## 13. 监控与运维信号
 
-> **实现状态**：已接线（`@sentry/nextjs` 11.23.0）。初始化在 `instrumentation.ts`（服务端）与 `instrumentation-client.ts`（浏览器）；未配置 DSN 时 SDK 不启动、不发任何数据。DSN 读取以服务端 `SENTRY_DSN` 优先、`NEXT_PUBLIC_SENTRY_DSN` 兜底：`NEXT_PUBLIC_*` 在构建期被内联进两份 bundle、不在部署平台的进程环境里，换值必须重建；非 public 名是运行时配置，换 DSN 不需要重建。出口只有一个：`lib/monitoring/sanitize-event.ts` 按白名单重建事件，SDK 层同时关掉全部 `dataCollection` 采集（cookie、请求头、请求体、URL 查询参数、局部变量、源码上下文等逐项关闭）并把 integrations 收敛到按名保留的错误捕获必需项（浏览器 7 项、服务端 6 项，SDK 以后新增的默认项默认不装）。各调用点的埋点尚未落地，见下文「未落地」。
+> **实现状态**：已接线（`@sentry/nextjs` 11.28.0）。初始化在 `instrumentation.ts`（服务端）与 `instrumentation-client.ts`（浏览器）；未配置 DSN 时 SDK 不启动、不发任何数据。DSN 读取以服务端 `SENTRY_DSN` 优先、`NEXT_PUBLIC_SENTRY_DSN` 兜底：`NEXT_PUBLIC_*` 在构建期被内联进两份 bundle、不在部署平台的进程环境里，换值必须重建；非 public 名是运行时配置，换 DSN 不需要重建。出口只有一个：`lib/monitoring/sanitize-event.ts` 按白名单重建事件，SDK 层同时关掉全部 `dataCollection` 采集（cookie、请求头、请求体、URL 查询参数、局部变量、源码上下文等逐项关闭）并把 integrations 收敛到按名保留的错误捕获必需项（浏览器 7 项、服务端 6 项，SDK 以后新增的默认项默认不装）。各调用点的埋点尚未落地，见下文「未落地」。
 
 Sentry 记录脱敏后的：
 
@@ -501,7 +502,7 @@ CSP 违规报告走同源中转：浏览器的 `report-to` / `report-uri` 指向
 - ZeroDev 发布新 Kernel implementation 时，前端不得自动接受。新实现必须建立新 manifest 版本、完成独立安全审查，并由用户明确签署新的 delegation。
 - delegation 使用 chain-specific authorization，禁止默认 universal authorization。
 - Type-4 交易固定由活动 EOA 支付原生 gas；余额不足时禁止进入签名阶段。
-- 所有写操作先 simulation；免审阅的简单直调（直接 EOA 写）例外——不做站内 eth_call，失败面=钱包自身预检与链上 revert。Kernel 路径按第 6.3 节标准 Type-4 pipeline 执行，禁止脱离 session batch 模拟 Router。账户、链、EOA nonce、authorization、报价、callData 或 deployment manifest 变化时重新准备；签名后任一交易字段变化必须废弃签名。
+- 所有写操作先 simulation；免审阅的简单直调（直接 EOA 写）例外——不做站内 eth_call，失败面=钱包自身预检与链上 revert；外部 EOA 无 Kernel 路径时走 EIP-5792 `wallet_sendCalls`（由钱包自身能力探测决定，失败落 `wallet-unsupported`）。Kernel 路径按第 6.3 节标准 Type-4 pipeline 执行，禁止脱离 session batch 模拟 Router。账户、链、EOA nonce、authorization、报价、callData 或 deployment manifest 变化时重新准备；签名后任一交易字段变化必须废弃签名。
 - Approval 默认使用精确额度；只有用户明确选择时才允许无限授权，并提供撤销入口。
 - 内容安全策略（Content Security Policy，CSP）使用 Next.js App Router 的每请求 nonce 模式。Next.js 16 `proxy.ts` 必须用 Web Crypto 为每次请求生成独立高熵 nonce，将同一 nonce 写入 request 的 `x-nonce`、request CSP header 和 response CSP header；`script-src` 固定包含 `'self'`、`'nonce-<request-value>'`、`'strict-dynamic'` 与已登记的 Cloudflare challenge origin，生产环境禁止 `'unsafe-inline'`/`'unsafe-eval'`。Next.js 从 request CSP 自动为 framework/page scripts 附 nonce；站点代码不输出内联脚本，目前没有读取 `x-nonce` 的消费方。Nonce 页面全部动态渲染，明确放弃静态优化、ISR、PPR 和默认 Edge CDN 页面缓存；这一安全取舍不得在实现阶段改回静态模式或 SRI。
 - `style-src` 的取值固定为 `'self' 'unsafe-inline'`、不带 nonce：`'unsafe-inline'` 与 nonce/hash 在同一条 style source list 里不能并存，而十余处 React `style` 内联值与 base-ui Positioner 的定位变量都落在 nonce 管不到的属性面，属性面只能由 `'unsafe-inline'` 放行；元素面的内联 `<style>`（如 `components/design-system/font-preload.tsx` 的 CJK `@font-face`、`react-easy-crop` 在创建页裁切弹窗里的运行时注入）要放行就得给 nonce，而响应头因此出现第二个 nonce，与本节「response CSP 中恰有一个 nonce」的判据冲突。拆 `style-src-elem`/`style-src-attr` 能保住属性面，但要付老引擎回落账：不支持这两条指令的引擎回落到 `style-src`，写严则属性样式全丢、写宽则对它们等于没收紧，收益只剩元素面。nonce 只在 `proxy.ts` 组装的 `script-src` 上，`csp-origins.json` 的 `noncePolicy.directive` 是登记字段、不驱动运行时。该取值的任何变化须同轮改本句与 `tests/unit/csp-registry.test.ts` 的取值锁；变化若引入 nonce，还要同轮改该文件的 nonce 计数断言与 `scripts/check-csp-policy.mjs` 判据 2。
@@ -564,13 +565,13 @@ CSP 违规报告走同源中转：浏览器的 `report-to` / `report-uri` 指向
 
 版本取值不在这里复述：运行时由 `.node-version` 与 `packageManager` 锁定（`check:runtime --strict`），依赖由 `package.json` 锁定（精确 pin 由架构闸校验），ABI 由 `deployments/*.json` 的 `abiVersion` 锁定。本节只记「取值从哪来」和「哪些不是版本号」。
 
-- **运行时**：Node.js 24 Krypton LTS（Linux x64 tarball 有固定 SHA256，见 [release index](https://nodejs.org/dist/index.json)）；Corepack 需显式安装，Node 25+ 不再随 Node 分发（[distribution policy](https://github.com/nodejs/node/blob/main/doc/contributing/distribution.md)）；pnpm 见 [releases](https://github.com/pnpm/pnpm/releases)。
-- **框架与库**：Next.js、React、TypeScript、Tailwind、shadcn/@base-ui、TanStack Query、Zod、wagmi、viem、Privy —— 各取官方 release 或 npm 页。双编译器桥的形态（`typescript` 经 `link:` 指向 `vendor/typescript-bridge`，`bin/tsc` 调 TS 7 CLI，API 转发 `@typescript/typescript6@6.0.2`，`@typescript/old` 由 workspace override 钉住）写在 §3；viem 因 Privy peer 固定 patch 的原因也在 §3。
+- **运行时**：Node.js 26 Lithium LTS（Linux x64 tarball 有固定 SHA256，见 [release index](https://nodejs.org/dist/index.json)）；Node 26 不再随 Node 分发 Corepack（[distribution policy](https://github.com/nodejs/node/blob/main/doc/contributing/distribution.md)），工具链改为固定 pnpm 本身（[releases](https://github.com/pnpm/pnpm/releases)），版本自管与 lockfile 记录见 §3/§12。
+- **框架与库**：Next.js、React、TypeScript、Tailwind、shadcn/@base-ui、cn、TanStack Query、Zod、wagmi、viem、Privy —— 各取官方 release 或 npm 页。双编译器桥的形态（`typescript` 经 `link:` 指向 `vendor/typescript-bridge`，`bin/tsc` 调 TS 7 CLI，API 转发 `@typescript/typescript6@6.0.2`，`@typescript/old` 由 workspace override 钉住）写在 §3；viem 因 Privy peer 范围的原因也在 §3。
 - **工具链**：ESLint/typescript-eslint、Prettier、Vitest/vite/jsdom/Testing Library、Playwright/axe、Graph CLI、Foundry —— 各自 release/npm 页；Foundry 与 Memeverse/OutStake CI 同版本。
 - **本地 skill（不在 package.json，必须在此钉住）**：`frontend-design` 无版本号、按 SHA256 固定；`impeccable 4.1.2`；`web-design-guidelines 1.0.0`、`vercel-react-best-practices 1.0.0`。文件名与目录以 `.agents/skills/` 为准。
-- **外部规范依据**：Next.js App Router nonce CSP 与动态渲染代价、[`useTypeScriptCli`](https://nextjs.org/docs/app/api-reference/config/next-config-js/useTypeScriptCli)、Vercel Corepack install、Privy/WalletConnect CSP、[ZeroDev Kernel V3.3](https://github.com/zerodevapp/kernel/tree/v3.3)（逐链证据见 `docs/architecture/kernel-v3.3-evidence.md`）。
+- **外部规范依据**：Next.js App Router nonce CSP 与动态渲染代价、[`useTypeScriptCli`](https://nextjs.org/docs/app/api-reference/config/next-config-js/useTypeScriptCli)、Vercel pnpm install、Privy/WalletConnect CSP、[ZeroDev Kernel V3.3](https://github.com/zerodevapp/kernel/tree/v3.3)（逐链证据见 `docs/architecture/kernel-v3.3-evidence.md`）。
 - **无版本号的托管服务**：Alchemy、Infura、Vercel、GitHub Actions —— 价格与配额以官网为准。
-- **Node 24 兼容性核验**：Next `>=20.9.0`、TypeScript `>=16.20.0`、ESLint `>=24`、vite `>=22.12.0`、Vitest `>=24.0.0`、Playwright `>=20`、graph-cli `>=20.18.1`。镜像内 frozen install、typecheck、lint、format、test、production build 未全跑，不视为兼容性已证明。
+- **Node 26 兼容性核验**：各依赖 `engines` 均接受 Node 26——Next `>=20.9.0`、typescript7 `>=16.20.0`、ESLint `^20.19.0 || ^22.13.0 || >=24`、vite `^20.19.0 || >=22.12.0`、Vitest `^22.12.0 || ^24.0.0 || >=26.0.0`、Playwright `>=20`、graph-cli `>=20.18.1`。本机已跑 frozen install、typecheck、lint、format、test、production build。
 
 证据分级：以上取自官方 release、npm、源码仓或服务官方文档，不把无法版本化核验的社区讨论当作共识。框架分层、逐链基础设施映射、Type-4 simulation 边界与交付门属架构判断；月成本只代表当前公开价格，发布前按实际用量复核。
 

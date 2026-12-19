@@ -18,7 +18,7 @@
 |---|---|---|
 | ZeroDev Kernel V3.3 tag commit | `cd697c7e21715d015e0643af22310a99aa17433b`（`v3.3`） | `docs/architecture/kernel-v3.3-evidence.md`（sha256 `01e0ebc67c9e9662…`） |
 | CSP origin 注册表 | `docs/security/csp-origins.json` | sha256 `4b236352fe87ab4f…`（当前 version 7：`runtimeOrigins` 登记监控项目 ingest 槽与 `/csp-report` 中转；`directives` 只含 `proxy.ts` 实际消费的 connect/frame/child 三组，其余指令以 `proxy.ts` 为唯一所有者；重算） |
-| 唯一架构真相 | `docs/architecture.md` | sha256 `54c7d1f8766d8fe4…`（现行架构正文；重算） |
+| 唯一架构真相 | `docs/architecture.md` | sha256 `08dd68af6d0261de…`（现行架构正文；重算） |
 | pnpm-lock | `pnpm-lock.yaml` | `docs/page-briefs/pnpm-lock.sha256`（重出=`scripts/write-file-hash.mjs`；CI=`check-lock-hash.mjs`） |
 | ABI 冻结 manifest | `contracts/abi/v1-rc5/manifest.json`（38 份 ABI + 三链合约/codehash/Kernel） | sha256 `4f3ea8addc7e845c…`（CI=check-abi-manifest.mjs；版本目录取 `scripts/deployment-schema.mjs` 的 `CURRENT_ABI_VERSION`；重算） |
 | deployments 链配置 | `deployments/{11155111,84532,421614}.json` | sha256 `46459a7b5727cb98…`(11155111)/`6bfd2fac4c67b57e…`(84532)/`3ee4d90edfccb45b…`(421614)（重算） |
@@ -46,7 +46,7 @@
 | M2 | `docs/spec/swap/swap-integration.md` | swap 集成边界；§3.4 储备腿入口 `swapExactInToReserve`（exact-in、PSM 双绑定、两份 floor、无新事件）（R-04 交易台） |
 | M3 | `docs/spec/swap/permit2.md` | Permit2 授权流（R-04 交易台；界面只说「授权」） |
 | M4 | `docs/spec/swap/yt-flash-swap.md` | YT Flash Swap（R-04 交易台、R-04 Vault） |
-| M5 | `docs/spec/swap/uniswap-v4.md` | 池/动态费率/LP 事实（R-04 Liquidity）；referral 规则：单层无绑定/自推荐合法/按链独立（:106，R-06） |
+| M5 | `docs/spec/swap/uniswap-v4.md` | 池/动态费率/LP 事实（R-04 Liquidity）；swap 四路径结算与协议费币腿规则本体（R-06 折扣落点的基准；referral 规则本体归 M16） |
 | M6 | `docs/spec/verse/accounting.md` | Verse 记账、POL/PT/YT 份额（R-04 Vault） |
 | M7 | `docs/spec/verse/lifecycle-details.md` | 生命周期/关键时间（R-02、R-04） |
 | M8 | `docs/spec/verse/registration-details.md` | 注册参数/symbol 校验/费用（R-03，唯一来源） |
@@ -55,8 +55,9 @@
 | M11 | `docs/spec/interoperation/interoperation-details.md` | 跨链消息/桥（GS-5 跨链消息详情、R-05 BridgeDialog） |
 | M12 | `docs/spec/interoperation/layerzero-oapp-oft.md` | LayerZero OApp/OFT（GS-5、R-05） |
 | M13 | `docs/spec/polend/genesis.md` | 杠杆 Genesis/payer-user 分离（R-04 Vault/参与面板） |
-| M14 | `src/swap/MemeverseUniswapHookUpgradeable.sol` | Hook 行为（R-04 Liquidity）；referral：`claimRebate`/`pendingRebateOf`/`setReferrerRebateBps`（:895-943、R-06） |
-| M15 | `docs/GLOSSARY.md` | Referral rebate 定义（Rebate in-kind/逐币累积不进国库 :34；referrer=`encodePacked` 前 20 字节打包 :33；R-06） |
+| M14 | `src/swap/MemeverseUniswapHookUpgradeable.sol` | Hook 行为（R-04 Liquidity）；基线 commit 的 referral 仍是旧机制（`claimRebate`/`pendingRebateOf`/`setReferrerRebateBps`）；删旧与按笔归因/Registry 记账在 Memeverse 工作区（未入 §1 基线；referral spec §13.2/§20；不登记行号） |
+| M15 | `docs/GLOSSARY.md` | Referral 词条（Referrer/Referee/Binding/firstTradeAt/Rebate/Discount，正文均指向 M16 对应章节；Rebate in-kind 逐币累积不进国库=§8/§10、referrer=hookData 前 20 字节 packed=§3/§5；R-06）。基线 commit 的 GLOSSARY 仍是旧机制词条，M15 的现行词条在 Memeverse 工作区（未入 §1 基线） |
+| M16 | `docs/spec/referral/README.md` | 推荐返佣唯一真源（R-06、R-04 Liquidity 分成说明）：绑定状态机 §4、按笔归因/首笔绑定/hookData §5、registrar §6、活跃/档位/epoch §7、分账/折扣/期限 §8、四路径资金流 §9、账本/领取 §10、按链独立（不含跨链同步）§11、Lens §12、接口/事件 §13/§14。当前为 Memeverse 工作区文件（未入 §1 基线 commit；合约已按现行规则实现并有测试覆盖）：引用只写 §章节、不写行号；随基线推进重核 |
 
 ### 5.2 OutStake @ `ecc67c1`
 
@@ -95,4 +96,5 @@
 
 | 张力 | 现状 | 处置 |
 |---|---|---|
+| 推荐返佣机制 | 真源为 M16（已批准的 Memeverse referral spec）；OutrunBook `memeverse/hook.md` 与本仓 briefs 的推荐返佣表述均以 M16 为准 | 引用 OutrunBook 分账叙事时按 spec 口径解释。 |
 | spoke 发起注册的 native-drop 交付形态 | `MemeverseRegistrarOmnichain.sol:55-68` 注释称 drop 资助 center 链扇出（"the center-chain receive path can forward native value"）；LayerZero 官方文档（options 页）定义 receive-option value = lzReceive 的 msg.value；但 LayerZero 参考 executor 的 `nativeDropAndExecute302`（messagelib/contracts/Executor.sol:191-210）把 drop 以裸 call 送进 OApp **余额**、lzReceive msg.value=0；官方 Integration Checklist 亦警告 "it's not guaranteed the message will be delivered as expected"。**实测（测试网）**：drop 以 lzReceive msg.value 形态交付时全链路落地（EXP1：hub Registration 事件 + 扇出包发出）；不带 value 则 hub `InsufficientLzFee` revert（EXP2）。机制成立的前提 = 投递以 msg.value 形态交付 drop；测试网由 LayerZero 官方 DVN 自动投递，无需手动 relay，生产 executor 的实际投递策略未实测，主网前必须实测确认（参考实现另有 execute302 全传通道）。前端 drop 余量 = 报价 ×1.1（`lib/web3/registration-message.ts` 的 `REGISTRATION_VALUE_HEADROOM_*`，按实测报价漂移下调） | 生产 executor 投递策略未实测；主网前必须实测确认。 |

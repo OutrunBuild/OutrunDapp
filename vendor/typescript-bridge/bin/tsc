@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// tsc → TS 7.0.2 CLI。lib/tsc.js 不在 exports 清单内，
+// tsc → TS 7.1.2 CLI。lib/tsc.js 不在 exports 清单内，
 // 经包目录绝对 file:// 路径导入（非包说明符导入，不触发 exports 限制）。
 const { createRequire } = require('node:module');
 const { pathToFileURL } = require('node:url');

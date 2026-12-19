@@ -1,7 +1,7 @@
 # Brief：Verse 详情页 · 交易台 + Liquidity 标签（Swap 与流动性）
 
 - routes.json ID：R-04 子规范（`/memeverse/[verseId]` 单页；父规范=[verse-overview.md](verse-overview.md)）；分层语气：允许交易台密度
-- 依据：architecture §2/§6/§7；SPEC-M1 swap-flow.md、M2 swap-integration.md、M3 permit2.md、M4 yt-flash-swap.md（仅交易语境）、M5 uniswap-v4.md、M14 MemeverseUniswapHookUpgradeable.sol；OB:memeverse/hook.md
+- 依据：architecture §2/§6/§7；SPEC-M1 swap-flow.md、M2 swap-integration.md、M3 permit2.md、M4 yt-flash-swap.md（仅交易语境）、M5 uniswap-v4.md、M14 MemeverseUniswapHookUpgradeable.sol、M16 referral spec（推荐返佣规则真源）；OB:memeverse/hook.md
 - 落位：Swap/K 线/统计条=单页交易台持久区（locked/unlocked 态）；流动性=同页 Liquidity 标签（四池=真源口径）；实现 `components/verse/verse-trade-desk.tsx`
 
 
@@ -20,18 +20,18 @@
 | 费率构成展开 | 基础费+动态费（冲击累积）+开池衰减费（开池 50%→1%/15 分钟，hook.md:46）；EWVWAP 豁免效果表述（「让价格回归均衡的交易可豁免动态费」——机制词不上 UI）。**未实装**：Swap 面板现仅单行 Fee，三层构成展开为规范项 |
 | 滑点与下限 | **分语境预填默认值**（常态 0.5%；开池衰减期预填更高默认——低默认会连环 revert），可改；最低到账数量+截止时间（未设拒绝执行）保留。**口径：费率不额外吃滑点**——费在输入侧一次扣除、报价即费后到账量、无 fee-on-fee（swap-flow.md:49-66 一次选费+费后 delta 结算；uniswap-v4.md:70），滑点阈值作用于费后报价，覆盖的是报价→执行间的价格漂移与动态费状态漂移（动态费=per-address/per-pool state，重入防护即为此——swap-flow.md:159,243） |
 | 快捷金额 | Max 按钮（余额全部快捷填入）。Half 按钮=未实装规范项 |
-| 流动性面板 | **四池选择器**（主池 Memecoin/uAsset 默认；POL/uAsset、PT/uAsset、PT/POL 可选）+ 加池/移除（Router `addLiquidity/removeLiquidity`，池无关，min 保护+deadline——SPEC-M5/M14：`beforeAddLiquidityLogic` 仅要求经 Router，不限池）；LP 份额与累计费用（费用领取=Hook `claimFeesCore` 执行入口；余额预览=Router `previewClaimableFees` 只读——swap-integration.md:189-196）；分成说明 65/35（有推荐人 65/25/10——uniswap-v4.md:102-104） |
-| 推荐返佣 | 推荐码/链接携带（返佣归属展示）。**未实装**：返佣展示不在本期，referral 机制见 R-06 |
+| 流动性面板 | **四池选择器**（主池 Memecoin/uAsset 默认；POL/uAsset、PT/uAsset、PT/POL 可选）+ 加池/移除（Router `addLiquidity/removeLiquidity`，池无关，min 保护+deadline——SPEC-M5/M14：`beforeAddLiquidityLogic` 仅要求经 Router，不限池）；LP 份额与累计费用（费用领取=Hook `claimFeesCore` 执行入口；余额预览=Router `previewClaimableFees` 只读——swap-integration.md:189-196）；分成说明 LP 恒 65/35（推荐让利只从协议份额切——source-map M16） |
+| 推荐返佣 | 推荐码/链接携带（返佣归属展示）。**未实装**：返佣展示不在本期；referral 机制见 R-06 与 source-map M16，前端待对齐新 Registry 接口 |
 | 代币统计条 | 市值/流动性/24h 成交量/持有人数/总供应（Graph+主池价计算）——memecoin 交易信任信号 |
 | 合约地址 | CA 地址+复制按钮（图表区下方） |
 | K 线图 | Memecoin/uAsset 主池价格 K 线（OHLC）：粒度切换（7 档，含 15m/4h/1w）；保护窗区间标注为暂停交易段=未实装规范项（窗口内无成交）；成交懒加载；reduced-motion 下无动画只静态渲染；当前数据层 `candles=[]`、`fineCandles=null`（Graph 聚合未接线），无数据时不渲染蜡烛 |
-| 池信息卡 | 四池概览（TVL/24h 量）；**池卡 APR=7 天 LP 费用年化**：子图 lp 费用 7 天窗口逐池逐币求和（`getPoolLpFeesSince`，币对发现池、5 分钟桶化窗口沿金库 APR 同惯例；读取=小时桶实体 `PoolFeeHourData` 优先（索引时聚合、O(窗口) 行），子图未部署该实体时自动回退窗口内 `PoolFee(kind=lp)` 原始事件分页（O(事件)、25 页上限），实体部署后不再使用该回退）÷ 本池 TVL（两侧同 uAsset 计价，无需 USD 样本）×365/7（`poolFeeApr7d`）；窗口无费用=诚实 0%，子图失败/池无行=槽位不渲染；币价不可得=整槽 null（部分费用和不得冒充 APR）；分子=LP 实得份额（费用 65/35 分账中 LP 恒得 65%，hook.md 分账表），非毛费用；窗口内费用按当前池价折算（市场通行近似，子图无逐事件 USD 计价）；24h 量仍空槽（等索引化 PoolSwap 历史） |
+| 池信息卡 | 四池概览（TVL/24h 量）；**池卡 APR=7 天 LP 费用年化**：子图 lp 费用 7 天窗口逐池逐币求和（`getPoolLpFeesSince`，币对发现池、5 分钟桶化窗口沿金库 APR 同惯例；读取=小时桶实体 `PoolFeeHourData` 优先（索引时聚合、O(窗口) 行），子图未部署该实体时自动回退窗口内 `PoolFee(kind=lp)` 原始事件分页（O(事件)、25 页上限），实体部署后不再使用该回退）÷ 本池 TVL（两侧同 uAsset 计价，无需 USD 样本）×365/7（`poolFeeApr7d`）；窗口无费用=诚实 0%，子图失败/池无行=槽位不渲染；币价不可得=整槽 null（部分费用和不得冒充 APR）；分子=LP 实得份额（费用 65/35 分账中 LP 恒得 65%——source-map M16），非毛费用；窗口内费用按当前池价折算（市场通行近似，子图无逐事件 USD 计价）；24h 量仍空槽（等索引化 PoolSwap 历史） |
 
 桌面：Swap+K 线左（大）+池信息右；流动性 Tab 切换。移动：Tab（Swap/流动性/池信息）纵排，K 线 390px 折叠展开。密度=高（全站密度天花板之一，交易台密度允许）。
 
 ## 3. 数据依赖
 
-报价=RPC（quoter，客户端实时；失效重报）；费率预估=Hook 读链（动态费参数 owner 可调，**不写死默认值**——显示读链值）；池数据/K 线 OHLC/历史=Graph（RSC+B3 静默降级：K 线隐藏陈旧历史段、不假造蜡烛；粒度「同步中」标记=粒度可用性提示，非 B3 状态）；LP 份额/费用=RPC（实时）；返佣=推荐参数。
+报价=RPC（quoter，客户端实时；失效重报）；费率预估=Hook 读链（动态费参数 owner 可调，**不写死默认值**——显示读链值）；池数据/K 线 OHLC/历史=Graph（RSC+B3 静默降级：K 线隐藏陈旧历史段、不假造蜡烛；粒度「同步中」标记=粒度可用性提示，非 B3 状态）；LP 份额/费用=RPC（实时）；返佣/折扣=Registry 读链（未接线，待对齐新 Registry 接口）。
 
 渲染边界：Swap/流动性表单=Client 岛；池信息 RSC。全部写操作经 Kernel 原子 batch（§6.3 固定顺序：approval→beginAccountSession→swap/swapWithPermit2→endAccountSession）；**会话由前端自动包裹、对用户不可见**（OB:memeverse/hook.md:73）——无显式 session UI，但需呈现「交易以智能账户原子执行」的信任说明。
 
@@ -41,7 +41,7 @@
 
 ## 5. 文案键
 
-swap.rate-note（报价为参考价，不保证成交）/ fee.dynamic（动态费：让价格回归均衡的交易付基础费）/ fee.opening（开池期费率衰减中）/ lp.split（LP 费分成 65/35；有推荐人 65/25/10）/ approve.label（授权——界面只说「授权/授权扣取」，机制注记见 §2 与 glossary D 节）/ atomic.tx（一笔原子交易完成，失败整体回退）。
+swap.rate-note（报价为参考价，不保证成交）/ fee.dynamic（动态费：让价格回归均衡的交易付基础费）/ fee.opening（开池期费率衰减中）/ lp.split（LP 费恒分成 65/35；一笔 swap 有推荐人时协议费内含推荐返佣与被推荐人折扣——glossary「推荐返佣」）/ approve.label（授权——界面只说「授权/授权扣取」，机制注记见 §2 与 glossary D 节）/ atomic.tx（一笔原子交易完成，失败整体回退）。
 
 ## 6. 全状态标注
 

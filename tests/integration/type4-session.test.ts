@@ -49,7 +49,7 @@ import {
   psmRedeemCall,
   usrDepositCall,
 } from '../../lib/web3/session-actions';
-import { resolveType4GasLimit, toRpcAuthorization } from '../../lib/web3/viem-type4-adapter';
+import { resolveType4GasLimit, toViemAuthorization } from '../../lib/web3/viem-type4-adapter';
 
 const ANVIL_URL = process.env.ANVIL_URL ?? '';
 const TEST_CHAIN_ID = Number(process.env.TEST_CHAIN_ID ?? 0);
@@ -207,22 +207,16 @@ describe.skipIf(!ANVIL_URL)('anvil fork Type-4 session', () => {
       simulateType4: async (tx: UnsignedType4) => {
         try {
           const list = tx.authorizationList;
-          const call =
-            list && list.length > 0
-              ? {
-                  from: tx.eoa,
-                  to: tx.to,
-                  data: tx.data,
-                  value: `0x${tx.value.toString(16)}`,
-                  authorizationList: list.map(toRpcAuthorization),
-                }
-              : {
-                  from: tx.eoa,
-                  to: tx.to,
-                  data: tx.data,
-                  value: `0x${tx.value.toString(16)}`,
-                };
-          await publicClient.request({ method: 'eth_call', params: [call, 'latest'] } as never);
+          await publicClient.call({
+            account: tx.eoa,
+            to: tx.to,
+            data: tx.data,
+            value: tx.value,
+            ...(list && list.length > 0
+              ? { authorizationList: list.map(toViemAuthorization) }
+              : {}),
+            requestOptions: { retryCount: 0 },
+          });
           return { ok: true as const };
         } catch {
           return { ok: false as const };

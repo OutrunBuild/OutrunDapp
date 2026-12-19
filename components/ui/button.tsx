@@ -2,7 +2,7 @@ import { isValidElement } from 'react'
 import { Button as ButtonPrimitive } from '@base-ui/react/button'
 import { cva, type VariantProps } from 'class-variance-authority'
 
-import { cn } from '@/lib/utils'
+import { cn } from 'cn'
 
 const buttonVariants = cva(
   // Disabled = visible grade + ZERO interaction feedback: pointerdown/pointerup DO hit disabled

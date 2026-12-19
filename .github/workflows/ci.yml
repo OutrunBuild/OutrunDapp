@@ -20,10 +20,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version-file: .node-version
-      - run: corepack enable
-      # The §12 machine contract pins Corepack 0.34.5; ubuntu-latest's Node 24.20.0 ships 0.35.0 —
-      # align the runner to the contract version; re-pinning the contract itself (to 0.35.0) waits for the frozen-chain re-sign round
-      - run: npm install -g corepack@0.34.5
+      # Node 26 ships no Corepack; install the pinned pnpm directly (same shape as the
+      # Vercel bootstrap: npm --ignore-scripts, pnpm 12 manages its version from packageManager).
+      - run: npm install -g --ignore-scripts pnpm@12.30.1
       - run: node scripts/check-runtime.mjs --strict
       # docs/design frozen-manifest working-tree integrity (pure node, no dependencies; wired 2026-10-09 to prevent silent drift —
       # the 147 stale manifest entries left after the v0-input tree deletion are the cautionary tale)
@@ -57,8 +56,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version-file: .node-version
-      - run: corepack enable
-      - run: npm install -g corepack@0.34.5
+      - run: npm install -g --ignore-scripts pnpm@12.30.1
       - run: node scripts/check-runtime.mjs --strict
       - run: pnpm install --frozen-lockfile
       # proof 3 drives Chromium through @playwright/test; the runner image ships no browser

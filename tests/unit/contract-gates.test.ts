@@ -116,7 +116,7 @@ describe('contract gates (design bare values / contrast / design docs / architec
   });
   it('check-architecture-compliance: superset and range pins fail the exact-equality version gate', () => {
     // The gate compares pinned versions by equality. A substring regression (matching with
-    // `includes` again) would accept `1.62.10` for `1.62.1` while every real pin stays exact,
+    // `includes` again) would accept `1.66.10` for `1.66.1` while every real pin stays exact,
     // so only a failure-path assertion on the problem line itself can catch it. A bare tmpdir
     // also fails on the missing workspace files, which is why the assertion targets the
     // version-gate message, not the exit code.
@@ -125,7 +125,7 @@ describe('contract gates (design bare values / contrast / design docs / architec
     };
     const dir = mkdtempSync(join(tmpdir(), 'version-gate-'));
     try {
-      for (const pinned of ['1.62.10', '^1.62.1']) {
+      for (const pinned of ['1.66.10', '^1.66.1']) {
         writeFileSync(
           join(dir, 'package.json'),
           JSON.stringify({
@@ -134,7 +134,7 @@ describe('contract gates (design bare values / contrast / design docs / architec
           }),
         );
         expect(failureStderr(dir, 'check-architecture-compliance.mjs')).toContain(
-          `the version allowlist: devDependencies.@playwright/test=${pinned} not pinned to 1.62.1`,
+          `the version allowlist: devDependencies.@playwright/test=${pinned} not pinned to 1.66.1`,
         );
       }
     } finally {

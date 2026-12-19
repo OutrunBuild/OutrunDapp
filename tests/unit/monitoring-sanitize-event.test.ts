@@ -38,9 +38,9 @@ const FULL_EVENT = {
   environment: 'production',
   sdk: {
     name: 'sentry.javascript.nextjs',
-    version: '10.76.2',
+    version: '11.28.0',
     integrations: ['Breadcrumbs'],
-    packages: [{ name: 'npm:@sentry/nextjs', version: '10.76.2' }],
+    packages: [{ name: 'npm:@sentry/nextjs', version: '11.28.0' }],
     settings: { infer_ip: 'always' },
   },
   request: {
@@ -56,7 +56,7 @@ const FULL_EVENT = {
     env: { REMOTE_ADDR: '203.0.113.7' },
   },
   transaction: '/zh/portfolio',
-  modules: { '@sentry/nextjs': '10.76.2' },
+  modules: { '@sentry/nextjs': '11.28.0' },
   fingerprint: [`0x${'c'.repeat(64)}`],
   exception: {
     values: [
@@ -113,7 +113,7 @@ const FULL_EVENT = {
     culture: { locale: 'zh-CN', timezone: 'Asia/Shanghai' },
     trace: { trace_id: 'd'.repeat(32), span_id: 'e'.repeat(16) },
     app: { app_start_time: 1 },
-    runtime: { name: 'node', version: '24.20.0' },
+    runtime: { name: 'node', version: '26.15.1' },
     state: { state: 'x' },
   },
   tags: {
@@ -160,7 +160,7 @@ describe('sanitizeEvent — allowlist construction', () => {
       platform: 'javascript',
       environment: 'production',
       release: 'outrun@1.2.3+abcdef0',
-      sdk: { name: 'sentry.javascript.nextjs', version: '10.76.2' },
+      sdk: { name: 'sentry.javascript.nextjs', version: '11.28.0' },
       logger: 'rpc',
       transaction: '/zh/portfolio',
       exception: {
@@ -579,7 +579,7 @@ describe('sanitizeEvent — stack frame file paths', () => {
       `${cwd}/lib/data/onchain-source.ts`,
       `${cwd}/proxy.ts`,
       `${cwd}/instrumentation.ts`,
-      `${cwd}/node_modules/.pnpm/viem@2.55.10/node_modules/viem/_esm/errors/rpc.js`,
+      `${cwd}/node_modules/.pnpm/viem@2.58.14/node_modules/viem/_esm/errors/rpc.js`,
       `${cwd}/.next/server/chunks/abc.js`,
       `${cwd}/scripts/check-csp-policy.mjs`,
       '/var/task/server.js',
@@ -602,7 +602,7 @@ describe('sanitizeEvent — stack frame file paths', () => {
       'lib/data/onchain-source.ts',
       'proxy.ts',
       'instrumentation.ts',
-      'node_modules/.pnpm/viem@2.55.10/node_modules/viem/_esm/errors/rpc.js',
+      'node_modules/.pnpm/viem@2.58.14/node_modules/viem/_esm/errors/rpc.js',
       '.next/server/chunks/abc.js',
       'scripts/check-csp-policy.mjs',
       'server.js',

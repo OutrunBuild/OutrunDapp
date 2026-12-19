@@ -1,15 +1,5 @@
 {
   "version": 1,
   "maxAcceptanceDays": 183,
-  "entries": [
-    {
-      "ghsa": "GHSA-w5hq-g745-h8pq",
-      "module": "uuid",
-      "severity": "moderate",
-      "reason": "Fixed only in uuid >=11.1.1, two majors above the ranges MetaMask pins (^8.3.2 in @metamask/sdk, ^9.0.1 in @metamask/utils) on the wagmi connector chain, so an override would force an untested major on upstream code. The advisory needs a v3/v5/v6 call with a caller-supplied buffer; this app makes none, and uuid itself is absent from both client chunks and server output.",
-      "evidence": "pnpm why uuid: .>@privy-io/react-auth>x402>wagmi>@wagmi/connectors>@metamask/sdk>uuid; literals 6ba7b810-9dad-11d1-80b4-00c04fd430c8 and 'Stringified UUID is invalid' have zero hits under .next/static and .next/server",
-      "acceptedOn": "2026-12-02",
-      "revisitBy": "2027-06-02"
-    }
-  ]
+  "entries": []
 }

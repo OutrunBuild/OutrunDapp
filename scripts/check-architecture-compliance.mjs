@@ -19,27 +19,27 @@ const deferred = [];
 
 // 1) version allowlist (exact versions; caret/ranges forbidden)
 // typescript allows two forms: a direct pin to npm:@typescript/typescript6@6.0.2,
-// or the dual-compiler bridge link:./vendor/typescript-bridge (Next 16.4.3 useTypeScriptCli
-// requires bin/tsc inside the typescript package; bridge API=TS6.0.2/CLI=TS7.0.2).
+// or the dual-compiler bridge link:./vendor/typescript-bridge (Next useTypeScriptCli
+// requires bin/tsc inside the typescript package; bridge package @typescript/typescript6@6.0.2 (its @typescript/old pinned to typescript 6.0.3) / CLI=TS7.1.2).
 const ALLOWLIST = {
   devDependencies: {
-    typescript7: '7.0.2', // alias: npm:typescript@7.0.2
-    vitest: '4.1.12',
-    vite: '8.2.6',
-    prettier: '3.9.6',
-    '@types/node': '24.13.3',
-    '@playwright/test': '1.62.1',
-    '@axe-core/playwright': '4.13.0',
-    '@tailwindcss/postcss': '4.3.3',
-    '@testing-library/dom': '10.4.1',
+    typescript7: '7.1.2', // alias: npm:typescript@7.1.2
+    vitest: '5.1.2',
+    vite: '8.4.4',
+    prettier: '3.10.3',
+    '@types/node': '26.6.12',
+    '@playwright/test': '1.66.1',
+    '@axe-core/playwright': '4.14.1',
+    '@tailwindcss/postcss': '4.3.5',
+    '@testing-library/dom': '10.4.2',
     '@testing-library/react': '16.3.3',
-    '@types/react': '19.2.18',
-    '@types/react-dom': '19.2.5',
-    eslint: '10.9.1',
-    jsdom: '30.0.1',
-    postcss: '8.5.26',
-    tailwindcss: '4.3.3',
-    'typescript-eslint': '8.68.0',
+    '@types/react': '19.3.4',
+    '@types/react-dom': '19.3.0',
+    eslint: '10.17.0',
+    jsdom: '31.3.0',
+    postcss: '8.5.35',
+    tailwindcss: '4.3.5',
+    'typescript-eslint': '8.76.0',
     // web3 indexing CLIs
     '@graphprotocol/graph-cli': '0.98.1',
     // subgraph mapping unit tests (matchstick runner + its AS assert library, versions paired)
@@ -49,27 +49,26 @@ const ALLOWLIST = {
   },
   dependencies: {
     zod: '4.6.7',
-    next: '16.4.6',
-    react: '19.2.8',
-    'react-dom': '19.2.8',
-    'lucide-react': '1.37.0',
-    '@tanstack/react-query': '5.102.8',
-    // shadcn/ui 4.19.0 ecosystem runtime pieces (dependencies of the component system)
-    '@base-ui/react': '1.5.0',
+    next: '16.5.3',
+    react: '19.3.1',
+    'react-dom': '19.3.1',
+    'lucide-react': '1.94.0',
+    '@tanstack/react-query': '5.108.8',
+    // shadcn/ui ecosystem runtime pieces (dependencies of the component system)
+    '@base-ui/react': '1.10.0',
     'class-variance-authority': '0.7.1',
-    clsx: '2.1.1',
-    'tailwind-merge': '3.3.1',
-    'tw-animate-css': '1.4.0',
-    'lightweight-charts': '5.2.1',
+    cn: '0.5.2',
+    'tw-animate-css': '1.5.0',
+    'lightweight-charts': '5.4.0',
     // logo crop station (Launch form): headless interactive crop, no styling opinions of its own
-    'react-easy-crop': '5.5.7',
-    // web3 runtime (viem exact 2.55.10 = exact peer of @privy-io/wagmi 4.0.16)
-    wagmi: '3.7.7',
-    viem: '2.55.10',
-    '@privy-io/react-auth': '3.38.0',
-    '@privy-io/wagmi': '4.0.16',
+    'react-easy-crop': '6.2.5',
+    // web3 runtime (viem 2.58.14 satisfies @privy-io/wagmi 4.0.20 peer ^2.57.8)
+    wagmi: '3.7.12',
+    viem: '2.58.14',
+    '@privy-io/react-auth': '3.53.1',
+    '@privy-io/wagmi': '4.0.20',
     // monitoring SDK (docs/architecture.md §14): single egress via sanitize-event
-    '@sentry/nextjs': '11.23.0',
+    '@sentry/nextjs': '11.28.0',
     // ranked-verse read path (spec §7): read-only Postgres pool, no ORM
     pg: '8.23.1',
     // server-only marker: hard-fails a client-bundle import of the DB/metrics read path
@@ -109,12 +108,12 @@ if (existsSync('package.json')) {
     try {
       const bridge = JSON.parse(readFileSync('vendor/typescript-bridge/package.json', 'utf8'));
       const bd = bridge.dependencies ?? {};
-      if (bridge.version !== '6.0.2')
-        problems.push(`bridge package version=${bridge.version} != 6.0.2`);
+      if (bridge.version !== '6.0.3')
+        problems.push(`bridge package version=${bridge.version} != 6.0.3`);
       if (bd['@typescript/typescript6'] !== 'npm:@typescript/typescript6@6.0.2')
         problems.push('bridge package API dependency is not @typescript/typescript6@6.0.2');
-      if (bd.typescript7 !== 'npm:typescript@7.0.2')
-        problems.push('bridge package CLI dependency is not typescript@7.0.2');
+      if (bd.typescript7 !== 'npm:typescript@7.1.2')
+        problems.push('bridge package CLI dependency is not typescript@7.1.2');
       if (bridge.bin?.tsc !== 'bin/tsc') problems.push('bridge package missing bin.tsc');
       const api = readFileSync('vendor/typescript-bridge/lib/typescript.js', 'utf8');
       if (!api.includes('@typescript/typescript6'))
@@ -126,10 +125,10 @@ if (existsSync('package.json')) {
     }
   }
   const e = pkg.engines ?? {};
-  if (e.node !== '24.x') problems.push(`engines.node=${e.node} != 24.x`);
-  if (e.pnpm !== '11.24.0') problems.push(`engines.pnpm=${e.pnpm} != 11.24.0`);
-  if (pkg.packageManager !== 'pnpm@11.24.0')
-    problems.push(`packageManager=${pkg.packageManager} != pnpm@11.24.0`);
+  if (e.node !== '26.x') problems.push(`engines.node=${e.node} != 26.x`);
+  if (e.pnpm !== '12.30.1') problems.push(`engines.pnpm=${e.pnpm} != 12.30.1`);
+  if (pkg.packageManager !== 'pnpm@12.30.1')
+    problems.push(`packageManager=${pkg.packageManager} != pnpm@12.30.1`);
 } else problems.push('package.json missing');
 
 // 2) workspace contract
@@ -137,12 +136,12 @@ if (existsSync('pnpm-workspace.yaml')) {
   const ws = readFileSync('pnpm-workspace.yaml', 'utf8');
   if (!/packages:\s*\n\s*-\s*'\.'/.test(ws) && !ws.includes("packages: ['.']"))
     problems.push("pnpm-workspace.yaml missing the root package (packages: ['.'])");
-  if (!ws.includes("'@typescript/old': npm:typescript@6.0.2"))
-    problems.push('pnpm-workspace.yaml missing override @typescript/old -> npm:typescript@6.0.2');
+  if (!ws.includes("'@typescript/old': npm:typescript@6.0.3"))
+    problems.push('pnpm-workspace.yaml missing override @typescript/old -> npm:typescript@6.0.3');
 } else problems.push('pnpm-workspace.yaml missing');
 if (existsSync('.node-version')) {
   const v = readFileSync('.node-version', 'utf8').trim();
-  if (v !== '24.20.0') problems.push(`.node-version=${v} != 24.20.0`);
+  if (v !== '26.15.1') problems.push(`.node-version=${v} != 26.15.1`);
 } else problems.push('.node-version missing');
 
 // 3) directories and RSC/Client boundary

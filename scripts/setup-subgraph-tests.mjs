@@ -17,10 +17,12 @@ import {
   existsSync,
   mkdirSync,
   readdirSync,
+  lstatSync,
   readFileSync,
   rmSync,
   symlinkSync,
   statSync,
+  unlinkSync,
 } from 'node:fs';
 import { dirname, join, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -57,6 +59,15 @@ const graphTsPackage = join(
 
 function link(target, linkPath) {
   if (existsSync(linkPath)) return;
+  // A dangling symlink (target moved when the pnpm store entry rehashed after a dependency
+  // upgrade) still occupies the path: existsSync follows the link and answers false, then
+  // symlinkSync throws EEXIST. Remove the stale link entry before relinking.
+  try {
+    lstatSync(linkPath);
+    unlinkSync(linkPath);
+  } catch {
+    // no entry at linkPath
+  }
   mkdirSync(dirname(linkPath), { recursive: true });
   symlinkSync(target, linkPath, 'dir');
   console.log(`linked ${linkPath.replace(repo + sep, '')}`);

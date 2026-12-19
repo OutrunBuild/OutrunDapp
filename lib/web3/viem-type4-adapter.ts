@@ -1,9 +1,10 @@
 // viem adapters for the Type-4 ports (architecture.md §6.3/§11.1).
 // - Reads and the wallet-backed client run on the active wallet's EIP-1193 provider
 //   (no RPC URLs or keys on the client path).
-// - Simulation is a raw eth_call carrying the identical authorizationList (viem 2.55.10
-//   types CallParameters without it, so the params object is built by hand — never let a
-//   formatter silently drop the list).
+// - Simulation uses viem's native `call()` with `authorizationList` (viem 2.58 forwards it
+//   to eth_call and canonicalizes r/s). The list is present only when non-empty: an empty
+//   list is malformed for EIP-7702, and already-delegated accounts send a plain type-2.
+//   retryCount is pinned to 0: a revert is the node's verdict, not a transient failure.
 // - Broadcast is the raw type-4 shape: assemble and sign locally (secp256k1_sign over the
 //   unsigned tx hash) and send via eth_sendRawTransaction. The wallet's own
 //   sendTransaction drops the authorizationList and broadcasts an empty type-2 self-send
@@ -12,10 +13,11 @@ import {
   createPublicClient,
   custom,
   keccak256,
-  numberToHex,
   serializeTransaction,
   type Chain,
   type Hex,
+  type PublicClient,
+  type SignedAuthorization as ViemSignedAuthorization,
 } from 'viem';
 
 import { type SignedAuthorization, type Type4Ports, type UnsignedType4 } from './type4-pipeline';
@@ -28,33 +30,27 @@ export type AuthorizationSigner = (
   walletAddress: Hex,
 ) => Promise<SignedAuthorization>;
 
-type RpcAuthorization = {
-  chainId: Hex;
-  address: Hex;
-  nonce: Hex;
-  yParity: Hex;
-  r: Hex;
-  s: Hex;
-};
-
 function toYParity(auth: SignedAuthorization): number {
   if (typeof auth.yParity === 'number') return auth.yParity;
   return auth.v === 28n ? 1 : 0;
 }
 
-export function toRpcAuthorization(auth: SignedAuthorization): RpcAuthorization {
+/** Adapter authorization → viem SignedAuthorization (explicit yParity; viem omits `v` then). */
+export function toViemAuthorization(auth: SignedAuthorization): ViemSignedAuthorization {
   return {
-    chainId: numberToHex(auth.chainId),
+    chainId: auth.chainId,
     address: auth.address,
-    nonce: numberToHex(auth.nonce),
-    yParity: numberToHex(toYParity(auth)),
-    // Signers return r/s as fixed-width zero-padded 32-byte hex (Privy's 7702 hook does);
-    // JSON-RPC hex quantities must be canonical (no leading zeros) or geth-family nodes
-    // reject the whole request with -32602. viem's send path trims internally, the raw
-    // eth_call params built here do not — canonicalize through BigInt.
-    r: numberToHex(BigInt(auth.r)),
-    s: numberToHex(BigInt(auth.s)),
+    nonce: auth.nonce,
+    r: auth.r,
+    s: auth.s,
+    yParity: toYParity(auth),
   };
+}
+
+function authorizationListFor(
+  list: readonly SignedAuthorization[] | undefined,
+): ViemSignedAuthorization[] | undefined {
+  return list && list.length > 0 ? list.map(toViemAuthorization) : undefined;
 }
 
 /** Pull the deepest hex revert payload out of a call failure (viem nests it in cause). */
@@ -110,6 +106,8 @@ function describeError(error: unknown): string {
   return message.length > 160 ? `${message.slice(0, 157)}...` : message;
 }
 
+type CallCapable = Pick<PublicClient, 'call'>;
+
 /**
  * Measure a delegated batch by EXECUTING it, the way `eth_estimateGas` does internally.
  *
@@ -122,8 +120,8 @@ function describeError(error: unknown): string {
  * too), i.e. the size is unknowable and the caller must fail closed.
  */
 async function measureDelegatedGas(
+  client: CallCapable,
   input: {
-    provider: { request: Eip1193RequestFn };
     eoa: Hex;
     to: Hex;
     data: Hex;
@@ -132,22 +130,17 @@ async function measureDelegatedGas(
   },
   intrinsic: bigint,
 ): Promise<bigint | null> {
-  const authorizationList = input.authorizationList.map(toRpcAuthorization);
+  const authorizationList = input.authorizationList.map(toViemAuthorization);
   const executes = async (gas: bigint): Promise<boolean> => {
     try {
-      await input.provider.request({
-        method: 'eth_call',
-        params: [
-          {
-            from: input.eoa,
-            to: input.to,
-            data: input.data,
-            value: numberToHex(input.value ?? 0n),
-            gas: numberToHex(gas),
-            authorizationList,
-          },
-          'latest',
-        ],
+      await client.call({
+        account: input.eoa,
+        to: input.to,
+        data: input.data,
+        value: input.value ?? 0n,
+        gas,
+        authorizationList,
+        requestOptions: { retryCount: 0 },
       });
       return true;
     } catch (error) {
@@ -205,6 +198,7 @@ export async function resolveType4GasLimit(input: {
   const publicClient = createPublicClient({
     chain: input.chain,
     transport: custom({ request: input.provider.request }),
+    ccipRead: false,
   });
   const base = {
     account: input.eoa,
@@ -222,13 +216,7 @@ export async function resolveType4GasLimit(input: {
     estimate = await publicClient.estimateGas({
       ...base,
       ...(input.authorizationList?.length
-        ? {
-            // viem emits `v` when `yParity` is absent and geth rejects V > 1.
-            authorizationList: input.authorizationList.map((auth) => ({
-              ...auth,
-              yParity: toYParity(auth),
-            })),
-          }
+        ? { authorizationList: input.authorizationList.map(toViemAuthorization) }
         : {}),
     });
   } catch (error) {
@@ -240,8 +228,8 @@ export async function resolveType4GasLimit(input: {
     // authorizationList there, so its answer describes a codeless EOA. Measure the
     // batch itself instead of reporting the useless number.
     const measured = await measureDelegatedGas(
+      publicClient,
       {
-        provider: input.provider,
         eoa: input.eoa,
         to: input.to,
         data: input.data,
@@ -273,7 +261,7 @@ export function buildType4Ports(input: {
   signAuthorization: AuthorizationSigner;
 }): Type4Ports {
   const transport = custom({ request: input.provider.request });
-  const publicClient = createPublicClient({ chain: input.chain, transport });
+  const publicClient = createPublicClient({ chain: input.chain, transport, ccipRead: false });
 
   return {
     getPendingNonce: (eoa: Hex) =>
@@ -298,22 +286,16 @@ export function buildType4Ports(input: {
           : {}),
       }),
     simulateType4: async (tx: UnsignedType4) => {
-      // The authorizationList goes out if and only if it is non-empty: already-delegated
-      // accounts simulate (and send) with no list at all — an empty list is invalid per
-      // EIP-7702 and rejected by pools and eth_call alike.
-      const list = tx.authorizationList;
-      const params =
-        list && list.length > 0
-          ? {
-              from: tx.eoa,
-              to: tx.to,
-              data: tx.data,
-              value: numberToHex(tx.value),
-              authorizationList: list.map(toRpcAuthorization),
-            }
-          : { from: tx.eoa, to: tx.to, data: tx.data, value: numberToHex(tx.value) };
+      const authorizationList = authorizationListFor(tx.authorizationList);
       try {
-        await input.provider.request({ method: 'eth_call', params: [params, 'latest'] });
+        await publicClient.call({
+          account: tx.eoa,
+          to: tx.to,
+          data: tx.data,
+          value: tx.value,
+          ...(authorizationList ? { authorizationList } : {}),
+          requestOptions: { retryCount: 0 },
+        });
         return { ok: true as const };
       } catch (error) {
         const revertData = extractRevertData(error);
@@ -361,8 +343,7 @@ export function buildType4Ports(input: {
         ? {
             ...base,
             type: 'eip7702' as const,
-            // viem's serializer requires an explicit yParity on every authorization.
-            authorizationList: list.map((a) => ({ ...a, yParity: toYParity(a) })),
+            authorizationList: list.map(toViemAuthorization),
           }
         : { ...base, type: 'eip1559' as const };
       // The embedded provider's own sendTransaction DROPS the authorizationList: it

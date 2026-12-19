@@ -56,7 +56,7 @@
 | 动态费率 | 动态费率：让价格回归均衡的交易付基础费；制造波动的交易按冲击累积加费 | Dynamic fee | OB-沿用；verse 详情页交易台允许交易台密度表述 |
 | 开池衰减费 | 开池期费率：默认 50% 起、15 分钟内衰减到 1% | Opening fee decay | OB-沿用 |
 | 授权（Permit2/approve） | 授权（界面只说「授权」或「授权扣取」） | Approve | Permit2 不上 UI |
-| 推荐返佣 | 推荐返佣：LP 费 65/35（有推荐人 65/25/10） | Referral share | OB-沿用 |
+| 推荐返佣 | 推荐返佣：LP 费恒 65/35；一笔 swap 有推荐人时（前端为这一笔带的地址，没带才用该链上的绑定）按档位从协议费让利（推荐返佣＋被推荐人折扣，总让利 5/10/15%） | Referral rebates and discounts | 机制以 Memeverse referral spec 为准（source-map M16） |
 | 执行者奖励 | 执行奖励：任何人触发手续费分发，获主池 uAsset 费的 0.25%（当前默认） | Executor reward | OB-沿用 |
 | 滑点保护 | 最低到账数量 + 截止时间（未设会被拒绝；报价≠保证成交） | Slippage protection | OB-沿用 |
 

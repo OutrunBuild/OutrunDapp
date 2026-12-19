@@ -13,7 +13,7 @@
 
 /** @type {Gate[]} */
 export const DAILY = [
-  { id: 'typecheck', argv: ['pnpm', 'typecheck'], why: 'TS 7.0.2 CLI is the type authority' },
+  { id: 'typecheck', argv: ['pnpm', 'typecheck'], why: 'TS 7.1.2 CLI is the type authority' },
   { id: 'lint', argv: ['pnpm', 'lint'], why: 'import allowlist, unused args, repo-wide style' },
   {
     id: 'test',
@@ -28,7 +28,7 @@ export const DELIVERY = [
   {
     id: 'runtime',
     argv: ['node', 'scripts/check-runtime.mjs', '--strict'],
-    why: 'Node/Corepack/pnpm exact pins',
+    why: 'Node/pnpm exact pins',
   },
   {
     id: 'abi',

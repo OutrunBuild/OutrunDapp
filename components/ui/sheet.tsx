@@ -8,7 +8,7 @@
 // styling is carried by the caller's classes (.pf-asset-sheet*); this layer provides only
 // anchoring and safe-area handling.
 import { Dialog as DialogPrimitive } from "@base-ui/react/dialog"
-import { cn } from "@/lib/utils"
+import { cn } from "cn"
 
 const Sheet = DialogPrimitive.Root
 

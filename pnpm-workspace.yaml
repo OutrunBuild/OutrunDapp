@@ -3,21 +3,19 @@ packages:
   - 'vendor/typescript-bridge'
   - 'subgraph'
 overrides:
-  '@typescript/old': npm:typescript@6.0.2
+  '@typescript/old': npm:typescript@6.0.3
   ws@<8.23.1: 8.23.1
   sharp@<0.35.5: 0.35.5
-  fast-uri@<3.1.9: 3.1.9
   source-map-js@<1.2.2: 1.2.2
-  decode-uri-component@<0.5.1: 0.5.1
   zod@<4.6.6: 4.6.7
+  # appkit pins semver 7.x exactly; the patched line is 7.8.6 (GHSA-rfgr-cjwv-66j6)
+  semver@>=7 <7.8.6: 7.8.6
   terser@<5.51.4: 5.51.4
   cross-spawn@<7.1.2: 7.1.2
   # lower bound keeps cosmiconfig's yaml@1 on its own major
   yaml@>=2 <2.8.3: 2.8.4
 allowBuilds:
-  '@parcel/watcher': true
   '@reown/appkit': false
-  '@swc/core': true
-  bufferutil: false
-  keccak: true
-  utf-8-validate: false
+minimumReleaseAgeExclude:
+  - '@base-ui/react@1.10.0'
+  - '@base-ui/utils@0.6.0'
