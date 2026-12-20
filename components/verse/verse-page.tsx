@@ -431,7 +431,6 @@ export async function VersePage({
     : null
   const tabActionInput = {
     verseId: verse.id,
-    verseIdParam: verseId,
     locale,
     ...(verseKeyChain !== undefined ? { chainId: verseKeyChain } : {}),
     ...(vaultInitialView !== undefined ? { initialView: vaultInitialView } : {}),

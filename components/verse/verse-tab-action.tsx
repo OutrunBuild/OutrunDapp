@@ -22,7 +22,6 @@ const DECIMAL_ID = /^\d+$/
 export async function loadVerseTab(
   input: {
     verseId: string
-    verseIdParam: string
     chainId?: number
     locale: Locale
     initialView?: 'withdraw'
@@ -33,8 +32,8 @@ export async function loadVerseTab(
   if (!DECIMAL_ID.test(input.verseId)) return null
   if (input.chainId != null && (!Number.isInteger(input.chainId) || input.chainId <= 0)) return null
   if (input.locale !== 'en' && input.locale !== 'zh') return null
+  if (input.initialView !== undefined && input.initialView !== 'withdraw') return null
   const locale: Locale = input.locale
-  const verseIdParam = DECIMAL_ID.test(input.verseIdParam) ? input.verseIdParam : input.verseId
   try {
     const verse = await getVerse(input.verseId, input.chainId)
     if (!verse) return null
@@ -47,7 +46,7 @@ export async function loadVerseTab(
     const polPosition = await getPolPosition(verse.id, input.chainId)
     return await buildVerseTabPanel(tab as VerseTabKey, {
       locale,
-      verseIdParam,
+      verseIdParam: verse.id,
       verse,
       trade,
       polPosition,
