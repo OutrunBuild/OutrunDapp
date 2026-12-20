@@ -52,7 +52,6 @@ vi.mock('@/lib/data/site-data', async (importOriginal) => {
       return [verse];
     },
     getConnectedAccount: personal('getConnectedAccount', null),
-    getReserveBalances: personal('getReserveBalances', {}),
     getPortfolioActions: personal('getPortfolioActions', []),
     getWalletAssets: personal('getWalletAssets', []),
     getPortfolioSignals: personal('getPortfolioSignals', {

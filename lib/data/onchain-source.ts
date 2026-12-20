@@ -2990,32 +2990,6 @@ export async function getWalletAssets(): Promise<WalletAsset[]> {
   return [];
 }
 
-export async function getReserveBalances(): Promise<Record<string, number>> {
-  const account = await getConnectedAccount();
-  if (!account) return {};
-  // Per-request reads (account-scoped); symbols summed cross-chain. Chains fan out; within a
-  // chain the PSM states fan out and the deduped reserves read as ONE batched multicall
-  // (6 round trips, not 18).
-  const totals: Record<string, number> = {};
-  await Promise.all(
-    TESTNETS.map(async (chainId) => {
-      const psms = Object.entries(deployedContracts(chainId)).filter(([key]) =>
-        key.startsWith('OutrunPSM.'),
-      );
-      const states = (
-        await Promise.all(psms.map(([, psm]) => rpc().getPsmState(chainId, psm).then(unwrap)))
-      ).filter((state): state is NonNullable<typeof state> => state != null);
-      const reserves = [...new Set(states.map((state) => state.reserve))];
-      if (reserves.length === 0) return;
-      const rows = unwrap(await rpc().getTokenBalances(chainId, account, reserves));
-      for (const row of rows ?? []) {
-        totals[row.symbol] = (totals[row.symbol] ?? 0) + Number(row.balance) / 10 ** row.decimals;
-      }
-    }),
-  );
-  return totals;
-}
-
 // Personal values never ride the server path: the verse participation panel reads pay-asset
 // balances client-side through the wallet provider, so the server-side shape stays empty.
 export async function getWalletBalances(): Promise<Record<string, number>> {

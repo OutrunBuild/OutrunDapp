@@ -50,7 +50,6 @@ export function LiveAssetsZone({
   locale,
   ssrAssets,
   chains,
-  ssrReserveBalances,
   usdPrices,
   verseHeads,
   graphEndpoints,
@@ -59,7 +58,6 @@ export function LiveAssetsZone({
   ssrAssets: AssetRowView[]
   /** Execution chain family — the deployed testnets (bridge dialog from/to) */
   chains: Array<{ chainId: number; name: string }>
-  ssrReserveBalances: Record<string, number>
   usdPrices: UsdPriceTable
   verseHeads: VerseHead[]
   graphEndpoints: GraphEndpoints
@@ -88,14 +86,13 @@ export function LiveAssetsZone({
       )
     : ssrAssets
   // Per-chain PSM/balance face for Mint: every landed chain contributes its own pair and
-  // reserve legs; the SSR reserve table only fills the initial chain before the probe lands.
+  // reserve legs once the account-keyed ledger probe lands.
   const psmByChain: Record<number, Record<string, PsmPair>> = {}
   const reserveBalancesByChain: Record<number, Record<string, number>> = {}
   for (const chain of chains) {
     const ledger = all.byChain[executionChainId(chain.chainId)]
     psmByChain[chain.chainId] = ledger?.psmBySymbol ?? {}
-    reserveBalancesByChain[chain.chainId] =
-      ledger?.reserveBalances ?? (chain.chainId === defaultChainId ? ssrReserveBalances : {})
+    reserveBalancesByChain[chain.chainId] = ledger?.reserveBalances ?? {}
   }
   // What is on its way still counts: the money left one chain but has not landed on the other,
   // and the row total (plus the page hero) should not dip in between.

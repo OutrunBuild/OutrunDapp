@@ -60,7 +60,6 @@ vi.mock('@/lib/data/site-data', async (importOriginal) => {
     getUsrSavings: () => read('getUsrSavings', () => []),
     getWalletAssets: () => read('getWalletAssets', () => reads.rows.walletAssets),
     getPsmPair: (symbol: string) => read('getPsmPair', () => reads.rows.psm.get(symbol) ?? null),
-    getReserveBalances: () => read('getReserveBalances', () => ({})),
     getAssetUsdPrice: (symbol: string | null) =>
       read('getAssetUsdPrice', () => (symbol === 'UUSD' ? 1 : null)),
     getVaultRows: () => read('getVaultRows', () => []),
@@ -144,7 +143,6 @@ const ROOT_READS = [
   'getChains',
   'getUsrSavings',
   'getWalletAssets',
-  'getReserveBalances',
   'getAssetUsdPrice',
   'getVaultRows',
   'getCdpPositions',

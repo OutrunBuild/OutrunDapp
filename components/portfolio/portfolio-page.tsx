@@ -7,7 +7,6 @@ import {
   getPsmPair,
   getPolPosition,
   getPortfolioActions,
-  getReserveBalances,
   getPortfolioSignals,
   getDisplayAccount,
   getUsrSavings,
@@ -75,7 +74,6 @@ export async function PortfolioPage({ locale }: { locale: Locale }) {
     allChains,
     usrSavings,
     walletAssets,
-    reserveBalances,
     usdPrices,
     vaultRows,
     cdpPositions,
@@ -88,7 +86,6 @@ export async function PortfolioPage({ locale }: { locale: Locale }) {
     getChains(),
     getUsrSavings(),
     getWalletAssets(),
-    getReserveBalances(),
     // uAsset price table for the live zones (wallet-provider probes price their rows through it;
     // prices come from UUSD par / Chainlink native-USD feeds — null hides the USD row)
     Promise.all([
@@ -185,7 +182,6 @@ export async function PortfolioPage({ locale }: { locale: Locale }) {
         assets,
         usrSavings,
         chains,
-        reserveBalances,
         usdPrices,
         vaultRows,
         cdpPositions,

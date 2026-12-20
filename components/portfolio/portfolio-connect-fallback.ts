@@ -46,7 +46,6 @@ export async function loadPortfolioConnectedView(locale: Locale): Promise<ReactN
     assets: [],
     usrSavings: [],
     chains,
-    reserveBalances: {},
     usdPrices,
     vaultRows: [],
     cdpPositions: [],

@@ -35,7 +35,6 @@ export type PortfolioConnectedViewProps = {
   assets: AssetRowView[]
   usrSavings: UsrSavings[]
   chains: Array<{ chainId: number; name: string }>
-  reserveBalances: Record<string, number>
   usdPrices: UsdPriceTable
   vaultRows: VaultRow[]
   cdpPositions: CdpPosition[]
@@ -61,7 +60,6 @@ export function portfolioConnectedView({
   assets,
   usrSavings,
   chains,
-  reserveBalances,
   usdPrices,
   vaultRows,
   cdpPositions,
@@ -149,7 +147,6 @@ export function portfolioConnectedView({
                     locale={locale}
                     ssrAssets={assets}
                     chains={chains}
-                    ssrReserveBalances={reserveBalances}
                     usdPrices={usdPrices}
                     verseHeads={verseHeads}
                     graphEndpoints={graphEndpoints}

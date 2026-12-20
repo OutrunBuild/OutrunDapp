@@ -72,7 +72,6 @@ describe('onchain adapter seam', () => {
       'getGovernanceState',
       'getAssetUsdPrice',
       'getWalletAssets',
-      'getReserveBalances',
       'getWalletBalances',
       'getPsmPair',
       'getCdpPositions',
