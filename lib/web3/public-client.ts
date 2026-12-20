@@ -43,7 +43,9 @@ export function getPublicClient(chainId: number): PublicClient | null {
           // primary first, fails over for that request on a network/timeout error, and the next
           // request retries primary so a recovered primary is used again. Default+revert
           // shouldThrow keeps application reverts on the endpoint that answered them.
-          { rank: false, shouldThrow },
+          // retryCount: 0 disables fallback's own default (3) outer retries; without it a
+          // request where both endpoints fail would silently repeat both endpoints with backoff.
+          { rank: false, shouldThrow, retryCount: 0 },
         ),
       ),
       // readContract calls issued in the same tick aggregate into one multicall3 batch

@@ -8,14 +8,13 @@ import { sepolia } from 'viem/chains';
 
 import {
   buildChainTransports,
-  buildPrivyConfig,
-  buildWagmiConfig,
   getActiveEip1193Provider,
   getPrivyAppId,
   isWeb3Configured,
   setActiveEip1193Provider,
   WALLET_CHAINS,
 } from '../../../lib/web3/active-provider';
+import { buildPrivyConfig, buildWagmiConfig } from '../../../lib/web3/wallet-provider-config';
 
 describe('getPrivyAppId', () => {
   it('returns null when missing or blank', () => {
@@ -91,7 +90,8 @@ describe('buildPrivyConfig', () => {
     const config = buildPrivyConfig();
     expect(config.loginMethods).toEqual(['google', 'twitter', 'wallet']);
     expect(config.embeddedWallets?.ethereum?.createOnLogin).toBe('users-without-wallets');
-    expect('appearance' in config).toBe(false);
+    expect(config.appearance?.walletList).toEqual(['detected_wallets']);
+    expect(config.externalWallets?.walletConnect?.enabled).toBe(false);
   });
 
   it('uses the stored chain as the Privy default when it is in the wallet set', () => {

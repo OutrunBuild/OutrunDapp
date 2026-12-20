@@ -687,9 +687,9 @@ describe('contract gates (design bare values / contrast / design docs / architec
     }
   });
   it('check-architecture-compliance: Privy SDK imports outside the named files fail the gate', () => {
-    // The no-App-ID tree renders its hosts unconditionally, so every @privy-io import is confined
-    // to the files whose place in that tree is named in PRIVY_ALLOWED (the seam, the provider
-    // shell, the mount-gated hooks, the silent state reads). The boundary is the import, not a
+    // Every @privy-io import is confined to the files whose place in the lazy wallet
+    // island is named in PRIVY_ALLOWED (the island leaf, its runtime bridge/config factory,
+    // the mount-gated hooks and the silent state reads). The boundary is the import, not a
     // list of hook names: a name-based list let usePrivy / useExportWallet / @privy-io/wagmi in.
     // `above.tsx` pins the statement anchor: a lazy match that starts at an earlier import
     // swallows the name and misses it.
@@ -771,9 +771,9 @@ describe('contract gates (design bare values / contrast / design docs / architec
         join(dir, 'components', 'global', 'typequery.ts'),
         "export type Wallets = typeof import('@privy-io/react-auth').useWallets;\n",
       );
-      // A file whose place in the degraded tree is named in PRIVY_ALLOWED stays silent.
+      // A file whose place in the lazy island is named in PRIVY_ALLOWED stays silent.
       writeFileSync(
-        join(dir, 'components', 'global', 'wallet-control.tsx'),
+        join(dir, 'components', 'global', 'account-menu.tsx'),
         "import { usePrivy } from '@privy-io/react-auth';\nexport const probe = () => usePrivy();\n",
       );
       const stderr = failureStderr(dir, 'check-architecture-compliance.mjs');
@@ -813,7 +813,7 @@ describe('contract gates (design bare values / contrast / design docs / architec
       );
       expect(stderr).not.toContain('commented.tsx');
       expect(stderr).not.toContain('typeonly.tsx');
-      expect(stderr).not.toContain('components/global/wallet-control.tsx:');
+      expect(stderr).not.toContain('components/global/account-menu.tsx:');
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

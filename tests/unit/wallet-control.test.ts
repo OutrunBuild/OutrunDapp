@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { createElement } from 'react';
-import { describe, expect, it, vi } from 'vitest';
-import { renderToString } from 'react-dom/server';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { WalletControl } from '../../components/global/wallet-control';
+import { setWalletSelectorOpen } from '../../components/global/wallet-selector-state';
 
 let centerState: {
   connected: boolean;
@@ -11,114 +12,118 @@ let centerState: {
   privyAvailability: 'ready' | 'booting' | 'unavailable';
   connectAction: () => void;
 };
-let privyState: { ready: boolean; authenticated: boolean };
 
-// Partial mock: useAccountCenter is state-driven; the rest of the module
-// (isPrivyOAuthLanding) must stay real for the direct tests below.
+const loader = vi.hoisted(() => ({
+  status: 'idle' as 'idle' | 'loading' | 'ready' | 'error',
+  warm: vi.fn(),
+}));
+
 vi.mock('@/components/global/use-account-center', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../components/global/use-account-center')>()),
   useAccountCenter: () => centerState,
 }));
-vi.mock('@privy-io/react-auth', () => ({
-  usePrivy: () => privyState,
-  useUser: () => ({ user: null }),
-  useLogout: () => ({ logout: () => undefined }),
-  useWallets: () => ({ wallets: [] }),
-}));
-vi.mock('wagmi', () => ({ useAccount: () => ({ address: undefined }) }));
 vi.mock('@/lib/web3/active-provider', () => ({ isWeb3Configured: () => true }));
-vi.mock('@/components/global/wallet-selector-dialog', () => ({
-  WalletSelectorHost: () => null,
-}));
-// AccountPlaceholder must stay real (it is the object under test's rendering);
-// AccountMenu is stubbed — its dropdown/dialog tree is out of scope here.
-vi.mock('@/components/global/account-menu', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../../components/global/account-menu')>()),
-  AccountMenu: () => createElement('div', { 'data-testid': 'account-menu' }),
+vi.mock('@/components/global/wallet-island-loader', () => ({
+  useWalletIslandStatus: () => loader.status,
+  warmWalletIsland: loader.warm,
+  preloadWalletIsland: vi.fn(),
 }));
 
-function render(): string {
-  return renderToString(createElement(WalletControl, { locale: 'en', address: '0xabc' }));
+function renderControl() {
+  return render(createElement(WalletControl, { locale: 'en', address: '0xabc' }));
 }
 
-describe('WalletControl placeholder spans the whole session-restore window', () => {
-  it('shows the skeleton while Privy boots (availability = booting)', () => {
-    privyState = { ready: false, authenticated: false };
-    centerState = {
-      connected: false,
-      sessionRestoring: false,
-      privyAvailability: 'booting',
-      connectAction: () => undefined,
-    };
-    const html = render();
-    expect(html).toContain('data-restoring');
-    expect(html).not.toContain('wallet-control__label-full');
+beforeEach(() => {
+  centerState = {
+    connected: false,
+    sessionRestoring: false,
+    privyAvailability: 'ready',
+    connectAction: vi.fn(),
+  };
+  loader.status = 'idle';
+  loader.warm.mockClear();
+  setWalletSelectorOpen(false);
+});
+
+afterEach(() => {
+  cleanup();
+  setWalletSelectorOpen(false);
+});
+
+describe('WalletControl public shell', () => {
+  it('renders the final clickable Login button on the first frame for an anonymous visitor', () => {
+    renderControl();
+    const button = screen.getByRole('button', { name: 'Login' });
+    expect(button.hasAttribute('data-restoring')).toBe(false);
+    expect(button.textContent).toContain('Login');
+    // Privy booting alone no longer swaps the anonymous Login control to a skeleton.
+    centerState.privyAvailability = 'booting';
   });
 
-  it('keeps the skeleton after ready while the wallet link has not landed — no Login flash', () => {
-    privyState = { ready: true, authenticated: true };
-    centerState = {
-      connected: false,
-      sessionRestoring: true,
-      privyAvailability: 'ready',
-      connectAction: () => undefined,
-    };
-    const html = render();
-    expect(html).toContain('data-restoring');
-    expect(html).not.toContain('wallet-control__label-full');
+  it('shows the restore skeleton while a returning session restores', () => {
+    centerState.sessionRestoring = true;
+    const { container } = renderControl();
+    expect(container.querySelector('[data-restoring]')).not.toBeNull();
+    expect(container.querySelector('.wallet-control__label-full')).toBeNull();
   });
 
-  it('keeps the skeleton on the OAuth landing gap: ready, callback not yet consumed, no wallet link', () => {
-    privyState = { ready: true, authenticated: false };
-    centerState = {
-      connected: false,
-      sessionRestoring: true,
-      privyAvailability: 'ready',
-      connectAction: () => undefined,
-    };
-    const html = render();
-    expect(html).toContain('data-restoring');
-    expect(html).not.toContain('wallet-control__label-full');
+  it('keeps the skeleton after ready while the wallet link has not landed', () => {
+    centerState.sessionRestoring = true;
+    centerState.privyAvailability = 'ready';
+    const { container } = renderControl();
+    expect(container.querySelector('[data-restoring]')).not.toBeNull();
   });
 
   it('falls back to the Login button once the restore window closes unconnected', () => {
-    privyState = { ready: true, authenticated: false };
-    centerState = {
-      connected: false,
-      sessionRestoring: false,
-      privyAvailability: 'ready',
-      connectAction: () => undefined,
-    };
-    const html = render();
-    expect(html).toContain('wallet-control__label-full');
-    expect(html).not.toContain('data-restoring');
+    centerState.sessionRestoring = false;
+    renderControl();
+    expect(screen.getByRole('button', { name: 'Login' })).toBeTruthy();
   });
 
-  // A failed Privy boot takes the social/embedded rows with it, never the injected
-  // track: the skeleton is a disabled button, so holding it would kill every entry.
-  it('releases the Login button when Privy cannot initialize', () => {
-    privyState = { ready: false, authenticated: false };
-    centerState = {
-      connected: false,
-      sessionRestoring: false,
-      privyAvailability: 'unavailable',
-      connectAction: () => undefined,
-    };
-    const html = render();
-    expect(html).toContain('wallet-control__label-full');
-    expect(html).not.toContain('data-restoring');
+  it('releases the Login button when Privy cannot initialize and no restore is pending', () => {
+    centerState.sessionRestoring = false;
+    centerState.privyAvailability = 'unavailable';
+    renderControl();
+    expect(screen.getByRole('button', { name: 'Login' })).toBeTruthy();
   });
 
-  it('renders the connected menu when the session lands', () => {
-    privyState = { ready: true, authenticated: true };
-    centerState = {
-      connected: true,
-      sessionRestoring: false,
-      privyAvailability: 'ready',
-      connectAction: () => undefined,
-    };
-    const html = render();
-    expect(html).toContain('data-testid="account-menu"');
+  it('renders the portal slot (no duplicate login control) when connected', () => {
+    centerState.connected = true;
+    const { container } = renderControl();
+    expect(container.querySelector('[data-wallet-control-slot]')).not.toBeNull();
+    expect(screen.queryByRole('button', { name: 'Login' })).toBeNull();
+    expect(container.querySelector('[data-restoring]')).toBeNull();
+  });
+
+  it('warms the wallet island on pointer, focus and touch intent', () => {
+    renderControl();
+    const button = screen.getByRole('button', { name: 'Login' });
+    fireEvent.pointerEnter(button);
+    fireEvent.focus(button);
+    fireEvent.touchStart(button);
+    expect(loader.warm).toHaveBeenCalledTimes(3);
+  });
+
+  it('shows the loading placeholder when clicked before the island and Privy are ready', () => {
+    centerState.privyAvailability = 'booting';
+    loader.status = 'loading';
+    setWalletSelectorOpen(true);
+    const { container, rerender } = renderControl();
+    expect(container.querySelector('[data-restoring]')).not.toBeNull();
+    expect(container.querySelector('.wallet-control__label-full')).toBeNull();
+
+    loader.status = 'ready';
+    centerState.privyAvailability = 'ready';
+    rerender(createElement(WalletControl, { locale: 'en', address: '0xabc' }));
+    expect(screen.getByRole('button', { name: 'Login' })).toBeTruthy();
+    expect(container.querySelector('[data-restoring]')).toBeNull();
+    expect(container.querySelector('.wallet-control__label-full')).not.toBeNull();
+  });
+
+  it('connectAction is wired to the login button', () => {
+    renderControl();
+    fireEvent.click(screen.getByRole('button', { name: 'Login' }));
+    expect(centerState.connectAction).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -149,9 +154,6 @@ describe('resolveSessionRestoring spans the pre-authentication refresh gap', () 
   }
 
   it('holds the skeleton for the MetaMask path (no Privy auth, persisted wagmi link)', async () => {
-    // MetaMask login is plain wagmi: authenticated stays false the whole time, and
-    // the persisted connection is what lands. The gate must hold on storedSession
-    // alone, before wagmi flips to `reconnecting`.
     expect(
       await resolve({ authenticated: false, status: 'disconnected', storedSession: true }),
     ).toBe(true);

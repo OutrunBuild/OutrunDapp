@@ -56,6 +56,8 @@ beforeEach(() => {
 afterEach(() => {
   monitoring?.resetClientMonitoringForTests();
   monitoring = null;
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
   vi.unstubAllEnvs();
 });
 
@@ -89,7 +91,7 @@ describe('delayed monitoring bootstrap', () => {
     expect(sentryMock.captureException).toHaveBeenCalledTimes(1);
   });
 
-  it('replays message-only window errors as error messages', async () => {
+  it('replays message-only window errors with their reported location', async () => {
     const mod = await loadMonitoring();
     vi.stubEnv('NEXT_PUBLIC_SENTRY_DSN', DSN);
     mod.startClientMonitoring();
@@ -103,8 +105,27 @@ describe('delayed monitoring bootstrap', () => {
     );
 
     await mod.initializeClientMonitoring();
-    expect(sentryMock.captureMessage).toHaveBeenCalledTimes(1);
-    expect(sentryMock.captureMessage).toHaveBeenCalledWith('Script error.', 'error');
+    expect(sentryMock.captureMessage).not.toHaveBeenCalled();
+    expect(sentryMock.captureException).toHaveBeenCalledTimes(1);
+    const replayed = sentryMock.captureException.mock.calls[0]?.[0];
+    expect(replayed).toBeInstanceOf(Error);
+    expect((replayed as Error).message).toBe('Script error.');
+    expect((replayed as Error).stack).toContain('https://cdn.example/app.js:4:9');
+  });
+
+  it('waits for the bounded idle fallback instead of loading on the next macrotask', async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal('requestIdleCallback', undefined);
+    const mod = await loadMonitoring();
+    vi.stubEnv('NEXT_PUBLIC_SENTRY_DSN', DSN);
+    mod.startClientMonitoring();
+
+    await vi.advanceTimersByTimeAsync(10);
+    expect(sentryMock.init).not.toHaveBeenCalled();
+
+    await vi.advanceTimersByTimeAsync(1990);
+    await Promise.resolve();
+    expect(sentryMock.init).toHaveBeenCalledTimes(1);
   });
 
   it('queues and replays unhandled rejections once', async () => {

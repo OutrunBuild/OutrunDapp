@@ -5,6 +5,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 
 import { AccountMenu } from '../../components/global/account-menu';
 import { endDisconnect } from '../../lib/web3/disconnect-guard';
+import { readSessionMarker, rememberSessionMarker } from '../../lib/web3/session-hint';
 
 // Privy/wagmi state: authenticated Google user with an embedded wallet linked.
 const hookState = vi.hoisted(() => ({
@@ -51,6 +52,8 @@ beforeEach(() => {
   hookState.authenticated = true;
   window.localStorage.removeItem('outrun:last-login');
   window.localStorage.removeItem('outrun:wallet-link');
+  window.localStorage.removeItem('outrun:session');
+  document.cookie = 'outrun_session=; path=/; max-age=0';
   endDisconnect();
 });
 
@@ -163,6 +166,16 @@ describe('AccountMenu (connected account dropdown)', () => {
     // No Privy session to revoke: /sessions/logout would return 400.
     expect(hookState.logout).not.toHaveBeenCalled();
     expect(window.localStorage.getItem('outrun:wallet-link')).toBeNull();
+  });
+
+  it('Disconnect clears the first-party session marker', async () => {
+    rememberSessionMarker();
+    expect(readSessionMarker()).toBe(true);
+    render(createElement(AccountMenu, { locale: 'en', display: 'Casey' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Casey' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: /Disconnect/ }));
+    expect(readSessionMarker()).toBe(false);
+    expect(window.localStorage.getItem('outrun:session')).toBeNull();
   });
 
   it('Disconnect calls disconnect + logout', async () => {

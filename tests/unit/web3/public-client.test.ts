@@ -134,6 +134,29 @@ describe('public client RPC failover', () => {
     expect(urls[2]).toContain(PRIMARY_HOST);
   });
 
+  it('tries primary and fallback once when both endpoints fail, with no hidden retry loop', async () => {
+    vi.useFakeTimers();
+    const urls: string[] = [];
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const { url } = parseRpcRequest(input, init);
+      urls.push(url);
+      throw new TypeError('fetch failed');
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const client = await loadArbClient();
+    const settled = client.request({ method: 'eth_blockNumber' }).then(
+      () => 'resolved',
+      () => 'rejected',
+    );
+    await vi.advanceTimersByTimeAsync(10_000);
+
+    await expect(settled).resolves.toBe('rejected');
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(urls[0]).toContain(PRIMARY_HOST);
+    expect(urls[1]).toContain(FALLBACK_HOST);
+  });
+
   it('does not fail over on an application revert', async () => {
     const urls: string[] = [];
     const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {

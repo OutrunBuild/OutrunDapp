@@ -207,6 +207,43 @@ describe('VerseTabs lazy panels', () => {
     expect(loadTab).toHaveBeenCalledTimes(2);
   });
 
+  it('reloads the active hidden panel when a fresh server render arrives after a write bump', async () => {
+    const loadTab = vi
+      .fn()
+      .mockResolvedValueOnce(createElement('div', {}, 'VAULT_BEFORE'))
+      .mockResolvedValueOnce(createElement('div', {}, 'VAULT_STALE_RELOAD'))
+      .mockResolvedValueOnce(createElement('div', {}, 'VAULT_SERVER_FRESH'));
+    const view = render(
+      createElement(VerseTabs, {
+        locale: 'en',
+        cacheKey: 'scope-1',
+        children: { liquidity: LIQUIDITY },
+        loadTab,
+      }),
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Yield Vault' }));
+    await waitFor(() => expect(screen.getByText('VAULT_BEFORE')).toBeDefined());
+
+    await act(async () => {
+      notifyVerseWrite();
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(screen.getByText('VAULT_STALE_RELOAD')).toBeDefined());
+
+    view.rerender(
+      createElement(VerseTabs, {
+        locale: 'en',
+        cacheKey: 'scope-1',
+        children: { liquidity: createElement('div', {}, 'LIQUIDITY_REFRESHED') },
+        loadTab,
+      }),
+    );
+    await waitFor(() => expect(screen.getByText('VAULT_SERVER_FRESH')).toBeDefined());
+    expect(loadTab).toHaveBeenCalledTimes(3);
+    expect(screen.queryByText('VAULT_STALE_RELOAD')).toBeNull();
+  });
+
   it('runs sequential background prefetch when Save-Data is off and first paint is fast', async () => {
     vi.useFakeTimers();
     setConnection(false);

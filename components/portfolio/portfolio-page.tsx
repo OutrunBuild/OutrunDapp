@@ -20,27 +20,15 @@ import {
 import { getChainConfig } from '@/lib/web3/chains'
 
 import { OutrunShell } from '../global/app-shell'
-import { getCopy } from '../global/copy'
-import { ConnectWalletCta, ExploreCta } from '../global/connect-wallet-cta'
 import { TransferArrivalToast } from '../global/transfer-arrival-toast'
 import { TransferWindow } from '../global/transfer-status-dialog'
 import { PortfolioSectionAnchorCleanup } from './section-anchor-cleanup'
-import { UserDataGate } from '../global/user-data-gate'
+import { PortfolioConnectHandoff } from './portfolio-connect-handoff'
+import { portfolioConnectedView } from './portfolio-connected-view'
 import type { ProtectionExitContext } from './protection-exit-dialog'
 import { protectionExitKey } from './protection-exit-key'
 import type { AssetRowView } from './assets-zone'
-import {
-  LiveActionZone,
-  LiveAssetsZone,
-  LiveNetWorthHero,
-  LiveSavingsZone,
-  LiveSignalStrip,
-  LiveStakedPositionsZone,
-  LiveVaultZone,
-} from './live-zones'
-import { PortfolioZoneTabs } from './portfolio-zone-tabs'
 import { verseScanHeads } from './verse-scan-heads'
-import { ParticipationsZone } from './participations-zone'
 
 /**
  * /portfolio, four sections: (1) to-do (only overdue items with consequences,
@@ -58,36 +46,19 @@ import { ParticipationsZone } from './participations-zone'
  * the page head (ConnectWalletCta).
  */
 export async function PortfolioPage({ locale }: { locale: Locale }) {
-  const copy = getCopy(locale).portfolio
   // The account cookie is the server's connection signal (written on connect, cleared on
   // disconnect, each followed by router.refresh()). Without it the personal subtree is hidden by
   // UserDataGate in the client anyway — returning only the public shell here keeps the personal
-  // getters, verse scans and their props out of the SSR reads and the RSC payload.
+  // getters, verse scans and their props out of the SSR reads and the RSC payload. The handoff
+  // client component renders the page head / loading face between a client-side connect and
+  // that refresh landing, recovers the cookie sync if it is missing, and falls back to the
+  // on-demand connected view when the cookie cannot be stored.
   const connectedAccount = await getConnectedAccount()
   if (!connectedAccount) {
     const displayAccount = await getDisplayAccount()
     return (
       <OutrunShell locale={locale} current="portfolio" accountAddress={displayAccount.address}>
-        <header className="page-intro">
-          <div>
-            <h1 className="ax-fault-title">
-              {copy.title}
-              <span
-                className="ax-fault-title__chroma"
-                data-dup={copy.title}
-                aria-hidden="true"
-              />
-              <span
-                className="ax-fault-title__rip"
-                data-dup={copy.title}
-                aria-hidden="true"
-              />
-            </h1>
-            <p>{copy.sub}</p>
-          </div>
-        </header>
-        <ConnectWalletCta locale={locale} />
-        <ExploreCta locale={locale} />
+        <PortfolioConnectHandoff locale={locale} />
         <TransferWindow locale={locale} />
         <TransferArrivalToast locale={locale} />
         <PortfolioSectionAnchorCleanup />
@@ -197,7 +168,6 @@ export async function PortfolioPage({ locale }: { locale: Locale }) {
   // probe re-reads the struct before trusting it). One head per (verse, chain) row — user
   // ledgers are chain-local, so each row scans on its own chain (verseScanHeads).
   const verseHeads = verseScanHeads(chainVerses)
-  const participationCandidates = verseHeads
   const hasZoneData =
     actions.length > 0 ||
     assets.length > 0 ||
@@ -208,130 +178,26 @@ export async function PortfolioPage({ locale }: { locale: Locale }) {
 
   return (
     <OutrunShell locale={locale} current="portfolio" accountAddress={displayAccount.address}>
-      <header className="page-intro">
-        <div>
-          <h1 className="ax-fault-title">
-            {copy.title}
-            <span
-              className="ax-fault-title__chroma"
-              data-dup={copy.title}
-              aria-hidden="true"
-            />
-            <span
-              className="ax-fault-title__rip"
-              data-dup={copy.title}
-              aria-hidden="true"
-            />
-          </h1>
-          <p>{copy.sub}</p>
-          <UserDataGate>
-            {/* Live strip: the counts swap to the probe's derived to-do rows once landed;
-                the server render keeps the SSR counts (the probe only adds connected-wallet rows) */}
-            <LiveSignalStrip
-              locale={locale}
-              ssrSignals={signals}
-              usdPrices={usdPrices}
-              verseHeads={verseHeads}
-              graphEndpoints={graphEndpoints}
-            />
-          </UserDataGate>
-        </div>
-        <UserDataGate>
-          {/* Live hero: wallet/savings legs swap to the ledger probe's rows once they land;
-              the server render keeps the SSR samples (the probe only adds connected-wallet rows) */}
-          <LiveNetWorthHero
-            locale={locale}
-            ssrWalletUsd={walletUsd}
-            ssrSavingsUsd={savingsUsd}
-            usdPrices={usdPrices}
-            verseHeads={verseHeads}
-            graphEndpoints={graphEndpoints}
-            chains={chains}
-          />
-        </UserDataGate>
-      </header>
-
-      {/* The only action below the page head when there is no user participation (disappears
-          along with the data cards once connected); connected with every zone empty, the
-          explore CTA takes that slot instead */}
-      <ConnectWalletCta locale={locale} />
-      {!hasZoneData ? <ExploreCta locale={locale} /> : null}
-
-      {/* Mobile zone tab deck: ≤54rem sticky four-segment tabs, one zone shown at a
-          time, zero change on desktop; hides along with the four sections when there is no user
-          participation — including when every zone's data is empty */}
-      <UserDataGate>
-        {/* hasZoneData keeps the sample semantics (ExploreCta's !hasZoneData face unchanged);
-            the server carries no account data, so the deck also renders for the client-side
-            participation scan — every zone self-hides when empty */}
-        {hasZoneData || participationCandidates.length > 0 ? (
-        <PortfolioZoneTabs
-        locale={locale}
-          initialZone={actions.length > 0 ? 'action' : 'money'}
-          ssrActions={actions}
-          ssrSignals={signals}
-          usdPrices={usdPrices}
-          verseHeads={verseHeads}
-          graphEndpoints={graphEndpoints}
-        >
-        {{
-          action: (
-            <LiveActionZone
-              locale={locale}
-              ssrActions={actions}
-              protectionExits={protectionExits}
-              usdPrices={usdPrices}
-              verseHeads={verseHeads}
-              graphEndpoints={graphEndpoints}
-            />
-          ),
-          money: (
-            <>
-              <LiveAssetsZone
-                locale={locale}
-                ssrAssets={assets}
-                chains={chains}
-                ssrReserveBalances={reserveBalances}
-                usdPrices={usdPrices}
-                verseHeads={verseHeads}
-              graphEndpoints={graphEndpoints}
-              />
-              <LiveSavingsZone
-                locale={locale}
-                ssrRows={usrSavings}
-                ssrUAssetBalances={uAssetBalances}
-                usdPrices={usdPrices}
-                verseHeads={verseHeads}
-              graphEndpoints={graphEndpoints}
-              />
-            </>
-          ),
-          positions: (
-            <>
-              <LiveStakedPositionsZone
-                locale={locale}
-                ssrRows={cdpPositions}
-                ssrUAssetBalances={uAssetBalances}
-                usdPrices={usdPrices}
-                verseHeads={verseHeads}
-              graphEndpoints={graphEndpoints}
-              />
-              <LiveVaultZone
-                locale={locale}
-                ssrRows={vaultRows}
-                usdPrices={usdPrices}
-                verseHeads={verseHeads}
-              graphEndpoints={graphEndpoints}
-              />
-            </>
-          ),
-          participations: (
-            <ParticipationsZone locale={locale} rows={participationRows} candidates={participationCandidates} />
-          ),
-        }}
-        </PortfolioZoneTabs>
-        ) : null}
-      </UserDataGate>
+      {portfolioConnectedView({
+        locale,
+        signals,
+        actions,
+        assets,
+        usrSavings,
+        chains,
+        reserveBalances,
+        usdPrices,
+        vaultRows,
+        cdpPositions,
+        participationRows,
+        protectionExits,
+        hasZoneData,
+        verseHeads,
+        graphEndpoints,
+        uAssetBalances,
+        walletUsd,
+        savingsUsd,
+      })}
       {/* Page-level overlays: the notice and the status window must survive the mobile deck
           hiding a zone wrap, and an empty zone must stay collapsed. */}
       <TransferWindow locale={locale} />

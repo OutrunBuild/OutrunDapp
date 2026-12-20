@@ -33,6 +33,8 @@
 
 渲染边界：三分区主体 RSC（Graph）；每卡片操作=Client 岛；EF-3/EF-4 就地展开复用动线组件。
 
+连接过渡（`components/portfolio/portfolio-connect-handoff.tsx`）：无账号 cookie 时服务端只返回公共壳（页头+连接 CTA），不读个人 getter、不序列化个人子树；客户端连接后、cookie-gated `router.refresh()` 落地前显示 A13 loading 骨架（不显示空态 CTA）；cookie 缺失时同一格式补写并刷新一次，cookie 不可写或刷新未落地时经 server action `loadPortfolioConnectedView` 按需返回同一 connected view（仅公共输入，个人数值仍由账户键客户端探针读取；强制挂载分区 deck 以让各 zone 自隐藏），失败显示 A15 错误+重试。
+
 ## 4. URL 状态
 
 无分区 URL 参数；深链走 `#pf-*` 页内锚点（KPI 芯片/待办卡目标）与移动端分区页签；节点只是导航——点击后滚动到分区即清掉 hash（目标分区结构上不存在，如待办为 0 时也清），直接带 `#pf-*` 打开则在挂载后清理；`?claimable=1` 默认凭证页签；金库深链=`?tab=vault&action=withdraw`（落 verse 详情页）。
@@ -51,7 +53,7 @@ A1 rendered-here（引导连接后显示个性化分区）；A3 not-rendered（�
 
 ## 8. 错误恢复
 
-某链 RPC 失败：该链区标注错误+重试，其余链不受影响（分区隔离）；Graph 降级：余额/待办照常（RPC），历史类隐藏+说明。
+某链 RPC 失败：该链区标注错误+重试，其余链不受影响（分区隔离）；Graph 降级：余额/待办照常（RPC），历史类隐藏+说明。连接过渡 fallback 读取失败：页内 `role=alert` 错误+重试，不白屏。
 
 ## 9. 视觉证据
 

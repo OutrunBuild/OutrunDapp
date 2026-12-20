@@ -34,7 +34,9 @@ function scheduleIdle(task: () => void): () => void {
       window.cancelIdleCallback(id);
     };
   }
-  const id = window.setTimeout(task, 0);
+  // Bounded idle approximation for browsers without requestIdleCallback: wait out the same
+  // upper bound instead of racing hydration/LCP on the next macrotask.
+  const id = window.setTimeout(task, INIT_IDLE_TIMEOUT_MS);
   return () => {
     window.clearTimeout(id);
   };
@@ -50,7 +52,12 @@ function replayQueuedErrors(sentry: MonitoringSdk, queued: readonly QueuedEarlyE
       if (item.error !== undefined && item.error !== null) {
         sentry.captureException(item.error);
       } else if (item.message) {
-        sentry.captureMessage(item.message, 'error');
+        const error = new Error(item.message);
+        const location = [item.filename, item.lineno, item.colno]
+          .filter((part) => part !== undefined && part !== '')
+          .join(':');
+        if (location) error.stack = `${error.name}: ${item.message}\n    at ${location}`;
+        sentry.captureException(error);
       }
     } catch {
       // Replay must not stop later queued events or page boot.

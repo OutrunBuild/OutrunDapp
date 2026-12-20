@@ -1,13 +1,49 @@
 'use server';
 
-// On-demand cross-chain account reads. Genesis settles per chain, and the wallet provider
-// only serves the wallet's CURRENT chain — an all-chain personal figure therefore needs the
-// server's per-chain RPC access for the sibling legs. This is an explicit client-initiated
-// action (never part of the SSR tree), reading exactly the accounts' genesis funds for the
-// verse's landed chains, nothing else.
+// Pure server-side reads the Verse page cannot do through the wallet provider: per-chain
+// genesis funds for sibling legs, settlement/unlock timestamps and claim records for log-range
+// reads, plus the lightweight metadata title lookup. All stay on the existing RPC/Graph
+// repositories (never a second data source) and validate ids before touching a chain.
 
 import { getOnchainRepository } from '@/lib/data/repository';
+import { getGraphRepository, type VerseSummaryView } from '@/lib/data/graph/graph-repository';
+import { CHAIN_IDS, MAINNET_CHAIN_IDS, REGISTRATION_HUB_CHAIN_ID } from '@/lib/web3/chains';
 import { getVerseLockedAt, getVerseUnlockedAt } from './onchain-source';
+
+// Same indexed chain set and order as onchain-source's readVerseCopies (TESTNETS): the first
+// landed copy's omnichainIds[0] selects the governance chain below.
+const TESTNETS = (CHAIN_IDS as readonly number[]).filter(
+  (id) => !(MAINNET_CHAIN_IDS as readonly number[]).includes(id),
+);
+
+/** Lightweight title read for generateMetadata: the canonical copy's name without loadVerse's
+ *  stage/financials/market-cap overlay. Resolves the copy with the same rule as
+ *  `getVerse(verseId, undefined)` (governance-chain copy first, else the first landed copy) and
+ *  hits the same per-chain Graph detail cache key, so it shares the page's in-flight query and
+ *  never adds a second data source or freshness tier. Null for an unknown/unreadable verse. */
+export async function readVerseTitle(verseId: string): Promise<string | null> {
+  const match = /^(?:verse-)?(\d+)$/i.exec(verseId);
+  if (!match) return null;
+  const digits = match[1].replace(/^0+(?=\d)/, '');
+  const id = BigInt(digits);
+  const graph = getGraphRepository();
+  const details = await Promise.all(
+    TESTNETS.map(async (chainId) => ({
+      chainId,
+      result: await graph.getVerseDetail(chainId, id),
+    })),
+  );
+  const landed: Array<{ chainId: number; view: VerseSummaryView }> = [];
+  for (const entry of details) {
+    if (entry.result.status === 'ok' && entry.result.data != null) {
+      landed.push({ chainId: entry.chainId, view: entry.result.data });
+    }
+  }
+  if (landed.length === 0) return null;
+  const governanceChain = Number(landed[0]!.view.omnichainIds[0] ?? REGISTRATION_HUB_CHAIN_ID);
+  const canonical = landed.find((entry) => entry.chainId === governanceChain) ?? landed[0]!;
+  return canonical.view.name;
+}
 
 /** Per-chain equivalent genesis funds (uAsset 18-dec base units, string-serialized) for one
  *  account across the verse's landed chains. A chain whose read fails is absent from the map —

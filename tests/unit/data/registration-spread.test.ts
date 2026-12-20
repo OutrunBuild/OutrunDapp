@@ -40,6 +40,7 @@ vi.mock('@/lib/web3/chains', async (importOriginal) => {
 });
 
 import { readHubSymbolRegistration, readRegistrationSpread } from '@/lib/data/registration-spread';
+import { invalidateVerseConfig } from '@/lib/data/onchain-source';
 
 beforeEach(() => {
   chainState.read.mockReset();
@@ -65,6 +66,41 @@ describe('readRegistrationSpread', () => {
       { chainId: 11155111, registered: true },
       { chainId: 84532, registered: true },
     ]);
+  });
+
+  it('caches a landed chain on the 30s config tier and retries unlanded chains', async () => {
+    chainState.read.mockResolvedValue(0);
+    await expect(readRegistrationSpread('101', [11155111])).resolves.toEqual([
+      { chainId: 11155111, registered: true },
+    ]);
+    await expect(readRegistrationSpread('101', [11155111])).resolves.toEqual([
+      { chainId: 11155111, registered: true },
+    ]);
+    expect(chainState.read).toHaveBeenCalledTimes(1);
+
+    chainState.read.mockReset();
+    chainState.read.mockRejectedValue(new Error('InvalidVerseId'));
+    await expect(readRegistrationSpread('102', [11155111])).resolves.toEqual([
+      { chainId: 11155111, registered: false },
+    ]);
+    await expect(readRegistrationSpread('102', [11155111])).resolves.toEqual([
+      { chainId: 11155111, registered: false },
+    ]);
+    expect(chainState.read).toHaveBeenCalledTimes(2);
+  });
+
+  it('drops the cached landing on post-write verse invalidation', async () => {
+    chainState.read.mockResolvedValue(0);
+    await expect(readRegistrationSpread('103', [84532])).resolves.toEqual([
+      { chainId: 84532, registered: true },
+    ]);
+    expect(chainState.read).toHaveBeenCalledTimes(1);
+
+    invalidateVerseConfig('103');
+    await expect(readRegistrationSpread('103', [84532])).resolves.toEqual([
+      { chainId: 84532, registered: true },
+    ]);
+    expect(chainState.read).toHaveBeenCalledTimes(2);
   });
 
   it('reads an unconfigured chain as not registered instead of throwing', async () => {

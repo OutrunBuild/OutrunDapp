@@ -182,18 +182,31 @@ if (existsSync('components')) {
   // purpose: a runtime test can only pin the consumers it knows, while an import allowlist keeps
   // the roster closed for new files.
   const PRIVY_ALLOWED = new Map([
-    ['components/global/use-privy-wallet.ts', 'seam for the hooks that warn outside PrivyProvider'],
-    ['components/global/web3-providers.tsx', 'provider shell'],
-    ['lib/web3/active-provider.ts', 'provider config factory'],
-    ['components/global/login-session-restore.tsx', 'mounted in the PrivyProvider branch only'],
-    ['components/global/wallet-selector-dialog.tsx', 'mounted behind the isWeb3Configured gate'],
-    ['components/global/account-menu.tsx', 'mounted behind connected && isWeb3Configured()'],
-    ['components/global/account-dialog.tsx', 'opened from the connected account menu only'],
-    // state reads: the SDK context default answers outside PrivyProvider
-    // (tests/unit/web3/privy-out-of-provider.test.ts)
-    ['components/global/wallet-control.tsx', 'state read'],
-    ['components/global/use-account-center.ts', 'state read'],
-    ['components/global/use-privy-availability.ts', 'state read'],
+    // Lazy wallet island: the only production entry point that mounts Privy/wagmi. It is
+    // loaded by dynamic import after first paint (wallet-island-loader), so no SDK value
+    // reaches the initial client chunk; its children may call SDK hooks directly.
+    [
+      'components/global/web3-wallet-island.tsx',
+      'lazy wallet island leaf: PrivyProvider + Privy/Wagmi providers + restores + wallet UI (dynamic import only)',
+    ],
+    [
+      'components/global/account-center-runtime.tsx',
+      'real AccountCenter runtime and bridge, mounted inside the lazy wallet island only',
+    ],
+    [
+      'lib/web3/wallet-provider-config.ts',
+      'wallet island provider config factory (Privy/wagmi config), imported only by the island',
+    ],
+    ['components/global/login-session-restore.tsx', 'mounted inside the lazy wallet island only'],
+    ['components/global/wallet-selector-dialog.tsx', 'mounted inside the lazy wallet island only'],
+    ['components/global/account-menu.tsx', 'portaled inside the lazy wallet island when connected'],
+    [
+      'components/global/account-dialog.tsx',
+      'opened from the connected account menu inside the island only',
+    ],
+    // State reads: the SDK context default answers under the island (and outside
+    // PrivyProvider in tests, tests/unit/web3/privy-out-of-provider.test.ts).
+    ['components/global/use-privy-availability.ts', 'island state read of Privy boot availability'],
   ]);
   // Any SDK specifier, sub-paths included: @privy-io/react-auth/hooks is a documented entry point.
   const PRIVY_SPECIFIER = `['"]@privy-io\\/[^'"]+['"]`;

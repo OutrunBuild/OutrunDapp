@@ -1,10 +1,12 @@
 import type { Metadata, Viewport } from 'next';
+import { cookies } from 'next/headers';
 
 import { productFontClassName } from '@/components/design-system/fonts';
 import { FontPreloadLinks } from '@/components/design-system/font-preload';
 import { getCopy } from '@/components/global/copy';
 import { Web3Providers } from '@/components/global/web3-providers';
 import { getDisplayLocale } from '@/lib/locale';
+import { hasServerSessionHint, SESSION_MARKER_COOKIE } from '@/lib/web3/session-hint';
 
 import './globals.css';
 
@@ -41,7 +43,11 @@ export default async function RootLayout({
   // (dialogs mount on document.body), app/not-found.tsx and the route-level app/error.tsx have no
   // closer declaration and inherit this value (global-error replaces the whole document and
   // declares its own); the .outrun-site subtree re-declares it for the language-specific CSS hooks.
-  const locale = await getDisplayLocale();
+  const [locale, cookieStore] = await Promise.all([getDisplayLocale(), cookies()]);
+  const initialSessionHint = hasServerSessionHint({
+    session: cookieStore.get(SESSION_MARKER_COOKIE)?.value,
+    account: cookieStore.get('outrun_account')?.value,
+  });
 
   return (
     <html
@@ -76,7 +82,9 @@ export default async function RootLayout({
             </filter>
           </defs>
         </svg>
-        <Web3Providers>{children}</Web3Providers>
+        <Web3Providers locale={locale} initialSessionHint={initialSessionHint}>
+          {children}
+        </Web3Providers>
         {/* Site-wide CRT scanlines, mounted at body level: a single horizontal-stripe component — when it
             hung at the end of the shell, dialog portals (mounted on body, z-50) painted above it and missed the film; at body level
             z-overlay covers all content including dialogs, so pages and dialogs share one film */}

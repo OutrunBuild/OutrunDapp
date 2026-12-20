@@ -1,37 +1,9 @@
 'use client';
 
-import { createContext, useCallback, useContext, useEffect, useState } from 'react';
-import { useRouter } from 'next/navigation';
-import { useAccount, useSwitchChain } from 'wagmi';
-import { usePrivy } from '@privy-io/react-auth';
+import { createContext, useContext } from 'react';
 
 import type { AccountEvent } from '@/lib/web3/account';
-import {
-  getActiveEip1193Provider,
-  setActiveEip1193Provider,
-  type Eip1193ProviderLike,
-} from '@/lib/web3/active-provider';
-import { readWalletLink, rememberWalletLink } from '@/lib/web3/session-hint';
-import { rememberChainPreference } from '@/lib/web3/chain-preference';
-import { rememberLastLogin } from '@/lib/web3/login-identity';
 import type { PrivyAvailability } from '@/lib/web3/privy-availability';
-
-import { openWalletSelector } from './wallet-selector-dialog';
-import { usePrivyAvailability } from './use-privy-availability';
-
-// The wagmi connector settles its switch only when a chainChanged event (or its own
-// eth_chainId re-read) confirms the target chain; a wallet that answers the request
-// without switching would pend forever. The deadline bounds that wait at the app's
-// only seam around the connector, generous enough for slow user approval.
-const SWITCH_CHAIN_DEADLINE_MS = 15_000;
-
-// A wallet (the Privy embedded track) can resolve the switch request while its
-// eth_chainId / chainChanged reflections still lag, which once misclassified a real
-// switch as failed and left wallet, wagmi cache and preference each holding a
-// different chain. Success is therefore decided by polling the LIVE provider chain,
-// and wagmi's cache is forced to converge afterwards — never trusted directly.
-const SWITCH_LIVE_POLL_MS = 300;
-const SWITCH_LIVE_POLLS = 12;
 
 export type AccountCenter = {
   source: 'real' | 'harness';
@@ -92,12 +64,11 @@ export type SessionRestoreSignals = {
 /**
  * Whether the wallet button must keep its placeholder instead of releasing it.
  *
- * Privy boot is covered by `!ready`. Two restore windows remain: the wallet link
- * after Privy auth (setActiveWallet retries, or wagmi reconnecting an injected
- * wallet), and the MetaMask path, which has no Privy auth — its persisted wagmi
- * connection is restored asynchronously after hydration, so `storedSession` holds
- * the skeleton until it lands. A visitor with neither releases immediately; the 7s
- * link budget caps every window so a wedged restore degrades to the Login button.
+ * Returning sessions hold the skeleton while Privy auth or the wallet link lands
+ * (authenticated/wagmi reconnecting/OAuth landing) or while a first-party session hint
+ * (`storedSession`) is pending; anonymous visitors keep the clickable Login button
+ * through background warm. The 7s link budget caps every window so a wedged restore
+ * degrades to the Login button.
  */
 export function resolveSessionRestoring(signals: SessionRestoreSignals): boolean {
   if (signals.isConnected || signals.restoreWindowClosed) return false;
@@ -109,182 +80,10 @@ export function resolveSessionRestoring(signals: SessionRestoreSignals): boolean
   );
 }
 
-function useRealAccountCenter(): AccountCenter {
-  const { address, chainId: walletChainId, connector, isConnected, status } = useAccount();
-  const { authenticated } = usePrivy();
-  const privyAvailability = usePrivyAvailability();
-  const { switchChainAsync } = useSwitchChain();
-  // Restore-window deadline: the link effect retries setActiveWallet every 500ms up
-  // to 12 tries (login-session-restore.ts), so 7s covers the full retry budget plus
-  // slack. Past it, a session that never lands degrades to the Login button instead
-  // of holding the skeleton forever.
-  const [restoreWindowClosed, setRestoreWindowClosed] = useState(false);
-  useEffect(() => {
-    const timer = window.setTimeout(() => setRestoreWindowClosed(true), 7000);
-    return () => window.clearTimeout(timer);
-  }, []);
-  // Captured once at first client render: after the callback lands, Privy strips
-  // the params and the (authenticated && !isConnected) disjunct carries the window.
-  const [oauthLanding] = useState(() =>
-    typeof window === 'undefined' ? false : isPrivyOAuthLanding(window.location.search),
-  );
-  // Read live (not captured): Privy clears its credentials and Disconnect clears the
-  // badge synchronously, so an intentional logout cannot keep the skeleton up.
-  const sessionRestoring = resolveSessionRestoring({
-    authenticated,
-    isConnected,
-    status,
-    oauthLanding,
-    storedSession: readWalletLink() !== null,
-    restoreWindowClosed,
-  });
-
-  // Account propagation to the server: the onchain adapter's account-scoped reads (wallet
-  // balances, faucet my-balances) follow this cookie; router.refresh() re-renders the RSC
-  // data so the connected wallet's values replace the accountless view. Referral KPI reads
-  // are still accountless (getReferral passes the zero address), so this does not move them.
-  const router = useRouter();
-  useEffect(() => {
-    const cookieName = 'outrun_account=';
-    const current =
-      document.cookie
-        .split(/;\s*/)
-        .find((entry) => entry.startsWith(cookieName))
-        ?.slice(cookieName.length) ?? '';
-    if (current === (address ?? '')) return;
-    // `secure` on both writes (set and clear): the address must only travel over HTTPS, matching
-    // the HSTS production origin; a plain-http origin that is not localhost cannot store it.
-    if (address) {
-      document.cookie = `${cookieName}${address}; path=/; samesite=lax; secure`;
-    } else {
-      document.cookie = `${cookieName}; path=/; max-age=0; samesite=lax; secure`;
-    }
-    router.refresh();
-  }, [address, router]);
-
-  const dispatchAccount = useCallback((_event: AccountEvent) => undefined, []);
-
-  const connectAction = useCallback(() => openWalletSelector(), []);
-  // Wallet chain switch: resolves true on success, false on failure (user refusal,
-  // unsupported chain, or a deadline without a confirmed switch). Failures surface as
-  // switchChainError with retry copy. Rejections keep the current chain; nothing
-  // here writes URL state.
-  const [switchChainError, setSwitchChainError] = useState<string | null>(null);
-  const clearSwitchChainError = useCallback(() => setSwitchChainError(null), []);
-  const switchChainAction = useCallback(
-    async (chainId: number): Promise<boolean> => {
-      const readLiveChainId = () => {
-        const provider = getActiveEip1193Provider();
-        return provider
-          ? provider
-              .request({ method: 'eth_chainId' })
-              .then((value) => Number.parseInt(String(value), 16))
-              .catch(() => null)
-          : Promise.resolve(null);
-      };
-      let deadline: number | undefined;
-      try {
-        // A 4001 rejection is final (the user said no — the wallet cannot have moved);
-        // any other throw still falls through to the live poll, because a wallet-side
-        // transient may have switched before failing the read-back.
-        await Promise.race([
-          switchChainAsync({ chainId }).catch((error: unknown) => {
-            if ((error as { code?: number }).code === 4001) throw error;
-          }),
-          new Promise<'deadline'>((resolve) => {
-            deadline = window.setTimeout(() => resolve('deadline'), SWITCH_CHAIN_DEADLINE_MS);
-          }),
-        ]);
-      } catch {
-        setSwitchChainError('switch-failed');
-        return false;
-      } finally {
-        window.clearTimeout(deadline);
-      }
-      // The live provider chain is the only verdict: the connector's resolve, wagmi's
-      // cache and the wallet's own event reflections all lag on the embedded track.
-      for (let poll = 0; poll < SWITCH_LIVE_POLLS; poll += 1) {
-        if ((await readLiveChainId()) === chainId) {
-          // Force wagmi's cache to converge: a switch to the chain the wallet already
-          // sits on resolves silently (no prompt) and the connector's eth_chainId
-          // re-read emits the change event. Fire-and-forget — the live chain is
-          // already confirmed, and a wedged connector must not hold success hostage.
-          if (walletChainId !== chainId) {
-            void switchChainAsync({ chainId }).catch(() => {});
-          }
-          rememberChainPreference(chainId);
-          setSwitchChainError(null);
-          return true;
-        }
-        await new Promise((resolve) => window.setTimeout(resolve, SWITCH_LIVE_POLL_MS));
-      }
-      setSwitchChainError('switch-failed');
-      return false;
-    },
-    [switchChainAsync, walletChainId],
-  );
-
-  // Back the provider registry from the active connector (drives capability reads).
-  useEffect(() => {
-    let cancelled = false;
-    if (!connector) {
-      setActiveEip1193Provider(null);
-      return;
-    }
-    connector
-      .getProvider()
-      .then((provider) => {
-        if (cancelled) return;
-        setActiveEip1193Provider(
-          provider !== null &&
-            typeof provider === 'object' &&
-            typeof (provider as { request?: unknown }).request === 'function'
-            ? (provider as Eip1193ProviderLike)
-            : null,
-        );
-      })
-      .catch(() => {
-        if (!cancelled) setActiveEip1193Provider(null);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [connector]);
-
-  // Record the injected link as soon as it is live. wagmi's persisted connection is
-  // wiped at config creation (see lib/web3/session-hint.ts), so this marker is what
-  // the next load restores from; it also pins the identity label to the address.
-  useEffect(() => {
-    if (!isConnected || !address || connector?.id !== 'io.metamask') return;
-    rememberWalletLink('metamask');
-    rememberLastLogin('metamask');
-  }, [isConnected, address, connector]);
-
-  return {
-    source: 'real',
-    connected: isConnected && !!address,
-    address: address ?? null,
-    reportProviderLimitation: () => undefined,
-    dispatchAccount,
-    connectAction,
-    switchChainAction,
-    switchChainError,
-    clearSwitchChainError,
-    sessionRestoring,
-    privyAvailability,
-  };
-}
-
 /** The single AccountCenter instance, hosted by AccountCenterProvider (web3-providers shell). */
 export const AccountCenterContext = createContext<AccountCenter | null>(null);
 
-/**
- * Provider-only instance runner: consumer code goes through useAccountCenter (context
- * read), never calls this directly.
- */
-export const useAccountCenterImpl = useRealAccountCenter;
-
-/** Unified account view: the real wallet hooks. */
+/** Unified account view: the public shell context, fed by the lazy wallet island. */
 export function useAccountCenter(): AccountCenter {
   const shared = useContext(AccountCenterContext);
   if (shared === null) {

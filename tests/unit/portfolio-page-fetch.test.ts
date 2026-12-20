@@ -8,6 +8,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { UserDataGate } from '@/components/global/user-data-gate';
 import { PortfolioPage } from '@/components/portfolio/portfolio-page';
+import { PortfolioConnectHandoff } from '@/components/portfolio/portfolio-connect-handoff';
 import { PortfolioZoneTabs } from '@/components/portfolio/portfolio-zone-tabs';
 import type { PolPosition, PortfolioAction, PsmPair, WalletAsset } from '@/lib/data/site-data';
 
@@ -199,6 +200,8 @@ describe('PortfolioPage read fan-out', () => {
     expect(reads.started).toEqual(['getDisplayAccount']);
     expect(findAll(tree, UserDataGate)).toEqual([]);
     expect(findAll(tree, PortfolioZoneTabs)).toEqual([]);
+    // The public shell still carries the client handoff (loading/recovery bridge).
+    expect(findAll(tree, PortfolioConnectHandoff)).toHaveLength(1);
   });
 
   it('reads every protection exit together and skips the POL read of a verse that did not load', async () => {

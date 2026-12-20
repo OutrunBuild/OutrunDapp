@@ -320,4 +320,25 @@ describe('shared portfolio ledger scope cache', () => {
     expect(mocks.probeRuns).toHaveLength(3);
     errorSpy.mockRestore();
   });
+
+  it('a chain that failed transiently retries when a new subscriber joins the same scope', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    mocks.chainIds = [SEPOLIA, ARBITRUM];
+    mocks.failChain = ARBITRUM;
+    const first = render(createElement(Harness, {}));
+    await waitFor(() => expect(readState(first.container).chains).toEqual([SEPOLIA]));
+    expect(mocks.probeRuns).toHaveLength(1);
+    expect(mocks.probeRuns[0]?.endpoint).toBe(DEFAULT_ENDPOINTS[SEPOLIA]);
+    expect(errorSpy).toHaveBeenCalledOnce();
+
+    // Same inputs (same scope key, no writeNonce bump): the new subscriber's effect joins the
+    // existing scope and retries only the chain that failed — SEPOLIA is not re-probed.
+    mocks.failChain = null;
+    const second = render(createElement(Harness, {}));
+    await waitFor(() => expect(readState(second.container).chains).toEqual([ARBITRUM, SEPOLIA]));
+    await waitFor(() => expect(readState(first.container).chains).toEqual([ARBITRUM, SEPOLIA]));
+    expect(mocks.probeRuns).toHaveLength(2);
+    expect(mocks.probeRuns.map((run) => run.endpoint)).toEqual([DEFAULT_ENDPOINTS[SEPOLIA], null]);
+    errorSpy.mockRestore();
+  });
 });

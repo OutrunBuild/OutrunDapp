@@ -6,7 +6,6 @@ import Link from 'next/link'
 import { useAccount, useConnections, useDisconnect } from 'wagmi'
 import { useLogout, usePrivy, useWallets } from '@privy-io/react-auth'
 
-import { Button } from '@/components/ui/button'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -18,7 +17,7 @@ import { Separator } from '@/components/ui/separator'
 import type { Locale } from '@/lib/data/site-data'
 import { readLastLogin, forgetLastLogin, resolveLoginIdentity } from '@/lib/web3/login-identity'
 import { beginDisconnect, endDisconnect } from '@/lib/web3/disconnect-guard'
-import { forgetWalletLink } from '@/lib/web3/session-hint'
+import { forgetSessionMarker, forgetWalletLink } from '@/lib/web3/session-hint'
 
 import { AccountDialog } from './account-dialog'
 import { getCopy } from './copy'
@@ -73,8 +72,10 @@ export function AccountMenu({
     // the stale session cannot re-link, and an explicit login action releases it
     // (startOAuth / connectMetamask call endDisconnect).
     beginDisconnect()
-    // The injected link must not be restored on the next load after an explicit exit.
+    // The injected link and live-session marker must not be restored on the next
+    // load after an explicit exit.
     forgetWalletLink()
+    forgetSessionMarker()
     // Clear the last-used badge first: display-layer hygiene so the logged-out
     // header falls back to the address path. (What actually blocks the social
     // path is the disconnect-all below emptying the address plus the dialog
@@ -161,25 +162,4 @@ export function AccountMenu({
   )
 }
 
-/** Hydrating placeholder: same footprint as the connected button, structure-
- * faithful skeleton (state-matrix D1) with the accent chrome dropped while
- * Privy restores — `data-restoring` pins border/content to the gray degrade
- * family (a yellow action light on a control that cannot act yet is false
- * signaling); icon + word-scale label-slot bar breathe as one cluster, so the
- * restore window reads as loading, not a broken render. The bar is decorative
- * (aria-hidden); the accessible name stays on the button's aria-label. */
-export function AccountPlaceholder({ label }: { label: string }) {
-  return (
-    <Button
-      type="button"
-      size="default"
-      className="wallet-control ax-ghost-cta"
-      data-restoring
-      disabled
-      aria-label={label}
-    >
-      <CircleUserRound data-icon="inline-start" aria-hidden="true" />
-      <span className="wallet-control__placeholder-bar" aria-hidden="true" />
-    </Button>
-  )
-}
+export { AccountPlaceholder } from './account-placeholder'

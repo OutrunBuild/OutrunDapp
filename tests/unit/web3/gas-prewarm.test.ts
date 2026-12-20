@@ -20,11 +20,12 @@ const resolveSpy = vi.hoisted(() => vi.fn(async (_input: unknown) => 400_000n));
 
 vi.mock('../../../lib/web3/viem-type4-adapter', () => ({ resolveType4GasLimit: resolveSpy }));
 vi.mock('../../../lib/web3/native-price', () => ({ readNativeUsdPrice: async () => null }));
-vi.mock('@privy-io/react-auth', () => ({
-  useWallets: () => ({
+vi.mock('../../../components/global/use-privy-wallet', () => ({
+  useWalletList: () => ({
     wallets: [{ address: '0x1111111111111111111111111111111111111111', walletClientType: 'privy' }],
+    ready: true,
   }),
-  useSign7702Authorization: () => ({ signAuthorization: vi.fn() }),
+  useWalletAuthorization: () => ({ signAuthorization: vi.fn() }),
 }));
 vi.mock('../../../lib/web3/active-provider', () => ({
   useActiveEip1193Provider: () => rpc.provider,

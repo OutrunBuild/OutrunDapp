@@ -1,60 +1,84 @@
-// Privy wallet-state seams: without NEXT_PUBLIC_PRIVY_APP_ID the provider shell never
-// mounts PrivyProvider; the SDK's useWallets warns on every call from that tree, and
-// useSign7702Authorization reaches the same hook internally. The seams must go empty
-// without touching either SDK hook, while configured builds still read the SDK.
-import { createElement } from 'react';
-import { renderToString } from 'react-dom/server';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+// @vitest-environment jsdom
+// Wallet-state seams: the main tree never calls Privy hooks (they warn outside
+// PrivyProvider). The lazy island publishes the live wallet list/signer into these
+// context seams; without a provider (or before the island loads) they answer the same
+// empty list and throwing signer the no-App-ID tree always had.
+import { act, cleanup, render } from '@testing-library/react';
+import { createElement, useEffect } from 'react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
-const sdk = vi.hoisted(() => ({ list: 0, authorization: 0 }));
+import {
+  WalletRuntimeProvider,
+  usePublishWalletRuntime,
+  useWalletAuthorization,
+  useWalletList,
+  type WalletRuntime,
+} from '../../../components/global/use-privy-wallet';
 
-vi.mock('@privy-io/react-auth', () => ({
-  useWallets: () => {
-    sdk.list += 1;
-    return {
-      wallets: [
-        { address: '0x1111111111111111111111111111111111111111', walletClientType: 'privy' },
-      ],
-      ready: true,
-    };
-  },
-  useSign7702Authorization: () => {
-    sdk.authorization += 1;
-    return { signAuthorization: async () => null };
-  },
-}));
+type Sign = WalletRuntime['signAuthorization'];
+const WALLET = {
+  address: '0x1111111111111111111111111111111111111111',
+  walletClientType: 'privy',
+} as unknown as WalletRuntime['wallets'][number];
 
-/** The seams pick their implementation at module evaluation, so each case re-imports. */
-async function loadSeams(configured: boolean) {
-  vi.resetModules();
-  vi.doMock('@/lib/web3/active-provider', () => ({ isWeb3Configured: () => configured }));
-  return await import('@/components/global/use-privy-wallet');
+function Probe({ onValue }: { onValue: (value: string) => void }): null {
+  const { wallets, ready } = useWalletList();
+  const { signAuthorization } = useWalletAuthorization();
+  onValue(`${wallets.length}:${wallets[0]?.address ?? '-'}:${ready}:${typeof signAuthorization}`);
+  return null;
 }
 
-type Seams = Awaited<ReturnType<typeof loadSeams>>;
-
-function probe(seams: Seams): string {
-  const Probe = () => {
-    const { wallets, ready } = seams.useWalletList();
-    const { signAuthorization } = seams.useWalletAuthorization();
-    return `${wallets.length}:${ready}:${typeof signAuthorization}`;
-  };
-  return renderToString(createElement(Probe));
+function Publisher({ patch }: { patch: Partial<WalletRuntime> }): null {
+  const publish = usePublishWalletRuntime();
+  useEffect(() => {
+    publish(patch);
+  }, [patch, publish]);
+  return null;
 }
 
-beforeEach(() => {
-  sdk.list = 0;
-  sdk.authorization = 0;
-});
+afterEach(cleanup);
 
-describe('Privy wallet-state seams', () => {
-  it('unconfigured build answers empty without calling either SDK hook', async () => {
-    expect(probe(await loadSeams(false))).toBe('0:false:function');
-    expect(sdk).toEqual({ list: 0, authorization: 0 });
+describe('wallet-state seams', () => {
+  it('answers empty and throwing without a provider (degraded / pre-island tree)', async () => {
+    let value = '';
+    render(createElement(Probe, { onValue: (next) => (value = next) }));
+    expect(value).toBe('0:-:false:function');
+    let sign: Sign | undefined;
+    function SignProbe(): null {
+      sign = useWalletAuthorization().signAuthorization;
+      return null;
+    }
+    render(createElement(SignProbe));
+    await expect(sign!({} as never, { address: WALLET.address } as never)).rejects.toThrow(
+      /NEXT_PUBLIC_PRIVY_APP_ID/,
+    );
   });
 
-  it('configured build still reads the SDK hooks', async () => {
-    expect(probe(await loadSeams(true))).toBe('1:true:function');
-    expect(sdk).toEqual({ list: 1, authorization: 1 });
+  it('exposes the live wallet list and signer published by the island bridge', async () => {
+    let value = '';
+    const sign = vi.fn(async () => null) as unknown as Sign;
+    const { rerender } = render(
+      createElement(
+        WalletRuntimeProvider,
+        null,
+        createElement(Publisher, {
+          patch: { wallets: [WALLET], ready: true, signAuthorization: sign },
+        }),
+        createElement(Probe, { onValue: (next) => (value = next) }),
+      ),
+    );
+    await act(async () => {});
+    expect(value).toBe(`1:${WALLET.address}:true:function`);
+
+    rerender(
+      createElement(
+        WalletRuntimeProvider,
+        null,
+        createElement(Publisher, { patch: { wallets: [], ready: false, signAuthorization: sign } }),
+        createElement(Probe, { onValue: (next) => (value = next) }),
+      ),
+    );
+    await act(async () => {});
+    expect(value).toBe('0:-:false:function');
   });
 });

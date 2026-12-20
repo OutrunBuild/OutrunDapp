@@ -198,7 +198,10 @@ function isPersistableConfigKey(key: string): boolean {
   );
 }
 
-function cachedConfig<T>(key: string, run: () => Promise<T | null>): Promise<T | null> {
+/** Shared 30-second config cache (null/[value expired] never serve as fresh). Exported so the
+ *  server-side registration-spread reader uses the same tier and `invalidateVerseConfig` sweep
+ *  instead of maintaining a parallel cache. */
+export function cachedConfig<T>(key: string, run: () => Promise<T | null>): Promise<T | null> {
   let created = configCache.get(key);
   if (created === undefined) {
     created = { at: 0, value: undefined, inflight: null, lastFailedAt: null };
@@ -2028,23 +2031,43 @@ async function readVersePoolComposition(
     pt: pt as Hex,
     uAsset: view.uAsset as Hex,
   };
-  // decimals ride the batched metadata read (zero-address owner: symbol/decimals only)
-  const meta = unwrap(
-    await rpc().getTokenBalances(chainId, ZERO_ADDRESS, [
-      tokens.memecoin,
-      tokens.pol,
-      tokens.pt,
-      tokens.uAsset,
-    ]),
-  );
-  if (!meta) return null;
-  const decimals = Object.fromEntries(
-    meta.map((row) => [row.address.toLowerCase(), row.decimals] as const),
-  );
+  // decimals ride the batched metadata read (zero-address owner: symbol/decimals only).
+  // Independent reads start together: metadata, POL supply, all four LP supplies and the
+  // optional flash-channel quote share the first round after the PT address; reserve amounts
+  // form the only dependent round (supply -> reserve), preserving per-leg null degradation.
+  const ptIsCurrency0 = tokens.pt.toLowerCase() < tokens.pol.toLowerCase();
+  const metaPromise = rpc().getTokenBalances(chainId, ZERO_ADDRESS, [
+    tokens.memecoin,
+    tokens.pol,
+    tokens.pt,
+    tokens.uAsset,
+  ]);
   // Memecoin totalSupply is NOT read here: the OFT splits circulation across chains, so
   // the market cap sums every landed chain's local supply (omniMemecoinSupply) instead
-  const polSupply = unwrap(await rpc().getTokenTotalSupply(chainId, tokens.pol));
-  const legs = await Promise.all(
+  const polSupplyPromise = rpc().getTokenTotalSupply(chainId, tokens.pol);
+  // Flash-channel marginal price (PT→POL dust, fee-net): what the PT half actually fetches
+  // at the tick — the buy-side YT price derives from it (1 − dust). Fail-soft by contract:
+  // this is an OPTIONAL enrichment on top of the composition — a failed read must degrade
+  // only the YT market slot to '--', never take the whole composition (and every downstream
+  // pool price) down with it. The limit must sit past the tick in the swap's direction (the
+  // hook reverts on a zero limit).
+  const flashDustPromise = rpc()
+    .getSwapQuote(
+      chainId,
+      hookPoolKey(tokens.pt, tokens.pol, hook as Hex),
+      ptIsCurrency0,
+      -FLASH_DUST_AMOUNT,
+      ZERO_ADDRESS,
+      ptIsCurrency0 ? MIN_SQRT_PRICE_X96 + 1n : MAX_SQRT_PRICE_X96 - 1n,
+    )
+    .then((result) => unwrap(result))
+    .catch((error) => {
+      if (process.env.NODE_ENV !== 'production') {
+        console.error('[flash-dust] marginal read failed', error);
+      }
+      return null;
+    });
+  const legsPromise = Promise.all(
     (Object.keys(POOL_SIDES) as PoolKind[]).map(async (kind) => {
       const [baseKind, quoteKind] = POOL_SIDES[kind];
       const base = tokens[baseKind];
@@ -2061,29 +2084,18 @@ async function readVersePoolComposition(
       return { kind, supply, amountBase: amounts[0], amountQuote: amounts[1] };
     }),
   );
-  // Flash-channel marginal price (PT→POL dust, fee-net): what the PT half actually fetches
-  // at the tick — the buy-side YT price derives from it (1 − dust). Fail-soft by contract:
-  // this is an OPTIONAL enrichment on top of the composition — a failed read must degrade
-  // only the YT market slot to '--', never take the whole composition (and every downstream
-  // pool price) down with it. The limit must sit past the tick in the swap's direction (the
-  // hook reverts on a zero limit).
-  const ptIsCurrency0 = tokens.pt.toLowerCase() < tokens.pol.toLowerCase();
-  const flashDust = await rpc()
-    .getSwapQuote(
-      chainId,
-      hookPoolKey(tokens.pt, tokens.pol, hook as Hex),
-      ptIsCurrency0,
-      -FLASH_DUST_AMOUNT,
-      ZERO_ADDRESS,
-      ptIsCurrency0 ? MIN_SQRT_PRICE_X96 + 1n : MAX_SQRT_PRICE_X96 - 1n,
-    )
-    .then((result) => unwrap(result))
-    .catch((error) => {
-      if (process.env.NODE_ENV !== 'production') {
-        console.error('[flash-dust] marginal read failed', error);
-      }
-      return null;
-    });
+  const [metaRaw, polSupplyRaw, flashDust, legs] = await Promise.all([
+    metaPromise,
+    polSupplyPromise,
+    flashDustPromise,
+    legsPromise,
+  ]);
+  const meta = unwrap(metaRaw);
+  if (!meta) return null;
+  const decimals = Object.fromEntries(
+    meta.map((row) => [row.address.toLowerCase(), row.decimals] as const),
+  );
+  const polSupply = unwrap(polSupplyRaw);
   const flashPtPolDust =
     flashDust != null &&
     flashDust.estimatedUserInputAmount > 0n &&
@@ -2474,32 +2486,39 @@ export async function getPolPosition(
   if (verse.stage === 'genesis' || verse.stage === 'refund') return null;
   const view = readSnapshotView(snapshotKey(verse.id, verse.chainId));
   if (!view?.memecoin || !view.pol) return null;
-  const comp = await cachedConfig(`verse-trade-${view.chainId}-${verse.id}`, () =>
-    readVersePoolComposition(view.chainId, view),
-  );
-  if (!comp) return null;
-  // Splitter wiring in one cached round: PT backing ratio (= uAsset per POL, registered once at
-  // settlement) plus the YT redemption leg preview (reverts pre-settlement → null leg, retried
-  // rather than cached as a hard failure).
-  const split = await cachedConfig(`verse-split-${view.chainId}-${verse.id}`, async () => {
-    const splitter = deployedContracts(view.chainId).POLSplitter;
-    if (!splitter) return null;
-    const info = unwrap(await rpc().getVerseSplitInfo(view.chainId, splitter, view.verseId));
-    if (!info) return null;
-    const ytLeg = unwrap(
-      await rpc().getPreviewRedeemYtUAsset(view.chainId, splitter, view.verseId, 10n ** 18n),
-    );
-    // Memecoin leg is a settlement truth: settlementMemecoin split over the circulating YT
-    // supply — only meaningful once settled; pre-settlement there is no memecoin leg at all
-    const ytSupply =
-      info.settled && info.settlementMemecoin > 0n && info.yt !== ZERO_ADDRESS
-        ? unwrap(await rpc().getTokenTotalSupply(view.chainId, info.yt))
-        : null;
-    const memeLegPerUnit =
-      ytSupply != null && ytSupply > 0n ? Number(info.settlementMemecoin) / Number(ytSupply) : null;
-    return { info, ytLeg, memeLegPerUnit };
-  });
-  if (!split || split.info.ptBackingDenominator <= 0n) return null;
+  // Composition and splitter wiring are independent cached groups: start both together so the
+  // cold position pays one overlapping round instead of two serial ones.
+  const [comp, split] = await Promise.all([
+    cachedConfig(`verse-trade-${view.chainId}-${verse.id}`, () =>
+      readVersePoolComposition(view.chainId, view),
+    ),
+    cachedConfig(`verse-split-${view.chainId}-${verse.id}`, async () => {
+      const splitter = deployedContracts(view.chainId).POLSplitter;
+      if (!splitter) return null;
+      // PT backing ratio (= uAsset per POL, registered once at settlement) and the YT
+      // redemption leg preview are independent reads; preview reverts pre-settlement → null
+      // leg, retried rather than cached as a hard failure.
+      const [infoRaw, ytLegRaw] = await Promise.all([
+        rpc().getVerseSplitInfo(view.chainId, splitter, view.verseId),
+        rpc().getPreviewRedeemYtUAsset(view.chainId, splitter, view.verseId, 10n ** 18n),
+      ]);
+      const info = unwrap(infoRaw);
+      if (!info) return null;
+      const ytLeg = unwrap(ytLegRaw);
+      // Memecoin leg is a settlement truth: settlementMemecoin split over the circulating YT
+      // supply — only meaningful once settled; pre-settlement there is no memecoin leg at all
+      const ytSupply =
+        info.settled && info.settlementMemecoin > 0n && info.yt !== ZERO_ADDRESS
+          ? unwrap(await rpc().getTokenTotalSupply(view.chainId, info.yt))
+          : null;
+      const memeLegPerUnit =
+        ytSupply != null && ytSupply > 0n
+          ? Number(info.settlementMemecoin) / Number(ytSupply)
+          : null;
+      return { info, ytLeg, memeLegPerUnit };
+    }),
+  ]);
+  if (!comp || !split || split.info.ptBackingDenominator <= 0n) return null;
   // PT's fixed redemption anchor: the splitter ratio is registered ONCE at bootstrap
   // (MemeverseLiquidityImpl recordPTBackingRatio) and immutable by contract — it is NOT the
   // current composition, so it must not feed burn-value or residual derivations.
@@ -2760,16 +2779,12 @@ async function readPendingProtocolFees(
     pol: view.pol as Hex,
     uAsset: view.uAsset as Hex,
   };
-  const meta = unwrap(
-    await rpc().getTokenBalances(chainId, ZERO_ADDRESS, [
-      tokens.memecoin,
-      tokens.pol,
-      tokens.uAsset,
-      ...(pt ? [pt] : []),
-    ]),
-  );
-  if (!meta) return null;
-  const decimals = new Map(meta.map((row) => [row.address.toLowerCase(), row.decimals] as const));
+  const metaPromise = rpc().getTokenBalances(chainId, ZERO_ADDRESS, [
+    tokens.memecoin,
+    tokens.pol,
+    tokens.uAsset,
+    ...(pt ? [pt] : []),
+  ]);
   const pairs: Array<[Hex, Hex]> = [
     [tokens.memecoin, tokens.uAsset],
     [tokens.pol, tokens.uAsset],
@@ -2785,15 +2800,64 @@ async function readPendingProtocolFees(
   // lane is an environment failure, not a degradeable slot (the row drops entirely).
   const client = getPublicClient(chainId);
   if (!client) return null;
-  const fees = (await client.multicall({
-    contracts: pairs.map(([a, b]) => ({
-      address: router as Hex,
-      abi: swapRouterAbi,
-      functionName: 'previewClaimableFees',
-      args: [a, b, launcher as Hex],
-    })),
-    allowFailure: false,
-  })) as unknown[];
+  const feeReader = contracts.MemeverseFeePreviewReader;
+  const polend = contracts.POLend;
+  // Metadata, the four fee previews and the independent sweep-cost/split inputs all depend
+  // only on the PT address: issue them in one round; the PT->uAsset preview remains the one
+  // dependent tail after the fee split is known.
+  const [metaRaw, feesRaw, lzFeeRaw, rateRaw, normalFundsRaw, debtRaw] = await Promise.all([
+    metaPromise,
+    client.multicall({
+      contracts: pairs.map(([a, b]) => ({
+        address: router as Hex,
+        abi: swapRouterAbi,
+        functionName: 'previewClaimableFees',
+        args: [a, b, launcher as Hex],
+      })),
+      allowFailure: false,
+    }) as Promise<unknown[]>,
+    feeReader
+      ? client
+          .readContract({
+            address: feeReader as Hex,
+            abi: feePreviewReaderAbi,
+            functionName: 'quoteDistributionLzFee',
+            args: [view.verseId],
+          })
+          .catch(() => null)
+      : Promise.resolve(null),
+    client
+      .getStorageAt({
+        address: launcher as Hex,
+        slot: toHex(executorRewardRateSlot(), { size: 32 }),
+      })
+      .then((word) => BigInt(word ?? 0n))
+      .catch(() => null),
+    client
+      .readContract({
+        address: launcher as Hex,
+        abi: launcherAbi,
+        functionName: 'totalNormalFunds',
+        args: [view.verseId],
+      })
+      .then((value) => BigInt(String(value)))
+      .catch(() => null),
+    polend
+      ? client
+          .readContract({
+            address: polend as Hex,
+            abi: polendAbi,
+            functionName: 'getTotalLeveragedDebt',
+            args: [view.verseId],
+          })
+          .then((value) => BigInt(String(value)))
+          .catch(() => null)
+      : Promise.resolve(null),
+  ]);
+  const meta = unwrap(metaRaw);
+  if (!meta) return null;
+  const decimals = new Map(meta.map((row) => [row.address.toLowerCase(), row.decimals] as const));
+  const fees = feesRaw;
   // Sum per token across lanes (currency order from the local pool key, mirroring the
   // contract's pure pair math); a lane's fees are the pair [fee0, fee1] in that order.
   const sums = new Map<string, bigint>();
@@ -2821,28 +2885,6 @@ async function readPendingProtocolFees(
     const dec = decimals.get(token.toLowerCase());
     return dec != null ? Number(formatUnits(sums.get(token.toLowerCase()) ?? 0n, dec)) : null;
   };
-  // Sweep cost & incentive (settle-decision inputs): the cross-chain distribution quote and
-  // the executor reward rate (storage slot — no public getter), each degrading alone.
-  const feeReader = contracts.MemeverseFeePreviewReader;
-  const [lzFeeRaw, rateRaw] = await Promise.all([
-    feeReader
-      ? await client
-          .readContract({
-            address: feeReader as Hex,
-            abi: feePreviewReaderAbi,
-            functionName: 'quoteDistributionLzFee',
-            args: [view.verseId],
-          })
-          .catch(() => null)
-      : null,
-    client
-      .getStorageAt({
-        address: launcher as Hex,
-        slot: toHex(executorRewardRateSlot(), { size: 32 }),
-      })
-      .then((word) => BigInt(word ?? 0n))
-      .catch(() => null),
-  ]);
   // ── Per-destination split (the dialog's data face) ────────────────────────────────
   // Aux legs = totals minus the main lane; PT and POL exist only on aux pools.
   const uAssetTotalBase = sums.get(tokens.uAsset.toLowerCase()) ?? 0n;
@@ -2853,32 +2895,9 @@ async function readPendingProtocolFees(
   const ptDec = pt ? decimals.get(pt.toLowerCase()) : undefined;
   const memeDec = decimals.get(tokens.memecoin.toLowerCase());
   const polDec = decimals.get(tokens.pol.toLowerCase());
-  const polend = contracts.POLend;
   // Split inputs: total genesis funds (launcher view) + leveraged debt (POLend). The aux
   // fee splits gov = fee × leveragedDebt ÷ totalGenesisFunds (MemeverseLauncherLib
   // .splitAuxiliaryGovFees); after unlock preserveNormalShare is false and gov takes all.
-  const [normalFundsRaw, debtRaw] = await Promise.all([
-    client
-      .readContract({
-        address: launcher as Hex,
-        abi: launcherAbi,
-        functionName: 'totalNormalFunds',
-        args: [view.verseId],
-      })
-      .then((value) => BigInt(String(value)))
-      .catch(() => null),
-    polend
-      ? client
-          .readContract({
-            address: polend as Hex,
-            abi: polendAbi,
-            functionName: 'getTotalLeveragedDebt',
-            args: [view.verseId],
-          })
-          .then((value) => BigInt(String(value)))
-          .catch(() => null)
-      : null,
-  ]);
   const rewardBase = rateRaw != null ? (mainUAssetBase * rateRaw) / 10_000n : null;
   const mainGovBase = rewardBase != null ? mainUAssetBase - rewardBase : null;
   const locked = view.stage === 'locked';

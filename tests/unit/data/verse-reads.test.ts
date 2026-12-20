@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
   getInterestRefundClaimed: vi.fn(),
   getVerseLockedAt: vi.fn(),
   getVerseUnlockedAt: vi.fn(),
+  getVerseDetail: vi.fn<(chainId: number, verseId: bigint) => Promise<unknown>>(),
 }));
 
 vi.mock('@/lib/data/repository', () => ({
@@ -16,6 +17,9 @@ vi.mock('@/lib/data/repository', () => ({
     getAccountGenesisFunds: mocks.getAccountGenesisFunds,
     getInterestRefundClaimed: mocks.getInterestRefundClaimed,
   }),
+}));
+vi.mock('@/lib/data/graph/graph-repository', () => ({
+  getGraphRepository: () => ({ getVerseDetail: mocks.getVerseDetail }),
 }));
 vi.mock('@/lib/data/onchain-source', () => ({
   getVerseLockedAt: mocks.getVerseLockedAt,
@@ -26,16 +30,42 @@ import {
   readGenesisFundsByChain,
   readInterestRefundClaimed,
   readVerseLockedAt,
+  readVerseTitle,
   readVerseUnlockedAt,
 } from '../../../lib/data/verse-reads';
 
 const ACCOUNT = '0x1111111111111111111111111111111111111111';
+const okGraph = (data: unknown) => ({ status: 'ok' as const, data });
+
+const view = (chainId: number, name: string, omnichainIds: bigint[] = [11155111n]) => ({
+  chainId,
+  verseId: 42n,
+  name,
+  symbol: 'OSMK',
+  description: null,
+  stage: 'locked' as const,
+  flashGenesis: false,
+  uAsset: ACCOUNT,
+  memecoin: null,
+  pol: null,
+  yieldVault: null,
+  governor: null,
+  incentivizer: null,
+  endTime: 0n,
+  unlockTime: 0n,
+  omnichainIds,
+  communities: [],
+  registeredAt: 0n,
+  raised: { genesis: 0n, leveraged: 0n, leveragedDebt: 0n, preorder: 0n },
+  participantCount: 0,
+});
 
 beforeEach(() => {
   mocks.getAccountGenesisFunds.mockReset();
   mocks.getInterestRefundClaimed.mockReset();
   mocks.getVerseLockedAt.mockReset();
   mocks.getVerseUnlockedAt.mockReset();
+  mocks.getVerseDetail.mockReset();
 });
 
 describe('readGenesisFundsByChain', () => {
@@ -124,5 +154,65 @@ describe('readInterestRefundClaimed', () => {
       true,
     );
     expect(mocks.getInterestRefundClaimed).toHaveBeenCalledWith(97, 7n, ACCOUNT);
+  });
+});
+
+describe('readVerseTitle', () => {
+  it('rejects a malformed verse id without any graph read', async () => {
+    await expect(readVerseTitle('verse-abc')).resolves.toBeNull();
+    expect(mocks.getVerseDetail).not.toHaveBeenCalled();
+  });
+
+  it('picks the governance-chain copy name, matching getVerse(verseId, undefined)', async () => {
+    // found[0] is the lowest testnet chain with a copy; its omnichainIds[0] names governance.
+    mocks.getVerseDetail.mockImplementation((chainId: number) => {
+      if (chainId === 421614) {
+        return Promise.resolve(okGraph(view(chainId, 'Spoke Copy', [11155111n, 421614n])));
+      }
+      if (chainId === 11155111) {
+        return Promise.resolve(okGraph(view(chainId, '星际猫')));
+      }
+      return Promise.resolve(okGraph(null));
+    });
+
+    await expect(readVerseTitle('0042')).resolves.toBe('星际猫');
+    expect(
+      mocks.getVerseDetail.mock.calls.map(([chainId]) => chainId).sort((a, b) => a - b),
+    ).toEqual([84532, 421614, 11155111]);
+  });
+
+  it('falls back to the first landed copy when governance had no row', async () => {
+    mocks.getVerseDetail.mockImplementation((chainId: number) =>
+      Promise.resolve(
+        chainId === 421614
+          ? okGraph(view(chainId, 'First Landed', [11155111n, 421614n]))
+          : okGraph(null),
+      ),
+    );
+    await expect(readVerseTitle('42')).resolves.toBe('First Landed');
+  });
+
+  it('returns null when no chain landed a copy, skipping unavailable legs', async () => {
+    mocks.getVerseDetail.mockImplementation((chainId: number) =>
+      Promise.resolve(
+        chainId === 84532
+          ? { status: 'unavailable', reason: 'rpc-error', detail: 'down' }
+          : okGraph(null),
+      ),
+    );
+    await expect(readVerseTitle('42')).resolves.toBeNull();
+  });
+
+  it('keeps the name from a landed chain when a sibling read failed', async () => {
+    mocks.getVerseDetail.mockImplementation((chainId: number) => {
+      if (chainId === 421614) {
+        return Promise.resolve({ status: 'unavailable', reason: 'rpc-error', detail: 'down' });
+      }
+      if (chainId === 11155111) {
+        return Promise.resolve(okGraph(view(chainId, 'Still There')));
+      }
+      return Promise.resolve(okGraph(null));
+    });
+    await expect(readVerseTitle('verse-42')).resolves.toBe('Still There');
   });
 });

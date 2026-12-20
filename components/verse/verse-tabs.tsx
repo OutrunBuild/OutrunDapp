@@ -145,8 +145,12 @@ export function VerseTabs({
   const [failed, setFailed] = useState<Partial<Record<VerseTabKey, true>>>({})
   const failedRef = useRef(failed)
   failedRef.current = failed
+  const [serverRevision, setServerRevision] = useState(0)
   const childrenRef = useRef(children)
   childrenRef.current = children
+  const previousChildrenRef = useRef(children)
+  const scopeKey = `${cacheKey}|${writeNonce}`
+  const previousScopeRef = useRef(scopeKey)
   const loaderRef = useRef(loadTab)
   loaderRef.current = loadTab
   const inflightRef = useRef(new Map<VerseTabKey, Promise<void>>())
@@ -214,6 +218,9 @@ export function VerseTabs({
 
   // Server children arrive on the initial render and again after a router.refresh; they are
   // the freshest server-rendered panels and replace any client-cached copy for those keys.
+  // A new children object after mount means a fresh server render: cached hidden panels were
+  // loaded before the server's post-write invalidation/prime may have completed, so drop them
+  // and let the active hidden tab reload from the refreshed server render.
   useEffect(() => {
     if (children == null) return
     const next = { ...panelsRef.current }
@@ -226,9 +233,18 @@ export function VerseTabs({
       }
     }
     if (changed) setPanelMap(next)
-  }, [children, setPanelMap])
+    if (previousChildrenRef.current !== children) {
+      previousChildrenRef.current = children
+      // A simultaneous scope change already invalidates the cache; avoid a duplicate reload.
+      const scopeChanged = previousScopeRef.current !== scopeKey
+      if (!scopeChanged && loaderRef.current) {
+        setServerRevision((revision) => revision + 1)
+      }
+    }
+    previousScopeRef.current = scopeKey
+  }, [children, scopeKey, setPanelMap])
 
-  const invalidation = `${cacheKey}|${writeNonce}`
+  const invalidation = `${scopeKey}|${serverRevision}`
   const lastInvalidation = useRef(invalidation)
   useEffect(() => {
     if (lastInvalidation.current === invalidation) return

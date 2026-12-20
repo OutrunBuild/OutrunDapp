@@ -12,6 +12,7 @@ import {
   type Eip1193ProviderLike,
 } from '../../../lib/web3/active-provider';
 import { AccountCenterProvider } from '../../../components/global/account-center-provider';
+import { AccountCenterBridge } from '../../../components/global/account-center-runtime';
 import { useEnsureExecutionChain } from '../../../components/global/use-execution-chain';
 import { getVerseSession } from '../../../components/global/write-session';
 
@@ -40,8 +41,10 @@ vi.mock('wagmi', () => ({
     switchChainAsync: (args: { chainId: number }) => wagmiState.switchImpl(args),
   }),
 }));
-vi.mock('@privy-io/react-auth', () => ({ usePrivy: () => ({ authenticated: false }) }));
-vi.mock('@/components/global/wallet-selector-dialog', () => ({
+vi.mock('@privy-io/react-auth', () => ({
+  usePrivy: () => ({ authenticated: false, ready: true, error: null }),
+}));
+vi.mock('@/components/global/wallet-selector-state', () => ({
   openWalletSelector: vi.fn(),
 }));
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
@@ -65,7 +68,10 @@ function providerReportingChain(chainId: number | null): Eip1193ProviderLike {
 }
 
 function withProvider(node: React.ReactElement) {
-  return createElement(AccountCenterProvider, null, node);
+  return createElement(AccountCenterProvider, {
+    initialSessionHint: false,
+    children: [createElement(AccountCenterBridge), node],
+  });
 }
 
 beforeEach(() => {

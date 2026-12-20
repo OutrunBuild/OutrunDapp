@@ -12,11 +12,12 @@ import {
   type GasQuote,
 } from '../../../components/global/use-gas-quote';
 
-vi.mock('@privy-io/react-auth', () => ({
-  useWallets: () => ({
+vi.mock('../../../components/global/use-privy-wallet', () => ({
+  useWalletList: () => ({
     wallets: [{ address: '0x1111111111111111111111111111111111111111', walletClientType: 'privy' }],
+    ready: true,
   }),
-  useSign7702Authorization: () => ({ signAuthorization: vi.fn() }),
+  useWalletAuthorization: () => ({ signAuthorization: vi.fn() }),
 }));
 
 vi.mock('../../../lib/web3/active-provider', () => ({

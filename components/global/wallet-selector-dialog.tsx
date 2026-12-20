@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useEffect, useState } from 'react';
 
 import { injected, useAccount, useConnect } from 'wagmi';
 import {
@@ -20,56 +20,30 @@ import {
   rememberLastLogin,
   type LoginProvider,
 } from '@/lib/web3/login-identity';
-import { forgetWalletLink, readWalletLink } from '@/lib/web3/session-hint';
+import {
+  forgetSessionMarker,
+  forgetWalletLink,
+  readWalletLink,
+  rememberSessionMarker,
+} from '@/lib/web3/session-hint';
 import { isDisconnecting, releaseDisconnectStorage } from '@/lib/web3/disconnect-guard';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import { getCopy } from './copy';
+import type { PrivyAvailability } from '@/lib/web3/privy-availability';
 import { usePrivyAvailability } from './use-privy-availability';
+import { useWalletSelectorOpen } from './wallet-selector-state';
+
+export { openWalletSelector } from './wallet-selector-state';
 
 type AnnouncedProvider = {
   info: { uuid: string; name: string; icon: string; rdns: string };
   provider: { request: (args: { method: string; params?: unknown }) => Promise<unknown> };
 };
 
-/** Global selector open-state: every Connect entry point opens the same dialog. */
-let selectorOpen = false;
-const selectorListeners = new Set<() => void>();
-
-function emitSelector(): void {
-  selectorListeners.forEach((listener) => listener());
-}
-
-export function openWalletSelector(): void {
-  selectorOpen = true;
-  emitSelector();
-}
-
-function subscribeSelector(listener: () => void): () => void {
-  selectorListeners.add(listener);
-  return () => {
-    selectorListeners.delete(listener);
-  };
-}
-
-export function useWalletSelectorOpen(): [boolean, (open: boolean) => void] {
-  const open = useSyncExternalStore(
-    subscribeSelector,
-    () => selectorOpen,
-    () => false,
-  );
-  return [
-    open,
-    (next: boolean) => {
-      selectorOpen = next;
-      emitSelector();
-    },
-  ];
-}
-
-/** Dialog host: mount once per page (inside WalletControl); null when web3 is not configured. */
+/** Dialog host: mount once per page inside the wallet island; null when web3 is not configured. */
 export function WalletSelectorHost({ locale }: { locale: Locale }) {
-  const [open, setOpen] = useWalletSelectorOpen();
-  return <WalletSelectorDialog locale={locale} open={open} onOpenChange={setOpen} />;
+  const [open, onOpenChange] = useWalletSelectorOpen();
+  return <WalletSelectorDialog locale={locale} open={open} onOpenChange={onOpenChange} />;
 }
 
 /** Live EIP-6963 discovery, filtered to MetaMask (announcement order preserved). */
@@ -134,8 +108,12 @@ function ConfiguredSelectorDialog({
   onOpenChange: (open: boolean) => void;
 }) {
   const copy = getCopy(locale).wallet;
+  const availability = usePrivyAvailability();
+  // A click before the SDK settles keeps the header's loading silhouette until
+  // the dialog can open with real rows instead of an empty shell.
+  const shown = open && availability !== 'booting';
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={shown} onOpenChange={onOpenChange}>
       <DialogContent className="chain-dialog__panel login-dialog">
         <div className="login__head">
           <img
@@ -149,7 +127,7 @@ function ConfiguredSelectorDialog({
         </div>
         {/* Connected state lives in the AccountMenu dropdown now; the dialog
             only serves the Login flow. */}
-        <LoginView locale={locale} onDone={() => onOpenChange(false)} />
+        <LoginView locale={locale} availability={availability} onDone={() => onOpenChange(false)} />
       </DialogContent>
     </Dialog>
   );
@@ -157,9 +135,16 @@ function ConfiguredSelectorDialog({
 
 type ProviderRow = { key: LoginProvider; icon: string; label: string };
 
-function LoginView({ locale, onDone }: { locale: Locale; onDone: () => void }) {
+function LoginView({
+  locale,
+  availability,
+  onDone,
+}: {
+  locale: Locale;
+  availability: PrivyAvailability;
+  onDone: () => void;
+}) {
   const copy = getCopy(locale).wallet;
-  const availability = usePrivyAvailability();
   const { authenticated } = usePrivy();
   const { connect } = useConnect();
   const { initOAuth, loading: oauthLoading } = useLoginWithOAuth();
@@ -294,8 +279,14 @@ function LoginView({ locale, onDone }: { locale: Locale; onDone: () => void }) {
       setConnectError(copy.select.storageBlocked);
       return;
     }
+    // OAuth navigates away: mark the return as a live-session candidate so the
+    // server renders the restore skeleton on the way back (cleared if no session lands).
+    rememberSessionMarker();
     void initOAuth({ provider }).catch(() => {
       setLinkPending(null);
+      // No navigation happened: drop the pending return marker so a later reload
+      // does not promise a session that never started.
+      forgetSessionMarker();
       // Privy owns the OAuth exchange. A click while its boot has already failed can
       // never complete, so name the cause instead of returning to an unchanged list.
       if (availability === 'unavailable') setConnectError(copy.select.networkUnavailable);

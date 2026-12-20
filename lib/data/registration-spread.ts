@@ -14,6 +14,7 @@ import { getPublicClient } from '@/lib/web3/public-client';
 import { getChainConfig, REGISTRATION_HUB_CHAIN_ID } from '@/lib/web3/chains';
 import { launcherAbi, registrationCenterAbi } from '@/lib/web3/abis';
 import type { ChainRegistrationState, HubRegistrationRecord } from '@/lib/data/types';
+import { cachedConfig } from './onchain-source';
 import type { Hex } from 'viem';
 
 /** Presence of `verseId` on each requested chain, read from that chain's launcher. */
@@ -27,6 +28,7 @@ export async function readRegistrationSpread(
   } catch {
     return chainIds.map((chainId) => ({ chainId, registered: false }));
   }
+  const normalizedId = id.toString();
   return Promise.all(
     chainIds.map(async (chainId): Promise<ChainRegistrationState> => {
       const resolved = getChainConfig(chainId);
@@ -36,19 +38,28 @@ export async function readRegistrationSpread(
       const launcher = resolved.config.contracts.addresses.MemeverseLauncher as Hex | undefined;
       const client = getPublicClient(chainId);
       if (launcher == null || client == null) return { chainId, registered: false };
-      try {
-        // Stage getter (uint8) over the full struct getter: same `_versIdValidate` revert
-        // (`InvalidVerseId` when the verse never landed here) with a one-byte return.
-        await client.readContract({
-          address: launcher,
-          abi: launcherAbi,
-          functionName: 'getStageByVerseId',
-          args: [id],
-        });
-        return { chainId, registered: true };
-      } catch {
-        return { chainId, registered: false };
-      }
+      // Only a positive landing is cached (30s config tier, dropped by invalidateVerseConfig);
+      // a revert/unavailable chain returns null and retries on the next poll, never fabricating
+      // a landed verdict.
+      const landed = await cachedConfig<true>(
+        `verse-stage-${chainId}-registration-${normalizedId}`,
+        async () => {
+          try {
+            // Stage getter (uint8) over the full struct getter: same `_versIdValidate` revert
+            // (`InvalidVerseId` when the verse never landed here) with a one-byte return.
+            await client.readContract({
+              address: launcher,
+              abi: launcherAbi,
+              functionName: 'getStageByVerseId',
+              args: [id],
+            });
+            return true;
+          } catch {
+            return null;
+          }
+        },
+      );
+      return { chainId, registered: landed === true };
     }),
   );
 }

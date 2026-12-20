@@ -1227,7 +1227,11 @@ type LedgerScopeEntry = {
   byChain: Record<number, PortfolioLedger>
   snapshot: LedgerScopeSnapshot
   listeners: Set<() => void>
-  started: boolean
+  /** Chains with a probe in flight — prevents a second subscriber from launching a duplicate. */
+  pendingChains: Set<number>
+  /** Chains whose last probe failed transiently; a later startLedgerScope retries them without
+   *  re-running the chains that already landed. */
+  failedChains: Set<number>
 }
 
 // Page-level shared result cache: one entry per (account, chain set, prices, verse heads,
@@ -1254,7 +1258,8 @@ function ensureLedgerScope(scopeKey: string, account: string): LedgerScopeEntry 
     byChain: {},
     snapshot: EMPTY_LEDGER_SCOPE_SNAPSHOT,
     listeners: new Set(),
-    started: false,
+    pendingChains: new Set(),
+    failedChains: new Set(),
   }
   ledgerScopes.set(scopeKey, entry)
   return entry
@@ -1308,11 +1313,15 @@ function startLedgerScope(
   graphEndpoints: Record<number, string | null>,
 ): void {
   const entry = ensureLedgerScope(scopeKey, account)
-  if (entry.started) return
-  entry.started = true
   for (const chainId of browserReadChainIds()) {
+    // Landed chains stay cached for the scope; pending ones are already in flight. A chain that
+    // failed transiently has neither, so a later subscriber / startLedgerScope retries it
+    // without re-probing the chains that succeeded.
+    if (entry.byChain[chainId] != null || entry.pendingChains.has(chainId)) continue
     const reader = browserReaderFor(chainId)
     if (reader == null) continue
+    entry.failedChains.delete(chainId)
+    entry.pendingChains.add(chainId)
     void sharedLedgerProbe(
       scopeKey,
       reader,
@@ -1325,13 +1334,16 @@ function startLedgerScope(
       graphEndpoints[chainId] ?? null,
     )
       .then((next) => {
+        entry.pendingChains.delete(chainId)
         if (ledgerScopes.get(scopeKey) !== entry) return
         entry.byChain = { ...entry.byChain, [chainId]: next }
         entry.snapshot = { byChain: entry.byChain }
         for (const listener of [...entry.listeners]) listener()
       })
       .catch((error) => {
+        entry.pendingChains.delete(chainId)
         if (ledgerScopes.get(scopeKey) !== entry) return
+        entry.failedChains.add(chainId)
         console.error('[portfolio-ledger] probe run failed', { chainId, error })
       })
   }

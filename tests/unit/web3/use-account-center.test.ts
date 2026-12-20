@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, render } from '@testing-library/react';
 
 import { AccountCenterProvider } from '../../../components/global/account-center-provider';
+import { AccountCenterBridge } from '../../../components/global/account-center-runtime';
 import {
   useAccountCenter,
   type AccountCenter,
@@ -58,8 +59,11 @@ vi.mock('wagmi', () => ({
     switchChainAsync: (args: { chainId: number }) => switchControl.impl(args.chainId),
   }),
 }));
-vi.mock('@privy-io/react-auth', () => ({ usePrivy: () => ({ authenticated: false }) }));
-vi.mock('@/components/global/wallet-selector-dialog', () => ({
+const privyState = vi.hoisted(() => ({ authenticated: false }));
+vi.mock('@privy-io/react-auth', () => ({
+  usePrivy: () => ({ authenticated: privyState.authenticated, ready: true, error: null }),
+}));
+vi.mock('@/components/global/wallet-selector-state', () => ({
   openWalletSelector: vi.fn(),
 }));
 
@@ -74,7 +78,10 @@ function Probe(): null {
 
 /** Real-hook mounts go through the shell provider: useAccountCenter is context-backed. */
 function withProvider(node: ReactElement) {
-  return createElement(AccountCenterProvider, null, node);
+  return createElement(AccountCenterProvider, {
+    initialSessionHint: false,
+    children: [createElement(AccountCenterBridge), node],
+  });
 }
 
 function connectMetamask(): void {
@@ -86,6 +93,7 @@ function connectMetamask(): void {
 }
 
 beforeEach(() => {
+  privyState.authenticated = false;
   wagmiState.address = undefined;
   wagmiState.chainId = undefined;
   wagmiState.connectorId = undefined;
@@ -112,6 +120,30 @@ describe('useAccountCenter injected-link persistence effect', () => {
     render(withProvider(createElement(Probe)));
     expect(window.localStorage.getItem(WALLET_LINK_KEY)).toBeNull();
     expect(window.localStorage.getItem(LAST_LOGIN_KEY)).toBeNull();
+  });
+
+  it('does not rewrite the session marker during an explicit disconnect', async () => {
+    const { forgetSessionMarker, readSessionMarker } =
+      await import('../../../lib/web3/session-hint');
+    const { beginDisconnect, endDisconnect } = await import('../../../lib/web3/disconnect-guard');
+    privyState.authenticated = true;
+    connectMetamask();
+    const { rerender } = render(withProvider(createElement(Probe)));
+    try {
+      expect(readSessionMarker()).toBe(true);
+      beginDisconnect();
+      forgetSessionMarker();
+      // wagmi disconnect has landed, Privy logout is still resolving (authenticated stays true).
+      wagmiState.address = undefined;
+      wagmiState.connectorId = undefined;
+      wagmiState.isConnected = false;
+      wagmiState.status = 'disconnected';
+      rerender(withProvider(createElement(Probe)));
+      expect(readSessionMarker()).toBe(false);
+    } finally {
+      endDisconnect();
+      forgetSessionMarker();
+    }
   });
 
   it('leaves an existing marker untouched when the connection drops', () => {
@@ -345,5 +377,18 @@ describe('useAccountCenter switchChainAction live confirmation', () => {
       await vi.advanceTimersByTimeAsync(1_000); // the late rejection fires; the race keeps it handled
     });
     expect(outcome).toBe(true);
+  });
+});
+
+describe('useAccountCenter anonymous background warm', () => {
+  it('does not flip an anonymous visitor into restoring on a transient wagmi reconnect', async () => {
+    wagmiState.address = undefined;
+    wagmiState.connectorId = undefined;
+    wagmiState.isConnected = false;
+    wagmiState.status = 'reconnecting';
+    render(withProvider(createElement(Capture)));
+    await act(async () => {});
+    expect(latest!.sessionRestoring).toBe(false);
+    expect(latest!.connected).toBe(false);
   });
 });

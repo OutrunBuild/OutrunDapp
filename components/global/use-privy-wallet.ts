@@ -1,30 +1,84 @@
 'use client';
 
-import { useSign7702Authorization, useWallets } from '@privy-io/react-auth';
-
-import { isWeb3Configured } from '@/lib/web3/active-provider';
+import {
+  createContext,
+  createElement,
+  useCallback,
+  useContext,
+  useMemo,
+  useState,
+  type ReactNode,
+} from 'react';
+import type { useSign7702Authorization, useWallets } from '@privy-io/react-auth';
 
 /**
- * Privy wallet-state seams. Without NEXT_PUBLIC_PRIVY_APP_ID the provider shell never
- * mounts PrivyProvider; the SDK's useWallets answers every call from that tree with a
- * console.warn, and useSign7702Authorization reaches the same hook internally. The
- * stand-ins keep consumers on one unconditional hook call (no conditional hooks) and make
- * the unconfigured tree silent.
+ * Wallet-state seams consumed by the main tree. The Privy hooks cannot run outside
+ * PrivyProvider (useWallets warns on every call), and the provider only mounts inside the
+ * lazy wallet island after first paint. The island publishes the live wallet list and
+ * authorization signer here; before it loads (and in builds without an App ID) these
+ * seams answer empty/throwing exactly as the old unconfigured tree did.
  */
-const useEmptyWalletList = (): ReturnType<typeof useWallets> => ({ wallets: [], ready: false });
+export type WalletRuntime = {
+  wallets: ReturnType<typeof useWallets>['wallets'];
+  ready: boolean;
+  signAuthorization: ReturnType<typeof useSign7702Authorization>['signAuthorization'];
+};
 
-/** Never reached: every write path is gated by isWeb3Configured() before it can sign. */
-const signAuthorizationUnavailable = async (): Promise<never> => {
+/** Never reached: every write path is gated by connection before it can sign. */
+const signAuthorizationUnavailable: WalletRuntime['signAuthorization'] = async () => {
   throw new Error('wallet authorization requires NEXT_PUBLIC_PRIVY_APP_ID');
 };
-const useEmptyWalletAuthorization = (): ReturnType<typeof useSign7702Authorization> => ({
+
+const DEFAULT_RUNTIME: WalletRuntime = {
+  wallets: [],
+  ready: false,
   signAuthorization: signAuthorizationUnavailable,
-});
+};
 
-/** NEXT_PUBLIC_* is inlined at build time, so these picks are frozen per build — never a
- *  render-time branch. A direct Privy hook import in this tree re-opens the warning. */
-export const useWalletList: typeof useWallets = isWeb3Configured() ? useWallets : useEmptyWalletList;
+type WalletRuntimeContextValue = {
+  runtime: WalletRuntime;
+  publish: (patch: Partial<WalletRuntime>) => void;
+};
 
-export const useWalletAuthorization: typeof useSign7702Authorization = isWeb3Configured()
-  ? useSign7702Authorization
-  : useEmptyWalletAuthorization;
+const WalletRuntimeContext = createContext<WalletRuntimeContextValue | null>(null);
+
+export function WalletRuntimeProvider({ children }: { children: ReactNode }) {
+  const [runtime, setRuntime] = useState<WalletRuntime>(DEFAULT_RUNTIME);
+  const publish = useCallback((patch: Partial<WalletRuntime>) => {
+    setRuntime((current) => {
+      const wallets = patch.wallets ?? current.wallets;
+      const ready = patch.ready ?? current.ready;
+      const signAuthorization = patch.signAuthorization ?? current.signAuthorization;
+      if (
+        current.wallets === wallets &&
+        current.ready === ready &&
+        current.signAuthorization === signAuthorization
+      ) {
+        return current;
+      }
+      return { wallets, ready, signAuthorization };
+    });
+  }, []);
+  const value = useMemo(() => ({ runtime, publish }), [runtime, publish]);
+  return createElement(WalletRuntimeContext.Provider, { value }, children);
+}
+
+export function usePublishWalletRuntime(): WalletRuntimeContextValue['publish'] {
+  const context = useContext(WalletRuntimeContext);
+  if (context === null) {
+    throw new Error('outrun: wallet runtime requires the WalletRuntimeProvider mount');
+  }
+  return context.publish;
+}
+
+export function useWalletList(): ReturnType<typeof useWallets> {
+  const runtime = useContext(WalletRuntimeContext)?.runtime ?? DEFAULT_RUNTIME;
+  return { wallets: runtime.wallets, ready: runtime.ready } as ReturnType<typeof useWallets>;
+}
+
+export function useWalletAuthorization(): ReturnType<typeof useSign7702Authorization> {
+  const runtime = useContext(WalletRuntimeContext)?.runtime ?? DEFAULT_RUNTIME;
+  return {
+    signAuthorization: runtime.signAuthorization,
+  } as ReturnType<typeof useSign7702Authorization>;
+}

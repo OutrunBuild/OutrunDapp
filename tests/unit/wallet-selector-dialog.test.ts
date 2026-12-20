@@ -30,13 +30,19 @@ const hookState = vi.hoisted(() => ({
   setActiveWallet: vi.fn(),
   connect: vi.fn(),
   onOpenChange: vi.fn(),
+  privyReady: true,
+  privyError: null as Error | null,
 }));
 
 vi.mock('@privy-io/react-auth', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@privy-io/react-auth')>();
   return {
     ...actual,
-    usePrivy: () => ({ authenticated: hookState.authenticated }),
+    usePrivy: () => ({
+      authenticated: hookState.authenticated,
+      ready: hookState.privyReady,
+      error: hookState.privyError,
+    }),
     useUser: () => ({ user: hookState.user }),
     useWallets: () => ({ wallets: hookState.wallets }),
     useLoginWithOAuth: () => ({
@@ -83,6 +89,9 @@ beforeEach(() => {
   hookState.setActiveWallet.mockReset().mockResolvedValue(undefined);
   hookState.connect.mockReset();
   hookState.onOpenChange.mockReset();
+  hookState.privyReady = true;
+  hookState.privyError = null;
+  window.localStorage.removeItem('outrun:session');
   endDisconnect();
 });
 
@@ -214,5 +223,24 @@ describe('WalletSelectorDialog mid-logout guard', () => {
     await settle(200);
     expect(hookState.setActiveWallet).not.toHaveBeenCalled();
     expect(hookState.onOpenChange).not.toHaveBeenCalled();
+  });
+});
+
+describe('WalletSelectorDialog lazy-island gating', () => {
+  it('stays closed while Privy is still booting', async () => {
+    hookState.privyReady = false;
+    hookState.privyError = null;
+    renderOpen();
+    await settle();
+    expect(screen.queryByText('Continue with Google')).toBeNull();
+  });
+
+  it('marks an OAuth start as a returning-session candidate for the redirect back', async () => {
+    renderOpen();
+    fireEvent.click(screen.getByText('Continue with X'));
+    await settle();
+    expect(window.localStorage.getItem('outrun:session')).toBe('1');
+    expect(document.cookie).toContain('outrun_session=1');
+    expect(hookState.initOAuth).toHaveBeenCalledTimes(1);
   });
 });

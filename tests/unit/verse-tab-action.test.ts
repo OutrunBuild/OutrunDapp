@@ -9,6 +9,8 @@ import { sampleVerse } from '../support/verse';
 const data = vi.hoisted(() => ({
   verse: null as unknown,
   calls: [] as string[],
+  verseArgs: [] as unknown[][],
+  tradeArgs: [] as unknown[][],
   trade: {
     candles: [],
     fineCandles: null,
@@ -18,12 +20,14 @@ const data = vi.hoisted(() => ({
 }));
 
 vi.mock('@/lib/data/site-data', () => ({
-  getVerse: vi.fn(async () => {
+  getVerse: vi.fn(async (...args: unknown[]) => {
     data.calls.push('getVerse');
+    data.verseArgs.push(args);
     return data.verse;
   }),
-  getVerseTrade: vi.fn(async () => {
+  getVerseTrade: vi.fn(async (...args: unknown[]) => {
     data.calls.push('getVerseTrade');
+    data.tradeArgs.push(args);
     return data.trade;
   }),
   getPolPosition: vi.fn(async () => {
@@ -67,20 +71,33 @@ const INPUT = {
 function reset(verse: unknown = sampleVerse({ id: '7', chainId: 421614, stage: 'unlocked' })) {
   data.verse = verse;
   data.calls = [];
+  data.verseArgs = [];
+  data.tradeArgs = [];
 }
 
 describe('loadVerseTab server action', () => {
-  it('rejects invalid tab, verse id, chain id, locale and view before reading data', async () => {
+  it('rejects malformed input and invalid tab, verse id, chain id, locale and view', async () => {
     reset();
-    for (const [input, tab] of [
+    const invalid: Array<[unknown, unknown]> = [
+      [null, 'vault'],
+      [undefined, 'vault'],
+      [[], 'vault'],
+      [{ ...INPUT, verseId: 7 }, 'vault'],
+      [{ ...INPUT, verseId: '9'.repeat(79) }, 'vault'],
+      [{ ...INPUT, chainId: null }, 'vault'],
+      [{ ...INPUT, chainId: '421614' }, 'vault'],
+      [{ ...INPUT, initialView: null }, 'vault'],
+      [INPUT, null],
+      [INPUT, 1],
       [INPUT, 'unknown'],
       [{ ...INPUT, verseId: '-1' }, 'vault'],
       [{ ...INPUT, chainId: 0 }, 'vault'],
       [{ ...INPUT, chainId: 1.5 }, 'vault'],
       [{ ...INPUT, locale: 'fr' }, 'vault'],
       [{ ...INPUT, initialView: 'deposit' }, 'vault'],
-    ] as const) {
-      await expect(loadVerseTab(input as never, tab)).resolves.toBeNull();
+    ];
+    for (const [input, tab] of invalid) {
+      await expect(loadVerseTab(input, tab)).resolves.toBeNull();
     }
     expect(data.calls).toEqual([]);
   });
@@ -94,6 +111,14 @@ describe('loadVerseTab server action', () => {
     reset(sampleVerse({ id: '7', chainId: 421614, stage: 'genesis' }));
     await expect(loadVerseTab(INPUT, 'vault')).resolves.toBeNull();
     expect(data.calls).not.toContain('getVerseTrade');
+  });
+
+  it('canonicalizes leading-zero verse ids so the action and downstream getters share one cache key', async () => {
+    reset();
+    await loadVerseTab({ ...INPUT, verseId: '0007' }, 'liquidity');
+    expect(data.verseArgs).toEqual([['7', 421614]]);
+    expect(data.tradeArgs).toEqual([['7', 421614]]);
+    expect(data.calls).toEqual(['getVerse', 'getVerseTrade', 'getPolPosition']);
   });
 
   it('fetches only the active hidden panel read', async () => {
