@@ -36,7 +36,7 @@
 
 ## 3. 数据依赖
 
-Verse 元数据/阶段=RPC（阶段变更需链上交易触发——lifecycle.md:51，前端不自动推断）；阈值进度=服务端 Graph/链上配置（stale-while-revalidate 缓存，`chainAggregates` 逐链行——钱包实链在 verse 落地集内时即时值来自客户端探针）；写后刷新=双层管线（确认后 VerseLiveProvider 探针定向重读 + spec `writeScope`→`refreshVerseAfterWrite` 服务端收敛；参与地址=omni 逐链去重合计）；参与面板数据=asset-flows §0；领取资格=RPC（每地址状态）；时间读数=绝对时间戳。B3 降级不影响阶段判定（以 RPC 为准）。
+Verse 元数据/阶段=RPC（阶段变更需链上交易触发——lifecycle.md:51，前端不自动推断）；阈值进度=服务端 Graph/链上配置（stale-while-revalidate 缓存，`chainAggregates` 逐链行——页面渲染链在 verse 落地集内时即时值来自客户端探针）；写后刷新=双层管线（确认后 VerseLiveProvider 探针定向重读 + spec `writeScope`→`refreshVerseAfterWrite` 服务端收敛；参与地址=omni 逐链去重合计）；参与面板数据=asset-flows §0；领取资格=RPC（每地址状态）；时间读数=绝对时间戳。B3 降级不影响阶段判定（以 RPC 为准）。
 
 ## 4. URL 状态
 

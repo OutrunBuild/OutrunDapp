@@ -17,7 +17,7 @@
     - 参考实现 = `components/verse/genesis-live.tsx`（`VerseLiveProvider` + `writeNonce` 信号）、faucet `probeRef`、退款行的 confirmed 本地退休（`components/global/refund-claim-retirement.ts`）。
     - 可见性兜底：`notifyVerseWrite` 携带 `chainId + txHash` 时不再立即重读，而是以 400ms 轮询浏览器读通道的 `getTransactionReceipt`，回执可见才 bump（最多 8s）；回执可见后仍在 8s 边界补一次迟到确认（读通道多后端负载均衡，距边界 <1s 时跳过），3s/8s 固定回退保留给读通道不可用/无 hash 的到账事件（`verse-write-signal.ts`）。数据探针的第一次重读因此落在写后状态，不再用固定 3s 掩盖 read-after-write race；新写清理旧 run，固定爆发、非轮询。同参数探针共享在途 run（`trade-balances.ts` in-flight map），每次 bump 的成本是每读取形状一份批量读而非每挂载实例一份（同页通常两形状：带/不带 uAssetSymbol）。
     - 一次性写（退款领取）在共享 flow 的 confirmed 回调里把已领取的 leg kinds 退休（`components/global/refund-claim-retirement.ts`）；台账行只在没有剩余 kind 时隐藏，参与合计只归零已领取的 kind，台账合并/页面空态只做对账，界面可见状态不等待探针。
-    - 失败语义 = 只在钱包实链 ∈ 落地集时落值；读失败保持基线值（null 不覆盖）；账号/链/verse 变化清空（全量重置白名单点）。
+    - 失败语义 = 只在视图链（页面渲染链）∈ 落地集时落值；读失败保持基线值（null 不覆盖）；账号/链/verse 变化清空（全量重置白名单点）。
   - **中央层（服务端收敛，新写面零接线）**：触发 = `use-tx-center` 见 `outcome === 'confirmed'`，统一调 server action `refreshVerseAfterWrite`（`lib/data/write-refresh.ts`，自动携带本笔 tx hash）；作用域 = `WriteSpec.writeScope` 声明：`{ kind: 'verse', chainId, verseId }` 走 server action 收敛；`{ kind: 'portfolio', chainId }` 只触发客户端探针重跑（个人数值全为客户端读，服务端面无个人状态，无 server refresh 可言）。
     - 顺序 = 先等 subgraph 索引追平写入区块（receipt 区块定位，读不到回退安全头），再失效两层缓存（`GraphRepository.invalidateVerse` + `onchain-source invalidateVerseConfig`，含磁盘 seed），预热 `getVerse` 后 `router.refresh()`。
     - 轮询必须有界：失效早了冷读会把交易前数值重新入缓存并重置 TTL。
