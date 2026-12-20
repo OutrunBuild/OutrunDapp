@@ -9,6 +9,7 @@ import { getChains, getConnectedAccount, type Locale, type ChainInfo } from '@/l
 
 import { getCopy } from './copy'
 import { LocaleMenu } from './locale-menu'
+import { PortfolioNavFallback } from './portfolio-nav-fallback'
 import { localePath } from './routes'
 import { WalletControl } from './wallet-control'
 
@@ -158,6 +159,9 @@ function ProductSidebar({
             </span>
           )
         })}
+        {!portfolioReachable ? (
+          <PortfolioNavFallback locale={locale} current={current} />
+        ) : null}
       </nav>
     </aside>
   )
@@ -200,6 +204,9 @@ function MobileNavigation({
           </span>
         )
       })}
+      {!portfolioReachable ? (
+        <PortfolioNavFallback locale={locale} current={current} mobile />
+      ) : null}
     </nav>
   )
 }

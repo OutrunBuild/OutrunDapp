@@ -16,7 +16,8 @@ import type { PrivyAvailability } from '@/lib/web3/privy-availability';
 
 import { openWalletSelector } from './wallet-selector-state';
 import { preloadWalletIsland } from './wallet-island-loader';
-import { AccountCenterContext, type AccountCenter } from './use-account-center';
+import { AccountCenterContext } from './account-center-context';
+import type { AccountCenter } from './use-account-center';
 
 /** The session-restore link budget (setActiveWallet retries 12 × 500ms + slack). */
 const RESTORE_WINDOW_MS = 7_000;

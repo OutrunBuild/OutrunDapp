@@ -1,6 +1,8 @@
 'use client';
 
-import { createContext, useContext } from 'react';
+import { useContext } from 'react';
+
+import { AccountCenterContext } from './account-center-context';
 
 import type { AccountEvent } from '@/lib/web3/account';
 import type { PrivyAvailability } from '@/lib/web3/privy-availability';
@@ -81,7 +83,7 @@ export function resolveSessionRestoring(signals: SessionRestoreSignals): boolean
 }
 
 /** The single AccountCenter instance, hosted by AccountCenterProvider (web3-providers shell). */
-export const AccountCenterContext = createContext<AccountCenter | null>(null);
+export { AccountCenterContext };
 
 /** Unified account view: the public shell context, fed by the lazy wallet island. */
 export function useAccountCenter(): AccountCenter {
