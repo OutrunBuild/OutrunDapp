@@ -6,6 +6,7 @@ import { DiscordIcon, TelegramIcon, XIcon } from '../global/brand-icons'
 import { Button } from '@/components/ui/button'
 import {
   getChains,
+  getConnectedAccount,
   getGovernanceState,
   getParticipations,
   getParticipationOptions,
@@ -35,10 +36,7 @@ import { MyParticipationStat } from './my-participation-stat'
 import { GenesisLiveMeters, VerseLiveProvider } from './genesis-live'
 import { ParticipationPanel } from './participation-panel'
 import { RefundSettlement } from './refund-settlement'
-import { DaoPanel, LiquidityPanel, PolPanel } from './verse-tab-panels'
-import { ClaimCenterPanel, ClaimCenterProvider, ClaimTabBadge } from './claim-center'
-import { claimEntitlements } from './claim-rows'
-import { claimUnitUsd } from './claim-prices'
+import { ClaimCenterProvider, ClaimTabBadge } from './claim-center'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import {
   formatAmount,
@@ -55,7 +53,8 @@ import { VerseTabs } from './verse-tabs'
 import { VerseShare } from './verse-share'
 import { VerseTradeDesk } from './verse-trade-desk'
 import { VerseUnlandedNotice } from './verse-unlanded-notice'
-import { VaultPanel } from './verse-vault-panel'
+import { loadVerseTab } from './verse-tab-action'
+import { buildVerseTabPanel, type VerseTabPrefetched } from './verse-tab-content'
 
 /** Social links are third-party, user-supplied strings stored on-chain (registration metadata),
  *  so only http(s) URLs ever become anchors: React 19 already hard-blocks `javascript:` in JSX
@@ -205,7 +204,10 @@ export async function VersePage({
   // chain — the mirror reads the param's presence as an explicit view intent to adopt.
   const urlChain = requestedChain == null ? undefined : String(pageChainId)
   const initialTab = VERSE_TAB_KEYS.find((key) => key === tab)
-  const vaultInitialView = initialTab === 'vault' && action === 'withdraw' ? 'withdraw' : undefined
+  const initialTabKey = initialTab ?? 'liquidity'
+  const hasTabs = verse.stage === 'locked' || verse.stage === 'unlocked'
+  const vaultInitialView: 'withdraw' | undefined =
+    initialTab === 'vault' && action === 'withdraw' ? 'withdraw' : undefined
   const copy = getCopy(locale)
   // Registry-derived (no RPC): the hero's chain row and the empty face need it on both paths.
   const chains = await getChains()
@@ -312,16 +314,20 @@ export async function VersePage({
   // participations read is accountless-empty and ignores the id.
   // Independent reads start together: awaited one by one they serialize their cold-cache
   // network legs into the first screen (this RSC path blocks the route HTML until it returns).
+  // Only the visible initial panel's data is read here; hidden trading-desk panels load on
+  // demand through the bound server action below (see verse-tabs.tsx).
   const [
     participationOptions,
     swapReserves,
     allParticipations,
     trade,
-    staking,
+    stakingPrefetch,
     polPosition,
-    governance,
+    governancePrefetch,
     registrationSpread,
-    pendingProtocolFees,
+    pendingFeesPrefetch,
+    uAssetUsdPrefetch,
+    connectedAccount,
   ] = await Promise.all([
     // The genesis participation panel is the only consumer of the full options payload (assets
     // plus the per-execution-chain stake registry); refund has no consumer either.
@@ -330,24 +336,35 @@ export async function VersePage({
       : null,
     // locked/unlocked need only the PSM reserve pair behind the trade desk's swap panel. That
     // half is chain-agnostic, so this is the cheap read — never the whole options payload.
-    verse.stage === 'locked' || verse.stage === 'unlocked'
-      ? getSwapReserves(verse.raiseAsset)
-      : null,
-    getParticipations(),
+    hasTabs ? getSwapReserves(verse.raiseAsset) : null,
+    verse.stage === 'genesis' || verse.stage === 'refund'
+      ? getParticipations()
+      : Promise.resolve([]),
     getVerseTrade(verse.id, verseKeyChain),
-    getStaking(verse.id, verseKeyChain),
-    getPolPosition(verse.id, verseKeyChain),
-    getGovernanceState(verse.id, verseKeyChain),
+    hasTabs && initialTabKey === 'vault'
+      ? getStaking(verse.id, verseKeyChain)
+      : Promise.resolve(undefined),
+    hasTabs ? getPolPosition(verse.id, verseKeyChain) : Promise.resolve(null),
+    hasTabs && initialTabKey === 'dao'
+      ? getGovernanceState(verse.id, verseKeyChain)
+      : Promise.resolve(undefined),
     // Deployment-face read for the identity row: one entry per requested chain, governance
     // included — its badge carries the same landing state as the spokes. Reading here (not in
     // the client) keeps the notice from flashing on an already-complete Verse.
     verse.omnichainIds != null && verse.omnichainIds.length > 0
       ? readRegistrationSpread(verse.id, verse.omnichainIds)
       : null,
-    // Fee-distribution card input (locked/unlocked only — protocol-level, account-independent)
-    verse.stage === 'locked' || verse.stage === 'unlocked'
+    // Fee-distribution card input / claim prices only when the claim panel is the visible
+    // panel; other panels load these on demand.
+    hasTabs && initialTabKey === 'claim'
       ? getPendingProtocolFees(verse.id, verseKeyChain)
-      : null,
+      : Promise.resolve(undefined),
+    hasTabs && initialTabKey === 'claim'
+      ? getAssetUsdPrice(verse.raiseAsset)
+      : Promise.resolve(undefined),
+    // Account marker scopes the client-side hidden-panel cache; the client cookie is refreshed
+    // by useAccountCenter, which re-renders this server page with the new address.
+    hasTabs ? getConnectedAccount() : Promise.resolve(null),
   ])
   // locked/unlocked trade desk and four-tab data (missing → panel slot state)
   if (!trade) notFound()
@@ -382,18 +399,43 @@ export async function VersePage({
       }
       return sum + participation.amount
     }, 0)
-  // Claim-card unit USD prices (page-render snapshot; the same reads the POL gauge's $ rows
-  // use — asset usdPrice + main-pool price + the POL position's pool reads). Genesis/refund
-  // stages have no claim center and pay no feed read.
-  const claimPrices =
-    verse.stage === 'locked' || verse.stage === 'unlocked'
-      ? claimUnitUsd({
-          uAssetUsd: await getAssetUsdPrice(verse.raiseAsset),
-          memecoinPriceUAsset: trade.tokenStats.price,
-          pol: polPosition,
-          unlocked: verse.stage === 'unlocked',
-        })
-      : null
+  // Initial trading-desk panel only: hidden-panel data is loaded on demand by VerseTabs
+  // through the bound server action (loadVerseTab), not built or serialized here.
+  const prefetched: VerseTabPrefetched = {
+    ...(hasTabs && initialTabKey === 'vault' && stakingPrefetch !== undefined
+      ? { staking: stakingPrefetch }
+      : {}),
+    ...(hasTabs && initialTabKey === 'dao' && governancePrefetch !== undefined
+      ? { governance: governancePrefetch }
+      : {}),
+    ...(hasTabs && initialTabKey === 'claim' && pendingFeesPrefetch !== undefined
+      ? { pendingProtocolFees: pendingFeesPrefetch }
+      : {}),
+    ...(hasTabs && initialTabKey === 'claim' && uAssetUsdPrefetch !== undefined
+      ? { uAssetUsd: uAssetUsdPrefetch }
+      : {}),
+  }
+  const initialTabPanel = hasTabs
+    ? await buildVerseTabPanel(
+        initialTabKey,
+        {
+          locale,
+          verseIdParam: verseId,
+          verse,
+          trade,
+          polPosition,
+          initialView: vaultInitialView,
+        },
+        prefetched,
+      )
+    : null
+  const tabActionInput = {
+    verseId: verse.id,
+    verseIdParam: verseId,
+    locale,
+    ...(verseKeyChain !== undefined ? { chainId: verseKeyChain } : {}),
+    ...(vaultInitialView !== undefined ? { initialView: vaultInitialView } : {}),
+  }
 
   return (
     <OutrunShell
@@ -594,36 +636,14 @@ export async function VersePage({
             memecoinSymbol={verse.symbol}
             uAssetSymbol={verse.raiseAsset}
           >
-            <VerseTabs locale={locale} initialTab={initialTab} claimBadge={<ClaimTabBadge locale={locale} />}>
-              {{
-                liquidity: <LiquidityPanel locale={locale} verse={verse} trade={trade} pol={polPosition} />,
-                pol: <PolPanel locale={locale} verse={verse} pol={polPosition} price={trade.tokenStats.price} />,
-                vault: (
-                  <VaultPanel
-                    locale={locale}
-                    verse={verse}
-                    staking={staking}
-                    myMemecoin={polPosition?.myMemecoin ?? null}
-                    initialView={vaultInitialView}
-                    price={trade.tokenStats.price}
-                  />
-                ),
-                dao: <DaoPanel locale={locale} verse={verse} governance={governance} />,
-                claim: (
-                  <ClaimCenterPanel
-                    locale={locale}
-                    verseIdParam={verseId}
-                    governanceChain={verse.governanceChain}
-                    viewChain={verse.chainId}
-                    deployedChainIds={verse.deployedChainIds}
-                    harness={claimEntitlements(polPosition, verse.symbol, verse.raiseAsset)}
-                    prices={claimPrices}
-                    pendingFees={pendingProtocolFees}
-                    memecoinSymbol={verse.symbol}
-                    uAssetSymbol={verse.raiseAsset}
-                  />
-                ),
-              }}
+            <VerseTabs
+              locale={locale}
+              initialTab={initialTab}
+              cacheKey={`${locale}:${verse.id}:${verse.chainId}:${verse.stage}:${connectedAccount ?? ''}`}
+              loadTab={loadVerseTab.bind(null, tabActionInput)}
+              claimBadge={<ClaimTabBadge locale={locale} />}
+            >
+              {{ [initialTabKey]: initialTabPanel }}
             </VerseTabs>
           </ClaimCenterProvider>
         </>

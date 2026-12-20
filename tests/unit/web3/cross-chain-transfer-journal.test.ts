@@ -196,6 +196,70 @@ describe('journal storage', () => {
       ),
     ).toEqual([bridgeRecord(), oldRecord()]);
   });
+  it('rejects every malformed field, state invariant and payload shape', () => {
+    const missing = (key: keyof BridgeTransferRecord) =>
+      Object.fromEntries(Object.entries(bridgeRecord()).filter(([field]) => field !== key));
+    const malformed: unknown[] = [
+      null,
+      'record',
+      [],
+      42,
+      missing('account'),
+      missing('amountLD'),
+      missing('decimals'),
+      missing('arrivedAt'),
+      { ...bridgeRecord(), version: 2 },
+      { ...bridgeRecord(), kind: 'swap' },
+      { ...bridgeRecord(), id: 1 },
+      { ...bridgeRecord(), account: null },
+      { ...bridgeRecord(), srcChainId: 1.5 },
+      { ...bridgeRecord(), dstChainId: '84532' },
+      { ...bridgeRecord(), srcEid: '40231' },
+      { ...bridgeRecord(), dstEid: [] },
+      { ...bridgeRecord(), token: 1 },
+      { ...bridgeRecord(), symbol: null },
+      { ...bridgeRecord(), tokenKind: 'other' },
+      { ...bridgeRecord(), amountLD: '' },
+      { ...bridgeRecord(), amountLD: '-1' },
+      { ...bridgeRecord(), amountLD: '1.5' },
+      { ...bridgeRecord(), amountLD: '1'.repeat(79) },
+      { ...bridgeRecord(), decimals: -1 },
+      { ...bridgeRecord(), decimals: 18.5 },
+      { ...bridgeRecord(), decimals: 256 },
+      { ...bridgeRecord(), broadcastAt: 'now' },
+      { ...bridgeRecord(), confirmedAt: null },
+      { ...bridgeRecord(), nonce: -1 },
+      { ...bridgeRecord(), nonce: '7' },
+      { ...bridgeRecord(), guid: 7 },
+      { ...bridgeRecord(), sender: 7 },
+      { ...bridgeRecord(), state: 'transit', nonce: null },
+      { ...bridgeRecord(), state: 'transit', srcEid: null },
+      { ...bridgeRecord(), state: 'transit', receiver: null },
+      { ...bridgeRecord(), state: 'transit', guid: null },
+      { ...bridgeRecord(), state: 'arrived', arrivedAt: null },
+      { ...bridgeRecord(), state: 'arrived', arrivedAt: 'now' },
+      { ...bridgeRecord(), state: 'lost' },
+      { ...bridgeRecord(), arrivedAt: 'now' },
+      { ...bridgeRecord(), deliveredTxHash: 42 },
+    ];
+    expect(parseTransferJournal(JSON.stringify({ version: 1, records: malformed }))).toEqual([]);
+    for (const payload of [
+      '',
+      'null',
+      '[]',
+      JSON.stringify({ version: 1, records: {} }),
+      JSON.stringify({ version: '1', records: [] }),
+      JSON.stringify({ version: 1, records: [null, 'x', [], 42] }),
+    ]) {
+      expect(parseTransferJournal(payload)).toEqual([]);
+    }
+  });
+  it('strips undeclared fields from stored records', () => {
+    const extra = { ...bridgeRecord(), extra: 'ignored' };
+    expect(parseTransferJournal(JSON.stringify({ version: 1, records: [extra] }))).toEqual([
+      bridgeRecord(),
+    ]);
+  });
   it('backfills a delivery hash found later or by another tab', async () => {
     const seam = memoryStorage();
     await commitTransferJournal(

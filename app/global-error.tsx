@@ -1,13 +1,13 @@
 'use client';
 
 import { useEffect } from 'react';
-import * as Sentry from '@sentry/nextjs';
 
 import { productFontClassName } from '@/components/design-system/fonts';
 import { getCopy } from '@/components/global/copy';
 import { RouteFallback } from '@/components/global/route-fallback';
 import { localeFromPathname } from '@/components/global/routes';
 import { Button } from '@/components/ui/button';
+import { captureClientException } from '@/lib/monitoring/client-monitoring';
 
 import './globals.css';
 
@@ -27,7 +27,7 @@ export default function GlobalError({
     // Guarded: this boundary is also what renders when the crash came from the monitoring layer
     // itself, and a second throw here would replace the fallback with a blank document.
     try {
-      Sentry.captureException(error);
+      void captureClientException(error);
     } catch {
       // Reporting must never be the reason the recovery surface fails.
     }

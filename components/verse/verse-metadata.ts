@@ -9,6 +9,8 @@ import { getVerse } from '@/lib/data/site-data';
  * body's error surface, so the miss reason is not asked on this path.
  */
 export async function getVerseTitle(verseId: string): Promise<string | null> {
-  const verse = await getVerse(verseId);
+  // Keep the argument shape aligned with the param-less VersePage call (`getVerse(id, undefined)`):
+  // React.cache keys on the argument list, so a one-argument call here would be a second slot.
+  const verse = await getVerse(verseId, undefined);
   return verse?.name ?? null;
 }

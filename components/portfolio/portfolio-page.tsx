@@ -3,6 +3,7 @@ import {
   getCdpPositions,
   getChainVerses,
   getChains,
+  getConnectedAccount,
   getPsmPair,
   getPolPosition,
   getPortfolioActions,
@@ -57,6 +58,43 @@ import { ParticipationsZone } from './participations-zone'
  * the page head (ConnectWalletCta).
  */
 export async function PortfolioPage({ locale }: { locale: Locale }) {
+  const copy = getCopy(locale).portfolio
+  // The account cookie is the server's connection signal (written on connect, cleared on
+  // disconnect, each followed by router.refresh()). Without it the personal subtree is hidden by
+  // UserDataGate in the client anyway — returning only the public shell here keeps the personal
+  // getters, verse scans and their props out of the SSR reads and the RSC payload.
+  const connectedAccount = await getConnectedAccount()
+  if (!connectedAccount) {
+    const displayAccount = await getDisplayAccount()
+    return (
+      <OutrunShell locale={locale} current="portfolio" accountAddress={displayAccount.address}>
+        <header className="page-intro">
+          <div>
+            <h1 className="ax-fault-title">
+              {copy.title}
+              <span
+                className="ax-fault-title__chroma"
+                data-dup={copy.title}
+                aria-hidden="true"
+              />
+              <span
+                className="ax-fault-title__rip"
+                data-dup={copy.title}
+                aria-hidden="true"
+              />
+            </h1>
+            <p>{copy.sub}</p>
+          </div>
+        </header>
+        <ConnectWalletCta locale={locale} />
+        <ExploreCta locale={locale} />
+        <TransferWindow locale={locale} />
+        <TransferArrivalToast locale={locale} />
+        <PortfolioSectionAnchorCleanup />
+      </OutrunShell>
+    )
+  }
+
   // Independent reads start together: awaited one by one they chain their network legs into the
   // first screen (this RSC path blocks the route HTML until it returns).
   const [
@@ -92,7 +130,6 @@ export async function PortfolioPage({ locale }: { locale: Locale }) {
     getParticipationRows(),
     getChainVerses(),
   ])
-  const copy = getCopy(locale).portfolio
   const chains = allChains
     .filter((chain) => chain.env === 'testnet')
     .map((chain) => ({ chainId: chain.chainId, name: chain.name }))

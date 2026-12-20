@@ -163,11 +163,28 @@ describe('six-chain registry snapshot', () => {
 describe('bad configs fail closed to not-configured', () => {
   const cases: Array<[string, (raw: Record<string, unknown>) => void]> = [
     ['missing explorer', (raw) => delete raw.explorer],
+    ['invalid explorer url', (raw) => (raw.explorer = '/relative-url')],
     [
       'missing finalityPolicy.safeBlockLag',
       (raw) => delete (raw.finalityPolicy as Record<string, unknown>).safeBlockLag,
     ],
+    [
+      'zero finalityPolicy.safeBlockLag',
+      (raw) => ((raw.finalityPolicy as Record<string, unknown>).safeBlockLag = 0),
+    ],
+    [
+      'non-integer finalityPolicy.safeBlockLag',
+      (raw) => ((raw.finalityPolicy as Record<string, unknown>).safeBlockLag = 1.5),
+    ],
     ['wrong chainId', (raw) => (raw.chainId = 999)],
+    ['fractional chainId', (raw) => (raw.chainId = 421614.5)],
+    ['invalid environment', (raw) => (raw.environment = 'devnet')],
+    ['missing rpc', (raw) => delete raw.rpc],
+    ['empty rpc.primary', (raw) => ((raw.rpc as Record<string, unknown>).primary = '')],
+    ['non-string rpc.fallback', (raw) => ((raw.rpc as Record<string, unknown>).fallback = 7)],
+    ['negative layerZeroEid', (raw) => (raw.layerZeroEid = -1)],
+    ['non-integer layerZeroEid', (raw) => (raw.layerZeroEid = 1.5)],
+    ['unsafe-integer layerZeroEid', (raw) => (raw.layerZeroEid = 2 ** 53)],
     [
       'zero contract address',
       (raw) =>
@@ -178,10 +195,36 @@ describe('bad configs fail closed to not-configured', () => {
       'bad address format',
       (raw) => ((raw.contracts as Record<string, string>).MemeverseLauncher = '0x123'),
     ],
-    ['wrong eip7702TxType', (raw) => (raw.eip7702TxType = '0x02')],
-    ['bad kernel codehash length', (raw) => (raw.kernel7702Codehash = '0xabc')],
+    ['non-object contract record', (raw) => (raw.contracts = [])],
     ['empty contract record', (raw) => (raw.contracts = {})],
     ['negative deploymentBlock', (raw) => (raw.deploymentBlock = -1)],
+    ['non-integer deploymentBlock', (raw) => (raw.deploymentBlock = 1.5)],
+    ['unsafe-integer deploymentBlock', (raw) => (raw.deploymentBlock = 2 ** 53)],
+    ['empty abiVersion', (raw) => (raw.abiVersion = '')],
+    [
+      'bad implementationCodehashes key',
+      (raw) =>
+        ((raw.implementationCodehashes as Record<string, string>)['0x123'] =
+          '0x' + 'ab'.repeat(32)),
+    ],
+    [
+      'bad implementationCodehashes value',
+      (raw) => {
+        const hashes = raw.implementationCodehashes as Record<string, string>;
+        const key = Object.keys(hashes)[0]!;
+        hashes[key] = '0xabc';
+      },
+    ],
+    ['bad kernel implementation', (raw) => (raw.kernel7702Implementation = '0x123')],
+    ['bad kernel codehash length', (raw) => (raw.kernel7702Codehash = '0xabc')],
+    ['bad nativeUsdFeed', (raw) => (raw.nativeUsdFeed = '0x123')],
+    ['null nativeUsdFeed', (raw) => (raw.nativeUsdFeed = null)],
+    ['wrong eip7702TxType', (raw) => (raw.eip7702TxType = '0x02')],
+    ['wrong authorizationPolicy', (raw) => (raw.authorizationPolicy = 'per-chain')],
+    ['wrong gasPaymentPolicy', (raw) => (raw.gasPaymentPolicy = 'sponsored')],
+    ['empty subgraphEndpoint', (raw) => (raw.subgraphEndpoint = '')],
+    ['non-array features', (raw) => (raw.features = 'swap')],
+    ['empty feature entry', (raw) => (raw.features = ['swap', ''])],
   ];
   for (const [name, mutate] of cases) {
     it(`rejects ${name}`, () => {
@@ -196,6 +239,26 @@ describe('bad configs fail closed to not-configured', () => {
   it('unknown chainId resolves to not-configured', () => {
     const r = resolveOutrunChain(31337, FULL_ENV);
     expect(r).toMatchObject({ status: 'not-configured' });
+  });
+
+  it('rejects non-object payloads', () => {
+    for (const raw of [null, [], 'deployment', 42]) {
+      const r = parseDeployment(raw, 421614);
+      expect(r.ok).toBe(false);
+      if (!r.ok) expect(r.reason).toContain('rejected');
+    }
+  });
+
+  it('normalizes the explorer URL and drops undeclared fields', () => {
+    const raw = rawDeployment(421614);
+    raw.explorer = '  https://sepolia.arbiscan.io  ';
+    raw.extra = 'ignored';
+    const r = parseDeployment(raw, 421614);
+    expect(r.ok).toBe(true);
+    if (r.ok) {
+      expect(r.data.explorer).toBe('https://sepolia.arbiscan.io');
+      expect('extra' in r.data).toBe(false);
+    }
   });
 });
 

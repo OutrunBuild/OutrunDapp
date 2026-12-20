@@ -18,6 +18,8 @@ const reads = vi.hoisted(() => ({
   started: [] as string[],
   /** `started` as it stood each time a read settled, oldest settle first. */
   settles: [] as string[][],
+  /** Account cookie value the server sees via getConnectedAccount(). */
+  account: null as string | null,
   rows: {
     walletAssets: [] as unknown[],
     actions: [] as unknown[],
@@ -38,6 +40,7 @@ vi.mock('@/lib/data/site-data', async (importOriginal) => {
     });
   return {
     ...actual,
+    getConnectedAccount: async () => reads.account,
     getDisplayAccount: () =>
       read('getDisplayAccount', () => ({ address: '', sourceRef: 'onchain:wallet' })),
     getPortfolioSignals: () =>
@@ -152,6 +155,7 @@ describe('PortfolioPage read fan-out', () => {
   beforeEach(() => {
     reads.started = [];
     reads.settles = [];
+    reads.account = '0x1111111111111111111111111111111111111111';
     reads.rows.walletAssets = [];
     reads.rows.actions = [];
     reads.rows.psm.clear();
@@ -180,6 +184,21 @@ describe('PortfolioPage read fan-out', () => {
       ['CREDIT', null],
       ['UBNB', 'WBNB'],
     ]);
+  });
+
+  it('unconnected: skips personal, list and reserve reads and omits the gated subtree', async () => {
+    reads.account = null;
+    reads.rows.walletAssets = [uasset('UUSD', 1)];
+    // An action/wallet row is present in the mock, but the unconnected plan must not even ask.
+    reads.rows.actions = [action('123', HUB)];
+    reads.rows.verses.set('123', sampleVerse({ id: '123', chainId: HUB }));
+
+    const tree = await PortfolioPage({ locale: 'en' });
+
+    // Zero personal / list / reserve / price reads — only the public shell slot is read.
+    expect(reads.started).toEqual(['getDisplayAccount']);
+    expect(findAll(tree, UserDataGate)).toEqual([]);
+    expect(findAll(tree, PortfolioZoneTabs)).toEqual([]);
   });
 
   it('reads every protection exit together and skips the POL read of a verse that did not load', async () => {

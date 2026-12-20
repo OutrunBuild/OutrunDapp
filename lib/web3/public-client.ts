@@ -1,10 +1,17 @@
-// Read-side RPC client (architecture.md §5): viem fallback transport with health ranking and
+// Read-side RPC client (architecture.md §5): request-driven primary -> fallback failover and
 // multicall batching. Wallet-side wiring (Privy/Kernel/Type-4) lives elsewhere -- this module must stay
 // free of wallet concerns. Chains that resolve to not-configured (or undeployed without RPC)
 // return null; callers map that to the structured unavailable state, never to a public RPC.
 import 'server-only';
 
-import { createPublicClient, fallback, http, type PublicClient } from 'viem';
+import {
+  createPublicClient,
+  ExecutionRevertedError,
+  fallback,
+  http,
+  shouldThrow as viemShouldThrow,
+  type PublicClient,
+} from 'viem';
 import { getChainConfig } from './chains';
 import { redactingTransport } from './redact';
 
@@ -12,6 +19,15 @@ import { redactingTransport } from './redact';
 export { redactingTransport };
 
 const clients = new Map<number, PublicClient>();
+
+/** Application reverts are valid chain answers, not endpoint failures: keep viem's default
+ *  shouldThrow and also catch revert shapes that carry code 3 or a bare revert message. */
+function shouldThrow(error: Error): boolean {
+  if (viemShouldThrow(error)) return true;
+  if (ExecutionRevertedError.nodeMessage.test(error.message)) return true;
+  const code = (error as { code?: unknown }).code;
+  return typeof code === 'number' && code === ExecutionRevertedError.code;
+}
 
 export function getPublicClient(chainId: number): PublicClient | null {
   const resolved = getChainConfig(chainId);
@@ -23,8 +39,11 @@ export function getPublicClient(chainId: number): PublicClient | null {
       transport: redactingTransport(
         fallback(
           [http(resolved.config.rpc.primary), http(resolved.config.rpc.fallback)],
-          // viem probes both endpoints periodically and ranks by latency/stability
-          { rank: true },
+          // Request-driven strict order only: no background rank probe loop. Each request tries
+          // primary first, fails over for that request on a network/timeout error, and the next
+          // request retries primary so a recovered primary is used again. Default+revert
+          // shouldThrow keeps application reverts on the endpoint that answered them.
+          { rank: false, shouldThrow },
         ),
       ),
       // readContract calls issued in the same tick aggregate into one multicall3 batch

@@ -36,6 +36,7 @@ vi.mock('@/lib/data/site-data', () => {
   return {
     getDisplayAccount: () =>
       read('getDisplayAccount', () => ({ address: '', sourceRef: 'onchain:wallet' })),
+    getConnectedAccount: () => read('getConnectedAccount', () => null),
     getVerse: () => read('getVerse', () => reads.verse),
     getVerseReadState: () => read('getVerseReadState', () => reads.readState),
     getChains: () => read('getChains', () => []),
@@ -148,6 +149,39 @@ describe('VersePage read fan-out', () => {
 
     expect(reads.started).not.toContain('getSwapReserves');
     expect(reads.started).not.toContain('getParticipationOptions');
+  });
+
+  it('does not prefetch hidden-panel getters for the default Liquidity tab', async () => {
+    reset(sampleVerse({ id: '4', chainId: 421614, stage: 'locked', raiseAsset: 'UUSD' }));
+
+    await VersePage({ locale: 'en', verseId: '4' });
+
+    expect(reads.started).toContain('getVerseTrade');
+    expect(reads.started).toContain('getPolPosition');
+    expect(reads.started).not.toContain('getStaking');
+    expect(reads.started).not.toContain('getGovernanceState');
+    expect(reads.started).not.toContain('getPendingProtocolFees');
+  });
+
+  it('starts only the active hidden tab getter in the page fan-out', async () => {
+    reset(sampleVerse({ id: '5', chainId: 421614, stage: 'unlocked', raiseAsset: 'UUSD' }));
+    await VersePage({ locale: 'en', verseId: '5', tab: 'dao' });
+    expect(reads.started).toContain('getGovernanceState');
+    expect(reads.started).not.toContain('getStaking');
+    expect(reads.started).not.toContain('getPendingProtocolFees');
+
+    reset(sampleVerse({ id: '6', chainId: 421614, stage: 'unlocked', raiseAsset: 'UUSD' }));
+    await VersePage({ locale: 'en', verseId: '6', tab: 'vault' });
+    expect(reads.started).toContain('getStaking');
+    expect(reads.started).not.toContain('getGovernanceState');
+    expect(reads.started).not.toContain('getPendingProtocolFees');
+
+    reset(sampleVerse({ id: '7', chainId: 421614, stage: 'unlocked', raiseAsset: 'UUSD' }));
+    await VersePage({ locale: 'en', verseId: '7', tab: 'claim' });
+    expect(reads.started).toContain('getPendingProtocolFees');
+    expect(reads.started).toContain('getAssetUsdPrice');
+    expect(reads.started).not.toContain('getStaking');
+    expect(reads.started).not.toContain('getGovernanceState');
   });
 
   // A miss has two causes. `notFound()` is itself a thrown error (next/navigation marks it with

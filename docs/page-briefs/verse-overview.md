@@ -30,7 +30,7 @@
 | 领取/退款中心 | **已落地为第五签 Claim Center**（tab 形态、确认弹窗一步、未连接不渲染徽章、四行一次做全；第五签常驻——未连接/读数中/首轮失败/个人卡全空一律显示签）：锁定期起领取项（预购线性解锁可领量、创世 YT、辅助池分成、LP 费——LP 扩为四池聚合：主池+辅助池 POL/uAsset、PT/uAsset、PT/POL 按币归并一张卡，一次领取带全部有待领费的池 key）集中第五签，`?tab=claim` 深链；契约见 component-contract §38；退款领取（每地址一次；POLend 杠杆退款领受益人、普通/预购退款领领取人——无代付下两者同为本账户）仍在退款态 `.refund-settle` 整区，与领取中心阶段互斥不共面 |
 | 链部署状态（跨阶段，身份行内联） | `components/verse/verse-chains-row.tsx`：未上线的链（治理链与 Spoke 同规则，治理链徽章并入同一状态面）在**链图标右上角**带一个小转圈（同 `.tx-status` 三步条 spinner），该链上线后转圈消失；只要仍有链在注册，点击**图标或「Spoke chains」文案**弹出逐链状态面板（注册中 / 已上线），全部上线后恢复为普通标签（不可点）。数据源同 Launch 弹窗（各链 launcher `getStageByVerseId`，revert=未落地；`omnichainIds` 是注册请求、不是落地证据）；RSC 首读后客户端 5s 轮询；`omnichainIds` 为空不渲染角标也不可弹窗（链上数据无该字段→普通图标）。 |
 
-**Locked/Unlocked 态**：交易台持久区（`VerseTradeDesk`，规范见 verse-trade.md）+ 五标签（`VerseTabs`，白名单 `liquidity|pol|vault|dao|claim`——components/global/routes.ts `VERSE_TAB_KEYS`；第五签=领取中心，`ClaimCenterProvider` 包住标签区共享一次 entitlements 读）。
+**Locked/Unlocked 态**：交易台持久区（`VerseTradeDesk`，规范见 verse-trade.md）+ 五标签（`VerseTabs`，白名单 `liquidity|pol|vault|dao|claim`——components/global/routes.ts `VERSE_TAB_KEYS`；第五签=领取中心，`ClaimCenterProvider` 包住标签区共享一次 entitlements 读）。标签按需加载：首屏只读取并渲染当前签（默认 Liquidity 或 `?tab=` 深链目标）的面板；其余标签由绑定 server action 按需渲染，首屏完成且首屏不慢（FCP ≤2.5s）、非 Save-Data/2G 时按 `pol→vault→dao→claim` 顺序空闲预取，否则仅 hover/focus/touchstart 意图预取或点击时读取；页面内存缓存按页面缓存作用域（locale/verse/渲染链/stage/账号 cookie）与数据可见写 nonce 失效。加载中面板根 `aria-busy` 并显示「加载中」，读取失败显示不可用文案、再次点击标签重试；数据真正缺失仍走各面板既有的 PendingDeployment/空槽语义。
 
 桌面：头卡+判定横排 → 参与面板左/操作右 → 统计横排。移动：头部→判定→参与面板→操作→折叠。密度=高（T2 上限内）。
 
@@ -59,7 +59,7 @@ A1 rendered-here（只读完整；参与面板引导连接）；A2 delegated-to-
 
 ## 8. 错误恢复
 
-阶段数据失败：以 RPC 兜底显示+重试；参与失败：错误解码+恢复动作（重试/调参）；领取失败：资格校验提示（未到窗口/已领取）；错链：禁写+切换引导。
+阶段数据失败：以 RPC 兜底显示+重试；参与失败：错误解码+恢复动作（重试/调参）；领取失败：资格校验提示（未到窗口/已领取）；错链：禁写+切换引导。隐藏标签读取失败：面板显示不可用文案（`copy.verse.unavailable`），再次点击该标签重试，不冒充空态/未部署。
 
 ## 9. 视觉证据
 

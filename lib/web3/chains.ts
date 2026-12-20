@@ -4,7 +4,6 @@
 // their deployment certification round: no addresses, no RPC provisioning, no subgraph endpoint --
 // zero addresses are forbidden anywhere. A deployed chain whose RPC placeholders cannot resolve
 // fails closed to not-configured; public RPCs never enter onchain fallback transports.
-import { z } from 'zod';
 import type { Chain } from 'viem';
 import { getAddress } from 'viem';
 import { arbitrumSepolia, base, baseSepolia, bsc, mainnet } from 'viem/chains';
@@ -67,56 +66,120 @@ const MAINNET_KERNEL_CODEHASHES: Record<number, string> = {
 };
 
 const ZERO_ADDRESS = '0x' + '0'.repeat(40);
-const hexAddress = z.string().regex(/^0x[0-9a-fA-F]{40}$/);
-const nonZeroAddress = hexAddress.refine((a) => a !== ZERO_ADDRESS, {
-  message: 'zero address is not a deployment',
-});
-const codehash = z.string().regex(/^0x[0-9a-fA-F]{64}$/);
+const HEX_ADDRESS_RE = /^0x[0-9a-fA-F]{40}$/;
+const CODEHASH_RE = /^0x[0-9a-fA-F]{64}$/;
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+const isNonEmptyString = (value: unknown): value is string =>
+  typeof value === 'string' && value.length > 0;
+const isHexAddress = (value: unknown): value is string =>
+  typeof value === 'string' && HEX_ADDRESS_RE.test(value);
+const isNonZeroAddress = (value: unknown): value is string =>
+  isHexAddress(value) && value !== ZERO_ADDRESS;
+const isCodehash = (value: unknown): value is string =>
+  typeof value === 'string' && CODEHASH_RE.test(value);
+const isPositiveSafeInteger = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
+const isNonNegativeSafeInteger = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+
+/** URL validation trims and strips parser-ignored tabs/newlines so consumers see the normalized value. */
+function parseUrlString(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  try {
+    new URL(trimmed);
+  } catch {
+    return null;
+  }
+  return trimmed.replace(/[\t\n\r]/g, '');
+}
 
 // deployments/{chainId}.json shape (deployed chains). eip7702TxType/authorizationPolicy/
 // gasPaymentPolicy are protocol-wide invariants locked by literals.
-export const deploymentSchema = z.object({
-  chainId: z.number().int().positive(),
-  environment: z.enum(['mainnet', 'testnet']),
-  rpc: z.object({ primary: z.string().min(1), fallback: z.string().min(1) }),
-  explorer: z.string().url(),
-  layerZeroEid: z.number().int().nonnegative(),
-  finalityPolicy: z.object({ safeBlockLag: z.number().int().positive() }),
-  contracts: z
-    .record(z.string(), nonZeroAddress)
-    .refine((r) => Object.keys(r).length > 0, { message: 'empty contract record' }),
-  deploymentBlock: z.number().int().nonnegative(),
-  abiVersion: z.string().min(1),
-  implementationCodehashes: z.record(hexAddress, codehash),
-  kernel7702Implementation: hexAddress,
-  kernel7702Codehash: codehash,
+type Deployment = {
+  chainId: number;
+  environment: 'mainnet' | 'testnet';
+  rpc: { primary: string; fallback: string };
+  explorer: string;
+  layerZeroEid: number;
+  finalityPolicy: { safeBlockLag: number };
+  contracts: Record<string, string>;
+  deploymentBlock: number;
+  abiVersion: string;
+  implementationCodehashes: Record<string, string>;
+  kernel7702Implementation: string;
+  kernel7702Codehash: string;
   /** Chainlink native/USD aggregator (optional): absent -> gas USD line is not shown. */
-  nativeUsdFeed: hexAddress.optional(),
-  eip7702TxType: z.literal('0x04'),
-  authorizationPolicy: z.literal('chain-specific'),
-  gasPaymentPolicy: z.literal('user-pays-native'),
-  subgraphEndpoint: z.string().min(1),
-  features: z.array(z.string().min(1)),
-});
+  nativeUsdFeed?: string;
+  eip7702TxType: '0x04';
+  authorizationPolicy: 'chain-specific';
+  gasPaymentPolicy: 'user-pays-native';
+  subgraphEndpoint: string;
+  features: string[];
+};
 
 // Static facts for the structurally-undeployed mainnet entries (explorer/layerZeroEid/Kernel
 // chain observations from §5). RPC provisioning and finality lags land with the mainnet
 // deployment certification round, not now -- null until then.
-const undeployedEntrySchema = z.object({
-  chainId: z.number().int().positive(),
-  environment: z.literal('mainnet'),
-  explorer: z.string().url(),
-  layerZeroEid: z.number().int().nonnegative(),
-  kernel7702Implementation: hexAddress,
-  kernel7702Codehash: codehash,
+type MainnetEntry = {
+  chainId: number;
+  environment: 'mainnet';
+  explorer: string;
+  layerZeroEid: number;
+  kernel7702Implementation: string;
+  kernel7702Codehash: string;
   /** Chainlink native/USD aggregator (optional): absent -> gas USD line is not shown. */
-  nativeUsdFeed: hexAddress.optional(),
-  eip7702TxType: z.literal('0x04'),
-  authorizationPolicy: z.literal('chain-specific'),
-  gasPaymentPolicy: z.literal('user-pays-native'),
-});
+  nativeUsdFeed?: string;
+  eip7702TxType: '0x04';
+  authorizationPolicy: 'chain-specific';
+  gasPaymentPolicy: 'user-pays-native';
+};
 
-type MainnetEntry = z.infer<typeof undeployedEntrySchema>;
+function parseMainnetEntry(raw: unknown): MainnetEntry | null {
+  if (!isRecord(raw)) return null;
+  const {
+    chainId,
+    environment,
+    explorer,
+    layerZeroEid,
+    kernel7702Implementation,
+    kernel7702Codehash,
+    nativeUsdFeed,
+  } = raw;
+  const parsedExplorer = parseUrlString(explorer);
+  if (
+    !isPositiveSafeInteger(chainId) ||
+    environment !== 'mainnet' ||
+    parsedExplorer == null ||
+    !isNonNegativeSafeInteger(layerZeroEid) ||
+    !isHexAddress(kernel7702Implementation) ||
+    !isCodehash(kernel7702Codehash) ||
+    raw.eip7702TxType !== '0x04' ||
+    raw.authorizationPolicy !== 'chain-specific' ||
+    raw.gasPaymentPolicy !== 'user-pays-native'
+  ) {
+    return null;
+  }
+  let parsedNativeUsdFeed: string | undefined;
+  if (nativeUsdFeed !== undefined) {
+    if (!isHexAddress(nativeUsdFeed)) return null;
+    parsedNativeUsdFeed = nativeUsdFeed;
+  }
+  return {
+    chainId,
+    environment: 'mainnet',
+    explorer: parsedExplorer,
+    layerZeroEid,
+    kernel7702Implementation,
+    kernel7702Codehash,
+    ...(parsedNativeUsdFeed !== undefined ? { nativeUsdFeed: parsedNativeUsdFeed } : {}),
+    eip7702TxType: '0x04',
+    authorizationPolicy: 'chain-specific',
+    gasPaymentPolicy: 'user-pays-native',
+  };
+}
 
 type RegistryEntry =
   | { kind: 'deployed'; viemChain: Chain; deployment: unknown }
@@ -202,18 +265,188 @@ function resolveTemplate(template: string, env: EnvLookup): { value: string; mis
   return { value, missing };
 }
 
-/** Zod-parse a deployments/{chainId}.json payload pinned to the expected chain id (fail-closed) */
+/** Validate and normalize a deployments/{chainId}.json payload pinned to the expected chain id (fail-closed) */
 export function parseDeployment(
   raw: unknown,
   expectedChainId: number,
-): { ok: true; data: z.infer<typeof deploymentSchema> } | { ok: false; reason: string } {
-  const pinned = deploymentSchema.extend({ chainId: z.literal(expectedChainId) });
-  const parsed = pinned.safeParse(raw);
-  if (!parsed.success) {
-    const paths = [...new Set(parsed.error.issues.map((i) => i.path.join('.')))].join(', ');
-    return { ok: false, reason: `deployments/${expectedChainId}.json rejected: ${paths}` };
+): { ok: true; data: Deployment } | { ok: false; reason: string } {
+  const reject = (paths: string[]) => ({
+    ok: false as const,
+    reason: `deployments/${expectedChainId}.json rejected: ${[...new Set(paths)].join(', ')}`,
+  });
+  if (!isRecord(raw)) return reject(['']);
+
+  const issues: string[] = [];
+
+  if (raw.chainId !== expectedChainId) issues.push('chainId');
+
+  let environment: Deployment['environment'] | null = null;
+  if (raw.environment === 'mainnet' || raw.environment === 'testnet') {
+    environment = raw.environment;
+  } else {
+    issues.push('environment');
   }
-  return { ok: true, data: parsed.data };
+
+  let rpc: Deployment['rpc'] | null = null;
+  if (!isRecord(raw.rpc)) {
+    issues.push('rpc');
+  } else {
+    const { primary, fallback } = raw.rpc;
+    if (!isNonEmptyString(primary)) issues.push('rpc.primary');
+    if (!isNonEmptyString(fallback)) issues.push('rpc.fallback');
+    if (isNonEmptyString(primary) && isNonEmptyString(fallback)) {
+      rpc = { primary, fallback };
+    }
+  }
+
+  const explorer = parseUrlString(raw.explorer);
+  if (explorer == null) issues.push('explorer');
+
+  let layerZeroEid: number | null = null;
+  if (isNonNegativeSafeInteger(raw.layerZeroEid)) layerZeroEid = raw.layerZeroEid;
+  else issues.push('layerZeroEid');
+
+  let finalityPolicy: Deployment['finalityPolicy'] | null = null;
+  if (!isRecord(raw.finalityPolicy)) {
+    issues.push('finalityPolicy');
+  } else {
+    const { safeBlockLag } = raw.finalityPolicy;
+    if (isPositiveSafeInteger(safeBlockLag)) finalityPolicy = { safeBlockLag };
+    else issues.push('finalityPolicy.safeBlockLag');
+  }
+
+  let contracts: Record<string, string> | null = null;
+  if (!isRecord(raw.contracts)) {
+    issues.push('contracts');
+  } else {
+    const entries = Object.entries(raw.contracts).filter(([key]) => key !== '__proto__');
+    if (entries.length === 0) issues.push('contracts');
+    const validated: Array<[string, string]> = [];
+    for (const [key, value] of entries) {
+      if (!isNonZeroAddress(value)) {
+        issues.push(`contracts.${key}`);
+        continue;
+      }
+      validated.push([key, value]);
+    }
+    if (entries.length > 0 && validated.length === entries.length) {
+      contracts = Object.fromEntries(validated);
+    }
+  }
+
+  let deploymentBlock: number | null = null;
+  if (isNonNegativeSafeInteger(raw.deploymentBlock)) deploymentBlock = raw.deploymentBlock;
+  else issues.push('deploymentBlock');
+
+  let abiVersion: string | null = null;
+  if (isNonEmptyString(raw.abiVersion)) abiVersion = raw.abiVersion;
+  else issues.push('abiVersion');
+
+  let implementationCodehashes: Record<string, string> | null = null;
+  if (!isRecord(raw.implementationCodehashes)) {
+    issues.push('implementationCodehashes');
+  } else {
+    const entries = Object.entries(raw.implementationCodehashes).filter(
+      ([key]) => key !== '__proto__',
+    );
+    const validated: Array<[string, string]> = [];
+    for (const [key, value] of entries) {
+      if (!isHexAddress(key) || !isCodehash(value)) {
+        issues.push(`implementationCodehashes.${key}`);
+        continue;
+      }
+      validated.push([key, value]);
+    }
+    if (validated.length === entries.length) {
+      implementationCodehashes = Object.fromEntries(validated);
+    }
+  }
+
+  let kernel7702Implementation: string | null = null;
+  if (isHexAddress(raw.kernel7702Implementation)) {
+    kernel7702Implementation = raw.kernel7702Implementation;
+  } else {
+    issues.push('kernel7702Implementation');
+  }
+
+  let kernel7702Codehash: string | null = null;
+  if (isCodehash(raw.kernel7702Codehash)) kernel7702Codehash = raw.kernel7702Codehash;
+  else issues.push('kernel7702Codehash');
+
+  let nativeUsdFeed: string | undefined;
+  if (raw.nativeUsdFeed !== undefined) {
+    if (isHexAddress(raw.nativeUsdFeed)) nativeUsdFeed = raw.nativeUsdFeed;
+    else issues.push('nativeUsdFeed');
+  }
+
+  if (raw.eip7702TxType !== '0x04') issues.push('eip7702TxType');
+  if (raw.authorizationPolicy !== 'chain-specific') issues.push('authorizationPolicy');
+  if (raw.gasPaymentPolicy !== 'user-pays-native') issues.push('gasPaymentPolicy');
+
+  let subgraphEndpoint: string | null = null;
+  if (isNonEmptyString(raw.subgraphEndpoint)) subgraphEndpoint = raw.subgraphEndpoint;
+  else issues.push('subgraphEndpoint');
+
+  let features: string[] | null = null;
+  const rawFeatures = raw.features;
+  if (!Array.isArray(rawFeatures)) {
+    issues.push('features');
+  } else {
+    const parsed: string[] = [];
+    let valid = true;
+    for (let index = 0; index < rawFeatures.length; index += 1) {
+      const item: unknown = rawFeatures[index];
+      if (!isNonEmptyString(item)) {
+        issues.push(`features.${index}`);
+        valid = false;
+        continue;
+      }
+      parsed.push(item);
+    }
+    if (valid) features = parsed;
+  }
+
+  if (issues.length > 0) return reject(issues);
+  if (
+    environment == null ||
+    rpc == null ||
+    explorer == null ||
+    layerZeroEid == null ||
+    finalityPolicy == null ||
+    contracts == null ||
+    deploymentBlock == null ||
+    abiVersion == null ||
+    implementationCodehashes == null ||
+    kernel7702Implementation == null ||
+    kernel7702Codehash == null ||
+    subgraphEndpoint == null ||
+    features == null
+  ) {
+    return reject(['']);
+  }
+  return {
+    ok: true,
+    data: {
+      chainId: expectedChainId,
+      environment,
+      rpc,
+      explorer,
+      layerZeroEid,
+      finalityPolicy,
+      contracts,
+      deploymentBlock,
+      abiVersion,
+      implementationCodehashes,
+      kernel7702Implementation,
+      kernel7702Codehash,
+      ...(nativeUsdFeed !== undefined ? { nativeUsdFeed } : {}),
+      eip7702TxType: '0x04',
+      authorizationPolicy: 'chain-specific',
+      gasPaymentPolicy: 'user-pays-native',
+      subgraphEndpoint,
+      features,
+    },
+  };
 }
 
 /** Resolve one chain's config against an ENV lookup (pure: pass an explicit env in tests) */
@@ -222,11 +455,11 @@ export function resolveOutrunChain(chainId: number, env: EnvLookup = process.env
   if (!entry) return { status: 'not-configured', reason: `unknown chainId ${chainId}` };
 
   if (entry.kind === 'undeployed') {
-    const parsed = undeployedEntrySchema.safeParse(entry.meta);
-    if (!parsed.success || parsed.data.chainId !== entry.viemChain.id) {
+    const meta = parseMainnetEntry(entry.meta);
+    if (meta == null || meta.chainId !== entry.viemChain.id) {
       return { status: 'not-configured', reason: `mainnet ${chainId} entry rejected` };
     }
-    return assembleUndeployedConfig(chainId, entry.viemChain, parsed.data);
+    return assembleUndeployedConfig(chainId, entry.viemChain, meta);
   }
 
   const parsed = parseDeployment(entry.deployment, chainId);
@@ -266,8 +499,6 @@ export function getChainConfig(chainId: number): ResolvedChain {
   }
   return r;
 }
-
-type Deployment = z.infer<typeof deploymentSchema>;
 
 // EIP-55 normalization at the registry boundary: deployment files carry raw hex
 // casing, but every viem send path validates checksums — normalize once here so all
@@ -362,11 +593,11 @@ export function resolveClientChain(chainId: number): ResolvedChain {
   if (!entry) return { status: 'not-configured', reason: `unknown chainId ${chainId}` };
   if (entry.kind === 'undeployed') {
     // Undeployed mainnet entries carry no ENV dependence — same shape as the server path.
-    const parsed = undeployedEntrySchema.safeParse(entry.meta);
-    if (!parsed.success || parsed.data.chainId !== entry.viemChain.id) {
+    const meta = parseMainnetEntry(entry.meta);
+    if (meta == null || meta.chainId !== entry.viemChain.id) {
       return { status: 'not-configured', reason: `mainnet ${chainId} entry rejected` };
     }
-    return assembleUndeployedConfig(chainId, entry.viemChain, parsed.data);
+    return assembleUndeployedConfig(chainId, entry.viemChain, meta);
   }
   const parsed = parseDeployment(entry.deployment, chainId);
   if (!parsed.ok) return { status: 'not-configured', reason: parsed.reason };

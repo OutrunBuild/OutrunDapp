@@ -1,0 +1,239 @@
+// @vitest-environment jsdom
+// Delayed browser monitoring bootstrap: no DSN must never load the SDK, early window errors and
+// unhandled rejections are queued and replayed once after init, init is idempotent, and boundary
+// captures initialize on demand without ever rejecting into the recovery surface.
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { installEarlyErrorQueue } from '../../lib/monitoring/early-errors';
+
+const sentryMock = vi.hoisted(() => ({
+  init: vi.fn(),
+  captureException: vi.fn(),
+  captureMessage: vi.fn(),
+}));
+
+vi.mock('@sentry/nextjs', () => ({
+  init: sentryMock.init,
+  captureException: sentryMock.captureException,
+  captureMessage: sentryMock.captureMessage,
+}));
+
+const DSN = 'https://key@o1.ingest.sentry.io/1';
+
+type ErrorReport = {
+  error?: unknown;
+  message?: string;
+  filename?: string;
+  lineno?: number;
+  colno?: number;
+};
+
+function errorEvent(report: ErrorReport): Event {
+  const event = new Event('error');
+  for (const [key, value] of Object.entries(report)) {
+    if (value !== undefined) Object.defineProperty(event, key, { value });
+  }
+  return event;
+}
+
+type MonitoringModule = typeof import('../../lib/monitoring/client-monitoring');
+let monitoring: MonitoringModule | null = null;
+
+async function loadMonitoring(): Promise<MonitoringModule> {
+  monitoring = await import('../../lib/monitoring/client-monitoring');
+  return monitoring;
+}
+
+beforeEach(() => {
+  vi.resetModules();
+  vi.unstubAllEnvs();
+  vi.clearAllMocks();
+});
+
+afterEach(() => {
+  monitoring?.resetClientMonitoringForTests();
+  monitoring = null;
+  vi.unstubAllEnvs();
+});
+
+describe('delayed monitoring bootstrap', () => {
+  it('queues early window errors and replays each once after init', async () => {
+    const mod = await loadMonitoring();
+    vi.stubEnv('NEXT_PUBLIC_SENTRY_DSN', DSN);
+    mod.startClientMonitoring();
+    const error = new Error('early boom');
+    window.dispatchEvent(
+      errorEvent({
+        error,
+        message: 'early boom',
+        filename: 'https://app.example/static/app.js',
+        lineno: 12,
+        colno: 3,
+      }),
+    );
+
+    expect(sentryMock.init).not.toHaveBeenCalled();
+    expect(sentryMock.captureException).not.toHaveBeenCalled();
+
+    await mod.initializeClientMonitoring();
+    expect(sentryMock.init).toHaveBeenCalledTimes(1);
+    expect(sentryMock.captureException).toHaveBeenCalledTimes(1);
+    expect(sentryMock.captureException).toHaveBeenCalledWith(error);
+
+    await mod.initializeClientMonitoring();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(sentryMock.init).toHaveBeenCalledTimes(1);
+    expect(sentryMock.captureException).toHaveBeenCalledTimes(1);
+  });
+
+  it('replays message-only window errors as error messages', async () => {
+    const mod = await loadMonitoring();
+    vi.stubEnv('NEXT_PUBLIC_SENTRY_DSN', DSN);
+    mod.startClientMonitoring();
+    window.dispatchEvent(
+      errorEvent({
+        message: 'Script error.',
+        filename: 'https://cdn.example/app.js',
+        lineno: 4,
+        colno: 9,
+      }),
+    );
+
+    await mod.initializeClientMonitoring();
+    expect(sentryMock.captureMessage).toHaveBeenCalledTimes(1);
+    expect(sentryMock.captureMessage).toHaveBeenCalledWith('Script error.', 'error');
+  });
+
+  it('queues and replays unhandled rejections once', async () => {
+    const mod = await loadMonitoring();
+    vi.stubEnv('NEXT_PUBLIC_SENTRY_DSN', DSN);
+    mod.startClientMonitoring();
+    const reason = new Error('rejected');
+    const event = new Event('unhandledrejection');
+    Object.defineProperty(event, 'reason', { value: reason });
+    window.dispatchEvent(event);
+
+    await mod.initializeClientMonitoring();
+    expect(sentryMock.init).toHaveBeenCalledTimes(1);
+    expect(sentryMock.captureException).toHaveBeenCalledTimes(1);
+    expect(sentryMock.captureException).toHaveBeenCalledWith(reason);
+  });
+
+  it('keeps error location fields in the early queue and empties it on take', () => {
+    const target = new EventTarget();
+    const queue = installEarlyErrorQueue(target);
+    const error = new Error('queued');
+    target.dispatchEvent(
+      new ErrorEvent('error', {
+        error,
+        message: 'queued',
+        filename: 'https://app.example/static/app.js',
+        lineno: 12,
+        colno: 3,
+      }),
+    );
+    expect(queue.size).toBe(1);
+    expect(queue.take()).toEqual([
+      {
+        kind: 'error',
+        error,
+        message: 'queued',
+        filename: 'https://app.example/static/app.js',
+        lineno: 12,
+        colno: 3,
+      },
+    ]);
+    expect(queue.size).toBe(0);
+    expect(queue.take()).toEqual([]);
+  });
+
+  it('initializes once and keeps the shared SDK option invariants', async () => {
+    const mod = await loadMonitoring();
+    vi.stubEnv('NEXT_PUBLIC_SENTRY_DSN', DSN);
+    mod.startClientMonitoring();
+    mod.startClientMonitoring();
+    const early = new Error('early once');
+    window.dispatchEvent(errorEvent({ error: early, message: 'early once' }));
+
+    const first = mod.initializeClientMonitoring();
+    const second = mod.initializeClientMonitoring();
+    expect(first).toBe(second);
+    await Promise.all([first, second]);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+
+    expect(sentryMock.init).toHaveBeenCalledTimes(1);
+    expect(sentryMock.captureException).toHaveBeenCalledTimes(1);
+    expect(sentryMock.captureException).toHaveBeenCalledWith(early);
+
+    const options = sentryMock.init.mock.calls[0]?.[0];
+    expect(options).toMatchObject({
+      dsn: DSN,
+      enabled: true,
+      tracesSampleRate: 0,
+      traceLifecycle: 'static',
+      maxBreadcrumbs: 0,
+    });
+    expect(options.beforeSendTransaction()).toBeNull();
+    expect(
+      options.beforeSend({
+        event_id: '0123456789abcdef0123456789abcdef',
+        message: 'boom',
+        user: { id: 'wallet-owner' },
+        request: { url: 'https://app.example/zh/portfolio?privy_oauth_code=SECRET' },
+      }),
+    ).toEqual({
+      event_id: '0123456789abcdef0123456789abcdef',
+      message: 'boom',
+      transaction: '/zh/portfolio',
+    });
+    expect(
+      options
+        .integrations([{ name: 'GlobalHandlers' }, { name: 'Breadcrumbs' }])
+        .map((one: { name: string }) => one.name),
+    ).toEqual(['GlobalHandlers']);
+  });
+
+  it('initializes on demand for boundary captures and swallows reporting failures', async () => {
+    const mod = await loadMonitoring();
+    vi.stubEnv('NEXT_PUBLIC_SENTRY_DSN', DSN);
+    const error = new Error('boundary boom');
+
+    await mod.captureClientException(error);
+    expect(sentryMock.init).toHaveBeenCalledTimes(1);
+    expect(sentryMock.captureException).toHaveBeenCalledTimes(1);
+    expect(sentryMock.captureException).toHaveBeenCalledWith(error);
+
+    sentryMock.captureException.mockImplementationOnce(() => {
+      throw new Error('monitoring is down');
+    });
+    await expect(mod.captureClientException(new Error('second'))).resolves.toBeUndefined();
+  });
+});
+
+describe('client monitoring bundle boundary', () => {
+  it('never statically imports @sentry/nextjs from the client boot or boundary modules', () => {
+    const files = [
+      'instrumentation-client.ts',
+      'app/error.tsx',
+      'app/global-error.tsx',
+      'lib/monitoring/client-monitoring.ts',
+      'lib/monitoring/early-errors.ts',
+    ];
+    const staticImport =
+      /(?:^|\n)\s*(?:import|export)\s+(?!type\b)[^;\n]*\bfrom\s+['"]@sentry\/nextjs['"]/;
+    const sideEffectImport = /(?:^|\n)\s*import\s+['"]@sentry\/nextjs['"]/;
+    for (const relative of files) {
+      const source = readFileSync(resolve(process.cwd(), relative), 'utf8');
+      expect(source, relative).not.toMatch(staticImport);
+      expect(source, relative).not.toMatch(sideEffectImport);
+    }
+    const bootstrap = readFileSync(
+      resolve(process.cwd(), 'lib/monitoring/client-monitoring.ts'),
+      'utf8',
+    );
+    expect(bootstrap).toMatch(/import\('@sentry\/nextjs'\)/);
+  });
+});

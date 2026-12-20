@@ -19,7 +19,7 @@
 // sequential (AutoIncrementIdUpgradeable._nextId) and never reused, so a 16-deep chunked sweep
 // of positions(id) walks the table per staking contract and stops at the first zero owner —
 // bounded by CDP_SWEEP_MAX_CHUNKS rounds so a runaway table cannot pin the page.
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { formatUnits, type Abi, type Hex } from 'viem'
 
 import type {
@@ -1185,6 +1185,7 @@ const PROBE_LOG_DEPS: ProbeLogDeps = {
 }
 
 function sharedLedgerProbe(
+  scopeKey: string,
   reader: WalletProviderReader,
   account: Hex,
   usdPrices: UsdPriceTable,
@@ -1194,7 +1195,7 @@ function sharedLedgerProbe(
   writeNonce: number,
   subgraphEndpoint: string | null,
 ): Promise<PortfolioLedger> {
-  const key = `${reader.client.chain?.id ?? 0}:${account.toLowerCase()}:${pricesKey}:${versesKey}:${writeNonce}:${subgraphEndpoint ?? ''}`
+  const key = `${scopeKey}|${reader.client.chain?.id ?? 0}|${subgraphEndpoint ?? ''}`
   const existing = inflightLedgers.get(key)
   if (existing) return existing
   const run = probePortfolioLedger(
@@ -1210,6 +1211,158 @@ function sharedLedgerProbe(
   })
   inflightLedgers.set(key, run)
   return run
+}
+
+type LedgerScopeSnapshot = {
+  readonly byChain: Readonly<Record<number, PortfolioLedger>>
+}
+
+const EMPTY_LEDGER_BY_CHAIN: Record<number, PortfolioLedger> = {}
+const EMPTY_LEDGER_SCOPE_SNAPSHOT: LedgerScopeSnapshot = {
+  byChain: EMPTY_LEDGER_BY_CHAIN,
+}
+
+type LedgerScopeEntry = {
+  account: string
+  byChain: Record<number, PortfolioLedger>
+  snapshot: LedgerScopeSnapshot
+  listeners: Set<() => void>
+  started: boolean
+}
+
+// Page-level shared result cache: one entry per (account, chain set, prices, verse heads,
+// writeNonce, endpoints) identity, keyed identically to the probe inputs. Every zone/tab
+// wrapper subscribes to the same entry, so identical inputs share one in-flight run and one
+// landed result instead of each hook mounting its own probe. Entries are dropped once the last
+// subscriber of an account leaves, so a later session cannot reuse pre-teardown rows.
+const ledgerScopes = new Map<string, LedgerScopeEntry>()
+const MAX_LEDGER_SCOPES = 32
+
+function ensureLedgerScope(scopeKey: string, account: string): LedgerScopeEntry {
+  const existing = ledgerScopes.get(scopeKey)
+  if (existing != null) return existing
+  if (ledgerScopes.size >= MAX_LEDGER_SCOPES) {
+    for (const [candidateKey, candidate] of ledgerScopes) {
+      if (candidate.listeners.size === 0) {
+        ledgerScopes.delete(candidateKey)
+        break
+      }
+    }
+  }
+  const entry: LedgerScopeEntry = {
+    account: account.toLowerCase(),
+    byChain: {},
+    snapshot: EMPTY_LEDGER_SCOPE_SNAPSHOT,
+    listeners: new Set(),
+    started: false,
+  }
+  ledgerScopes.set(scopeKey, entry)
+  return entry
+}
+
+function ledgerScopeSnapshotFor(scopeKey: string): LedgerScopeSnapshot {
+  return ledgerScopes.get(scopeKey)?.snapshot ?? EMPTY_LEDGER_SCOPE_SNAPSHOT
+}
+
+function getServerLedgerScopeSnapshot(): LedgerScopeSnapshot {
+  return EMPTY_LEDGER_SCOPE_SNAPSHOT
+}
+
+function subscribeLedgerScope(
+  scopeKey: string,
+  account: string,
+  listener: () => void,
+): () => void {
+  const entry = ensureLedgerScope(scopeKey, account)
+  entry.listeners.add(listener)
+  return () => {
+    const current = ledgerScopes.get(scopeKey)
+    if (current !== entry) return
+    entry.listeners.delete(listener)
+    // Last subscriber for this scope left (route change / wallet disconnect / input move):
+    // drop the cached entry so a later mount cannot reuse pre-teardown rows. An in-flight probe
+    // stays in sharedLedgerProbe's map, so a same-tick remount (Strict Mode) joins that run.
+    if (entry.listeners.size === 0) ledgerScopes.delete(scopeKey)
+  }
+}
+
+function invalidateLedgerScopesForAccount(account: string): void {
+  const normalized = account.toLowerCase()
+  for (const [key, entry] of ledgerScopes) {
+    if (entry.account === normalized) ledgerScopes.delete(key)
+  }
+  const prefix = `${normalized}|`
+  for (const key of inflightLedgers.keys()) {
+    if (key.startsWith(prefix)) inflightLedgers.delete(key)
+  }
+}
+
+function startLedgerScope(
+  scopeKey: string,
+  account: Hex,
+  usdPrices: UsdPriceTable,
+  verseHeads: VerseHead[],
+  pricesKey: string,
+  versesKey: string,
+  writeNonce: number,
+  graphEndpoints: Record<number, string | null>,
+): void {
+  const entry = ensureLedgerScope(scopeKey, account)
+  if (entry.started) return
+  entry.started = true
+  for (const chainId of browserReadChainIds()) {
+    const reader = browserReaderFor(chainId)
+    if (reader == null) continue
+    void sharedLedgerProbe(
+      scopeKey,
+      reader,
+      account,
+      usdPrices,
+      verseHeads,
+      pricesKey,
+      versesKey,
+      writeNonce,
+      graphEndpoints[chainId] ?? null,
+    )
+      .then((next) => {
+        if (ledgerScopes.get(scopeKey) !== entry) return
+        entry.byChain = { ...entry.byChain, [chainId]: next }
+        entry.snapshot = { byChain: entry.byChain }
+        for (const listener of [...entry.listeners]) listener()
+      })
+      .catch((error) => {
+        if (ledgerScopes.get(scopeKey) !== entry) return
+        console.error('[portfolio-ledger] probe run failed', { chainId, error })
+      })
+  }
+}
+
+function filterLedgersToChains(
+  byChain: Record<number, PortfolioLedger>,
+  chainIds: readonly number[],
+): Record<number, PortfolioLedger> {
+  const allowed = new Set(chainIds)
+  let hasStale = false
+  for (const key of Object.keys(byChain)) {
+    if (!allowed.has(Number(key))) {
+      hasStale = true
+      break
+    }
+  }
+  if (!hasStale) return byChain
+  const next: Record<number, PortfolioLedger> = {}
+  for (const [key, ledger] of Object.entries(byChain)) {
+    const chainId = Number(key)
+    if (allowed.has(chainId)) next[chainId] = ledger
+  }
+  return next
+}
+
+/** Test seam: the module-level shared ledger cache would leak across test cases otherwise. */
+export function resetLedgerCacheForTests(): void {
+  ledgerScopes.clear()
+  inflightLedgers.clear()
+  unlockedAtMemo.clear()
 }
 
 /** All-chain face of the portfolio's personal zones: every landed chain's ledger merged, each
@@ -1349,12 +1502,19 @@ export function useAllChainLedger(
 
   const active = center.source === 'real' && center.connected && center.address != null
   const account = center.address
+  const accountKey = active && account != null ? account.toLowerCase() : null
 
   // The price table and verse heads arrive as fresh objects per SSR render; their serialized
   // identity (not the references) decides whether a landed probe is stale
   const pricesKey = JSON.stringify(usdPrices)
   const versesKey = JSON.stringify(verseHeads)
   const endpointsKey = JSON.stringify(graphEndpoints)
+  const chainIds = browserReadChainIds()
+  const chainKey = chainIds.join(',')
+  const scopeKey =
+    accountKey == null
+      ? null
+      : `${accountKey}|${chainKey}|${pricesKey}|${versesKey}|${writeNonce}|${endpointsKey}`
   const pricesRef = useRef(usdPrices)
   const versesRef = useRef(verseHeads)
   const endpointsRef = useRef(graphEndpoints)
@@ -1368,49 +1528,92 @@ export function useAllChainLedger(
     endpointsRef.current = graphEndpoints
   }, [graphEndpoints])
 
-  const [ledgers, setLedgers] = useState<Record<number, PortfolioLedger>>({})
+  // Every zone/tab wrapper subscribes to the same page-level scope entry. Identical inputs share
+  // one probe run and one landed result — staggered mounts reuse the cached snapshot instead of
+  // firing another batch set per zone.
+  const subscribe = useCallback(
+    (listener: () => void) =>
+      scopeKey == null || accountKey == null
+        ? () => undefined
+        : subscribeLedgerScope(scopeKey, accountKey, listener),
+    [scopeKey, accountKey],
+  )
+  const getSnapshot = useCallback(
+    () => (scopeKey == null ? EMPTY_LEDGER_SCOPE_SNAPSHOT : ledgerScopeSnapshotFor(scopeKey)),
+    [scopeKey],
+  )
+  const scopeSnapshot = useSyncExternalStore(
+    subscribe,
+    getSnapshot,
+    getServerLedgerScopeSnapshot,
+  )
+  const scopeByChain = scopeSnapshot.byChain
 
-  // Identity move = sanctioned reset (the landed rows describe the previous account, and the
-  // state resets on disconnect when the account becomes null, so a stale "present" never
-  // survives a wallet switch). A chain switch is NOT a scope move: the face is all-chain, so
-  // nothing resets on it.
+  const [visible, setVisible] = useState<{
+    accountKey: string | null
+    byChain: Record<number, PortfolioLedger>
+  }>({ accountKey: null, byChain: EMPTY_LEDGER_BY_CHAIN })
+
+  // Identity move = sanctioned reset: the landed rows describe the previous account, so a stale
+  // "present" never survives a wallet switch. A re-read (confirmed write, SSR price refresh)
+  // keeps the previous rows on screen until each chain's fresh ledger lands. A chain switch is
+  // NOT a scope move: the face is all-chain, so nothing resets on it.
   useEffect(() => {
-    setLedgers({})
-  }, [account])
+    const allowedChains = new Set(browserReadChainIds())
+    setVisible((current) => {
+      const sameAccount = current.accountKey === accountKey
+      const merged: Record<number, PortfolioLedger> = {}
+      let changed = !sameAccount
+      if (sameAccount) {
+        for (const [key, ledger] of Object.entries(current.byChain)) {
+          const chainId = Number(key)
+          if (allowedChains.has(chainId)) merged[chainId] = ledger
+          else changed = true
+        }
+      }
+      for (const [key, ledger] of Object.entries(scopeByChain)) {
+        const chainId = Number(key)
+        if (merged[chainId] !== ledger) {
+          merged[chainId] = ledger
+          changed = true
+        }
+      }
+      if (!changed) return current
+      return { accountKey, byChain: merged }
+    })
+  }, [scopeByChain, accountKey, chainKey])
 
-  // Latest-wins per generation: a rapid account switch, or a re-read (a confirmed write, an SSR
-  // price refresh), must not let an older run's continuation land over the newer scope. Unlike
-  // the reset, a re-read keeps the previous rows on screen until each chain's fresh ledger lands.
-  const generation = useRef(0)
+  // Drop any cached scopes belonging to the previous account as soon as the identity moves; a
+  // later switch back starts a fresh probe instead of reviving pre-switch rows.
+  const previousAccountRef = useRef<string | null>(accountKey)
   useEffect(() => {
-    if (!active || account == null) return
-    const run = ++generation.current
-    for (const chainId of browserReadChainIds()) {
-      const reader = browserReaderFor(chainId)
-      if (reader == null) continue
-      void sharedLedgerProbe(
-        reader,
-        account as Hex,
-        pricesRef.current,
-        versesRef.current,
-        pricesKey,
-        versesKey,
-        writeNonce,
-        endpointsRef.current[chainId] ?? null,
-      )
-        .then((next) => {
-          if (run !== generation.current) return
-          setLedgers((current) => ({ ...current, [chainId]: next }))
-        })
-        .catch((error) => {
-          if (run !== generation.current) return
-          // That chain stays absent (its rows simply do not show); without the logged error a
-          // dead chain is undebuggable after the fact
-          console.error('[portfolio-ledger] probe run failed', { chainId, error })
-        })
-    }
-  }, [active, account, pricesKey, versesKey, writeNonce, endpointsKey])
+    const previous = previousAccountRef.current
+    if (previous === accountKey) return
+    previousAccountRef.current = accountKey
+    if (previous != null) invalidateLedgerScopesForAccount(previous)
+  }, [accountKey])
 
+  // Latest-wins lives in the scope entry identity: a rapid account switch or input change moves
+  // to a new scope, so an older run's continuation can only update its own (now unsubscribed)
+  // entry and never lands over the newer scope.
+  useEffect(() => {
+    if (!active || account == null || accountKey == null || scopeKey == null) return
+    startLedgerScope(
+      scopeKey,
+      account as Hex,
+      pricesRef.current,
+      versesRef.current,
+      pricesKey,
+      versesKey,
+      writeNonce,
+      endpointsRef.current,
+    )
+  }, [active, account, accountKey, scopeKey, pricesKey, versesKey, writeNonce, endpointsKey])
+
+  const ledgers = filterLedgersToChains(
+    visible.accountKey === accountKey ? visible.byChain : EMPTY_LEDGER_BY_CHAIN,
+    chainIds,
+  )
   const merged = useMemo(() => mergeChainLedgers(Object.values(ledgers)), [ledgers])
   // A confirmed claim retires its row locally; the probe's stale first read must not bring it
   // back. The action count subtracts exactly the rows this filter hides (a settled probe

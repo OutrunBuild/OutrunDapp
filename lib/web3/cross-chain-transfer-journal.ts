@@ -12,7 +12,6 @@
 // load/setItem sequences atomic.
 import type { Hex } from 'viem';
 import { padHex } from 'viem';
-import { z } from 'zod';
 
 import { parsePacketsFromReceiptLogs, type LzPacket } from './lz-packet';
 import { parseErc20TransferTotals, type ReceiptLogView } from './transfer-receipt';
@@ -63,9 +62,7 @@ export const UNTRACKED_RETIRE_MS = 86_400_000;
 /** Terminal-history cap; in-flight/untracked records are never evicted to make room. */
 export const TRANSFER_JOURNAL_CAP = 20;
 
-const STATES: readonly StoredTransferState[] = ['transit', 'arrived', 'untracked'];
 const STATE_RANK: Record<StoredTransferState, number> = { untracked: 0, transit: 1, arrived: 2 };
-const TOKEN_KINDS: readonly TransferTokenKind[] = ['uasset', 'credit'];
 
 /** The packet the source OFT sent on the lane toward `dstEid`, if the receipt carries it. */
 export function findBridgePacket(
@@ -134,56 +131,105 @@ export function buildBridgeTransferRecord(draft: BridgeTransferDraft): BridgeTra
   };
 }
 
-const integer = z.number().refine(Number.isInteger);
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+const isString = (value: unknown): value is string => typeof value === 'string';
+const isNullableString = (value: unknown): value is string | null =>
+  value === null || typeof value === 'string';
+const isOptionalNullableString = (value: unknown): value is string | null | undefined =>
+  value === undefined || value === null || typeof value === 'string';
+const isNumber = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isFinite(value);
+const isNullableNumber = (value: unknown): value is number | null =>
+  value === null || isNumber(value);
+const isInteger = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isInteger(value);
+const isNullableNonNegativeNumber = (value: unknown): value is number | null =>
+  value === null || (isNumber(value) && value >= 0);
+const isTokenKind = (value: unknown): value is TransferTokenKind =>
+  value === 'uasset' || value === 'credit';
+const isStoredState = (value: unknown): value is StoredTransferState =>
+  value === 'transit' || value === 'arrived' || value === 'untracked';
 
-const transferRecordSchema = z
-  .object({
-    version: z.literal(TRANSFER_JOURNAL_VERSION),
-    kind: z.literal('bridge'),
-    id: z.string(),
-    account: z.string(),
-    srcChainId: integer,
-    dstChainId: integer,
-    srcEid: z.number().nullable(),
-    dstEid: z.number().nullable(),
-    token: z.string(),
-    symbol: z.string(),
-    tokenKind: z.enum(TOKEN_KINDS),
-    // Untrusted sizes: formatUnits on a million-digit decimal string can stall the tab.
-    amountLD: z.string().regex(/^\d+$/).max(78),
-    decimals: integer.refine((value) => value >= 0 && value <= 255),
-    broadcastAt: z.number(),
-    confirmedAt: z.number(),
-    nonce: z
-      .number()
-      .refine((value) => value >= 0)
-      .nullable(),
-    guid: z.string().nullable(),
-    sender: z.string().nullable(),
-    receiver: z.string().nullable(),
-    state: z.enum(STATES),
-    arrivedAt: z.number().nullable(),
-    deliveredTxHash: z.string().nullable().optional(),
-  })
-  .superRefine((record, ctx) => {
-    if (record.state === 'arrived' && record.arrivedAt == null) {
-      ctx.addIssue({ code: 'custom', message: 'arrivedAt required for arrived records' });
-    }
-    if (
-      record.state === 'transit' &&
-      (record.nonce == null ||
-        record.srcEid == null ||
-        record.sender == null ||
-        record.receiver == null ||
-        record.guid == null)
-    ) {
-      // A transit record is only readable on a complete lane; a null field would poison the group.
-      ctx.addIssue({ code: 'custom', message: 'transit records require a complete lane' });
-    }
-  });
+function parseTransferRecord(value: unknown): BridgeTransferRecord | null {
+  if (!isRecord(value)) return null;
+  const {
+    version,
+    kind,
+    id,
+    account,
+    srcChainId,
+    dstChainId,
+    srcEid,
+    dstEid,
+    token,
+    symbol,
+    tokenKind,
+    amountLD,
+    decimals,
+    broadcastAt,
+    confirmedAt,
+    nonce,
+    guid,
+    sender,
+    receiver,
+    state,
+    arrivedAt,
+    deliveredTxHash,
+  } = value;
 
-function isRecord(value: unknown): value is BridgeTransferRecord {
-  return transferRecordSchema.safeParse(value).success;
+  if (version !== TRANSFER_JOURNAL_VERSION || kind !== 'bridge') return null;
+  if (!isString(id) || !isString(account)) return null;
+  if (!isInteger(srcChainId) || !isInteger(dstChainId)) return null;
+  if (!isNullableNumber(srcEid) || !isNullableNumber(dstEid)) return null;
+  if (!isString(token) || !isString(symbol)) return null;
+  if (!isTokenKind(tokenKind)) return null;
+  // Untrusted sizes: formatUnits on a million-digit decimal string can stall the tab.
+  if (!isString(amountLD) || !/^\d+$/.test(amountLD) || amountLD.length > 78) return null;
+  if (!isInteger(decimals) || decimals < 0 || decimals > 255) return null;
+  if (!isNumber(broadcastAt) || !isNumber(confirmedAt)) return null;
+  if (!isNullableNonNegativeNumber(nonce)) return null;
+  if (!isNullableString(guid) || !isNullableString(sender) || !isNullableString(receiver)) {
+    return null;
+  }
+  if (!isStoredState(state)) return null;
+  if (!isNullableNumber(arrivedAt)) return null;
+  if (!isOptionalNullableString(deliveredTxHash)) return null;
+
+  if (state === 'arrived' && arrivedAt == null) return null;
+  // A transit record is only readable on a complete lane; a null field would poison the group.
+  if (
+    state === 'transit' &&
+    (nonce == null || srcEid == null || sender == null || receiver == null || guid == null)
+  ) {
+    return null;
+  }
+
+  const record: BridgeTransferRecord = {
+    version: TRANSFER_JOURNAL_VERSION,
+    kind: 'bridge',
+    id,
+    account,
+    srcChainId,
+    dstChainId,
+    srcEid,
+    dstEid,
+    token,
+    symbol,
+    tokenKind,
+    amountLD,
+    decimals,
+    broadcastAt,
+    confirmedAt,
+    nonce,
+    guid,
+    sender,
+    receiver,
+    state,
+    arrivedAt,
+  };
+  if (deliveredTxHash !== undefined) record.deliveredTxHash = deliveredTxHash;
+  return record;
 }
 
 /** Parse a raw journal payload; anything unreadable or foreign-version reads as empty. */
@@ -195,10 +241,11 @@ export function parseTransferJournal(raw: string | null): BridgeTransferRecord[]
   } catch {
     return [];
   }
-  if (parsed == null || typeof parsed !== 'object') return [];
-  const payload = parsed as { version?: unknown; records?: unknown };
-  if (payload.version !== TRANSFER_JOURNAL_VERSION || !Array.isArray(payload.records)) return [];
-  return payload.records.filter(isRecord);
+  if (!isRecord(parsed)) return [];
+  if (parsed.version !== TRANSFER_JOURNAL_VERSION || !Array.isArray(parsed.records)) return [];
+  return parsed.records
+    .map(parseTransferRecord)
+    .filter((record): record is BridgeTransferRecord => record !== null);
 }
 
 /** The browser's localStorage, or null when it is absent (SSR, privacy mode). */
