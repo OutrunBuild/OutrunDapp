@@ -9,6 +9,8 @@
       "^\\.claude/settings\\.json$",
       "^\\.claude/rules/.*$",
       "^\\.zcode/config\\.json$",
+      "^\\.agents/hooks\\.json$",
+      "^\\.agents/hooks/.*$",
       "^\\.harness/.*$"
     ]
   }

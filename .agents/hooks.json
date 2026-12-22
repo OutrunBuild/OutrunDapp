@@ -1,0 +1,25 @@
+{
+  "safety-guard": {
+    "PreToolUse": [
+      {
+        "matcher": "run_command|read_file",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 ./hooks/safety-guard.py",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  },
+  "skill-route": {
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "python3 ./hooks/skill-route-hook.py",
+        "timeout": 10
+      }
+    ]
+  }
+}
