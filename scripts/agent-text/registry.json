@@ -128,10 +128,6 @@
       "role": "production-rollout-plan",
       "readBy": "on-demand"
     },
-    "docs/engineering/local-testnet-baseline.md": {
-      "role": "local-testnet-baseline",
-      "readBy": "on-demand"
-    },
     "docs/page-briefs/README.md": {
       "role": "brief-index",
       "readBy": "on-demand"
