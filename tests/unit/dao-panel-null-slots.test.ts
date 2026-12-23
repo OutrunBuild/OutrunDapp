@@ -27,13 +27,11 @@ const GOV_NULL: GovernanceState = {
   incentivizerAddress: null,
   delegates: null,
   totalVotingPower: null,
-  myVotes: null,
   treasuryUAsset: null,
   rewardRatioBps: null,
   cumulativeIncentivePool: null,
   treasuryAssets: null,
   currentCycleVotes: null,
-  estimatedClaimable: null,
   lastCycle: null,
   proposalCount: null,
 };

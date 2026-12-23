@@ -20,7 +20,7 @@ const H = vi.hoisted(() => ({
   TARGET: '0x2222222222222222222222222222222222222222',
   HASH_FIRST: `0x${'ab'.repeat(32)}`,
   runDirect: vi.fn(),
-  refreshVerseAfterWrite: vi.fn(),
+  refreshFetch: vi.fn(),
   notifyVerseWrite: vi.fn(),
   routerRefresh: vi.fn(),
   provider: { request: vi.fn() },
@@ -38,10 +38,6 @@ vi.mock('../../../lib/web3/active-provider', () => ({
   getActiveEip1193Provider: () => H.provider,
   useActiveEip1193Provider: () => H.provider,
   isWeb3Configured: () => true,
-}));
-
-vi.mock('../../../lib/data/write-refresh', () => ({
-  refreshVerseAfterWrite: H.refreshVerseAfterWrite,
 }));
 
 vi.mock('../../../components/global/verse-write-signal', () => ({
@@ -99,9 +95,16 @@ function writeSpec(overrides: Partial<WriteSpec> = {}): WriteSpec {
 
 /** Invalidate + prime must land before the re-render, or the page replays warm pre-write data. */
 function expectRefreshBeforeReRender(): void {
-  expect(H.refreshVerseAfterWrite.mock.invocationCallOrder[0]).toBeLessThan(
+  expect(H.refreshFetch.mock.invocationCallOrder[0]).toBeLessThan(
     H.routerRefresh.mock.invocationCallOrder[0],
   );
+}
+
+/** The refresh route body of the most recent POST (the fetch that replaced the bound action). */
+function lastRefreshBody(): unknown {
+  const call = H.refreshFetch.mock.calls.at(-1);
+  if (!call) return undefined;
+  return JSON.parse((call[1] as RequestInit).body as string);
 }
 
 function renderFlow(): () => WriteFlow {
@@ -120,7 +123,8 @@ function renderFlow(): () => WriteFlow {
 describe('use-tx-center post-write refresh gate', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    H.refreshVerseAfterWrite.mockImplementation(() => Promise.resolve());
+    H.refreshFetch.mockImplementation(async () => ({ ok: true }));
+    vi.stubGlobal('fetch', H.refreshFetch);
     H.runDirect.mockImplementation(
       async (_spec: WriteSpec, deps: ExecDeps): Promise<WriteOutcome> => {
         deps.dispatch({ type: 'tx-signed', hash: H.HASH_FIRST });
@@ -129,7 +133,10 @@ describe('use-tx-center post-write refresh gate', () => {
     );
   });
 
-  afterEach(cleanup);
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+  });
 
   it('converges the verse scope once, carrying the write hash, on a confirmed outcome', async () => {
     const flow = renderFlow();
@@ -138,8 +145,9 @@ describe('use-tx-center post-write refresh gate', () => {
       await flow().executeSession(writeSpec());
     });
 
-    await waitFor(() => expect(H.refreshVerseAfterWrite).toHaveBeenCalledTimes(1));
-    expect(H.refreshVerseAfterWrite).toHaveBeenCalledWith({
+    await waitFor(() => expect(H.refreshFetch).toHaveBeenCalledTimes(1));
+    expect(H.refreshFetch.mock.calls[0]?.[0]).toBe('/api/verse-write-refresh');
+    expect(lastRefreshBody()).toEqual({
       chainId: 11155111,
       verseId: '21',
       txHash: H.HASH_FIRST,
@@ -176,7 +184,7 @@ describe('use-tx-center post-write refresh gate', () => {
     // Second run: the wallet omits a transaction hash (5792 bundle without receipts). The
     // previous run's hash must not leak into this run's signal or server gate.
     H.notifyVerseWrite.mockClear();
-    H.refreshVerseAfterWrite.mockClear();
+    H.refreshFetch.mockClear();
     H.runDirect.mockImplementation(async (): Promise<WriteOutcome> => 'confirmed');
     await act(async () => {
       flow().reset();
@@ -188,8 +196,8 @@ describe('use-tx-center post-write refresh gate', () => {
       chainId: 11155111,
       verseId: '21',
     });
-    await waitFor(() => expect(H.refreshVerseAfterWrite).toHaveBeenCalledTimes(1));
-    expect(H.refreshVerseAfterWrite).toHaveBeenLastCalledWith({
+    await waitFor(() => expect(H.refreshFetch).toHaveBeenCalledTimes(1));
+    expect(lastRefreshBody()).toEqual({
       chainId: 11155111,
       verseId: '21',
     });
@@ -202,7 +210,7 @@ describe('use-tx-center post-write refresh gate', () => {
     await act(async () => {
       await flow().executeSession(writeSpec());
     });
-    await waitFor(() => expect(H.refreshVerseAfterWrite).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(H.refreshFetch).toHaveBeenCalledTimes(1));
 
     let settle: (outcome: WriteOutcome) => void = () => undefined;
     H.runDirect.mockImplementation(
@@ -224,8 +232,9 @@ describe('use-tx-center post-write refresh gate', () => {
     // The settled outcome still goes back to the caller…
     await expect(abandoned).resolves.toBe('confirmed');
     // …but the central refresh does not fire on it: one call total, from run 1 only.
-    expect(H.refreshVerseAfterWrite).toHaveBeenCalledTimes(1);
-    expect(H.refreshVerseAfterWrite).toHaveBeenCalledWith({
+    expect(H.refreshFetch).toHaveBeenCalledTimes(1);
+    expect(H.refreshFetch.mock.calls[0]?.[0]).toBe('/api/verse-write-refresh');
+    expect(lastRefreshBody()).toEqual({
       chainId: 11155111,
       verseId: '21',
       txHash: H.HASH_FIRST,
@@ -246,7 +255,7 @@ describe('use-tx-center post-write refresh gate', () => {
     // Flush the refresh chain before counting: a broadened gate would still fire here.
     await act(async () => {});
 
-    expect(H.refreshVerseAfterWrite).not.toHaveBeenCalled();
+    expect(H.refreshFetch).not.toHaveBeenCalled();
     expect(H.notifyVerseWrite).not.toHaveBeenCalled();
     expect(H.routerRefresh).not.toHaveBeenCalled();
   });
@@ -261,7 +270,7 @@ describe('use-tx-center post-write refresh gate', () => {
     await waitFor(() => expect(H.runDirect).toHaveBeenCalledTimes(1));
     await act(async () => {});
 
-    expect(H.refreshVerseAfterWrite).not.toHaveBeenCalled();
+    expect(H.refreshFetch).not.toHaveBeenCalled();
     expect(H.notifyVerseWrite).not.toHaveBeenCalled();
     expect(H.routerRefresh).not.toHaveBeenCalled();
   });
@@ -281,7 +290,7 @@ describe('use-tx-center post-write refresh gate', () => {
       chainId: 11155111,
       txHash: H.HASH_FIRST,
     });
-    expect(H.refreshVerseAfterWrite).not.toHaveBeenCalled();
+    expect(H.refreshFetch).not.toHaveBeenCalled();
     expect(H.routerRefresh).not.toHaveBeenCalled();
   });
 
@@ -295,8 +304,8 @@ describe('use-tx-center post-write refresh gate', () => {
       await flow().executeSession(advance);
     });
 
-    await waitFor(() => expect(H.refreshVerseAfterWrite).toHaveBeenCalledTimes(1));
-    expect(H.refreshVerseAfterWrite).toHaveBeenCalledWith({
+    await waitFor(() => expect(H.refreshFetch).toHaveBeenCalledTimes(1));
+    expect(lastRefreshBody()).toEqual({
       chainId: 11155111,
       verseId: '21',
       txHash: H.HASH_FIRST,

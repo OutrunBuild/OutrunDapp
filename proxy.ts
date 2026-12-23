@@ -83,9 +83,15 @@ const LOCALE_COOKIE = 'OUTRUN_LOCALE';
 function localeRouting(request: NextRequest, requestHeaders: Headers, csp: string): NextResponse {
   const { pathname, search } = request.nextUrl;
 
-  // The collector is a route handler, not a page: it must reach its route untouched, never be
-  // rewritten into the locale tree.
-  if (pathname === CSP_COLLECTOR_PATH || pathname === `${CSP_COLLECTOR_PATH}/`) {
+  // Route handlers are not pages: they must reach their routes untouched, never be
+  // rewritten into the locale tree. The collector has its own path; the data routes
+  // (verse-tab, verse-write-refresh) share the /api prefix pass-through.
+  if (
+    pathname === CSP_COLLECTOR_PATH ||
+    pathname === `${CSP_COLLECTOR_PATH}/` ||
+    pathname === '/api' ||
+    pathname.startsWith('/api/')
+  ) {
     const passed = NextResponse.next({ request: { headers: requestHeaders } });
     // Same rule as every other branch: no proxy-issued response ships without a policy, even
     // though this route answers with no document for a policy to constrain.

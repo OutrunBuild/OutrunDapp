@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react'
 
-import type { Locale, PolPosition, Verse } from '@/lib/data/site-data'
+import type { Locale, Verse } from '@/lib/data/site-data'
 
 import { getCopy } from '../global/copy'
 import { ActionDialogShell, DialogCta } from '../global/action-dialogs'
@@ -65,12 +65,10 @@ import { FieldError } from '@/components/ui/field'
 export function PolSplitMergeDialog({
   locale,
   verse,
-  pol,
   mode,
 }: {
   locale: Locale
   verse: Verse
-  pol: PolPosition
   mode: 'split' | 'merge'
 }) {
   const copy = getCopy(locale).verseDesk
@@ -115,9 +113,9 @@ export function PolSplitMergeDialog({
     chainId: verse.chainId,
     refreshKey: settleTick,
   })
-  const myPolLive = live?.pol ?? pol.myPol
-  const myPtLive = live?.pt ?? pol.myPt
-  const myYtLive = live?.yt ?? pol.myYt
+  const myPolLive = live?.pol ?? null
+  const myPtLive = live?.pt ?? null
+  const myYtLive = live?.yt ?? null
   // Exact wallet reads win over the float aliases whenever the probe landed (float64 can
   // round a real balance upward — a Max prefill re-parsed from it would trip the gate);
   // absent PT/YT legs read as the zero exact balance (same fail-closed as the float 0)

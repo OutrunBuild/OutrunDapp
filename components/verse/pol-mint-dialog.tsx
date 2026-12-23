@@ -3,7 +3,7 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { ArrowDown, ArrowLeftRight } from 'lucide-react'
 
-import type { Locale, PolPosition, Verse } from '@/lib/data/site-data'
+import type { Locale, Verse } from '@/lib/data/site-data'
 
 import { getCopy } from '../global/copy'
 import { useVerseBalances } from './trade-balances'
@@ -60,13 +60,11 @@ import { Input } from '@/components/ui/input'
 export function PolMintDialog({
   locale,
   verse,
-  pol,
   price,
   uAssetUsd,
 }: {
   locale: Locale
   verse: Verse
-  pol: PolPosition
   /** Main-pool price: 1 memecoin = price uAsset (derived from the sample candle close); null=no sample */
   price: number | null
   /** uAsset USD sample price; null=hide the USD conversion row */
@@ -133,9 +131,9 @@ export function PolMintDialog({
     chainId: verse.chainId,
     refreshKey: settleTick,
   })
-  const myMemecoinLive = live?.memecoin ?? pol.myMemecoin
-  const myUAssetLive = live?.uAsset ?? pol.myUAsset
-  const myPolLive = live?.pol ?? pol.myPol
+  const myMemecoinLive = live?.memecoin ?? null
+  const myUAssetLive = live?.uAsset ?? null
+  const myPolLive = live?.pol ?? null
   // Exact wallet reads win over the float aliases whenever the probe landed (float64 can
   // round a real balance upward — a Max prefill re-parsed from it would trip the gate)
   const memeExact = live?.exact.memecoin ?? null

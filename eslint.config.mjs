@@ -58,7 +58,7 @@ export default tseslint.config(
           patterns: [
             {
               regex:
-                '^@/lib/data(/(?!site-data([./]|$)|types([./]|$)|verse-sort([./]|$)|graph/graph-port([./]|$)|registration-spread([./]|$)|verse-reads([./]|$)|hub-registration-reads([./]|$)|write-refresh([./]|$)).+)?$',
+                '^@/lib/data(/(?!site-data([./]|$)|types([./]|$)|verse-sort([./]|$)|graph/graph-port([./]|$)|registration-spread([./]|$)|verse-reads([./]|$)|hub-registration-reads([./]|$)).+)?$',
               message:
                 'value-importing raw @/lib/data server modules is forbidden in components: use the site-data facade, a "use server" action module, or import type only (AGENTS.md data boundary, spec §13)',
               allowTypeImports: true,

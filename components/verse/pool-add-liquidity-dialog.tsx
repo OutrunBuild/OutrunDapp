@@ -183,14 +183,14 @@ export function PoolAddLiquidityDialog({
   // Supply-side balances: main pool=memecoin/uAsset, POL/uAsset=POL/uAsset, PT pools=PT/+ (uAsset or POL)
   const baseBalance =
     pool.pool === 'main'
-      ? (live?.memecoin ?? pol?.myMemecoin ?? null)
+      ? (live?.memecoin ?? null)
       : pool.pool === 'pol-uasset'
-        ? (live?.pol ?? pol?.myPol ?? null)
-        : (live?.pt ?? pol?.myPt ?? null)
+        ? (live?.pol ?? null)
+        : (live?.pt ?? null)
   const quoteBalance =
     pool.pool === 'pt-pol'
-      ? (live?.pol ?? pol?.myPol ?? null)
-      : (live?.uAsset ?? pol?.myUAsset ?? null)
+      ? (live?.pol ?? null)
+      : (live?.uAsset ?? null)
   // Exact wallet reads win over the float aliases whenever the probe landed (float64 can
   // round a real balance upward — a Max prefill re-parsed from it would trip the gate)
   const baseExact =

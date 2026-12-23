@@ -250,24 +250,6 @@ export type Staking = {
   /** Realized APR windows (7D/14D/30D/inception, simple-annualized share-price growth); an
    *  unavailable window (vault younger than the span) is absent, a failed history read degrades */
   apr: StakingApr;
-  /** Connected-account shares; null=accountless → Balance '--' (never a fake zero) */
-  myShares: number | null;
-  /** Share value = myShares × assetsPerShare (derived); null=accountless */
-  myShareValue: number | null;
-  /** Connected-account vote delegate; null=accountless */
-  delegatee: string | null;
-  /** Connected-account redeem queue; null=accountless (an empty array would read as "confirmed none") */
-  pendingRedeems: Array<{
-    lockedAssets: number;
-    requestedAt: string;
-    maturesAt: string;
-    /** maturesAt ≤ snapshot anchor -> matured and withdrawable (REDEEM_DELAY≈1 day) */
-    ready: boolean;
-    /** Milliseconds remaining from the snapshot anchor to maturity (countdown display start; 0=matured) */
-    remainingMs: number;
-  }> | null;
-  /** Matured total (Withdraw sub-tab Total Available); null=accountless */
-  claimableTotal: number | null;
 };
 
 export type PolPosition = {
@@ -295,41 +277,10 @@ export type PolPosition = {
   marketPricePerYt: number | null;
   /** Flash Swap user fee-rate sample (sample band 0.3%-85% of the user's payment; spectrum <1% to very high); null=no static sample → the dialog's fee row slots */
   flashUserFeeRate: number | null;
-  /** Connected-account balances; null=accountless/unknown → '--' slots (never fake zeros: a 0 would gate dialogs' input checks) */
-  myPol: number | null;
-  myPt: number | null;
-  myYt: number | null;
-  /** Connected-account memecoin balance in this verse (Mint POL supply side); null=accountless SSR path, wallet probes fill it client-side */
-  myMemecoin: number | null;
-  /** Connected-account uAsset balance (wallet-level asset; Mint POL supply side); null=accountless SSR path */
-  myUAsset: number | null;
-  /** Connected-account PSM-paired reserve balance in this verse (wallet-level; Swap reserve-side supply); null=accountless SSR path */
-  myReserve: number | null;
-  /** Four-pool LP token balances (Remove Liquidity supply side; key=pool identifier); null=accountless SSR path */
-  myLp: {
-    main: number | null;
-    'pol-uasset': number | null;
-    'pt-uasset': number | null;
-    'pt-pol': number | null;
-  };
-  /** YT claimable after genesis ends (claimNormalYT, one-time pro rata by contribution); null=account-scoped, unknown accountless */
-  claimableYt: number | null;
   /** uAsset redeemed per 1 YT (remaining pool after settlement × share / circulating YT; null=leg value unavailable, dialog Receive box falls back to 0.00) */
   ytRedeemUAssetPerUnit: number | null;
   /** Memecoin redeemed per 1 YT (settlementMemecoin × share / circulating YT; null=leg value unavailable, dialog Receive box falls back to 0.00) */
   ytRedeemMemecoinPerUnit: number | null;
-  /** Claim-center sample legs (fifth tab; null=that claim row's sample is absent → row not
-   *  rendered; the wallet's own entitlements are read client-side instead) */
-  claimablePreorder: number | null;
-  claimedPreorder: number | null;
-  /** User's total preorder memecoin (purchasedMemecoin; no public on-chain view — live mode derives it from the vesting clock) */
-  preorderTotal: number | null;
-  /** Linear-unlock progress sample (no public on-chain view — live mode renders no progress slot) */
-  preorderProgress: number | null;
-  claimableUAssetFee: number | null;
-  claimablePtFee: number | null;
-  claimableLpMeme: number | null;
-  claimableLpUAsset: number | null;
 };
 
 export type GovernanceAsset = {
@@ -353,16 +304,13 @@ export type GovernanceState = {
   incentivizerAddress: string | null;
   delegates: number | null;
   totalVotingPower: number | null;
-  myVotes: number | null;
   treasuryUAsset: number | null;
   /** Allocation ratio (bps; initial 2500=25%, governance-changeable) */
   rewardRatioBps: number | null;
   cumulativeIncentivePool: number | null;
   /** Current-cycle treasury composition sample (null=no sample -> breakdown entry not rendered) */
   treasuryAssets: GovernanceAsset[] | null;
-  currentCycleVotes: { total: number; mine: number | null } | null;
-  /** If already voted this cycle, the estimated claimable for this cycle by vote share (derived) */
-  estimatedClaimable: number | null;
+  currentCycleVotes: { total: number } | null;
   lastCycle: {
     number: string;
     /** Previous cycle's end-of-cycle treasury USD (null=pricing unavailable -> row not rendered) */
@@ -372,12 +320,6 @@ export type GovernanceState = {
     /** Unclaimed previous-cycle rewards USD (null=pricing unavailable -> row not rendered) */
     remainingRewards: number | null;
     totalVotes: number;
-    myVotes: number | null;
-    myClaimable: number | null;
-    /** Claimable-reward composition sample (multiple tokens by voting-power share; null=no sample -> breakdown entry not rendered) */
-    claimableAssets: GovernanceAsset[] | null;
-    /** Unclaimed-reward composition sample (null=no sample -> breakdown entry not rendered) */
-    unclaimedAssets: GovernanceAsset[] | null;
   } | null;
   /** Governor's proposal totals (subgraph read). null = subgraph unreadable — the proposals row
    *  is not rendered rather than showing a fabricated 0 */
@@ -480,7 +422,7 @@ export type PortfolioAction = {
   remainingMs: number | null;
   /**
    * Amount anchor (sample convention): refund=total participation (uAsset); protection=genesis principal
-   * (myPt + myPol×uAssetPerPol); incentive=native myClaimable
+   * (PT balance + POL balance×uAssetPerPol); incentive=native claimable
    */
   amount: number | null;
 };
@@ -566,7 +508,7 @@ export type ParticipationRow = {
    *  chain could assert an unrefunded portion. Absent on non-refund rows. */
   unrefundedTotal?: number | null;
   /** POL/PT/YT/LP holdings (locked/unlocked); null=genesis stage has no vouchers; per-field
-   *  null=accountless slot (same nullable-leg shape as PolPosition) */
+   *  null=accountless slot (same nullable-leg convention as the other snapshot types) */
   holdings: {
     pol: number | null;
     pt: number | null;

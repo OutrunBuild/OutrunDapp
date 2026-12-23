@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import { getChainConfig } from '@/lib/web3/chains'
 
 import type {
   CdpPosition,
@@ -41,11 +42,7 @@ export type PortfolioConnectedViewProps = {
   participationRows: ParticipationRow[]
   protectionExits: Record<string, ProtectionExitContext>
   hasZoneData: boolean
-  /** Force the zone deck to mount when SSR has no personal reads (on-demand fallback); each
-   *  zone self-hides and ExploreCta follows the client live-presence store. */
-  forceZoneDeck?: boolean
   verseHeads: VerseHead[]
-  graphEndpoints: GraphEndpoints
   uAssetBalances: Record<string, number>
   walletUsd: number
   savingsUsd: number
@@ -66,13 +63,20 @@ export function portfolioConnectedView({
   participationRows,
   protectionExits,
   hasZoneData,
-  forceZoneDeck = false,
   verseHeads,
-  graphEndpoints,
   uAssetBalances,
   walletUsd,
   savingsUsd,
 }: PortfolioConnectedViewProps): ReactNode {
+  // Only public Studio queries are browser-readable under the CSP. Keep gateway URLs
+  // server-side; null falls back to the existing RPC-only CDP discovery path.
+  const graphEndpoints: GraphEndpoints = {}
+  for (const { chainId } of chains) {
+    const resolved = getChainConfig(chainId)
+    const endpoint = resolved.status === 'ok' ? resolved.config.subgraphEndpoint : null
+    graphEndpoints[chainId] = endpoint && /^https:\/\/api\.studio\.thegraph\.com\/query\/\d+\/[\w-]+\/(?:version\/)?[\w.-]+\/?$/.test(endpoint)
+      ? endpoint : null
+  }
   return (
     <>
       <PortfolioPageIntro
@@ -111,85 +115,82 @@ export function portfolioConnectedView({
           along with the data cards once connected); connected with every zone empty, the
           explore CTA takes that slot instead */}
       <ConnectWalletCta locale={locale} />
-      {!hasZoneData ? <ExploreCta locale={locale} /> : null}
 
       {/* Mobile zone tab deck: ≤54rem sticky four-segment tabs, one zone shown at a time,
           zero change on desktop; hides along with the four sections when there is no user
           participation — including when every zone's data is empty */}
       <UserDataGate>
-        {/* hasZoneData keeps the sample semantics (ExploreCta's !hasZoneData face unchanged);
-            the server carries no account data, so the deck also renders for the client-side
-            participation scan — every zone self-hides when empty */}
-        {hasZoneData || forceZoneDeck || verseHeads.length > 0 ? (
-          <PortfolioZoneTabs
-            locale={locale}
-            initialZone={actions.length > 0 ? 'action' : 'money'}
-            ssrActions={actions}
-            ssrSignals={signals}
-            usdPrices={usdPrices}
-            verseHeads={verseHeads}
-            graphEndpoints={graphEndpoints}
-          >
-            {{
-              action: (
-                <LiveActionZone
+        {/* Wallet assets and savings exist independently of the Verse index. Mount the
+            probes on both connected paths even when no verse heads are available. */}
+        <PortfolioZoneTabs
+          locale={locale}
+          initialZone={actions.length > 0 ? 'action' : 'money'}
+          emptyState={!hasZoneData ? <ExploreCta locale={locale} /> : null}
+          ssrActions={actions}
+          ssrSignals={signals}
+          usdPrices={usdPrices}
+          verseHeads={verseHeads}
+          graphEndpoints={graphEndpoints}
+        >
+          {{
+            action: (
+              <LiveActionZone
+                locale={locale}
+                ssrActions={actions}
+                protectionExits={protectionExits}
+                usdPrices={usdPrices}
+                verseHeads={verseHeads}
+                graphEndpoints={graphEndpoints}
+              />
+            ),
+            money: (
+              <>
+                <LiveAssetsZone
                   locale={locale}
-                  ssrActions={actions}
-                  protectionExits={protectionExits}
+                  ssrAssets={assets}
+                  chains={chains}
                   usdPrices={usdPrices}
                   verseHeads={verseHeads}
                   graphEndpoints={graphEndpoints}
                 />
-              ),
-              money: (
-                <>
-                  <LiveAssetsZone
-                    locale={locale}
-                    ssrAssets={assets}
-                    chains={chains}
-                    usdPrices={usdPrices}
-                    verseHeads={verseHeads}
-                    graphEndpoints={graphEndpoints}
-                  />
-                  <LiveSavingsZone
-                    locale={locale}
-                    ssrRows={usrSavings}
-                    ssrUAssetBalances={uAssetBalances}
-                    usdPrices={usdPrices}
-                    verseHeads={verseHeads}
-                    graphEndpoints={graphEndpoints}
-                  />
-                </>
-              ),
-              positions: (
-                <>
-                  <LiveStakedPositionsZone
-                    locale={locale}
-                    ssrRows={cdpPositions}
-                    ssrUAssetBalances={uAssetBalances}
-                    usdPrices={usdPrices}
-                    verseHeads={verseHeads}
-                    graphEndpoints={graphEndpoints}
-                  />
-                  <LiveVaultZone
-                    locale={locale}
-                    ssrRows={vaultRows}
-                    usdPrices={usdPrices}
-                    verseHeads={verseHeads}
-                    graphEndpoints={graphEndpoints}
-                  />
-                </>
-              ),
-              participations: (
-                <ParticipationsZone
+                <LiveSavingsZone
                   locale={locale}
-                  rows={participationRows}
-                  candidates={verseHeads}
+                  ssrRows={usrSavings}
+                  ssrUAssetBalances={uAssetBalances}
+                  usdPrices={usdPrices}
+                  verseHeads={verseHeads}
+                  graphEndpoints={graphEndpoints}
                 />
-              ),
-            }}
-          </PortfolioZoneTabs>
-        ) : null}
+              </>
+            ),
+            positions: (
+              <>
+                <LiveStakedPositionsZone
+                  locale={locale}
+                  ssrRows={cdpPositions}
+                  ssrUAssetBalances={uAssetBalances}
+                  usdPrices={usdPrices}
+                  verseHeads={verseHeads}
+                  graphEndpoints={graphEndpoints}
+                />
+                <LiveVaultZone
+                  locale={locale}
+                  ssrRows={vaultRows}
+                  usdPrices={usdPrices}
+                  verseHeads={verseHeads}
+                  graphEndpoints={graphEndpoints}
+                />
+              </>
+            ),
+            participations: (
+              <ParticipationsZone
+                locale={locale}
+                rows={participationRows}
+                candidates={verseHeads}
+              />
+            ),
+          }}
+        </PortfolioZoneTabs>
       </UserDataGate>
     </>
   )

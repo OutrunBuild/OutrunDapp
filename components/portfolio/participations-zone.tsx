@@ -42,7 +42,7 @@ import {
 import { chainDisplayName } from './row-chain'
 import { browserReaderFor, type WalletProviderReader } from '../global/wallet-provider-reader'
 import { getCopy } from '../global/copy'
-import { publishLiveParticipations } from '../global/live-presence'
+import { useLivePresence, useLiveProbeAttempt } from '../global/live-presence'
 import {
   claimedRefundKinds,
   useRetiredRefundClaims,
@@ -1025,9 +1025,9 @@ async function scanVerseChain(
   scopes: Array<{ head: ParticipationCandidate; id: string }>,
   reader: WalletProviderReader,
   account: Hex,
-): Promise<Map<string, ChainScanPiece>> {
+): Promise<{ pieces: Map<string, ChainScanPiece>; incomplete: boolean }> {
   const pieces = new Map<string, ChainScanPiece>()
-  if (scopes.length === 0) return pieces
+  if (scopes.length === 0) return { pieces, incomplete: false }
   const makePiece = (): ChainScanPiece => ({
     chainId,
     stage: 'locked',
@@ -1042,7 +1042,7 @@ async function scanVerseChain(
   const polend = addresses.POLend as Hex | undefined
   const splitter = addresses.POLSplitter as Hex | undefined
   const router = addresses.MemeverseSwapRouter as Hex | undefined
-  if (!launcher || !polend) return pieces
+  if (!launcher || !polend) return { pieces, incomplete: true }
 
   // Round 1 — genesis ledger: the participation basis on this chain
   const ledgerCalls = scopes.flatMap(({ id }) => {
@@ -1718,27 +1718,48 @@ async function scanVerseChain(
     piece.genesis = totals ? { ...totals, stakeRoute: false } : null
     piece.refundFlags = { normal: Boolean(genesis[1]), preorder: Boolean(preorder[2]) }
   })
-  return pieces
+  const incomplete = ledgerResults.some((slot) => slot.status !== 'success') ||
+    stageResults.some((slot) => slot.status !== 'success') ||
+    voucherWiring.some(({ trio }) => trio == null) ||
+    balanceResults.some((slot) => slot.status !== 'success')
+  return { pieces, incomplete }
 }
 
-export function ParticipationsZone({
-  locale,
-  rows,
-  candidates,
-}: {
+type ParticipationsZoneProps = {
   locale: Locale
   /** SSR rows — always empty (personal data never rides the server path) */
   rows: ParticipationRow[]
   /** One head per (verse, landed chain) — each head scans on its own chain */
   candidates: ParticipationCandidate[]
-}) {
+}
+
+export function ParticipationsZone(props: ParticipationsZoneProps) {
+  const center = useAccountCenter()
+  // Rows, fold inputs, expanded drawers and claim intents belong to a single wallet.
+  const real = center.source === 'real'
+  const account = real && center.connected ? center.address : null
+  return (
+    <AccountParticipations
+      key={account?.toLowerCase() ?? center.source}
+      {...props}
+      real={real}
+      address={account}
+    />
+  )
+}
+
+function AccountParticipations({
+  locale,
+  rows,
+  candidates,
+  real,
+  address,
+}: ParticipationsZoneProps & { real: boolean; address: string | null }) {
   const copy = getCopy(locale).portfolio.participations
   const [claimableOnly, setClaimableOnly] = useState(false)
   // Inline claim: the tile's intent opens the claim dialog; the write happens on this page
   const [claimIntent, setClaimIntent] = useState<ParticipationClaimIntent | null>(null)
-  const center = useAccountCenter()
-  const real = center.source === 'real'
-  const walletReady = real && center.connected && center.address != null
+  const walletReady = address != null
   const [liveRows, setLiveRows] = useState<ParticipationRow[] | null>(null)
   // Focus re-read: participations confirmed elsewhere (verse page in this tab included) bump
   // the on-chain ledgers without remounting this zone.
@@ -1757,6 +1778,16 @@ export function ParticipationsZone({
     liveRowsRef.current = liveRows
   }, [liveRows])
 
+  const presence = useLivePresence()
+  const attempt = useLiveProbeAttempt()
+  useLayoutEffect(() => {
+    if (!walletReady) return
+    return () => {
+      presence.publishLiveParticipations('pending')
+      if (address) publishParticipationUsdTotal(address, null)
+    }
+  }, [walletReady, address, presence])
+
   useEffect(() => {
     if (!walletReady) return
     const onFocus = () => {
@@ -1770,12 +1801,19 @@ export function ParticipationsZone({
     }
   }, [walletReady])
 
+  // A refreshed public RSC can replace the candidates array during a wallet scan.
+  // Share only the pending work on this mount, never a settled result or a new read intent.
+  const flight = useRef<{
+    key: string
+    run: Promise<[Awaited<ReturnType<typeof scanVerseChain>>[], Record<string, number | null>]>
+  } | null>(null)
+
   // Live scan: every landed chain scans in parallel on its own browser
   // client (three chains ≈ 3× the single-chain RPC budget, all chunked at 100 legs); the
   // per-chain pieces then fold back into one row per verse.
   useEffect(() => {
     if (!walletReady) return
-    const account = center.address as Hex
+    const account = address as Hex
     const chainIds = browserReadChainIds()
     const readers = chainIds
       .map((cid) => ({ cid, reader: browserReaderFor(cid) }))
@@ -1794,11 +1832,13 @@ export function ParticipationsZone({
     })
     const scopedCount = [...scopesByChain.values()].reduce((sum, list) => sum + list.length, 0)
     if (scopedCount === 0) {
+      flight.current = null
       setLiveRows([])
-      publishLiveParticipations(false)
+      presence.publishLiveParticipations(candidates.length ? 'error' : 'empty')
       publishParticipationUsdTotal(account, null)
       return
     }
+    if (!liveRowsRef.current?.length) presence.publishLiveParticipations('pending')
     let cancelled = false
     void (async () => {
       try {
@@ -1812,14 +1852,16 @@ export function ParticipationsZone({
               .filter((symbol): symbol is string => symbol != null),
           ),
         ]
-        const [chainResults, uAssetUsdBySymbol] = await Promise.all([
+        const key = JSON.stringify([account, readNonce, attempt, readers.map(({ cid }) => cid), candidates])
+        const run = flight.current?.key === key ? flight.current.run : Promise.all([
           Promise.all(
             readers
               .filter(({ cid }) => scopesByChain.has(cid))
-              .map(async ({ cid, reader }) => ({
-                cid,
-                pieces: await scanVerseChain(cid, scopesByChain.get(cid) ?? [], reader, account),
-              })),
+              .map(({ cid, reader }) =>
+                scanVerseChain(cid, scopesByChain.get(cid) ?? [], reader, account).catch(() => ({
+                  pieces: new Map<string, ChainScanPiece>(), incomplete: true,
+                })),
+              ),
           ),
           (async () => {
             const rates: Record<string, number | null> = {}
@@ -1835,7 +1877,11 @@ export function ParticipationsZone({
             }
             return rates
           })(),
-        ])
+        ]).finally(() => {
+          if (flight.current?.run === run) flight.current = null
+        })
+        flight.current = { key, run }
+        const [chainResults, uAssetUsdBySymbol] = await run
         if (cancelled) return
 
         // Fold the per-chain pieces back into one row per verse
@@ -1962,14 +2008,15 @@ export function ParticipationsZone({
         next.sort((a, b) => a.verse.id.localeCompare(b.verse.id))
         if (!cancelled) {
           setLiveRows(next)
-          publishLiveParticipations(next.length > 0)
+          const incomplete = scopedCount !== candidates.length || chainResults.some((scan) => scan.incomplete)
+          presence.publishLiveParticipations(next.length ? 'present' : incomplete ? 'error' : 'empty')
           publishParticipationUsdTotal(account, participationTotalUsd(next, uAssetUsdBySymbol))
         }
       } catch {
         // wholesale read failure → keep the list hidden (no fabricated rows, no fabricated totals)
         if (!cancelled) {
           setLiveRows(null)
-          publishLiveParticipations(false)
+          presence.publishLiveParticipations('error')
           publishParticipationUsdTotal(account, null)
         }
       }
@@ -1977,7 +2024,7 @@ export function ParticipationsZone({
     return () => {
       cancelled = true
     }
-  }, [walletReady, center.address, candidates, readNonce])
+  }, [walletReady, address, candidates, readNonce, presence, attempt])
 
   // A confirmed refund claim only changes refund rows' unrefunded fold: re-derive from the last
   // scan's pieces instead of re-reading every chain. The scan itself reads the latest retirement
@@ -1985,7 +2032,7 @@ export function ParticipationsZone({
   useEffect(() => {
     const inputs = scanInputsRef.current
     const current = liveRowsRef.current
-    const account = center.address
+    const account = address
     if (
       !walletReady ||
       inputs == null ||
@@ -1998,7 +2045,7 @@ export function ParticipationsZone({
     const next = foldRetiredRefundRows(current, inputs.byVerse, account, retiredClaims)
     setLiveRows(next)
     publishParticipationUsdTotal(account, participationTotalUsd(next, inputs.rates))
-  }, [retiredClaims, walletReady, center.address])
+  }, [retiredClaims, walletReady, address])
 
   const displayRows = !real ? rows : (liveRows ?? [])
   const rowsToRender = displayRows

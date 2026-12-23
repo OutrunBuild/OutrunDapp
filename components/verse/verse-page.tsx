@@ -6,7 +6,6 @@ import { DiscordIcon, TelegramIcon, XIcon } from '../global/brand-icons'
 import { Button } from '@/components/ui/button'
 import {
   getChains,
-  getConnectedAccount,
   getGovernanceState,
   getParticipations,
   getParticipationOptions,
@@ -14,7 +13,7 @@ import {
   getDisplayAccount,
   getStaking,
   getSwapReserves,
-  getVerse,
+  getVerseForPage,
   getVerseReadState,
   getVerseTrade,
   getWalletBalances,
@@ -53,7 +52,6 @@ import { VerseTabs } from './verse-tabs'
 import { VerseShare } from './verse-share'
 import { VerseTradeDesk } from './verse-trade-desk'
 import { VerseUnlandedNotice } from './verse-unlanded-notice'
-import { loadVerseTab } from './verse-tab-action'
 import { buildVerseTabPanel, type VerseTabPrefetched } from './verse-tab-content'
 
 /** Social links are third-party, user-supplied strings stored on-chain (registration metadata),
@@ -176,9 +174,19 @@ export async function VersePage({
   // back to the governance chain when it is absent/unlanded), so the three-chain fan-out runs
   // once even when the governance-scoped getters read contracts on a different chain.
   const verseKeyChain = requestedChain ?? undefined
+  // The registration spread needs only the selected view's chain set, which exists before the
+  // slowest sibling Graph read returns — start it from that report instead of after the verse.
+  let spreadPromise: ReturnType<typeof readRegistrationSpread> | null = null
   const [displayAccount, verse] = await Promise.all([
     getDisplayAccount(),
-    getVerse(verseId, verseKeyChain),
+    getVerseForPage(verseId, verseKeyChain, (selected) => {
+      if (selected.omnichainIds.length > 0) {
+        spreadPromise = readRegistrationSpread(
+          selected.verseId.toString(),
+          selected.omnichainIds.map(Number),
+        )
+      }
+    }),
   ])
   if (!verse) {
     // Only a positive "no record" from every indexed chain is a not-found answer. A failed
@@ -289,7 +297,7 @@ export async function VersePage({
     // switch button lands back on a landed chain (governance first, else the first one).
     const spread =
       verse.omnichainIds != null && verse.omnichainIds.length > 0
-        ? await readRegistrationSpread(verse.id, verse.omnichainIds)
+        ? await (spreadPromise ?? readRegistrationSpread(verse.id, verse.omnichainIds))
         : null
     return (
       <OutrunShell locale={locale} accountAddress={displayAccount.address}>
@@ -327,7 +335,6 @@ export async function VersePage({
     registrationSpread,
     pendingFeesPrefetch,
     uAssetUsdPrefetch,
-    connectedAccount,
   ] = await Promise.all([
     // The genesis participation panel is the only consumer of the full options payload (assets
     // plus the per-execution-chain stake registry); refund has no consumer either.
@@ -340,31 +347,28 @@ export async function VersePage({
     verse.stage === 'genesis' || verse.stage === 'refund'
       ? getParticipations()
       : Promise.resolve([]),
-    getVerseTrade(verse.id, verseKeyChain),
+    getVerseTrade(verse.id, verseKeyChain, verse),
     hasTabs && initialTabKey === 'vault'
-      ? getStaking(verse.id, verseKeyChain)
+      ? getStaking(verse.id, verseKeyChain, verse)
       : Promise.resolve(undefined),
-    hasTabs ? getPolPosition(verse.id, verseKeyChain) : Promise.resolve(null),
+    hasTabs ? getPolPosition(verse.id, verseKeyChain, verse) : Promise.resolve(null),
     hasTabs && initialTabKey === 'dao'
-      ? getGovernanceState(verse.id, verseKeyChain)
+      ? getGovernanceState(verse.id, verseKeyChain, verse)
       : Promise.resolve(undefined),
     // Deployment-face read for the identity row: one entry per requested chain, governance
     // included — its badge carries the same landing state as the spokes. Reading here (not in
     // the client) keeps the notice from flashing on an already-complete Verse.
     verse.omnichainIds != null && verse.omnichainIds.length > 0
-      ? readRegistrationSpread(verse.id, verse.omnichainIds)
+      ? (spreadPromise ?? readRegistrationSpread(verse.id, verse.omnichainIds))
       : null,
     // Fee-distribution card input / claim prices only when the claim panel is the visible
     // panel; other panels load these on demand.
     hasTabs && initialTabKey === 'claim'
-      ? getPendingProtocolFees(verse.id, verseKeyChain)
+      ? getPendingProtocolFees(verse.id, verseKeyChain, verse)
       : Promise.resolve(undefined),
     hasTabs && initialTabKey === 'claim'
       ? getAssetUsdPrice(verse.raiseAsset)
       : Promise.resolve(undefined),
-    // Account marker scopes the client-side hidden-panel cache; the client cookie is refreshed
-    // by useAccountCenter, which re-renders this server page with the new address.
-    hasTabs ? getConnectedAccount() : Promise.resolve(null),
   ])
   // locked/unlocked trade desk and four-tab data (missing → panel slot state)
   if (!trade) notFound()
@@ -400,7 +404,7 @@ export async function VersePage({
       return sum + participation.amount
     }, 0)
   // Initial trading-desk panel only: hidden-panel data is loaded on demand by VerseTabs
-  // through the bound server action (loadVerseTab), not built or serialized here.
+  // through the tab-data route, not built or serialized here.
   const prefetched: VerseTabPrefetched = {
     ...(hasTabs && initialTabKey === 'vault' && stakingPrefetch !== undefined
       ? { staking: stakingPrefetch }
@@ -432,7 +436,10 @@ export async function VersePage({
   const tabActionInput = {
     verseId: verse.id,
     locale,
-    ...(verseKeyChain !== undefined ? { chainId: verseKeyChain } : {}),
+    chainId: verse.chainId,
+    ssrAccount: displayAccount.address !== '' ? displayAccount.address : null,
+    stage:
+      verse.stage === 'locked' || verse.stage === 'unlocked' ? verse.stage : undefined,
     ...(vaultInitialView !== undefined ? { initialView: vaultInitialView } : {}),
   }
 
@@ -638,8 +645,8 @@ export async function VersePage({
             <VerseTabs
               locale={locale}
               initialTab={initialTab}
-              cacheKey={`${locale}:${verse.id}:${verse.chainId}:${verse.stage}:${connectedAccount ?? ''}`}
-              loadTab={loadVerseTab.bind(null, tabActionInput)}
+              cacheKey={`${locale}:${verse.id}:${verse.chainId}:${verse.stage}`}
+              tabRequest={tabActionInput}
               claimBadge={<ClaimTabBadge locale={locale} />}
             >
               {{ [initialTabKey]: initialTabPanel }}

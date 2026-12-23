@@ -6,6 +6,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
 
 const root = join(fileURLToPath(new URL('../..', import.meta.url)));
@@ -14,6 +15,12 @@ const read = (file: string) => readFileSync(join(root, file), 'utf8');
 const PUBLIC_SHELL_FILES = [
   'app/layout.tsx',
   'components/global/web3-providers.tsx',
+  'components/global/app-shell.tsx',
+  'components/global/account-center-context.ts',
+  'components/global/page-chain-provider.tsx',
+  'components/global/portfolio-nav-fallback.tsx',
+  'components/global/connect-wallet-cta.tsx',
+  'components/portfolio/portfolio-connect-handoff.tsx',
   'components/global/account-center-provider.tsx',
   'components/global/use-account-center.ts',
   'components/global/use-privy-wallet.ts',
@@ -26,20 +33,63 @@ const PUBLIC_SHELL_FILES = [
   'lib/web3/active-provider.ts',
 ];
 
-function valueSdkImports(source: string): string[] {
+function valueImports(source: string, includeDynamic = true): string[] {
   const hits: string[] = [];
-  for (const rawLine of source.split('\n')) {
-    const line = rawLine.trim();
-    if (line.startsWith('import type ') || line.startsWith('export type ')) continue;
-    if (/(?:^|\bimport\b)[^;]*from\s+['"](?:@privy-io\/|wagmi(?:\/|['"]))/.test(line)) {
-      hits.push(line);
+  const file = ts.createSourceFile('shell.tsx', source, ts.ScriptTarget.Latest);
+  function visit(node: Parameters<typeof ts.forEachChild>[0]) {
+    if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) {
+      const clause = ts.isImportDeclaration(node) ? node.importClause : node;
+      if (clause?.isTypeOnly) return;
+      const bindings = ts.isImportDeclaration(node)
+        ? node.importClause?.namedBindings
+        : node.exportClause;
+      if (
+        bindings &&
+        'elements' in bindings &&
+        bindings.elements.length &&
+        bindings.elements.every((item) => item.isTypeOnly) &&
+        !(ts.isImportDeclaration(node) && node.importClause?.name)
+      )
+        return;
+      if (node.moduleSpecifier && ts.isStringLiteral(node.moduleSpecifier))
+        hits.push(node.moduleSpecifier.text);
+    } else if (
+      ts.isCallExpression(node) &&
+      ((includeDynamic && node.expression.kind === ts.SyntaxKind.ImportKeyword) ||
+        (ts.isIdentifier(node.expression) && node.expression.text === 'require'))
+    ) {
+      const arg = node.arguments[0];
+      if (arg && ts.isStringLiteralLike(arg)) hits.push(arg.text);
     }
-    if (/\bimport\(\s*['"]@privy-io\//.test(line)) hits.push(line);
+    ts.forEachChild(node, visit);
   }
+  visit(file);
   return hits;
 }
 
+function valueSdkImports(source: string): string[] {
+  return valueImports(source).filter((name) =>
+    /^(?:@privy-io\/|@wagmi\/|wagmi(?:\/|$))/.test(name),
+  );
+}
+
 describe('wallet island static import boundary', () => {
+  it.each([
+    "import {\n useAccount\n} from 'wagmi'",
+    "import 'wagmi/connectors'",
+    "export * from '@privy-io/react-auth'",
+    "const sdk = import('wagmi')",
+    "export { useAccount } from 'wagmi'",
+  ])('detects runtime edges even across multiple lines: %s', (source) => {
+    expect(valueSdkImports(source)).not.toHaveLength(0);
+  });
+
+  it('ignores comments and erased wallet types', () => {
+    expect(
+      valueSdkImports("// import { x } from 'wagmi'\nimport { type Account } from 'wagmi'"),
+    ).toEqual([]);
+  });
+
   it('keeps Privy/wagmi value imports out of the public shell', () => {
     for (const file of PUBLIC_SHELL_FILES) {
       expect(valueSdkImports(read(file)), `${file} statically imports wallet SDK`).toEqual([]);
@@ -50,12 +100,16 @@ describe('wallet island static import boundary', () => {
     const loader = read('components/global/wallet-island-loader.ts');
     expect(loader).toMatch(/import\(\s*['"]\.\/web3-wallet-island['"]\s*\)/);
     for (const file of PUBLIC_SHELL_FILES) {
-      expect(read(file), `${file} statically imports the island`).not.toMatch(
-        /from\s+['"](?:\.\/)?web3-wallet-island['"]/,
+      const imports = valueImports(
+        read(file),
+        file !== 'components/global/wallet-island-loader.ts',
       );
-      expect(read(file), `${file} statically imports the provider config`).not.toMatch(
-        /from\s+['"](?:\.\/|@\/lib\/web3\/)wallet-provider-config['"]/,
-      );
+      expect(
+        imports.filter((name) =>
+          /(?:^|\/)(?:web3-wallet-island|wallet-provider-config)(?:\.tsx?)?$/.test(name),
+        ),
+        `${file} bypasses the island loader`,
+      ).toEqual([]);
     }
   });
 

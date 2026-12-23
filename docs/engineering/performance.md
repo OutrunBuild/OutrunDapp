@@ -10,7 +10,7 @@
 - **写后刷新 = 双层管线，禁止裸 `router.refresh()`**：写确认后受影响数字的立即刷新不得依赖单独的 `router.refresh()`。
   - 原因：服务端数据走 30s/60s stale-while-revalidate 缓存（`onchain-source.ts` 的 `cachedConfig`、`graph-repository.ts` 的 `cached()`）——TTL 内当次渲染重放交易前数值，TTL 外也是先发旧值、后台 revalidation 落地后无再渲染；subgraph 聚合另叠加索引滞后。
   - **显示链口径**：创世逐链结算，聚合类显示（阈值进度表/参与面板聚合/可预购余量/推进钮标签）跟随**页面渲染链**（`verse.chainId`，即服务端按 `?chain=` 渲染的那条链）——一屏一链，客户端链选择器只写页面链、数据随路由落地一起切；不再按钱包实链或客户端 pick 取值。
-    - 基线 = `getVerse` 逐链行 `chainAggregates`；该链的即时值来自客户端探针（浏览器 RPC，钱包无关）。
+    - 基线 = `getVerseForPage` 逐链行 `chainAggregates`；该链的即时值来自客户端探针（浏览器 RPC，钱包无关）。页面和切签按 RPC 覆盖后的阶段取数：locked/unlocked 不算创世统计栏的 `marketCapUsd`，交易台仍用 `trade.tokenStats.marketCap`。通用 `getVerse` 保留完整聚合，缓存键与页面隔离。
     - 个人全链合计（「你的参与」）= 渲染链的浏览器读通道读（钱包无关，`lib/web3/browser-rpc.ts`） + 兄弟链 on-demand server action（`lib/data/verse-reads.ts`）。
     - 参与地址 = omni 合计（逐链去重计数求和，跨链无身份可用）。
   - **即时层（客户端探针）**：触发 = 账号/链切换，或写信号在**浏览器读通道能服务本笔回执之后**bump；个人值读数走客户端读通道（`lib/web3/browser-rpc.ts` 的公共浏览器 RPC；点击链路/回执同源的读数走钱包 provider），定向重读本次写影响的项、直接更新显示位。
@@ -18,7 +18,7 @@
     - 可见性兜底：`notifyVerseWrite` 携带 `chainId + txHash` 时不再立即重读，而是以 400ms 轮询浏览器读通道的 `getTransactionReceipt`，回执可见才 bump（最多 8s）；回执可见后仍在 8s 边界补一次迟到确认（读通道多后端负载均衡，距边界 <1s 时跳过），3s/8s 固定回退保留给读通道不可用/无 hash 的到账事件（`verse-write-signal.ts`）。数据探针的第一次重读因此落在写后状态，不再用固定 3s 掩盖 read-after-write race；新写清理旧 run，固定爆发、非轮询。同参数探针共享在途 run（`trade-balances.ts` in-flight map），每次 bump 的成本是每读取形状一份批量读而非每挂载实例一份（同页通常两形状：带/不带 uAssetSymbol）。
     - 一次性写（退款领取）在共享 flow 的 confirmed 回调里把已领取的 leg kinds 退休（`components/global/refund-claim-retirement.ts`）；台账行只在没有剩余 kind 时隐藏，参与合计只归零已领取的 kind，台账合并/页面空态只做对账，界面可见状态不等待探针。
     - 失败语义 = 只在视图链（页面渲染链）∈ 落地集时落值；读失败保持基线值（null 不覆盖）；账号/链/verse 变化清空（全量重置白名单点）。
-  - **中央层（服务端收敛，新写面零接线）**：触发 = `use-tx-center` 见 `outcome === 'confirmed'`，统一调 server action `refreshVerseAfterWrite`（`lib/data/write-refresh.ts`，自动携带本笔 tx hash）；作用域 = `WriteSpec.writeScope` 声明：`{ kind: 'verse', chainId, verseId }` 走 server action 收敛；`{ kind: 'portfolio', chainId }` 只触发客户端探针重跑（个人数值全为客户端读，服务端面无个人状态，无 server refresh 可言）。
+  - **中央层（服务端收敛，新写面零接线）**：触发 = `use-tx-center` 见 `outcome === 'confirmed'`，统一 POST `/api/verse-write-refresh`（`app/api/verse-write-refresh/route.ts` 调 `refreshVerseAfterWrite`，自动携带本笔 tx hash；独立 fetch 不进 Server Action 队列）；作用域 = `WriteSpec.writeScope` 声明：`{ kind: 'verse', chainId, verseId }` 走该接口收敛；`{ kind: 'portfolio', chainId }` 只触发客户端探针重跑（个人数值全为客户端读，服务端面无个人状态，无 server refresh 可言）。
     - 顺序 = 先等 subgraph 索引追平写入区块（receipt 区块定位，读不到回退安全头），再失效两层缓存（`GraphRepository.invalidateVerse` + `onchain-source invalidateVerseConfig`，含磁盘 seed），预热 `getVerse` 后 `router.refresh()`。
     - 轮询必须有界：失效早了冷读会把交易前数值重新入缓存并重置 TTL。
     - 收益 = 页面全部服务端数字（进度条/参与地址/门槛/未来新增字段）一次收敛。
@@ -37,7 +37,7 @@
   - 阶段推进（`changeStage`）后按 verse 作废未部署会话与静态部署读（`invalidateUndeployedVerseSession` / `invalidateStaticReads`）：创世前预热的会话带着零 `yieldVault`/`governor`，不能跨到锁定阶段继续用。两个触发都是事件驱动、无 TTL——本页写确认走 `notifyVerseWrite`；别的账号/标签页推进时，页面一旦渲染出 locked/unlocked（服务端刷新或 SPA 返回），`VerseSessionStageSync` 立即清掉。已部署会话不动：地址一次性部署后不可变，重复阶段信号不应把点击链路变冷读。
   - 浏览器会话（`resolveBrowserVerseSession`，`execution-reads.ts`）按「链 + verse」缓存、在途合并：元组地址一次性部署后不可变，而报价 / 比率 / 余额探针每个轮询周期都解析一次会话，不缓存等于每周期重读元组，Swap 的冷构建还会把这一轮带回点击链路。治理槽位仍为零的会话与失败读都不留，所以不需要阶段失效。
   - 5792 能力探测（`wallet_getCapabilities`，部分钱包构建上要数秒）按 provider 连接 + 链 + 账号缓存正向结果，连接建立时预热（`use-tx-center`）；`wallet_sendCalls` 报方法不可用时清缓存、下次点击重探。
-  - 弹窗 SSR 已有的数据（费率、余额、headroom）点击时不重读；`quote/estimateGas` 只进渲染的面板才读（免审阅面板不读）；点击链路只留必须现查的读（`readAllowances`，腿之间并行）。
+  - 弹窗 SSR 已有的公开数据（费率、headroom）点击时不重读；账户余额只走钱包探针、点击链路按探针缓存口径；`quote/estimateGas` 只进渲染的面板才读（免审阅面板不读）；点击链路只留必须现查的读（`readAllowances`，腿之间并行）。
   - 新增/改造交易弹窗照此接入，不要另建会话解析——组件直连 `resolveVerseSession` 由 `check-architecture-compliance` 拦截。
   - 耗时打点：`components/global/tx-timing.ts` 在开发环境记录「点击→开窗」「开窗→网络费落地」两段（`performance.measure`：`outrun:tx click→open` / `outrun:tx open→fee`；费用落地时 dev 控制台打印一行）。「点击」= 最近一次按钮激活（指针或键盘；点进输入框不算），早于 10s 的激活不算本次点击，此时只报费用等待。生产环境不挂监听、不打点。
 - **输入时预热（第二层）**：草稿静止时就把整笔写与网络费备好，点击复用；没备好就退回第一层（点击现组 + 开窗占位），确认窗不新增状态。

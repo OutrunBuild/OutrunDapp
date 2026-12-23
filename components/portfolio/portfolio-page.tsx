@@ -16,7 +16,6 @@ import {
   getWalletAssets,
   type Locale,
 } from '@/lib/data/site-data'
-import { getChainConfig } from '@/lib/web3/chains'
 
 import { OutrunShell } from '../global/app-shell'
 import { TransferArrivalToast } from '../global/transfer-arrival-toast'
@@ -101,15 +100,6 @@ export async function PortfolioPage({ locale }: { locale: Locale }) {
   const chains = allChains
     .filter((chain) => chain.env === 'testnet')
     .map((chain) => ({ chainId: chain.chainId, name: chain.name }))
-  // SSR-resolved subgraph endpoints per chain (getChainConfig is the server path — client
-  // builds carry no endpoint env by design). Null = chain has no provisioned endpoint; the CDP
-  // discovery leg degrades to the full-table sweep there. The URL is a public Studio query
-  // endpoint — handing it to the browser leaks no credential (a keyed gateway would need a proxy).
-  const graphEndpoints: Record<number, string | null> = {}
-  for (const chain of chains) {
-    const resolved = getChainConfig(chain.chainId)
-    graphEndpoints[chain.chainId] = resolved.status === 'ok' ? resolved.config.subgraphEndpoint : null
-  }
   const assets: AssetRowView[] = await Promise.all(
     walletAssets.map(async (asset) => ({
       ...asset,
@@ -175,25 +165,26 @@ export async function PortfolioPage({ locale }: { locale: Locale }) {
 
   return (
     <OutrunShell locale={locale} current="portfolio" accountAddress={displayAccount.address}>
-      {portfolioConnectedView({
-        locale,
-        signals,
-        actions,
-        assets,
-        usrSavings,
-        chains,
-        usdPrices,
-        vaultRows,
-        cdpPositions,
-        participationRows,
-        protectionExits,
-        hasZoneData,
-        verseHeads,
-        graphEndpoints,
-        uAssetBalances,
-        walletUsd,
-        savingsUsd,
-      })}
+      <PortfolioConnectHandoff locale={locale} ssrAddress={connectedAccount}>
+        {portfolioConnectedView({
+          locale,
+          signals,
+          actions,
+          assets,
+          usrSavings,
+          chains,
+          usdPrices,
+          vaultRows,
+          cdpPositions,
+          participationRows,
+          protectionExits,
+          hasZoneData,
+          verseHeads,
+          uAssetBalances,
+          walletUsd,
+          savingsUsd,
+        })}
+      </PortfolioConnectHandoff>
       {/* Page-level overlays: the notice and the status window must survive the mobile deck
           hiding a zone wrap, and an empty zone must stay collapsed. */}
       <TransferWindow locale={locale} />

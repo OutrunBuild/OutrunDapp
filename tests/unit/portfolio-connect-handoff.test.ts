@@ -96,6 +96,7 @@ describe('PortfolioConnectHandoff', () => {
     expect(screen.queryByRole('button', { name: 'Login' })).toBeNull();
     expect(view.container.querySelector('[aria-busy="true"]')).toBeTruthy();
     expect(screen.getByRole('status').textContent).toBe(getCopy('en').common.loading);
+    expect(screen.getByRole('status').closest('[aria-busy="true"]')).toBeNull();
     expect(view.container.querySelector('.wallet-control__placeholder-bar')).toBeTruthy();
     expect(view.container.querySelector('.empty-state')).toBeNull();
 
@@ -119,6 +120,21 @@ describe('PortfolioConnectHandoff', () => {
     expect(state.refresh).not.toHaveBeenCalled();
     expect(state.fallback).toHaveBeenCalledTimes(1);
     expect(screen.getByTestId('fallback-view').textContent).toBe('connected view');
+  });
+
+  it('preserves a draft when the slower connected RSC tree replaces the fallback', async () => {
+    setCookie(ADDRESS);
+    state.connected = true;
+    state.address = ADDRESS;
+    const form = (label: string) => createElement('input', { 'aria-label': label });
+    state.fallback.mockResolvedValue(form('fallback'));
+    const view = render(createElement(PortfolioConnectHandoff, { locale: 'en' }));
+    await advance(5000);
+    const draft = screen.getByRole('textbox', { name: 'fallback' });
+    fireEvent.change(draft, { target: { value: '12.34' } });
+    view.rerender(createElement(PortfolioConnectHandoff, { locale: 'en' }, form('server')));
+    expect(screen.getByRole('textbox', { name: 'server' })).toBe(draft);
+    expect((draft as HTMLInputElement).value).toBe('12.34');
   });
 
   it('retries a missing account cookie once and refreshes the server tree', async () => {
@@ -168,6 +184,87 @@ describe('PortfolioConnectHandoff', () => {
     await advance(500);
     expect(state.fallback).toHaveBeenCalledTimes(2);
     expect(screen.getByTestId('fallback-view').textContent).toBe('recovered');
+  });
+
+  it('starts a fresh wallet subtree immediately while revalidating the public fallback', async () => {
+    vi.spyOn(document, 'cookie', 'get').mockReturnValue('');
+    vi.spyOn(document, 'cookie', 'set').mockImplementation(() => undefined);
+    state.connected = true;
+    state.address = ADDRESS;
+    const form = (label: string) => createElement('input', { 'aria-label': label });
+    const delayed = Promise.withResolvers<ReturnType<typeof form>>();
+    state.fallback.mockResolvedValueOnce(form('public')).mockReturnValueOnce(delayed.promise);
+    const renderPage = (locale: Locale = 'en') =>
+      createElement(PortfolioConnectHandoff, { locale });
+    const page = render(renderPage());
+    await advance(500);
+    const old = screen.getByRole('textbox');
+    fireEvent.change(old, { target: { value: '12.34' } });
+    state.address = '0xAbC0000000000000000000000000000000000002';
+    page.rerender(renderPage());
+    const fresh = screen.getByRole('textbox') as HTMLInputElement;
+    expect(fresh).not.toBe(old);
+    expect(fresh.value).toBe('');
+    fireEvent.change(fresh, { target: { value: '56' } });
+    await advance(500);
+    expect(state.fallback).toHaveBeenCalledTimes(2);
+    await act(async () => delayed.resolve(form('updated')));
+    expect(screen.getByRole('textbox', { name: 'updated' })).toBe(fresh);
+    expect(fresh.value).toBe('56');
+    page.rerender(renderPage('zh'));
+    expect(screen.queryByRole('textbox')).toBeNull();
+    expect(screen.getByRole('status').textContent).toBe(getCopy('zh').common.loading);
+  });
+
+  it('never resurrects an old fallback after SSR, disconnect, or a failed refresh', async () => {
+    vi.spyOn(document, 'cookie', 'get').mockReturnValue('');
+    vi.spyOn(document, 'cookie', 'set').mockImplementation(() => undefined);
+    state.connected = true;
+    state.address = ADDRESS;
+    const renderPage = (child?: string) =>
+      createElement(PortfolioConnectHandoff, { locale: 'en' }, child);
+    const page = render(renderPage());
+    await advance(500);
+    expect(screen.getByTestId('fallback-view')).toBeTruthy();
+    page.rerender(renderPage('SSR'));
+    page.rerender(renderPage());
+    expect(screen.queryByTestId('fallback-view')).toBeNull();
+    await advance(500);
+    state.connected = false;
+    page.rerender(renderPage());
+    state.connected = true;
+    page.rerender(renderPage());
+    expect(screen.queryByTestId('fallback-view')).toBeNull();
+    await advance(500);
+    state.address = '0xAbC0000000000000000000000000000000000002';
+    state.fallback.mockRejectedValueOnce(new Error('offline'));
+    page.rerender(renderPage());
+    await advance(500);
+    expect(screen.queryByTestId('fallback-view')).toBeNull();
+    expect(screen.getByRole('alert')).toBeTruthy();
+  });
+
+  it('does not commit the previous wallet error on a switch or wait another grace period to revalidate a blocked cookie', async () => {
+    vi.spyOn(document, 'cookie', 'get').mockReturnValue('');
+    vi.spyOn(document, 'cookie', 'set').mockImplementation(() => undefined);
+    state.connected = true;
+    state.address = ADDRESS;
+    const renderPage = () => createElement(PortfolioConnectHandoff, { locale: 'en' });
+    const page = render(renderPage());
+    await advance(500);
+    state.fallback.mockRejectedValueOnce(new Error('offline'));
+    state.address = '0xAbC0000000000000000000000000000000000002';
+    page.rerender(renderPage());
+    await advance(0);
+    expect.soft(state.fallback).toHaveBeenCalledTimes(2);
+    await advance(500);
+    expect(screen.getByRole('alert')).toBeTruthy();
+    state.address = ADDRESS;
+    page.rerender(renderPage());
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByRole('status')).toBeTruthy();
+    await advance(500);
+    expect(screen.getByTestId('fallback-view')).toBeTruthy();
   });
 
   it('localizes the loading status', async () => {

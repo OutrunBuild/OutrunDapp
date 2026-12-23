@@ -68,6 +68,38 @@ beforeEach(() => {
   mocks.getVerseDetail.mockReset();
 });
 
+describe('bounded verse reads', () => {
+  it('rejects invalid shapes and uint256 overflow before dispatch', async () => {
+    const verseId = (2n ** 256n).toString();
+    const input = { chainId: 11155111, account: ACCOUNT, verseId, chains: [11155111] };
+    await expect(readGenesisFundsByChain(input)).resolves.toEqual({});
+    await expect(readGenesisFundsByChain(null as never)).resolves.toEqual({});
+    await expect(
+      readGenesisFundsByChain({ ...input, verseId: '23', chains: null as never }),
+    ).resolves.toEqual({});
+    await expect(readVerseLockedAt(input)).resolves.toBeNull();
+    await expect(readVerseUnlockedAt(input)).resolves.toBeNull();
+    await expect(readInterestRefundClaimed(input)).resolves.toBeNull();
+    await expect(readVerseTitle(`verse-${verseId}`)).resolves.toBeNull();
+    expect(mocks.getVerseDetail).not.toHaveBeenCalled();
+    expect(mocks.getVerseLockedAt).not.toHaveBeenCalled();
+    expect(mocks.getVerseUnlockedAt).not.toHaveBeenCalled();
+    expect(mocks.getInterestRefundClaimed).not.toHaveBeenCalled();
+    expect(mocks.getAccountGenesisFunds).not.toHaveBeenCalled();
+  });
+
+  it('never sends duplicate chain reads, preserves a real zero and bounds list size', async () => {
+    mocks.getAccountGenesisFunds.mockResolvedValue({ status: 'ok', data: 0n });
+    const input = { verseId: '7', account: ACCOUNT, chains: [11155111, 11155111] };
+    await expect(readGenesisFundsByChain(input)).resolves.toEqual({ 11155111: '0' });
+    expect(mocks.getAccountGenesisFunds).toHaveBeenCalledTimes(1);
+    await expect(
+      readGenesisFundsByChain({ ...input, chains: Array(50).fill(11155111) }),
+    ).resolves.toEqual({});
+    expect(mocks.getAccountGenesisFunds).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('readGenesisFundsByChain', () => {
   it('rejects a pseudo address before any RPC read', async () => {
     const out = await readGenesisFundsByChain({ verseId: '1', chains: [97], account: '0x1234' });

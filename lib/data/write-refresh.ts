@@ -1,9 +1,9 @@
-'use server';
-
-// Post-write server refresh — the action the tx center calls when a write with a declared
-// scope confirms (see write-refresh-core.ts for the mechanism). Everything on the page that
-// renders server data for that verse — progress meters, participant count, thresholds, and
-// any field added later — converges in the caller's router.refresh() that follows.
+// Post-write server refresh — run by the /api/verse-write-refresh route handler when a
+// write with a declared scope confirms (see write-refresh-core.ts for the mechanism).
+// Everything on the page that renders server data for that verse — progress meters,
+// participant count, thresholds, and any field added later — converges in the caller's
+// router.refresh() that follows. A plain fetch route (not a Server Action) so the refresh
+// never queues behind an unrelated in-flight action on the same client.
 //
 // Importing it stays side-effect-free.
 

@@ -3,7 +3,7 @@
 // Per-chain registration presence for a Verse. A registration request names a target set
 // (`omnichainIds`), but each target only holds the Verse once its own LayerZero delivery has
 // executed `registerMemeverse` — the request set is not evidence of landing. The launcher's
-// `getMemeverseByVerseId` reverts `InvalidVerseId` until that happens, so a per-chain read is the
+// `getStageByVerseId` reverts `InvalidVerseId` until that happens, so a per-chain read is the
 // direct presence check (no subgraph indexing lag).
 //
 // Both readers degrade to an empty answer, never a fabricated verdict: a chain whose RPC is
@@ -11,7 +11,8 @@
 // completion).
 
 import { getPublicClient } from '@/lib/web3/public-client';
-import { getChainConfig, REGISTRATION_HUB_CHAIN_ID } from '@/lib/web3/chains';
+import { getChainConfig, REGISTRATION_HUB_CHAIN_ID, TESTNET_CHAIN_IDS } from '@/lib/web3/chains';
+import { parseVerseIdParam } from '@/lib/web3/verse-id';
 import { launcherAbi, registrationCenterAbi } from '@/lib/web3/abis';
 import type { ChainRegistrationState, HubRegistrationRecord } from '@/lib/data/types';
 import { cachedConfig } from './onchain-source';
@@ -22,15 +23,21 @@ export async function readRegistrationSpread(
   verseId: string,
   chainIds: number[],
 ): Promise<ChainRegistrationState[]> {
-  let id: bigint;
-  try {
-    id = BigInt(verseId);
-  } catch {
-    return chainIds.map((chainId) => ({ chainId, registered: false }));
-  }
+  if (!Array.isArray(chainIds)) return [];
+  // Rows stay in caller order (duplicates included — consumers map by position/chainId);
+  // the read bound applies to UNIQUE chains, so a dirty subgraph row repeating a target
+  // cannot trip it, and chains beyond the bound answer `registered: false` rows instead
+  // of voiding the whole spread. Invalid entries drop out individually.
+  const valid = chainIds.filter((chainId) => Number.isSafeInteger(chainId) && chainId > 0);
+  const unique = [...new Set(valid)];
+  const digits = parseVerseIdParam(verseId);
+  if (digits == null) return valid.map((chainId) => ({ chainId, registered: false }));
+  const id = BigInt(digits);
   const normalizedId = id.toString();
+  const readable = new Set(unique.slice(0, TESTNET_CHAIN_IDS.length));
   return Promise.all(
-    chainIds.map(async (chainId): Promise<ChainRegistrationState> => {
+    valid.map(async (chainId): Promise<ChainRegistrationState> => {
+      if (!readable.has(chainId)) return { chainId, registered: false };
       const resolved = getChainConfig(chainId);
       if (resolved.status !== 'ok' || resolved.config.contracts.status !== 'deployed') {
         return { chainId, registered: false };
@@ -68,6 +75,14 @@ export async function readRegistrationSpread(
 export async function readHubSymbolRegistration(
   symbol: string,
 ): Promise<HubRegistrationRecord | null> {
+  // RegistrationCenter accepts 1–31 UTF-8 bytes, not 31 Unicode code points.
+  if (
+    typeof symbol !== 'string' ||
+    symbol.length === 0 ||
+    symbol.length > 31 ||
+    new TextEncoder().encode(symbol).length > 31
+  )
+    return null;
   const resolved = getChainConfig(REGISTRATION_HUB_CHAIN_ID);
   if (resolved.status !== 'ok' || resolved.config.contracts.status !== 'deployed') return null;
   const center = resolved.config.contracts.addresses.MemeverseRegistrationCenter as Hex | undefined;

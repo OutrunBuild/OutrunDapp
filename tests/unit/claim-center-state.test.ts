@@ -13,7 +13,7 @@
 // "empty classed as failed" fails these tests instead of passing vacuously. The dialog test
 // covers an open progress/receipt dialog across an empty re-read and after close: the tab
 // stands throughout.
-import { createElement } from 'react';
+import { createElement, StrictMode, useLayoutEffect } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
@@ -21,6 +21,7 @@ import type { Locale } from '@/lib/data/site-data';
 import {
   ClaimCenterPanel,
   ClaimCenterProvider,
+  ClaimTabBadge,
   useClaimCenter,
   useClaimTabAvailable,
 } from '../../components/verse/claim-center';
@@ -44,6 +45,7 @@ const PREORDER_TITLE = 'Preorder unlock';
 const CLAIM_TAB_NAME = 'Claim Center';
 
 const state = vi.hoisted(() => ({
+  account: null as string | null,
   failReads: false,
   addressReads: 0,
   /** Scoped msg.sender preview (claimablePreorderMemecoin) — '0' = empty wallet */
@@ -70,8 +72,8 @@ const state = vi.hoisted(() => ({
 vi.mock('@/components/global/use-account-center', () => ({
   useAccountCenter: () => ({
     source: 'real',
-    connected: true,
-    address: EOA,
+    connected: state.account !== null,
+    address: state.account,
     connectAction: () => undefined,
   }),
 }));
@@ -293,6 +295,7 @@ class ResizeObserverStub {
 window.ResizeObserver = ResizeObserverStub as unknown as typeof ResizeObserver;
 
 beforeEach(() => {
+  state.account = EOA;
   state.failReads = false;
   state.addressReads = 0;
   state.scopedPreview = SCOPED_PREVIEW;
@@ -304,6 +307,66 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+});
+
+describe('ClaimCenter read scope', () => {
+  const committed: boolean[] = [];
+  function Probe() {
+    const ctx = useClaimCenter();
+    useLayoutEffect(() => {
+      committed.push(ctx?.live != null);
+    });
+    return createElement(ClaimTabBadge, { locale: 'en' });
+  }
+  const tree = (verseIdParam = '123') =>
+    createElement(ClaimCenterProvider, {
+      verseIdParam,
+      governanceChain: CHAIN_ID,
+      viewChain: CHAIN_ID,
+      deployedChainIds: null,
+      memecoinSymbol: 'MEME',
+      uAssetSymbol: 'UUSD',
+      children: createElement(Probe),
+    });
+  const badge = () => document.querySelector('.claim-tab-badge');
+
+  it('reads again after reconnecting the same account without a focus or write event', async () => {
+    const view = render(tree());
+    await waitFor(() => expect(badge()?.textContent).toBe('1'));
+    state.account = null;
+    view.rerender(tree());
+    expect(badge()).toBeNull();
+    state.account = EOA;
+    view.rerender(tree());
+    await waitFor(() => expect(badge()?.textContent).toBe('1'));
+    expect(state.addressReads).toBe(2);
+  });
+
+  it('does not suppress the replacement read when StrictMode cancels the first effect', async () => {
+    render(createElement(StrictMode, {}, tree()));
+    await waitFor(() => expect(badge()?.textContent).toBe('1'));
+  });
+
+  it.each(['account', 'verse'])(
+    'does not commit previous entitlements on %s switch',
+    async (change) => {
+      const view = render(tree());
+      await waitFor(() => expect(badge()?.textContent).toBe('1'));
+      committed.length = 0;
+      if (change === 'account') state.account = '0x00000000000000000000000000000000000000dd';
+      state.scopedPreview = '0';
+      view.rerender(tree(change === 'verse' ? '456' : '123'));
+      expect(committed[0]).toBe(false);
+    },
+  );
+
+  it('does not show a stale count when re-reading fails after success', async () => {
+    render(tree());
+    await waitFor(() => expect(badge()?.textContent).toBe('1'));
+    state.failReads = true;
+    focusWindow();
+    await waitFor(() => expect(badge()).toBeNull());
+  });
 });
 
 describe('ClaimCenter failed-latch state machine', () => {

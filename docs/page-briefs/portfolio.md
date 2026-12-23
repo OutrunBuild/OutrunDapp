@@ -29,15 +29,15 @@
 
 余额/授权/回执=**RPC 实时（永不降级为陈旧索引——§9/§16）**；聚合/凭证历史=Graph（B3 静默降级——数据稍旧无可见状态；可行动区不受影响——待办判定走 RPC）；倒计时=锚定快照剩余时间的展示型走秒（纯显示 tick，不触发重读）。
 
-个人区活读（当前构建已接线）：资产/储蓄/CDP 仓位/总资产 hero 的钱包腿走**客户端钱包 provider 探针**（`components/portfolio/live-balances.ts`，每链一条共享运行按 账户+链 去重；Multicall3 分批 ≤50；写确认 nonce+结算窗重读），SSR getter 保持无账号空桩——个人数值不上 server 路径。全链口径（与 §6 A3 一致）：行动分区（CDP/储蓄/金库/待办）带每条落地链的腿——每链一个共享探针走浏览器只读 RPC，`useAllChainLedger` 合并为全链面（`live-balances.ts`；链切换不重置不重读），行带链（待办/收益库行 `chainId`，CDP/储蓄行既有链字段），verse 链接带 `?chain=`；链绑定写操作按**行所在链**执行（CdpRedeem/UsrSavings 弹窗收 `chainId`，钱包静默跟随），余额腿取行所在链；**本页不显示 header 链选择器**：Mint 弹窗自带链芯片（每链 PSM 对/储备余额/可铸额度/Max 按所选链），Bridge From/To 独立选择并按 From 链执行，二者均在提交时让钱包静默跟随；Protection Exit 取卡片所在链。资产区跨链——其余部署链经 `lib/web3/browser-rpc.ts` 端点表公共 RPC（无凭证只读，每链多端点 failover+8s 超时）一发 Multicall3 预筛 uAsset/Credit 余额（`cross-chain-balances.ts`，TTL 30s+写 nonce bust，每链失败隔离），`mergeAssetRows` 把跨链腿并进同族资产行、总资产 hero 钱包腿同和，跨链腿计入全空门第三通道；Bridge 弹窗 open 期间经 `useCrossChainBalancesFor` 读全部可选链（含页面链）的 From 余额（与资产区共享 legs 缓存，`mergeBridgeBalances` 合并、base 腿恒优先，null 留 `--` 槽位、0 照渲）；Credit 行价=同族 uAsset 价；零余额行不渲染。CDP 枚举（提示驱动化）：subgraph `CdpPosition` 实体按 owner 给 (sp, positionId) 候选——终身仓位列表 desc 序（合约对部分赎回也 emit Redeem、仅全额赎回删仓，mapping 不按 redeem 关行；死仓位由验证腿 owner 过滤；新 SP 上线须先重部署 subgraph，部分索引覆盖会漏未覆盖 SP 的仓位）（`cdp-position-hints.ts` 客户端直查公共 Studio 端点，端点 SSR 下发；TTL 30s+写 nonce bust），探针 multicall `positions(id)` 重读+owner 过滤后接 CdpRedeemDialog 执行腿——渲染永不信任 graph；全表 sweep（SP idCounter() 扫 1..counter，全赎回 delete 仓位、表有洞，零 owner=已赎回≠表尾——按 owner 过滤不早停；16/轮 × ≤10 轮）降为 B3 回退（无端点/查询失败/提示全未命中已知 SP 时跑）；multicall 每 eth_call ≤50、超长顺序分块。结算 verse 探针：探针对每 verse 读 struct（阶段真源）+创世/预售腿；已结算 verse 读 vault 簇（份额/可领/5 深赎回队列/激励可领）+依赖轮 convertToAssets——VaultZone live 行（OSMK 实证：sOSMK 份额+待赎回队列）、待办区 vault-ready/激励/退款卡、KPI signal 行全部 live 派生；参与凭证区 candidates 扩到全阶段（locked 行=参与额+unlockAt）。保护期 Exit 卡仍未接（最早解锁窗口在一年后）。无链上读数时探针惰性，SSR 样本照常渲染。探针行集同时驱动页级全空门：落地后经 `ledgerZonesPresent` 发布 `components/global/live-presence.ts`，与参与扫描双源聚合（任一源有行即隐藏 explore 空态卡）——门同时覆盖参与面与钱包余额；只订参与面时，钱包有余额仍会误显「Nothing here yet」。
+个人区活读（当前构建已接线）：资产/储蓄/CDP 仓位/总资产 hero 的钱包腿走**客户端钱包 provider 探针**（`components/portfolio/live-balances.ts`，每链一条共享运行按 账户+链 去重；Multicall3 分批 ≤50；写确认 nonce+结算窗重读），SSR getter 保持无账号空桩——个人数值不上 server 路径。全链口径（与 §6 A3 一致）：行动分区（CDP/储蓄/金库/待办）带每条落地链的腿——每链一个共享探针走浏览器只读 RPC，`useAllChainLedger` 合并为全链面（`live-balances.ts`；链切换不重置不重读），行带链（待办/收益库行 `chainId`，CDP/储蓄行既有链字段），verse 链接带 `?chain=`；链绑定写操作按**行所在链**执行（CdpRedeem/UsrSavings 弹窗收 `chainId`，钱包静默跟随），余额腿取行所在链；**本页不显示 header 链选择器**：Mint 弹窗自带链芯片（每链 PSM 对/储备余额/可铸额度/Max 按所选链），Bridge From/To 独立选择并按 From 链执行，二者均在提交时让钱包静默跟随；Protection Exit 取卡片所在链。资产区跨链——其余部署链经 `lib/web3/browser-rpc.ts` 端点表公共 RPC（无凭证只读，每链多端点 failover+8s 超时）一发 Multicall3 预筛 uAsset/Credit 余额（`cross-chain-balances.ts`，TTL 30s+写 nonce bust，每链失败隔离），`mergeAssetRows` 把跨链腿并进同族资产行、总资产 hero 钱包腿同和，跨链腿计入全空门第三通道；Bridge 弹窗 open 期间经 `useCrossChainBalancesFor` 读全部可选链（含页面链）的 From 余额（与资产区共享 legs 缓存，`mergeBridgeBalances` 合并、base 腿恒优先，null 留 `--` 槽位、0 照渲）；Credit 行价=同族 uAsset 价；零余额行不渲染。CDP 枚举（提示驱动化）：subgraph `CdpPosition` 实体按 owner 给 (sp, positionId) 候选——终身仓位列表 desc 序（合约对部分赎回也 emit Redeem、仅全额赎回删仓，mapping 不按 redeem 关行；死仓位由验证腿 owner 过滤；新 SP 上线须先重部署 subgraph，部分索引覆盖会漏未覆盖 SP 的仓位）（`cdp-position-hints.ts` 客户端直查公共 Studio 端点，端点 SSR 下发；TTL 30s+写 nonce bust），探针 multicall `positions(id)` 重读+owner 过滤后接 CdpRedeemDialog 执行腿——渲染永不信任 graph；全表 sweep（SP idCounter() 扫 1..counter，全赎回 delete 仓位、表有洞，零 owner=已赎回≠表尾——按 owner 过滤不早停；16/轮 × ≤10 轮）降为 B3 回退（无端点/查询失败/提示全未命中已知 SP 时跑）；multicall 每 eth_call ≤50、超长顺序分块。结算 verse 探针：探针对每 verse 读 struct（阶段真源）+创世/预售腿；已结算 verse 读 vault 簇（份额/可领/5 深赎回队列/激励可领）+依赖轮 convertToAssets——VaultZone live 行（OSMK 实证：sOSMK 份额+待赎回队列）、待办区 vault-ready/激励/退款卡、KPI signal 行全部 live 派生；参与凭证区 candidates 扩到全阶段（locked 行=参与额+unlockAt）。保护期 Exit 卡仍未接（最早解锁窗口在一年后）。无链上读数时探针惰性，SSR 样本照常渲染。页级空态按账户隔离（`components/global/live-presence.ts`）：账本非钱包行、合并后的钱包资产、参与扫描与在途转账任一有数据即可展示；前三者均确认空且没有在途转账才展示 Explore。远端链逐链落地，余额预筛未到或失败时复用同账户该链的账本资产，不与预筛重复累加；两个读取对持仓有无不一致时不宣称全空。预筛为零而同链账本有资产、且页面没有可展示行时，显式重试会重查该链的冲突零值，不清其他链的预筛缓存。
 
-渲染边界：三分区主体 RSC（Graph）；每卡片操作=Client 岛；EF-3/EF-4 就地展开复用动线组件。
+渲染边界：RSC 提供公共输入与四分区组件树；钱包个人读数与每卡片操作在客户端完成，EF-3/EF-4 就地展开复用动线组件。
 
-连接过渡（`components/portfolio/portfolio-connect-handoff.tsx`）：无账号 cookie 时服务端只返回公共壳（页头+连接 CTA），不读个人 getter、不序列化个人子树；客户端连接后、cookie-gated `router.refresh()` 落地前显示 A13 loading 骨架（不显示空态 CTA）；cookie 缺失时同一格式补写并刷新一次，cookie 不可写或刷新未落地时经 server action `loadPortfolioConnectedView` 按需返回同一 connected view（仅公共输入，个人数值仍由账户键客户端探针读取；强制挂载分区 deck 以让各 zone 自隐藏），失败显示 A15 错误+重试。
+连接过渡（`components/portfolio/portfolio-connect-handoff.tsx`）：无账号 cookie 时服务端只返回公共壳（页头+连接 CTA），不读个人 getter、不序列化个人子树；客户端连接后、cookie-gated `router.refresh()` 落地前显示 A13 loading 骨架（不显示空态 CTA）；cookie 缺失时同一格式补写并刷新一次，cookie 不可写或刷新未落地时经 server action `loadPortfolioConnectedView` 按需返回同一 connected view（仅公共输入，个人数值仍由账户键客户端探针读取；强制挂载分区 deck 以让各 zone 自隐藏），失败显示 A15 错误+重试。同语言、连续连接期间换账户，已知 cookie 不可写时下一轮事件循环即复查，不重复等待 250 ms；已挂载的 fallback 仅复用公共输入，按新地址重建分区、探针、弹窗与空态并继续刷新公共输入；断开、换语言、SSR 接管或刷新失败后不保留该 fallback。公共输入重新下发同一组候选时只共享本轮未完成的参与扫描；聚焦、显式重试、领取后刷新与候选变化均重新读取。
 
 ## 4. URL 状态
 
-无分区 URL 参数；深链走 `#pf-*` 页内锚点（KPI 芯片/待办卡目标）与移动端分区页签；节点只是导航——点击后滚动到分区即清掉 hash（目标分区结构上不存在，如待办为 0 时也清），直接带 `#pf-*` 打开则在挂载后清理；`?claimable=1` 默认凭证页签；金库深链=`?tab=vault&action=withdraw`（落 verse 详情页）。
+无分区 URL 参数；深链走 `#pf-*` 页内锚点（KPI 芯片/待办卡目标）与移动端分区页签；节点只是导航——点击后滚动到分区即清掉 hash（目标分区结构上不存在，如待办为 0 时也清），直接带 `#pf-*` 打开则在挂载后清理；凭证区可领筛选是组件内状态，不读取 `?claimable=1`；金库深链=`?tab=vault&action=withdraw`（落 verse 详情页）。
 
 ## 5. 文案键
 
@@ -45,7 +45,7 @@
 
 ## 6. 全状态标注
 
-A1 rendered-here（引导连接后显示个性化分区）；A3 not-rendered（本页不显示链选择器；读全链、写操作按行/所选链执行，钱包静默跟随）；A4–A12：A4 rendered-here（EF-3/4 首次写）、A5–A12 delegated（交易中心）；A13 rendered-here（各分区骨架）；A14 rendered-here（零持仓→「开始参与」→发现页；各区独立空态）；A15 rendered-here；B1 rendered-here（仓位/金库暂停→对应操作禁用）；B2 rendered-here（某链未部署→该链余额区标注）；B3 rendered-here（聚合降级横幅+余额照常）；B4 rendered-here。
+A1 rendered-here（引导连接后显示个性化分区）；A3 not-rendered（本页不显示链选择器；读全链、写操作按行/所选链执行，钱包静默跟随）；A4–A12：A4 rendered-here（EF-3/4 首次写）、A5–A12 delegated（交易中心）；A13 rendered-here（连接过渡及尚无行、个人读数未决时复用骨架）；A14 rendered-here（确认全空才显示唯一 Explore 入口；隐藏空页签条，保留探针）；A15 rendered-here（无行且读取失败→内联错误+重试）；B1 rendered-here（仓位/金库暂停→对应操作禁用）；B2 rendered-here（某链未部署→该链余额区标注）；B3 rendered-here（聚合降级横幅+余额照常）；B4 rendered-here。
 
 ## 7. 可点击主流程（写操作——已接 useTxCenter 真实写路径）
 
@@ -53,7 +53,7 @@ A1 rendered-here（引导连接后显示个性化分区）；A3 not-rendered（�
 
 ## 8. 错误恢复
 
-某链 RPC 失败：该链区标注错误+重试，其余链不受影响（分区隔离）；Graph 降级：余额/待办照常（RPC），历史类隐藏+说明。连接过渡 fallback 读取失败：页内 `role=alert` 错误+重试，不白屏。
+某链 RPC 失败：先展示可读链的行，不以零补缺失值；探针结束后仍无可展示行且读取失败，复用页内 `role=alert` 与重试，重试只触发个人探针，不重载 RSC 或重置钱包。Graph 降级：余额/待办走 RPC，CDP 提示不可用时回退有界扫描。连接过渡 fallback 读取失败时重试连接过渡。
 
 ## 9. 视觉证据
 

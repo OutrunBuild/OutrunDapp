@@ -32,7 +32,7 @@ export type VerseTabBase = {
 
 /** Data an initial page fan-out may already have fetched for the active panel. The presence
  *  of a key (even when its value is null) says the read ran; an absent key means the builder
- *  must run the getter itself (the on-demand server action path). */
+ *  must run the getter itself. */
 export type VerseTabPrefetched = {
   staking?: Staking | null
   governance?: GovernanceState | null
@@ -50,24 +50,51 @@ export async function buildVerseTabPanel(
 ): Promise<ReactNode | null> {
   const { locale, verseIdParam, verse, trade, polPosition, initialView } = base
 
+  // The USD sample rides as a prop now (panels are client-renderable for the parallel
+  // tab-data route); its read is cached, so the builder is its single owner. The DAO panel
+  // has no USD leg and must not pay the read.
+  const uAssetUsd =
+    tab === 'dao'
+      ? null
+      : 'uAssetUsd' in prefetched
+        ? (prefetched.uAssetUsd ?? null)
+        : await getAssetUsdPrice(verse.raiseAsset)
+
   switch (tab) {
     case 'liquidity':
-      return <LiquidityPanel locale={locale} verse={verse} trade={trade} pol={polPosition} />
+      return (
+        <LiquidityPanel
+          locale={locale}
+          verse={verse}
+          trade={trade}
+          pol={polPosition}
+          uAssetUsd={uAssetUsd}
+        />
+      )
     case 'pol':
-      return <PolPanel locale={locale} verse={verse} pol={polPosition} price={trade.tokenStats.price} />
+      return (
+        <PolPanel
+          locale={locale}
+          verse={verse}
+          pol={polPosition}
+          price={trade.tokenStats.price}
+          uAssetUsd={uAssetUsd}
+        />
+      )
     case 'vault': {
       const staking =
         'staking' in prefetched
           ? (prefetched.staking ?? null)
-          : await getStaking(verse.id, verse.chainId)
+          : await getStaking(verse.id, verse.chainId, verse)
       return (
         <VaultPanel
           locale={locale}
           verse={verse}
           staking={staking}
-          myMemecoin={polPosition?.myMemecoin ?? null}
+          myMemecoin={null}
           initialView={initialView}
           price={trade.tokenStats.price}
+          uAssetUsd={uAssetUsd}
         />
       )
     }
@@ -75,18 +102,14 @@ export async function buildVerseTabPanel(
       const governance =
         'governance' in prefetched
           ? (prefetched.governance ?? null)
-          : await getGovernanceState(verse.id, verse.chainId)
+          : await getGovernanceState(verse.id, verse.chainId, verse)
       return <DaoPanel locale={locale} verse={verse} governance={governance} />
     }
     case 'claim': {
       const pendingFees =
         'pendingProtocolFees' in prefetched
           ? (prefetched.pendingProtocolFees ?? null)
-          : await getPendingProtocolFees(verse.id, verse.chainId)
-      const uAssetUsd =
-        'uAssetUsd' in prefetched
-          ? (prefetched.uAssetUsd ?? null)
-          : await getAssetUsdPrice(verse.raiseAsset)
+          : await getPendingProtocolFees(verse.id, verse.chainId, verse)
       const prices = claimUnitUsd({
         uAssetUsd,
         memecoinPriceUAsset: trade.tokenStats.price,
@@ -100,7 +123,7 @@ export async function buildVerseTabPanel(
           governanceChain={verse.governanceChain}
           viewChain={verse.chainId}
           deployedChainIds={verse.deployedChainIds}
-          harness={claimEntitlements(polPosition, verse.symbol, verse.raiseAsset)}
+          harness={claimEntitlements(polPosition != null, verse.symbol, verse.raiseAsset)}
           prices={prices}
           pendingFees={pendingFees}
           memecoinSymbol={verse.symbol}

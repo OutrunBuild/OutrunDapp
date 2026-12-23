@@ -59,12 +59,12 @@ export function MyParticipationStat({
   const viewChainInSet = chains.includes(viewExecChain)
   const real = center.source === 'real'
   const connected = center.connected
-  const account = center.address
+  const account = real && connected ? center.address : null
   const providerReader = useBrowserReader(viewChainInSet ? viewExecChain : null)
-  // Page-chain leg (base units, 18-dec uAsset display contract)
-  const [walletLeg, setWalletLeg] = useState<bigint | null>(null)
-  // Sibling legs from the server action: chain id → base-unit string
-  const [chainRows, setChainRows] = useState<Record<string, string> | null>(null)
+  // Match each result before commit, including when a new verse has the same landed set.
+  const scope = `${account}:${verseId}:${viewExecChain}:${chainsKey}`
+  const [walletLeg, setWalletLeg] = useState<{ scope: string; base: bigint } | null>(null)
+  const [chainRows, setChainRows] = useState<{ scope: string; rows: Record<string, string> } | null>(null)
   const [readNonce, setReadNonce] = useState(0)
 
   // Focus re-read: a participation confirmed elsewhere in this tab bumps the on-chain ledgers
@@ -87,13 +87,12 @@ export function MyParticipationStat({
   useEffect(() => {
     setWalletLeg(null)
     setChainRows(null)
-  }, [account, viewExecChain])
+  }, [scope])
 
   // Rendered-chain leg: browser RPC read (wallet-independent; the chain-scoped client serves
   // the same chain the page rendered — the freshest path after a write).
   useEffect(() => {
-    if (!real || !connected || !viewChainInSet || verseId == null || providerReader == null || account == null)
-      return
+    if (!viewChainInSet || verseId == null || providerReader == null || account == null) return
     const launcher = providerReader.addresses.MemeverseLauncher as Hex | undefined
     const polend = providerReader.addresses.POLend as Hex | undefined
     if (!launcher || !polend) return
@@ -107,7 +106,7 @@ export function MyParticipationStat({
           BigInt(verseId),
           account as Hex,
         )
-        if (!cancelled) setWalletLeg(base)
+        if (!cancelled) setWalletLeg({ scope, base })
       } catch {
         // read failure keeps the '--' slot until the next trigger
         if (!cancelled) setWalletLeg(null)
@@ -116,19 +115,18 @@ export function MyParticipationStat({
     return () => {
       cancelled = true
     }
-  }, [real, connected, viewChainInSet, providerReader, verseId, account, readNonce, writeNonce])
+  }, [scope, viewChainInSet, providerReader, verseId, account, readNonce, writeNonce])
 
-  // All-chain legs: on-demand server action over the landed set. A page-chain write does not
-  // change sibling state, so writeNonce is not a dep — the page-chain leg covers post-write
-  // immediacy. The chain move IS a dep: which leg the provider serves changes with it. The
-  // previous rows stay visible while a refetch is in flight (no '--' flash on focus); only a
-  // hard failure clears to the slot state.
+  // The page-chain result is never consumed from the action. Don't dispatch an action for
+  // it or block a single-chain stat on a round trip. Writes refresh only the browser leg.
   useEffect(() => {
-    if (!real || !connected || account == null || verseId == null) return
+    if (account == null || verseId == null) return
+    const siblings = chains.filter((chain) => chain !== viewExecChain)
+    if (!siblings.length) return
     let cancelled = false
-    void readGenesisFundsByChain({ verseId, chains, account })
+    void readGenesisFundsByChain({ verseId, chains: siblings, account })
       .then((rows) => {
-        if (!cancelled) setChainRows(rows)
+        if (!cancelled) setChainRows({ scope, rows })
       })
       .catch(() => {
         if (!cancelled) setChainRows(null)
@@ -136,25 +134,24 @@ export function MyParticipationStat({
     return () => {
       cancelled = true
     }
-  }, [real, connected, account, verseId, chainsKey, viewChainInSet, viewExecChain, readNonce])
+  }, [scope, account, verseId, viewExecChain, readNonce])
 
-  // Sum: the page-chain leg takes precedence for its chain (fresher); every landed chain
-  // must be known, else the value is unknown ('--'), never a partial sum.
+  // Every landed chain must be known, else the value is unknown ('--'), never a partial sum.
   const totalBase = useMemo(() => {
-    if (chainRows == null) return null
+    if (account == null || verseId == null) return null
     let sum = 0n
     for (const chain of chains) {
-      if (viewChainInSet && chain === viewExecChain) {
-        if (walletLeg == null) return null
-        sum += walletLeg
+      if (chain === viewExecChain) {
+        if (walletLeg?.scope !== scope || providerReader == null) return null
+        sum += walletLeg.base
       } else {
-        const raw = chainRows[String(chain)]
+        const raw = chainRows?.scope === scope ? chainRows.rows[String(chain)] : null
         if (raw == null) return null
         sum += BigInt(raw)
       }
     }
     return sum
-  }, [chainRows, viewChainInSet, viewExecChain, walletLeg, chains])
+  }, [account, verseId, scope, chainRows, viewExecChain, walletLeg, chains, providerReader])
 
   const amount = !real ? harness : totalBase != null ? Number(formatUnits(totalBase, 18)) : null
   const body =

@@ -77,6 +77,10 @@ describe('session marker (post-first-paint restore hint)', () => {
     expect(hasServerSessionHint({ account: '0x1' })).toBe(false);
     expect(hasClientSessionHint('?privy_oauth_code=c&privy_oauth_state=s')).toBe(true);
     expect(hasClientSessionHint('?q=privy_oauth_code')).toBe(false);
+    document.cookie = 'outrun_account=0x1; path=/';
+    expect(hasClientSessionHint()).toBe(false);
+    document.cookie = `outrun_account=0x${'1'.repeat(40)}; path=/`;
+    expect(hasClientSessionHint()).toBe(true);
   });
 
   it('treats a wallet-link marker as a client session hint', () => {

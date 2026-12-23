@@ -25,6 +25,8 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { Locale, PortfolioAction } from '@/lib/data/site-data'
 
 import { getCopy } from '../global/copy'
+import { useLivePresence, useLiveZoneState } from '../global/live-presence'
+import { PortfolioConnectError, PortfolioConnectSkeleton } from './portfolio-connect-handoff'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { useAllChainLedger, type UsdPriceTable, type VerseHead } from './live-balances'
 import type { GraphEndpoints } from './live-zones'
@@ -45,6 +47,7 @@ const ANCHOR_ZONES: Record<string, PfZoneKey> = {
 export function PortfolioZoneTabs({
   locale,
   initialZone,
+  emptyState,
   ssrActions,
   ssrSignals,
   usdPrices,
@@ -54,6 +57,7 @@ export function PortfolioZoneTabs({
 }: {
   locale: Locale
   initialZone: PfZoneKey
+  emptyState?: ReactNode
   /** Server-rendered to-do rows — the face before the ledger probe lands; always empty
    *  (personal data never rides the server path) */
   ssrActions: PortfolioAction[]
@@ -120,38 +124,46 @@ export function PortfolioZoneTabs({
     return () => deck.removeEventListener('click', onClick)
   }, [js])
 
+  const presence = useLivePresence()
+  const liveState = useLiveZoneState()
+  const state = emptyState == null || hasAction ? 'present' : liveState
   return (
     <div className="pf-deck" ref={deckRef} data-zone={zone} data-js={js || undefined}>
-      <nav className="pf-zone-tabs" aria-label={copy.group}>
-        <ToggleGroup
-          className="pf-zone-tabs__bar"
-          value={[zone]}
-          onValueChange={(value) => {
-            if (value[0]) reveal(value[0] as PfZoneKey)
-          }}
-        >
-          {hasAction ? (
-            <ToggleGroupItem value="action">
-              {copy.action}
-              {signals.actionCount > 0 ? (
-                <strong className="pf-zone-tabs__badge" data-tone="warning" data-numeric>
-                  {signals.actionCount}
+      {state === 'pending' ? <PortfolioConnectSkeleton locale={locale} /> : null}
+      {state === 'error' ? <PortfolioConnectError locale={locale} onRetry={presence.retry} /> : null}
+      {state === 'empty' ? emptyState : null}
+      {state === 'present' ? (
+        <nav className="pf-zone-tabs" aria-label={copy.group}>
+          <ToggleGroup
+            className="pf-zone-tabs__bar"
+            value={[zone]}
+            onValueChange={(value) => {
+              if (value[0]) reveal(value[0] as PfZoneKey)
+            }}
+          >
+            {hasAction ? (
+              <ToggleGroupItem value="action">
+                {copy.action}
+                {signals.actionCount > 0 ? (
+                  <strong className="pf-zone-tabs__badge" data-tone="warning" data-numeric>
+                    {signals.actionCount}
+                  </strong>
+                ) : null}
+              </ToggleGroupItem>
+            ) : null}
+            <ToggleGroupItem value="money">{copy.money}</ToggleGroupItem>
+            <ToggleGroupItem value="positions">{copy.positions}</ToggleGroupItem>
+            <ToggleGroupItem value="participations">
+              {copy.participations}
+              {signals.claimableVerses > 0 ? (
+                <strong className="pf-zone-tabs__badge" data-tone="success" data-numeric>
+                  {signals.claimableVerses}
                 </strong>
               ) : null}
             </ToggleGroupItem>
-          ) : null}
-          <ToggleGroupItem value="money">{copy.money}</ToggleGroupItem>
-          <ToggleGroupItem value="positions">{copy.positions}</ToggleGroupItem>
-          <ToggleGroupItem value="participations">
-            {copy.participations}
-            {signals.claimableVerses > 0 ? (
-              <strong className="pf-zone-tabs__badge" data-tone="success" data-numeric>
-                {signals.claimableVerses}
-              </strong>
-            ) : null}
-          </ToggleGroupItem>
-        </ToggleGroup>
-      </nav>
+          </ToggleGroup>
+        </nav>
+      ) : null}
       <div data-zone-wrap="action">{children.action}</div>
       <div data-zone-wrap="money" className="pf-zone-group">
         {children.money}

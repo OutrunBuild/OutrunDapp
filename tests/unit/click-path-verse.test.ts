@@ -109,7 +109,6 @@ describe('Redeem POL for LP: click → confirm.request', () => {
       createElement(PolRedeemLpDialog, {
         locale: 'en',
         verse: sampleVerse({ chainId: CLICK.CHAIN, stage: 'unlocked', raiseAsset: 'UUSD' }),
-        pol: { myPol: 100 } as never,
       }),
     );
     // Opening the dialog is the "use" that warms the session: by the click it is cache.
@@ -175,7 +174,7 @@ describe('Redeem PT: click → confirm.request', () => {
       createElement(PolRedeemPtYtDialog, {
         locale: 'en',
         verse: unlocked,
-        pol: { myPt: 100, uAssetPerPol: 1 } as never,
+        pol: { uAssetPerPol: 1 } as never,
         mode: 'pt',
         price: null,
         uAssetUsd: null,
@@ -221,7 +220,6 @@ describe('Merge PT + YT → POL: click → confirm.request', () => {
       createElement(PolSplitMergeDialog, {
         locale: 'en',
         verse: unlocked,
-        pol: { myPt: 100, myYt: 100 } as never,
         mode: 'merge',
       }),
       copy.mergePol,

@@ -1,10 +1,17 @@
 // @vitest-environment jsdom
-import { createElement, type ReactElement } from 'react';
+import { createElement, Fragment, type ReactElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, render } from '@testing-library/react';
 
 import { AccountCenterProvider } from '../../../components/global/account-center-provider';
 import { AccountCenterBridge } from '../../../components/global/account-center-runtime';
+import {
+  forgetSessionMarker,
+  readSessionMarker,
+  rememberSessionMarker,
+  rememberWalletLink,
+} from '../../../lib/web3/session-hint';
+import { beginDisconnect, endDisconnect } from '../../../lib/web3/disconnect-guard';
 import {
   useAccountCenter,
   type AccountCenter,
@@ -59,10 +66,12 @@ vi.mock('wagmi', () => ({
     switchChainAsync: (args: { chainId: number }) => switchControl.impl(args.chainId),
   }),
 }));
-const privyState = vi.hoisted(() => ({ authenticated: false }));
-vi.mock('@privy-io/react-auth', () => ({
-  usePrivy: () => ({ authenticated: privyState.authenticated, ready: true, error: null }),
+const privyState = vi.hoisted(() => ({
+  authenticated: false,
+  ready: true,
+  error: null as Error | null,
 }));
+vi.mock('@privy-io/react-auth', () => ({ usePrivy: () => privyState }));
 vi.mock('@/components/global/wallet-selector-state', () => ({
   openWalletSelector: vi.fn(),
 }));
@@ -77,10 +86,10 @@ function Probe(): null {
 }
 
 /** Real-hook mounts go through the shell provider: useAccountCenter is context-backed. */
-function withProvider(node: ReactElement) {
+function withProvider(node: ReactElement, initialSessionHint = false) {
   return createElement(AccountCenterProvider, {
-    initialSessionHint: false,
-    children: [createElement(AccountCenterBridge), node],
+    initialSessionHint,
+    children: createElement(Fragment, null, createElement(AccountCenterBridge), node),
   });
 }
 
@@ -94,6 +103,8 @@ function connectMetamask(): void {
 
 beforeEach(() => {
   privyState.authenticated = false;
+  privyState.ready = true;
+  privyState.error = null;
   wagmiState.address = undefined;
   wagmiState.chainId = undefined;
   wagmiState.connectorId = undefined;
@@ -104,6 +115,11 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  vi.restoreAllMocks();
+  vi.unstubAllEnvs();
+  window.history.replaceState({}, '', '/');
+  forgetSessionMarker();
+  document.cookie = 'outrun_account=; path=/; max-age=0';
 });
 
 describe('useAccountCenter injected-link persistence effect', () => {
@@ -123,9 +139,6 @@ describe('useAccountCenter injected-link persistence effect', () => {
   });
 
   it('does not rewrite the session marker during an explicit disconnect', async () => {
-    const { forgetSessionMarker, readSessionMarker } =
-      await import('../../../lib/web3/session-hint');
-    const { beginDisconnect, endDisconnect } = await import('../../../lib/web3/disconnect-guard');
     privyState.authenticated = true;
     connectMetamask();
     const { rerender } = render(withProvider(createElement(Probe)));
@@ -377,6 +390,110 @@ describe('useAccountCenter switchChainAction live confirmation', () => {
       await vi.advanceTimersByTimeAsync(1_000); // the late rejection fires; the race keeps it handled
     });
     expect(outcome).toBe(true);
+  });
+});
+
+describe('AccountCenter session recovery', () => {
+  beforeEach(() => {
+    vi.stubEnv('NEXT_PUBLIC_PRIVY_APP_ID', 'test-app');
+  });
+
+  it.each([true, false])('retires a stale marker only after ready (server hint: %s)', (server) => {
+    if (server) rememberSessionMarker();
+    else window.localStorage.setItem('outrun:session', '1');
+    privyState.ready = false;
+    const tree = () => withProvider(createElement(Capture), server);
+    const { rerender } = render(tree());
+    expect(latest!.sessionRestoring).toBe(true);
+    expect(readSessionMarker()).toBe(true);
+    privyState.ready = true;
+    rerender(tree());
+    expect(latest!.sessionRestoring).toBe(false);
+    expect(window.localStorage.getItem('outrun:session')).toBeNull();
+    expect(document.cookie).not.toContain('outrun_session=1');
+  });
+
+  it('retires a marker if a previously authenticated session expires in this tab', () => {
+    privyState.authenticated = true;
+    const { rerender } = render(withProvider(createElement(Capture)));
+    expect(readSessionMarker()).toBe(true);
+    privyState.authenticated = false;
+    rerender(withProvider(createElement(Capture)));
+    expect(latest!.sessionRestoring).toBe(false);
+    expect(readSessionMarker()).toBe(false);
+  });
+
+  it.each([false, true])('preserves session markers on SDK error (ready: %s)', (ready) => {
+    rememberSessionMarker();
+    privyState.ready = ready;
+    privyState.error = new Error('offline');
+    render(withProvider(createElement(Capture), true));
+    expect(latest!.sessionRestoring).toBe(false);
+    expect(readSessionMarker()).toBe(true);
+  });
+
+  it('does not retire a pending injected link on an anonymous Privy verdict', () => {
+    rememberSessionMarker();
+    rememberWalletLink('metamask');
+    render(withProvider(createElement(Capture), true));
+    expect(latest!.sessionRestoring).toBe(true);
+    expect(readSessionMarker()).toBe(true);
+  });
+
+  it('does not erase a fresh OAuth redirect marker when it replaces an injected link', () => {
+    rememberWalletLink('metamask');
+    const { rerender } = render(withProvider(createElement(Capture), true));
+    window.localStorage.removeItem(WALLET_LINK_KEY);
+    rememberSessionMarker();
+    rerender(withProvider(createElement(Capture), true));
+    expect(readSessionMarker()).toBe(true);
+  });
+
+  it('consumes the OAuth landing once so disconnect cannot restore it again', () => {
+    window.history.replaceState({}, '', '/?privy_oauth_state=callback');
+    rememberSessionMarker();
+    const tree = () => withProvider(createElement(Capture), true);
+    const { rerender } = render(tree());
+    expect(latest!.sessionRestoring).toBe(true);
+    expect(readSessionMarker()).toBe(true);
+    window.history.replaceState({}, '', '/');
+    privyState.authenticated = true;
+    rerender(tree());
+    expect(latest!.sessionRestoring).toBe(true);
+    wagmiState.isConnected = true;
+    wagmiState.address = ADDRESS;
+    wagmiState.status = 'connected';
+    rerender(tree());
+    expect(latest!.connected).toBe(true);
+    beginDisconnect();
+    try {
+      forgetSessionMarker();
+      wagmiState.isConnected = false;
+      wagmiState.address = undefined;
+      wagmiState.status = 'disconnected';
+      rerender(tree());
+      expect(latest!.sessionRestoring).toBe(false);
+    } finally {
+      endDisconnect();
+    }
+    privyState.authenticated = false;
+    rerender(tree());
+    expect(latest!.sessionRestoring).toBe(false);
+    expect(readSessionMarker()).toBe(false);
+  });
+
+  it.each(['get', 'set'] as const)('publishes the live account when cookie %s throws', (access) => {
+    const blocked = () => {
+      throw new DOMException('Blocked', 'SecurityError');
+    };
+    if (access === 'get') vi.spyOn(document, 'cookie', 'get').mockImplementation(blocked);
+    else vi.spyOn(document, 'cookie', 'set').mockImplementation(blocked);
+    vi.spyOn(window, 'localStorage', 'get').mockImplementation(blocked);
+    vi.spyOn(window, 'sessionStorage', 'get').mockImplementation(blocked);
+    connectMetamask();
+    render(withProvider(createElement(Capture)));
+    expect(latest!.connected).toBe(true);
+    expect(latest!.address).toBe(ADDRESS);
   });
 });
 

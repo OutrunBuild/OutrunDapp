@@ -70,21 +70,15 @@ export function LiveAssetsZone({
   const pageLedger = all.byChain[executionChainId(pageChainId)]
   // Cross-chain legs: the assets section is cross-chain by contract; the page chain's rows get
   // the other testnet chains' balances merged in as extra chains[] legs
-  const crossRows = useCrossChainAssetLegs(chains, usdPrices)
-  const crossAssets: AssetRowView[] = crossRows.map((asset) => ({
-    ...asset,
-    psm: asset.kind === 'uasset' ? (pageLedger?.psmBySymbol[asset.symbol] ?? null) : null,
-  }))
+  const crossRows = useCrossChainAssetLegs(chains, usdPrices, all.byChain)
   const transfers = useBridgeTransfers()
-  const mergedAssets: AssetRowView[] = pageLedger
-    ? mergeAssetRows(
-        pageLedger.assets.map((asset) => ({
+  const mergedAssets: AssetRowView[] =
+    pageLedger || crossRows.length > 0
+      ? mergeAssetRows(pageLedger?.assets ?? [], crossRows).map((asset) => ({
           ...asset,
-          psm: asset.kind === 'uasset' ? (pageLedger.psmBySymbol[asset.symbol] ?? null) : null,
-        })),
-        crossAssets,
-      )
-    : ssrAssets
+          psm: asset.kind === 'uasset' ? (pageLedger?.psmBySymbol[asset.symbol] ?? null) : null,
+        }))
+      : ssrAssets
   // Per-chain PSM/balance face for Mint: every landed chain contributes its own pair and
   // reserve legs once the account-keyed ledger probe lands.
   const psmByChain: Record<number, Record<string, PsmPair>> = {}
@@ -301,21 +295,18 @@ export function LiveNetWorthHero({
   // legs stay out of the sum
   const { pageChainId } = usePageChain()
   const pageLedger = all.byChain[executionChainId(pageChainId)]
-  const crossRows = useCrossChainAssetLegs(chains, usdPrices)
-  const crossUsd = crossRows.reduce(
-    (sum, asset) => sum + (asset.usdPrice != null ? asset.total * asset.usdPrice : 0),
-    0,
-  )
+  const crossRows = useCrossChainAssetLegs(chains, usdPrices, all.byChain)
+  const walletAssetsUsd =
+    pageLedger || crossRows.length > 0
+      ? [...(pageLedger?.assets ?? []), ...crossRows].reduce(
+          (sum, asset) => sum + (asset.usdPrice != null ? asset.total * asset.usdPrice : 0),
+          0,
+        )
+      : ssrWalletUsd
   const transfers = useBridgeTransfers()
   // In-flight amounts price off the same table, independent of whether the asset still has an
   // on-chain leg to be summed from.
-  const inTransit = inTransitUsd(transfers, usdPrices)
-  const walletUsd = pageLedger
-    ? pageLedger.assets.reduce(
-        (sum, asset) => sum + (asset.usdPrice != null ? asset.total * asset.usdPrice : 0),
-        0,
-      ) + crossUsd + inTransit
-    : ssrWalletUsd + inTransit
+  const walletUsd = walletAssetsUsd + inTransitUsd(transfers, usdPrices)
   // The savings leg is all-chain (every landed chain's cards)
   const savingsUsd = all.landed ? all.savingsUsd : ssrSavingsUsd
 

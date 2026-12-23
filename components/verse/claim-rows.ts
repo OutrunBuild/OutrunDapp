@@ -7,7 +7,6 @@
 // into a main leg plus same-basis extra legs (display order: non-zero first). The genesis
 // aux-pool fee share does NOT get its own card: its legs
 // fold into the LP-fee card, summed by token — one card, one batched claim.
-import type { PolPosition } from '@/lib/data/site-data'
 
 export type ClaimRowKind = 'preorder' | 'yt' | 'lp'
 
@@ -121,36 +120,15 @@ export function claimableBadgeCount(rows: ClaimRow[]): number {
   return rows.filter((row) => row.claimable).length
 }
 
-/** Claim entitlements derived from the pol-position snapshot (display denominations) —
- *  lives in this pure module so the RSC page can call it (a 'use client' export cannot be
- *  invoked from the server). Missing optional fields simply drop their cards. */
+/** Harness-mode entitlement shell. The pol-position snapshot carries no account legs
+ *  (wallet probes own them client-side), so the snapshot contributes only the symbols;
+ *  the claim center's live reader replaces this wholesale for real wallets. */
 export function claimEntitlements(
-  pol: PolPosition | null,
+  hasSnapshot: boolean,
   memecoinSymbol: string,
   uAssetSymbol: string | null,
 ): ClaimEntitlements | null {
-  if (!pol) return null
-  const e: ClaimEntitlements = { memecoinSymbol, uAssetSymbol }
-  if (
-    pol.claimablePreorder != null ||
-    pol.claimedPreorder != null ||
-    pol.preorderTotal != null ||
-    pol.preorderProgress != null
-  ) {
-    e.preorder = {
-      claimable: pol.claimablePreorder ?? 0,
-      claimed: pol.claimedPreorder ?? 0,
-      total: pol.preorderTotal ?? undefined,
-      progress: pol.preorderProgress ?? undefined,
-    }
-  }
-  if ((pol.claimableYt ?? 0) > 0) e.yt = { claimable: pol.claimableYt as number }
-  if (pol.claimableUAssetFee != null || pol.claimablePtFee != null) {
-    e.fees = { uAsset: pol.claimableUAssetFee ?? 0, pt: pol.claimablePtFee ?? 0 }
-  }
-  if (pol.claimableLpMeme != null || pol.claimableLpUAsset != null) {
-    e.lp = { meme: pol.claimableLpMeme ?? 0, uAsset: pol.claimableLpUAsset ?? 0 }
-  }
-  return e
+  if (!hasSnapshot) return null
+  return { memecoinSymbol, uAssetSymbol }
 }
 

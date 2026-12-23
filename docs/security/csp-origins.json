@@ -39,8 +39,8 @@
     "perRequest": true
   },
   "runtimeOrigins": {
-    "rpc": "exact origins from the six-chain Zod config",
-    "graph": "exact origins from the six-chain subgraph config",
+    "rpc": "server RPC from validated chain config; browser RPC limited to the public endpoint table",
+    "graph": "server-only except for public Studio query URLs on the registered browser origin",
     "monitoring": "project ingest origin parsed from the configured Sentry DSN at request time",
     "analytics": "disabled unless explicitly added and reviewed",
     "cspReports": "report-to / report-uri point at this origin /csp-report; URLs stripped to pathnames before the server forwards to the project security endpoint derived from the DSN"

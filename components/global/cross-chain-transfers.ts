@@ -40,7 +40,7 @@ import {
 import { retryStillPending } from '@/lib/web3/lz-retry'
 import type { ReceiptLogView } from '@/lib/web3/transfer-receipt'
 
-import { publishLiveTransfers } from './live-presence'
+import { publishLiveTransfers, useLivePresence } from './live-presence'
 import { useAccountCenter } from './use-account-center'
 import { notifyVerseWrite } from './verse-write-signal'
 
@@ -779,9 +779,10 @@ export function useBridgeTransfers(): readonly BridgeTransferView[] {
   }, [address])
   const views = useSyncExternalStore(subscribeBridgeTransfers, () => getBridgeTransfers(address), serverViews)
   const pending = views.some((view) => view.phase !== 'arrived')
+  const presence = useLivePresence()
   useEffect(() => {
-    publishLiveTransfers(pending)
-  }, [pending])
+    presence.publishLiveTransfers(pending)
+  }, [pending, presence])
   return views
 }
 

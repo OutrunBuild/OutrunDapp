@@ -392,6 +392,75 @@ describe('runDirect × frozen 5792 wallet', () => {
     ]);
   });
 
+  it('confirms via direct receipt polling when the provider refuses block reads', async () => {
+    const events: TxEvent[] = [];
+    const wallet = new Fake5792Wallet();
+    wallet.requests.length = 0;
+    let receiptReads = 0;
+    const receiptBody = {
+      status: '0x1',
+      transactionHash: HASH,
+      blockNumber: '0x1',
+      blockHash: HASH,
+      from: EOA,
+      to: ROUTER,
+      cumulativeGasUsed: '0x1',
+      gasUsed: '0x1',
+      logs: [],
+      logsBloom: '0x' + '0'.repeat(512),
+      transactionIndex: '0x0',
+      effectiveGasPrice: '0x1',
+      type: '0x2',
+    };
+    (
+      wallet as unknown as {
+        request: (a: { method: string; params?: unknown }) => Promise<unknown>;
+      }
+    ).request = async (args) => {
+      wallet.requests.push({ method: args.method, params: args.params });
+      if (args.method === 'eth_chainId') return '0x61';
+      if (args.method === 'eth_sendTransaction') return HASH as `0x${string}`;
+      if (args.method === 'eth_getTransactionReceipt') {
+        receiptReads += 1;
+        return receiptReads <= 2 ? null : receiptBody;
+      }
+      if (args.method === 'eth_getTransactionByHash') {
+        return { hash: HASH, from: EOA, nonce: '0x0', to: ROUTER, value: '0x0' };
+      }
+      throw Object.assign(new Error('The method does not exist.'), { code: -32601 });
+    };
+    const spec = {
+      review: {
+        chainId: 97,
+        account: EOA,
+        targetContract: ROUTER,
+        functionName: 'claim',
+        inputs: '1',
+        minOutput: '—',
+        fee: '—',
+        gasPayer: EOA,
+        authorizationChange: '—',
+        estimatedGas: '—',
+        nativeBalance: '—',
+      },
+      expectedChainId: 97,
+      batchCallData: '0xdeadbeef' as Hex,
+      quoteId: 'q',
+      minOutput: '—',
+      slippageBps: 0,
+      deadline: 0,
+      manifestVersion: 'v1-rc',
+      direct: { to: ROUTER, data: '0xcafef00d' as Hex },
+    } as unknown as WriteSpec;
+    const outcome = await runDirect(
+      spec as WriteSpec & { direct: { to: Hex; data: Hex } },
+      depsFor(wallet, events),
+    );
+    expect(outcome).toBe('confirmed');
+    expect(events.at(-1)?.type).toBe('receipt-success');
+    expect(receiptReads).toBeGreaterThan(2);
+  });
+
   it('names an unfunded gas balance instead of an unknown error', async () => {
     const events: TxEvent[] = [];
     const wallet = new Fake5792Wallet();

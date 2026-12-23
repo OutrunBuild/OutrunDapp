@@ -218,8 +218,8 @@ export function SwapPanel({
   const displayMemecoinBalance = walletBalances?.memecoin ?? memecoinBalance
   const displayUAssetBalance = walletBalances?.uAsset ?? uAssetBalance
   const displayReserveBalance = walletBalances?.reserve ?? reserveBalance
-  const displayPolBalance = walletBalances?.pol ?? pol?.myPol ?? null
-  const displayPtBalance = walletBalances?.pt ?? pol?.myPt ?? null
+  const displayPolBalance = walletBalances?.pol ?? null
+  const displayPtBalance = walletBalances?.pt ?? null
   // Exact wallet reads win over the float aliases whenever the probe landed (float64 can
   // round a real balance upward — a Max prefill re-parsed from it would trip the gate);
   // non-executable legs (reserves on real builds) carry no exact read.

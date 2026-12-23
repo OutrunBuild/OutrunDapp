@@ -89,7 +89,6 @@ afterEach(() => {
 
 const E = 10n ** 18n;
 const unlocked = sampleVerse({ chainId: CLICK.CHAIN, stage: 'unlocked', raiseAsset: 'UUSD' });
-const pol = { myPol: 100, myMemecoin: 100, myUAsset: 100, myLp: { main: 100 } };
 const mainPool = { pool: 'main', baseSymbol: 'SMPL', quoteSymbol: 'UUSD' };
 
 /** Every read the three cold builds issue, served from one table (keyed on selector), with
@@ -144,7 +143,6 @@ describe('Mint POL: click → confirm.request', () => {
       createElement(PolMintDialog, {
         locale: 'en',
         verse: unlocked,
-        pol: pol as never,
         price: 2,
         uAssetUsd: 1,
       }),
@@ -183,7 +181,7 @@ describe('Add liquidity: click → confirm.request', () => {
       createElement(PoolAddLiquidityDialog, {
         locale: 'en',
         pool: mainPool as never,
-        pol: pol as never,
+        pol: null,
         price: 2,
         uAssetUsd: 1,
         viewChain: CLICK.CHAIN,
@@ -223,7 +221,7 @@ describe('Remove liquidity: click → confirm.request', () => {
       createElement(PoolRemoveLiquidityDialog, {
         locale: 'en',
         pool: mainPool as never,
-        pol: pol as never,
+        pol: null,
         price: 2,
         uAssetUsd: 1,
         viewChain: CLICK.CHAIN,

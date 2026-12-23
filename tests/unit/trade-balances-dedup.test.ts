@@ -1,12 +1,23 @@
+// @vitest-environment jsdom
 // sharedVerseProbe dedup contract tests (no chain): concurrent same-key callers join ONE
 // network run, distinct keys run apart, a shared failure rejects every joiner and clears the
 // in-flight slot so the next call starts fresh. The probe rides the chain-scoped browser
 // RPC (wallet-independent read), so the mocks pin the browser client, the chain config and
 // the verse address resolution.
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
+import { useLayoutEffect } from 'react';
 import type { Hex } from 'viem';
 
-import { sharedVerseProbe } from '../../components/verse/trade-balances';
+import { sharedVerseProbe, useVerseBalances } from '../../components/verse/trade-balances';
+
+const wallet = vi.hoisted(() => ({ address: null as string | null, nonce: 0 }));
+vi.mock('../../components/global/use-account-center', () => ({
+  useAccountCenter: () => ({ address: wallet.address }),
+}));
+vi.mock('../../components/global/verse-write-signal', () => ({
+  useVerseWriteNonce: () => wallet.nonce,
+}));
 
 const ZERO = '0x0000000000000000000000000000000000000000' as const;
 const MEMECOIN = '0x1111111111111111111111111111111111111111' as const;
@@ -25,6 +36,7 @@ vi.mock('../../lib/web3/browser-rpc', () => ({
 }));
 
 vi.mock('../../lib/web3/chains', () => ({
+  executionChainId: (chainId: number) => chainId,
   getClientChainConfig: () => ({
     status: 'ok',
     config: {
@@ -82,6 +94,74 @@ const depsOf = (overrides?: Partial<Parameters<typeof sharedVerseProbe>[0]>) => 
   account: ACCOUNT,
   verseId: '42',
   ...overrides,
+});
+
+describe('useVerseBalances identity and freshness', () => {
+  beforeEach(() => {
+    wallet.address = ACCOUNT;
+    wallet.nonce = 0;
+    rpc.multicall.mockReset();
+  });
+  afterEach(cleanup);
+
+  it.each(['account', 'verse', 'reserve'])(
+    'never commits old values on a %s change',
+    async (change) => {
+      const first = stubSession();
+      const committed: (number | null)[] = [];
+      const view = renderHook(
+        ({ verseId, uAssetSymbol }) => {
+          const value = useVerseBalances({ verseId, chainId: 11155111, uAssetSymbol });
+          useLayoutEffect(() => {
+            committed.push(value?.memecoin ?? null);
+          });
+          return value;
+        },
+        { initialProps: { verseId: '42', uAssetSymbol: 'UUSD' } },
+      );
+      first.settle();
+      await waitFor(() => expect(view.result.current?.memecoin).toBe(1));
+      const second = stubSession();
+      committed.length = 0;
+      if (change === 'account') wallet.address = '0x6666666666666666666666666666666666666666';
+      view.rerender({
+        verseId: change === 'verse' ? '43' : '42',
+        uAssetSymbol: change === 'reserve' ? 'UETH' : 'UUSD',
+      });
+      const firstCommit = committed[0];
+      await act(async () => {
+        second.settle();
+        await flushProbe();
+      });
+      expect(firstCommit).toBeNull();
+    },
+  );
+
+  it.each(['write', 'local'])(
+    'starts a new run for a %s refresh and ignores a late pre-write response',
+    async (change) => {
+      const before = stubSession();
+      const view = renderHook(
+        (refreshKey) => useVerseBalances({ verseId: '7', chainId: 11155111, refreshKey }),
+        { initialProps: 0 },
+      );
+      await waitFor(() => expect(rpc.multicall).toHaveBeenCalledTimes(1));
+      rpc.multicall.mockResolvedValue(
+        Array.from({ length: 6 }, (_, index) =>
+          index % 2 === 0 ? slotOk(2n * 10n ** 18n) : slotOk(18),
+        ),
+      );
+      if (change === 'write') wallet.nonce += 1;
+      view.rerender(change === 'local' ? 1 : 0);
+      await act(async () => {
+        await flushProbe();
+        before.settle();
+        await flushProbe();
+      });
+      expect(view.result.current?.memecoin).toBe(2);
+      expect(rpc.multicall).toHaveBeenCalledTimes(2);
+    },
+  );
 });
 
 describe('sharedVerseProbe', () => {

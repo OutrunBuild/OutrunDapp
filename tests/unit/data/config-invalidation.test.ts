@@ -216,6 +216,18 @@ beforeEach(() => {
 });
 
 describe('invalidateVerseConfig', () => {
+  it('detaches an in-flight unlock timestamp on invalidation without touching other verses', async () => {
+    const { cachedConfig, invalidateVerseConfig } =
+      await import('../../../lib/data/onchain-source');
+    const key = 'verse-unlockedat-11155111-9009';
+    const stale = cachedConfig(key, async () => 101);
+    invalidateVerseConfig('9009');
+    const fresh = cachedConfig(key, async () => 202);
+    await expect(stale).resolves.toBe(101);
+    await expect(fresh).resolves.toBe(202);
+    await expect(cachedConfig(key, async () => 303)).resolves.toBe(202);
+  });
+
   it('drops every verse-scoped config key group and forces the re-reads', async () => {
     await wireAllReadsOk(9001n);
     const adapter = await import('../../../lib/data/onchain-source');

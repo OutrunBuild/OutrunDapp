@@ -11,8 +11,8 @@ import { getCopy } from './copy'
 import { formatHex } from './signal-ui'
 import { useAccountCenter } from './use-account-center'
 import { setWalletControlSlot } from './wallet-control-slot'
-import { useWalletIslandStatus, warmWalletIsland } from './wallet-island-loader'
-import { useWalletSelectorOpen } from './wallet-selector-state'
+import { warmWalletIsland } from './wallet-island-loader'
+import { useWalletSelectorPending } from './wallet-selector-state'
 
 /**
  * Header wallet control (public shell, no SDK hooks). The slot wrapper uses
@@ -26,16 +26,8 @@ export function WalletControl({ locale, address }: { locale: Locale; address: st
   const { connected, connectAction, sessionRestoring, privyAvailability } = useAccountCenter()
   const configured = isWeb3Configured()
   const copy = getCopy(locale)
-  const [selectorOpen] = useWalletSelectorOpen()
-  const islandStatus = useWalletIslandStatus()
+  const pending = useWalletSelectorPending(privyAvailability)
   const showConnected = connected && configured
-  // A click before the island/Privy is ready reuses the existing disabled restore
-  // placeholder; the dialog opens once Privy has settled (ready or unavailable).
-  const pending =
-    configured &&
-    selectorOpen &&
-    islandStatus !== 'error' &&
-    (islandStatus !== 'ready' || privyAvailability === 'booting')
   const showRestoring = configured && !showConnected && (sessionRestoring || pending)
   const warmOnIntent = (): void => {
     if (configured && !showConnected) warmWalletIsland()

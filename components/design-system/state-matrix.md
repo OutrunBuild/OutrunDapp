@@ -10,7 +10,7 @@
 | # | 状态 | 呈现要点 | 载体组件 |
 |---|---|---|---|
 | A1 | 未连接 Disconnected | 只读可浏览（任意支持链）；CTA `Connect wallet`；无自动弹窗 | account-menu / account-dialog |
-| A2 | 连接中 Connecting | 钱包列表弹层+选中 spinner | account-menu / account-dialog |
+| A2 | 连接中 Connecting | 显式点击等待钱包岛时顶栏占位、连接 CTA 忙碌；就绪后钱包列表弹层+选中 spinner。chunk 失败或 7s 超时→D3，可关闭或重新加载；后台预热不进入 A2 | wallet-control / connect-wallet-cta / account-center-provider / wallet-selector-dialog |
 | A3 | 普通外部 EOA | `Standard wallet`+升级引导（交易前一次性）；能力提示非阻断 | account-menu / account-dialog |
 | A4 | Privy embedded EOA | 同 A3 语义，来源标注 `Outrun wallet`（命名走 §2 术语） | account-menu / account-dialog |
 | A5 | 智能账户启用中（Authorization requested/signed、Delegation pending） | 步骤化文案+钱包内签名指引；期间 Swap 禁用原因显示 | account-menu / account-dialog |

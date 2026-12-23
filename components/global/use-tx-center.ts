@@ -12,7 +12,6 @@ import {
   isWeb3Configured,
   useActiveEip1193Provider,
 } from '@/lib/web3/active-provider';
-import { refreshVerseAfterWrite } from '@/lib/data/write-refresh';
 import {
   INITIAL_TX_CONTEXT,
   isTxTerminal,
@@ -282,14 +281,23 @@ function useRealTxCenter(): WriteFlow {
           ...(txHash ? { txHash } : {}),
         });
         if (scope.kind === 'verse') {
-          void refreshVerseAfterWrite({
-            chainId: scope.chainId,
-            verseId: scope.verseId,
-            ...(txHash ? { txHash } : {}),
-            // Stage-advance writes gate on the served stage (see write-refresh-core): the
-            // subgraph index has nothing to offer for a write that moves no graph value.
-            ...(scope.stageOnly ? { stageOnly: scope.stageOnly } : {}),
+          // Route fetch, not a Server Action: the convergence (subgraph gate → invalidate →
+          // prime) must not queue behind an unrelated in-flight action on this client.
+          void fetch('/api/verse-write-refresh', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({
+              chainId: scope.chainId,
+              verseId: scope.verseId,
+              ...(txHash ? { txHash } : {}),
+              // Stage-advance writes gate on the served stage (see write-refresh-core): the
+              // subgraph index has nothing to offer for a write that moves no graph value.
+              ...(scope.stageOnly ? { stageOnly: scope.stageOnly } : {}),
+            }),
           })
+            .then((response) => {
+              if (!response.ok) throw new Error('verse-write-refresh failed');
+            })
             .catch(() => undefined)
             .finally(() => router.refresh());
         }

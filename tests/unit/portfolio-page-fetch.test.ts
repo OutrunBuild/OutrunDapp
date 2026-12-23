@@ -185,6 +185,13 @@ describe('PortfolioPage read fan-out', () => {
     ]);
   });
 
+  it('mounts the wallet zones even when no verse heads or personal SSR rows are available', async () => {
+    const tree = await PortfolioPage({ locale: 'en' });
+    const bridge = findAll(tree, PortfolioConnectHandoff);
+    expect(findAll(tree, PortfolioZoneTabs)).toHaveLength(1);
+    expect(bridge).toHaveLength(1);
+  });
+
   it('unconnected: skips personal, list and reserve reads and omits the gated subtree', async () => {
     reads.account = null;
     reads.rows.walletAssets = [uasset('UUSD', 1)];

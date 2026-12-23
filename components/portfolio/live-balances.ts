@@ -19,7 +19,7 @@
 // sequential (AutoIncrementIdUpgradeable._nextId) and never reused, so a 16-deep chunked sweep
 // of positions(id) walks the table per staking contract and stops at the first zero owner —
 // bounded by CDP_SWEEP_MAX_CHUNKS rounds so a runaway table cannot pin the page.
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { formatUnits, type Abi, type Hex } from 'viem'
 
 import type {
@@ -45,7 +45,7 @@ import { browserReadChainIds } from '@/lib/web3/browser-rpc'
 
 import { useAccountCenter } from '../global/use-account-center'
 import { useVerseWriteNonce } from '../global/verse-write-signal'
-import { publishLiveLedgerZones } from '../global/live-presence'
+import { useLivePresence, useLiveProbeAttempt } from '../global/live-presence'
 import {
   claimedRefundKinds,
   refundLegsRemaining,
@@ -85,6 +85,8 @@ const REDEEM_DELAY_FALLBACK_MS = 24 * 3_600_000
 export type PortfolioLedger = {
   chainId: number
   chainName: string
+  /** Required ownership legs failed even though multicall itself resolved. */
+  incomplete?: boolean
   /** uAsset + credit rows, zero balances excluded (no zero-value placeholders) */
   assets: WalletAsset[]
   /** PSM pair per uAsset symbol (Mint entry); families without a readable pair are absent */
@@ -229,6 +231,7 @@ export function refundRowVisible(
 export function ledgerZonesPresent(
   ledger: PortfolioLedger,
   retiredClaims?: { account: string | null; claims: RefundClaimRetirements },
+  includeWallet = true,
 ): boolean {
   const refundPresent =
     retiredClaims == null
@@ -237,7 +240,7 @@ export function ledgerZonesPresent(
           refundRowVisible(row, ledger.chainId, retiredClaims.account, retiredClaims.claims),
         )
   return (
-    ledger.assets.length > 0 ||
+    (includeWallet && ledger.assets.length > 0) ||
     ledger.savings.length > 0 ||
     refundPresent ||
     ledger.cdpPositions.length > 0 ||
@@ -682,27 +685,23 @@ async function probePortfolioLedger(
   }
   const balances = await batchOf(client, balanceCalls)
   const balanceAt = (key: string): unknown => slotValue(balances, balanceIndex.get(key) ?? -1)
-
+  // viem allowFailure can resolve a failed RPC as individual failure slots. Keep the
+  // successful legs, but don't turn a missing ownership read into proof of zero.
+  let incomplete = false
   const uAssetBalances: Record<string, number> = {}
   const assetLegs: WalletAsset[] = []
   for (const symbol of UASSET_FAMILIES) {
-    const addr = uAssetAddr.get(symbol)
-    if (!addr) continue
-    const bal = asBigint(balanceAt(`uasset:${symbol}:bal`))
-    const dec = asNumber(balanceAt(`uasset:${symbol}:dec`))
-    if (bal == null || dec == null) continue
-    const amount = Number(formatUnits(bal, dec))
-    uAssetBalances[symbol] = amount
-    assetLegs.push(
-      ...assetRowsFromLegs([{ symbol, kind: 'uasset', amount }], usdPrices, chain),
-    )
-    const creditBal = asBigint(balanceAt(`credit:${symbol}:bal`))
-    const creditDec = asNumber(balanceAt(`credit:${symbol}:dec`))
-    if (creditBal != null && creditDec != null) {
-      const creditAmount = Number(formatUnits(creditBal, creditDec))
-      assetLegs.push(
-        ...assetRowsFromLegs([{ symbol, kind: 'credit', amount: creditAmount }], usdPrices, chain),
-      )
+    for (const kind of ['uasset', 'credit'] as const) {
+      if (!balanceIndex.has(`${kind}:${symbol}:bal`)) continue
+      const bal = asBigint(balanceAt(`${kind}:${symbol}:bal`))
+      const dec = asNumber(balanceAt(`${kind}:${symbol}:dec`))
+      if (bal == null || dec == null) {
+        incomplete = true
+        continue
+      }
+      const amount = Number(formatUnits(bal, dec))
+      if (kind === 'uasset') uAssetBalances[symbol] = amount
+      assetLegs.push(...assetRowsFromLegs([{ symbol, kind, amount }], usdPrices, chain))
     }
   }
 
@@ -767,6 +766,7 @@ async function probePortfolioLedger(
   const savings: UsrSavings[] = []
   for (const vault of vaultEntries) {
     const shares = vaultShares.get(vault.symbol)
+    if (shares == null) incomplete = true
     if (shares == null || shares <= 0n) continue
     const rate = asBigint(balanceAt(`vault:${vault.symbol}:rate`))
     const shareSymbol = asString(balanceAt(`vault:${vault.symbol}:symbol`))
@@ -780,7 +780,10 @@ async function probePortfolioLedger(
     if (
       rate == null || shareSymbol == null || shareDec == null || assetDec == null ||
       assetsBase == null || settled == null
-    ) continue
+    ) {
+      incomplete = true
+      continue
+    }
     savings.push(
       savingsRowFromLegs({
         chain,
@@ -816,6 +819,10 @@ async function probePortfolioLedger(
   const hints = await fetchOpenCdpPositions(subgraphEndpoint, account, { bust: String(writeNonce) })
   const plan = planCdpDiscovery(hints, spEntries.map((sp) => sp.address))
   if (plan.mode === 'sweep') {
+    if (spEntries.some(({ collateral }) => {
+      const count = asBigint(resolvedAt(`sp:${collateral}:idCounter`))
+      return count == null || count > BigInt(CDP_SWEEP_CHUNK * CDP_SWEEP_MAX_CHUNKS)
+    })) incomplete = true
     const spNextId = new Map<string, number>(spEntries.map((sp) => [sp.collateral, 1]))
     for (let round = 0; round < CDP_SWEEP_MAX_CHUNKS; round += 1) {
       const activeSps = spEntries.filter((sp) => (spNextId.get(sp.collateral) ?? 1) <= (spCounter.get(sp.collateral) ?? 0))
@@ -837,6 +844,7 @@ async function probePortfolioLedger(
       for (const { sp, ids } of sweepLayout) {
         for (const id of ids) {
           const tuple = asPositionTuple(slotValue(swept, cursor))
+          if (tuple == null) incomplete = true
           cursor += 1
           const owner = tuple?.[0] ?? null
           if (owner != null && owner !== ZERO_ADDRESS && owner.toLowerCase() === account.toLowerCase()) {
@@ -863,6 +871,7 @@ async function probePortfolioLedger(
     const verified = await batchOf(client, verifyCalls)
     for (let i = 0; i < verifyHits.length; i += 1) {
       const tuple = asPositionTuple(slotValue(verified, i))
+      if (tuple == null) incomplete = true
       const owner = tuple?.[0] ?? null
       if (owner != null && owner !== ZERO_ADDRESS && owner.toLowerCase() === account.toLowerCase()) {
         hits.push({ sp: verifyHits[i].sp, positionId: verifyHits[i].positionId, syStaked: tuple?.[1] ?? 0n })
@@ -904,6 +913,7 @@ async function probePortfolioLedger(
       })
     })
     .filter((row): row is CdpPosition => row != null)
+  if (cdpPositions.length !== hits.length) incomplete = true
 
   // Verse rounds — every registered verse on this chain (the subgraph's stage row is a hint;
   //  the struct read is the truth): one struct + the refund-relevant genesis/preorder legs, then
@@ -925,6 +935,7 @@ async function probePortfolioLedger(
       return { verse, base }
     })
     const verseResolved = await batchOf(client, verseCalls)
+    if (verseResolved.some((slot) => slot.status === 'failure')) incomplete = true
     for (const { verse, base } of verseSlots) {
       const view = asMemeverseView(slotValue(verseResolved, base))
       const genesisTuple = asTupleOrValues(slotValue(verseResolved, base + 1))
@@ -978,6 +989,7 @@ async function probePortfolioLedger(
       const slots = layout[sIndex]
       const shares = asBigint(slotValue(settledResolved, slots.shares))
       const claimableShares = asBigint(slotValue(settledResolved, slots.claimable))
+      if (shares == null || claimableShares == null) incomplete = true
       const redeemDelayRaw = asBigint(slotValue(settledResolved, slots.redeemDelay))
       const shareSymbol = asString(slotValue(settledResolved, slots.symbol))
       const shareDecimals = asNumber(slotValue(settledResolved, slots.decimals))
@@ -1132,6 +1144,7 @@ async function probePortfolioLedger(
   return {
     chainId: chain.chainId,
     chainName: chain.chainName,
+    incomplete,
     assets: assetLegs,
     psmBySymbol,
     reserveBalances,
@@ -1214,7 +1227,8 @@ function sharedLedgerProbe(
 }
 
 type LedgerScopeSnapshot = {
-  readonly byChain: Readonly<Record<number, PortfolioLedger>>
+  /** Missing = pending (keep the previous read); null = failed (retire it until retry). */
+  readonly byChain: Readonly<Record<number, PortfolioLedger | null>>
 }
 
 const EMPTY_LEDGER_BY_CHAIN: Record<number, PortfolioLedger> = {}
@@ -1224,14 +1238,10 @@ const EMPTY_LEDGER_SCOPE_SNAPSHOT: LedgerScopeSnapshot = {
 
 type LedgerScopeEntry = {
   account: string
-  byChain: Record<number, PortfolioLedger>
   snapshot: LedgerScopeSnapshot
   listeners: Set<() => void>
   /** Chains with a probe in flight — prevents a second subscriber from launching a duplicate. */
   pendingChains: Set<number>
-  /** Chains whose last probe failed transiently; a later startLedgerScope retries them without
-   *  re-running the chains that already landed. */
-  failedChains: Set<number>
 }
 
 // Page-level shared result cache: one entry per (account, chain set, prices, verse heads,
@@ -1255,11 +1265,9 @@ function ensureLedgerScope(scopeKey: string, account: string): LedgerScopeEntry 
   }
   const entry: LedgerScopeEntry = {
     account: account.toLowerCase(),
-    byChain: {},
     snapshot: EMPTY_LEDGER_SCOPE_SNAPSHOT,
     listeners: new Set(),
     pendingChains: new Set(),
-    failedChains: new Set(),
   }
   ledgerScopes.set(scopeKey, entry)
   return entry
@@ -1317,10 +1325,18 @@ function startLedgerScope(
     // Landed chains stay cached for the scope; pending ones are already in flight. A chain that
     // failed transiently has neither, so a later subscriber / startLedgerScope retries it
     // without re-probing the chains that succeeded.
-    if (entry.byChain[chainId] != null || entry.pendingChains.has(chainId)) continue
+    if (entry.snapshot.byChain[chainId] != null || entry.pendingChains.has(chainId)) continue
+    const settle = (ledger: PortfolioLedger | null) => {
+      entry.pendingChains.delete(chainId)
+      if (ledgerScopes.get(scopeKey) !== entry || entry.snapshot.byChain[chainId] === ledger) return
+      entry.snapshot = { byChain: { ...entry.snapshot.byChain, [chainId]: ledger } }
+      for (const listener of [...entry.listeners]) listener()
+    }
     const reader = browserReaderFor(chainId)
-    if (reader == null) continue
-    entry.failedChains.delete(chainId)
+    if (reader == null) {
+      settle(null)
+      continue
+    }
     entry.pendingChains.add(chainId)
     void sharedLedgerProbe(
       scopeKey,
@@ -1332,40 +1348,24 @@ function startLedgerScope(
       versesKey,
       writeNonce,
       graphEndpoints[chainId] ?? null,
-    )
-      .then((next) => {
-        entry.pendingChains.delete(chainId)
-        if (ledgerScopes.get(scopeKey) !== entry) return
-        entry.byChain = { ...entry.byChain, [chainId]: next }
-        entry.snapshot = { byChain: entry.byChain }
-        for (const listener of [...entry.listeners]) listener()
-      })
-      .catch((error) => {
-        entry.pendingChains.delete(chainId)
-        if (ledgerScopes.get(scopeKey) !== entry) return
-        entry.failedChains.add(chainId)
-        console.error('[portfolio-ledger] probe run failed', { chainId, error })
-      })
+    ).then(settle, (error) => {
+      if (ledgerScopes.get(scopeKey) !== entry) return
+      settle(null)
+      console.error('[portfolio-ledger] probe run failed', { chainId, error })
+    })
   }
 }
 
-function filterLedgersToChains(
-  byChain: Record<number, PortfolioLedger>,
+function visibleLedgers(
+  previous: Readonly<Record<number, PortfolioLedger>>,
+  snapshot: LedgerScopeSnapshot,
   chainIds: readonly number[],
 ): Record<number, PortfolioLedger> {
-  const allowed = new Set(chainIds)
-  let hasStale = false
-  for (const key of Object.keys(byChain)) {
-    if (!allowed.has(Number(key))) {
-      hasStale = true
-      break
-    }
-  }
-  if (!hasStale) return byChain
   const next: Record<number, PortfolioLedger> = {}
-  for (const [key, ledger] of Object.entries(byChain)) {
-    const chainId = Number(key)
-    if (allowed.has(chainId)) next[chainId] = ledger
+  for (const chainId of chainIds) {
+    const result = snapshot.byChain[chainId]
+    const ledger = result === undefined ? previous[chainId] : result
+    if (ledger != null) next[chainId] = ledger
   }
   return next
 }
@@ -1523,10 +1523,12 @@ export function useAllChainLedger(
   const endpointsKey = JSON.stringify(graphEndpoints)
   const chainIds = browserReadChainIds()
   const chainKey = chainIds.join(',')
+  const presence = useLivePresence()
+  const attempt = useLiveProbeAttempt()
   const scopeKey =
     accountKey == null
       ? null
-      : `${accountKey}|${chainKey}|${pricesKey}|${versesKey}|${writeNonce}|${endpointsKey}`
+      : `${accountKey}|${chainKey}|${pricesKey}|${versesKey}|${writeNonce}|${endpointsKey}|${attempt}`
   const pricesRef = useRef(usdPrices)
   const versesRef = useRef(verseHeads)
   const endpointsRef = useRef(graphEndpoints)
@@ -1559,41 +1561,28 @@ export function useAllChainLedger(
     getSnapshot,
     getServerLedgerScopeSnapshot,
   )
-  const scopeByChain = scopeSnapshot.byChain
 
-  const [visible, setVisible] = useState<{
-    accountKey: string | null
-    byChain: Record<number, PortfolioLedger>
-  }>({ accountKey: null, byChain: EMPTY_LEDGER_BY_CHAIN })
-
-  // Identity move = sanctioned reset: the landed rows describe the previous account, so a stale
-  // "present" never survives a wallet switch. A re-read (confirmed write, SSR price refresh)
-  // keeps the previous rows on screen until each chain's fresh ledger lands. A chain switch is
-  // NOT a scope move: the face is all-chain, so nothing resets on it.
-  useEffect(() => {
-    const allowedChains = new Set(browserReadChainIds())
-    setVisible((current) => {
-      const sameAccount = current.accountKey === accountKey
-      const merged: Record<number, PortfolioLedger> = {}
-      let changed = !sameAccount
-      if (sameAccount) {
-        for (const [key, ledger] of Object.entries(current.byChain)) {
-          const chainId = Number(key)
-          if (allowedChains.has(chainId)) merged[chainId] = ledger
-          else changed = true
-        }
-      }
-      for (const [key, ledger] of Object.entries(scopeByChain)) {
-        const chainId = Number(key)
-        if (merged[chainId] !== ledger) {
-          merged[chainId] = ledger
-          changed = true
-        }
-      }
-      if (!changed) return current
-      return { accountKey, byChain: merged }
-    })
-  }, [scopeByChain, accountKey, chainKey])
+  // Carry same-wallet rows only while their replacements are pending. Apply the snapshot in
+  // render so neither a wallet switch nor a failed chain can commit stale rows or presence.
+  const [visible, setVisible] = useState(() => ({
+    accountKey,
+    chainKey,
+    scopeSnapshot,
+    byChain: visibleLedgers(EMPTY_LEDGER_BY_CHAIN, scopeSnapshot, chainIds),
+  }))
+  let ledgers = visible.byChain
+  if (
+    visible.accountKey !== accountKey ||
+    visible.chainKey !== chainKey ||
+    visible.scopeSnapshot !== scopeSnapshot
+  ) {
+    ledgers = visibleLedgers(
+      visible.accountKey === accountKey ? visible.byChain : EMPTY_LEDGER_BY_CHAIN,
+      scopeSnapshot,
+      chainIds,
+    )
+    setVisible({ accountKey, chainKey, scopeSnapshot, byChain: ledgers })
+  }
 
   // Drop any cached scopes belonging to the previous account as soon as the identity moves; a
   // later switch back starts a fresh probe instead of reviving pre-switch rows.
@@ -1622,10 +1611,6 @@ export function useAllChainLedger(
     )
   }, [active, account, accountKey, scopeKey, pricesKey, versesKey, writeNonce, endpointsKey])
 
-  const ledgers = filterLedgersToChains(
-    visible.accountKey === accountKey ? visible.byChain : EMPTY_LEDGER_BY_CHAIN,
-    chainIds,
-  )
   const merged = useMemo(() => mergeChainLedgers(Object.values(ledgers)), [ledgers])
   // A confirmed claim retires its row locally; the probe's stale first read must not bring it
   // back. The action count subtracts exactly the rows this filter hides (a settled probe
@@ -1639,16 +1624,21 @@ export function useAllChainLedger(
     [merged.signals, merged.refunds.length, refunds.length],
   )
 
-  // Zone presence for the page-level all-zones-empty gate: a landed ledger with any zone's rows
-  // decides "not empty" exactly like the SSR hasZoneData face (zero rows are already filtered at
-  // the row builders). No connected wallet, nothing to publish.
-  useEffect(() => {
-    publishLiveLedgerZones(
-      Object.values(ledgers).some((ledger) =>
-        ledgerZonesPresent(ledger, { account, claims: retiredClaims }),
-      ),
-    )
-  }, [ledgers, account, retiredClaims])
+  // One positive chain is sufficient. A pending, failed or incomplete chain cannot
+  // certify emptiness even when the other chains have all settled at zero.
+  const pending = chainIds.some((id) => scopeSnapshot.byChain[id] === undefined)
+  const failed = chainIds.length === 0 || chainIds.some((id) =>
+    scopeSnapshot.byChain[id] === null || scopeSnapshot.byChain[id]?.incomplete,
+  )
+  // Wallet rows are published by the merged assets face, not independently by the
+  // second read of each remote token: the gate must match the hero and actual rows.
+  const present = Object.values(ledgers).some((ledger) =>
+    ledgerZonesPresent(ledger, { account, claims: retiredClaims }, false),
+  )
+  const state = present ? 'present' : pending ? 'pending' : failed ? 'error' : 'empty'
+  useLayoutEffect(() => {
+    presence.publishLiveLedgerZones(state)
+  }, [presence, state, attempt])
 
   return { ...merged, refunds, signals, byChain: ledgers }
 }

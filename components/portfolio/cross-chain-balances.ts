@@ -12,7 +12,7 @@
 // participations read every chain through the all-chain ledger; their writes stay bound to the
 // row chain (the portfolio is not scoped to the header page chain).
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useState } from 'react'
 import { formatUnits, type Hex } from 'viem'
 
 import type { WalletAsset } from '@/lib/data/site-data'
@@ -23,13 +23,14 @@ import { getClientChainConfig } from '@/lib/web3/chains'
 import { executionChainId } from '@/lib/web3/chains'
 import { useAccountCenter } from '../global/use-account-center'
 import { usePageChain } from '../global/page-chain-provider'
-import { publishLiveCrossChainAssets } from '../global/live-presence'
+import { useLivePresence, useLiveProbeAttempt } from '../global/live-presence'
 import { useVerseWriteNonce } from '../global/verse-write-signal'
 import {
   assetRowsFromLegs,
   CREDIT_PREFIX,
   UASSET_FAMILIES,
   UASSET_PREFIX,
+  type AllChainLedger,
   type UsdPriceTable,
 } from './live-balances'
 
@@ -77,8 +78,8 @@ type LegEntry = { legs: RawLeg[]; fetchedAt: number }
 const legsCache = new Map<string, LegEntry>()
 const inflightLegs = new Map<string, Promise<RawLeg[] | null>>()
 
-function legsCacheKey(chainId: number, account: string): string {
-  return `${chainId}|${account.toLowerCase()}`
+function legsCacheKey(chainId: number, account: string, writeNonce: number): string {
+  return `${chainId}|${account.toLowerCase()}:${writeNonce}`
 }
 
 /** One chain's uAsset/GenesisCredit balances: balanceOf + decimals per deployed token, issued
@@ -125,7 +126,7 @@ export async function legsFor(
   account: string,
   writeNonce: number,
 ): Promise<RawLeg[] | null> {
-  const key = `${legsCacheKey(chainId, account)}:${writeNonce}`
+  const key = legsCacheKey(chainId, account, writeNonce)
   const hit = legsCache.get(key)
   if (hit != null && Date.now() - hit.fetchedAt < LEGS_TTL_MS) return hit.legs
   const running = inflightLegs.get(key)
@@ -188,6 +189,71 @@ export function mergeAssetRows<T extends WalletAsset>(base: T[], cross: T[]): T[
   return out
 }
 
+type ChainLegs = { chainId: number; legs: RawLeg[] | null }
+
+/** Keep only raw legs in state. The query identity gates the render itself, not just a later
+ *  effect: a wallet or target-set switch must never commit the previous balances. */
+function useChainLegs(
+  chainIds: readonly number[], enabled: boolean, tokenKey = '', attempt = 0,
+  ledgers?: AllChainLedger['byChain'],
+) {
+  const center = useAccountCenter()
+  const writeNonce = useVerseWriteNonce()
+  const account = enabled && center.source === 'real' && center.connected ? center.address : null
+  const chainsKey = JSON.stringify([...new Set(chainIds)].sort((a, b) => a - b))
+  const key = account == null ? null : `${account.toLowerCase()}|${chainsKey}|${tokenKey}`
+  const [result, setResult] = useState<{
+    key: string; chains: ChainLegs[]; writeNonce: number; attempt: number; pending: boolean
+  } | null>(null)
+
+  // A successful zero can contradict a nonempty ledger. On explicit retry retire only
+  // that exact cached result, before the shared read starts. A late subscriber must not
+  // evict a newer result, and changes to the ledger alone must never schedule a read.
+  useLayoutEffect(() => {
+    if (account == null || !ledgers || result?.key !== key ||
+        result.writeNonce !== writeNonce || result.attempt === attempt) return
+    for (const { chainId, legs } of result.chains) {
+      if (!ledgers[chainId]?.assets.length || !legs || legs.some((leg) => leg.rawAmount > 0n)) continue
+      const cacheKey = legsCacheKey(chainId, account, writeNonce)
+      if (legsCache.get(cacheKey)?.legs === legs) legsCache.delete(cacheKey)
+    }
+  }, [account, key, writeNonce, attempt, result, ledgers])
+
+  useEffect(() => {
+    if (account == null || key == null) {
+      setResult(null)
+      return
+    }
+    let cancelled = false
+    const targets = JSON.parse(chainsKey) as number[]
+    // Settle each chain independently. Keep other same-wallet legs visible during a
+    // write refresh, but retire the failed chain as soon as its replacement lands.
+    let remaining = targets.length
+    if (remaining === 0) setResult({ key, chains: [], writeNonce, attempt, pending: false })
+    for (const chainId of targets) {
+      void legsFor(chainId, account, writeNonce).then((legs) => {
+        if (cancelled) return
+        const pending = --remaining > 0
+        setResult((previous) => {
+          const chains = previous?.key === key ? previous.chains.filter((c) => c.chainId !== chainId) : []
+          chains.push({ chainId, legs })
+          chains.sort((a, b) => a.chainId - b.chainId)
+          return { key, chains, writeNonce, attempt, pending }
+        })
+      })
+    }
+    return () => {
+      cancelled = true
+    }
+  }, [account, key, chainsKey, writeNonce, attempt])
+
+  const current = result?.key === key ? result : null
+  return {
+    chains: current?.chains ?? [],
+    pending: current?.writeNonce !== writeNonce || current.attempt !== attempt || current.pending,
+  }
+}
+
 /** Cross-chain asset legs for the connected wallet (chain list minus the current one; a
  *  non-live account source stays inert, like the ledger probe). TTL-cached
  *  raw balances; rows rebuild against the live price table. Publishes the cross-chain presence
@@ -195,74 +261,45 @@ export function mergeAssetRows<T extends WalletAsset>(base: T[], cross: T[]): T[
 export function useCrossChainAssetLegs(
   chains: ReadonlyArray<{ chainId: number }>,
   usdPrices: UsdPriceTable,
+  ledgers?: AllChainLedger['byChain'],
 ): WalletAsset[] {
-  const center = useAccountCenter()
   const { pageChainId } = usePageChain()
-  const writeNonce = useVerseWriteNonce()
-  const active =
-    center.source === 'real' &&
-    center.connected &&
-    center.address != null
-  const account = center.address
+  const presence = useLivePresence()
+  const attempt = useLiveProbeAttempt()
   const currentChainId = executionChainId(pageChainId)
-  const [rows, setRows] = useState<WalletAsset[]>([])
-  const chainsKey = JSON.stringify(chains.map((chain) => chain.chainId).sort((a, b) => a - b))
-  const pricesRef = useRef(usdPrices)
-  useEffect(() => {
-    pricesRef.current = usdPrices
-  }, [usdPrices])
-
-  // Sanctioned reset on scope move (same discipline as the ledger's setLedger(null)): the
-  // landed rows describe the previous account/chain — a fast-landing refetch must not pair the
-  // new scope with the old one's legs
-  useEffect(() => {
-    setRows([])
-    publishLiveCrossChainAssets(false)
-  }, [account, currentChainId])
-
-  useEffect(() => {
-    if (!active || account == null) {
-      setRows([])
-      publishLiveCrossChainAssets(false)
-      return
-    }
-    let cancelled = false
-    void (async () => {
-      const targets = (JSON.parse(chainsKey) as number[]).filter((chainId) => chainId !== currentChainId)
-      // Parallel fetch — inflight dedup keeps same-key runs shared, and Promise.all settles in
-      // targets order, so the merge loop below pushes rows in the same order the sequential
-      // loop this replaced did
-      const legsByChain = await Promise.all(
-        targets.map(async (chainId) => ({ chainId, legs: await legsFor(chainId, account, writeNonce) })),
+  const targets = useMemo(() => [...new Set(chains.map(({ chainId }) => chainId))]
+    .filter((id) => id !== currentChainId).sort((a, b) => a - b), [chains, currentChainId])
+  const { chains: legsByChain, pending } = useChainLegs(targets, true, '', attempt, ledgers)
+  const rows = useMemo(
+    () => targets.flatMap((chainId) => {
+      // Pending or failed is not zero. Use the same account's ledger once when available;
+      // a successful prefilter (including zero) always owns its chain.
+      const legs = legsByChain.find((chain) => chain.chainId === chainId)?.legs
+      if (legs == null) return ledgers?.[chainId]?.assets ?? []
+      if (legs.length === 0) return []
+      const resolved = getClientChainConfig(chainId)
+      return assetRowsFromLegs(
+        legs.map(({ symbol, kind, rawAmount, decimals }) => ({
+          symbol,
+          kind,
+          amount: Number(formatUnits(rawAmount, decimals)),
+        })),
+        usdPrices,
+        { chainId, chainName: resolved.status === 'ok' ? resolved.config.viemChain.name : String(chainId) },
       )
-      const merged: WalletAsset[] = []
-      for (const { chainId, legs } of legsByChain) {
-        if (cancelled) return
-        if (legs == null || legs.length === 0) continue
-        const resolved = getClientChainConfig(chainId)
-        const chainMeta = {
-          chainId,
-          chainName: resolved.status === 'ok' ? resolved.config.viemChain.name : String(chainId),
-        }
-        for (const leg of legs) {
-          const amount = Number(formatUnits(leg.rawAmount, leg.decimals))
-          const built = assetRowsFromLegs(
-            [{ symbol: leg.symbol, kind: leg.kind, amount }],
-            pricesRef.current,
-            chainMeta,
-          )
-          if (built.length > 0) merged.push(built[0])
-        }
-      }
-      if (cancelled) return
-      setRows(merged)
-      publishLiveCrossChainAssets(merged.length > 0)
-    })()
-    return () => {
-      cancelled = true
-    }
-  }, [active, account, currentChainId, chainsKey, writeNonce])
-
+    }),
+    [targets, legsByChain, usdPrices, ledgers],
+  )
+  // Publish the same wallet face as the rows and hero. If the two reads disagree
+  // about emptiness, neither an empty card nor an empty tab bar is justified.
+  const hasAssets = rows.length > 0 || Boolean(ledgers?.[currentChainId]?.assets.length)
+  const failed = legsByChain.some(({ legs, chainId }) =>
+    legs == null || Boolean(ledgers?.[chainId]?.assets.length),
+  )
+  const state = hasAssets ? 'present' : pending ? 'pending' : failed ? 'error' : 'empty'
+  useLayoutEffect(() => {
+    presence.publishLiveCrossChainAssets(state)
+  }, [presence, state, attempt])
   return rows
 }
 
@@ -277,50 +314,14 @@ export function useCrossChainBalancesFor(input: {
   chainIds: ReadonlyArray<number>
   enabled: boolean
 }): Record<number, number | null> {
-  const center = useAccountCenter()
-  const writeNonce = useVerseWriteNonce()
   const { symbol, kind, chainIds, enabled } = input
-  const [balances, setBalances] = useState<Record<number, number | null>>({})
-  const account = center.address
-  const chainIdsKey = JSON.stringify(chainIds)
-
-  // Sanctioned reset on scope move (same discipline as useCrossChainAssetLegs)
-  useEffect(() => {
-    setBalances({})
-  }, [account])
-
-  const active =
-    center.source === 'real' &&
-    center.connected &&
-    account != null &&
-    enabled
-
-  useEffect(() => {
-    if (!active || account == null) {
-      setBalances({})
-      return
+  const { chains: legsByChain } = useChainLegs(chainIds, enabled, `${kind}:${symbol}`)
+  return useMemo(() => {
+    const balances: Record<number, number | null> = {}
+    for (const { chainId, legs } of legsByChain) {
+      const leg = legs?.find((candidate) => candidate.kind === kind && candidate.symbol === symbol)
+      balances[chainId] = leg != null ? Number(formatUnits(leg.rawAmount, leg.decimals)) : null
     }
-    let cancelled = false
-    void (async () => {
-      const targets = JSON.parse(chainIdsKey) as number[]
-      const entries = await Promise.all(
-        targets.map(async (chainId) => {
-          const legs = await legsFor(chainId, account, writeNonce)
-          const leg = legs?.find(
-            (candidate) => candidate.kind === kind && candidate.symbol === symbol,
-          )
-          return [
-            chainId,
-            leg != null ? Number(formatUnits(leg.rawAmount, leg.decimals)) : null,
-          ] as const
-        }),
-      )
-      if (!cancelled) setBalances(Object.fromEntries(entries))
-    })()
-    return () => {
-      cancelled = true
-    }
-  }, [active, account, chainIdsKey, symbol, kind, writeNonce])
-
-  return balances
+    return balances
+  }, [legsByChain, kind, symbol])
 }

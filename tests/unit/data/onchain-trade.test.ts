@@ -197,6 +197,65 @@ beforeEach(() => {
 });
 
 describe('getVerseTrade onchain composition', () => {
+  it('overlaps fees and landed supply with slow reserves, preserving partial pool failure', async () => {
+    await wireComposition(9396n);
+    const adapter = await import('../../../lib/data/onchain-source');
+    const reserve = Promise.withResolvers<typeof unavailable>();
+    rpcMock.getPoolReserveAmounts.mockReturnValueOnce(reserve.promise);
+    graphMock.getPoolLpFeesSince.mockClear();
+    const result = adapter.getVerseTrade('9396');
+    await vi.waitFor(() => expect(rpcMock.getPoolReserveAmounts).toHaveBeenCalledTimes(4));
+    expect.soft(rpcMock.getTokenTotalSupply).toHaveBeenCalledWith(11155111, MEMECOIN);
+    expect.soft(graphMock.getPoolLpFeesSince).toHaveBeenCalledTimes(1);
+    reserve.resolve(unavailable);
+    expect((await result)?.tokenStats.totalSupply).toBe(1_000_000);
+    expect(graphMock.getPoolLpFeesSince).toHaveBeenCalledTimes(1);
+    expect(rpcMock.getTokenTotalSupply).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not reuse pre-write supply after invalidation during a reserve read', async () => {
+    await wireComposition(9394n);
+    const adapter = await import('../../../lib/data/onchain-source');
+    const reserve = Promise.withResolvers<typeof unavailable>();
+    rpcMock.getPoolReserveAmounts.mockReturnValueOnce(reserve.promise);
+    const result = adapter.getVerseTrade('9394');
+    await vi.waitFor(() =>
+      expect(rpcMock.getTokenTotalSupply).toHaveBeenCalledWith(11155111, MEMECOIN),
+    );
+    adapter.invalidateVerseConfig('9394');
+    rpcMock.getTokenTotalSupply.mockResolvedValue(ok(42n * E));
+    reserve.resolve(unavailable);
+    expect((await result)?.tokenStats.totalSupply).toBe(42);
+  });
+
+  it('does not start trade extras when metadata fails', async () => {
+    await wireComposition(9395n);
+    const adapter = await import('../../../lib/data/onchain-source');
+    rpcMock.getTokenBalances.mockResolvedValue(unavailable);
+    graphMock.getPoolLpFeesSince.mockClear();
+    expect((await adapter.getVerseTrade('9395'))?.tokenStats.totalSupply).toBeNull();
+    expect(graphMock.getPoolLpFeesSince).not.toHaveBeenCalled();
+    expect(rpcMock.getTokenTotalSupply).not.toHaveBeenCalledWith(11155111, MEMECOIN);
+  });
+
+  it('starts the fee window without waiting for omnichain supply, once per trade', async () => {
+    await wireComposition(9397n);
+    const adapter = await import('../../../lib/data/onchain-source');
+    const supply = Promise.withResolvers<typeof unavailable>();
+    rpcMock.getTokenTotalSupply.mockImplementation((_chain: number, token: string) =>
+      token === MEMECOIN ? supply.promise : Promise.resolve(ok(1_000_000n * E)),
+    );
+    graphMock.getPoolLpFeesSince.mockClear();
+    const result = adapter.getVerseTrade('9397');
+    await vi.waitFor(() =>
+      expect(rpcMock.getTokenTotalSupply).toHaveBeenCalledWith(11155111, MEMECOIN),
+    );
+    expect.soft(graphMock.getPoolLpFeesSince).toHaveBeenCalledTimes(1);
+    supply.resolve(unavailable);
+    expect((await result)?.tokenStats.totalSupply).toBeNull();
+    expect(graphMock.getPoolLpFeesSince).toHaveBeenCalledTimes(1);
+  });
+
   it('prices the four pools off full-range reserves and derives TVL/market cap', async () => {
     await wireComposition(9001n);
     const adapter = await import('../../../lib/data/onchain-source');
@@ -362,16 +421,9 @@ describe('getPolPosition onchain', () => {
     expect(pol!.nominalValuePerPol).toBeCloseTo(0.002, 12);
     expect(pol!.polSupply).toBeCloseTo(1_000_000, 6);
     expect(pol!.ytRedeemUAssetPerUnit).toBeCloseTo(0.0281, 12);
-    // account half: every slot null — no fabricated zeros, no fabricated fee
-    expect(pol!.myPol).toBeNull();
-    expect(pol!.myLp).toEqual({
-      main: null,
-      'pol-uasset': null,
-      'pt-uasset': null,
-      'pt-pol': null,
-    });
+    // Account legs are absent from the snapshot by design (probe-owned client-side);
+    // the public fee slot still degrades to null instead of a fabricated fee.
     expect(pol!.flashUserFeeRate).toBeNull();
-    expect(pol!.claimableYt).toBeNull();
   });
 
   it('a reverting YT preview keeps the position (leg slots, retried not cached)', async () => {
@@ -525,10 +577,7 @@ describe('getStaking onchain', () => {
     expect(d7).toBeCloseTo((1.2145 / 1.1 - 1) * (365 / 7), 6);
     const inception = staking!.apr.windows.find((entry) => entry.key === 'inception')!.value;
     expect(inception).toBeCloseTo((1.2145 - 1) * (365 / 10), 2);
-    expect(staking!.myShares).toBeNull();
-    expect(staking!.pendingRedeems).toBeNull();
-    expect(staking!.claimableTotal).toBeNull();
-    expect(staking!.delegatee).toBeNull();
+    // Account half (shares/queue/delegatee) is probe-owned client-side, absent here.
   });
 
   it('a 40-day-old vault exposes 7D/14D/30D plus inception', async () => {
@@ -693,6 +742,26 @@ describe('getGovernanceState onchain', () => {
     );
   }
 
+  it('starts treasury metadata with voting shares and pool pricing with governance status', async () => {
+    wireGov(9398n);
+    const adapter = await import('../../../lib/data/onchain-source');
+    const supply = Promise.withResolvers<ReturnType<typeof ok<bigint>>>();
+    const status = Promise.withResolvers<typeof unavailable>();
+    rpcMock.getTokenTotalSupply.mockReturnValueOnce(supply.promise);
+    graphMock.getGovernanceStatus.mockReturnValueOnce(status.promise);
+    const result = adapter.getGovernanceState('9398');
+    await vi.waitFor(() =>
+      expect(rpcMock.getTokenTotalSupply).toHaveBeenCalledWith(11155111, VAULT),
+    );
+    expect.soft(rpcMock.getTokenBalances).toHaveBeenCalledTimes(1);
+    supply.resolve(ok(42_000_000n * E));
+    await vi.waitFor(() => expect(graphMock.getGovernanceStatus).toHaveBeenCalledTimes(1));
+    expect.soft(rpcMock.getVersePtAddress).toHaveBeenCalledTimes(1);
+    status.resolve(unavailable);
+    expect((await result)?.totalVotingPower).toBe(42_000_000);
+    expect(rpcMock.getVersePtAddress).toHaveBeenCalledTimes(1);
+  });
+
   it('maps cycle timing, voting power, priced treasury rows and the subgraph status', async () => {
     wireGov(9301n);
     const adapter = await import('../../../lib/data/onchain-source');
@@ -704,14 +773,13 @@ describe('getGovernanceState onchain', () => {
     expect(gov!.governorAddress).toBe(GOVERNOR);
     expect(gov!.incentivizerAddress).toBe(INCENTIVIZER);
     expect(gov!.totalVotingPower).toBeCloseTo(42_000_000, 6);
-    expect(gov!.currentCycleVotes).toEqual({ total: 100, mine: null });
+    expect(gov!.currentCycleVotes).toEqual({ total: 100 });
     // treasury USD (UUSD par 1: 2000; memecoin at main-pool 0.005: 5e8×0.005)
     expect(gov!.treasuryUAsset).toBeCloseTo(2_000 + 2_500_000, 0);
     expect(gov!.treasuryAssets).toHaveLength(2);
     expect(gov!.cumulativeIncentivePool).toBeCloseTo(200_000_000 * 0.005, 0);
     expect(gov!.lastCycle).not.toBeNull();
     expect(gov!.lastCycle!.number).toBe('2');
-    expect(gov!.lastCycle!.myVotes).toBeNull();
     // previous treasury = 1000 UUSD (par 1); remaining rewards = 2e8 meme at main-pool 0.005
     expect(gov!.lastCycle!.treasuryUAsset).toBeCloseTo(1_000, 0);
     expect(gov!.lastCycle!.remainingRewards).toBeCloseTo(1_000_000, 0);

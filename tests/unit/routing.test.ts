@@ -108,6 +108,13 @@ describe('parseVerseIdParam (uint256 precision)', () => {
     expect(parseVerseIdParam(['21'])).toBeNull();
   });
 
+  it('accepts UINT256_MAX and rejects overflow even at the same digit length', () => {
+    const max = (2n ** 256n - 1n).toString();
+    expect(parseVerseIdParam(max)).toBe(max);
+    expect(parseVerseIdParam((2n ** 256n).toString())).toBeNull();
+    expect(parseVerseIdParam('1'.repeat(79))).toBeNull();
+  });
+
   it('small numeric segments pass through unchanged', () => {
     expect(parseVerseIdParam('21')).toBe('21');
     expect(parseVerseIdParam('0')).toBe('0');

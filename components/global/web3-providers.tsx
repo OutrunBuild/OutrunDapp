@@ -33,7 +33,7 @@ export function Web3Providers({
   const [queryClient] = useState(() => new QueryClient());
   return (
     <QueryClientProvider client={queryClient}>
-      <AccountCenterProvider initialSessionHint={configured && initialSessionHint}>
+      <AccountCenterProvider locale={locale} initialSessionHint={configured && initialSessionHint}>
         <WalletRuntimeProvider>
           <PageChainProvider>{children}</PageChainProvider>
           {configured ? (

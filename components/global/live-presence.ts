@@ -1,89 +1,89 @@
 'use client'
-import { useSyncExternalStore } from 'react'
+import { createContext, useContext, useSyncExternalStore } from 'react'
 
-/**
- * Client-live zone presence for the portfolio page's all-zones-empty gate: every personal zone
- * is read through the wallet provider (SSR hasZoneData is structurally empty), so the client
- * scans publish whether they found any row and the page-level ExploreCta
- * subscribes to the aggregate — client-only zone data decides the empty-state card. Three
- * publish sources feed one gate: the participations scan (participations-zone.tsx), the shared
- * ledger probe (live-balances.ts — assets/savings/CDP/vault/actions rows), the cross-chain
- * balance prefilter (cross-chain-balances.ts — other chains' asset legs) and the cross-chain
- * transfer store (cross-chain-transfers.ts — a transfer still on its way keeps the assets zone
- * meaningful even when every balance has left). Without a connected wallet the prefilter never
- * publish (their rows ride SSR hasZoneData; all probes are inert there); values persist across
- * mobile tab switches (which unmount the zones) and every scan completion overwrites them.
- */
+export type ZoneState = 'pending' | 'present' | 'empty' | 'error'
 
-let participationsPresent = false
-let ledgerPresent = false
-let crossChainPresent = false
-let transfersPresent = false
-const listeners = new Set<() => void>()
-
-function aggregate(): boolean {
-  return participationsPresent || ledgerPresent || crossChainPresent || transfersPresent
-}
-
-function notify() {
-  listeners.forEach((listener) => listener())
-}
-
-function publish(next: {
-  participations?: boolean
-  ledger?: boolean
-  crossChain?: boolean
-  transfers?: boolean
-}) {
-  const before = aggregate()
-  if (next.participations != null) participationsPresent = next.participations
-  if (next.ledger != null) ledgerPresent = next.ledger
-  if (next.crossChain != null) crossChainPresent = next.crossChain
-  if (next.transfers != null) transfersPresent = next.transfers
-  // Subscribers gate on the aggregate: a channel flip that leaves the gate unchanged is not
-  // a state change (useSyncExternalStore would bail out anyway — this keeps the contract tight)
-  if (aggregate() !== before) notify()
-}
-
-export function publishLiveParticipations(present: boolean) {
-  if (participationsPresent === present) return
-  publish({ participations: present })
-}
-
-export function publishLiveLedgerZones(present: boolean) {
-  if (ledgerPresent === present) return
-  publish({ ledger: present })
-}
-
-export function publishLiveCrossChainAssets(present: boolean) {
-  if (crossChainPresent === present) return
-  publish({ crossChain: present })
-}
-
-/** A transfer still on its way keeps the assets zone from reading as empty. */
-export function publishLiveTransfers(present: boolean) {
-  if (transfersPresent === present) return
-  publish({ transfers: present })
-}
-
-/** Aggregate gate snapshot; exported so tests can assert without a React renderer */
-export function getLiveZonePresenceSnapshot(): boolean {
-  return aggregate()
-}
-
-export function subscribeLiveZonePresence(listener: () => void): () => void {
-  listeners.add(listener)
-  return () => {
-    listeners.delete(listener)
+/** One instance per connected page, keyed by wallet in PortfolioConnectHandoff. A single
+ *  positive read is enough to show rows; absence needs all probes, not just the first one. */
+export function createLivePresence() {
+  const probes: Record<'ledger' | 'crossChain' | 'participations', ZoneState> = {
+    ledger: 'pending', crossChain: 'pending', participations: 'pending',
+  }
+  let transfers = false
+  let attempt = 0
+  const listeners = new Set<() => void>()
+  const snapshot = (): ZoneState => {
+    const states = Object.values(probes)
+    if (transfers || states.includes('present')) return 'present'
+    if (states.includes('pending')) return 'pending'
+    return states.includes('error') ? 'error' : 'empty'
+  }
+  const notify = () => listeners.forEach((listener) => listener())
+  function publish(key: keyof typeof probes, state: ZoneState) {
+    if (probes[key] === state) return
+    const before = snapshot()
+    probes[key] = state
+    if (snapshot() !== before) notify()
+  }
+  return {
+    snapshot,
+    subscribe(listener: () => void) {
+      listeners.add(listener)
+      return () => { listeners.delete(listener) }
+    },
+    publishLiveLedgerZones: (state: ZoneState) => publish('ledger', state),
+    publishLiveCrossChainAssets: (state: ZoneState) => publish('crossChain', state),
+    publishLiveParticipations: (state: ZoneState) => publish('participations', state),
+    publishLiveTransfers(present: boolean) {
+      if (transfers === present) return
+      const before = snapshot()
+      transfers = present
+      if (snapshot() !== before) notify()
+    },
+    attempt: () => attempt,
+    retry() {
+      if (snapshot() !== 'error') return
+      attempt++
+      probes.ledger = probes.crossChain = probes.participations = 'pending'
+      notify()
+    },
   }
 }
 
+// Standalone zone consumers and the transfer journal also work outside the portfolio tree.
+const shared = createLivePresence()
+export const LivePresenceContext = createContext(shared)
+export function useLivePresence() {
+  return useContext(LivePresenceContext)
+}
+export function useLiveProbeAttempt() {
+  const store = useLivePresence()
+  return useSyncExternalStore(store.subscribe, store.attempt, () => 0)
+}
+export function useLiveZoneState(): ZoneState {
+  const store = useLivePresence()
+  return useSyncExternalStore(store.subscribe, store.snapshot, () => 'pending' as const)
+}
 export function useLiveZonePresence(): boolean {
-  return useSyncExternalStore(
-    subscribeLiveZonePresence,
-    getLiveZonePresenceSnapshot,
-    // Server snapshot stays false: SSR carries no personal data, so presence is only known
-    // client-side
-    () => false,
-  )
+  return useLiveZoneState() === 'present'
+}
+
+export function publishLiveParticipations(present: boolean) {
+  shared.publishLiveParticipations(present ? 'present' : 'empty')
+}
+export function publishLiveLedgerZones(present: boolean) {
+  shared.publishLiveLedgerZones(present ? 'present' : 'empty')
+}
+export function publishLiveCrossChainAssets(present: boolean) {
+  shared.publishLiveCrossChainAssets(present ? 'present' : 'empty')
+}
+export const publishLiveTransfers = shared.publishLiveTransfers
+export const getLiveZonePresenceSnapshot = () => shared.snapshot() === 'present'
+export function subscribeLiveZonePresence(listener: () => void): () => void {
+  let present = getLiveZonePresenceSnapshot()
+  return shared.subscribe(() => {
+    if (present === getLiveZonePresenceSnapshot()) return
+    present = getLiveZonePresenceSnapshot()
+    listener()
+  })
 }

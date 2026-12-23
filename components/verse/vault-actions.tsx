@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Info, Zap } from 'lucide-react'
 
-import type { Locale, Staking } from '@/lib/data/site-data'
+import type { Locale } from '@/lib/data/site-data'
 
 import { getCopy } from '../global/copy'
 import { CtaBusyLabel, ctaBusyProps } from '../global/action-dialogs'
@@ -16,6 +16,7 @@ import { TxSuccessDialog, type TxSuccessRow } from '../global/tx-success-dialog'
 import { useTxSuccessGate } from '../global/use-tx-success'
 import { RedeemCountdown } from './redeem-countdown'
 import { useVerseBalances } from './trade-balances'
+import { watchVaultPlacement } from './vault-placement'
 import {
   readAllowances,
   readMemecoinStakingFee,
@@ -111,8 +112,14 @@ export function VaultActions({
   /** SSR fallback for Stake's Balance/Max (the live read is the PAGE chain's memecoin, since
    *  cross-chain staking sends the token from the page chain); null=slot state */
   myMemecoin: number | null
-  /** Two-step async redemption entries (including the ready split and the remainingMs countdown start; the display layer filters by tab); null=accountless */
-  pendingRedeems: Staking['pendingRedeems']
+  /** Two-step async redemption entries (including the ready split and the remainingMs countdown start; the display layer filters by tab); null=accountless (probe-owned) */
+  pendingRedeems: Array<{
+    lockedAssets: number
+    requestedAt: string
+    maturesAt: string
+    ready: boolean
+    remainingMs: number
+  }> | null
   /** Governance chain chainId (the chain hosting the vault) */
   governanceChain: number
   governanceChainName: string
@@ -164,6 +171,18 @@ export function VaultActions({
   // redeem queue, plus the page-chain memecoin balance behind Stake. Re-reads when a
   // vault write confirms here. Unconnected renders keep the SSR samples (probe returns null).
   const [settleTick, setSettleTick] = useState(0)
+  const [placementTick, setPlacementTick] = useState(0)
+  const governanceWalletChain = executionChainId(governanceChain)
+  const pageWalletChain = executionChainId(viewChain)
+  // Receipt reset and subsequent sends must not cancel an earlier destination watch.
+  const watches = useRef(new Map<string, () => void>())
+  useEffect(() => {
+    const active = watches.current
+    return () => {
+      for (const stop of active.values()) stop()
+      active.clear()
+    }
+  }, [center.address, connected, verseId, pageWalletChain, governanceWalletChain])
   const prevDisplayRef = useRef<string | null>(null)
   useEffect(() => {
     if (tx.display === 'confirmed' && prevDisplayRef.current !== 'confirmed') {
@@ -171,6 +190,35 @@ export function VaultActions({
     }
     prevDisplayRef.current = tx.display
   }, [tx.display])
+  const { chainId: sourceChain, receiptLogs, crossChain } = tx.context
+  const sourceHash = crossChain?.sourceHash
+  const sourceLeg = vaultRows[0]?.echo
+  useEffect(() => {
+    if (tx.display !== 'confirmed' || !connected || !center.address || !verseId ||
+        (sourceLeg && sourceLeg.eoa.toLowerCase() !== center.address.toLowerCase()) ||
+        sourceChain !== pageWalletChain || sourceChain === governanceWalletChain ||
+        !sourceHash || !receiptLogs?.length || watches.current.has(sourceHash)) return
+    const active = watches.current
+    const stop = watchVaultPlacement(sourceChain, governanceWalletChain, receiptLogs, (resolved) => {
+      active.delete(sourceHash)
+      if (resolved) setPlacementTick((tick) => tick + 1)
+    }, sourceLeg?.token)
+    if (stop) active.set(sourceHash, stop)
+  }, [tx.display, sourceHash, sourceChain, receiptLogs, sourceLeg, connected, center.address, verseId, pageWalletChain, governanceWalletChain])
+  // No receipt logs (a 5792 wallet that omits them, by-hash refill exhausted): the packet
+  // watch cannot identify its guid, so fall back to bounded re-probes — the governance
+  // probe re-reads shares/pending entries as the DVN delivery lands, instead of the card
+  // sitting at pre-stake values until a manual reload.
+  useEffect(() => {
+    if (tx.display !== 'confirmed' || !connected || !center.address || !verseId ||
+        (sourceLeg && sourceLeg.eoa.toLowerCase() !== center.address.toLowerCase()) ||
+        sourceChain !== pageWalletChain || sourceChain === governanceWalletChain ||
+        !sourceHash || receiptLogs?.length) return
+    const timers = [15_000, 45_000, 120_000].map((ms) =>
+      window.setTimeout(() => setSettleTick((tick) => tick + 1), ms),
+    )
+    return () => timers.forEach((timer) => window.clearTimeout(timer))
+  }, [tx.display, sourceHash, sourceChain, receiptLogs, sourceLeg, connected, center.address, verseId, pageWalletChain, governanceWalletChain])
   // A wall row whose countdown lands on 00:00:00 re-probes once: the zero-crossing is a
   // user-approved timer-triggered probe so the Pending/Withdraw split, the Total and the CTA
   // gate flip with the countdown instead of waiting for the next probe trigger (the probe's
@@ -184,13 +232,15 @@ export function VaultActions({
     lastMatureProbeAtRef.current = Date.now()
     setSettleTick((tick) => tick + 1)
   }, [])
-  const live = useVerseBalances({ verseId, chainId: governanceChain, refreshKey: settleTick })
+  const live = useVerseBalances({
+    verseId,
+    chainId: governanceChain,
+    refreshKey: settleTick + placementTick,
+  })
   // Governance ids can be mainnet; the wallet executes on the governance chain's testnet
   // twin (executionChainId). Cross-chain stake mode follows the page the server rendered
   // (viewChain), the same chain the panel's numbers describe: a selector pick only becomes
   // this card's chain when the route data lands, so the card never shows two chains at once.
-  const governanceWalletChain = executionChainId(governanceChain)
-  const pageWalletChain = executionChainId(viewChain)
   // The first pointer/focus interaction inside the Vault tab is the use that warms the session
   // static half (a `?tab=vault` deep link mounts it on page load: mount is a read). A
   // cross-chain stake resolves on the page chain, everything else on the governance chain, so

@@ -5,11 +5,13 @@ import { WalletCards } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import type { Locale } from '@/lib/data/site-data'
 
+import { ctaBusyProps } from './action-dialogs'
 import { getCopy } from './copy'
 import { useLiveZonePresence } from './live-presence'
 import { NavCta } from './nav-cta'
 import { localePath } from './routes'
 import { useAccountCenter } from './use-account-center'
+import { useWalletSelectorPending } from './wallet-selector-state'
 
 /**
  * Page-level connect CTA for the no-user-participation state:
@@ -30,7 +32,8 @@ export function ConnectWalletCta({
   locale: Locale
   className?: string
 }) {
-  const { connected, connectAction } = useAccountCenter()
+  const { connected, connectAction, privyAvailability } = useAccountCenter()
+  const pending = useWalletSelectorPending(privyAvailability)
   const copy = getCopy(locale)
   if (connected) return null
   return (
@@ -39,11 +42,23 @@ export function ConnectWalletCta({
         type="button"
         variant="default"
         className="ax-ghost-cta connect-cta__button"
-        onClick={connectAction}
+        {...ctaBusyProps(pending)}
+        onClick={pending ? undefined : connectAction}
       >
-        <WalletCards data-icon="inline-start" aria-hidden="true" />
-        {copy.common.connect}
+        {pending ? (
+          <>
+            <span className="swap-panel__pending-spinner swap-panel__cta-busy" aria-hidden="true" />
+            <span className="sr-only">{copy.common.connect}</span>
+            <span>{copy.common.loading}</span>
+          </>
+        ) : (
+          <>
+            <WalletCards data-icon="inline-start" aria-hidden="true" />
+            {copy.common.connect}
+          </>
+        )}
       </Button>
+      {pending ? <span className="sr-only" role="status" aria-live="polite">{copy.common.loading}</span> : null}
     </div>
   )
 }

@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react'
 
-import type { Locale, PolPosition, Verse } from '@/lib/data/site-data'
+import type { Locale, Verse } from '@/lib/data/site-data'
 
 import { getCopy } from '../global/copy'
 import { ActionDialogShell, DialogCta } from '../global/action-dialogs'
@@ -54,15 +54,7 @@ import { FieldError } from '@/components/ui/field'
  * opens with empty input; the CTA arms the real pipeline (disconnected=Connect Wallet
  * clickable; connected=Redeem runs prepare → Type-4 / wallet_sendCalls).
  */
-export function PolRedeemLpDialog({
-  locale,
-  verse,
-  pol,
-}: {
-  locale: Locale
-  verse: Verse
-  pol: PolPosition
-}) {
+export function PolRedeemLpDialog({ locale, verse }: { locale: Locale; verse: Verse }) {
   const copy = getCopy(locale).verseDesk
   const common = getCopy(locale).common
   const center = useAccountCenter()
@@ -104,7 +96,7 @@ export function PolRedeemLpDialog({
     chainId: verse.chainId,
     refreshKey: settleTick,
   })
-  const myPolLive = live?.pol ?? pol.myPol
+  const myPolLive = live?.pol ?? null
   // Exact wallet read wins over the float alias whenever the probe landed (float64 can
   // round a real balance upward — a Max prefill re-parsed from it would trip the gate)
   const polExact = live?.exact.pol ?? null

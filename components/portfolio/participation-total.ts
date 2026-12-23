@@ -7,7 +7,7 @@ import { useAccountCenter } from '../global/use-account-center'
  * Live participation USD total, published by the participations scan fold and consumed by
  * the page-head hero (the rows themselves stay zone-local). Same external-store pattern as
  * live-presence.ts: every completed scan overwrites the value and it survives mobile tab
- * switches (which unmount the zone). Account-scoped: the snapshot rides the publishing
+ * switches. The zone clears it on teardown. The snapshot rides the publishing
  * account and the hook nulls out on a mismatch — a previous account's total never renders
  * under a switched account while the rescan is still in flight.
  */
@@ -41,6 +41,8 @@ export function useParticipationUsdTotal(): number | null {
     () => null,
   )
   const center = useAccountCenter()
-  if (snapshot == null || center.address == null) return null
+  if (snapshot == null || center.source !== 'real' || !center.connected || center.address == null) {
+    return null
+  }
   return snapshot.account.toLowerCase() === center.address.toLowerCase() ? snapshot.total : null
 }

@@ -31,7 +31,6 @@ import {
   useContext,
   useEffect,
   useMemo,
-  useRef,
   useState,
   type ReactNode,
 } from 'react'
@@ -138,9 +137,15 @@ export function ClaimCenterProvider({
   const eligible = real && center.connected && center.address != null && chainInVerse
   // The rendered page chain is the only chain input; the wallet is aligned to it at submit.
   const providerReader = useBrowserReader(eligible ? executionChainId(viewChain) : null)
-  const [live, setLive] = useState<ClaimEntitlements | null>(null)
-  const [liveKnown, setLiveKnown] = useState(false)
-  const [liveFailed, setLiveFailed] = useState(false)
+  const scope = eligible && providerReader != null
+    ? JSON.stringify([center.address, viewChain, verseIdParam, memecoinSymbol, uAssetSymbol])
+    : null
+  const [result, setResult] = useState<{ scope: string; live: ClaimEntitlements | null } | null>(null)
+  // Match before commit: both the badge and the panel must describe this wallet and verse.
+  const current = result?.scope === scope ? result : null
+  const live = current?.live ?? null
+  const liveKnown = live != null
+  const liveFailed = current != null && !liveKnown
   const [readNonce, setReadNonce] = useState(0)
   // Post-write re-read: the tx center bumps this signal once the browser RPC can serve the
   // write's receipt (verse-write-signal polls for it; a bounded 3s/8s fallback covers an
@@ -164,21 +169,14 @@ export function ClaimCenterProvider({
     }
   }, [])
 
-  // Account/chain moves are the sanctioned reset point (MyParticipationStat family).
+  // A cancelled read must never prevent a replacement (StrictMode or reconnecting the
+  // same wallet). The chain reader is memoized; the effect dependencies own deduplication.
   useEffect(() => {
-    setLive(null)
-    setLiveKnown(false)
-    setLiveFailed(false)
-  }, [center.address, viewChain])
-
-  const readDeps = `${center.address ?? ''}:${executionChainId(viewChain)}:${readNonce}:${writeNonce}`
-  const lastRead = useRef('')
+    setResult(null)
+  }, [scope])
 
   useEffect(() => {
-    if (!eligible || providerReader == null) return
-    const key = `${readDeps}:${verseIdParam}`
-    if (lastRead.current === key) return
-    lastRead.current = key
+    if (scope == null || providerReader == null) return
     let cancelled = false
     const readPromise = (async (): Promise<ClaimEntitlements | null> => {
       try {
@@ -465,15 +463,8 @@ export function ClaimCenterProvider({
       deadlineTimer = setTimeout(() => resolve(null), 20_000)
     })
     void Promise.race([readPromise, deadline]).then((e) => {
-      if (cancelled) return
-      if (e == null) {
-        setLiveFailed(true)
-        return
-      }
-      setLive(e)
-      setLiveKnown(true)
-      // data arrived — the failure latch's premise is gone (the failed copy promised refocus recovery)
-      setLiveFailed(false)
+      clearTimeout(deadlineTimer)
+      if (!cancelled) setResult({ scope, live: e })
     })
     return () => {
       cancelled = true
@@ -481,7 +472,7 @@ export function ClaimCenterProvider({
       // leave a 20s dangling handle per read behind.
       if (deadlineTimer != null) clearTimeout(deadlineTimer)
     }
-  }, [eligible, providerReader, readDeps, verseIdParam, memecoinSymbol, uAssetSymbol, center.address])
+  }, [scope, providerReader, readNonce, writeNonce, verseIdParam, viewChain, memecoinSymbol, uAssetSymbol, center.address])
 
   const state = useMemo<ClaimCenterState>(
     () => ({

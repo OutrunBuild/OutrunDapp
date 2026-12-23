@@ -7,14 +7,17 @@
 
 import { getOnchainRepository } from '@/lib/data/repository';
 import { getGraphRepository, type VerseSummaryView } from '@/lib/data/graph/graph-repository';
-import { CHAIN_IDS, MAINNET_CHAIN_IDS, REGISTRATION_HUB_CHAIN_ID } from '@/lib/web3/chains';
+import { REGISTRATION_HUB_CHAIN_ID, TESTNET_CHAIN_IDS } from '@/lib/web3/chains';
+import { parseVerseIdParam, verseIdFromDetail } from '@/lib/web3/verse-id';
 import { getVerseLockedAt, getVerseUnlockedAt } from './onchain-source';
 
-// Same indexed chain set and order as onchain-source's readVerseCopies (TESTNETS): the first
-// landed copy's omnichainIds[0] selects the governance chain below.
-const TESTNETS = (CHAIN_IDS as readonly number[]).filter(
-  (id) => !(MAINNET_CHAIN_IDS as readonly number[]).includes(id),
-);
+function validChainId(value: number): boolean {
+  return Number.isSafeInteger(value) && value > 0;
+}
+
+function validAccount(value: unknown): boolean {
+  return typeof value === 'string' && /^0x[0-9a-fA-F]{40}$/.test(value);
+}
 
 /** Lightweight title read for generateMetadata: the canonical copy's name without loadVerse's
  *  stage/financials/market-cap overlay. Resolves the copy with the same rule as
@@ -22,13 +25,11 @@ const TESTNETS = (CHAIN_IDS as readonly number[]).filter(
  *  hits the same per-chain Graph detail cache key, so it shares the page's in-flight query and
  *  never adds a second data source or freshness tier. Null for an unknown/unreadable verse. */
 export async function readVerseTitle(verseId: string): Promise<string | null> {
-  const match = /^(?:verse-)?(\d+)$/i.exec(verseId);
-  if (!match) return null;
-  const digits = match[1].replace(/^0+(?=\d)/, '');
-  const id = BigInt(digits);
+  const id = verseIdFromDetail(verseId);
+  if (id == null) return null;
   const graph = getGraphRepository();
   const details = await Promise.all(
-    TESTNETS.map(async (chainId) => ({
+    TESTNET_CHAIN_IDS.map(async (chainId) => ({
       chainId,
       result: await graph.getVerseDetail(chainId, id),
     })),
@@ -53,12 +54,20 @@ export async function readGenesisFundsByChain(input: {
   chains: number[];
   account: string;
 }): Promise<Record<string, string>> {
-  if (!/^0x[0-9a-fA-F]{40}$/.test(input.account) || !/^\d+$/.test(input.verseId)) return {};
+  if (
+    !validAccount(input?.account) ||
+    parseVerseIdParam(input.verseId) == null ||
+    !Array.isArray(input.chains) ||
+    input.chains.length > TESTNET_CHAIN_IDS.length
+  )
+    return {};
   const rpc = getOnchainRepository();
+  const id = BigInt(input.verseId);
+  const chains = [...new Set(input.chains.filter(validChainId))];
   const rows = await Promise.all(
-    input.chains.map(async (chainId) => ({
+    chains.map(async (chainId) => ({
       chainId,
-      result: await rpc.getAccountGenesisFunds(chainId, BigInt(input.verseId), input.account),
+      result: await rpc.getAccountGenesisFunds(chainId, id, input.account),
     })),
   );
   const out: Record<string, string> = {};
@@ -76,7 +85,7 @@ export async function readVerseLockedAt(input: {
   chainId: number;
   verseId: string;
 }): Promise<number | null> {
-  if (!/^\d+$/.test(input.verseId)) return null;
+  if (!validChainId(input?.chainId) || parseVerseIdParam(input.verseId) == null) return null;
   return getVerseLockedAt(input.chainId, BigInt(input.verseId));
 }
 
@@ -87,7 +96,7 @@ export async function readVerseUnlockedAt(input: {
   chainId: number;
   verseId: string;
 }): Promise<number | null> {
-  if (!/^\d+$/.test(input.verseId)) return null;
+  if (!validChainId(input?.chainId) || parseVerseIdParam(input.verseId) == null) return null;
   return getVerseUnlockedAt(input.chainId, BigInt(input.verseId));
 }
 
@@ -101,7 +110,12 @@ export async function readInterestRefundClaimed(input: {
   verseId: string;
   account: string;
 }): Promise<boolean | null> {
-  if (!/^0x[0-9a-fA-F]{40}$/.test(input.account) || !/^\d+$/.test(input.verseId)) return null;
+  if (
+    !validAccount(input?.account) ||
+    !validChainId(input.chainId) ||
+    parseVerseIdParam(input.verseId) == null
+  )
+    return null;
   const result = await getOnchainRepository().getInterestRefundClaimed(
     input.chainId,
     BigInt(input.verseId),

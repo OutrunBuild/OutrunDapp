@@ -133,7 +133,7 @@ export function PolRedeemPtYtDialog({
   const clean = (raw: string) => setAmount(sanitizeAmount(raw))
 
   const parsed = Number(amount)
-  const balance = mode === 'pt' ? (live?.pt ?? pol.myPt) : (live?.yt ?? pol.myYt)
+  const balance = mode === 'pt' ? (live?.pt ?? null) : (live?.yt ?? null)
   // Exact wallet read wins over the float alias whenever the probe landed (float64 can
   // round a real balance upward — a Max prefill re-parsed from it would trip the gate);
   // absent PT/YT legs read as the zero exact balance (same fail-closed as the float 0)

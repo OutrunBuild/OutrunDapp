@@ -2,6 +2,11 @@
 
 import { useSyncExternalStore } from 'react';
 
+import { isWeb3Configured } from '@/lib/web3/active-provider';
+import type { PrivyAvailability } from '@/lib/web3/privy-availability';
+
+import { useWalletIslandStatus } from './wallet-island-loader';
+
 /** Global selector open-state: every Connect entry point opens the same dialog. */
 let selectorOpen = false;
 const selectorListeners = new Set<() => void>();
@@ -35,4 +40,16 @@ export function useWalletSelectorOpen(): [boolean, (open: boolean) => void] {
     () => false,
   );
   return [open, setWalletSelectorOpen];
+}
+
+/** Only an explicit selector request makes the controls busy, never a background warm. */
+export function useWalletSelectorPending(availability: PrivyAvailability): boolean {
+  const [open] = useWalletSelectorOpen();
+  const island = useWalletIslandStatus();
+  return (
+    isWeb3Configured() &&
+    open &&
+    island !== 'error' &&
+    (island !== 'ready' || availability === 'booting')
+  );
 }

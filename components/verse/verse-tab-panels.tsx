@@ -7,7 +7,6 @@ import type {
 } from '@/lib/data/site-data'
 
 import { useId } from 'react'
-import { getAssetUsdPrice } from '@/lib/data/site-data'
 
 import { Info } from 'lucide-react'
 
@@ -47,16 +46,19 @@ const POOL_GLYPH: Record<'main' | 'pol-uasset' | 'pt-uasset' | 'pt-pol', string>
  *  the pool cards' Add/Remove buttons open dialogs
  *  (PoolAddLiquidityDialog/PoolRemoveLiquidityDialog,
  *  mechanism layering see each component's header note) */
-export async function LiquidityPanel({
+export function LiquidityPanel({
   locale,
   verse,
   trade,
   pol,
+  uAssetUsd,
 }: {
   locale: Locale
   verse: Verse
   trade: VerseTrade
   pol: PolPosition | null
+  /** Raise-asset USD sample, read by the panel builder (null = feed missing, slots hide). */
+  uAssetUsd: number | null
 }) {
   const copy = getCopy(locale).verseDesk
   // Overview=four-pool totals; the stats bar's Liq/Vol is main-pool scope, the two have different sources
@@ -72,7 +74,6 @@ export async function LiquidityPanel({
       ? trade.pools.reduce((sum, pool) => sum + (pool.tvl ?? 0), 0)
       : null
   // ≈$ conversion is paired with the main pool (same uAssetUsd/price sources as PolPanel)
-  const uAssetUsd = await getAssetUsdPrice(verse.raiseAsset)
 
   return (
     <div className="liquidity-panel">
@@ -109,7 +110,7 @@ export async function LiquidityPanel({
               viewChain={verse.chainId}
               pool={pool.pool}
               tvl={pool.tvl}
-              fallback={pol?.myLp[pool.pool] ?? null}
+              fallback={null}
             >
               <header className="pool-card__head">
                 <strong className="pool-card__pair" data-numeric>
@@ -181,17 +182,20 @@ export async function LiquidityPanel({
  * (leverage participants claim via claimLeveragedYT by interest
  * share);
  * nominal value=2×uAsset side. */
-export async function PolPanel({
+export function PolPanel({
   locale,
   verse,
   pol,
   price,
+  uAssetUsd,
 }: {
   locale: Locale
   verse: Verse
   pol: PolPosition | null
   /** Main-pool price (trade.tokenStats.price): source of the Mint dialog's ratio and the Rate row; null=no sample */
   price: number | null
+  /** Raise-asset USD sample, read by the panel builder (null = feed missing, slots hide). */
+  uAssetUsd: number | null
 }) {
   const copy = getCopy(locale).verseDesk
   const unlocked = verse.stage === 'unlocked'
@@ -227,7 +231,6 @@ export async function PolPanel({
   // the trade desk stats bar/Liquidity panel;
   // rate=asset usdPrice — same uAssetUsd source as SwapPanel; no sample → slot state.
   // Market cap/total supply not shown — no real value to users)
-  const uAssetUsd = await getAssetUsdPrice(verse.raiseAsset)
   const marketUsd =
     uAssetUsd != null && market != null ? `$${formatAmount(market * uAssetUsd, locale)}` : null
   const nominalUsd =
@@ -301,7 +304,7 @@ export async function PolPanel({
                 locale={locale}
                 verseId={verse.id}
                 viewChain={verse.chainId}
-                fallback={pol.myPol}
+                fallback={null}
                 market={market}
                 uAssetUsd={uAssetUsd}
               />
@@ -408,7 +411,6 @@ export async function PolPanel({
                 <PolMintDialog
                   locale={locale}
                   verse={verse}
-                  pol={pol}
                   price={price}
                   uAssetUsd={uAssetUsd}
                 />
@@ -420,7 +422,7 @@ export async function PolPanel({
                     locked skips rendering a disabled button and Mint spans the row;
                     no note row, no title hover */}
                 {unlocked ? (
-                  <PolRedeemLpDialog locale={locale} verse={verse} pol={pol} />
+                  <PolRedeemLpDialog locale={locale} verse={verse} />
                 ) : null}
               </div>
             </div>
@@ -537,7 +539,7 @@ export async function PolPanel({
                     verseId={verse.id}
                     viewChain={verse.chainId}
                     kind="pt"
-                    fallback={pol.myPt}
+                    fallback={null}
                     symbol={ptSymbol}
                   />
                 </div>
@@ -639,7 +641,7 @@ export async function PolPanel({
                     verseId={verse.id}
                     viewChain={verse.chainId}
                     kind="yt"
-                    fallback={pol.myYt}
+                    fallback={null}
                     symbol={ytSymbol}
                   />
                 </div>
@@ -680,8 +682,8 @@ export async function PolPanel({
                     polPriceUAsset={pol?.marketPricePerPol ?? null}
                     ytNominalUAsset={ytNominal}
                   />
-                  <PolSplitMergeDialog locale={locale} verse={verse} pol={pol} mode="split" />
-                  <PolSplitMergeDialog locale={locale} verse={verse} pol={pol} mode="merge" />
+                  <PolSplitMergeDialog locale={locale} verse={verse} mode="split" />
+                  <PolSplitMergeDialog locale={locale} verse={verse} mode="merge" />
                 </>
               )}
             </div>
@@ -896,9 +898,7 @@ export function DaoPanel({
                 <div>
                   <dt>{copy.cycleYourVotes}</dt>
                   <dd>
-                    {governance.currentCycleVotes.mine != null
-                      ? formatAmount(governance.currentCycleVotes.mine, locale)
-                      : '--'}{' '}
+                    {'--'}{' '}
                     <span className="stat-unit">{copy.votesUnit}</span>
                   </dd>
                 </div>
@@ -909,9 +909,7 @@ export function DaoPanel({
             <div className="cycle-card__banner" data-numeric>
               <span>{copy.estClaimable}</span>
               <strong>
-                {governance.estimatedClaimable != null
-                  ? `~$${formatAmount(governance.estimatedClaimable, locale)}`
-                  : '--'}
+                {'--'}
               </strong>
             </div>
           ) : null}
@@ -950,23 +948,7 @@ export function DaoPanel({
                   <dd>${formatAmount(governance.lastCycle.treasuryUAsset, locale)}</dd>
                 </div>
               ) : null}
-              {governance.lastCycle.remainingRewards != null && governance.lastCycle.unclaimedAssets ? (
-                <DaoFundDialog
-                  locale={locale}
-                  title={copy.unclaimedDetailsTitle}
-                  totalUsd={governance.lastCycle.remainingRewards}
-                  assets={governance.lastCycle.unclaimedAssets}
-                  showRegisteredNote={false}
-                >
-                  <>
-                    <dt>
-                      {copy.remainingRewards}
-                      <DaoDots />
-                    </dt>
-                    <dd>${formatAmount(governance.lastCycle.remainingRewards, locale)}</dd>
-                  </>
-                </DaoFundDialog>
-              ) : governance.lastCycle.remainingRewards != null ? (
+              {governance.lastCycle.remainingRewards != null ? (
                 <div>
                   <dt>{copy.remainingRewards}</dt>
                   <dd>${formatAmount(governance.lastCycle.remainingRewards, locale)}</dd>
@@ -982,17 +964,13 @@ export function DaoPanel({
               <div>
                 <dt>{copy.cycleYourVotes}</dt>
                 <dd>
-                  {governance.lastCycle.myVotes != null
-                    ? formatAmount(governance.lastCycle.myVotes, locale)
-                    : '--'}{' '}
+                  {'--'}{' '}
                   <span className="stat-unit">{copy.votesUnit}</span>
                 </dd>
               </div>
-              {/* Claimable row: the whole row is not a trigger —
-                  the breakdown dialog is triggered only by
-                  the claim button itself (triggerButton variant), the >>> glyph (DaoDots) lives
-                  in the button copy;
-                  without claimable composition (claimableAssets=null) it falls back to a disabled button */}
+              {/* Claimable row: account legs are not carried on the governance snapshot
+                  (probe-owned client-side), so the amount slots and the claim button
+                  render their disabled placeholder state */}
               <div>
                 <dt className="cycle-card__claim-label">
                   {copy.yourClaimable}
@@ -1004,20 +982,8 @@ export function DaoPanel({
                   </Tooltip>
                 </dt>
                 <dd className="stat-action">
-                  {governance.lastCycle.myClaimable != null
-                    ? `$${formatAmount(governance.lastCycle.myClaimable, locale)}`
-                    : '--'}
-                  {governance.lastCycle.claimableAssets ? (
-                    <DaoFundDialog
-                      locale={locale}
-                      title={copy.claimableDetailsTitle}
-                      totalUsd={governance.lastCycle.myClaimable ?? 0}
-                      assets={governance.lastCycle.claimableAssets}
-                      actionLabel={copy.claimRewards}
-                      triggerButton={copy.claimRewards}
-                      showRegisteredNote={false}
-                    />
-                  ) : (
+                  {'--'}
+                  {(
                     <Button variant="outline" size="sm" disabled>
                       {copy.claimRewards}
                     </Button>

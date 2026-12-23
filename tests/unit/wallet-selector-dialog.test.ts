@@ -235,6 +235,22 @@ describe('WalletSelectorDialog lazy-island gating', () => {
     expect(screen.queryByText('Continue with Google')).toBeNull();
   });
 
+  it.each(['error', 'timeout'])('keeps MetaMask usable after a Privy boot %s', async (failure) => {
+    hookState.authenticated = false;
+    hookState.privyReady = false;
+    if (failure === 'error') hookState.privyError = new Error('offline');
+    (window as { ethereum?: unknown }).ethereum = { request: vi.fn() };
+    renderOpen();
+    if (failure === 'timeout') {
+      await settle(14_999);
+      expect(screen.queryByRole('dialog')).toBeNull();
+      await settle(1);
+    }
+    expect(screen.getByRole('status').textContent).toContain('MetaMask still works');
+    fireEvent.click(screen.getByRole('button', { name: 'Continue with MetaMask' }));
+    expect(hookState.connect).toHaveBeenCalledTimes(1);
+  });
+
   it('marks an OAuth start as a returning-session candidate for the redirect back', async () => {
     renderOpen();
     fireEvent.click(screen.getByText('Continue with X'));

@@ -18,7 +18,7 @@
 | # | 规范名 | 语义（用户可见结果） | 恢复动作 | aria-live | 主要承载面 |
 |---|---|---|---|---|---|
 | A1 | `Disconnected` | 未连接钱包；只读内容可见，写操作入口引导连接 | 点击「连接钱包」→ 钱包选择器（GS） | polite（状态条） | 全局（钱包选择器）+ 各页 |
-| A2 | `Connecting` | 连接中过渡态；不得重复触发弹窗 | 自动完成或失败落 A1/Error；无用户动作 | polite | 钱包选择器 |
+| A2 | `Connecting` | 显式点击后等待钱包岛或连接钱包；不得重复触发弹窗。匿名后台预热仍是 A1 | 就绪开选择器；钱包岛加载失败或超时落 A15，关闭回 A1 或重新加载 | polite | 顶栏 / 连接 CTA / 钱包选择器 |
 | A3 | `Wrong network`（与 B2 叠加时 **B2 优先**：先引导到已部署链，再对齐钱包链） | 当前钱包链不在部署链集或与目标操作链不一致；**禁写**（写操作禁用并说明原因）。Launch 的判定口径：钱包链只需带 venue（`MemeverseRegistrationCenter` 或 `MemeverseRegistrarOmnichain`），治理链不参与提交链判定 | 用户切换钱包链（GS-2 链选择器，仅切钱包链） | assertive | 全局（各页写操作处） |
 | A4 | `Connected EOA` | 钱包已连接但本链未启用智能账户 | 发起 EIP-7702 启用（首次写操作前行内引导） | polite | 首次写操作（行内引导） |
 | A5 | `Smart account enabling` | 智能账户启用流程中（对应 §6.2 Authorization requested/signed、Delegation pending） | 完成签名→待上链确认；失败给出重试与原因 | assertive（进行中提示） | 交易中心 |

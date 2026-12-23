@@ -16,6 +16,7 @@ type MonitoringSdk = typeof SentrySdk;
 const INIT_IDLE_TIMEOUT_MS = 2_000;
 
 let started = false;
+let retried = false;
 let queue: EarlyErrorQueue | null = null;
 let sdk: MonitoringSdk | null = null;
 let initPromise: Promise<void> | null = null;
@@ -80,10 +81,23 @@ async function loadAndInit(dsn: string): Promise<void> {
     });
     sdk = Sentry;
     const queued = queue?.take() ?? [];
+    queue = null;
     replayQueuedErrors(Sentry, queued);
   } catch {
-    // Loading or initializing monitoring must never affect the page.
     initPromise = null;
+    // Retain early errors for one retry only. A later boundary may still request the SDK
+    // explicitly, but an offline browser must not keep listeners or a retry loop forever.
+    if (queue && !retried) {
+      retried = true;
+      const timer = window.setTimeout(() => {
+        cancelScheduledInit = null;
+        void initializeClientMonitoring();
+      }, INIT_IDLE_TIMEOUT_MS);
+      cancelScheduledInit = () => window.clearTimeout(timer);
+    } else {
+      queue?.dispose();
+      queue = null;
+    }
   }
 }
 
@@ -134,4 +148,5 @@ export function resetClientMonitoringForTests(): void {
   sdk = null;
   initPromise = null;
   started = false;
+  retried = false;
 }

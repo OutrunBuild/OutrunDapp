@@ -35,6 +35,20 @@ function boundedProgress(value: number) {
   return Math.min(Math.max(value, 0), 100)
 }
 
+/** Keep the visible truncation and full identity in one accessible name (WCAG 2.5.3). */
+function cardIdentity(symbol: string, name: string) {
+  const visibleSymbol = symbol.length > 5 ? `${symbol.slice(0, 4)}…` : symbol
+  const visibleName = name.length > 12 ? `${name.slice(0, 11)}…` : name
+  return {
+    visibleSymbol,
+    visibleName,
+    accessibleName:
+      visibleSymbol === symbol && visibleName === name
+        ? undefined
+        : `${visibleSymbol} ${visibleName} (${symbol} ${name})`,
+  }
+}
+
 /** Chain icons show the landed set: only chains whose subgraph actually holds this verse.
  *  The registration request set (omnichainIds) is not evidence — a chain can accept the
  *  request and never receive the LayerZero delivery. The governance chain leads the row
@@ -54,6 +68,7 @@ function deployedChains(verse: Verse, chains: ChainInfo[]) {
 
 export function EconomyCard({ locale, verse, chains, viewChain, onOpen }: EconomyCardProps) {
   const copy = getCopy(locale)
+  const identity = cardIdentity(verse.symbol, verse.name)
   // Every entry into the detail page carries the filter's chain, so the verse opens on
   // the chain the list was filtered by (the detail mirror seeds it into the page chain)
   const openHref = verseHref(locale, verse.id, undefined, undefined, viewChain)
@@ -203,15 +218,11 @@ export function EconomyCard({ locale, verse, chains, viewChain, onOpen }: Econom
       <header className="economy-card__header">
         <div className="economy-card__identity">
           <h3>
-            <Link href={openHref} aria-label={`${verse.symbol} ${verse.name}`}>
+            <Link href={openHref} aria-label={identity.accessibleName}>
               {/* Symbol ≤5 glyphs, Name ≤12 glyphs, ellipsis counted against the budget;
-                  full names go through aria-label */}
-              <strong className="ax-glitch-text">
-                {verse.symbol.length > 5 ? `${verse.symbol.slice(0, 4)}…` : verse.symbol}
-              </strong>{' '}
-              <span className="economy-card__name">
-                {verse.name.length > 12 ? `${verse.name.slice(0, 11)}…` : verse.name}
-              </span>
+                  truncated names carry visible text + full identity in aria-label */}
+              <strong className="ax-glitch-text">{identity.visibleSymbol}</strong>{' '}
+              <span className="economy-card__name">{identity.visibleName}</span>
             </Link>
           </h3>
         </div>

@@ -16,6 +16,7 @@ import {
 } from 'viem';
 
 import type { AccountEvent } from './account';
+import { getBrowserReadClient } from './browser-rpc';
 import {
   executionToCall,
   pollCallsStatus,
@@ -288,6 +289,138 @@ async function awaitSettlement(
   }
 }
 
+const SETTLEMENT_TIMEOUT_MS = 180_000;
+const SETTLEMENT_POLL_MS = 1_000;
+const SETTLEMENT_SOURCE_TIMEOUT_MS = 3_000;
+
+// Raw single-attempt JSON-RPC receipt reads: viem's typed action retries internally
+// (several backoff rounds per call), which would stretch each poll tick across seconds
+// and blur the fail-grace accounting below. `eth_getTransactionReceipt` answers null
+// while pending — exactly the "answered, not mined" signal the tick logic needs.
+type ReceiptSource = {
+  request: (args: { method: string; params?: unknown[] }) => Promise<unknown>;
+};
+
+/**
+ * Receipt wait with two independent paths. viem's watcher also classifies replacements, but
+ * it leans on the wallet provider's block polling and full-block reads — providers that
+ * throttle or reject those leave the UI in Confirming… even though the write landed. So a
+ * direct poll races it: every tick asks the wallet reader and (where registered) the
+ * browser read-only client for THIS hash's receipt. Only a receipt whose transactionHash is
+ * the submitted hash can settle the poll path — a substitute's receipt belongs to viem's
+ * replacement classification, never to a success verdict. A single path erroring (provider
+ * limitation, endpoint down) never settles the wait: polling continues until the other path
+ * answers, both paths stay down for several consecutive ticks, or the 180 s deadline —
+ * the same unknown-means-pending contract as before, without giving up on the first
+ * transient rate-limit tick.
+ */
+function watchSettlement(
+  reader: {
+    waitForTransactionReceipt: (args: {
+      hash: Hex;
+      onReplaced: (args: { reason: ReplacementReason }) => void;
+    }) => Promise<WaitForTransactionReceiptReturnType>;
+  },
+  walletSource: ReceiptSource,
+  chainId: number,
+  hash: Hex,
+  onReplaced: (reason: ReplacementReason) => void,
+): Promise<WaitForTransactionReceiptReturnType> {
+  const browser = getBrowserReadClient(chainId);
+  // The wallet source is the raw EIP-1193 provider (single attempt by construction —
+  // viem's client layer retries each request several times and would stretch every tick);
+  // the browser source rides its registered read client as-is.
+  const sources: ReceiptSource[] = browser
+    ? [walletSource, { request: (args) => browser.request(args as never) }]
+    : [walletSource];
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const finish = (value: WaitForTransactionReceiptReturnType) => {
+      if (settled) return;
+      settled = true;
+      if (timer) clearTimeout(timer);
+      resolve(value);
+    };
+    const fail = (error: unknown) => {
+      if (settled) return;
+      settled = true;
+      if (timer) clearTimeout(timer);
+      reject(error);
+    };
+    let viemRejected = false;
+    reader
+      .waitForTransactionReceipt({ hash, onReplaced: ({ reason }) => onReplaced(reason) })
+      .then(finish)
+      .catch(() => {
+        viemRejected = true;
+      });
+    const deadline = Date.now() + SETTLEMENT_TIMEOUT_MS;
+    type SourceOutcome = 'found' | 'answered' | 'error';
+    const SOURCE_TIMEOUT = Symbol('settlement-source-timeout');
+    const trySource = async (source: ReceiptSource): Promise<SourceOutcome> => {
+      try {
+        const raw = await Promise.race([
+          source.request({ method: 'eth_getTransactionReceipt', params: [hash] }),
+          new Promise<typeof SOURCE_TIMEOUT>((resolveTimeout) =>
+            setTimeout(() => resolveTimeout(SOURCE_TIMEOUT), SETTLEMENT_SOURCE_TIMEOUT_MS),
+          ),
+        ]);
+        if (raw === SOURCE_TIMEOUT) return 'error';
+        if (raw == null) return 'answered';
+        if (typeof raw !== 'object') return 'error';
+        const receipt = raw as {
+          transactionHash?: unknown;
+          status?: unknown;
+          logs?: WaitForTransactionReceiptReturnType['logs'];
+        };
+        if (typeof receipt.transactionHash !== 'string') return 'error';
+        if (receipt.transactionHash.toLowerCase() === hash.toLowerCase()) {
+          // Only the fields the settlement reads (status/hash/logs) are materialized.
+          finish({
+            transactionHash: hash,
+            status: receipt.status === '0x1' ? 'success' : 'reverted',
+            logs: receipt.logs ?? [],
+          } as WaitForTransactionReceiptReturnType);
+          return 'found';
+        }
+        return 'answered';
+      } catch (error) {
+        const name = error instanceof Error ? error.name : '';
+        const message = error instanceof Error ? error.message : '';
+        return name.includes('NotFound') || /not found/i.test(message) ? 'answered' : 'error';
+      }
+    };
+    let silentTicks = 0;
+    const tick = async () => {
+      if (settled) return;
+      let answered = false;
+      for (const source of sources) {
+        const outcome = await trySource(source);
+        if (settled) return;
+        if (outcome === 'answered') answered = true;
+        else if (outcome === 'found') return;
+      }
+      if (settled) return;
+      if (answered) silentTicks = 0;
+      else if (viemRejected) silentTicks += 1;
+      // Both paths down for several consecutive ticks (viem rejected, no source answers —
+      // a single rate-limit tick must not strand a landing tx): settle as unknown, and the
+      // caller reports pending, exactly the pre-race contract.
+      if (silentTicks >= 2) {
+        fail(new Error('receipt sources unavailable'));
+        return;
+      }
+      if (Date.now() >= deadline) {
+        fail(new Error('settlement wait timed out'));
+        return;
+      }
+      timer = setTimeout(tick, SETTLEMENT_POLL_MS);
+    };
+    void tick();
+  });
+}
+
 /**
  * Direct EOA write (§7/§14 simple-call exception): sign and broadcast the exact fields
  * with no site-side simulation or review — the wallet's own pre-flight is the failure
@@ -384,10 +517,13 @@ export async function runDirect(
   dispatch({ type: 'tx-signed', hash });
   dispatch({ type: 'receipt-pending' });
   const settlement = await awaitSettlement((onReplaced) =>
-    reader.waitForTransactionReceipt({
+    watchSettlement(
+      reader,
+      { request: (args) => provider.request(args) },
+      deps.chain.id,
       hash,
-      onReplaced: ({ reason }) => onReplaced(reason),
-    }),
+      onReplaced,
+    ),
   );
   if (settlement === null) return 'pending';
   const stale = deps.isStale();
@@ -676,10 +812,13 @@ export async function runSession(spec: WriteSpec, deps: ExecDeps): Promise<Write
   dispatch({ type: 'tx-signed', hash });
   dispatch({ type: 'receipt-pending' });
   const settlement = await awaitSettlement((onReplaced) =>
-    reader.waitForTransactionReceipt({
+    watchSettlement(
+      reader,
+      { request: (args) => provider.request(args) },
+      deps.chain.id,
       hash,
-      onReplaced: ({ reason }) => onReplaced(reason),
-    }),
+      onReplaced,
+    ),
   );
   if (settlement === null) return 'pending';
   const stale = deps.isStale();

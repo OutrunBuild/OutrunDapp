@@ -68,6 +68,25 @@ describe('readRegistrationSpread', () => {
     ]);
   });
 
+  it('dedupes repeated targets and still answers rows beyond the read bound', async () => {
+    chainState.read.mockResolvedValue(0);
+    const spread = await readRegistrationSpread(
+      '77',
+      [11155111, 11155111, 84532, 421614, 84532, 1],
+    );
+    // Caller order + duplicates preserved; reads bounded to the first three UNIQUE chains
+    // (421614 unconfigured in the fixture, chain 1 beyond the bound) — rows still answer
+    // instead of the whole spread voiding to [].
+    expect(spread).toEqual([
+      { chainId: 11155111, registered: true },
+      { chainId: 11155111, registered: true },
+      { chainId: 84532, registered: true },
+      { chainId: 421614, registered: false },
+      { chainId: 84532, registered: true },
+      { chainId: 1, registered: false },
+    ]);
+  });
+
   it('caches a landed chain on the 30s config tier and retries unlanded chains', async () => {
     chainState.read.mockResolvedValue(0);
     await expect(readRegistrationSpread('101', [11155111])).resolves.toEqual([
@@ -111,6 +130,25 @@ describe('readRegistrationSpread', () => {
     ]);
   });
 
+  it('validates input and preserves caller order without re-reading duplicate chains', async () => {
+    await expect(readRegistrationSpread('7', null as never)).resolves.toEqual([]);
+    // 50 copies of one chain: the unique-chain bound reads it once and answers per row —
+    // duplicates alone must not void the spread (the old raw-length guard did).
+    const repeated = await readRegistrationSpread('7', Array(50).fill(11155111));
+    expect(repeated).toHaveLength(50);
+    expect(repeated.every((row) => row.chainId === 11155111)).toBe(true);
+    await expect(readRegistrationSpread((2n ** 256n).toString(), [11155111])).resolves.toEqual([
+      { chainId: 11155111, registered: false },
+    ]);
+    expect(chainState.read).not.toHaveBeenCalled();
+    const landed = { chainId: 11155111, registered: true };
+    await expect(readRegistrationSpread('901', [11155111, 11155111])).resolves.toEqual([
+      landed,
+      landed,
+    ]);
+    expect(chainState.read).toHaveBeenCalledOnce();
+  });
+
   it('treats a malformed verse id as not registered everywhere', async () => {
     const spread = await readRegistrationSpread('not-a-number', [11155111]);
     expect(spread).toEqual([{ chainId: 11155111, registered: false }]);
@@ -119,6 +157,15 @@ describe('readRegistrationSpread', () => {
 });
 
 describe('readHubSymbolRegistration', () => {
+  it('uses the registration byte limit, not a character limit', async () => {
+    await expect(readHubSymbolRegistration('')).resolves.toBeNull();
+    await expect(readHubSymbolRegistration('星'.repeat(11))).resolves.toBeNull();
+    expect(chainState.read).not.toHaveBeenCalled();
+    chainState.read.mockResolvedValue([9n, 1234n, 2n]);
+    expect(await readHubSymbolRegistration('星'.repeat(10) + 'A')).not.toBeNull();
+    expect(chainState.read).toHaveBeenCalledOnce();
+  });
+
   it('serializes the hub record (uniqueId / endTime / nonce)', async () => {
     chainState.read.mockResolvedValue([9n, 1234n, 2n]);
     await expect(readHubSymbolRegistration('MOON')).resolves.toEqual({

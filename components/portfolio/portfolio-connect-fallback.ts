@@ -14,7 +14,6 @@ import {
   getChains,
   type Locale,
 } from '@/lib/data/site-data'
-import { getChainConfig } from '@/lib/web3/chains'
 
 import { portfolioConnectedView } from './portfolio-connected-view'
 import { verseScanHeads } from './verse-scan-heads'
@@ -33,12 +32,6 @@ export async function loadPortfolioConnectedView(locale: Locale): Promise<ReactN
   const chains = allChains
     .filter((chain) => chain.env === 'testnet')
     .map((chain) => ({ chainId: chain.chainId, name: chain.name }))
-  const graphEndpoints: Record<number, string | null> = {}
-  for (const chain of chains) {
-    const resolved = getChainConfig(chain.chainId)
-    graphEndpoints[chain.chainId] =
-      resolved.status === 'ok' ? resolved.config.subgraphEndpoint : null
-  }
   return portfolioConnectedView({
     locale,
     signals: { actionCount: 0, claimableVerses: 0 },
@@ -52,12 +45,7 @@ export async function loadPortfolioConnectedView(locale: Locale): Promise<ReactN
     participationRows: [],
     protectionExits: {},
     hasZoneData: false,
-    // The fallback has no SSR personal reads, so it cannot know zone presence; force the deck to
-    // mount and let each Live* zone self-hide once its account-keyed client probe settles.
-    // Leaving it off would hide every personal zone whenever no verse heads exist yet.
-    forceZoneDeck: true,
     verseHeads: verseScanHeads(chainVerses),
-    graphEndpoints,
     uAssetBalances: {},
     walletUsd: 0,
     savingsUsd: 0,

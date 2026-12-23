@@ -4,7 +4,7 @@
 // into the route HTML (verse-page.tsx states the rule: this RSC path blocks until it returns).
 // Every getter here settles one macrotask after it is called, like a network read, and each
 // settle records which reads had been started by then.
-import type { ReactNode } from 'react';
+import { Children, isValidElement, type ReactNode } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 
 import { sampleVerse } from '../support/verse';
@@ -16,6 +16,8 @@ const reads = vi.hoisted(() => ({
   settles: [] as string[][],
   verse: null as unknown,
   readState: 'present',
+  spreadArgs: [] as Array<[string, number[]]>,
+  fireCanonical: false,
 }));
 
 vi.mock('@/lib/data/site-data', () => {
@@ -37,7 +39,14 @@ vi.mock('@/lib/data/site-data', () => {
     getDisplayAccount: () =>
       read('getDisplayAccount', () => ({ address: '', sourceRef: 'onchain:wallet' })),
     getConnectedAccount: () => read('getConnectedAccount', () => null),
-    getVerse: () => read('getVerse', () => reads.verse),
+    getVerseForPage: (
+      _verseId: string,
+      _chainId: number | undefined,
+      onCanonical?: (view: { verseId: bigint; omnichainIds: readonly bigint[] }) => void,
+    ) => {
+      if (reads.fireCanonical) onCanonical?.({ verseId: 1n, omnichainIds: [421614n, 11155111n] });
+      return read('getVerse', () => reads.verse);
+    },
     getVerseReadState: () => read('getVerseReadState', () => reads.readState),
     getChains: () => read('getChains', () => []),
     getParticipationOptions: () => read('getParticipationOptions', () => emptyOptions),
@@ -68,7 +77,12 @@ vi.mock('@/lib/data/site-data', () => {
   };
 });
 
-vi.mock('@/lib/data/registration-spread', () => ({ readRegistrationSpread: async () => null }));
+vi.mock('@/lib/data/registration-spread', () => ({
+  readRegistrationSpread: async (verseId: string, chainIds: number[]) => {
+    reads.spreadArgs.push([verseId, [...chainIds]]);
+    return null;
+  },
+}));
 
 // Children are out of scope for a read-order assertion: only the page's own calls matter.
 // Factories are hoisted above this module's declarations, so each stub is an inline arrow —
@@ -116,9 +130,51 @@ function reset(verse: unknown, readState = 'present') {
   reads.settles = [];
   reads.verse = verse;
   reads.readState = readState;
+  reads.spreadArgs = [];
+  reads.fireCanonical = false;
 }
 
 describe('VersePage read fan-out', () => {
+  it('pins every lazy read to the chain and stage actually rendered without a chain query', async () => {
+    reset(sampleVerse({ id: '1', chainId: 421614, stage: 'locked', raiseAsset: 'UUSD' }));
+    const page = await VersePage({ locale: 'en', verseId: '1' });
+    // The route loader revalidates this binding server-side (verse-tab-action.test.ts);
+    // here the page must hand VerseTabs exactly the rendered chain/stage identifiers.
+    function findTabRequest(node: ReactNode): unknown {
+      for (const child of Children.toArray(node)) {
+        if (!isValidElement<{ children?: ReactNode; tabRequest?: unknown }>(child)) continue;
+        if (child.props.tabRequest) return child.props.tabRequest;
+        const nested = child.props.children;
+        if (nested == null || typeof nested !== 'object') continue;
+        if (!Array.isArray(nested) && !isValidElement(nested)) continue;
+        const found = findTabRequest(nested);
+        if (found) return found;
+      }
+      return undefined;
+    }
+    expect(findTabRequest(page)).toEqual({
+      verseId: '1',
+      locale: 'en',
+      chainId: 421614,
+      ssrAccount: null,
+      stage: 'locked',
+    });
+    expect(reads.started).not.toContain('getGovernanceState');
+  });
+
+  it('starts the registration spread from the early canonical view exactly once', async () => {
+    reset(sampleVerse({ id: '1', chainId: 421614, stage: 'locked', raiseAsset: 'UUSD' }));
+    reads.fireCanonical = true;
+    await VersePage({ locale: 'en', verseId: '1' });
+    expect(reads.spreadArgs).toEqual([['1', [421614, 11155111]]]);
+  });
+
+  it('falls back to the settled verse for the registration spread without an early view', async () => {
+    reset(sampleVerse({ id: '1', chainId: 421614, stage: 'locked', raiseAsset: 'UUSD' }));
+    await VersePage({ locale: 'en', verseId: '1' });
+    expect(reads.spreadArgs).toEqual([['1', [84532]]]);
+  });
+
   it('starts the locked/unlocked swap-reserve read with the page fan-out, not after it', async () => {
     reset(sampleVerse({ id: '1', chainId: 421614, stage: 'locked', raiseAsset: 'UUSD' }));
 

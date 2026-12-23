@@ -51,14 +51,19 @@ afterEach(() => {
 });
 
 describe('WalletControl public shell', () => {
-  it('renders the final clickable Login button on the first frame for an anonymous visitor', () => {
-    renderControl();
-    const button = screen.getByRole('button', { name: 'Login' });
-    expect(button.hasAttribute('data-restoring')).toBe(false);
-    expect(button.textContent).toContain('Login');
-    // Privy booting alone no longer swaps the anonymous Login control to a skeleton.
-    centerState.privyAvailability = 'booting';
-  });
+  it.each(['idle', 'loading', 'ready', 'error'] as const)(
+    'keeps anonymous Login clickable while Privy boots (island: %s)',
+    (status) => {
+      centerState.privyAvailability = 'booting';
+      loader.status = status;
+      renderControl();
+      const button = screen.getByRole('button', { name: 'Login' });
+      expect(button.hasAttribute('data-restoring')).toBe(false);
+      expect(button.textContent).toContain('Login');
+      fireEvent.click(button);
+      expect(centerState.connectAction).toHaveBeenCalledTimes(1);
+    },
+  );
 
   it('shows the restore skeleton while a returning session restores', () => {
     centerState.sessionRestoring = true;
@@ -109,10 +114,13 @@ describe('WalletControl public shell', () => {
     loader.status = 'loading';
     setWalletSelectorOpen(true);
     const { container, rerender } = renderControl();
-    expect(container.querySelector('[data-restoring]')).not.toBeNull();
+    expect(container.querySelector('[data-restoring][aria-busy="true"]')).not.toBeNull();
     expect(container.querySelector('.wallet-control__label-full')).toBeNull();
 
     loader.status = 'ready';
+    rerender(createElement(WalletControl, { locale: 'en', address: '0xabc' }));
+    expect(container.querySelector('[data-restoring]')).not.toBeNull();
+
     centerState.privyAvailability = 'ready';
     rerender(createElement(WalletControl, { locale: 'en', address: '0xabc' }));
     expect(screen.getByRole('button', { name: 'Login' })).toBeTruthy();

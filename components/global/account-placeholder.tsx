@@ -18,6 +18,7 @@ export function AccountPlaceholder({ label }: { label: string }) {
       size="default"
       className="wallet-control ax-ghost-cta"
       data-restoring
+      aria-busy="true"
       disabled
       aria-label={label}
     >

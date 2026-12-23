@@ -38,9 +38,7 @@ export function versePathSegment(verseId: string): string {
  * The value is an on-chain uint256 (up to 78 digits) and must stay a string end to
  * end: Number() silently destroys precision (5.28e76), so downstream BigInt(verseId)
  * would target a wrong/nonexistent verse id on-chain. */
-export function parseVerseIdParam(raw: unknown): string | null {
-  return typeof raw === 'string' && /^\d+$/.test(raw) ? raw : null
-}
+export { parseVerseIdParam } from '@/lib/web3/verse-id'
 
 /** The trading desk's five tab keys (?tab= deep-link whitelist — matches VerseTabs'
  * ToggleGroupItem value) */

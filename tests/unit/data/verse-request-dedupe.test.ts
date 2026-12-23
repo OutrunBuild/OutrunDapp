@@ -135,7 +135,34 @@ function beginRender(): void {
 const byChain = (calls: readonly [chainId: number, ...unknown[]][]) =>
   calls.map(([chainId]) => chainId).sort((a, b) => a - b);
 
-const { getVerse, getVerseReadState } = await import('@/lib/data/onchain-source');
+const { getVerse, getVerseForPage, getVerseReadState, invalidateVerseConfig } =
+  await import('@/lib/data/onchain-source');
+
+it.each(['locked', 'unlocked', 'genesis', 'refund'] as const)(
+  'uses the overlaid %s stage to omit only the unused desk aggregate, without poisoning full reads',
+  async (stage) => {
+    beginRender();
+    invalidateVerseConfig('123');
+    rpcMock.getVerseStage.mockResolvedValue(ok(stage));
+    const row = await getVerseForPage('123', HUB);
+    expect(row?.stage).toBe(stage);
+    if (stage === 'locked' || stage === 'unlocked') {
+      expect.soft(graphMock.getVersePoolPrices).not.toHaveBeenCalled();
+      expect.soft(rpcMock.getTokenStats).not.toHaveBeenCalled();
+      expect(row?.marketCapUsd).toBeNull();
+    } else {
+      expect(byChain(rpcMock.getTokenStats.mock.calls)).toEqual([SPOKE]);
+      expect(row?.marketCapUsd).toBe(0);
+    }
+    const full = await getVerse('123', HUB);
+    expect(full).toEqual(row);
+    expect(byChain(rpcMock.getTokenStats.mock.calls)).toEqual(
+      stage === 'locked' || stage === 'unlocked' ? [SPOKE, HUB] : [SPOKE],
+    );
+    expect(graphMock.getVerseDetail).toHaveBeenCalledTimes(3);
+    invalidateVerseConfig('123');
+  },
+);
 
 beforeEach(() => {
   graphMock.getVerseDetail.mockImplementation((chainId, id) =>
@@ -163,6 +190,87 @@ afterEach(() => {
 });
 
 describe('verse source reads, per render', () => {
+  it.each([undefined, HUB, SPOKE])(
+    'starts only the resolved chain overlay while a sibling waits (%s)',
+    async (chain) => {
+      beginRender();
+      invalidateVerseConfig('123');
+      const slow = Promise.withResolvers<unknown>();
+      graphMock.getVerseDetail.mockImplementation((cid) =>
+        cid === 84532 ? slow.promise : Promise.resolve(ok(view(cid))),
+      );
+      const result = getVerseForPage('123', chain);
+      await new Promise((resolve) => setImmediate(resolve));
+      expect.soft(rpcMock.getVerseStage).toHaveBeenCalledWith(chain ?? HUB, VERSE);
+      expect.soft(rpcMock.getVerseFinancials).toHaveBeenCalledWith(chain ?? HUB, VERSE, UUSD);
+      slow.resolve(ok({ ...view(84532), participantCount: 17 }));
+      const row = await result;
+      expect(row?.chainId).toBe(chain ?? HUB);
+      expect(row?.chainAggregates?.['84532']?.participantCount).toBe(17);
+      expect(rpcMock.getVerseStage).toHaveBeenCalledTimes(1);
+      expect(graphMock.getVerseDetail).toHaveBeenCalledTimes(3);
+      invalidateVerseConfig('123');
+    },
+  );
+
+  it('reports the selected canonical view while a sibling Graph read is still pending', async () => {
+    beginRender();
+    invalidateVerseConfig('123');
+    const slow = Promise.withResolvers<unknown>();
+    graphMock.getVerseDetail.mockImplementation((cid) =>
+      cid === 84532 ? slow.promise : Promise.resolve(ok(view(cid))),
+    );
+    const seen: Array<{ verseId: bigint; omnichainIds: readonly bigint[] }> = [];
+    const result = getVerseForPage('123', SPOKE, (selected) => {
+      seen.push(selected);
+    });
+    await new Promise((resolve) => setImmediate(resolve));
+    expect
+      .soft(seen.map((s) => ({ verseId: s.verseId, omnichainIds: [...s.omnichainIds] })))
+      .toEqual([{ verseId: VERSE, omnichainIds: [BigInt(HUB)] }]);
+    slow.resolve(ok(null));
+    expect((await result)?.chainId).toBe(SPOKE);
+    expect(seen).toHaveLength(1);
+    invalidateVerseConfig('123');
+  });
+
+  it('discards an early stage invalidated by a write while another chain is pending', async () => {
+    beginRender();
+    invalidateVerseConfig('123');
+    const slow = Promise.withResolvers<unknown>();
+    graphMock.getVerseDetail.mockImplementation((cid) =>
+      cid === HUB ? Promise.resolve(ok(view(HUB))) : slow.promise,
+    );
+    rpcMock.getVerseStage.mockResolvedValue(ok('locked'));
+    const result = getVerseForPage('123', HUB);
+    await new Promise((resolve) => setImmediate(resolve));
+    expect.soft(rpcMock.getVerseStage).toHaveBeenCalledTimes(1);
+    invalidateVerseConfig('123');
+    rpcMock.getVerseStage.mockResolvedValue(ok('unlocked'));
+    slow.resolve(ok(null));
+    expect((await result)?.stage).toBe('unlocked');
+    expect(rpcMock.getVerseStage).toHaveBeenCalledTimes(2);
+    invalidateVerseConfig('123');
+  });
+
+  it('discards a stage invalidated after the overlay check, while its RPC read is in flight', async () => {
+    beginRender();
+    invalidateVerseConfig('123');
+    const stageGate = Promise.withResolvers<{ status: 'ok'; data: string }>();
+    rpcMock.getVerseStage.mockReturnValueOnce(stageGate.promise);
+    const result = getVerseForPage('123', HUB);
+    await new Promise((resolve) => setImmediate(resolve));
+    expect.soft(rpcMock.getVerseStage).toHaveBeenCalledTimes(1);
+    // The copies and the current()-check have passed by now; the write lands while the
+    // stage RPC itself is still in flight.
+    invalidateVerseConfig('123');
+    rpcMock.getVerseStage.mockResolvedValue(ok('unlocked'));
+    stageGate.resolve(ok('locked'));
+    expect((await result)?.stage).toBe('unlocked');
+    expect(rpcMock.getVerseStage).toHaveBeenCalledTimes(2);
+    invalidateVerseConfig('123');
+  });
+
   it('reads each (chain, verse) copy once, however the caller spells the id or passes the view chain', async () => {
     beginRender();
 

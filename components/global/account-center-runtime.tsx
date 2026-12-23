@@ -18,6 +18,8 @@ import { rememberChainPreference } from '@/lib/web3/chain-preference';
 import { isDisconnecting } from '@/lib/web3/disconnect-guard';
 import { rememberLastLogin } from '@/lib/web3/login-identity';
 import {
+  forgetSessionMarker,
+  readSessionMarker,
   readWalletLink,
   rememberSessionMarker,
   rememberWalletLink,
@@ -57,34 +59,41 @@ function useRealAccountCenter({
   const { authenticated, ready: privyReady, error: privyError } = usePrivy();
   const privyAvailability = usePrivyAvailability();
   const { switchChainAsync } = useSwitchChain();
-  // Captured once at first client render: after the callback lands, Privy strips
-  // the params and the (authenticated && !isConnected) disjunct carries the window.
-  const [oauthLanding] = useState(() =>
-    typeof window === 'undefined' ? false : isPrivyOAuthLanding(window.location.search),
-  );
-  // The server/reload marker may outlive its session; release it once Privy has settled
-  // without a session, wallet link or OAuth completion so a stale hint cannot hold the
-  // skeleton (the 7s budget still caps a pending boot).
-  const [hintPending, setHintPending] = useState(initialSessionHint);
+  // Capture the callback before Privy strips it. Once the session lands, neither
+  // the callback nor the initial marker may restart restoration on disconnect.
+  const [hint, setHint] = useState<'oauth' | 'session' | null>(() => {
+    if (typeof window !== 'undefined' && isPrivyOAuthLanding(window.location.search)) return 'oauth';
+    return initialSessionHint || readSessionMarker() ? 'session' : null;
+  });
+  const disconnecting = isDisconnecting();
+  const oauthLanding = hint === 'oauth';
   useEffect(() => {
-    if (!hintPending) return;
-    if (!privyReady && privyError === null) return;
-    if (authenticated || isConnected || oauthLanding || readWalletLink() !== null) return;
-    setHintPending(false);
-  }, [hintPending, privyReady, privyError, authenticated, isConnected, oauthLanding]);
-  const hasStoredSession = readWalletLink() !== null || hintPending;
+    if (authenticated || isConnected || disconnecting) {
+      setHint(null);
+      return;
+    }
+    // Reconcile on an auth verdict, not when startOAuth swaps the injected link
+    // for a fresh redirect marker. A boot error is not a signed-out verdict.
+    if (!privyReady || privyError !== null || oauthLanding || readWalletLink() !== null) return;
+    if (readSessionMarker()) forgetSessionMarker();
+    setHint(null);
+  }, [oauthLanding, authenticated, isConnected, disconnecting, privyReady, privyError]);
+  const hasStoredSession =
+    readWalletLink() !== null || (hint === 'session' && privyAvailability === 'booting');
   // A transient wagmi `reconnecting` while the island warms must not swap an
   // anonymous visitor's clickable Login into the restore skeleton; it is a restore
   // signal only alongside a real session hint/auth/link/oauth landing.
   const restoreSignal = authenticated || oauthLanding || hasStoredSession;
-  const sessionRestoring = resolveSessionRestoring({
-    authenticated,
-    isConnected,
-    status: restoreSignal ? status : 'disconnected',
-    oauthLanding,
-    storedSession: hasStoredSession,
-    restoreWindowClosed,
-  });
+  const sessionRestoring =
+    !disconnecting &&
+    resolveSessionRestoring({
+      authenticated,
+      isConnected,
+      status: restoreSignal ? status : 'disconnected',
+      oauthLanding,
+      storedSession: hasStoredSession,
+      restoreWindowClosed,
+    });
 
   // Account propagation to the server: the onchain adapter's account-scoped reads (wallet
   // balances, faucet my-balances) follow this cookie; router.refresh() re-renders the RSC
@@ -93,18 +102,23 @@ function useRealAccountCenter({
   const router = useRouter();
   useEffect(() => {
     const cookieName = 'outrun_account=';
-    const current =
-      document.cookie
-        .split(/;\s*/)
-        .find((entry) => entry.startsWith(cookieName))
-        ?.slice(cookieName.length) ?? '';
-    if (current === (address ?? '')) return;
-    // `secure` on both writes (set and clear): the address must only travel over HTTPS, matching
-    // the HSTS production origin; a plain-http origin that is not localhost cannot store it.
-    if (address) {
-      document.cookie = `${cookieName}${address}; path=/; samesite=lax; secure`;
-    } else {
-      document.cookie = `${cookieName}; path=/; max-age=0; samesite=lax; secure`;
+    const currentAccount = () => document.cookie
+      .split(/;\s*/)
+      .find((entry) => entry.startsWith(cookieName))
+      ?.slice(cookieName.length) ?? '';
+    try {
+      if (currentAccount() === (address ?? '')) return;
+      // `secure` on both writes (set and clear): the address must only travel over HTTPS, matching
+      // the HSTS production origin; a plain-http origin that is not localhost cannot store it.
+      if (address) {
+        document.cookie = `${cookieName}${address}; path=/; samesite=lax; secure`;
+      } else {
+        document.cookie = `${cookieName}; path=/; max-age=0; samesite=lax; secure`;
+      }
+      if (currentAccount() !== (address ?? '')) return;
+    } catch {
+      // Cookies are optional: keep the live client account without refreshing stale RSC data.
+      return;
     }
     router.refresh();
   }, [address, router]);

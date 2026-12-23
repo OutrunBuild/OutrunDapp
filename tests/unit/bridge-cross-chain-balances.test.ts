@@ -2,8 +2,8 @@
 // Bridge dialog's cross-chain balance hook: one asset family per selectable chain. The bridge
 // owns its From chain (the portfolio is all-chain), so every chain is read; transport failure
 // degrades to null while a zero balance is a real onchain read that must render.
-import { cleanup, render, waitFor } from '@testing-library/react';
-import { createElement } from 'react';
+import { act, cleanup, render, renderHook, waitFor } from '@testing-library/react';
+import { createElement, useLayoutEffect } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
@@ -60,6 +60,7 @@ vi.mock('../../lib/data/verse-reads', () => ({
 
 import {
   resetLegsCacheForTests,
+  useCrossChainAssetLegs,
   useCrossChainBalancesFor,
 } from '../../components/portfolio/cross-chain-balances';
 
@@ -84,6 +85,9 @@ describe('useCrossChainBalancesFor', () => {
     vi.clearAllMocks();
     resetLegsCacheForTests();
     mocks.pageChainId = 97;
+    mocks.address = '0xAbC0000000000000000000000000000000000001';
+    mocks.connected = true;
+    mocks.writeNonce = 0;
     mocks.readContract.mockImplementation(
       async ({ functionName, address }: { functionName: string; address: string }) => {
         if (functionName === 'decimals') return 18;
@@ -158,6 +162,107 @@ describe('useCrossChainBalancesFor', () => {
       createElement(Harness, { symbol: 'UUSD', chainIds: [84532], enabled: false }),
     );
     expect(view.getByTestId('state').textContent).toBe('{}');
+  });
+
+  it.each(['account', 'symbol', 'kind', 'chains', 'disabled'] as const)(
+    'never commits the old bridge balance on a change of %s',
+    async (change) => {
+      const commits: Record<number, number | null>[] = [];
+      const input = {
+        symbol: 'UUSD',
+        kind: 'uasset' as 'uasset' | 'credit',
+        chainIds: [97],
+        enabled: true,
+      };
+      const view = renderHook(() => {
+        const balances = useCrossChainBalancesFor(input);
+        useLayoutEffect(() => {
+          commits.push(balances);
+        });
+        return balances;
+      });
+      await waitFor(() => expect(view.result.current).toEqual({ 97: 1500 }));
+      commits.length = 0;
+      if (change === 'account') {
+        mocks.address = '0xAbC0000000000000000000000000000000000002';
+        mocks.readContract.mockImplementation(async ({ functionName }) =>
+          functionName === 'decimals' ? 18 : 7n * 10n ** 18n,
+        );
+      }
+      if (change === 'symbol') input.symbol = 'UETH';
+      if (change === 'kind') input.kind = 'credit';
+      if (change === 'chains') input.chainIds = [84532];
+      if (change === 'disabled') input.enabled = false;
+      await act(async () => view.rerender());
+      expect(commits[0]).not.toEqual({ 97: 1500 });
+      expect(view.result.current).toEqual(
+        {
+          account: { 97: 7 },
+          symbol: { 97: 0 },
+          kind: { 97: null },
+          chains: { 84532: 1500 },
+          disabled: {},
+        }[change],
+      );
+    },
+  );
+
+  it('retries an uncached failed chain when the requested token changes', async () => {
+    mocks.readContract.mockRejectedValueOnce(new Error('offline'));
+    const view = renderHook(
+      (symbol: string) =>
+        useCrossChainBalancesFor({ symbol, kind: 'uasset', chainIds: [97], enabled: true }),
+      { initialProps: 'UETH' },
+    );
+    await waitFor(() => expect(view.result.current).toEqual({ 97: null }));
+    await act(async () => view.rerender('UUSD'));
+    expect(view.result.current).toEqual({ 97: 1500 });
+  });
+
+  it.each(['account', 'page', 'chains', 'disconnect'] as const)(
+    'does not commit previous asset legs on a change of %s',
+    async (change) => {
+      const commits: number[][] = [];
+      let chains = [{ chainId: 84532 }];
+      const view = renderHook(() => {
+        const rows = useCrossChainAssetLegs(chains, { UUSD: 1 });
+        useLayoutEffect(() => {
+          commits.push(rows.flatMap((row) => row.chains.map((leg) => leg.chainId)));
+        });
+        return rows;
+      });
+      await waitFor(() => expect(view.result.current[0]?.total).toBe(1500));
+      commits.length = 0;
+      if (change === 'account') {
+        mocks.address = '0xAbC0000000000000000000000000000000000002';
+        mocks.readContract.mockRejectedValue(new Error('offline'));
+      }
+      if (change === 'page') mocks.pageChainId = 84532;
+      if (change === 'chains') chains = [{ chainId: 421614 }];
+      if (change === 'disconnect') mocks.connected = false;
+      await act(async () => view.rerender());
+      expect(commits.flat()).not.toContain(84532);
+      expect(commits.at(-1)).toEqual(change === 'chains' ? [421614] : []);
+    },
+  );
+
+  it('reprices landed raw balances immediately without a new read even past cache TTL', async () => {
+    const view = renderHook(
+      (price: number | null) => useCrossChainAssetLegs([{ chainId: 84532 }], { UUSD: price }),
+      { initialProps: 1 as number | null },
+    );
+    await waitFor(() => expect(view.result.current[0]?.usdPrice).toBe(1));
+    const calls = mocks.readContract.mock.calls.length;
+    const now = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 60_000);
+    try {
+      view.rerender(3);
+      expect(view.result.current[0]?.usdPrice).toBe(3);
+      view.rerender(null);
+      expect(view.result.current[0]?.usdPrice).toBeNull();
+      expect(mocks.readContract).toHaveBeenCalledTimes(calls);
+    } finally {
+      now.mockRestore();
+    }
   });
 
   it('re-reads every chain on a write-nonce bump', async () => {

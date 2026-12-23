@@ -139,7 +139,7 @@ export function ProtectionExitDialog({
   const valid = Number.isFinite(parsed) && parsed > 0
   // Over-balance rides the CTA (unified swap-panel convention): the exit spends the
   // wallet's own POL, gated against the same balance the AmountField displays.
-  const { overBalance } = evaluateAmountBalance(amount, pol.myPol)
+  const { overBalance } = evaluateAmountBalance(amount, null)
   const executionReady =
     center.source === 'real' &&
     connected &&
@@ -458,7 +458,7 @@ export function ProtectionExitDialog({
         <AmountField
           locale={locale}
           label={polSymbol}
-          balance={pol.myPol}
+          balance={null}
           balanceLabel={assetsCopy.balance}
           maxLabel={assetsCopy.max}
           value={amount}

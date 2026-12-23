@@ -1,9 +1,15 @@
 // @vitest-environment jsdom
-import { act, cleanup, render } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { createElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { setWalletSelectorOpen } from '../../components/global/wallet-selector-state';
+import { ConnectWalletCta } from '../../components/global/connect-wallet-cta';
+import { WalletControl } from '../../components/global/wallet-control';
+import {
+  setWalletSelectorOpen,
+  useWalletSelectorOpen,
+} from '../../components/global/wallet-selector-state';
+import { Web3Providers } from '../../components/global/web3-providers';
 import { forgetSessionMarker } from '../../lib/web3/session-hint';
 
 const loader = vi.hoisted(() => ({
@@ -14,13 +20,16 @@ const loader = vi.hoisted(() => ({
 vi.mock('../../components/global/wallet-island-loader', () => ({
   preloadWalletIsland: loader.preload,
   useWalletIslandComponent: () => loader.island,
+  useWalletIslandStatus: () => (loader.island ? 'ready' : 'loading'),
+  warmWalletIsland: () => void loader.preload().catch(() => undefined),
 }));
+vi.mock('@/lib/web3/active-provider', () => ({ isWeb3Configured: () => true }));
 
 import { WalletIslandBoundary } from '../../components/global/wallet-island-boundary';
 
 beforeEach(() => {
   vi.useFakeTimers();
-  loader.preload.mockClear();
+  loader.preload.mockReset();
   loader.island = null;
   window.localStorage.clear();
   window.history.replaceState({}, '', '/');
@@ -35,6 +44,7 @@ afterEach(() => {
   cleanup();
   vi.clearAllTimers();
   vi.useRealTimers();
+  vi.restoreAllMocks();
   forgetSessionMarker();
   setWalletSelectorOpen(false);
 });
@@ -44,6 +54,110 @@ async function advance(ms: number): Promise<void> {
     await vi.advanceTimersByTimeAsync(ms);
   });
 }
+
+function SelectorProbe() {
+  const [open] = useWalletSelectorOpen();
+  return open ? createElement('span', null, 'selector requested') : null;
+}
+
+function renderShell(locale: 'en' | 'zh' = 'en') {
+  return render(
+    createElement(Web3Providers, {
+      locale,
+      children: createElement(
+        'div',
+        null,
+        createElement(WalletControl, { locale, address: '' }),
+        createElement(ConnectWalletCta, { locale }),
+        createElement(SelectorProbe),
+      ),
+    }),
+  );
+}
+
+describe('wallet chunk recovery in the public shell', () => {
+  it('keeps idle and pointer failures silent but reports a Login rejection and allows retry', async () => {
+    loader.preload.mockRejectedValue(new Error('chunk failed'));
+    const { container } = renderShell();
+    await advance(300);
+    const login = container.querySelector<HTMLButtonElement>('.wallet-control')!;
+    fireEvent.pointerEnter(login);
+    await advance(0);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(login.disabled).toBe(false);
+    fireEvent.click(login);
+    await advance(0);
+    expect(screen.queryByText('selector requested')).toBeNull();
+    const dialog = within(screen.getByRole('dialog', { name: 'Login' }));
+    expect(dialog.getByRole('alert').textContent).toContain('request failed');
+    expect(dialog.getByRole('button', { name: 'Reload' })).toBeTruthy();
+    fireEvent.click(dialog.getByRole('button', { name: 'Close' }));
+    await advance(50);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    loader.preload.mockResolvedValue({});
+    fireEvent.click(container.querySelector('.wallet-control')!);
+    await advance(7_001);
+    expect(screen.getByText('selector requested')).toBeTruthy();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('bounds a page CTA click, not the prewarm, and ignores a late import', async () => {
+    let resolve!: () => void;
+    const chunk = new Promise<object>((done) => {
+      resolve = () => done({});
+    });
+    loader.preload.mockReturnValue(chunk);
+    const { container } = renderShell('zh');
+    await advance(8_000);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(container.querySelector('[data-restoring]')).toBeNull();
+    const cta = container.querySelector('.connect-cta__button')!;
+    fireEvent.click(cta);
+    expect(cta.getAttribute('aria-busy')).toBe('true');
+    expect(cta.textContent).toContain('正在加载');
+    const status = screen.getByRole('status');
+    expect(status.textContent).toContain('正在加载');
+    expect(status.closest('[aria-busy="true"]')).toBeNull();
+    await advance(6_999);
+    expect(container.querySelector('[data-restoring]')).not.toBeNull();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    fireEvent.click(cta);
+    await advance(1);
+    expect(screen.queryByText('selector requested')).toBeNull();
+    expect(container.querySelector('[data-restoring]')).toBeNull();
+    const dialog = within(screen.getByRole('dialog', { name: '登录' }));
+    expect(dialog.getByRole('alert').textContent).toContain('请求失败');
+    expect(dialog.getByRole('button', { name: '重新加载' })).toBeTruthy();
+    fireEvent.click(dialog.getByRole('button', { name: '关闭' }));
+    await act(async () => resolve());
+    await advance(50);
+    expect(screen.queryByText('selector requested')).toBeNull();
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('keeps the click for Privy boot once the import has resolved', async () => {
+    loader.island = () => null;
+    const { container } = renderShell();
+    fireEvent.click(container.querySelector('.wallet-control')!);
+    await advance(7_001);
+    expect(screen.getByText('selector requested')).toBeTruthy();
+    expect(container.querySelector('[data-restoring]')).not.toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('still offers Login when all browser persistence is blocked', async () => {
+    const blocked = () => {
+      throw new DOMException('Blocked', 'SecurityError');
+    };
+    vi.spyOn(document, 'cookie', 'get').mockImplementation(blocked);
+    vi.spyOn(window, 'localStorage', 'get').mockImplementation(blocked);
+    vi.spyOn(window, 'sessionStorage', 'get').mockImplementation(blocked);
+    const { container } = renderShell();
+    fireEvent.click(container.querySelector('.wallet-control')!);
+    await advance(0);
+    expect(screen.getByText('selector requested')).toBeTruthy();
+  });
+});
 
 describe('WalletIslandBoundary scheduling', () => {
   it('does not load the island on SSR/first render', () => {
@@ -65,7 +179,16 @@ describe('WalletIslandBoundary scheduling', () => {
     expect(loader.preload).toHaveBeenCalledTimes(1);
   });
 
-  it('loads right after first paint for a client-only session marker', async () => {
+  it('loads right after first paint for a localStorage-only session marker', async () => {
+    window.localStorage.setItem('outrun:session', '1');
+    render(createElement(WalletIslandBoundary, { locale: 'en', initialSessionHint: false }));
+    await advance(31);
+    expect(loader.preload).not.toHaveBeenCalled();
+    await advance(1);
+    expect(loader.preload).toHaveBeenCalledTimes(1);
+  });
+
+  it('loads right after first paint for an OAuth callback without a marker', async () => {
     window.history.replaceState({}, '', '/?privy_oauth_code=c&privy_oauth_state=s');
     render(createElement(WalletIslandBoundary, { locale: 'en', initialSessionHint: false }));
     await advance(32);

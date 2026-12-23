@@ -37,6 +37,42 @@ describe('live zone presence aggregate', () => {
     expect(store.getLiveZonePresenceSnapshot()).toBe(false);
   });
 
+  it('only three confirmed empty probes and no in-flight transfer allow the empty face, in every arrival order', () => {
+    const phases = ['empty', 'error', 'present'] as const;
+    for (const ledger of phases)
+      for (const cross of phases)
+        for (const joined of phases) {
+          for (const first of [0, 1, 2])
+            for (const second of [0, 1, 2]) {
+              if (second === first) continue;
+              const page = store.createLivePresence();
+              const report = [
+                () => page.publishLiveLedgerZones(ledger),
+                () => page.publishLiveCrossChainAssets(cross),
+                () => page.publishLiveParticipations(joined),
+              ];
+              expect(page.snapshot()).toBe('pending');
+              report[first]!();
+              expect(page.snapshot()).not.toBe('empty');
+              report[second]!();
+              expect(page.snapshot()).not.toBe('empty');
+              report[3 - first - second]!();
+              const states = [ledger, cross, joined];
+              const expected = states.includes('present')
+                ? 'present'
+                : states.includes('error')
+                  ? 'error'
+                  : 'empty';
+              expect(page.snapshot()).toBe(expected);
+              page.publishLiveTransfers(true);
+              expect(page.snapshot()).toBe('present');
+              page.publishLiveTransfers(false);
+              expect(page.snapshot()).toBe(expected);
+              expect(store.getLiveZonePresenceSnapshot()).toBe(false);
+            }
+        }
+  });
+
   it('notifies subscribers only on aggregate change and unsubscribes cleanly', () => {
     const seen: boolean[] = [];
     const snapshot = () => store.getLiveZonePresenceSnapshot();

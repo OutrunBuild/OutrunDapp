@@ -37,7 +37,7 @@ function requireConfig(input: unknown) {
 }
 ```
 
-类型：依赖推断，只为导出与澄清写显式标注。外部 JSON 一律 zod 解码，禁 `JSON.parse(text) as T`：
+类型：依赖推断，只为导出与澄清写显式标注。外部 JSON 用 Zod 解码；公共壳共享的链配置与部署 manifest 由 `lib/web3/chains.ts` 逐字段校验，避免首包加载 Zod。禁 `JSON.parse(text) as T`：
 
 ```ts
 // Good — schema 解码，失败拿到结构化错误

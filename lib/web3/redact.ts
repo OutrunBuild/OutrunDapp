@@ -70,9 +70,9 @@ export function redactingTransport<T extends Transport>(base: T): T {
     const transport = base(config);
     return {
       ...transport,
-      async request(args: Parameters<typeof transport.request>[0]) {
+      async request(...args: Parameters<typeof transport.request>) {
         try {
-          return await transport.request(args);
+          return await transport.request(...args);
         } catch (error) {
           throw redactProviderError(error);
         }

@@ -56,7 +56,7 @@ import { Input } from '@/components/ui/input'
  * same as the Add dialog.
  * Output derivation=reverse of Add: quote = burnLP ÷ lpPerQuote, base = quote ÷ ratio;
  * the two PT pools' ratio=anchor-rate derivation reference (see the ptAnchorRatio note below).
- * LP balance=pol-positions myLp four-pool reference;
+ * LP balance=wallet probe (trade-balances lp legs);
  * same discipline as Add: the quote is a linear-derivation reference estimate; the CTA arms the real
  * pipeline (disconnected=Connect Wallet clickable to toggle connection,
  * connected=Remove runs prepare → Type-4 / wallet_sendCalls).
@@ -127,7 +127,7 @@ export function PoolRemoveLiquidityDialog({
   }, [tx.display])
   const live = useVerseBalances({ verseId, chainId: viewChain, refreshKey: settleTick })
 
-  const lpBalance = live?.lp[pool.pool] ?? pol?.myLp[pool.pool] ?? null
+  const lpBalance = live?.lp[pool.pool] ?? null
   // Exact LP read wins over the float alias whenever the probe landed (float64 can round a
   // real balance upward — a Max prefill re-parsed from it would trip the gate)
   const lpExact = live?.exact.lp[pool.pool] ?? null
@@ -160,7 +160,7 @@ export function PoolRemoveLiquidityDialog({
     lpExact != null
       ? Number.isFinite(lpVal) && toBaseUnits(lpAmount, lpExact.decimals) > lpExact.base
       : lpBalance != null && lpVal > lpBalance
-  // Both balance reads missing (probe not landed/failed and no reference): the amount cannot be
+  // Both balance reads missing (probe not landed/failed): the amount cannot be
   // validated, so the CTA stays closed — submitting would only revert on-chain for gas.
   const lpBalanceUnknown = lpExact == null && lpBalance == null
   const executionReady =

@@ -479,10 +479,12 @@ async function probeVerseBalances(deps: ProbeDeps): Promise<VerseBalances> {
 // Exported for the dedup contract tests (tests/unit/trade-balances-dedup.test.ts).
 const inflightProbes = new Map<string, Promise<VerseBalances>>()
 
-export function sharedVerseProbe(deps: ProbeDeps): Promise<VerseBalances> {
-  const key = `${deps.execChain}:${deps.verseId}:${deps.account}:${deps.uAssetSymbol ?? ''}`
+/** Local refresh counters belong to individual dialogs. Supersede an older run on the
+ *  transition only; including those counters in the key would fragment every later write. */
+export function sharedVerseProbe(deps: ProbeDeps, writeNonce = 0, replace = false): Promise<VerseBalances> {
+  const key = `${deps.execChain}:${deps.verseId}:${deps.account}:${deps.uAssetSymbol ?? ''}:${writeNonce}`
   const existing = inflightProbes.get(key)
-  if (existing) return existing
+  if (existing && !replace) return existing
   const run = probeVerseBalances(deps).finally(() => {
     if (inflightProbes.get(key) === run) inflightProbes.delete(key)
   })
@@ -502,11 +504,11 @@ export function useVerseBalances(input: {
 }): VerseBalances | null {
   const center = useAccountCenter()
   const { execChain } = useVerseExecChain(input.chainId)
-  // The chain is stored WITH the value: the reset effect runs after the commit, so without
-  // this an SSR prop swap would render one frame of the previous chain's balances beside the
-  // new chain's prices.
-  const [balances, setBalances] = useState<{ chain: number; value: VerseBalances } | null>(null)
+  // Match the full read identity before commit: an effect-only reset is too late for Max
+  // and balance gates on the first frame after a wallet, chain, verse or asset change.
   const account = center.address
+  const scope = `${execChain}:${input.verseId}:${account}:${input.uAssetSymbol ?? ''}`
+  const [balances, setBalances] = useState<{ scope: string; value: VerseBalances } | null>(null)
   // The probe rides the chain-scoped browser RPC: the view chain's balances are a wallet-
   // independent read (the connected wallet only lends its address). Without an address the
   // personal slots keep the SSR sample face.
@@ -519,10 +521,10 @@ export function useVerseBalances(input: {
   useEffect(() => {
     setBalances(null)
     retries.current = 0
-  }, [account, execChain, input.verseId])
+  }, [scope])
 
-  // Latest probe wins: a rapid re-trigger's read must not overwrite the newer one's.
-  const seq = useRef(0)
+  // Only a local refresh without a simultaneous page-wide bump needs to replace the run.
+  const previous = useRef<{ scope: string; writeNonce: number; refreshKey?: number } | null>(null)
   const [retryTick, setRetryTick] = useState(0)
   // Any confirmed verse write on this page (another dialog's included) re-reads the batch —
   // balances are shared state across surfaces, the writing component alone must not be the
@@ -531,10 +533,12 @@ export function useVerseBalances(input: {
   useEffect(() => {
     const verseId = input.verseId
     if (!active || account == null || verseId == null) return
-    const run = ++seq.current
+    const last = previous.current
+    const replace = last?.scope === scope && last.writeNonce === writeNonce && last.refreshKey !== input.refreshKey
+    previous.current = { scope, writeNonce, refreshKey: input.refreshKey }
+    let cancelled = false
     let retryTimer: ReturnType<typeof setTimeout> | undefined
     const fail = () => {
-      if (run !== seq.current) return
       setBalances(null)
       retries.current += 1
       // Fast phase doubles from the 2s base; past the budget the slow clock holds the 60s
@@ -548,17 +552,16 @@ export function useVerseBalances(input: {
     }
     void (async () => {
       try {
-        const next = await sharedVerseProbe({
-          execChain,
-          account: account as Hex,
-          verseId,
-          uAssetSymbol: input.uAssetSymbol,
-        })
-        if (run !== seq.current) return
+        const next = await sharedVerseProbe(
+          { execChain, account: account as Hex, verseId, uAssetSymbol: input.uAssetSymbol },
+          writeNonce,
+          replace,
+        )
+        if (cancelled) return
         retries.current = 0
-        setBalances({ chain: execChain, value: next })
+        setBalances({ scope, value: next })
       } catch (error) {
-        if (run !== seq.current) return
+        if (cancelled) return
         // The pin renders as a plain '--'; without the logged error a dead probe is
         // undebuggable after the fact
         const label =
@@ -569,8 +572,11 @@ export function useVerseBalances(input: {
         fail()
       }
     })()
-    return () => clearTimeout(retryTimer)
-  }, [active, account, execChain, input.verseId, input.uAssetSymbol, input.refreshKey, retryTick, writeNonce])
+    return () => {
+      cancelled = true
+      clearTimeout(retryTimer)
+    }
+  }, [scope, active, account, execChain, input.verseId, input.uAssetSymbol, input.refreshKey, retryTick, writeNonce])
 
-  return active && balances?.chain === execChain ? balances.value : null
+  return active && balances?.scope === scope ? balances.value : null
 }

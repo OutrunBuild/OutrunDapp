@@ -9,6 +9,7 @@ import { describe, expect, it, vi } from 'vitest';
 const reads = vi.hoisted(() => ({
   calls: [] as string[],
   personal: [] as string[],
+  endpoint: 'https://api.studio.thegraph.com/query/1/test-chain/1.0.0',
 }));
 
 const verse = {
@@ -74,7 +75,7 @@ vi.mock('@/lib/web3/chains', async (importOriginal) => {
       reads.calls.push(`getChainConfig:${chainId}`);
       return {
         status: 'ok' as const,
-        config: { subgraphEndpoint: `https://graph.example/${chainId}` },
+        config: { subgraphEndpoint: reads.endpoint },
       };
     },
   };
@@ -119,7 +120,9 @@ describe('loadPortfolioConnectedView', () => {
     expect(deck).toBeTruthy();
     expect(deck!.props.ssrSignals).toEqual({ actionCount: 0, claimableVerses: 0 });
     expect(deck!.props.ssrActions).toEqual([]);
-    expect(deck!.props.graphEndpoints).toEqual({ 11155111: 'https://graph.example/11155111' });
+    expect(deck!.props.graphEndpoints).toEqual({
+      11155111: 'https://api.studio.thegraph.com/query/1/test-chain/1.0.0',
+    });
     expect(deck!.props.verseHeads).toHaveLength(1);
     expect((deck!.props.verseHeads as Array<{ id: string }>)[0]!.id).toBe('7');
   });
@@ -130,6 +133,23 @@ describe('loadPortfolioConnectedView', () => {
     const tree = await loadPortfolioConnectedView('en');
     expect(findAll(tree, PortfolioZoneTabs)).toHaveLength(1);
     spy.mockRestore();
+  });
+
+  it.each([
+    'https://gateway.thegraph.com/api/example/subgraphs/id/1',
+    'https://api.studio.thegraph.com/query/1/test-chain/1.0.0?key=example',
+    'https://user:example@api.studio.thegraph.com/query/1/test-chain/1.0.0',
+    'not a URL',
+  ])('keeps non-public or unusable endpoints server-side: %s', async (endpoint) => {
+    const previous = reads.endpoint;
+    try {
+      reads.endpoint = endpoint;
+      const tree = await loadPortfolioConnectedView('en');
+      const deck = findAll(tree, PortfolioZoneTabs)[0];
+      expect(deck!.props.graphEndpoints).toEqual({ 11155111: null });
+    } finally {
+      reads.endpoint = previous;
+    }
   });
 
   it('rejects an invalid locale without reading anything', async () => {

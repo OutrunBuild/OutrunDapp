@@ -187,10 +187,10 @@ export async function VerseTradeDesk({
           uAssetSymbol={verse.raiseAsset}
           price={stats.price ?? 0}
           uAssetUsd={await getAssetUsdPrice(verse.raiseAsset)}
-          memecoinBalance={pol?.myMemecoin ?? null}
-          uAssetBalance={pol?.myUAsset ?? null}
+          memecoinBalance={null}
+          uAssetBalance={null}
           reserves={reserves ?? []}
-          reserveBalance={pol?.myReserve ?? null}
+          reserveBalance={null}
           pol={pol}
           viewChain={verse.chainId}
         />

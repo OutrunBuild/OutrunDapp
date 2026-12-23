@@ -1,9 +1,4 @@
-import {
-  getAssetUsdPrice,
-  type Locale,
-  type Staking,
-  type Verse,
-} from '@/lib/data/site-data'
+import type { Locale, Staking, Verse } from '@/lib/data/site-data'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 
 import { CopyAddress } from '../global/copy-address'
@@ -27,13 +22,14 @@ import { PendingDeployment } from './pending-deployment'
  * consistent with the DAO panel's head row. Exchange-rate stat is VaultRateStat — a client
  * shell that overrides the SSR snapshot with the probe's live vault rate when connected.
  */
-export async function VaultPanel({
+export function VaultPanel({
   locale,
   verse,
   staking,
   myMemecoin,
   initialView,
   price,
+  uAssetUsd,
 }: {
   locale: Locale
   verse: Verse
@@ -44,12 +40,13 @@ export async function VaultPanel({
   initialView?: 'withdraw'
   /** Main-pool memecoin price quoted in the raise asset (Total staked USD hint); null=no price read */
   price: number | null
+  /** Raise-asset USD sample, read by the panel builder (null = feed missing, slots hide). */
+  uAssetUsd: number | null
 }) {
   const copy = getCopy(locale).verseDesk
   const shareSymbol = `s${verse.symbol}`
   // Total staked USD: the price is quoted in uAsset, so the fiat leg is stake × price × uAssetUsd
   // (same conversion as the Tokenization panel); any missing leg hides the hint.
-  const uAssetUsd = await getAssetUsdPrice(verse.raiseAsset)
   const totalStakedUsd =
     staking != null && price != null && uAssetUsd != null
       ? staking.totalStaked * price * uAssetUsd
@@ -118,10 +115,10 @@ export async function VaultPanel({
             symbol={verse.symbol}
             shareSymbol={shareSymbol}
             assetsPerShare={staking.assetsPerShare}
-            claimableTotal={staking.claimableTotal}
-            myShares={staking.myShares}
+            claimableTotal={null}
+            myShares={null}
             myMemecoin={myMemecoin}
-            pendingRedeems={staking.pendingRedeems}
+            pendingRedeems={null}
             governanceChain={verse.governanceChain}
             governanceChainName={verse.governanceChainName}
             viewChain={verse.chainId}

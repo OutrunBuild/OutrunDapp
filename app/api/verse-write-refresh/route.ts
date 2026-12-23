@@ -1,0 +1,74 @@
+import { refreshVerseAfterWrite } from '@/lib/data/write-refresh';
+import { CHAIN_IDS } from '@/lib/web3/chains';
+import { parseVerseIdParam } from '@/lib/web3/verse-id';
+
+// Post-write convergence trigger. Runs the same orchestration the old bound Server Action
+// ran, over a plain POST fetch: independent of the per-client Server Action queue, so a
+// slow tab read in flight cannot delay invalidation past the write. Parameters are
+// validated before any cache is touched (registered chain, canonical verse id, hash shape,
+// stage-only enum); the handler itself only ever invalidates/primes public verse caches
+// and recomputes that verse's derived row. The client refreshes its route once this
+// answers — success or failure alike (the .finally in use-tx-center).
+export const dynamic = 'force-dynamic';
+
+// Single-flight per verse: this endpoint is unauthenticated by design (it only ever
+// invalidates/primes public caches and recomputes a derived row from chain/graph reads),
+// so repeated POSTs must not amplify into repeated gate polls + cache drops + recompute
+// fan-outs. Concurrent triggers for the same verse share one run; a short cooldown after
+// it settles absorbs duplicate deliveries (double-tap writes, retry storms).
+const REFRESH_COOLDOWN_MS = 5_000;
+const runs = new Map<string, { run: Promise<void>; settledAt: number }>();
+
+async function runRefreshOnce(key: string, input: Parameters<typeof refreshVerseAfterWrite>[0]) {
+  const hit = runs.get(key);
+  if (hit && (hit.settledAt === 0 || Date.now() - hit.settledAt < REFRESH_COOLDOWN_MS)) {
+    await hit.run;
+    return true;
+  }
+  const run = refreshVerseAfterWrite(input).finally(() => {
+    const current = runs.get(key);
+    if (current?.run === run) current.settledAt = Date.now();
+  });
+  runs.set(key, { run, settledAt: 0 });
+  await run;
+  return false;
+}
+
+const TX_HASH_PATTERN = /^0x[0-9a-fA-F]{64}$/;
+
+function badRequest(message: string) {
+  return Response.json({ error: message }, { status: 400 });
+}
+
+export async function POST(request: Request) {
+  let body: unknown;
+  try {
+    body = await request.json();
+  } catch {
+    return badRequest('invalid json');
+  }
+  if (typeof body !== 'object' || body === null || Array.isArray(body)) {
+    return badRequest('invalid body');
+  }
+  const record = body as Record<string, unknown>;
+  const digits = parseVerseIdParam(record.verseId);
+  if (digits == null) return badRequest('invalid verseId');
+  const verseId = digits.replace(/^0+(?=\d)/, '');
+  const { chainId, txHash, stageOnly } = record;
+  if (typeof chainId !== 'number' || !(CHAIN_IDS as readonly number[]).includes(chainId)) {
+    return badRequest('invalid chainId');
+  }
+  if (txHash != null && (typeof txHash !== 'string' || !TX_HASH_PATTERN.test(txHash))) {
+    return badRequest('invalid txHash');
+  }
+  if (stageOnly != null && stageOnly !== 'locked' && stageOnly !== 'refund') {
+    return badRequest('invalid stageOnly');
+  }
+  const coalesced = await runRefreshOnce(`${chainId}:${verseId}`, {
+    chainId,
+    verseId,
+    ...(typeof txHash === 'string' ? { txHash } : {}),
+    ...(stageOnly === 'locked' || stageOnly === 'refund' ? { stageOnly } : {}),
+  });
+  return Response.json({ ok: true, ...(coalesced ? { coalesced: true } : {}) });
+}

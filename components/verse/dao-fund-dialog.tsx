@@ -1,6 +1,5 @@
 import type { Locale, GovernanceAsset } from '@/lib/data/site-data'
 
-import { Button } from '@/components/ui/button'
 import { Dialog, DialogTrigger } from '@/components/ui/dialog'
 
 import { getCopy } from '../global/copy'
@@ -32,56 +31,36 @@ export function DaoDots() {
 }
 
 /**
- * DAO fund breakdown dialog: shows Total Value + multi-asset rows. Trigger = tappable data card
- * with the >>> animated glyph (current/prior
- * treasury, unclaimed rewards). Composition = governance treasury assets + on-chain balances;
- * totals anchored to treasuryUAsset/remainingRewards. The trigger renders as the original
- * chip div (DialogTrigger render pattern); layout by breakpoint: >640px=KPI chip grid,
- * ≤640px=hairline rows (globals.css).
- * actionLabel=bottom primary CTA (claim button of the claimable-details dialog;
- * clicking closes the dialog — no faked on-chain execution).
- * triggerButton=button-trigger variant: the claimable row's trigger
- * area shrinks back to the button itself, the whole row is not a trigger; >>> lives in
- * the button copy — when passed, children is ignored and an outline button (label + DaoDots)
- * renders as the trigger; dialog content unchanged.
+ * DAO fund breakdown dialog: shows Total Value + multi-asset rows for the current/prior
+ * treasury. Trigger = tappable data card with the >>> animated glyph; composition =
+ * governance treasury assets + on-chain balances, totals anchored to treasuryUAsset.
+ * The trigger renders as the original chip div (DialogTrigger render pattern); layout
+ * by breakpoint: >640px=KPI chip grid, ≤640px=hairline rows (globals.css).
  */
 export function DaoFundDialog({
   locale,
   title,
   totalUsd,
   assets,
-  actionLabel,
-  triggerButton,
-  showRegisteredNote = true,
   children,
 }: {
   locale: Locale
   title: string
   totalUsd: number
   assets: GovernanceAsset[]
-  actionLabel?: string
-  triggerButton?: string
-  showRegisteredNote?: boolean
   children?: React.ReactNode
 }) {
   const copy = getCopy(locale).verseDesk
   const common = getCopy(locale).common
   return (
     <Dialog>
-      {triggerButton ? (
-        <DialogTrigger data-slot="button" render={<Button variant="outline" size="sm" />}>
-          {triggerButton}
-          <DaoDots />
-        </DialogTrigger>
-      ) : (
-        /* className must go through the prop channel: when the wrapper carries its own
+      {/* className must go through the prop channel: when the wrapper carries its own
            className, base-ui merging drops the className on the render element
            (cycle-card__hit silently failing = desktop hover glow/cyan outline and the mobile
-           full-row press feedback all dead) */
-        <DialogTrigger nativeButton={false} render={<div />} className="cycle-card__hit">
-          {children}
-        </DialogTrigger>
-      )}
+           full-row press feedback all dead) */}
+      <DialogTrigger nativeButton={false} render={<div />} className="cycle-card__hit">
+        {children}
+      </DialogTrigger>
       <ActionDialogShell
         contentClass="dao-fund-pop"
         glow={false}
@@ -129,23 +108,11 @@ export function DaoFundDialog({
               )
             })}
           </ul>
-          {/* CTA always disabled: no session builder for governance claimReward, dialog not
-              wired; disabled keeps the primary-button skin (cva renders it at the standard 50%
-              disabled grade), interactions gated */}
-          {actionLabel ? (
-            <Button className="swap-panel__cta" disabled>
-              {actionLabel}
-            </Button>
-          ) : null}
           {/* Whitelist-scope footnote: the breakdown only
               covers the governance-registered token registry —
-              treasury balances read treasuryTokenList, claimable rewards read rewardTokenList;
-              unregistered tokens held
-              by the Governor stay off the ledger and are not shown. Rendered only in the two
-              treasury dialogs, not in the unclaimed/claimable dialogs */}
-          {showRegisteredNote ? (
-            <p className="dao-fund-pop__note">{copy.registeredAssetsNote}</p>
-          ) : null}
+              treasury balances read treasuryTokenList; unregistered tokens held
+              by the Governor stay off the ledger and are not shown. */}
+          <p className="dao-fund-pop__note">{copy.registeredAssetsNote}</p>
       </ActionDialogShell>
     </Dialog>
   )

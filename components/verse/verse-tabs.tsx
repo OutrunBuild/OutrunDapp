@@ -1,17 +1,34 @@
 'use client'
 
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { Activity, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 
 import type { Locale } from '@/lib/data/site-data'
+import type { VerseTabData } from '@/lib/data/verse-tab-load'
 
-import { useVerseWriteNonce } from '../global/verse-write-signal'
+import { AccountCenterContext } from '../global/account-center-context'
 import { getCopy } from '../global/copy'
 import { useClaimTabAvailable } from './claim-center'
+import { buildVerseTabPanelClient } from './verse-tab-client'
+import { isAccountMismatched } from './verse-tab-account-strip'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
+import { Button } from '@/components/ui/button'
 
 export type VerseTabKey = 'liquidity' | 'pol' | 'vault' | 'dao' | 'claim'
 
-export type VerseTabLoader = (tab: VerseTabKey) => Promise<ReactNode | null>
+/** Identifiers the tab-data route binds its reads to (validated server-side again). */
+export type VerseTabRequestInfo = {
+  verseId: string
+  chainId: number
+  stage?: 'locked' | 'unlocked'
+  locale: Locale
+  initialView?: 'withdraw'
+  /** Account the SSR payload was read for; a different connected wallet flips the
+   *  panel cache scope (see verse-tab-account-strip.ts). */
+  ssrAccount?: string | null
+}
+
+/** Test/mount injection point: resolves one panel's data without the route fetch. */
+export type VerseTabDataLoader = (tab: VerseTabKey) => Promise<VerseTabData | null>
 
 const TAB_ORDER: readonly VerseTabKey[] = ['liquidity', 'pol', 'vault', 'dao', 'claim']
 
@@ -96,8 +113,12 @@ function panelsFromChildren(
 /**
  * Tab container: Locked/Unlocked detail page = head card (=Overview) + trade desk +
  * Liquidity/POL/Yield Vault/DAO/Claim Center. The initial panel(s) arrive as RSC children;
- * hidden panels are loaded on demand through `loadTab` (a bound server action) and cached in
- * this page's memory, keyed by the page cache scope + account + data-visible write nonce.
+ * hidden panels load on demand from the tab-data route (`/api/verse-tab`, plain fetch) and
+ * cache in this page's memory, keyed by the page/verse/view-chain/locale scope. Route
+ * fetches are independent, so no tab ever waits behind another tab's slow read. A write never unmounts
+ * the active panel: client probes subscribe to the write signal themselves, and when the fresh
+ * server render lands the active hidden panel is refreshed in place (old panel stays mounted
+ * until the fresh node resolves, preserving dialogs/inputs and success feedback).
  * Intent (pointerenter/focus/touchstart) prefetches the hovered tab; after a fast first paint
  * on a network that is not Save-Data/2G, the remaining tabs are prefetched sequentially while
  * idle. A slow or constrained first screen skips the automatic pass and relies on intent/click.
@@ -114,7 +135,8 @@ export function VerseTabs({
   children,
   initialTab,
   claimBadge,
-  loadTab,
+  tabRequest,
+  loadTabData,
   cacheKey = '',
 }: {
   locale: Locale
@@ -122,15 +144,16 @@ export function VerseTabs({
   initialTab?: VerseTabKey
   /** Claim-count badge node for the fifth tab item (null = plain tab) */
   claimBadge?: ReactNode
-  /** Bound server action that renders one hidden panel; absent keeps the legacy eager-children mode (tests/mounts). */
-  loadTab?: VerseTabLoader
+  /** Route identifiers for hidden-panel data; absent keeps the legacy eager-children mode (tests/mounts). */
+  tabRequest?: VerseTabRequestInfo
+  /** Injected data loader (tests); production fetches the tab-data route from `tabRequest`. */
+  loadTabData?: VerseTabDataLoader
   /** Page/verse/view-chain/locale scope; changing it drops the client panel cache. */
   cacheKey?: string
 }) {
   const copy = getCopy(locale)
   const deskCopy = copy.verseDesk
   const claimAvailable = useClaimTabAvailable()
-  const writeNonce = useVerseWriteNonce()
   const [tab, setTab] = useState<VerseTabKey>(initialTab ?? 'liquidity')
   const tabRef = useRef(tab)
   tabRef.current = tab
@@ -149,11 +172,23 @@ export function VerseTabs({
   const childrenRef = useRef(children)
   childrenRef.current = children
   const previousChildrenRef = useRef(children)
-  const scopeKey = `${cacheKey}|${writeNonce}`
-  const previousScopeRef = useRef(scopeKey)
-  const loaderRef = useRef(loadTab)
-  loaderRef.current = loadTab
+  // Direct context read (null-safe outside the provider): the connected wallet identity
+  // scopes the panel cache. A switch to a wallet the cookie does not name (refused cookie)
+  // flips the scope, dropping cached panels instead of mixing two accounts' numbers.
+  const account = useContext(AccountCenterContext)
+  const walletAddress = account?.connected ? account.address : null
+  const accountMismatch = isAccountMismatched(walletAddress, tabRequest?.ssrAccount)
+  const scopeKey = `${cacheKey}|${accountMismatch ? 'account-mismatch' : ''}`
+  const [panelScope, setPanelScope] = useState(scopeKey)
+  const lastScopeRef = useRef(scopeKey)
+  const lastRevisionRef = useRef(serverRevision)
+  const requestRef = useRef(tabRequest)
+  requestRef.current = tabRequest
+  const dataLoaderRef = useRef(loadTabData)
+  dataLoaderRef.current = loadTabData
+  const hasLoader = tabRequest != null || loadTabData != null
   const inflightRef = useRef(new Map<VerseTabKey, Promise<void>>())
+  const controllersRef = useRef(new Map<VerseTabKey, AbortController>())
   const generationRef = useRef(0)
   const sectionRef = useRef<HTMLElement>(null)
   const claimDeepLink = useRef(initialTab === 'claim')
@@ -166,61 +201,77 @@ export function VerseTabs({
     setPanels(next)
   }, [])
 
-  const ensureLoaded = useCallback((key: VerseTabKey): Promise<void> => {
-    const loader = loaderRef.current
-    if (!loader) return Promise.resolve()
-    if (Object.prototype.hasOwnProperty.call(panelsRef.current, key)) return Promise.resolve()
+  const loadNode = useCallback(async (key: VerseTabKey, signal: AbortSignal): Promise<ReactNode | null> => {
+    const injected = dataLoaderRef.current
+    if (injected) {
+      const data = await injected(key)
+      return data ? buildVerseTabPanelClient(data) : null
+    }
+    const request = requestRef.current
+    if (!request) return null
+    const params = new URLSearchParams({
+      verseId: request.verseId,
+      chain: String(request.chainId),
+      tab: key,
+      locale: request.locale,
+    })
+    if (request.stage) params.set('stage', request.stage)
+    if (request.initialView) params.set('initialView', request.initialView)
+    const response = await fetch(`/api/verse-tab?${params.toString()}`, { signal })
+    if (!response.ok) return null
+    const data = (await response.json()) as VerseTabData
+    return buildVerseTabPanelClient(data)
+  }, [])
+
+  const ensureLoaded = useCallback((key: VerseTabKey, force = false): Promise<void> => {
+    if (!requestRef.current && !dataLoaderRef.current) return Promise.resolve()
+    const hasPanel = Object.prototype.hasOwnProperty.call(panelsRef.current, key)
+    if (hasPanel && !force && !failedRef.current[key]) return Promise.resolve()
     const existing = inflightRef.current.get(key)
     if (existing) return existing
     const generation = generationRef.current
-    const nextPending = { ...pendingRef.current, [key]: true as const }
-    pendingRef.current = nextPending
-    setPending(nextPending)
-    if (failedRef.current[key]) {
-      const nextFailed = { ...failedRef.current }
-      delete nextFailed[key]
-      failedRef.current = nextFailed
-      setFailed(nextFailed)
+    if (!hasPanel || failedRef.current[key]) {
+      const nextPending = { ...pendingRef.current, [key]: true as const }
+      pendingRef.current = nextPending
+      setPending(nextPending)
     }
-    const task = (async () => {
-      try {
-        const node = await loader(key)
+    const controller = new AbortController()
+    controllersRef.current.set(key, controller)
+    // Register the run before its cleanup can fire, even if a loader throws synchronously.
+    const task = (async () => loadNode(key, controller.signal))()
+      .catch(() => null)
+      .then((node) => {
         if (generation !== generationRef.current) return
+        inflightRef.current.delete(key)
+        controllersRef.current.delete(key)
         if (node == null) {
-          const nextFailed = { ...failedRef.current, [key]: true as const }
-          failedRef.current = nextFailed
-          setFailed(nextFailed)
-          return
-        }
-        const nextPanels = { ...panelsRef.current, [key]: node }
-        panelsRef.current = nextPanels
-        setPanels(nextPanels)
-      } catch {
-        if (generation !== generationRef.current) return
-        const nextFailed = { ...failedRef.current, [key]: true as const }
-        failedRef.current = nextFailed
-        setFailed(nextFailed)
-      } finally {
-        if (generation === generationRef.current) {
-          inflightRef.current.delete(key)
-          if (pendingRef.current[key]) {
-            const nextPending = { ...pendingRef.current }
-            delete nextPending[key]
-            pendingRef.current = nextPending
-            setPending(nextPending)
+          // Keep the mounted draft/receipt, but hide the stale data and actions until retry.
+          failedRef.current = { ...failedRef.current, [key]: true }
+          setFailed(failedRef.current)
+        } else {
+          setPanelMap({ ...panelsRef.current, [key]: node })
+          if (failedRef.current[key]) {
+            const nextFailed = { ...failedRef.current }
+            delete nextFailed[key]
+            failedRef.current = nextFailed
+            setFailed(nextFailed)
           }
         }
-      }
-    })()
+        if (pendingRef.current[key]) {
+          const nextPending = { ...pendingRef.current }
+          delete nextPending[key]
+          pendingRef.current = nextPending
+          setPending(nextPending)
+        }
+      })
     inflightRef.current.set(key, task)
     return task
-  }, [])
+  }, [loadNode, setPanelMap])
 
   // Server children arrive on the initial render and again after a router.refresh; they are
   // the freshest server-rendered panels and replace any client-cached copy for those keys.
-  // A new children object after mount means a fresh server render: cached hidden panels were
-  // loaded before the server's post-write invalidation/prime may have completed, so drop them
-  // and let the active hidden tab reload from the refreshed server render.
+  // A new children object after mount means a fresh server render: bump the revision so the
+  // active hidden panel refreshes from the post-invalidation server view.
   useEffect(() => {
     if (children == null) return
     const next = { ...panelsRef.current }
@@ -236,45 +287,87 @@ export function VerseTabs({
     if (previousChildrenRef.current !== children) {
       previousChildrenRef.current = children
       // A simultaneous scope change already invalidates the cache; avoid a duplicate reload.
-      const scopeChanged = previousScopeRef.current !== scopeKey
-      if (!scopeChanged && loaderRef.current) {
+      // lastScopeRef is still the previous scope here: the scope effect below runs after this one.
+      const scopeChanged = lastScopeRef.current !== scopeKey
+      if (!scopeChanged && (requestRef.current || dataLoaderRef.current)) {
         setServerRevision((revision) => revision + 1)
       }
     }
-    previousScopeRef.current = scopeKey
   }, [children, scopeKey, setPanelMap])
 
   const invalidation = `${scopeKey}|${serverRevision}`
-  const lastInvalidation = useRef(invalidation)
+
+  // Scope move (view chain / verse / locale): hard reset immediately — rows from the previous
+  // scope must never render beside the new scope. The render-time panelScope guard hides them
+  // before this effect runs.
   useEffect(() => {
-    if (lastInvalidation.current === invalidation) return
-    lastInvalidation.current = invalidation
+    if (lastScopeRef.current === scopeKey) return
+    lastScopeRef.current = scopeKey
     generationRef.current += 1
+    controllersRef.current.forEach((controller) => controller.abort())
+    controllersRef.current.clear()
     inflightRef.current.clear()
     const base = panelsFromChildren(childrenRef.current)
     panelsRef.current = base
     setPanels(base)
+    setPanelScope(scopeKey)
     pendingRef.current = {}
     setPending({})
     failedRef.current = {}
     setFailed({})
-  }, [invalidation])
+  }, [scopeKey])
 
-  // Load the selected tab when it has no panel yet. Retries are user-driven: a failed tab
-  // stays in the unavailable state until its tab is clicked again.
+  // Fresh server render in the same scope (post-write router.refresh): drop inactive cached
+  // panels so they reload fresh on the next visit, keep the active hidden panel mounted, and
+  // refresh it in place so dialogs/forms/success feedback survive while the server data lands.
   useEffect(() => {
-    if (!loaderRef.current) return
+    if (lastRevisionRef.current === serverRevision) return
+    lastRevisionRef.current = serverRevision
+    generationRef.current += 1
+    controllersRef.current.forEach((controller) => controller.abort())
+    controllersRef.current.clear()
+    inflightRef.current.clear()
+    const base = panelsFromChildren(childrenRef.current)
+    const active = tabRef.current
+    const activeInBase = Object.prototype.hasOwnProperty.call(base, active)
+    const hadActivePanel = Object.prototype.hasOwnProperty.call(panelsRef.current, active)
+    const next = { ...base }
+    if (hadActivePanel && !activeInBase) next[active] = panelsRef.current[active]
+    panelsRef.current = next
+    setPanels(next)
+    pendingRef.current = {}
+    setPending({})
+    // A new revision is not a successful retry. Never uncover a previously failed panel
+    // before its replacement has actually arrived.
+    failedRef.current = !activeInBase && failedRef.current[active] ? { [active]: true } : {}
+    setFailed(failedRef.current)
+    if (!activeInBase) void ensureLoaded(active, true)
+  }, [serverRevision, ensureLoaded])
+
+  // Route fetches are independent: a selected tab starts immediately, even while another
+  // tab's read is still in flight. The generation guard in ensureLoaded drops late panels
+  // for abandoned selections; the visible panel always follows the latest click.
+  useEffect(() => {
+    if (!requestRef.current && !dataLoaderRef.current) return
     if (tab === 'claim' && !claimAvailable) return
-    if (Object.prototype.hasOwnProperty.call(panelsRef.current, tab)) return
-    if (failedRef.current[tab]) return
+    if (Object.prototype.hasOwnProperty.call(panelsRef.current, tab) && !failedRef.current[tab]) return
     void ensureLoaded(tab)
   }, [tab, claimAvailable, invalidation, ensureLoaded])
+
+  // Abort every in-flight tab fetch on unmount so a dead page never resolves into state.
+  useEffect(() => {
+    const controllers = controllersRef.current
+    return () => {
+      controllers.forEach((controller) => controller.abort())
+      controllers.clear()
+    }
+  }, [])
 
   // Adaptive background prefetch: only after a fast first paint and only on networks that did
   // not ask to save data; sequential so one hidden panel never stampedes the server. The
   // effect freezes the starting tab/order and stops if the cache generation is invalidated.
   useEffect(() => {
-    if (!loaderRef.current) return
+    if (!requestRef.current && !dataLoaderRef.current) return
     if (!autoPrefetchAllowed(readAutoPrefetchSignals())) return
     let cancelled = false
     let cancelIdle: (() => void) | undefined
@@ -294,11 +387,13 @@ export function VerseTabs({
       let cursor = index
       while (cursor < keys.length) {
         if (cancelled || generationRef.current !== generation) return
+        if (inflightRef.current.size > 0) {
+          await Promise.all(inflightRef.current.values())
+          if (!cancelled && generationRef.current === generation) scheduleNext(cursor)
+          return
+        }
         const key = keys[cursor++]!
-        if (
-          Object.prototype.hasOwnProperty.call(panelsRef.current, key) ||
-          inflightRef.current.has(key)
-        ) {
+        if (Object.prototype.hasOwnProperty.call(panelsRef.current, key) || failedRef.current[key]) {
           continue
         }
         await ensureLoaded(key)
@@ -312,7 +407,7 @@ export function VerseTabs({
       cancelled = true
       cancelIdle?.()
     }
-  }, [ensureLoaded, claimAvailable])
+  }, [ensureLoaded, claimAvailable, invalidation])
 
   // Visibility fallback (outside-the-provider contract): if the claim item is ever withheld
   // while active, the bar must keep a valid selection.
@@ -352,16 +447,15 @@ export function VerseTabs({
     return () => ro.disconnect()
   }, [initialTab])
 
+  // Intent prefetch runs in parallel with any other tab's read now (independent route
+  // fetches); ensureLoaded still dedupes per tab, so hover storms fetch each tab once.
+  const prefetch = (key: VerseTabKey) => {
+    if (key !== tabRef.current) void ensureLoaded(key)
+  }
   const intentPrefetch = (key: VerseTabKey) => ({
-    onPointerEnter: () => {
-      if (key !== tabRef.current) void ensureLoaded(key)
-    },
-    onFocus: () => {
-      if (key !== tabRef.current) void ensureLoaded(key)
-    },
-    onTouchStart: () => {
-      if (key !== tabRef.current) void ensureLoaded(key)
-    },
+    onPointerEnter: () => prefetch(key),
+    onFocus: () => prefetch(key),
+    onTouchStart: () => prefetch(key),
     onClick: () => {
       // A selected tab's toggle emits no value change on a repeat click; a failed current
       // panel still needs a user-driven retry.
@@ -377,38 +471,42 @@ export function VerseTabs({
       if (failedRef.current[next]) void ensureLoaded(next)
       return
     }
-    if (failedRef.current[next]) {
-      const nextFailed = { ...failedRef.current }
-      delete nextFailed[next]
-      failedRef.current = nextFailed
-      setFailed(nextFailed)
-    }
     setTab(next)
     tabRef.current = next
-    if (
-      !Object.prototype.hasOwnProperty.call(panelsRef.current, next) &&
-      !inflightRef.current.has(next)
-    ) {
-      void ensureLoaded(next)
-    }
   }
 
-  const loaded = Object.prototype.hasOwnProperty.call(panels, tab)
-  const loadFailed = failed[tab] === true
-  const busy = loaderRef.current != null && !loaded && !loadFailed
-  let panelContent: ReactNode = null
-  if (loaded) panelContent = panels[tab] ?? null
-  else if (loadFailed) panelContent = <p role="alert">{copy.verse.unavailable}</p>
-  else if (loaderRef.current != null) {
-    panelContent = (
-      <p role="status" aria-live="polite">
-        {copy.common.loading}
-      </p>
-    )
-  } else panelContent = children?.[tab] ?? null
+  const scopeCurrent = panelScope === scopeKey
+  const visiblePanels = scopeCurrent ? panels : panelsFromChildren(children)
+  const visibleFailed = scopeCurrent ? failed : {}
+  const loaded = Object.prototype.hasOwnProperty.call(visiblePanels, tab)
+  const loadFailed = visibleFailed[tab] === true
+  const busy = hasLoader && (loadFailed ? scopeCurrent && pending[tab] === true : !loaded)
+
+  // A failed soft refresh hides the panel (draft preserved underneath); if keyboard focus
+  // was inside it, hiding would drop focus to <body> — move it to the retry control instead.
+  const retryRef = useRef<HTMLButtonElement>(null)
+  const focusWasInPanelRef = useRef(false)
+  useEffect(() => {
+    if (!loadFailed) {
+      focusWasInPanelRef.current = false
+      return
+    }
+    if (!focusWasInPanelRef.current) return
+    focusWasInPanelRef.current = false
+    retryRef.current?.focus()
+  }, [loadFailed])
 
   return (
-    <section ref={sectionRef} className="verse-tabs ax-glow-card" aria-label={deskCopy.tabsGroup}>
+    <section
+      ref={sectionRef}
+      className="verse-tabs ax-glow-card"
+      aria-label={deskCopy.tabsGroup}
+      onFocusCapture={(event) => {
+        if ((event.target as HTMLElement).closest('.verse-tabs__panel')) {
+          focusWasInPanelRef.current = true
+        }
+      }}
+    >
       <ToggleGroup className="verse-tabs__bar" value={[tab]} onValueChange={(value) => selectTab(value[0])}>
         <ToggleGroupItem value="liquidity" {...intentPrefetch('liquidity')}>
           {deskCopy.tabLiquidity}
@@ -429,9 +527,28 @@ export function VerseTabs({
           </ToggleGroupItem>
         ) : null}
       </ToggleGroup>
-      <div className="verse-tabs__panel" data-tab={tab} aria-busy={busy || undefined}>
-        {panelContent}
+      <div className="verse-tabs__panel" data-tab={tab} aria-busy={busy || undefined} hidden={busy || loadFailed}>
+        {/* A DOM hidden ancestor alone cannot hide dialogs portaled into document.body. */}
+        <Activity mode={loadFailed ? 'hidden' : 'visible'}>
+          {visiblePanels[tab] ?? null}
+        </Activity>
       </div>
+      {busy ? (
+        <p className="verse-tabs__panel" role="status" aria-live="polite">{copy.common.loading}</p>
+      ) : loadFailed ? (
+        <div className="verse-tabs__panel" role="alert">
+          <p>{copy.verse.unavailable}</p>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            ref={retryRef}
+            onClick={() => void ensureLoaded(tab, true)}
+          >
+            {copy.common.routeFallback.retry}
+          </Button>
+        </div>
+      ) : null}
     </section>
   )
 }

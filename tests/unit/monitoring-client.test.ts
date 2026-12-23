@@ -51,6 +51,7 @@ beforeEach(() => {
   vi.resetModules();
   vi.unstubAllEnvs();
   vi.clearAllMocks();
+  sentryMock.init.mockReset();
 });
 
 afterEach(() => {
@@ -215,6 +216,49 @@ describe('delayed monitoring bootstrap', () => {
         .integrations([{ name: 'GlobalHandlers' }, { name: 'Breadcrumbs' }])
         .map((one: { name: string }) => one.name),
     ).toEqual(['GlobalHandlers']);
+  });
+
+  it('replays early errors after a transient init failure with one deferred retry', async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal('requestIdleCallback', undefined);
+    vi.stubEnv('NEXT_PUBLIC_SENTRY_DSN', DSN);
+    const mod = await loadMonitoring();
+    sentryMock.init.mockImplementationOnce(() => {
+      throw new Error('SDK unavailable');
+    });
+    mod.startClientMonitoring();
+    const early = new Error('early');
+    window.dispatchEvent(errorEvent({ error: early }));
+    await mod.initializeClientMonitoring();
+    expect(sentryMock.init).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(2000);
+    await vi.dynamicImportSettled();
+    expect(sentryMock.init).toHaveBeenCalledTimes(2);
+    expect(sentryMock.captureException).toHaveBeenCalledExactlyOnceWith(early);
+  });
+
+  it('disposes early listeners after a second failure, but a boundary can still recover', async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal('requestIdleCallback', undefined);
+    vi.stubEnv('NEXT_PUBLIC_SENTRY_DSN', DSN);
+    const mod = await loadMonitoring();
+    const remove = vi.spyOn(window, 'removeEventListener');
+    const fail = () => {
+      throw new Error('offline');
+    };
+    sentryMock.init.mockImplementationOnce(fail).mockImplementationOnce(fail);
+    mod.startClientMonitoring();
+    await mod.initializeClientMonitoring();
+    await vi.advanceTimersByTimeAsync(2000);
+    await vi.dynamicImportSettled();
+    await vi.advanceTimersByTimeAsync(60000);
+    expect(sentryMock.init).toHaveBeenCalledTimes(2);
+    expect(remove).toHaveBeenCalledWith('error', expect.any(Function));
+    expect(remove).toHaveBeenCalledWith('unhandledrejection', expect.any(Function));
+    remove.mockRestore();
+    const crash = new Error('boundary');
+    await mod.captureClientException(crash);
+    expect(sentryMock.captureException).toHaveBeenCalledExactlyOnceWith(crash);
   });
 
   it('initializes on demand for boundary captures and swallows reporting failures', async () => {
