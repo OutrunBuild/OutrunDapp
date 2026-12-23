@@ -124,10 +124,6 @@
       "role": "performance-discipline",
       "readBy": "on-demand"
     },
-    "docs/plans/production-deployment-plan.md": {
-      "role": "production-rollout-plan",
-      "readBy": "on-demand"
-    },
     "docs/page-briefs/README.md": {
       "role": "brief-index",
       "readBy": "on-demand"
@@ -223,14 +219,6 @@
     "components/design-system/contracts/pages.md": {
       "role": "component-pages",
       "readBy": "ui"
-    },
-    "docs/plans/referral-contract-plan.md": {
-      "role": "working-plan",
-      "readBy": "on-demand"
-    },
-    "docs/plans/referral-design.md": {
-      "role": "working-design",
-      "readBy": "on-demand"
     }
   },
   "claims": [

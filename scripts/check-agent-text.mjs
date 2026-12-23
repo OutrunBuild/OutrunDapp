@@ -73,6 +73,7 @@ const SKIP_DIRS = new Set([
   'docs/superpowers',
   'docs/audit',
   'docs/prompts',
+  'docs/plans',
   'docs/prototype',
 ]);
 
