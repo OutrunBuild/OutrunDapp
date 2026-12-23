@@ -124,7 +124,7 @@
       "role": "performance-discipline",
       "readBy": "on-demand"
     },
-    "docs/engineering/production-deployment-plan.md": {
+    "docs/plans/production-deployment-plan.md": {
       "role": "production-rollout-plan",
       "readBy": "on-demand"
     },
@@ -224,11 +224,11 @@
       "role": "component-pages",
       "readBy": "ui"
     },
-    "docs/engineering/referral-contract-plan.md": {
+    "docs/plans/referral-contract-plan.md": {
       "role": "working-plan",
       "readBy": "on-demand"
     },
-    "docs/engineering/referral-design.md": {
+    "docs/plans/referral-design.md": {
       "role": "working-design",
       "readBy": "on-demand"
     }
