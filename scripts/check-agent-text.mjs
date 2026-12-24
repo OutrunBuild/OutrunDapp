@@ -150,20 +150,19 @@ function noCommandTable(root) {
 
 function skillsRegistry(root, registry) {
   const dir = join(root, '.agents/skills');
+  if (!existsSync(dir)) return [];
   // Skills are installed as symlinks into a shared store, so `isDirectory()` is false for
   // them; follow the link instead of dropping the entry.
-  const onDisk = existsSync(dir)
-    ? readdirSync(dir, { withFileTypes: true })
-        .filter((entry) => {
-          try {
-            return statSync(join(dir, entry.name)).isDirectory();
-          } catch {
-            return false;
-          }
-        })
-        .map((entry) => entry.name)
-        .sort()
-    : [];
+  const onDisk = readdirSync(dir, { withFileTypes: true })
+    .filter((entry) => {
+      try {
+        return statSync(join(dir, entry.name)).isDirectory();
+      } catch {
+        return false;
+      }
+    })
+    .map((entry) => entry.name)
+    .sort();
   const listed = [...new Set(registry.skills ?? [])].sort();
   const fails = [];
   for (const name of onDisk) {
@@ -192,6 +191,8 @@ function skillRoutes(root, registry) {
     return [`skill-routes: skills.json is not valid JSON (${error.message})`];
   }
   const fails = [];
+  const skillsDir = join(root, '.agents/skills');
+  const hasSkillsDir = existsSync(skillsDir);
   const registered = [...(registry.skills ?? [])].sort();
   const tabled = Object.keys(table).sort();
   for (const name of registered) {
@@ -202,7 +203,7 @@ function skillRoutes(root, registry) {
     if (!registered.includes(name)) {
       fails.push(`skill-routes: ${name} has triggers but is not in registry.skills`);
     }
-    if (!existsSync(join(root, '.agents/skills', name, 'SKILL.md'))) {
+    if (hasSkillsDir && !existsSync(join(skillsDir, name, 'SKILL.md'))) {
       fails.push(`skill-routes: .agents/skills/${name}/SKILL.md is missing`);
     }
     const entry = table[name];

@@ -54,4 +54,50 @@ describe('agent-text (instructions vs. executable checks)', () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  it('check-agent-text: skips on-disk skill presence when .agents/skills is absent while keeping registry-route parity', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'agent-text-no-skills-dir-'));
+    try {
+      mkdirSync(join(dir, 'scripts/agent-text'), { recursive: true });
+      mkdirSync(join(dir, 'docs'), { recursive: true });
+      writeFileSync(join(dir, '.gitignore'), 'node_modules\n/.agents/skills\n');
+      writeFileSync(join(dir, 'docs/note.md'), '# note\n');
+      writeFileSync(join(dir, 'AGENTS.md'), '# ok\n\nSmall and free of tables.\n');
+      writeFileSync(
+        join(dir, 'scripts/agent-text/skills.json'),
+        JSON.stringify({
+          skills: { alpha: { triggers: ['截图', 'screenshot'], why: 'fixture routing entry' } },
+        }),
+      );
+      writeFileSync(
+        join(dir, 'scripts/agent-text/registry.json'),
+        JSON.stringify({
+          budget: { agentsBytes: 16000, judgmentClaims: 24 },
+          skills: ['alpha'],
+          allowlist: { walletBrand: [] },
+          corpus: { 'AGENTS.md': {}, 'docs/note.md': {} },
+          claims: [{ id: 'k1', disposition: 'judgment', why: 'cannot be decided by a check' }],
+        }),
+      );
+
+      expect(run(['--root', dir])).toContain('agent-text OK');
+
+      writeFileSync(
+        join(dir, 'scripts/agent-text/skills.json'),
+        JSON.stringify({
+          skills: { beta: { triggers: ['截图', 'screenshot'], why: 'mismatched entry' } },
+        }),
+      );
+      let stderr = '';
+      try {
+        run(['--root', dir]);
+      } catch (error) {
+        stderr = String((error as { stderr?: unknown }).stderr ?? '');
+      }
+      expect(stderr).toContain('skill-routes: alpha is registered but has no triggers');
+      expect(stderr).toContain('skill-routes: beta has triggers but is not in registry.skills');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });
