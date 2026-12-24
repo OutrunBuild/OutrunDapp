@@ -24,6 +24,8 @@
     "check:design": "node scripts/check-design-bare-values.mjs",
     "check:contrast": "node scripts/check-design-contrast.mjs",
     "check:freeze": "node scripts/check-design-freeze.mjs",
+    "check:spec": "node scripts/check-spec.mjs",
+    "check:source-drift": "node scripts/check-source-drift.mjs",
     "check:lock-hash": "node scripts/check-lock-hash.mjs",
     "build:cjk-font": "node scripts/build-cjk-font.mjs",
     "check:cjk-font": "node scripts/check-cjk-subset.mjs",

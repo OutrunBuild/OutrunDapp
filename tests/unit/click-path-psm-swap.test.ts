@@ -94,7 +94,7 @@ afterEach(() => {
   H.connected = true;
 });
 
-describe('usePsmSwap: click → confirm.request', () => {
+describe('req.psm.confirmation-reads', () => {
   it('with the pair pre-read, the click costs one probe and the allowance round', async () => {
     const { chain, snap } = psmChain();
     setActiveEip1193Provider(chain.provider as never);

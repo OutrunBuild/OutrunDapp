@@ -1132,7 +1132,7 @@ export function mainPoolPrice(
 
 export type DiscoveryChainOption = {
   chainId: number;
-  /** Chain subgraph configured: false keeps the option listed but disabled (brief B2) */
+  /** Chain subgraph configured: false keeps the option listed but disabled (brief state.data.index-unavailable) */
   available: boolean;
 };
 
@@ -1936,7 +1936,7 @@ async function psmReserveAsset(uAssetSymbol: string): Promise<Asset | null> {
   return null;
 }
 
-// --- faucet (R-07, real RPC data) ---------------------------------------------------------
+// --- faucet (surface.faucet, real RPC data) ---------------------------------------------------------
 
 // Personal values never ride the SSR path — account-scoped reads
 // (balances, claim probes) moved client-side (FaucetSwapDialog reads PSM balances through the

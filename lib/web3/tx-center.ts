@@ -92,7 +92,7 @@ export type TxContext = {
   chainId: number | null;
   /** §6.4: insufficient native balance blocks authorization AND signature requests. */
   gasGate: 'ok' | 'insufficient';
-  // B4: a rejected signature returns to the form; the dialog keeps its own input state.
+  // state.transaction.rejected: a rejected signature returns to the form; the dialog keeps its own input state.
   // Non-null also means the write was broadcast: the cancelled display keys off it, so
   // user-rejected must keep it rather than clear it.
   txHash: string | null;

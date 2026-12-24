@@ -5,7 +5,7 @@
 // through credential-free browser RPC clients — one probe per landed chain, merged by
 // useAllChainLedger into ONE all-chain face (the same seam as the participations scan: personal
 // values never ride the server path; the SSR getters stay accountless). The page is all-chain
-// by contract (brief portfolio.md A3 「本页跨链只读」): what it shows
+// by contract (brief portfolio.md §3 「本页跨链只读」): what it shows
 // never depends on the chain selector — every row carries the chain it lives on, and a
 // chain-bound action executes on its row's chain (the wallet follows silently). Without a
 // connected wallet the hook lands nothing and the SSR samples keep rendering.

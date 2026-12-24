@@ -1,8 +1,8 @@
 # Brief：`/`（产品落地页）
 
-- routes.json ID：R-01
-- 依据：architecture §2；OB:vision.md、ecosystem/business-model.md:5-8、ecosystem/playbooks.md:7-11、ecosystem/audience.md；source map §5.3
-- 产品事实层：product-intent.md R-01
+- surfaces.json ID：surface.home
+- 依据：architecture §2；source.outrunbook.vision、source.outrunbook.ecosystem-business-model:5-8、source.outrunbook.ecosystem-playbooks:7-11、source.outrunbook.ecosystem-audience、source.outrunbook.reference-faq（uAsset 锚定）；source map §5.3
+- 产品事实层：product-intent.md surface.home
 - 实现：`components/home/home-page.tsx`（RSC）
 
 ## 1. 用户任务
@@ -42,21 +42,21 @@
 
 `titleLead`/`titleAccent`/`sub`/`primaryCta`；`kpiBand.{label,tvl,memecoins,users}`；`enginesTitle`/`enginesSub`/`engines[]`（title/description/note）；`mechanism.*`（note/desc 分层+pol/rights）；`lifecycle.*`；`finalTitle`/`finalBody`/`docsCta`；footer 组（`footerStatement`/`footerProtocolLabel`/`footerResourcesLabel`/`footerTagline`/`footerSocialLabel`）。
 
-## 6. 全状态标注（A1–A15、B1–B4）
+## 6. 全状态标注（页面级全局状态与业务边界状态）
 
 | 状态 | 标注 | 说明 |
 |---|---|---|
-| A1 Disconnected | rendered-here | 默认态：页面完全可读，导航连接按钮引导 |
-| A2 Connecting | delegated-to-global-surface | 钱包选择器（GS-3） |
-| A3 Wrong network | N/A（本页无写操作） | — |
-| A4–A7 | N/A（无写操作） | — |
-| A8–A12 | N/A（无交易；交易状态证据链接=GS-4 交易中心） | — |
-| A13 Loading… | rendered-here | 仅站内导航空窗：主 CTA 原地转圈 +「正在加载」（`NavCta`，polite，新路由提交即自动完成）；本页自身内容无 loading 边界，整页 RSC 阻塞直出 |
-| A14 Empty | rendered-here | 指标零值照常显示（0 也是真实状态） |
-| A15 Error | rendered-here | RSC 抛错→`app/error.tsx` 边界重试；指标腿故障不进 A15（`getHomeMetrics` 内 catch→null，静默降级为不可读文案，无带内重试 / aria-live） |
-| B1/B2 | N/A | — |
-| B3 Index lag >120s | N/A（静默降级，无用户可见面——§9/§24） | — |
-| B4 User rejected | N/A（无签名） | — |
+| state.wallet.disconnected Disconnected | rendered-here | 默认态：页面完全可读，导航连接按钮引导 |
+| state.wallet.connecting Connecting | delegated-to-global-surface | 钱包选择器（surface.wallet-selector） |
+| state.wallet.wrong-network Wrong network | N/A（本页无写操作） | — |
+| state.account.connected-eoa、state.account.enabling、state.account.delegated、state.transaction.authorizing | N/A（无写操作） | — |
+| 交易签名至终态（见状态矩阵） | N/A（无交易；交易状态证据链接=surface.transaction-center 交易中心） | — |
+| state.data.loading Loading… | rendered-here | 仅站内导航空窗：主 CTA 原地转圈 +「正在加载」（`NavCta`，polite，新路由提交即自动完成）；本页自身内容无 loading 边界，整页 RSC 阻塞直出 |
+| state.data.empty Empty | rendered-here | 指标零值照常显示（0 也是真实状态） |
+| state.data.error Error | rendered-here | RSC 抛错→`app/error.tsx` 边界重试；指标腿故障不进 state.data.error（`getHomeMetrics` 内 catch→null，静默降级为不可读文案，无带内重试 / aria-live） |
+| state.protocol.paused/state.protocol.undeployed | N/A | — |
+| state.data.index-lag Index lag >120s | N/A（静默降级，无用户可见面——§9/§24） | — |
+| state.transaction.rejected User rejected | N/A（无签名） | — |
 
 ## 7. 可点击主流程
 

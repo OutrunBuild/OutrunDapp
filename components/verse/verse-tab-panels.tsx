@@ -164,7 +164,7 @@ export function LiquidityPanel({
           </li>
         ))}
       </ul>
-      <SourceRef value="docs/page-briefs/source-map.md#M5" />
+      <SourceRef value="docs/page-briefs/source-map.md#source.memeverse.uniswap-v4" />
     </div>
   )
 }
@@ -690,7 +690,7 @@ export function PolPanel({
           </section>
         </div>
       ) : null}
-      <SourceRef value="docs/page-briefs/source-map.md#M14" />
+      <SourceRef value="docs/page-briefs/source-map.md#source.memeverse.hook" />
     </div>
   )
 }
@@ -994,7 +994,7 @@ export function DaoPanel({
           </section>
         ) : null}
       </div>
-      <SourceRef value="docs/page-briefs/source-map.md#M10" />
+      <SourceRef value="docs/page-briefs/source-map.md#source.memeverse.governance" />
     </div>
   )
 }

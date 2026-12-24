@@ -1,7 +1,7 @@
 # Brief：`/memeverse/[verseId]`（Verse 详情单页）
 
-- routes.json ID：R-04（动态 `[verseId]`，= 链上 uint256 verseId；非链上 ID 不进 URL）；asset-flows.md §0 为参与面板组件规范
-- 依据：architecture §2/§7；SPEC-M7 lifecycle-details.md、SPEC-M9 state-machines.md、SPEC-S1 router-and-user-flows.md；OB:memeverse/{lifecycle,genesis,preorder,four-pools}.md；product-intent.md R-04
+- surfaces.json ID：surface.verse（动态 `[verseId]`，= 链上 uint256 verseId；非链上 ID 不进 URL）；asset-flows.md §0 为参与面板组件规范
+- 依据：architecture §2/§7；source.memeverse.lifecycle lifecycle-details.md、source.memeverse.state-machines state-machines.md、source.outstake.router router-and-user-flows.md；source.outrunbook.memeverse-lifecycle、source.outrunbook.memeverse-genesis、source.outrunbook.memeverse-preorder、source.outrunbook.memeverse-four-pools；product-intent.md surface.verse
 - 子规范：交易台+Liquidity 标签=[verse-trade.md](verse-trade.md)；POL+Yield Vault 标签=[verse-yield.md](verse-yield.md)；DAO 标签=[verse-governance.md](verse-governance.md)
 - 实现：`components/verse/verse-page.tsx`（按阶段双形态）+ `components/verse/*`
 
@@ -21,8 +21,8 @@
 | Verse 头卡 | 名称/symbol/阶段徽章（VerseStage）+ Fast Genesis 徽章（fastGenesis 创世 verse）/治理链；无时间读数（创世截止时间承载=推进钮倒计时，见 EndGenesisButton） |
 | 黄昏区（截止后、推进触发前） | 链上阶段仍为 Genesis、参与仍合法且**计入达标判定**（合约只查 stage 不查 endTime——MemeverseLaunchImpl.sol:159-183）；UI 承载=EndGenesisButton 可用性（`end-genesis-button.tsx`：截止一过任何人可触发——达标→锁定、未达标→退款，Fast 且门槛达标可提前触发；gated 态附展示型剩余时间 tick）；参与面板保持可用（仍在创世阶段即产品逻辑，不禁止参与） |
 | 判定面板（threshold-panel） | 双门槛进度条：普通资金与杠杆利息**独立**判断（预购与债务本金不计入，lifecycle.md:35-49）；最低成功额度；**Fast Genesis 状态行**（fastGenesis 创世 verse 专属）：未达标=「任一门槛达标即可提前结束创世，无需等到截止时间」；达标=青色 `verse.fastGenesisReachedLine`（单键整句，标点归 locale 字典；未达标=`verse.fastGenesisNote`，state-machines:33-35/lifecycle.md:52-54） |
-| 当前操作卡（action-panel） | 当前阶段开放的操作集（创世期：参与+预购；退款态：退款领取——按 SPEC-M9 状态机门控，**读链判定不前端硬编码**）；`data-stage` 阶段色 |
-| 参与面板 | **完整规范见 [asset-flows.md](asset-flows.md) §0**（普通创世默认+杠杆切换+预购分配器；直接参与/质押参与）——本页为 EF-1/EF-2 挂载节点 |
+| 当前操作卡（action-panel） | 当前阶段开放的操作集（创世期：参与+预购；退款态：退款领取——按 source.memeverse.state-machines 状态机门控，**读链判定不前端硬编码**）；`data-stage` 阶段色 |
+| 参与面板 | **完整规范见 [asset-flows.md](asset-flows.md) §0**（普通创世默认+杠杆切换+预购分配器；直接参与/质押参与）——本页为 surface.genesis-stake/surface.psm 挂载节点 |
 | 统计面板（stats-panel，仅创世态挂载——locked/unlocked 的指标面由交易台承载） | 全链筹集（omniRaised 跨链合计）/参与地址（omni 合计）/预计市值（`marketCapUsd`：Σ 各落地链按自身阶段贡献（uAsset 计）后 × 当前 uAsset 美元价——创世链=((normal+杠杆本金)×7/10+preorder)，杠杆本金=POLend `getTotalLeveragedDebt`（利息×1e18÷利率），不是杠杆利息、已部署链=本链代币供应×本链主池价、退款链=0（链上定义为 0 而非 null）；任一链缺价或缺供应时该链贡献缺失→合计其余可读链（部分和）；全部链不可读、或 uAsset 美元价读不到时不渲染该槽；与发现卡共用同一推导，`MC:` 标签为 Explore 卡头格式）/你的参与（零参与=未参与文案）；截止时间只落推进钮倒计时（分钟级，<72h 黄/<24h 红） |
 | 触发费分发 | **permissionless 入口**（锁定期起）：任何人触发手续费分发、获执行奖励（主池 uAsset 费 0.25% 当前默认——lifecycle.md:75/playbooks.md:102）；显示可触发状态+预估奖励+手续费提示 |
 | 触发阶段推进 | **permissionless 入口**：阶段推进需链上交易触发、不随时间自动发生（lifecycle.md:51/state-machines:69）——显示当前可推进阶段+触发按钮（手续费由触发者承担；到点未触发则后续操作阻塞，此入口即出口） |
@@ -36,9 +36,11 @@
 
 ## 3. 数据依赖
 
-Verse 元数据/阶段=RPC（阶段变更需链上交易触发——lifecycle.md:51，前端不自动推断）；阈值进度=服务端 Graph/链上配置（stale-while-revalidate 缓存，`chainAggregates` 逐链行——页面渲染链在 verse 落地集内时即时值来自客户端探针）；写后刷新=双层管线（确认后 VerseLiveProvider 探针定向重读 + spec `writeScope`→`refreshVerseAfterWrite` 服务端收敛；参与地址=omni 逐链去重合计）；参与面板数据=asset-flows §0；领取资格=RPC（每地址状态）；时间读数=绝对时间戳。B3 降级不影响阶段判定（以 RPC 为准）。
+Verse 元数据/阶段=RPC（阶段变更需链上交易触发——lifecycle.md:51，前端不自动推断）；阈值进度=服务端 Graph/链上配置（stale-while-revalidate 缓存，`chainAggregates` 逐链行——页面渲染链在 verse 落地集内时即时值来自客户端探针）；写后刷新=双层管线（确认后 VerseLiveProvider 探针定向重读 + spec `writeScope`→`refreshVerseAfterWrite` 服务端收敛；参与地址=omni 逐链去重合计）；参与面板数据=asset-flows §0；领取资格=RPC（每地址状态）；时间读数=绝对时间戳。state.data.index-lag 降级不影响阶段判定（以 RPC 为准）。
 
 ## 4. URL 状态
+
+### req.verse.tab-fallback
 
 路径参数 `[verseId]`；查询参数 `?tab=liquidity|pol|vault|dao|claim`（白名单外回落 liquidity）+ `?action=withdraw`（vault 标签初始视图）+ `?chain=`（**视角链**：命中落地集即该链副本，未注册链=空态+switch 按钮[目标=治理链，治理链未落地则第一落地链]，不静默回落治理链；无参=治理链 canonical；全局页面链的详情页镜像，钱包静默跟随页面链）；`#participate` 锚点（参与面板直达，可分享）。
 
@@ -48,7 +50,7 @@ Verse 元数据/阶段=RPC（阶段变更需链上交易触发——lifecycle.md
 
 ## 6. 全状态标注
 
-A1 rendered-here（只读完整；参与面板引导连接）；A2 delegated-to-global-surface（钱包选择器）；A3 rendered-here（错链禁写：参与/领取禁用+说明）；A4 rendered-here（首次写前启用引导；**三分支**：code 为空→启用引导；code 非空但 implementation 不匹配→「检测到其他应用的启用，需先替换」行内引导；已启用→直付）；A5–A12 delegated（交易中心；参与/领取交易状态）；A13 rendered-here（阶段/进度骨架）；A14 rendered-here（未参与→统计面板「未参与」文案+入口；退款态无记录→说明）；A15 rendered-here（数据失败重试）；B1 rendered-here（Verse 暂停位/池暂停→写操作禁用）；B2 rendered-here（该 Verse 未在当前钱包链部署→引导切换链）；B3 rendered-here（静默降级，阶段以 RPC）；B4 rendered-here（回面板草稿保留）。
+state.wallet.disconnected rendered-here（只读完整；参与面板引导连接）；state.wallet.connecting delegated-to-global-surface（钱包选择器）；state.wallet.wrong-network rendered-here（错链禁写：参与/领取禁用+说明）；state.account.connected-eoa rendered-here（首次写前启用引导；**三分支**：code 为空→启用引导；code 非空但 implementation 不匹配→「检测到其他应用的启用，需先替换」行内引导；已启用→直付）；账户启用、授权与交易状态（见状态矩阵） delegated（交易中心；参与/领取交易状态）；state.data.loading rendered-here（阶段/进度骨架）；state.data.empty rendered-here（未参与→统计面板「未参与」文案+入口；退款态无记录→说明）；state.data.error rendered-here（数据失败重试）；state.protocol.paused rendered-here（Verse 暂停位/池暂停→写操作禁用）；state.protocol.undeployed rendered-here（该 Verse 未在当前钱包链部署→引导切换链）；state.data.index-lag rendered-here（静默降级，阶段以 RPC）；state.transaction.rejected rendered-here（回面板草稿保留）。
 
 ## 7. 可点击主流程（写操作——已接 useTxCenter 真实写路径，type-4 直签 + EIP-1559）
 

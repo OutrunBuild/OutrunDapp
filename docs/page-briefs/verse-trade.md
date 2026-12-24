@@ -1,7 +1,7 @@
 # Brief：Verse 详情页 · 交易台 + Liquidity 标签（Swap 与流动性）
 
-- routes.json ID：R-04 子规范（`/memeverse/[verseId]` 单页；父规范=[verse-overview.md](verse-overview.md)）；分层语气：允许交易台密度
-- 依据：architecture §2/§6/§7；SPEC-M1 swap-flow.md、M2 swap-integration.md、M3 permit2.md、M4 yt-flash-swap.md（仅交易语境）、M5 uniswap-v4.md、M14 MemeverseUniswapHookUpgradeable.sol、M16 referral spec（推荐返佣规则真源）；OB:memeverse/hook.md
+- surfaces.json ID：surface.verse 子规范（`/memeverse/[verseId]` 单页；父规范=[verse-overview.md](verse-overview.md)）；分层语气：允许交易台密度
+- 依据：architecture §2/§6/§7；source.memeverse.swap-flow swap-flow.md、source.memeverse.swap-integration swap-integration.md、source.memeverse.permit2 permit2.md、source.memeverse.yt-flash-swap yt-flash-swap.md（仅交易语境）、source.memeverse.uniswap-v4 uniswap-v4.md、source.memeverse.hook MemeverseUniswapHookUpgradeable.sol、source.memeverse.referral referral spec（推荐返佣规则真源）；source.outrunbook.memeverse-hook
 - 落位：Swap/K 线/统计条=单页交易台持久区（locked/unlocked 态）；流动性=同页 Liquidity 标签（四池=真源口径）；实现 `components/verse/verse-trade-desk.tsx`
 
 
@@ -20,20 +20,20 @@
 | 费率构成展开 | 基础费+动态费（冲击累积）+开池衰减费（开池 50%→1%/15 分钟，hook.md:46）；EWVWAP 豁免效果表述（「让价格回归均衡的交易可豁免动态费」——机制词不上 UI）。**未实装**：Swap 面板现仅单行 Fee，三层构成展开为规范项 |
 | 滑点与下限 | **分语境预填默认值**（常态 0.5%；开池衰减期预填更高默认——低默认会连环 revert），可改；最低到账数量+截止时间（未设拒绝执行）保留。**口径：费率不额外吃滑点**——费在输入侧一次扣除、报价即费后到账量、无 fee-on-fee（swap-flow.md:49-66 一次选费+费后 delta 结算；uniswap-v4.md:70），滑点阈值作用于费后报价，覆盖的是报价→执行间的价格漂移与动态费状态漂移（动态费=per-address/per-pool state，重入防护即为此——swap-flow.md:159,243） |
 | 快捷金额 | Max 按钮（余额全部快捷填入）。Half 按钮=未实装规范项 |
-| 流动性面板 | **四池选择器**（主池 Memecoin/uAsset 默认；POL/uAsset、PT/uAsset、PT/POL 可选）+ 加池/移除（Router `addLiquidity/removeLiquidity`，池无关，min 保护+deadline——SPEC-M5/M14：`beforeAddLiquidityLogic` 仅要求经 Router，不限池）；LP 份额与累计费用（费用领取=Hook `claimFeesCore` 执行入口；余额预览=Router `previewClaimableFees` 只读——swap-integration.md:189-196）；分成说明 LP 恒 65/35（推荐让利只从协议份额切——source-map M16） |
-| 推荐返佣 | 推荐码/链接携带（返佣归属展示）。**未实装**：返佣展示不在本期；referral 机制见 R-06 与 source-map M16，前端待对齐新 Registry 接口 |
+| 流动性面板 | **四池选择器**（主池 Memecoin/uAsset 默认；POL/uAsset、PT/uAsset、PT/POL 可选）+ 加池/移除（Router `addLiquidity/removeLiquidity`，池无关，min 保护+deadline——source.memeverse.uniswap-v4/source.memeverse.hook：`beforeAddLiquidityLogic` 仅要求经 Router，不限池）；LP 份额与累计费用（费用领取=Hook `claimFeesCore` 执行入口；余额预览=Router `previewClaimableFees` 只读——swap-integration.md:189-196）；分成说明 LP 恒 65/35（推荐让利只从协议份额切——source-map source.memeverse.referral） |
+| 推荐返佣 | 推荐码/链接携带（返佣归属展示）。**未实装**：返佣展示不在本期；referral 机制见 surface.referral 与 source-map source.memeverse.referral，前端待对齐新 Registry 接口 |
 | 代币统计条 | 市值/流动性/24h 成交量/持有人数/总供应（Graph+主池价计算）——memecoin 交易信任信号 |
 | 合约地址 | CA 地址+复制按钮（图表区下方） |
 | K 线图 | Memecoin/uAsset 主池价格 K 线（OHLC）：粒度切换（7 档，含 15m/4h/1w）；保护窗区间标注为暂停交易段=未实装规范项（窗口内无成交）；成交懒加载；reduced-motion 下无动画只静态渲染；当前数据层 `candles=[]`、`fineCandles=null`（Graph 聚合未接线），无数据时不渲染蜡烛 |
-| 池信息卡 | 四池概览（TVL/24h 量）；**池卡 APR=7 天 LP 费用年化**：子图 lp 费用 7 天窗口逐池逐币求和（`getPoolLpFeesSince`，币对发现池、5 分钟桶化窗口沿金库 APR 同惯例；读取=小时桶实体 `PoolFeeHourData` 优先（索引时聚合、O(窗口) 行），子图未部署该实体时自动回退窗口内 `PoolFee(kind=lp)` 原始事件分页（O(事件)、25 页上限），实体部署后不再使用该回退）÷ 本池 TVL（两侧同 uAsset 计价，无需 USD 样本）×365/7（`poolFeeApr7d`）；窗口无费用=诚实 0%，子图失败/池无行=槽位不渲染；币价不可得=整槽 null（部分费用和不得冒充 APR）；分子=LP 实得份额（费用 65/35 分账中 LP 恒得 65%——source-map M16），非毛费用；窗口内费用按当前池价折算（市场通行近似，子图无逐事件 USD 计价）；24h 量仍空槽（等索引化 PoolSwap 历史） |
+| 池信息卡 | 四池概览（TVL/24h 量）；**池卡 APR=7 天 LP 费用年化**：子图 lp 费用 7 天窗口逐池逐币求和（`getPoolLpFeesSince`，币对发现池、5 分钟桶化窗口沿金库 APR 同惯例；读取=小时桶实体 `PoolFeeHourData` 优先（索引时聚合、O(窗口) 行），子图未部署该实体时自动回退窗口内 `PoolFee(kind=lp)` 原始事件分页（O(事件)、25 页上限），实体部署后不再使用该回退）÷ 本池 TVL（两侧同 uAsset 计价，无需 USD 样本）×365/7（`poolFeeApr7d`）；窗口无费用=诚实 0%，子图失败/池无行=槽位不渲染；币价不可得=整槽 null（部分费用和不得冒充 APR）；分子=LP 实得份额（费用 65/35 分账中 LP 恒得 65%——source-map source.memeverse.referral），非毛费用；窗口内费用按当前池价折算（市场通行近似，子图无逐事件 USD 计价）；24h 量仍空槽（等索引化 PoolSwap 历史） |
 
 桌面：Swap+K 线左（大）+池信息右；流动性 Tab 切换。移动：Tab（Swap/流动性/池信息）纵排，K 线 390px 折叠展开。密度=高（全站密度天花板之一，交易台密度允许）。
 
 ## 3. 数据依赖
 
-报价=RPC（quoter，客户端实时；失效重报）；费率预估=Hook 读链（动态费参数 owner 可调，**不写死默认值**——显示读链值）；池数据/K 线 OHLC/历史=Graph（RSC+B3 静默降级：K 线隐藏陈旧历史段、不假造蜡烛；粒度「同步中」标记=粒度可用性提示，非 B3 状态）；LP 份额/费用=RPC（实时）；返佣/折扣=Registry 读链（未接线，待对齐新 Registry 接口）。
+报价=RPC（quoter，客户端实时；失效重报）；费率预估=Hook 读链（动态费参数 owner 可调，**不写死默认值**——显示读链值）；池数据/K 线 OHLC/历史=Graph（RSC+state.data.index-lag 静默降级：K 线隐藏陈旧历史段、不假造蜡烛；粒度「同步中」标记=粒度可用性提示，非 state.data.index-lag 状态）；LP 份额/费用=RPC（实时）；返佣/折扣=Registry 读链（未接线，待对齐新 Registry 接口）。
 
-渲染边界：Swap/流动性表单=Client 岛；池信息 RSC。全部写操作经 Kernel 原子 batch（§6.3 固定顺序：approval→beginAccountSession→swap/swapWithPermit2→endAccountSession）；**会话由前端自动包裹、对用户不可见**（OB:memeverse/hook.md:73）——无显式 session UI，但需呈现「交易以智能账户原子执行」的信任说明。
+渲染边界：Swap/流动性表单=Client 岛；池信息 RSC。全部写操作经 Kernel 原子 batch（§6.3 固定顺序：approval→beginAccountSession→swap/swapWithPermit2→endAccountSession）；**会话由前端自动包裹、对用户不可见**（source.outrunbook.memeverse-hook:73）——无显式 session UI，但需呈现「交易以智能账户原子执行」的信任说明。
 
 ## 4. URL 状态
 
@@ -45,7 +45,7 @@ swap.rate-note（报价为参考价，不保证成交）/ fee.dynamic（动态�
 
 ## 6. 全状态标注
 
-A1 rendered-here（报价可看不可交易）；A3 rendered-here（错链禁交易）；A4 rendered-here（智能账户门槛——hook.md:73；**三分支**：普通 EOA→启用引导；implementation 不匹配→「先替换」行内引导；已启用→直付）；A5–A7 delegated；A8–A12 delegated（交易中心：报价→审阅→状态中心全流程）；A13 rendered-here（报价/池数据骨架）；A14 rendered-here（零余额输入态+获取入口**按阶段指向**：创世期→参与面板资产入口；锁定/解锁期→Portfolio 面值兑换与跨链）；A15 rendered-here（报价失败重试）；B1 rendered-here（**保护期=交易时间门控**（publicSwapResumeTime），非合约暂停位：窗口内 Swap 禁用+说明；**移除流动性与赎回保持开放**；**加池保守禁用**〔spec 留有产品口子——state-machines:62-63〕；真正的 hook/launcher Pausable 暂停位另列文案「协议暂停」——genesis.md:45-48，六步退出第 2 步依赖此通道，不得一并禁用）；B2 rendered-here；B3 rendered-here（历史/深度降级，交易不依赖）；B4 rendered-here（回面板草稿保留）。
+state.wallet.disconnected rendered-here（报价可看不可交易）；state.wallet.wrong-network rendered-here（错链禁交易）；state.account.connected-eoa rendered-here（智能账户门槛——hook.md:73；**三分支**：普通 EOA→启用引导；implementation 不匹配→「先替换」行内引导；已启用→直付）；state.account.enabling、state.account.delegated、state.transaction.authorizing delegated；交易签名至终态（见状态矩阵） delegated（交易中心：报价→审阅→状态中心全流程）；state.data.loading rendered-here（报价/池数据骨架）；state.data.empty rendered-here（零余额输入态+获取入口**按阶段指向**：创世期→参与面板资产入口；锁定/解锁期→Portfolio 面值兑换与跨链）；state.data.error rendered-here（报价失败重试）；state.protocol.paused rendered-here（**保护期=交易时间门控**（publicSwapResumeTime），非合约暂停位：窗口内 Swap 禁用+说明；**移除流动性与赎回保持开放**；**加池保守禁用**〔spec 留有产品口子——state-machines:62-63〕；真正的 hook/launcher Pausable 暂停位另列文案「协议暂停」——genesis.md:45-48，六步退出第 2 步依赖此通道，不得一并禁用）；state.protocol.undeployed rendered-here；state.data.index-lag rendered-here（历史/深度降级，交易不依赖）；state.transaction.rejected rendered-here（回面板草稿保留）。
 
 ## 7. 可点击主流程
 

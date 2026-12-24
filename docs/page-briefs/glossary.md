@@ -11,7 +11,7 @@
 | 锚定 | 锚定：1 枚 uAsset 始终对应 1 单位底层资产价值。**限定语必带**：UETH/UBNB 随 ETH/BNB 价格波动，是 ETH/BNB 计价的稳定凭证，不是法币稳定币（uasset.md:13-15） | anchored 1:1; UETH/UBNB track ETH/BNB, not fiat | OB-沿用 |
 | 面值兑换（PSM 门） | **直接参与**（面板路径名；uAsset 直付与面值直兑为一路径，支付资产下拉区分）/ 面值兑换（独立语境）：储备资产与 uAsset 1:1 双向兑换，即换即结清，无仓位无债务 | Direct (pay uAsset or reserve at par) / par swap (1:1, instant, no position) | 费率=兑换费（双向各约 0.1%，可调上限 1%，以界面显示为准） |
 | 创世质押（CDP 门） | **质押参与**（面板路径名，同资产可有多个生息来源）/ 创世质押（机制语境）：存入生息资产按面值铸出等值 uAsset，抵押继续生息，留仓位随时可赎 | Stake / genesis staking | 界面用词 stake；三无：无利息、无清算、无到期 |
-| 赎回（redeem） | 赎回：按比例双腿销债取回抵押生息资产（全赎=归还等值 uAsset；部分赎回剩余仓位存续）。**唯一减借路径，无增借入口**（合约无 drawUAsset，SPEC-S2 accounting.md:50） | Redeem (proportional two-leg; only debt-reduction path) | SPEC-S2 accounting.md:50 |
+| 赎回（redeem） | 赎回：按比例双腿销债取回抵押生息资产（全赎=归还等值 uAsset；部分赎回剩余仓位存续）。**唯一减借路径，无增借入口**（合约无 drawUAsset，source.outstake.accounting accounting.md:50） | Redeem (proportional two-leg; only debt-reduction path) | source.outstake.accounting accounting.md:50 |
 | 仓位（CDP position） | 仓位：记录你抵押的生息资产与未偿 uAsset 债务；大白话口径「无到期、当前零利率（治理可调）、无清算、随时可赎、需主动操作」 | Position (no maturity, redeem anytime manually) | 无到期、随时可赎 |
 | 储蓄（USR） | 储蓄：闲置 uAsset 存入金库生息，随存随取 | Savings | 三金库 suETH/suUSD/suBNB |
 | suToken | 储蓄份额（suETH/suUSD/suBNB），份额价格随币种利率增长 | Savings share (suETH/suUSD/suBNB) | 三金库 |
@@ -56,7 +56,7 @@
 | 动态费率 | 动态费率：让价格回归均衡的交易付基础费；制造波动的交易按冲击累积加费 | Dynamic fee | OB-沿用；verse 详情页交易台允许交易台密度表述 |
 | 开池衰减费 | 开池期费率：默认 50% 起、15 分钟内衰减到 1% | Opening fee decay | OB-沿用 |
 | 授权（Permit2/approve） | 授权（界面只说「授权」或「授权扣取」） | Approve | Permit2 不上 UI |
-| 推荐返佣 | 推荐返佣：LP 费恒 65/35；一笔 swap 有推荐人时（前端为这一笔带的地址，没带才用该链上的绑定）按档位从协议费让利（推荐返佣＋被推荐人折扣，总让利 5/10/15%） | Referral rebates and discounts | 机制以 Memeverse referral spec 为准（source-map M16） |
+| 推荐返佣 | 推荐返佣：LP 费恒 65/35；一笔 swap 有推荐人时（前端为这一笔带的地址，没带才用该链上的绑定）按档位从协议费让利（推荐返佣＋被推荐人折扣，总让利 5/10/15%） | Referral rebates and discounts | 机制以 Memeverse referral spec 为准（source-map source.memeverse.referral） |
 | 执行者奖励 | 执行奖励：任何人触发手续费分发，获主池 uAsset 费的 0.25%（当前默认） | Executor reward | OB-沿用 |
 | 滑点保护 | 最低到账数量 + 截止时间（未设会被拒绝；报价≠保证成交） | Slippage protection | OB-沿用 |
 

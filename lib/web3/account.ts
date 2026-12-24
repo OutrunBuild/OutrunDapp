@@ -33,7 +33,7 @@ export type AccountEvent =
 /**
  * Total transition function: an event that is meaningless in the current state leaves the
  * state unchanged (never throws, never invents a tenth state).
- * - reject-authorization returns to Connected EOA (B4: refusal is not an error, the form
+ * - reject-authorization returns to Connected EOA (state.transaction.rejected: refusal is not an error, the form
  *   keeps its draft; the account simply never left plain-EOA standing).
  * - chain-changed drops delegation standing back to Connected EOA: delegation is
  *   chain-specific (§6.3), so a new chain must be re-evaluated from eth_getCode.
@@ -52,7 +52,7 @@ export function advanceAccount(state: AccountState, event: AccountEvent): Accoun
       return state;
     case 'Authorization requested':
       if (event.type === 'authorization-signed') return 'Authorization signed';
-      // B4 refusal (of the authorization signature itself) keeps plain-EOA standing.
+      // state.transaction.rejected refusal (of the authorization signature itself) keeps plain-EOA standing.
       if (event.type === 'reject-authorization') return 'Connected EOA';
       return state;
     case 'Authorization signed':

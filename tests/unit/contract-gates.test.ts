@@ -69,7 +69,241 @@ const classTree = (dir: string, css: string, pattern: string) => {
   );
 };
 
+function sourceMap(memeverse: string, outstake = memeverse, book = memeverse) {
+  return [
+    '| Memeverse | `' + memeverse + '` |',
+    '| OutStake | `' + outstake + '` |',
+    '| OutrunBook | `' + book + '` |',
+    '| source.memeverse.swap | `swap.md` | swap |',
+    '| source.outstake.psm | `psm.md` | psm |',
+  ].join('\n');
+}
+
 describe('contract gates (design bare values / contrast / design docs / architecture compliance / CJK font subset / CJK copy literals / copy punctuation / subgraph test coverage / subgraph network mapping / CSS class usage / IDREF targets / numeric input contract / lock hash / comment narrative)', () => {
+  it('links surfaces, sources, states and requirement suites', () => {
+    expect(run('check-spec.mjs')).toContain('spec OK');
+  });
+
+  it('rejects misbound specs, incomplete coverage and invalid references', () => {
+    const root = mkdtempSync(join(tmpdir(), 'spec-'));
+    const briefs = join(root, 'docs/page-briefs');
+    try {
+      mkdirSync(join(root, 'tests/unit'), { recursive: true });
+      mkdirSync(join(root, 'components/design-system'), { recursive: true });
+      mkdirSync(briefs, { recursive: true });
+      const write = (file: string, text: string) =>
+        writeFileSync(join(briefs, file), text.replaceAll('\n', '\r\n'));
+      write('source-map.md', sourceMap('a'.repeat(40)));
+      write('outrunbook-hashes.txt', 'b'.repeat(64) + '  vision.md');
+      write('state-catalog.md', '| state.data.error | error |');
+      writeFileSync(
+        join(root, 'components/design-system/state-matrix.md'),
+        '| state.data.error | retry |',
+      );
+      write(
+        'state-coverage-matrix.md',
+        '| 状态 | / | GS |\n|---|---|---|\n| state.data.error | ● | – |',
+      );
+      const home = {
+        id: 'surface.home',
+        kind: 'route',
+        path: '/',
+        spec: 'home.md',
+        sources: ['source.memeverse.swap'],
+      };
+      const flow = {
+        id: 'surface.swap',
+        kind: 'embedded-flow',
+        path: null,
+        spec: 'flows.md#2',
+        mountPoints: ['surface.home'],
+        sources: ['source.outstake.psm'],
+      };
+      const index = (entries: unknown[]) => write('surfaces.json', JSON.stringify({ entries }));
+      index([home, flow]);
+      write(
+        'flows.md',
+        '## 1. Other\n- surfaces.json ID：surface.home\n## 2. Swap\n- surfaces.json ID：surface.swap',
+      );
+      const requirement = '### req.page.retry\nRetry once. A4 纸张 [proof](#retry)';
+      write('home.md', '- surfaces.json ID：surface.home\n' + requirement);
+      const test = join(root, 'tests/unit/home.test.ts');
+      writeFileSync(test, "describe('req.page.retry', function () { it('retries', run); });");
+      expect(runIn(root, 'check-spec.mjs')).toContain('spec OK');
+      expect(failureStderr(root, 'check-source-drift.mjs')).toContain('Unverified');
+      write(
+        'home.md',
+        [
+          requirement,
+          requirement,
+          'state.data.typo',
+          'source.memeverse.missing',
+          'surface.absent',
+          '| R-04 | legacy |',
+        ].join('\n'),
+      );
+      write('state-coverage-matrix.md', '');
+      writeFileSync(
+        join(root, 'components/source.tsx'),
+        'docs/page-briefs/source-map.md#state.data.error',
+      );
+      writeFileSync(test, "describe.skip('req.page.retry', () => {});");
+      index([
+        { ...home, sources: [] },
+        { ...flow, spec: 'flows.md#1', mountPoints: ['surface.swap'] },
+        { ...home, id: 'surface.other', spec: 'missing.md', sources: ['source.'] },
+        { ...flow, id: 'surface.orphan', mountPoints: [] },
+      ]);
+      const errors = failureStderr(root, 'check-spec.mjs');
+      for (const error of [
+        'duplicate req.page.retry',
+        'missing suite for req.page.retry',
+        'invalid host surface.swap',
+        'missing.md',
+        'missing host',
+        'duplicate route /',
+        'missing sources',
+        'invalid source source.',
+        'owner mismatch',
+        'state.data.typo',
+        'source.memeverse.missing',
+        'surface.absent',
+        'legacy R-04',
+        'missing coverage state.data.error',
+        'invalid source state.data.error',
+      ]) {
+        expect(errors).toContain(error);
+      }
+      writeFileSync(join(root, 'components/design-system/state-matrix.md'), '| T2 | legacy |');
+      write(
+        'state-coverage-matrix.md',
+        '| 状态 | /other | GS |\n|---|---|---|\n| state.data.error | – | – |\n| state.data.error | ○ | – |',
+      );
+      const matrix = failureStderr(root, 'check-spec.mjs');
+      for (const error of ['route columns', 'duplicate coverage', 'no rendering', 'legacy T2'])
+        expect(matrix).toContain(error);
+      write('outrunbook-hashes.txt', 'invalid');
+      expect(failureStderr(root, 'check-spec.mjs')).toContain('Invalid book hash');
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('rejects skipped and assertion-free requirement cases at runtime', () => {
+    const root = mkdtempSync(join(tmpdir(), 'spec-run-'));
+    try {
+      mkdirSync(join(root, 'tests/unit'), { recursive: true });
+      writeFileSync(join(root, 'tests/setup.ts'), readFileSync(join(repo, 'tests/setup.ts')));
+      writeFileSync(
+        join(root, 'tests/unit/probe.test.ts'),
+        [
+          "import {describe, it, expect} from 'vitest';",
+          "if (false) describe('req.probe.uncollected', () => {});",
+          "describe('req.probe.runtime', function () {",
+          "  it('passes', () => expect(true).toBe(true));",
+          "  it('empty', () => {});",
+          "  it('runtime', ctx => ctx.skip());",
+          "  it.skip('disabled', () => {});",
+          '});',
+        ].join('\n'),
+      );
+      const result = runCapture(root, '../node_modules/vitest/vitest.mjs', [
+        'run',
+        '--config',
+        join(repo, 'vitest.config.mts'),
+        '--no-fsModuleCache',
+      ]);
+      const output = result.stdout + result.stderr;
+      expect(result.status).toBe(1);
+      expect(output).toContain('runtime (skipped)');
+      expect(output).toContain('req.probe.uncollected (not collected)');
+      expect(output).toContain('disabled (skipped)');
+      expect(output).toContain('assertion, but got none');
+      expect(output).toContain('1 passed');
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('verifies pinned blobs and reports changed, missing and independently pinned sources', () => {
+    const root = mkdtempSync(join(tmpdir(), 'spec-git-'));
+    const app = join(root, 'app');
+    const briefs = join(app, 'docs/page-briefs');
+    try {
+      mkdirSync(briefs, { recursive: true });
+      const git = (repo: string, ...args: string[]) =>
+        execFileSync('git', args, {
+          cwd: join(root, repo),
+          encoding: 'utf8',
+          stdio: 'pipe',
+          env: {
+            ...process.env,
+            GIT_DIR: undefined,
+            GIT_WORK_TREE: undefined,
+            GIT_INDEX_FILE: undefined,
+          },
+        }).trim();
+      const snapshot = (repo: string) => {
+        git(repo, 'add', '.');
+        const oid = git(
+          repo,
+          '-c',
+          'user.name=Fixture',
+          '-c',
+          'user.email=fixture@example.invalid',
+          'commit-tree',
+          git(repo, 'write-tree'),
+          '-m',
+          'fixture',
+        );
+        git(repo, 'update-ref', 'HEAD', oid);
+        return oid;
+      };
+      const repos = ['Memeverse', 'OutStake', 'OutrunBook'];
+      const pins = repos.map((repo, index) => {
+        mkdirSync(join(root, repo));
+        git(repo, 'init', '-q');
+        writeFileSync(join(root, repo, ['swap.md', 'psm.md', 'vision.md'][index]!), repo);
+        return snapshot(repo);
+      });
+      const hash = createHash('sha256').update('OutrunBook').digest('hex');
+      const hashes = join(briefs, 'outrunbook-hashes.txt');
+      writeFileSync(hashes, hash + '  vision.md');
+      writeFileSync(
+        join(briefs, 'surfaces.json'),
+        JSON.stringify({
+          entries: [{ id: 'surface.home', spec: 'home.md', sources: ['source.memeverse.swap'] }],
+        }),
+      );
+      writeFileSync(join(briefs, 'home.md'), 'source.outstake.psm');
+      const map = join(briefs, 'source-map.md');
+      const baseline = sourceMap(pins[0]!, pins[1], pins[2]);
+      writeFileSync(map, baseline);
+      expect(runIn(app, 'check-source-drift.mjs')).toContain('Verified 3');
+      writeFileSync(join(root, 'Memeverse/swap.md'), 'changed');
+      const next = snapshot('Memeverse');
+      rmSync(join(root, 'OutStake/psm.md'));
+      snapshot('OutStake');
+      writeFileSync(
+        map,
+        baseline + '\n| source.memeverse.other | `swap.md` @ `' + next + '` | independent |',
+      );
+      const result = runCapture(app, 'check-source-drift.mjs', ['--upstream']);
+      expect(result.stdout).toContain('CHANGED source.memeverse.swap');
+      expect(result.stdout).toMatch(/MISSING source.outstake.psm.*surface.home/);
+      expect(result.stdout).not.toContain('CHANGED source.memeverse.other');
+      writeFileSync(map, baseline.replace(pins[0]!, '0'.repeat(40)));
+      expect(failureStderr(app, 'check-source-drift.mjs')).toContain('Unverified');
+      writeFileSync(map, baseline.replace('swap.md', 'absent.md'));
+      expect(failureStderr(app, 'check-source-drift.mjs')).toContain('missing at baseline');
+      writeFileSync(map, baseline);
+      writeFileSync(hashes, 'a'.repeat(64) + '  vision.md');
+      expect(failureStderr(app, 'check-source-drift.mjs')).toContain('SHA-256 mismatch');
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it('check-design-bare-values: zero bare values in product code', () => {
     expect(run('check-design-bare-values.mjs')).toContain('0 hits');
   });

@@ -1,6 +1,6 @@
 'use client'
 
-// Chain mark for an all-chain portfolio row (brief portfolio.md A3):
+// Chain mark for an all-chain portfolio row (brief portfolio.md §3):
 // the page is all-chain, so a row can come from any landed chain — the official chain logo
 // marks it and the chain name demotes to the hover bubble (the positions table's chain-column
 // grammar). A null chain = SSR sample row: nothing renders.

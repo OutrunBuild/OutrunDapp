@@ -526,7 +526,7 @@ export async function VersePage({
             leverageProgress={verse.leverageProgress}
           />
         </div>
-        <SourceRef value="docs/page-briefs/source-map.md#M7" />
+        <SourceRef value="docs/page-briefs/source-map.md#source.memeverse.lifecycle" />
       </section>
         <div className="verse-workbench" id="participate">
         <section className="workbench-primary ax-glow-card" aria-labelledby="participation-title">

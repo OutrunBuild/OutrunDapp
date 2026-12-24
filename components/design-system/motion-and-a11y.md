@@ -5,7 +5,7 @@
 ### 签名动效（装饰，全站仅此三枚）
 
 - 定义边界：装饰动效只此三枚，其余一切动效必须服务状态反馈；CRT 扫描线/HUD 网格为静态纹理层，非动效。
-- 确认态没有品牌动效：交易 Confirmed（T6）是成功回执的抬升淡入入场（`.tx-success`，`tx-success-in`）；阶段推进与领取成功同样无确认动效。
+- 确认态没有品牌动效：交易 Confirmed（state.transaction.succeeded）是成功回执的抬升淡入入场（`.tx-success`，`tx-success-in`）；阶段推进与领取成功同样无确认动效。
 - **信号脉冲**（`.ax-signal-dot`）：live 指示青点 steps(2) 1.4s 循环（`--signal-pulse-duration`），挂在领取中心「解锁中」状态卡上——live 数据源在场的信号语义。
 - **标题信号失真**（`.ax-fault-title`，五个页面 h1：discovery / create / portfolio / referral / faucet）：8s 周期短促爆窗，静默期完全干净；契约细节见 docs/design-system/components.md 同名条目。
 - **分享组抖动**（`.verse-share__button`）：1.5s 循环 ±2.5px 水平抖动、70% 处回正静默 ~30%；`prefers-reduced-motion: no-preference` 包裹，reduced-motion 下自动停抖；零 glow，纯装饰不承载状态。

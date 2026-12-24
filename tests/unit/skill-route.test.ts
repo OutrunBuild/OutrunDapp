@@ -3,6 +3,7 @@
 // (a hook that prints "no skill" on every turn is pure context cost).
 import { describe, expect, it } from 'vitest';
 import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -24,6 +25,26 @@ const routeInEnv = (args: string[], env: Record<string, string>, input?: string)
   });
 
 describe('skill-route', () => {
+  it('keeps the product workflow reachable with or without a skill and at session start', () => {
+    const guide = 'docs/page-briefs/README.md';
+    const catalog = 'docs/page-briefs/surfaces.json';
+    const instructions = readFileSync(join(repo, 'AGENTS.md'), 'utf8');
+    const entry = instructions.split('\n').find((line) => line.includes(guide));
+    expect(entry).toContain(catalog);
+    expect(readFileSync(join(repo, guide), 'utf8')).toContain('## 行为变更');
+    expect(JSON.parse(readFileSync(join(repo, catalog), 'utf8')).entries.length).toBeGreaterThan(0);
+    for (const output of [
+      route(['--task', '修一下 APR 计算']),
+      route(['--task', '调整发现页排序逻辑，保留原有分页行为']),
+      route(['--task', '新增一个跨链状态弹窗并截图']),
+      route(['--hook'], JSON.stringify({ hook_event_name: 'SessionStart' })),
+      route(['--hook'], JSON.stringify({ prompt: '调整交叉链状态弹窗的截图' })),
+    ]) {
+      expect(output).toContain(guide);
+      expect(output).toContain(catalog);
+    }
+  });
+
   it('routes a UI task with screenshots to the design entry and the browser skill', () => {
     const output = route(['--task', '给经济体卡加一个跨链状态行并截图走查']);
     expect(output).toContain('outrun-design-system');

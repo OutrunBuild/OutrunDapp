@@ -115,13 +115,13 @@ describe('verse detail tab keys — every hand copy equals VERSE_TAB_KEYS', () =
     expect(countWord(line), file).toBe(KEYS.length);
   });
 
-  it('docs/page-briefs/routes.json R-04 responsibility', () => {
-    const file = 'docs/page-briefs/routes.json';
+  it('docs/page-briefs/surfaces.json surface.verse responsibility', () => {
+    const file = 'docs/page-briefs/surfaces.json';
     const { entries } = JSON.parse(read(file)) as {
       entries: { id: string; responsibility: string }[];
     };
-    const entry = entries.find((candidate) => candidate.id === 'R-04');
-    if (!entry) throw new Error('R-04 not found in routes.json');
+    const entry = entries.find((candidate) => candidate.id === 'surface.verse');
+    if (!entry) throw new Error('surface.verse not found in surfaces.json');
     expect(tabCopy(entry.responsibility).keys, file).toEqual(KEYS);
     expect(countWord(entry.responsibility), file).toBe(KEYS.length);
   });

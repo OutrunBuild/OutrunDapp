@@ -5,7 +5,7 @@
 ```markdown
 # Brief：<route>（<页面职责>）
 
-- routes.json ID：R-xx / GS-01 / EF-x
+- surfaces.json ID：`surface.<name>`
 - 依据：architecture §（…）；source map 条目（M…/S…/OutrunBook…）
 
 ## 1. 用户任务（该页存在的理由）
@@ -34,15 +34,17 @@
 |---|---|---|---|
 （术语必须来自定稿 glossary.md，brief 不得新造同义词；glossary 未定稿前本栏标 pending-glossary，定稿后回填）
 
-## 6. 全状态标注（对照 state-catalog.md，逐状态一行）
+## 6. 状态表现（适用范围见 state-coverage-matrix.md）
 | 状态（规范名） | 标注（rendered-here / delegated / N/A(原因)） | 本页可见布局/链接目标（rendered-here 必填） |
 |---|---|---|
-（A1–A15、B1–B4 全列——C 系仅写操作语境；不适用的列 `N/A(原因)`；delegated 必须写明承载面并链接证据。异步状态的 aria-live 与恢复动作以 state-catalog 定义为准，§6 不重复）
+（列页面特有表现；账户形态仅写操作语境；不适用的列 `N/A(原因)`；delegated 必须写明承载面并链接证据。异步状态的 aria-live 与恢复动作以 state-catalog 定义为准，§6 不重复）
 
 ## 7. 可点击主流程（怎么点通）
 - 主流程步骤（编号：用户动作 → 系统响应 → 进入状态）：
 - 写操作注明：真实写路径或未接线状态
 - 完成后出口（回到哪里）：
+
+对可独立改变的关键行为给出「前置条件 → 事件 → 可观察结果」，列正常、边界、失败和保留行为。预期值从真源或独立样例取得。跨文件验收格式见 README。
 
 ## 8. 错误恢复（失败如何恢复）
 - 每类失败（拒签/上链失败/超时/参数无效/网络错误）→ 用户看到什么 + 点什么恢复：
@@ -58,8 +60,8 @@
 
 ## 模板级硬规则
 
-1. **状态无同义词**：只用 state-catalog 规范名（A/B/C 系 + 账户九态子机）。
+1. **状态无同义词**：只用 state-catalog 规范名（全局、边界、账户形态与账户子机）。
 2. **术语无新造**：文案键栏的术语来自定稿 glossary.md；定稿前标 `pending-glossary`。
-3. **链上事实必有 sourceRef**：每个机制事实旁标 source map 条目（M/S/OutrunBook + commit）；写不出 sourceRef 的字段标「依赖冻结 ABI/manifest 后确认」，禁止猜测。
+3. **链上事实必有 sourceRef**：每个机制事实旁标 source map 条目（source 标识 + commit）；写不出 sourceRef 的字段标「依赖冻结 ABI/manifest 后确认」，禁止猜测。
 4. **写操作三件套**：可点击主流程 + 全状态标注 + 错误恢复；缺任一即 brief 不完整。
-5. **每页 N/A 也列全状态表**：审阅者靠完整表格做交叉检查（汇总成 state-coverage-matrix.md）。
+5. **全状态适用性**：维护 state-coverage-matrix.md 对应列。

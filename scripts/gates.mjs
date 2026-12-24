@@ -70,6 +70,16 @@ export const DELIVERY = [
 /** @type {Gate[]} */
 export const MANUAL = [
   {
+    id: 'spec',
+    argv: ['pnpm', 'check:spec', '--base', '<revision>'],
+    why: 'compare requirement removals against the review base',
+  },
+  {
+    id: 'source-drift',
+    argv: ['pnpm', 'check:source-drift', '--upstream'],
+    why: 'verify pinned sources and review local upstream changes with sibling repositories',
+  },
+  {
     id: 'e2e',
     argv: ['pnpm', 'test:e2e'],
     why: 'smoke + axe against a running on-chain server (E2E_BASE_URL); no pixel baseline',

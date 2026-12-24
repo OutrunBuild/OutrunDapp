@@ -10,7 +10,7 @@ import type { ReactNode } from 'react';
 // to the digest — the only server-log correlation id the client ever sees).
 // danger (error / global-error) cards carry role="alert": the boundary swaps the crashed
 // subtree for this card dynamically, and without a live region that insertion is silent
-// (state-catalog A15 requires assertive). neutral (not-found) is a navigation result, not a
+// (state-catalog state.data.error requires assertive). neutral (not-found) is a navigation result, not a
 // dynamic error, so it stays a plain region.
 export function RouteFallback({
   tone,

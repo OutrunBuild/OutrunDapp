@@ -132,7 +132,7 @@ export function VaultPanel({
           note={copy.pendingDeploymentNote}
         />
       )}
-      <SourceRef value="docs/page-briefs/source-map.md#M10" />
+      <SourceRef value="docs/page-briefs/source-map.md#source.memeverse.governance" />
     </div>
   )
 }

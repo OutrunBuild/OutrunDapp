@@ -142,4 +142,4 @@
 | 口径 | 行总额与 Total Assets 计入在途金额；链上余额为零但有在途金额的资产保留一行；清缓存或换设备后在途金额消失是已知降级。 |
 | 状态 | `transit` / `delayed` / `stuck` / `arrived` / `untracked`；`delayed` + `stuck` 为警示态，只由资产卡头状态按钮的 `attention` 态与弹窗说明文字表达，页面级不出警示芯片与页签角标。 |
 | 测试 | `tests/unit/web3/lz-arrival.test.ts`、`tests/unit/web3/cross-chain-transfer-journal.test.ts`、`tests/unit/cross-chain-transfers.test.ts`(+`-ssr`)、`tests/unit/transfer-status-dialog.test.ts`、`tests/unit/transfer-window-host.test.ts`、`tests/unit/cross-chain-status-button.test.ts`、`tests/unit/in-transit-total.test.ts` |
-| 注册 | `docs/design-system/components.md`（KPI 状态带、总资产 hero、新行）、`state-matrix.md` T10 与 `/portfolio`、`docs/page-briefs/portfolio.md` ②、`docs/page-briefs/global-interactions.md` GS-5 |
+| 注册 | `docs/design-system/components.md`（KPI 状态带、总资产 hero、新行）、`state-matrix.md` state.transaction.source-confirmed 与 `/portfolio`、`docs/page-briefs/portfolio.md` ②、`docs/page-briefs/global-interactions.md` surface.message-details |

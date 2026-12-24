@@ -1,5 +1,5 @@
 // Chain filter options: the option set is static chain config, availability comes from the same
-// resolver the subgraph reader uses. An unindexed chain must stay listed but disabled (brief B2),
+// resolver the subgraph reader uses. An unindexed chain must stay listed but disabled (brief state.data.index-unavailable),
 // never silently blank.
 import { describe, expect, it } from 'vitest';
 

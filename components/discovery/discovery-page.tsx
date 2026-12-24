@@ -70,7 +70,7 @@ export async function DiscoveryPage({ locale, searchParams }: DiscoveryPageProps
     ...(mode === 'all' ? {} : { fastGenesis: mode === 'fast' }),
     ...(query ? { query } : {}),
   }
-  // Chain filter options: static config plus the subgraph-availability flag (brief B2 — an
+  // Chain filter options: static config plus the subgraph-availability flag (brief state.data.index-unavailable — an
   // unindexed chain stays listed but disabled, never silently blank).
   const chainOptions = getDiscoveryChainOptions()
   const chainIds = chainOptions.map((option) => option.chainId)

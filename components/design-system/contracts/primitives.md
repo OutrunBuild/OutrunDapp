@@ -34,7 +34,7 @@
 | 用途 | **页面链切换入口之一**（页面链模型：全站唯一链概念=页面链，钱包静默跟随）。触发器显示页面链（`usePageChain`），点击选项 `setPageChain`（页面数据/钱包随之）；**首页/发现页/推荐页/设计系统页不渲染**（纯展示页无交易可切），**Portfolio 也不渲染**（全链页：Bridge From/To、Mint 链芯片、CDP/USR/Exit 行所在链各自选链），其余有交易页面的导航栏都有 |
 | 结构 | 触发器（链图标+链名，无徽章）→ 列表（三测试网平列，无分组；壳层过滤 `deployments/*.json` 测试网子集传入） |
 | 行为 | 选择=`setPageChain(chainId)`（即时、本地、无 RPC 等待——钱包跟随由 PageChainProvider 静默完成，用户无感）；页面链持久化 `outrun:page-chain`（跨页/刷新保留）；详情页由镜像件同步进 `?chain=`。规划口径（未实装）：生产六链分组（主网/测试网） |
-| 状态 | default/hover/focus；当前链行=行尾 Check 图标+`data-active`（active 行 `--or-cyan`）。无恢复期占位/切链 spinner/A8 错链警示（页面链永远是本地已知值，无等待窗口） |
+| 状态 | default/hover/focus；当前链行=行尾 Check 图标+`data-active`（active 行 `--or-cyan`）。无恢复期占位/切链 spinner/state.wallet.wrong-network 错链警示（页面链永远是本地已知值，无等待窗口） |
 | aria | 原生 button 语义列表（DOM 焦点，无 listbox/option 语义）；弹窗可达名=sr-only DialogTitle（`common.switchChain`）；触发器自身可达名=`common.switchChain` · 当前链名（与可见性解耦：≤54rem 折叠为纯图标、`__trigger-current` display:none 时仍播报；链不在候选集时退化为裸 `common.switchChain`，不播报占位「—」）；触发器 `aria-expanded` 由 Dialog 原语注入；规划口径（未实装）：测试网徽章文本化（非纯色块） |
 
 ## 4. TokenPair（代币对展示）
@@ -85,7 +85,7 @@
 | 结构 | 标题 + 一句引导 + 主行动按钮（无装饰方块；`::before` 槽不入结构） |
 | 文案例 | `No POL positions yet` + `Provide liquidity to earn fees` + `Browse memeverse`；交易类错误恢复不归本组件（确认弹窗内的错误行，见 §7.1）；区块级读取失败走 patterns.md §5 error 态——同一结构挂 `data-tone="danger"` + `role="alert"` + Retry（见 components.md「空态 / 读取失败态」行） |
 | 状态 | default；loading 期间不显示（骨架先行）；i18n 双语各自完整 |
-| 成因分叉 | 同一空态可被多种成因触达时必须分因，每支独立的标题+引导+主行动；数据不可用支渲染 error 态（danger 色调 + 人话原因 + Retry），不得断言结果为空（发现页三支：筛选无结果/阶段零数据/数据梯失败）；数据结果空态按 A14 挂 polite 播报区，只包标题+引导，行动留在区域外 |
+| 成因分叉 | 同一空态可被多种成因触达时必须分因，每支独立的标题+引导+主行动；数据不可用支渲染 error 态（danger 色调 + 人话原因 + Retry），不得断言结果为空（发现页三支：筛选无结果/阶段零数据/数据梯失败）；数据结果空态按 state.data.empty 挂 polite 播报区，只包标题+引导，行动留在区域外 |
 | 例外 | 治理链尚未结算创世时，Yield Vault / DAO 标签用 §46 PendingDeployment：这是等待态而非用户可恢复空态，无用户可执行动作，不带主行动按钮 |
 
 ## 13. PageIntro / SectionHeading（页面结构原子 · 已落地）
@@ -94,7 +94,7 @@
 |---|---|---|
 | PageIntro | `.page-intro`（h1 + p ≤66ch，底部黄 2px + 品红 1px 回声；到顶栏间距 4px+24px=28px，四个一级页统一） | 每页一次，唯一 h1 |
 | SectionHeading | `signal-ui.tsx` 导出，`header.section-heading.ax-echo-bar`（`__row` = h2 + aside；description `<p>` 在行下、贴底边框；签名线锚定边框不随描述下沉） | 每个 section 一个 h2，`aside` 放筛选/计数；`id?` 透传 h2 作为 `aria-labelledby` 目标（showcase 六区块由内容元素迁至 h2） |
-| Verse 头部 | `.verse-hero`/`.verse-identity`（verse-page 内联） | （多轮定稿）symbol 大图形（约 198px）绝对定位左侧，文本列 padding 让位：①名称行=ticker 在前（数据等宽 `--text-num-lg`+白主字形（`--color-text`）+大写字距+抖音式错版 text-shadow：青左上/品红右下（`--echo-duo` 自适应偏移，22px 档 ≈1.76px））+name 随后（`--text-lg` 无回声阴影，不抢戏）+徽章右推同行；②描述紧跟名称行（SPEC-M8 ≤255 字节→68ch 约四行）；③底行两端=链信息（左，label 样式：`--text-sm`+大写+0.08em 字距，与描述正文分层；组间 `--space-5`/组内 `--space-2`；链徽章数据源：当前数据层=verse 注册真相 `omnichainIds`（首个=治理链，其余=spoke，无 spoke=整组不渲染），无 per-chain 字段时不渲染链徽章）+社交图标（右，同 flex 行天然同线）；社交=官方品牌图标（`brand-icons.tsx` simple-icons path：X/Discord/Telegram+lucide Globe），顺序 website→x→discord→telegram（repository SOCIAL_ORDER；样本 kind=x）；「Economy overview」标签删除；hero 顶部无 padding（主容器 24px 唯一留白）；底部签名线随阶段双线规律（`data-stage` 驱动 `--stage-color` 主线 + `--stage-next` 回声，与 economy-card 上边缘同律）；四项统计在右列 `.stats-panel` 新卡（Key metrics 2×2） |
+| Verse 头部 | `.verse-hero`/`.verse-identity`（verse-page 内联） | （多轮定稿）symbol 大图形（约 198px）绝对定位左侧，文本列 padding 让位：①名称行=ticker 在前（数据等宽 `--text-num-lg`+白主字形（`--color-text`）+大写字距+抖音式错版 text-shadow：青左上/品红右下（`--echo-duo` 自适应偏移，22px 档 ≈1.76px））+name 随后（`--text-lg` 无回声阴影，不抢戏）+徽章右推同行；②描述紧跟名称行（source.memeverse.registration ≤255 字节→68ch 约四行）；③底行两端=链信息（左，label 样式：`--text-sm`+大写+0.08em 字距，与描述正文分层；组间 `--space-5`/组内 `--space-2`；链徽章数据源：当前数据层=verse 注册真相 `omnichainIds`（首个=治理链，其余=spoke，无 spoke=整组不渲染），无 per-chain 字段时不渲染链徽章）+社交图标（右，同 flex 行天然同线）；社交=官方品牌图标（`brand-icons.tsx` simple-icons path：X/Discord/Telegram+lucide Globe），顺序 website→x→discord→telegram（repository SOCIAL_ORDER；样本 kind=x）；「Economy overview」标签删除；hero 顶部无 padding（主容器 24px 唯一留白）；底部签名线随阶段双线规律（`data-stage` 驱动 `--stage-color` 主线 + `--stage-next` 回声，与 economy-card 上边缘同律）；四项统计在右列 `.stats-panel` 新卡（Key metrics 2×2） |
 
 ## 39. ui 原语 data-binding 契约（components/ui/*.tsx）
 

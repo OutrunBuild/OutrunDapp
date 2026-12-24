@@ -21,6 +21,9 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), '..');
+const specEntry = readFileSync(join(REPO, 'AGENTS.md'), 'utf8')
+  .split('\n')
+  .find((line) => line.includes('docs/page-briefs/README.md'));
 const TABLE = JSON.parse(readFileSync(join(REPO, 'scripts/agent-text/skills.json'), 'utf8')).skills;
 const REGISTRY = JSON.parse(readFileSync(join(REPO, 'scripts/agent-text/registry.json'), 'utf8'));
 
@@ -214,6 +217,7 @@ function renderBlock(hits, id = '') {
     `id: ${id}`,
     '本回合命中的 skill，动手前先读对应文件并加载：',
     ...hits.map((hit) => `- ${hit.name}: ${hit.path}（${hit.why}）`),
+    specEntry,
     '首条回复写明 `SKILL: <名字>` 或 `SKILL: none`。',
     '</skill-routing>',
     '',
@@ -242,6 +246,7 @@ function renderTable() {
       ([name, entry]) => `- ${entry.triggers.slice(0, 3).join('/')} → ${name}`,
     ),
     '动手前跑 `pnpm skill:route --task "<任务>"` 取准确路径；首条回复写 `SKILL: <名字>` 或 `SKILL: none`。',
+    specEntry,
     '</skill-routing>',
     '',
   ].join('\n');
@@ -285,4 +290,5 @@ if (args.includes('--hook')) {
       `\n先加载上面列出的 skill，再动手；首条回复写明 SKILL: ${hits.map((h) => h.name).join(', ')}。`,
     );
   }
+  if (specEntry) console.log(specEntry);
 }

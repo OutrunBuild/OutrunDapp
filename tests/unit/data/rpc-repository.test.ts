@@ -165,7 +165,7 @@ describe('finality / receipts', () => {
   });
 });
 
-describe('R-07 faucet status', () => {
+describe('surface.faucet faucet status', () => {
   it('serves only tokens with dailyLimit>0, probes claim, reads the UUSD PSM pair', async () => {
     const { repo, port } = setup();
     const p = port(11155111);
@@ -222,7 +222,7 @@ describe('R-07 faucet status', () => {
   });
 });
 
-describe('R-06 referral snapshot', () => {
+describe('surface.referral referral snapshot', () => {
   it('reads the rate and per-uAsset pending rebates', async () => {
     const { repo, port } = setup();
     const p = port(11155111);
@@ -239,7 +239,7 @@ describe('R-06 referral snapshot', () => {
   });
 });
 
-describe('R-03 registration preview', () => {
+describe('surface.launch registration preview', () => {
   it('routes the symbol gate to the registration hub chain', async () => {
     const { repo, port } = setup();
     const p = port(REGISTRATION_HUB_CHAIN_ID); // the hub testnet carrying MemeverseRegistrationCenter
@@ -262,7 +262,7 @@ describe('R-03 registration preview', () => {
   });
 });
 
-describe('R-04 verse entitlements and runtime', () => {
+describe('surface.verse verse entitlements and runtime', () => {
   it('getAccountGenesisFunds sums the normal leg and the on-chain leveraged conversion', async () => {
     const { repo, port } = setup();
     const p = port(11155111);
@@ -323,7 +323,7 @@ describe('R-04 verse entitlements and runtime', () => {
   });
 });
 
-describe('R-04 verse financials (preorder ratio / min success / leverage market)', () => {
+describe('surface.verse verse financials (preorder ratio / min success / leverage market)', () => {
   it('maps launcher parameters + fund metadata + POLend lend market (viem struct shapes)', async () => {
     const { repo, port } = setup();
     const p = port(11155111);

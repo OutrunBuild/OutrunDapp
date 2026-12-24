@@ -15,7 +15,7 @@
  * Matured vault withdrawals live in the vault table's redeem column and cycle incentives on
  * the verse page's claim center; neither is a to-do.
  *
- * All-chain (brief portfolio.md A3): rows arrive from every landed chain, each carrying its
+ * All-chain (brief portfolio.md §3): rows arrive from every landed chain, each carrying its
  * chain, and the verse links carry `?chain=` so the verse page opens where the funds are.
  *
  * The zone hides entirely when it has nothing to show.

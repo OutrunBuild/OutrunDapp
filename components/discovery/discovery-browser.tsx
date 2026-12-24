@@ -47,7 +47,7 @@ type DiscoveryBrowserProps = {
   chains: ChainInfo[]
   /** all configured chain ids (filter options; from the page result, never a second pull) */
   chainIds: number[]
-  /** chains without a subgraph endpoint: listed but not selectable (brief B2) */
+  /** chains without a subgraph endpoint: listed but not selectable (brief state.data.index-unavailable) */
   unavailableChainIds: number[]
   /** keyword-search page axis: another Graph page exists under the 20-page cap */
   hasMore: boolean
@@ -286,7 +286,7 @@ export function DiscoveryBrowser({
         }
   // 'none' = the ladder could not answer (an unavailable chain subgraph surfaces as a hard failure
   // on the ranked loader): the block renders the error state — a human reason plus recovery
-  // actions (patterns.md §5, state-matrix D3) — and never a result-shaped "no matches" claim.
+  // actions (patterns.md §5, state-matrix state.data.error) — and never a result-shaped "no matches" claim.
   const showLoadFailed = source === 'none'
   const showEmptyState = visibleVerses.length === 0 && !showLoadFailed
 

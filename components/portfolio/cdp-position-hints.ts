@@ -13,7 +13,7 @@
  * resolution is server-side by design (client builds carry no endpoints, chains.ts): the page
  * passes the per-chain URL down through SSR props alongside the price table. A null return
  * (absent endpoint or failed query) means "index unavailable" — the caller falls back to the
- * full-table sweep (B3: aggregation may be stale or absent, actionable rows stay RPC-real).
+ * full-table sweep (state.data.index-lag: aggregation may be stale or absent, actionable rows stay RPC-real).
  * Results cache per endpoint+account (+bust) with a short TTL so tab remounts and focus
  * re-runs don't re-query; CDP writes pass the write nonce as the bust so a just-opened
  * position is not hidden behind a stale cache.

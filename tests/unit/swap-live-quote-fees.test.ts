@@ -63,7 +63,14 @@ const baseCtx = (
   ...overrides,
 });
 
-describe('faceOf / unfaceOf (PSM par math)', () => {
+describe('req.psm.face-value', () => {
+  it('floors sub-unit dust once when converting 18-dec face value to a 6-dec reserve', () => {
+    expect(faceOf(1n, 6)).toBe(1_000_000_000_000n);
+    expect(unfaceOf(999_999_999_999n, 6)).toBe(0n);
+    expect(unfaceOf(1_000_000_000_000n, 6)).toBe(1n);
+    expect(unfaceOf(1_000_000_000_001n, 6)).toBe(1n);
+  });
+
   it('scales a 6-dec reserve to 18-dec face value and back', () => {
     expect(faceOf(1_000_000n, 6)).toBe(10n ** 18n);
     expect(unfaceOf(10n ** 18n, 6)).toBe(1_000_000n);
@@ -73,7 +80,9 @@ describe('faceOf / unfaceOf (PSM par math)', () => {
     expect(faceOf(5n, 18)).toBe(5n);
     expect(unfaceOf(5n, 18)).toBe(5n);
   });
+});
 
+describe('reserve conversion helper', () => {
   it('truncates only on the down-scale leg (24-dec reserve)', () => {
     expect(faceOf(1_000_001n, 24)).toBe(1n);
     expect(unfaceOf(1n, 24)).toBe(1_000_000n);
@@ -106,7 +115,7 @@ describe('fetchSwapQuote reserve-leg fee assembly', () => {
     const quote = await fetchSwapQuote(ctx, EOA);
 
     expect(quote.out).toBe(5_000n * 10n ** 18n);
-    // PSM fee: 1 U of face value (100 − 99.5) expressed back in 6-dec USDC.
+    // PSM fee: 0.5 U of face value (100 − 99.5) expressed back in 6-dec USDC.
     // Router fee: 3e15 U converted into USDC at this quote's own rate → 3015 (floor).
     expect(quote.psm).toEqual({
       address: PSM,

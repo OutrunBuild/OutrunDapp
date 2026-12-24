@@ -1,7 +1,7 @@
 // Transaction center contract tests (architecture.md §6.4/§7):
 // - the eleven states are the §7 verbatim set and advance only on events (no timers)
 // - the review panel gates signing; gas shortage blocks authorization AND signature
-// - refusal cancels with no error tone (B4)
+// - refusal cancels with no error tone (state.transaction.rejected)
 // - a source-chain receipt is not completion; scope drift discards auth/simulation
 import { describe, expect, it } from 'vitest';
 
@@ -110,7 +110,7 @@ describe('reduceTx', () => {
     expect(signed.txHash).toBeNull();
   });
 
-  it('cancels on refusal with no error tone (B4)', () => {
+  it('cancels on refusal with no error tone (state.transaction.rejected)', () => {
     const end = run([
       { type: 'begin', review: REVIEW, chainId: REVIEW.chainId },
       { type: 'preflight-ok' },

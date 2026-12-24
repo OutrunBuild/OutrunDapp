@@ -39,7 +39,7 @@
 - `--text-num-lg 22`：数字读数语义档（展示级金额用 `--font-num` 消费；组合页头总资产 hero 读数用 `--text-lg`）
 - `--icon-nav 22`：导航图标盒语义档——移动端底部栏 `.mobile-navigation` 的图标尺寸（与 `--text-xs` 标签约 1.8:1，六格下每格 65px 仍留 20px 余量；lucide 24 单位字形自带留白，掩膜图标如 `.nav-spark` 取 0.9× 与之视觉等大）；桌面侧栏图标用 `--text-md`（T2 密度）
 - `--color-surface-{header,navigation,kpi}`：顶栏（≈90%）/侧栏导航（≈95%）/KPI 卡面（≈88%）三个专用半透明面；KPI 卡面的 marketing proof band 消费位（`.home-proof-band`）以 48% color-mix 稀释至有效 ≈42% 为定稿观感，其余 KPI 消费位不稀释
-- `--color-warning`：警示语义黄（AA 档，value 见 tokens.css）；消费位=状态点 `data-tone='warning'`、价格冲击警示档、<72h 倒计时、state-matrix A8 错误网络（链选择触发器警示+窗内对照说明）
+- `--color-warning`：警示语义黄（AA 档，value 见 tokens.css）；消费位=状态点 `data-tone='warning'`、价格冲击警示档、<72h 倒计时、state-matrix state.wallet.wrong-network 错误网络（链选择触发器警示+窗内对照说明）
 - `--color-surface-notice`：临时通知的成功语义面（16% success 混 surface-raised，取值依据：与站点深色 HUD 一致又比普通面醒目）；正文 `--color-text`（10.14:1）、1px `--color-success` 描边，消费位仅 `.cc-toast`
 - `--color-disabled-bg`：定义角色=禁用控件底（foundations.md §1.1 角色表；现无组件以本档画禁用底）。实际消费位=同值暗井底（`.progress-meter__track`、`[data-slot='slider-track']`、`.registration-spread__track`、`.economy-progress__track`）与 **Select 列表项焦点底**（`app/globals.css` 全局皮肤 `[data-slot='select-item']:focus`，字色 `--or-cyan`；`bg-accent` / `--accent` 是本档的同源别名，`SelectItem` 原生类 `focus:bg-accent` 经此落在同一位）。焦点底是第 2 节第 5 条单一 focus 语言之外登记在案的 focus 底色：鼠标打开或移入的项拿到 DOM 焦点但不触发 `:focus-visible` 青环，底色是它唯一的高亮与焦点指示，方向键漫游时全局青环照常叠加、focus 色仍只有青；调本档色值会同步改动以上全部消费位
 - `--cta-hover`：主 CTA hover 亮黄

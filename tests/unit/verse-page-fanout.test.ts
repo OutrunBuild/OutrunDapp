@@ -134,25 +134,42 @@ function reset(verse: unknown, readState = 'present') {
   reads.fireCanonical = false;
 }
 
+function findTabProps(
+  node: ReactNode,
+): { tabRequest?: unknown; children?: ReactNode; initialTab?: string } | undefined {
+  for (const child of Children.toArray(node)) {
+    if (!isValidElement<{ children?: ReactNode; tabRequest?: unknown }>(child)) continue;
+    if (child.props.tabRequest) return child.props;
+    const nested = child.props.children;
+    if (nested == null || typeof nested !== 'object') continue;
+    if (!Array.isArray(nested) && !isValidElement(nested)) continue;
+    const found = findTabProps(nested);
+    if (found) return found;
+  }
+  return undefined;
+}
+
+describe('req.verse.tab-fallback', () => {
+  it.each([
+    [undefined, 'liquidity'],
+    ['unknown', 'liquidity'],
+    ['vault', 'vault'],
+  ] as const)('loads the expected panel for tab %s', async (tab, expected) => {
+    reset(sampleVerse({ id: '1', chainId: 421614, stage: 'locked', raiseAsset: 'UUSD' }));
+    const page = await VersePage({ locale: 'en', verseId: '1', tab });
+    const props = findTabProps(page);
+    expect(props?.initialTab).toBe(expected === 'liquidity' ? undefined : expected);
+    expect(Object.keys(props?.children ?? {})).toEqual([expected]);
+  });
+});
+
 describe('VersePage read fan-out', () => {
   it('pins every lazy read to the chain and stage actually rendered without a chain query', async () => {
     reset(sampleVerse({ id: '1', chainId: 421614, stage: 'locked', raiseAsset: 'UUSD' }));
     const page = await VersePage({ locale: 'en', verseId: '1' });
     // The route loader revalidates this binding server-side (verse-tab-action.test.ts);
     // here the page must hand VerseTabs exactly the rendered chain/stage identifiers.
-    function findTabRequest(node: ReactNode): unknown {
-      for (const child of Children.toArray(node)) {
-        if (!isValidElement<{ children?: ReactNode; tabRequest?: unknown }>(child)) continue;
-        if (child.props.tabRequest) return child.props.tabRequest;
-        const nested = child.props.children;
-        if (nested == null || typeof nested !== 'object') continue;
-        if (!Array.isArray(nested) && !isValidElement(nested)) continue;
-        const found = findTabRequest(nested);
-        if (found) return found;
-      }
-      return undefined;
-    }
-    expect(findTabRequest(page)).toEqual({
+    expect(findTabProps(page)?.tabRequest).toEqual({
       verseId: '1',
       locale: 'en',
       chainId: 421614,

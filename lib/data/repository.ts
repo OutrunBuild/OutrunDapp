@@ -137,7 +137,7 @@ export type VerseRuntimeView = {
 /** Stage union alone, for the single-field head read */
 export type VerseStage = VerseRuntimeView['stage'];
 
-/** Genesis financial params (R-04): registration-time constraints the participation UI needs —
+/** Genesis financial params (surface.verse): registration-time constraints the participation UI needs —
  * preorder capacity ratio (launcher parameters, bps), min success threshold (per-uAsset fund
  * metadata), leverage lend-market rate + debt cap (POLend). Raw units; scaling is the
  * consumer's concern. */
@@ -160,7 +160,7 @@ export type PsmStateView = {
   netMinted: bigint;
 };
 
-/** Staking-path pay asset (R-04): one SP depositable token with its live anchor preview */
+/** Staking-path pay asset (surface.verse): one SP depositable token with its live anchor preview */
 export type StakeTokenView = {
   address: string;
   symbol: string;
@@ -237,13 +237,13 @@ export interface OnchainRepository {
   getSafeBlockNumber(chainId: number): Promise<DataResult<number>>;
   getTransactionReceipt(chainId: number, hash: string): Promise<DataResult<ReceiptView | null>>;
 
-  /** R-07 faucet: daily limits + claimable probes + UUSD PSM pair state */
+  /** surface.faucet faucet: daily limits + claimable probes + UUSD PSM pair state */
   getFaucetStatus(chainId: number, account?: string): Promise<DataResult<FaucetStatusView>>;
-  /** R-06 referral: rate + in-kind pending rebates on the chain's fee currencies */
+  /** surface.referral referral: rate + in-kind pending rebates on the chain's fee currencies */
   getReferralSnapshot(chainId: number, referrer: string): Promise<DataResult<ReferralSnapshotView>>;
-  /** R-03 launch: symbol gate + duration bounds from the registration hub chain */
+  /** surface.launch launch: symbol gate + duration bounds from the registration hub chain */
   getRegistrationPreview(symbol: string): Promise<DataResult<RegistrationPreviewView>>;
-  /** R-04 verse: account's equivalent genesis funds on one chain (normal + leveraged debt
+  /** surface.verse verse: account's equivalent genesis funds on one chain (normal + leveraged debt
    *  principal) in uAsset base units — the per-chain leg of the all-chain 「你的参与」 sum.
    *  Mirrors the client-side readGenesisParticipation (launcher + POLend multicall). */
   getAccountGenesisFunds(
@@ -251,15 +251,15 @@ export interface OnchainRepository {
     verseId: bigint,
     account: string,
   ): Promise<DataResult<bigint>>;
-  /** R-04 verse: stage/pause/capacity runtime state */
+  /** surface.verse verse: stage/pause/capacity runtime state */
   getVerseRuntime(chainId: number, verseId: bigint): Promise<DataResult<VerseRuntimeView>>;
-  /** R-04 verse: authoritative stage off the launcher at head — the subgraph entity trails
+  /** surface.verse verse: authoritative stage off the launcher at head — the subgraph entity trails
    *  re-indexing, and stage gates whole page sections (degrade rules live on the caller) */
   getVerseStage(chainId: number, verseId: bigint): Promise<DataResult<VerseStage>>;
-  /** R-04 verse: settlement (Locked) timestamp off the launcher's ChangeStage event log at
+  /** surface.verse verse: settlement (Locked) timestamp off the launcher's ChangeStage event log at
    *  head; null = the verse never locked. A provider log-range cap degrades to rpc-error. */
   getVerseLockedAt(chainId: number, verseId: bigint): Promise<DataResult<number | null>>;
-  /** R-04 verse: unlock (Unlocked) timestamp off the same ChangeStage log — the start of the
+  /** surface.verse verse: unlock (Unlocked) timestamp off the same ChangeStage log — the start of the
    *  24-hour liquidity protection window (the scheduled unlockTime is only the eligibility
    *  gate); null = the verse never unlocked. */
   getVerseUnlockedAt(chainId: number, verseId: bigint): Promise<DataResult<number | null>>;
@@ -271,7 +271,7 @@ export interface OnchainRepository {
     verseId: bigint,
     account: string,
   ): Promise<DataResult<boolean>>;
-  /** R-04 verse: genesis financial params (preorder ratio / min success / leverage rate+cap) */
+  /** surface.verse verse: genesis financial params (preorder ratio / min success / leverage rate+cap) */
   getVerseFinancials(
     chainId: number,
     verseId: bigint,
@@ -279,9 +279,9 @@ export interface OnchainRepository {
   ): Promise<DataResult<VerseFinancialsView>>;
   /** Rates/capacity reads (§9.1) */
   getPsmState(chainId: number, psm: string): Promise<DataResult<PsmStateView>>;
-  /** R-04 stake route: SP instances bound to the family uAsset + their SY depositable tokens */
+  /** surface.verse stake route: SP instances bound to the family uAsset + their SY depositable tokens */
   getStakeSources(chainId: number, uAsset: string): Promise<DataResult<StakeSourceView[]>>;
-  /** R-04 trade desk quote via MemeverseUniswapHookLens (pool key comes from verse metadata).
+  /** surface.verse trade desk quote via MemeverseUniswapHookLens (pool key comes from verse metadata).
    *  `sqrtPriceLimitX96` defaults to 0n (no limit — the trade desk's use); the hook rejects
    *  a zero limit on pools whose current tick sits against it, so directional callers (the
    *  flash-channel dust read) pass MIN+1/MAX−1 like the client quote path does. */
@@ -856,7 +856,7 @@ class RpcOnchainRepository implements OnchainRepository {
     const ZERO = '0x' + '0'.repeat(40);
     return this.guard(async () => {
       const port = c.data.port;
-      // Family binding per SP: uAsset() must equal the requested family uAsset (asset-flows S2:
+      // Family binding per SP: uAsset() must equal the requested family uAsset (asset-flows source.outstake.accounting:
       // registry is chain-read, never hardcoded — a UETH verse never sees USD sources)
       const bound = await Promise.all(
         entries.map(async ([name, sp]) => {

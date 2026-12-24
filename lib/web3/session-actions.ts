@@ -1,5 +1,3 @@
-// Session write-action builders (architecture.md §6.3 + frozen contract specs per
-// source-map.md M1–M4/S1/S4/S8/S11). Pure encodeFunctionData over the frozen contract ABIs:
 // each builder returns one Router (or Hook/Faucet/PSM/USR/Governor) call; the caller wraps
 // it as the Router leg of buildSessionBatch (approvals? → action, with the hook's
 // begin/end session guards only on swapSession paths).
@@ -93,7 +91,7 @@ export type ExactInputSwap = {
   hookData?: Hex;
 };
 
-/** Exact-input swap leg: amountInMaximum is 0, protection rides amountOutMinimum (§M2 §3.1). */
+/** Exact-input swap leg: amountInMaximum is 0, protection rides amountOutMinimum (§source.memeverse.swap-integration §3.1). */
 export function swapExactInputCall(router: Hex, swap: ExactInputSwap): BatchExecution {
   return {
     target: router,

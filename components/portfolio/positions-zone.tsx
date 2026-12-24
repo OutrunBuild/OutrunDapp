@@ -10,7 +10,7 @@
  * (1) to-do aggregation card). Vault row actions deep-link to the verse vault tab (Memeverse
  * domain actions live on the verse page).
  *
- * All-chain (brief portfolio.md A3): rows arrive from every landed
+ * All-chain (brief portfolio.md §3): rows arrive from every landed
  * chain. Savings cards and CDP rows already carry their chain; a chain-bound action (CDP
  * redeem, USR deposit/withdraw) executes on ITS row's chain — the dialog takes the row's chain
  * and the wallet follows silently — and a row's uAsset balance leg reads that same chain.

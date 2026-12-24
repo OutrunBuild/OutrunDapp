@@ -1,7 +1,7 @@
 # Brief：`/memeverse/launch`（Consensus Launch 创建页）
 
-- routes.json ID：R-03；**表单机制主源=SPEC-M8 verse/registration-details.md**；四项生命周期事实（双门槛/快速创世/365 天锁定/治理链枢纽）分源补引 M9 state-machines/M13 genesis（表单机制与生命周期事实分源）
-- 依据：product-intent.md R-03；OB:memeverse/lifecycle.md:22/36/51-62/77
+- surfaces.json ID：surface.launch；**表单机制主源=source.memeverse.registration verse/registration-details.md**；四项生命周期事实（双门槛/快速创世/365 天锁定/治理链枢纽）分源补引 source.memeverse.state-machines state-machines/source.memeverse.genesis genesis（表单机制与生命周期事实分源）
+- 依据：product-intent.md surface.launch；source.outrunbook.memeverse-lifecycle:22/36/51-62/77
 - 实现：`components/create/create-form.tsx` 等 `components/create/*`
 
 ## 1. 用户任务
@@ -9,16 +9,16 @@
 - 目标用户：P5 发起人
 - 用户任务：设定规则（选链+治理链、创世时长、Fast Genesis 开关〔快速创世，glossary B〕）→ 校验 symbol → 看费用报价 → 提交 → 跟踪跨链注册状态
 - 完成定义：创世开启、进入阶段推进（Verse 页可见）
-- 最重要的一个决策：**治理链选哪条**（治理链=质押/收益/投票枢纽，OB:memeverse/omnichain.md:13）
+- 最重要的一个决策：**治理链选哪条**（治理链=质押/收益/投票枢纽，source.outrunbook.memeverse-omnichain:13）
 
 ## 2. 核心组件
 
 | 组件 | 职责 |
 |---|---|
-| 基本信息表单 | 名称/symbol（格式校验：SPEC-M8 规则读链校验，冲突实时提示）/描述/图片（必填——上传为必选项，提交校验+`required` 语义）/**社交链接选填**（Website/X/Telegram——详情与列表展示位；链上元数据是否容纳标 `pending-manifest`，暂存前端/索引层） |
+| 基本信息表单 | 名称/symbol（格式校验：source.memeverse.registration 规则读链校验，冲突实时提示）/描述/图片（必填——上传为必选项，提交校验+`required` 语义）/**社交链接选填**（Website/X/Telegram——详情与列表展示位；链上元数据是否容纳标 `pending-manifest`，暂存前端/索引层） |
 | 链选择 | 多链启动选择器（六链限 §5）+ 治理链单选（必选其一）。治理链 = 注册参数 `omnichainIds[0]`（YieldVault/Governor 落点，`MemeverseLauncherUpgradeable.sol:292`／`MemeverseLaunchImpl.sol:352`），不约束提交交易所在链；提交链 = 钱包所在且部署表带 venue 的链（`registration()` 与 `registerAtCenter()` 均无发起链检查） |
-| 参数表单 | 创世时长（1–3 天=注册中心 min/maxDurationDays 读链值）、Fast Genesis 开关（机制=快速创世：默认关闭；开启=任一门槛达标即可提前结束创世，无需等到截止——state-machines:33-35/lifecycle.md:52-54；UI 命名 Fast Genesis，glossary B；链上字段 `genesis.fastGenesis`）。**初始定价/最低成功额度不渲染**：非注册参数（SPEC-M8 §3），OB lifecycle.md:22 张力登记 source-map §6 对账区 |
-| 费用报价卡 | 注册费用+多链部署费（SPEC-M8 费用口径；**报价结构以 spec 为准，字段依赖冻结 ABI 后确认的标 `pending-manifest`**） |
+| 参数表单 | 创世时长（1–3 天=注册中心 min/maxDurationDays 读链值）、Fast Genesis 开关（机制=快速创世：默认关闭；开启=任一门槛达标即可提前结束创世，无需等到截止——state-machines:33-35/lifecycle.md:52-54；UI 命名 Fast Genesis，glossary B；链上字段 `genesis.fastGenesis`）。**初始定价/最低成功额度不渲染**：非注册参数（source.memeverse.registration §3），OB lifecycle.md:22 张力登记 source-map §6 对账区 |
+| 费用报价卡 | 注册费用+多链部署费（source.memeverse.registration 费用口径；**报价结构以 spec 为准，字段依赖冻结 ABI 后确认的标 `pending-manifest`**） |
 | 提交与状态 | 提交→跨链注册状态（逐链部署进度；源链与目标链事件分开） |
 
 单页表单：基本信息→社区链接（选填）→创世规则；注册报价（随选链联动）并入表单卡尾部 Communities 下方+合约固定条款（锁定期 FIXED_LOCKUP_DURATION=365 天，无输入）；审阅卡（复用确认参与信息形态，报价总额在审阅行内）后提交。密度=中低。
@@ -37,7 +37,7 @@ symbol/名称占用校验=RPC（实时防抖）；费用报价=RPC（参数联�
 
 ## 6. 全状态标注
 
-A1 rendered-here（可填不可提）；A3 rendered-here（钱包链无 venue 时禁提并引导切链；钱包链带 venue 则就地提交，不受治理链约束）；A4–A7 delegated（启用/授权/签名）；A8–A12 rendered-here（部署状态弹窗：源链确认≠部署完成；逐链状态由 `readRegistrationSpread` 读各链 launcher `getStageByVerseId` 判定，revert=`InvalidVerseId` 即未落地，不依赖 tx-center 的 `destination-confirmed`）；A13 rendered-here（校验/报价骨架）；A14 N/A（表单无空态语义）；A15 rendered-here（校验失败+重试）；B1 N/A；B2 rendered-here（未部署链不可选）；B3 rendered-here（注册状态查询降级）；B4 rendered-here（回表单草稿保留）。
+state.wallet.disconnected rendered-here（可填不可提）；state.wallet.wrong-network rendered-here（钱包链无 venue 时禁提并引导切链；钱包链带 venue 则就地提交，不受治理链约束）；state.account.connected-eoa、state.account.enabling、state.account.delegated、state.transaction.authorizing delegated（启用/授权/签名）；交易签名至终态（见状态矩阵） rendered-here（部署状态弹窗：源链确认≠部署完成；逐链状态由 `readRegistrationSpread` 读各链 launcher `getStageByVerseId` 判定，revert=`InvalidVerseId` 即未落地，不依赖 tx-center 的 `destination-confirmed`）；state.data.loading rendered-here（校验/报价骨架）；state.data.empty N/A（表单无空态语义）；state.data.error rendered-here（校验失败+重试）；state.protocol.paused N/A；state.protocol.undeployed rendered-here（未部署链不可选）；state.data.index-lag rendered-here（注册状态查询降级）；state.transaction.rejected rendered-here（回表单草稿保留）。
 
 ## 7. 可点击主流程（写操作——已接 useTxCenter 真实写路径，Kernel type-4 直签 + EIP-1559）
 

@@ -153,7 +153,7 @@ export function fill(template: string, values: Record<string, string>) {
 }
 
 /** Registration `uri` payload. The contract rejects an empty one (InvalidLength, verified on the
- *  deployed hub) but treats it as opaque external info (SPEC-M8: written back via
+ *  deployed hub) but treats it as opaque external info (source.memeverse.registration: written back via
  *  setExternalInfo) — no uploader exists yet, so a deterministic per-symbol placeholder rides
  *  until the metadata scheme is decided. */
 export function registrationUri(symbol: string): string {
@@ -425,7 +425,7 @@ export function CreateForm({
   // Tx pipeline (form submit goes straight to the wallet — there is no review station between
   // them): fresh symbol probe + fresh quote → Type-4 session registration(). Spoke fan-out rides
   // the same session batch (payable legs carry the quoted native fees); the center generates
-  // uniqueId on-chain (§M8 protocol). Progress = RegistrationSpreadDialog (per-chain deployment).
+  // uniqueId on-chain (§source.memeverse.registration protocol). Progress = RegistrationSpreadDialog (per-chain deployment).
   const tx = useTxCenter()
   const confirm = useTxConfirm(locale, tx)
   // Confirmed handoff (house dialog-sequence discipline): the write leaves its progress dialog
@@ -581,7 +581,7 @@ export function CreateForm({
   // is in flight or unavailable): hide the whole cross-chain fee block, keep only the launch button
   const showFee = config != null && govChainOption != null && fanOutFee != null && fanOutFee > 0n
 
-  // Onchain registration (uniqueId is center-generated, §M8). The venue follows the submit
+  // Onchain registration (uniqueId is center-generated, §source.memeverse.registration). The venue follows the submit
   // chain's deployment table, never the governance chain's.
   const uAssetKey = `UAsset.${fundType}`
   // One submit-chain gate for everything chain-scoped: the fee quote and the symbol probe arm

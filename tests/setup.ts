@@ -1,3 +1,14 @@
+import { beforeEach, expect } from 'vitest';
+
+beforeEach(({ task }) => {
+  for (let suite = task.suite; suite; suite = suite.suite) {
+    if (suite.name.startsWith('req.')) {
+      expect.hasAssertions();
+      break;
+    }
+  }
+});
+
 // jsdom ships no Web Animations API: Headless UI otherwise installs its own
 // Element.prototype.getAnimations polyfill at import time and warns on every test
 // that renders a transition-capable component. Pre-installing a stub keeps the API

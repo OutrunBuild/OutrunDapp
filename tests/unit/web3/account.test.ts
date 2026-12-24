@@ -1,6 +1,6 @@
 // Account nine-state machine + capability detection contract tests:
 // - the nine states are exactly the architecture §6.2 set (no tenth state is reachable)
-// - authorization refusal returns to Connected EOA (B4: not an error, draft preserved)
+// - authorization refusal returns to Connected EOA (state.transaction.rejected: not an error, draft preserved)
 // - delegation standing is per-chain: chain-changed re-evaluates from Connected EOA
 // - capability detection follows the §6.5 1→4 order, including fail-closed mismatch
 // - a provider without 7702 abilities blocks only the standings that still need one
@@ -61,7 +61,7 @@ describe('advanceAccount', () => {
     ).toBe('Unsupported delegation');
   });
 
-  it('returns refusal to Connected EOA (B4: not an error, form keeps its draft)', () => {
+  it('returns refusal to Connected EOA (state.transaction.rejected: not an error, form keeps its draft)', () => {
     expect(
       run('Disconnected', [
         { type: 'connect' },

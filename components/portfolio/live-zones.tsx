@@ -8,7 +8,7 @@
  * faces. Every wrapper stays inside UserDataGate on the page — a disconnected wallet never
  * mounts a probe.
  *
- * Chain scope: the page is all-chain (brief portfolio.md A3) — the
+ * Chain scope: the page is all-chain (brief portfolio.md §3) — the
  * ledger probes every landed chain and merges the rows, each tagged with its chain, so what the
  * page shows never depends on the chain selector. Actions pick their own chain (Mint's chain
  * chips, Bridge's From/To, row-bound CDP/USR/Exit writes). The
