@@ -119,13 +119,25 @@ if (actualSha256 !== binarySha256) {
 }
 chmodSync(binPath, 0o755);
 
-// 3. libpq.so.5 (matchstick links the PostgreSQL client; not present on every dev box). Extracted
-// under subgraph/node_modules/.libpq and fed to the binary via LD_LIBRARY_PATH by test:subgraph.
+// 3. libpq.so.5 (matchstick links the PostgreSQL client; not present on every dev box). Skip when
+// the host already ships libpq.so.5; otherwise extract under subgraph/node_modules/.libpq and feed
+// it to the binary via LD_LIBRARY_PATH in test:subgraph.
+function hasSystemLibpq() {
+  if (
+    existsSync('/usr/lib/x86_64-linux-gnu/libpq.so.5') ||
+    existsSync('/lib/x86_64-linux-gnu/libpq.so.5')
+  ) {
+    return true;
+  }
+  const ldconfig = spawnSync('ldconfig', ['-p'], { encoding: 'utf8' });
+  return ldconfig.status === 0 && /\blibpq\.so\.5\b/.test(ldconfig.stdout ?? '');
+}
+
 const libpqDir = join(nodeModules, '.libpq');
 // The archive unpacks into usr/lib/<arch>/ and test:subgraph puts that directory on LD_LIBRARY_PATH,
 // so the unpacked library — not the archive — is what makes this step skip on a later run.
 const libpqPath = join(libpqDir, 'usr', 'lib', 'x86_64-linux-gnu', 'libpq.so.5');
-if (!existsSync(libpqPath)) {
+if (!hasSystemLibpq() && !existsSync(libpqPath)) {
   mkdirSync(libpqDir, { recursive: true });
   console.log('fetching libpq5 (matchstick shared library dependency)...');
   const download = spawnSync('apt-get', ['download', 'libpq5'], {
