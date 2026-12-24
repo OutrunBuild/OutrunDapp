@@ -4,9 +4,9 @@
 // no-participation empty state) — the dialog trio has to live outside them, or the very
 // commit that retires the legs unmounts the receipt it just opened (found on the Anvil fork
 // end to end: both legs landed, no success dialog ever painted).
-import { createElement, act } from 'react';
+import { createElement } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 import { RefundSettlement } from '../../components/verse/refund-settlement';
 

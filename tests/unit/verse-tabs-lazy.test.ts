@@ -4,10 +4,10 @@
 // on repeat switches, recover from a failed load on a new click, drop the cache when the page
 // scope (cacheKey) changes, and refresh the active hidden panel in place (without unmounting
 // it) when a fresh server render arrives after a write.
-import { act, createElement, useState, type ReactNode } from 'react';
+import { createElement, useState, type ReactNode } from 'react';
 import { Dialog, DialogContent, DialogTitle } from '../../components/ui/dialog';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 const state = vi.hoisted(() => ({
   claimAvailable: true,

@@ -21,3 +21,7 @@ if (typeof Element !== 'undefined' && typeof Element.prototype.getAnimations !==
     writable: true,
   });
 }
+
+if (typeof Element !== 'undefined') {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+}
