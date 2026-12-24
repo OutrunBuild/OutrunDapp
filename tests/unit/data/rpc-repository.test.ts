@@ -677,3 +677,73 @@ describe('getInterestRefundClaimed (the only on-chain record of a claimed intere
     });
   });
 });
+
+describe('partial-revert isolation via multicallSettled', () => {
+  it('getTokenStats and getBalancesOf keep fulfilled rows when one contract reverts', async () => {
+    const port = new StubPort();
+    const settledPort: RpcPort = {
+      ...port,
+      call: (s) => port.call(s),
+      multicall: (specs) => port.multicall(specs),
+      probe: (s) => port.probe(s),
+      getBalance: () => port.getBalance(),
+      getCode: () => port.getCode(),
+      getTransactionCount: () => port.getTransactionCount(),
+      getBlockNumber: () => port.getBlockNumber(),
+      getTransactionReceipt: () => port.getTransactionReceipt(),
+      getLogs: (s) => port.getLogs(s),
+      getBlockTimestamp: (blockNumber) => port.getBlockTimestamp(blockNumber),
+      async multicallSettled(specs) {
+        return specs.map((s) => {
+          if (s.address.toLowerCase() === '0x0000000000000000000000000000000000000bad') {
+            return { status: 'rejected' as const, reason: new Error('reverted') };
+          }
+          if (s.functionName === 'decimals') return { status: 'fulfilled' as const, value: 18 };
+          if (s.functionName === 'totalSupply')
+            return { status: 'fulfilled' as const, value: 1000n };
+          if (s.functionName === 'balanceOf') {
+            const owner = String(s.args?.[0] ?? '').toLowerCase();
+            if (owner === '0x0000000000000000000000000000000000000bad') {
+              return { status: 'rejected' as const, reason: new Error('owner revert') };
+            }
+            return { status: 'fulfilled' as const, value: 500n };
+          }
+          return { status: 'rejected' as const, reason: new Error('unexpected') };
+        });
+      },
+    };
+    const repo = buildRpcRepository(
+      () => settledPort,
+      (chainId) => resolveOutrunChain(chainId, RPC_ENV),
+    );
+
+    const stats = await repo.getTokenStats(11155111, [
+      '0x0000000000000000000000000000000000000001',
+      '0x0000000000000000000000000000000000000bad',
+    ]);
+    expect(stats.status).toBe('ok');
+    if (stats.status === 'ok') {
+      expect(stats.data.size).toBe(1);
+      expect(stats.data.get('0x0000000000000000000000000000000000000001')).toEqual({
+        decimals: 18,
+        totalSupply: 1000n,
+      });
+    }
+
+    const balances = await repo.getBalancesOf(
+      11155111,
+      '0x0000000000000000000000000000000000000001',
+      ['0x000000000000000000000000000000000000000a', '0x0000000000000000000000000000000000000bad'],
+    );
+    expect(balances.status).toBe('ok');
+    if (balances.status === 'ok') {
+      expect(balances.data.size).toBe(1);
+      expect(balances.data.get('0x000000000000000000000000000000000000000a')).toBe(500n);
+    }
+
+    const allFailed = await repo.getTokenStats(11155111, [
+      '0x0000000000000000000000000000000000000bad',
+    ]);
+    expect(allFailed.status).toBe('unavailable');
+  });
+});

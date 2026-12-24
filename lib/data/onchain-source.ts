@@ -35,7 +35,11 @@ import {
   type StakingApr,
 } from '@/lib/data/staking-apr';
 import { getGraphRepository } from '@/lib/data/graph/graph-repository';
-import type { VerseSummaryView } from '@/lib/data/graph/graph-repository';
+import type {
+  SubgraphKeysetCursor,
+  VaultAprStateView,
+  VerseSummaryView,
+} from '@/lib/data/graph/graph-repository';
 import { readSeed, writeSeed, deleteSeed, deleteSeedsMatching } from '@/lib/data/persisted-swr';
 import { LruMap } from '@/lib/data/lru-map';
 import {
@@ -51,7 +55,7 @@ import { readNativeUsdPrice } from '@/lib/web3/native-price';
 import { hookPoolKey, lpPerQuoteUnit, poolIdOf, priceQuotePerBase } from '@/lib/web3/pool-quote';
 import { MAX_SQRT_PRICE_X96, MIN_SQRT_PRICE_X96 } from '@/lib/web3/session-actions';
 import { cache } from 'react';
-import { sortVerses } from './verse-sort';
+import { compareVerses } from './verse-sort';
 import { formatUnits, toHex, type Hex } from 'viem';
 import type { ChainInfo } from '@/lib/data/types';
 import {
@@ -279,17 +283,28 @@ export function cachedConfig<T>(key: string, run: () => Promise<T | null>): Prom
  *  addresses resolve to null — never to a known symbol: a known-symbol sentinel would ride
  *  that symbol's real price sample (getAssetUsdPrice) and fabricate USD values downstream.
  *  null degrades every raise-asset slot instead (caps/labels hide, lookups fail closed). */
-function uAssetSymbol(address: string): string | null {
+let uAssetSymbolMap: Map<string, string> | null = null;
+const chainNameCache = new Map<number, string>();
+
+function getUAssetSymbolMap(): Map<string, string> {
+  if (uAssetSymbolMap != null) return uAssetSymbolMap;
+  const map = new Map<string, string>();
   for (const chainId of TESTNETS) {
     const resolved = resolveOutrunChain(chainId);
     if (resolved.status !== 'ok' || resolved.config.contracts.status !== 'deployed') continue;
     for (const [key, addr] of Object.entries(resolved.config.contracts.addresses)) {
-      if (key.startsWith('UAsset.') && addr.toLowerCase() === address.toLowerCase()) {
-        return key.slice('UAsset.'.length);
+      if (key.startsWith('UAsset.')) {
+        const lower = addr.toLowerCase();
+        if (!map.has(lower)) map.set(lower, key.slice('UAsset.'.length));
       }
     }
   }
-  return null;
+  if (map.size > 0) uAssetSymbolMap = map;
+  return map;
+}
+
+function uAssetSymbol(address: string): string | null {
+  return getUAssetSymbolMap().get(address.toLowerCase()) ?? null;
 }
 
 function deployedContracts(chainId: number): Record<string, string> {
@@ -318,8 +333,16 @@ function deployedAssets(): Asset[] {
 /** Display name of a chain; the id itself when the chain does not resolve (an id outside the
  *  registry, or a deployed chain whose RPC env is unprovisioned) — never another chain's name. */
 export function chainNameOf(chainId: number, env: EnvLookup = process.env): string {
+  if (env === process.env) {
+    const cached = chainNameCache.get(chainId);
+    if (cached !== undefined) return cached;
+  }
   const resolved = resolveOutrunChain(chainId, env);
-  return resolved.status === 'ok' ? resolved.config.viemChain.name : String(chainId);
+  const name = resolved.status === 'ok' ? resolved.config.viemChain.name : String(chainId);
+  if (env === process.env && resolved.status === 'ok') {
+    chainNameCache.set(chainId, name);
+  }
+  return name;
 }
 
 /** Leveraged principal behind a chain's leveraged leg, for the genesis market cap. The pool
@@ -371,6 +394,7 @@ type MarketCapChainInput = {
 type ChainMarketData = {
   prices: Map<string, { token0: string; token1: string; sqrtPriceX96: bigint }> | null;
   stats: Map<string, { decimals: number; totalSupply: bigint }> | null;
+  statsComplete: boolean;
 };
 
 /**
@@ -407,13 +431,15 @@ async function loadChainMarketData(
   const data = new Map<number, ChainMarketData>();
   await Promise.all(
     [...idsByChain].map(async ([chainId, ids]) => {
+      const expectedTokens = [...(tokensByChain.get(chainId) ?? [])].sort();
       const [prices, stats] = await Promise.all([
         graph()
           .getVersePoolPrices(chainId, [...ids])
           .then(unwrap),
-        readTokenStats(chainId, [...(tokensByChain.get(chainId) ?? [])].sort().join(',')),
+        readTokenStats(chainId, expectedTokens.join(',')),
       ]);
-      data.set(chainId, { prices, stats });
+      const statsComplete = stats != null && expectedTokens.every((token) => stats.has(token));
+      data.set(chainId, { prices, stats, statsComplete });
     }),
   );
   return data;
@@ -498,19 +524,36 @@ type VerseSiblingSidecar = {
  *  merge): uAsset sums of different raise assets are only comparable priced. An unpriced or
  *  unresolved asset — or a row whose raw size has not been computed — leaves the key null
  *  and the size sort sinks those rows. */
+function createRequestPriceLookup(): (asset: string) => Promise<number | null> {
+  const memo = new Map<string, Promise<number | null>>();
+  return (asset: string) => {
+    let pending = memo.get(asset);
+    if (!pending) {
+      pending = getAssetUsdPrice(asset);
+      memo.set(asset, pending);
+    }
+    return pending;
+  };
+}
+
 export async function applySizeUsdKey(
   rows: Verse[],
   priceOf: (asset: string) => Promise<number | null>,
-): Promise<void> {
+): Promise<boolean> {
+  let complete = true;
   for (const asset of new Set(rows.map((row) => row.raiseAsset))) {
     if (asset == null) continue;
     const usd = await priceOf(asset);
-    if (usd == null) continue;
+    if (usd == null) {
+      complete = false;
+      continue;
+    }
     for (const row of rows) {
       if (row.raiseAsset === asset && row.participationSize != null)
         row.participationSizeUsd = row.participationSize * usd;
     }
   }
+  return complete;
 }
 
 /** Fill `marketCapUsd` for one page window with the detail page's per-chain derivation, batched
@@ -522,7 +565,8 @@ async function fillPageMarketCaps(
   views: readonly VerseSummaryView[],
   siblings: readonly VerseSiblingSidecar[],
   rows: readonly Verse[],
-): Promise<Map<number, ChainMarketData>> {
+  priceOf: (asset: string) => Promise<number | null> = getAssetUsdPrice,
+): Promise<{ data: Map<number, ChainMarketData>; complete: boolean }> {
   const rowById = new Map(rows.map((row) => [row.id, row]));
   const plans: Array<{
     row: Verse;
@@ -561,12 +605,21 @@ async function fillPageMarketCaps(
     }
     plans.push({ row, chains, raiseAsset });
   }
-  if (plans.length === 0) return new Map();
+  if (plans.length === 0) return { data: new Map(), complete: true };
   const data = await loadChainMarketData(plans.flatMap((plan) => plan.chains));
+  let complete = true;
+  for (const chainData of data.values()) {
+    if (chainData.prices == null || !chainData.statsComplete) {
+      complete = false;
+      break;
+    }
+  }
   const usdByAsset = new Map<string, number | null>();
   for (const plan of plans) {
     if (!usdByAsset.has(plan.raiseAsset)) {
-      usdByAsset.set(plan.raiseAsset, await getAssetUsdPrice(plan.raiseAsset));
+      const usd = await priceOf(plan.raiseAsset);
+      usdByAsset.set(plan.raiseAsset, usd);
+      if (usd == null) complete = false;
     }
   }
   for (const plan of plans) {
@@ -582,7 +635,7 @@ async function fillPageMarketCaps(
     }
     if (readable) plan.row.marketCapUsd = totalUasset * usd;
   }
-  return data;
+  return { data, complete };
 }
 
 /** Build one chain-scoped row from a single chain's subgraph view. Raised/progress/participants
@@ -781,6 +834,23 @@ export type ChainVersePage = {
    *  degrades to an empty result); a successful read always carries the static testnet set, so
    *  emptiness is the availability signal callers must not read as "no rows". */
   chainIds: number[];
+  /** Zero-based offset immediately after this page for derived live sorts. */
+  nextOffset?: number;
+  /** True when a ranked live derived sort hit the 1000-row subgraph cap and fell back to
+   *  subgraph-native `createtime` ordering instead of serving a truncated partial ranking. */
+  derivedFallbackToDefault?: boolean;
+  /** True when this `(chainId, filter)` recently hit the 1000-row derived cap in live mode. */
+  derivedSortsDisabled?: boolean;
+};
+
+export type ChainVersePageOptions = {
+  /** Keyset boundary for subgraph-native sorts (createtime/endtime/unlocktime). */
+  cursor?: SubgraphKeysetCursor;
+  /** Anchor verse_id(s) for derived sorts so paging resists minor drift and DB->live failover. */
+  anchorIds?: readonly string[];
+  /** When true (ranked live path, not keyword search), a >=1000-row derived sort falls back
+   *  to subgraph-native createtime instead of serving a truncated partial ranking. */
+  fallbackOnDerivedCap?: boolean;
 };
 
 /** Single-build loader: one fan-out builds the chain rows and the raw views for the detail
@@ -889,24 +959,86 @@ export async function getChainVerses(): Promise<Verse[]> {
  *  key, so an unbounded map would retain every discovery view a process ever served. */
 const LIST_CACHE_TTL_MS = 30_000;
 const DERIVED_LIST_CACHE_LIMIT = 32;
-const derivedListCache = new LruMap<string, { at: number; rows: Verse[] }>(
-  DERIVED_LIST_CACHE_LIMIT,
-);
+const ENRICHED_PAGES_CACHE_LIMIT = 12;
+const SUBGRAPH_DERIVED_CAP = 1000;
+
+type DerivedListCacheEntry = {
+  at: number;
+  capSaturated: boolean;
+  sortKeyComplete: boolean;
+  views: VerseSummaryView[];
+  sortedRows: Verse[];
+  siblings?: VerseSiblingSidecar[];
+  thresholds?: Map<string, number>;
+  aprStates?: Map<string, VaultAprStateView> | null;
+  marketData?: Map<number, ChainMarketData>;
+  hasMarketCaps: boolean;
+  hasCurrentPrice: boolean;
+  hasVolume: boolean;
+  hasTreasury: boolean;
+  hasSizeUsd: boolean;
+  enrichedPages: LruMap<string, Verse[]>;
+  enrichedInflight: Map<string, Promise<Verse[]>>;
+};
+
+const derivedListCache = new LruMap<string, DerivedListCacheEntry>(DERIVED_LIST_CACHE_LIMIT);
+const derivedCapSaturatedAt = new LruMap<string, number>(DERIVED_LIST_CACHE_LIMIT);
+const derivedListInflight = new Map<string, Promise<DerivedListCacheEntry | null>>();
+let derivedListGeneration = 0;
 
 export function clearDiscoveryListCache(): void {
   derivedListCache.clear();
+  derivedCapSaturatedAt.clear();
+  derivedListGeneration += 1;
+  derivedListInflight.clear();
+  uAssetSymbolMap = null;
+  chainNameCache.clear();
+}
+
+function canonicalFilterKey(
+  chainId: number,
+  filter: {
+    stage?: 'genesis' | 'refund' | 'locked' | 'unlocked';
+    fastGenesis?: boolean;
+    query?: string;
+  },
+): string {
+  const query = (filter.query ?? '').trim();
+  if (query !== '') {
+    return JSON.stringify([chainId, '', null, query]);
+  }
+  return JSON.stringify([chainId, filter.stage ?? '', filter.fastGenesis ?? null, '']);
+}
+
+function derivedCapKey(
+  chainId: number,
+  filter: {
+    stage?: 'genesis' | 'refund' | 'locked' | 'unlocked';
+    fastGenesis?: boolean;
+    query?: string;
+  },
+): string {
+  return canonicalFilterKey(chainId, filter);
+}
+
+function isDerivedCapActive(
+  chainId: number,
+  filter: {
+    stage?: 'genesis' | 'refund' | 'locked' | 'unlocked';
+    fastGenesis?: boolean;
+    query?: string;
+  },
+): boolean {
+  const at = derivedCapSaturatedAt.get(derivedCapKey(chainId, filter));
+  return at != null && Date.now() - at < LIST_CACHE_TTL_MS;
 }
 
 /** Sort keys the subgraph can orderBy directly; every other key sorts the full filtered list
  *  in memory (bounded 1000) so page 2+ keeps global order. */
-const SUBGRAPH_ORDER_FIELDS: Record<
-  string,
-  'registeredAtTimestamp' | 'endTime' | 'unlockTime' | 'participantCount'
-> = {
+const SUBGRAPH_ORDER_FIELDS: Record<string, 'registeredAtTimestamp' | 'endTime' | 'unlockTime'> = {
   createtime: 'registeredAtTimestamp',
   endtime: 'endTime',
   unlocktime: 'unlockTime',
-  participants: 'participantCount',
 };
 
 /** 24h main-pool volume per verse, summed over the verse's landed chains. The rank table's
@@ -923,14 +1055,13 @@ async function loadLandedVolumes(
   rows: readonly Verse[],
   siblings: readonly VerseSiblingSidecar[],
   volumeSince: number,
-): Promise<Map<string, bigint>> {
+): Promise<{ sums: Map<string, bigint>; complete: boolean }> {
   const rowById = new Map(rows.map((row) => [row.id, row]));
   const idsByChain = new Map<number, Set<bigint>>();
   for (const view of deployedViews) {
     const id = String(view.verseId);
     const landed = rowById.get(id)?.deployedChainIds ?? [view.chainId];
     for (const landedChain of landed) {
-      // Only a deployed copy has a main pool; a genesis/refund copy cannot contribute volume.
       const stage =
         landedChain === view.chainId
           ? view.stage
@@ -956,121 +1087,147 @@ async function loadLandedVolumes(
     }
     for (const [id, volume] of leg.volumes) sums.set(id, (sums.get(id) ?? 0n) + volume);
   }
-  // An unreadable sibling may still hold the verse (and its volume), so its presence being
-  // unknown makes every page verse conservative — no fabricated zero from a partial scan.
   const siblingUnreadable = siblings.some((entry) => entry.present == null || entry.stages == null);
   if (!siblingUnreadable) {
     for (const view of deployedViews) {
       const id = String(view.verseId);
-      // No bucket on any readable landed chain is a real zero, not an unreadable field.
       if (!sums.has(id) && !unknown.has(id)) sums.set(id, 0n);
     }
   }
-  return sums;
+  return { sums, complete: !siblingUnreadable && unknown.size === 0 };
 }
 
-/** Deployed-stage card metrics (current price / 24h volume / treasury). Market cap is NOT
- *  computed here: the verse-wide cap derives each chain's own contribution in
- *  `verseMarketCapUsdFromChains` (same formula as the detail page), so this function must
- *  never mix one chain's price with a cross-chain supply.
- *  - price: the viewed chain's main-pool latest swap — a per-chain slot
- *  - 24h volume: every landed chain's hourly buckets, summed per verse (the rank table's
- *    `verse_totals.volume_uasset_24h` is the same all-chain sum, so db and live must agree)
- *  - treasury: one batched balanceOf per uAsset (governance-chain holdings)
- *  A per-chain read that fails leaves its field null (the card renders the unavailable slot)
- *  instead of a fabricated number; a cross-chain sum follows the readable-chains rule. */
 async function fillDeployedStageMetrics(
   chainId: number,
   views: VerseSummaryView[],
   rows: Verse[],
-  /** Page-level batched market data for this chain (see fillPageMarketCaps) — reuse instead of
-   *  re-reading the same pool prices / token stats. */
   marketData?: ChainMarketData,
-  /** Sibling sidecars for this page — the governance chain's row carries the governor. */
   siblings: VerseSiblingSidecar[] = [],
-): Promise<void> {
+  scope?: { price?: boolean; volume?: boolean; treasury?: boolean },
+  priceOf: (asset: string) => Promise<number | null> = getAssetUsdPrice,
+): Promise<{ priceComplete: boolean; volumeComplete: boolean; treasuryComplete: boolean }> {
+  const wantPrice = scope?.price ?? true;
+  const wantVolume = scope?.volume ?? true;
+  const wantTreasury = scope?.treasury ?? true;
   const deployedViews = views.filter(
     (view) => view.stage === 'locked' || view.stage === 'unlocked',
   );
-  if (deployedViews.length === 0) return;
+  if (deployedViews.length === 0) {
+    return { priceComplete: wantPrice, volumeComplete: wantVolume, treasuryComplete: wantTreasury };
+  }
   const ids = deployedViews.map((view) => view.verseId);
-  // Aligned hourly buckets (spec §6): the DB path sums the same 25 hour buckets across every
-  // landed chain, so the live cutoff must land on the bucket boundary instead of a rolling 24 h
-  // window — otherwise the same verse reports a different 24 h volume depending on which rung
-  // served the page.
   const nowSec = Math.floor(Date.now() / 1000);
   const volumeSince = Math.floor(nowSec / 3600) * 3600 - 24 * 60 * 60;
-  const [prices, volumes, ownStats] = await Promise.all([
-    marketData
-      ? Promise.resolve(marketData.prices)
-      : graph().getVersePoolPrices(chainId, ids).then(unwrap),
-    loadLandedVolumes(deployedViews, rows, siblings, volumeSince),
-    marketData
-      ? Promise.resolve(marketData.stats)
-      : rpc()
-          .getTokenStats(chainId, [
-            ...new Set(
-              deployedViews
-                .map((view) => view.memecoin?.toLowerCase())
-                .filter((token): token is string => token != null),
-            ),
-          ])
-          .then(unwrap),
+  const [prices, volumeResult, ownStatsResult] = await Promise.all([
+    wantPrice
+      ? marketData
+        ? Promise.resolve(marketData.prices)
+        : graph().getVersePoolPrices(chainId, ids).then(unwrap)
+      : Promise.resolve(null),
+    wantVolume
+      ? loadLandedVolumes(deployedViews, rows, siblings, volumeSince)
+      : Promise.resolve({ sums: new Map<string, bigint>(), complete: false }),
+    wantPrice
+      ? marketData
+        ? Promise.resolve({
+            stats: marketData.stats,
+            complete: marketData.statsComplete,
+          })
+        : (() => {
+            const tokens = [
+              ...new Set(
+                deployedViews
+                  .map((view) => view.memecoin?.toLowerCase())
+                  .filter((token): token is string => token != null),
+              ),
+            ];
+            return rpc()
+              .getTokenStats(chainId, tokens)
+              .then(unwrap)
+              .then((stats) => ({
+                stats,
+                complete: stats != null && tokens.every((token) => stats.has(token)),
+              }));
+          })()
+      : Promise.resolve({ stats: null, complete: false }),
   ]);
-  // Governor uAsset holdings. Governance is governance-scoped: the governor deploys only on
-  // the verse's governance chain (`omnichainIds[0]`), so a spoke page's own Verse row carries a
-  // zero governor. Resolve the governor and its uAsset from the governance-chain row — the
-  // page's own view when this page is that chain, the sibling sidecar otherwise — and read the
-  // balance on that chain, the same scope the detail page's DAO read uses.
+  const volumes = volumeResult.sums;
+  const ownStats = ownStatsResult.stats;
   const rowById = new Map(rows.map((row) => [row.id, row]));
   const governanceByVerse = new Map<
     string,
     { chainId: number; governor: string; uAsset: string }
   >();
-  for (const view of deployedViews) {
-    const row = rowById.get(String(view.verseId));
-    if (!row) continue;
-    if (view.chainId === row.governanceChain) {
-      const governor = view.governor?.toLowerCase();
-      if (governor && governor !== ZERO_ADDRESS) {
-        governanceByVerse.set(String(view.verseId), {
-          chainId: view.chainId,
+  const treasuries = new Map<string, Map<string, bigint>>();
+  let treasuryReadsComplete = wantTreasury;
+  if (wantTreasury) {
+    if (siblings.some((entry) => entry.governors == null || entry.uAssets == null)) {
+      treasuryReadsComplete = false;
+    }
+    for (const view of deployedViews) {
+      const row = rowById.get(String(view.verseId));
+      if (!row) continue;
+      if (view.chainId === row.governanceChain) {
+        const governor = view.governor?.toLowerCase();
+        if (governor && governor !== ZERO_ADDRESS) {
+          governanceByVerse.set(String(view.verseId), {
+            chainId: view.chainId,
+            governor,
+            uAsset: view.uAsset,
+          });
+          continue;
+        }
+      }
+      const sidecar = siblings.find((entry) => entry.chainId === row.governanceChain);
+      const governor = sidecar?.governors?.get(row.id)?.toLowerCase();
+      const uAsset = sidecar?.uAssets?.get(row.id);
+      if (governor && governor !== ZERO_ADDRESS && uAsset) {
+        governanceByVerse.set(row.id, {
+          chainId: row.governanceChain,
           governor,
-          uAsset: view.uAsset,
+          uAsset,
         });
-        continue;
       }
     }
-    const sidecar = siblings.find((entry) => entry.chainId === row.governanceChain);
-    const governor = sidecar?.governors?.get(row.id)?.toLowerCase();
-    const uAsset = sidecar?.uAssets?.get(row.id);
-    if (governor && governor !== ZERO_ADDRESS && uAsset) {
-      governanceByVerse.set(row.id, {
-        chainId: row.governanceChain,
-        governor,
-        uAsset,
-      });
+    const treasuryGroups = new Map<
+      string,
+      { chainId: number; token: string; owners: Set<string> }
+    >();
+    for (const reference of governanceByVerse.values()) {
+      const token = reference.uAsset.toLowerCase();
+      const key = `${reference.chainId}:${token}`;
+      const group = treasuryGroups.get(key) ?? {
+        chainId: reference.chainId,
+        token,
+        owners: new Set<string>(),
+      };
+      group.owners.add(reference.governor);
+      treasuryGroups.set(key, group);
     }
+    await Promise.all(
+      [...treasuryGroups].map(async ([key, group]) => {
+        const owners = [...group.owners];
+        const balances = unwrap(await rpc().getBalancesOf(group.chainId, group.token, owners));
+        if (balances) {
+          treasuries.set(key, balances);
+          if (owners.some((owner) => !balances.has(owner))) treasuryReadsComplete = false;
+        } else {
+          treasuryReadsComplete = false;
+        }
+      }),
+    );
   }
-  const treasuryGroups = new Map<string, { chainId: number; token: string; owners: string[] }>();
-  for (const reference of governanceByVerse.values()) {
-    const token = reference.uAsset.toLowerCase();
-    const key = `${reference.chainId}:${token}`;
-    const group = treasuryGroups.get(key) ?? { chainId: reference.chainId, token, owners: [] };
-    if (!group.owners.includes(reference.governor)) group.owners.push(reference.governor);
-    treasuryGroups.set(key, group);
-  }
-  const treasuries = new Map<string, Map<string, bigint>>();
-  await Promise.all(
-    [...treasuryGroups].map(async ([key, group]) => {
-      const balances = unwrap(await rpc().getBalancesOf(group.chainId, group.token, group.owners));
-      if (balances) treasuries.set(key, balances);
-    }),
-  );
   const usdByAsset = new Map<string | null, number | null>();
-  for (const view of deployedViews) {
-    const symbol = uAssetSymbol(view.uAsset);
-    if (!usdByAsset.has(symbol)) usdByAsset.set(symbol, await getAssetUsdPrice(symbol));
+  let usdPricesComplete = true;
+  if (wantVolume || wantTreasury) {
+    for (const view of deployedViews) {
+      const symbol = uAssetSymbol(view.uAsset);
+      if (!usdByAsset.has(symbol)) {
+        const usd = symbol == null ? null : await priceOf(symbol);
+        usdByAsset.set(symbol, usd);
+        if (symbol != null && usd == null) usdPricesComplete = false;
+      }
+    }
   }
   for (const view of deployedViews) {
     const row = rowById.get(String(view.verseId));
@@ -1079,28 +1236,39 @@ async function fillDeployedStageMetrics(
     const decimals = memecoin ? (ownStats?.get(memecoin)?.decimals ?? null) : null;
     const uAssetDecimals = ownStats?.get(view.uAsset.toLowerCase())?.decimals ?? 18;
     const uAssetUsd = usdByAsset.get(row.raiseAsset) ?? null;
-    const price = mainPoolPrice(
-      prices?.get(String(view.verseId)) ?? null,
-      memecoin,
-      view.uAsset,
-      decimals,
-      uAssetDecimals,
-    );
-    if (price != null) row.currentPrice = price;
-    const volume = volumes.get(String(view.verseId));
-    if (volume != null && uAssetUsd != null) {
-      row.volume24h = (Number(volume) / 10 ** uAssetDecimals) * uAssetUsd;
+    if (wantPrice) {
+      const price = mainPoolPrice(
+        prices?.get(String(view.verseId)) ?? null,
+        memecoin,
+        view.uAsset,
+        decimals,
+        uAssetDecimals,
+      );
+      if (price != null) row.currentPrice = price;
     }
-    const reference = governanceByVerse.get(String(view.verseId));
-    const balance = reference
-      ? treasuries
-          .get(`${reference.chainId}:${reference.uAsset.toLowerCase()}`)
-          ?.get(reference.governor)
-      : null;
-    if (balance != null && uAssetUsd != null) {
-      row.treasuryFundUsd = (Number(balance) / 10 ** uAssetDecimals) * uAssetUsd;
+    if (wantVolume) {
+      const volume = volumes.get(String(view.verseId));
+      if (volume != null && uAssetUsd != null) {
+        row.volume24h = (Number(volume) / 10 ** uAssetDecimals) * uAssetUsd;
+      }
+    }
+    if (wantTreasury) {
+      const reference = governanceByVerse.get(String(view.verseId));
+      const balance = reference
+        ? treasuries
+            .get(`${reference.chainId}:${reference.uAsset.toLowerCase()}`)
+            ?.get(reference.governor)
+        : null;
+      if (balance != null && uAssetUsd != null) {
+        row.treasuryFundUsd = (Number(balance) / 10 ** uAssetDecimals) * uAssetUsd;
+      }
     }
   }
+  return {
+    priceComplete: wantPrice && prices != null && ownStatsResult.complete,
+    volumeComplete: wantVolume && volumeResult.complete && usdPricesComplete,
+    treasuryComplete: wantTreasury && treasuryReadsComplete && usdPricesComplete,
+  };
 }
 
 /** Main-pool price in uAsset per memecoin from the latest sqrtPriceX96. Returns null when the
@@ -1160,6 +1328,246 @@ export function getDiscoveryChainOptions(): DiscoveryChainOption[] {
   return toDiscoveryChainOptions(TESTNETS, resolveOutrunChain);
 }
 
+async function loadSiblingSidecars(
+  chainId: number,
+  verseIds: readonly bigint[],
+): Promise<VerseSiblingSidecar[]> {
+  if (verseIds.length === 0) return [];
+  return Promise.all(
+    TESTNETS.filter((id) => id !== chainId).map(async (sibling): Promise<VerseSiblingSidecar> => {
+      const sidecar = unwrap(await graph().getRaisedSums(sibling, verseIds));
+      return {
+        chainId: sibling,
+        sums: sidecar?.sums ?? null,
+        participants: sidecar?.participants ?? null,
+        stages: sidecar?.stages ?? null,
+        present: sidecar?.present ?? null,
+        governors: sidecar?.governors ?? null,
+        uAssets: sidecar?.uAssets ?? null,
+      };
+    }),
+  );
+}
+
+async function loadVaultAprStatesForViews(chainId: number, views: readonly VerseSummaryView[]) {
+  const aprVaults = views.filter(
+    (view) => view.yieldVault !== null && (view.stage === 'locked' || view.stage === 'unlocked'),
+  );
+  if (aprVaults.length === 0) return null;
+  return graph()
+    .getVaultAprStates(
+      chainId,
+      aprVaults.map((view) => view.yieldVault!.toLowerCase()),
+    )
+    .then(unwrap);
+}
+
+function applySiblingOverlay(
+  chainId: number,
+  view: VerseSummaryView,
+  row: Verse,
+  siblings: readonly VerseSiblingSidecar[],
+): Verse {
+  const id = String(view.verseId);
+  const own = Number(view.raised.genesis + view.raised.leveraged) / E18;
+  const omniRaised =
+    own +
+    siblings.reduce((sum, { sums }) => {
+      const raised = sums?.get(id);
+      return sum + (raised ? Number(raised.genesis + raised.leveraged) / E18 : 0);
+    }, 0);
+  const omniParticipantCount =
+    view.participantCount +
+    siblings.reduce((sum, { participants }) => sum + (participants?.get(id) ?? 0), 0);
+  const deployedChainIds = TESTNETS.filter(
+    (candidate) =>
+      candidate === chainId ||
+      siblings.some(
+        (sibling) => sibling.chainId === candidate && sibling.present?.has(id) === true,
+      ),
+  );
+  return {
+    ...row,
+    participationSize: omniRaised,
+    omniRaised,
+    omniParticipantCount,
+    deployedChainIds,
+  };
+}
+
+function applyVaultAprOverlay(
+  chainId: number,
+  views: readonly VerseSummaryView[],
+  rows: Verse[],
+  aprStates: NonNullable<DerivedListCacheEntry['aprStates']> | null,
+): void {
+  if (!aprStates) return;
+  const nowSec = Math.floor(Date.now() / 1000);
+  const rowById = new Map(rows.map((row) => [row.id, row]));
+  for (const view of views) {
+    if (view.yieldVault === null || (view.stage !== 'locked' && view.stage !== 'unlocked')) {
+      continue;
+    }
+    const state = aprStates.get(`${chainId}-${view.yieldVault.toLowerCase()}`);
+    if (!state) continue;
+    const apr = buildStakingAprFromVaultState({
+      nowSec,
+      deployedAtSec: state.deployedAtSec,
+      lastRateAtSec: state.lastRateAtSec,
+      lastRate: Number(state.lastRate) / 1e18,
+      startRates: {
+        '7d': Number(state.startRate7d) / 1e18,
+        '14d': Number(state.startRate14d) / 1e18,
+        '30d': Number(state.startRate30d) / 1e18,
+      },
+    });
+    const window = apr.windows.find((entry) => entry.key === '7d');
+    if (window == null) continue;
+    const row = rowById.get(String(view.verseId));
+    if (row) row.stakingApr = window.value * 100;
+  }
+}
+
+async function loadDerivedListEntry(
+  chainId: number,
+  filter: {
+    stage?: 'genesis' | 'refund' | 'locked' | 'unlocked';
+    fastGenesis?: boolean;
+    query?: string;
+  },
+  sort: string,
+  order: 'asc' | 'desc',
+  fallbackOnDerivedCap: boolean,
+): Promise<DerivedListCacheEntry | null> {
+  const all = unwrap(await graph().getVerseList(chainId, filter));
+  if (!all) return null;
+  if (fallbackOnDerivedCap && all.length >= SUBGRAPH_DERIVED_CAP) {
+    return {
+      at: Date.now(),
+      capSaturated: true,
+      sortKeyComplete: true,
+      views: [],
+      sortedRows: [],
+      hasMarketCaps: false,
+      hasCurrentPrice: false,
+      hasVolume: false,
+      hasTreasury: false,
+      hasSizeUsd: false,
+      enrichedPages: new LruMap(ENRICHED_PAGES_CACHE_LIMIT),
+      enrichedInflight: new Map(),
+    };
+  }
+  const priceOf = createRequestPriceLookup();
+  const verseIds = all.map((view) => view.verseId);
+  const needSiblings =
+    sort === 'size' ||
+    sort === 'participants' ||
+    sort === 'marketcap' ||
+    sort === 'volume' ||
+    sort === 'treasury';
+  const needThresholds = sort === 'progress';
+  const needApr = sort === 'stakingapr';
+  const [siblings, thresholds, aprStates] = await Promise.all([
+    needSiblings ? loadSiblingSidecars(chainId, verseIds) : Promise.resolve(undefined),
+    needThresholds ? thresholdByAsset(all) : Promise.resolve(undefined),
+    needApr ? loadVaultAprStatesForViews(chainId, all) : Promise.resolve(undefined),
+  ]);
+  const rows = all.map((view) => {
+    let row: Verse = { ...toVerse(view), marketCapUsd: null };
+    if (siblings) row = applySiblingOverlay(chainId, view, row, siblings);
+    if (thresholds) {
+      row = withListProgress(row, thresholds.get(`${view.chainId}:${view.uAsset.toLowerCase()}`));
+    }
+    return row;
+  });
+  if (aprStates !== undefined) applyVaultAprOverlay(chainId, all, rows, aprStates);
+  let marketData: Map<number, ChainMarketData> | undefined;
+  let hasMarketCaps = false;
+  const hasCurrentPrice = false;
+  let hasVolume = false;
+  let hasTreasury = false;
+  let hasSizeUsd = false;
+  if (sort === 'size') {
+    hasSizeUsd = await applySizeUsdKey(rows, priceOf);
+  } else if (sort === 'marketcap') {
+    const capResult = await fillPageMarketCaps(all, siblings ?? [], rows, priceOf);
+    marketData = capResult.data;
+    hasMarketCaps = capResult.complete;
+  } else if (sort === 'volume') {
+    const metrics = await fillDeployedStageMetrics(
+      chainId,
+      all,
+      rows,
+      undefined,
+      siblings ?? [],
+      { price: false, volume: true, treasury: false },
+      priceOf,
+    );
+    hasVolume = metrics.volumeComplete;
+  } else if (sort === 'treasury') {
+    const metrics = await fillDeployedStageMetrics(
+      chainId,
+      all,
+      rows,
+      undefined,
+      siblings ?? [],
+      { price: false, volume: false, treasury: true },
+      priceOf,
+    );
+    hasTreasury = metrics.treasuryComplete;
+  }
+  const siblingsComplete =
+    siblings !== undefined &&
+    siblings.every((entry) => entry.present != null && entry.stages != null);
+  const requiredThresholdKeys = new Set(
+    all
+      .filter((view) => view.stage === 'genesis')
+      .map((view) => `${view.chainId}:${view.uAsset.toLowerCase()}`),
+  );
+  const thresholdsComplete =
+    thresholds !== undefined && [...requiredThresholdKeys].every((key) => thresholds.has(key));
+  const hasDeployedVault = all.some(
+    (view) => view.yieldVault !== null && (view.stage === 'locked' || view.stage === 'unlocked'),
+  );
+  const aprComplete = aprStates !== undefined && (aprStates !== null || !hasDeployedVault);
+  const sortKeyComplete =
+    sort === 'size'
+      ? hasSizeUsd && siblingsComplete
+      : sort === 'participants'
+        ? siblingsComplete
+        : sort === 'progress'
+          ? thresholdsComplete
+          : sort === 'marketcap'
+            ? hasMarketCaps && siblingsComplete
+            : sort === 'volume'
+              ? hasVolume && siblingsComplete
+              : sort === 'treasury'
+                ? hasTreasury && siblingsComplete
+                : sort === 'stakingapr'
+                  ? aprComplete
+                  : true;
+  const pairs = all.map((view, index) => ({ view, row: rows[index]! }));
+  pairs.sort((left, right) => compareVerses(left.row, right.row, sort, order));
+  return {
+    at: Date.now(),
+    capSaturated: false,
+    sortKeyComplete,
+    views: pairs.map((pair) => pair.view),
+    sortedRows: pairs.map((pair) => pair.row),
+    siblings,
+    thresholds: thresholdsComplete ? thresholds : undefined,
+    aprStates: aprComplete ? aprStates : undefined,
+    marketData: hasMarketCaps ? marketData : undefined,
+    hasMarketCaps,
+    hasCurrentPrice,
+    hasVolume,
+    hasTreasury,
+    hasSizeUsd,
+    enrichedPages: new LruMap(ENRICHED_PAGES_CACHE_LIMIT),
+    enrichedInflight: new Map(),
+  };
+}
+
 /** One discovery page on one chain: the paged subgraph read keeps server memory and the RSC
  *  payload bounded at any verse volume; the sidecar covers only the page's verses. */
 export async function getChainVersePage(
@@ -1173,166 +1581,227 @@ export async function getChainVersePage(
   skip: number,
   sort = 'createtime',
   order: 'asc' | 'desc' = 'desc',
+  options?: ChainVersePageOptions,
 ): Promise<ChainVersePage> {
-  // Chain-0 probe (option-set discovery before chain resolution): static config, zero reads
   if (chainId === 0) return { rows: [], hasMore: false, chainIds: [...TESTNETS] };
   const subgraphField = SUBGRAPH_ORDER_FIELDS[sort];
-  const page = subgraphField
-    ? await graph().getVersePage(chainId, filter, first, skip, {
-        field: subgraphField,
-        direction: order,
-      })
-    : await graph()
-        .getVerseList(chainId, filter)
-        .then((all) =>
-          all.status === 'ok'
-            ? { status: 'ok' as const, data: { chainId, verses: all.data, hasMore: false } }
-            : all,
-        );
-  const list = unwrap(page);
-  // A failed chain subgraph degrades to an empty page (never samples, never a throw);
-  // the chain option set comes from the caller's own chainIds read (no second pull here)
-  if (!list) {
-    return { rows: [], hasMore: false, chainIds: [] };
-  }
-  const verseIds = list.verses.map((view) => view.verseId);
-  // Every card renders a verse-wide slot (genesis: omni raised + cap; locked/unlocked:
-  // participants + cap; refund: cap in the header), so the sibling read must return sums,
-  // stages and counts — not presence alone.
-  const needSums = list.verses.length > 0;
-  const aprVaults = list.verses.filter(
-    (view) => view.yieldVault !== null && (view.stage === 'locked' || view.stage === 'unlocked'),
-  );
-  // Sibling reads, the per-asset threshold RPC and the APR batch are independent once the page
-  // window is known — fan all three out together instead of paying three serial round trips.
-  const [siblings, thresholds, aprStates] = await Promise.all([
-    Promise.all(
-      TESTNETS.filter((id) => id !== chainId).map(async (sibling): Promise<VerseSiblingSidecar> => {
-        if (needSums) {
-          const sidecar = unwrap(await graph().getRaisedSums(sibling, verseIds));
-          return {
-            chainId: sibling,
-            sums: sidecar?.sums ?? null,
-            participants: sidecar?.participants ?? null,
-            stages: sidecar?.stages ?? null,
-            present: sidecar?.present ?? null,
-            governors: sidecar?.governors ?? null,
-            uAssets: sidecar?.uAssets ?? null,
-          };
-        }
-        const present = unwrap(await graph().getVersePresence(sibling, verseIds));
-        return { chainId: sibling, sums: null, participants: null, stages: null, present };
-      }),
-    ),
-    thresholdByAsset(list.verses),
-    aprVaults.length > 0
-      ? graph()
-          .getVaultAprStates(
-            chainId,
-            aprVaults.map((view) => view.yieldVault!.toLowerCase()),
-          )
-          .then(unwrap)
-      : Promise.resolve(null),
-  ]);
-  // A null sidecar is a failed sibling read, not an absent verse (an absent verse answers ok
-  // with empty maps). Every verse-wide total — raised, participants, cap — is a partial sum:
-  // a failed sibling read is skipped, not voided, so one indexer outage never blanks an
-  // all-chain slot (mirrors the rank table's sum over stored rows).
-  const rows = await Promise.all(
-    list.verses.map(async (view) => {
-      const id = String(view.verseId);
-      const own = Number(view.raised.genesis + view.raised.leveraged) / E18;
-      const omniRaised =
-        own +
-        siblings.reduce((sum, { sums }) => {
-          const raised = sums?.get(id);
-          return sum + (raised ? Number(raised.genesis + raised.leveraged) / E18 : 0);
-        }, 0);
-      // Cross-chain count = this chain's distinct count plus each answered sibling's. A
-      // sibling that does not hold the verse (or failed to answer) contributes 0.
-      const omniParticipantCount =
-        view.participantCount +
-        siblings.reduce((sum, { participants }) => sum + (participants?.get(id) ?? 0), 0);
-      // Landed set = this chain plus every sibling whose subgraph returned a Verse row for the id.
-      const deployedChainIds = TESTNETS.filter(
-        (id) =>
-          id === chainId ||
-          siblings.some(
-            (sibling) =>
-              sibling.chainId === id && sibling.present?.has(String(view.verseId)) === true,
-          ),
-      );
-      return withListProgress(
-        {
-          ...toVerse(view),
-          // Ranked size key = the cross-chain sum (rank-table contract; see toVerse)
-          participationSize: omniRaised,
-          omniRaised,
-          omniParticipantCount,
-          deployedChainIds,
-          // Filled once per page by fillPageMarketCaps (batched by chain, after the list cache).
-          marketCapUsd: null,
-        },
+  if (subgraphField) {
+    const listOrder = options?.cursor
+      ? { field: subgraphField, direction: order, cursor: options.cursor }
+      : { field: subgraphField, direction: order };
+    const page = await graph().getVersePage(chainId, filter, first, skip, listOrder);
+    const list = unwrap(page);
+    if (!list) return { rows: [], hasMore: false, chainIds: [] };
+    const priceOf = createRequestPriceLookup();
+    const verseIds = list.verses.map((view) => view.verseId);
+    const [siblings, thresholds, aprStates] = await Promise.all([
+      loadSiblingSidecars(chainId, verseIds),
+      thresholdByAsset(list.verses),
+      loadVaultAprStatesForViews(chainId, list.verses),
+    ]);
+    const rows = list.verses.map((view) =>
+      withListProgress(
+        applySiblingOverlay(chainId, view, { ...toVerse(view), marketCapUsd: null }, siblings),
         thresholds.get(`${view.chainId}:${view.uAsset.toLowerCase()}`),
-      );
-    }),
-  );
-  // Realized staking APR for the page's live vaults: one batched id_in read of the
-  // mapping-maintained Vault rows, and the discovery card takes the 7D window value. Anything
-  // the indexer can't answer (feature not deployed / vault unindexed / window not full yet)
-  // stays null — an unavailable slot, never a partial or fabricated number.
-  if (aprStates) {
-    const nowSec = Math.floor(Date.now() / 1000);
-    for (const view of aprVaults) {
-      const state = aprStates.get(`${chainId}-${view.yieldVault!.toLowerCase()}`);
-      if (!state) continue;
-      const apr = buildStakingAprFromVaultState({
-        nowSec,
-        deployedAtSec: state.deployedAtSec,
-        lastRateAtSec: state.lastRateAtSec,
-        lastRate: Number(state.lastRate) / 1e18,
-        startRates: {
-          '7d': Number(state.startRate7d) / 1e18,
-          '14d': Number(state.startRate14d) / 1e18,
-          '30d': Number(state.startRate30d) / 1e18,
-        },
-      });
-      const window = apr.windows.find((entry) => entry.key === '7d');
-      if (window == null) continue;
-      const row = rows.find((entry) => entry.id === String(view.verseId));
-      if (row) row.stakingApr = window.value * 100;
-    }
-  }
-  const cacheKey = subgraphField ? null : JSON.stringify({ chainId, filter, sort, order });
-  const cached = cacheKey ? derivedListCache.get(cacheKey) : undefined;
-  let ordered: Verse[];
-  if (cached && Date.now() - cached.at < LIST_CACHE_TTL_MS) {
-    ordered = cached.rows;
-  } else {
-    // Verse-wide caps are batched by chain and only computed on a cache miss (a cached page
-    // issues zero graph/RPC reads); the deployed-stage metrics reuse the same chain read and
-    // the sort below needs the cap values.
-    const pageMarketData = await fillPageMarketCaps(list.verses, siblings, rows);
+      ),
+    );
+    applyVaultAprOverlay(chainId, list.verses, rows, aprStates);
+    const pageMarketCaps = await fillPageMarketCaps(list.verses, siblings, rows, priceOf);
     await fillDeployedStageMetrics(
       chainId,
       list.verses,
       rows,
-      pageMarketData.get(chainId),
+      pageMarketCaps.data.get(chainId),
       siblings,
+      undefined,
+      priceOf,
     );
-    await applySizeUsdKey(rows, getAssetUsdPrice);
-    // Derived keys (progress/size/marketcap/volume/treasury/APR) are not subgraph-orderable, so
-    // the full filtered list (bounded 1000 by the subgraph) is read and sorted here; the page is
-    // a slice of that global order. Past 1000 verses a derived sort needs an indexed rollup.
-    ordered = subgraphField ? rows : sortVerses(rows, sort, order);
-    if (cacheKey) derivedListCache.set(cacheKey, { at: Date.now(), rows: ordered });
+    await applySizeUsdKey(rows, priceOf);
+    const capDisabled =
+      Boolean(options?.fallbackOnDerivedCap) && isDerivedCapActive(chainId, filter);
+    return {
+      rows,
+      hasMore: list.hasMore,
+      chainIds: [...TESTNETS],
+      ...(capDisabled ? { derivedSortsDisabled: true } : {}),
+    };
   }
-  const window = subgraphField ? ordered : ordered.slice(skip, skip + Math.max(1, first));
-  // TESTNETS membership is static config: the option set is the deployed testnets, not a second
-  // subgraph pull. A verse-less chain still offers its filter (empty page, not a missing option).
+
+  const fallbackOnDerivedCap = Boolean(options?.fallbackOnDerivedCap);
+  if (fallbackOnDerivedCap && isDerivedCapActive(chainId, filter)) {
+    const fallback = await getChainVersePage(chainId, filter, first, 0, 'createtime', order, {
+      cursor: options?.cursor,
+      fallbackOnDerivedCap: true,
+    });
+    return { ...fallback, derivedFallbackToDefault: true, derivedSortsDisabled: true };
+  }
+
+  const cacheKey = JSON.stringify([
+    canonicalFilterKey(chainId, filter),
+    sort,
+    order,
+    fallbackOnDerivedCap,
+  ]);
+  const cached = derivedListCache.get(cacheKey);
+  let entry: DerivedListCacheEntry | null;
+  if (cached && Date.now() - cached.at < LIST_CACHE_TTL_MS) {
+    entry = cached;
+  } else {
+    const pending = derivedListInflight.get(cacheKey);
+    if (pending) {
+      entry = await pending;
+    } else {
+      const generation = derivedListGeneration;
+      const load = loadDerivedListEntry(chainId, filter, sort, order, fallbackOnDerivedCap).then(
+        (loaded) => {
+          if (
+            loaded &&
+            (loaded.capSaturated || loaded.sortKeyComplete) &&
+            generation === derivedListGeneration
+          ) {
+            derivedListCache.set(cacheKey, loaded);
+          }
+          return loaded;
+        },
+      );
+      derivedListInflight.set(cacheKey, load);
+      try {
+        entry = await load;
+      } finally {
+        if (derivedListInflight.get(cacheKey) === load) derivedListInflight.delete(cacheKey);
+      }
+    }
+  }
+  if (!entry) return { rows: [], hasMore: false, chainIds: [] };
+  if (entry.capSaturated && fallbackOnDerivedCap) {
+    derivedCapSaturatedAt.set(derivedCapKey(chainId, filter), Date.now());
+    const fallback = await getChainVersePage(chainId, filter, first, 0, 'createtime', order, {
+      cursor: options?.cursor,
+      fallbackOnDerivedCap: true,
+    });
+    return { ...fallback, derivedFallbackToDefault: true, derivedSortsDisabled: true };
+  }
+
+  let start = Math.max(0, Math.floor(skip) || 0);
+  if (options?.anchorIds && options.anchorIds.length > 0) {
+    let maxIndex = -1;
+    for (const anchorId of options.anchorIds) {
+      const index = entry.sortedRows.findIndex((row) => row.id === anchorId);
+      if (index > maxIndex) maxIndex = index;
+    }
+    if (maxIndex >= 0) start = maxIndex + 1;
+  }
+  const pageSize = Math.max(1, Math.floor(first) || 1);
+  const sliceKey = `${start}:${pageSize}`;
+  const cachedSlice = entry.enrichedPages.get(sliceKey);
+  if (cachedSlice) {
+    return {
+      rows: cachedSlice,
+      hasMore: entry.sortedRows.length > start + cachedSlice.length,
+      nextOffset: start + cachedSlice.length,
+      chainIds: [...TESTNETS],
+    };
+  }
+
+  const sliceViews = entry.views.slice(start, start + pageSize);
+  if (sliceViews.length === 0) {
+    return { rows: [], hasMore: false, nextOffset: start, chainIds: [...TESTNETS] };
+  }
+  let enrichedRows: Verse[];
+  const pendingSlice = entry.enrichedInflight.get(sliceKey);
+  if (pendingSlice) {
+    enrichedRows = await pendingSlice;
+  } else {
+    const enrichPromise = (async (): Promise<Verse[]> => {
+      const priceOf = createRequestPriceLookup();
+      const sliceRows = entry.sortedRows.slice(start, start + pageSize).map((row) => ({ ...row }));
+      const sliceIds = sliceViews.map((view) => view.verseId);
+      const retrySiblings =
+        !entry.siblings &&
+        (entry.sortKeyComplete ||
+          (sort !== 'participants' &&
+            sort !== 'size' &&
+            sort !== 'marketcap' &&
+            sort !== 'volume' &&
+            sort !== 'treasury'));
+      const retryThresholds = !entry.thresholds && (entry.sortKeyComplete || sort !== 'progress');
+      const retryApr =
+        entry.aprStates === undefined && (entry.sortKeyComplete || sort !== 'stakingapr');
+      const retryMarketCaps =
+        !entry.hasMarketCaps && (entry.sortKeyComplete || sort !== 'marketcap');
+      const retryVolume = !entry.hasVolume && (entry.sortKeyComplete || sort !== 'volume');
+      const retryTreasury = !entry.hasTreasury && (entry.sortKeyComplete || sort !== 'treasury');
+      const retrySizeUsd = !entry.hasSizeUsd && (entry.sortKeyComplete || sort !== 'size');
+      const [siblings, thresholds, aprStates] = await Promise.all([
+        entry.siblings
+          ? Promise.resolve(entry.siblings)
+          : retrySiblings
+            ? loadSiblingSidecars(chainId, sliceIds)
+            : Promise.resolve([]),
+        entry.thresholds
+          ? Promise.resolve(entry.thresholds)
+          : retryThresholds
+            ? thresholdByAsset(sliceViews)
+            : Promise.resolve(new Map<string, number>()),
+        entry.aprStates !== undefined
+          ? Promise.resolve(entry.aprStates)
+          : retryApr
+            ? loadVaultAprStatesForViews(chainId, sliceViews)
+            : Promise.resolve(null),
+      ]);
+      const built = sliceViews.map((view, index) => {
+        let row = sliceRows[index]!;
+        if (retrySiblings) row = applySiblingOverlay(chainId, view, row, siblings);
+        if (retryThresholds) {
+          row = withListProgress(
+            row,
+            thresholds.get(`${view.chainId}:${view.uAsset.toLowerCase()}`),
+          );
+        }
+        return row;
+      });
+      if (retryApr) {
+        applyVaultAprOverlay(chainId, sliceViews, built, aprStates);
+      }
+      let pageMarketData = entry.marketData;
+      if (retryMarketCaps) {
+        const capResult = await fillPageMarketCaps(sliceViews, siblings, built, priceOf);
+        pageMarketData = capResult.data;
+      }
+      if (!entry.hasCurrentPrice || retryVolume || retryTreasury) {
+        await fillDeployedStageMetrics(
+          chainId,
+          sliceViews,
+          built,
+          pageMarketData?.get(chainId),
+          siblings,
+          {
+            price: !entry.hasCurrentPrice,
+            volume: retryVolume,
+            treasury: retryTreasury,
+          },
+          priceOf,
+        );
+      }
+      if (retrySizeUsd) {
+        await applySizeUsdKey(built, priceOf);
+      }
+      entry.enrichedPages.set(sliceKey, built);
+      return built;
+    })();
+    entry.enrichedInflight.set(sliceKey, enrichPromise);
+    try {
+      enrichedRows = await enrichPromise;
+    } finally {
+      if (entry.enrichedInflight.get(sliceKey) === enrichPromise) {
+        entry.enrichedInflight.delete(sliceKey);
+      }
+    }
+  }
   return {
-    rows: window,
-    hasMore: subgraphField ? list.hasMore : ordered.length > skip + window.length,
+    rows: enrichedRows,
+    hasMore: entry.sortedRows.length > start + enrichedRows.length,
+    nextOffset: start + enrichedRows.length,
     chainIds: [...TESTNETS],
   };
 }

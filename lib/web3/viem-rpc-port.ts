@@ -12,12 +12,49 @@
 // into aggregate3 (msg.sender must remain the scoped account, not the multicall contract).
 import type { PublicClient } from 'viem';
 import { ContractFunctionExecutionError } from 'viem';
-import type { ContractCallSpec, ContractLogSpec, ReceiptView, RpcPort } from './rpc-port';
+import type {
+  ContractCallSpec,
+  ContractLogSpec,
+  MulticallSettledResult,
+  ReceiptView,
+  RpcPort,
+} from './rpc-port';
 
 const asAddress = (a: string) => a as `0x${string}`;
 
 /** Multicall chunk bound: keeps each batched eth_call bounded (§9.1 bounded multicall) */
 const MULTICALL_CHUNK = 50;
+const MULTICALL_CONCURRENCY = 4;
+
+async function runChunked<T>(
+  specs: readonly ContractCallSpec[],
+  runChunk: (chunk: readonly ContractCallSpec[]) => Promise<T[]>,
+): Promise<T[]> {
+  if (specs.length === 0) return [];
+  const chunks: Array<readonly ContractCallSpec[]> = [];
+  for (let i = 0; i < specs.length; i += MULTICALL_CHUNK) {
+    chunks.push(specs.slice(i, i + MULTICALL_CHUNK));
+  }
+  const results = new Array<T[]>(chunks.length);
+  let nextIndex = 0;
+  let stopped = false;
+  const workerCount = Math.min(MULTICALL_CONCURRENCY, chunks.length);
+  await Promise.all(
+    Array.from({ length: workerCount }, async () => {
+      while (!stopped && nextIndex < chunks.length) {
+        const current = nextIndex;
+        nextIndex += 1;
+        try {
+          results[current] = await runChunk(chunks[current]!);
+        } catch (error) {
+          stopped = true;
+          throw error;
+        }
+      }
+    }),
+  );
+  return results.flat();
+}
 
 export function createViemRpcPort(client: PublicClient): RpcPort {
   const toArgs = (spec: ContractCallSpec) =>
@@ -35,17 +72,17 @@ export function createViemRpcPort(client: PublicClient): RpcPort {
   return {
     call: readOne,
     async multicall(specs) {
-      const out: unknown[] = [];
-      for (let i = 0; i < specs.length; i += MULTICALL_CHUNK) {
-        const chunk = specs.slice(i, i + MULTICALL_CHUNK);
-        // Promise.all preserves batch order; viem batches every readContract in this chunk into
-        // the same aggregate3 round as any concurrent readContract call on this client. A failed
-        // inner call rejects the chunk (matching allowFailure: false), leaving other callers'
-        // independent readContract promises untouched.
-        const res = await Promise.all(chunk.map((spec) => readOne(spec)));
-        out.push(...res);
-      }
-      return out;
+      return runChunked(specs, (chunk) => Promise.all(chunk.map((spec) => readOne(spec))));
+    },
+    async multicallSettled(specs): Promise<MulticallSettledResult[]> {
+      return runChunked(specs, async (chunk) => {
+        const settled = await Promise.allSettled(chunk.map((spec) => readOne(spec)));
+        return settled.map((entry) =>
+          entry.status === 'fulfilled'
+            ? { status: 'fulfilled' as const, value: entry.value }
+            : { status: 'rejected' as const, reason: entry.reason },
+        );
+      });
     },
     async probe(spec) {
       try {

@@ -339,6 +339,7 @@ describe.skipIf(!DATABASE_URL_TEST)('metrics repository (real Postgres)', () => 
     );
     let priceUp = true;
     const repo = makeRepository({
+      pageCacheTtlMs: 0,
       priceOf: async (symbol) =>
         priceUp ? ({ UUSD: 1, UETH: 3000, UBNB: 600 }[symbol] ?? null) : null,
     });
@@ -365,8 +366,8 @@ describe.skipIf(!DATABASE_URL_TEST)('metrics repository (real Postgres)', () => 
       cursor: first.nextCursor,
       limit: 7,
     });
-    expect(degraded.source).not.toBe('db');
-    expect(degraded.rows).toHaveLength(0);
+    expect(degraded.source).toBe('live');
+    expect(degraded.rows.map((row) => row.id)).toEqual(['live']);
 
     priceUp = true;
     let cursor = first.nextCursor;

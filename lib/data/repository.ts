@@ -446,12 +446,35 @@ class RpcOnchainRepository implements OnchainRepository {
     const { port } = c.data;
     if (tokens.length === 0) return ok(new Map());
     return this.guard(async () => {
-      const raw = await port.multicall(
-        tokens.flatMap((token) => [
-          spec(token, erc20ReadAbi, 'decimals'),
-          spec(token, erc20ReadAbi, 'totalSupply'),
-        ]),
-      );
+      const specs = tokens.flatMap((token) => [
+        spec(token, erc20ReadAbi, 'decimals'),
+        spec(token, erc20ReadAbi, 'totalSupply'),
+      ]);
+      if (port.multicallSettled) {
+        const settled = await port.multicallSettled(specs);
+        const out = new Map<string, { decimals: number; totalSupply: bigint }>();
+        let firstRejection: unknown = null;
+        for (let i = 0; i < tokens.length; i++) {
+          const decRes = settled[i * 2];
+          const supplyRes = settled[i * 2 + 1];
+          if (decRes?.status === 'fulfilled' && supplyRes?.status === 'fulfilled') {
+            out.set(tokens[i]!.toLowerCase(), {
+              decimals: decRes.value as number,
+              totalSupply: supplyRes.value as bigint,
+            });
+          } else if (firstRejection == null) {
+            firstRejection =
+              decRes?.status === 'rejected'
+                ? decRes.reason
+                : supplyRes?.status === 'rejected'
+                  ? supplyRes.reason
+                  : null;
+          }
+        }
+        if (out.size === 0 && firstRejection != null) throw firstRejection;
+        return out;
+      }
+      const raw = await port.multicall(specs);
       const out = new Map<string, { decimals: number; totalSupply: bigint }>();
       for (let i = 0; i < tokens.length; i++) {
         out.set(tokens[i]!.toLowerCase(), {
@@ -473,9 +496,23 @@ class RpcOnchainRepository implements OnchainRepository {
     const { port } = c.data;
     if (owners.length === 0) return ok(new Map());
     return this.guard(async () => {
-      const raw = await port.multicall(
-        owners.map((owner) => spec(token, erc20ReadAbi, 'balanceOf', [owner])),
-      );
+      const specs = owners.map((owner) => spec(token, erc20ReadAbi, 'balanceOf', [owner]));
+      if (port.multicallSettled) {
+        const settled = await port.multicallSettled(specs);
+        const out = new Map<string, bigint>();
+        let firstRejection: unknown = null;
+        for (let i = 0; i < owners.length; i++) {
+          const res = settled[i];
+          if (res?.status === 'fulfilled') {
+            out.set(owners[i]!.toLowerCase(), res.value as bigint);
+          } else if (firstRejection == null && res?.status === 'rejected') {
+            firstRejection = res.reason;
+          }
+        }
+        if (out.size === 0 && firstRejection != null) throw firstRejection;
+        return out;
+      }
+      const raw = await port.multicall(specs);
       return new Map(owners.map((owner, i) => [owner.toLowerCase(), raw[i] as bigint]));
     });
   }

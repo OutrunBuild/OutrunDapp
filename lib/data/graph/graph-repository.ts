@@ -370,10 +370,20 @@ export type VersePageView = {
   hasMore: boolean;
 };
 
+export type SubgraphKeysetCursor = {
+  /** Boundary value for `order.field` (BigInt decimal string, e.g. unix seconds). */
+  value: string;
+  /** Boundary verse_id (BigInt decimal string). */
+  verseId: string;
+  /** True on a DB-to-live failover boundary where DB broke ties numerically by verse_id. */
+  numericTieBreak?: boolean;
+};
+
 /** Subgraph-orderable list keys (the page query pushes these down; derived keys sort in memory). */
 export type VerseListOrder = {
   field: 'registeredAtTimestamp' | 'endTime' | 'unlockTime' | 'participantCount';
   direction: 'asc' | 'desc';
+  cursor?: SubgraphKeysetCursor;
 };
 
 export interface GraphOnchainRepository {
@@ -817,29 +827,107 @@ class GraphRepository implements GraphOnchainRepository {
     skip: number,
     order?: VerseListOrder,
   ): Promise<DataResult<VersePageView>> {
+    const allowedFields = new Set([
+      'registeredAtTimestamp',
+      'endTime',
+      'unlockTime',
+      'participantCount',
+    ]);
+    const orderField = order ? order.field : 'verseId';
+    const orderDirection = order ? order.direction : 'asc';
+    if (order && !allowedFields.has(orderField)) {
+      return unavailable('rpc-error', `invalid verse order field: ${String(orderField)}`);
+    }
+    if (orderDirection !== 'asc' && orderDirection !== 'desc') {
+      return unavailable('rpc-error', `invalid verse order direction: ${String(orderDirection)}`);
+    }
     const size = Math.max(
       1,
       Math.min(Math.floor(first) || VERSE_PAGE_SIZE_MAX, VERSE_PAGE_SIZE_MAX),
     );
-    const offset = Math.max(0, Math.floor(skip) || 0);
-    const where = versePageWhere(filter);
-    // verse window first; stored totals ride the same document, so a fully-indexed endpoint
-    // answers a page in ONE round trip. Only rows without totals (pre-totals version) need the
-    // verseId_in-scoped legs — never a full pull either way.
-    const rows = await this.querySilently<{ verses: VersePageRow[] }>(
-      chainId,
-      `query VersePageRows($where: Verse_filter, $first: Int!, $skip: Int!) {
-        verses(first: $first, skip: $skip, orderBy: ${order?.field ?? 'verseId'}, orderDirection: ${order?.direction ?? 'asc'}, where: $where) {
+    const keyset = order?.cursor;
+    const offset = keyset ? 0 : Math.max(0, Math.floor(skip) || 0);
+    const baseWhere = versePageWhere(filter);
+    const pageQuery = `query VersePageRows($where: Verse_filter, $first: Int!, $skip: Int!) {
+        verses(first: $first, skip: $skip, orderBy: ${orderField}, orderDirection: ${orderDirection}, where: $where) {
           verseId name symbol description stage flashGenesis uAsset memecoin pol yieldVault governor incentivizer
           endTime unlockTime omnichainIds communities registeredAtTimestamp
           totalGenesisFunds totalLeveragedInterest totalLeveragedDebt totalPreorderFunds participantCount
         }
         ${META_FRAGMENT}
-      }`,
-      { where, first: size + 1, skip: offset },
-    );
-    if (rows.status !== 'ok') return rows;
-    const window = rows.data.verses;
+      }`;
+    let window: VersePageRow[];
+    if (keyset && order) {
+      if (!/^\d+$/.test(keyset.value) || !/^\d+$/.test(keyset.verseId)) {
+        return unavailable('rpc-error', 'invalid keyset cursor boundary');
+      }
+      const op = orderDirection === 'asc' ? 'gt' : 'lt';
+      if (keyset.numericTieBreak) {
+        const tieClause: Record<string, unknown> = { [orderField]: keyset.value };
+        const pastClause: Record<string, unknown> = { [`${orderField}_${op}`]: keyset.value };
+        const tieWhere =
+          Object.keys(baseWhere).length === 0 ? tieClause : { and: [baseWhere, tieClause] };
+        const pastWhere =
+          Object.keys(baseWhere).length === 0 ? pastClause : { and: [baseWhere, pastClause] };
+        const [tieRes, pastRes] = await Promise.all([
+          this.querySilently<{ verses: VersePageRow[] }>(chainId, pageQuery, {
+            where: tieWhere,
+            first: 1000,
+            skip: 0,
+          }),
+          this.querySilently<{ verses: VersePageRow[] }>(chainId, pageQuery, {
+            where: pastWhere,
+            first: size + 1,
+            skip: 0,
+          }),
+        ]);
+        if (tieRes.status !== 'ok') return tieRes;
+        if (pastRes.status !== 'ok') return pastRes;
+        const boundaryId = BigInt(keyset.verseId);
+        const dir = orderDirection === 'asc' ? 1 : -1;
+        const tieRows = tieRes.data.verses
+          .filter((row) => {
+            const id = BigInt(row.verseId);
+            return dir === 1 ? id > boundaryId : id < boundaryId;
+          })
+          .sort((left, right) => {
+            const a = BigInt(left.verseId);
+            const b = BigInt(right.verseId);
+            if (a === b) return 0;
+            return (a < b ? -1 : 1) * dir;
+          });
+        window = [...tieRows, ...pastRes.data.verses];
+      } else {
+        const boundaryWhere: Record<string, unknown> = {
+          or: [
+            { [`${orderField}_${op}`]: keyset.value },
+            {
+              and: [
+                { [orderField]: keyset.value },
+                { [`id_${op}`]: `${chainId}-${keyset.verseId}` },
+              ],
+            },
+          ],
+        };
+        const where =
+          Object.keys(baseWhere).length === 0 ? boundaryWhere : { and: [baseWhere, boundaryWhere] };
+        const rows = await this.querySilently<{ verses: VersePageRow[] }>(chainId, pageQuery, {
+          where,
+          first: size + 1,
+          skip: offset,
+        });
+        if (rows.status !== 'ok') return rows;
+        window = rows.data.verses;
+      }
+    } else {
+      const rows = await this.querySilently<{ verses: VersePageRow[] }>(chainId, pageQuery, {
+        where: baseWhere,
+        first: size + 1,
+        skip: offset,
+      });
+      if (rows.status !== 'ok') return rows;
+      window = rows.data.verses;
+    }
     const hasMore = window.length > size;
     const page = hasMore ? window.slice(0, size) : window;
     if (page.length === 0) return ok({ chainId, verses: [], hasMore: false });
@@ -1101,27 +1189,65 @@ class GraphRepository implements GraphOnchainRepository {
   ): Promise<DataResult<Map<string, bigint>>> {
     if (verseIds.length === 0) return ok(new Map());
     const ids = [...new Set(verseIds.map(String))];
-    const out = new Map<string, bigint>();
-    // The rollup is one row per verse-hour, so a full filtered list can exceed the 1000-row
-    // window; paginate rather than silently under-reporting the 24h total.
-    for (let page = 0; page < 25; page++) {
-      const r = await this.querySilently<{
-        verseHourDatas: Array<{ verseId: string; volumeUAsset: string }>;
-      }>(
-        chainId,
-        `query VerseVolumes($ids: [BigInt!], $since: BigInt!, $skip: Int!) {
-          verseHourDatas(first: 1000, skip: $skip, where: { verseId_in: $ids, hourStart_gte: $since }) {
-            verseId volumeUAsset
+    const BATCH_SIZE = 200;
+    const CONCURRENCY = 4;
+    const batches: string[][] = [];
+    for (let i = 0; i < ids.length; i += BATCH_SIZE) {
+      batches.push(ids.slice(i, i + BATCH_SIZE));
+    }
+    const batchResults = new Array<DataResult<Map<string, bigint>>>(batches.length);
+    let nextBatch = 0;
+    const workers = Math.min(CONCURRENCY, batches.length);
+    await Promise.all(
+      Array.from({ length: workers }, async () => {
+        while (nextBatch < batches.length) {
+          const current = nextBatch;
+          nextBatch += 1;
+          const batchIds = batches[current]!;
+          const local = new Map<string, bigint>();
+          let lastId: string | null = null;
+          let failed: DataResult<Map<string, bigint>> | null = null;
+          for (let page = 0; page < 50; page++) {
+            const where: Record<string, unknown> = {
+              verseId_in: batchIds,
+              hourStart_gte: String(sinceSec),
+              ...(lastId != null ? { id_gt: lastId } : {}),
+            };
+            const r = await this.querySilently<{
+              verseHourDatas: Array<{ id?: string; verseId: string; volumeUAsset: string }>;
+            }>(
+              chainId,
+              `query VerseVolumes($where: VerseHourData_filter) {
+                verseHourDatas(first: 1000, orderBy: id, orderDirection: asc, where: $where) {
+                  id verseId volumeUAsset
+                }
+                ${META_FRAGMENT}
+              }`,
+              { where },
+            );
+            if (r.status !== 'ok') {
+              failed = r;
+              break;
+            }
+            const rows = r.data.verseHourDatas ?? [];
+            for (const row of rows) {
+              local.set(row.verseId, (local.get(row.verseId) ?? 0n) + BigInt(row.volumeUAsset));
+            }
+            if (rows.length < 1000) break;
+            const nextId = rows.at(-1)?.id ?? null;
+            if (!nextId || nextId === lastId) break;
+            lastId = nextId;
           }
-          ${META_FRAGMENT}
-        }`,
-        { ids, since: String(sinceSec), skip: page * 1000 },
-      );
-      if (r.status !== 'ok') return r;
-      for (const row of r.data.verseHourDatas ?? []) {
-        out.set(row.verseId, (out.get(row.verseId) ?? 0n) + BigInt(row.volumeUAsset));
+          batchResults[current] = failed ?? ok(local);
+        }
+      }),
+    );
+    const out = new Map<string, bigint>();
+    for (const res of batchResults) {
+      if (res.status !== 'ok') return res;
+      for (const [verseId, volume] of res.data) {
+        out.set(verseId, (out.get(verseId) ?? 0n) + volume);
       }
-      if ((r.data.verseHourDatas ?? []).length < 1000) break;
     }
     return ok(out);
   }
@@ -1449,44 +1575,55 @@ class GraphRepository implements GraphOnchainRepository {
     vaults: readonly string[],
   ): Promise<DataResult<Map<string, VaultAprStateView>>> {
     if (vaults.length === 0) return ok(new Map());
-    const ids = vaults.map((vault) => `${chainId}-${vault.toLowerCase()}`);
-    const r = await this.querySilently<{
-      vaults: Array<{
-        id: string;
-        verseId: string;
-        deployedAt: string;
-        lastRate: string;
-        lastRateAt: string;
-        startRate7d: string;
-        startRate14d: string;
-        startRate30d: string;
-      }>;
-    }>(
-      chainId,
-      `query VaultAprStates($ids: [ID!]) {
-        vaults(where: { id_in: $ids }) {
-          id deployedAt lastRate lastRateAt startRate7d startRate14d startRate30d
-        }
-        ${META_FRAGMENT}
-      }`,
-      { ids },
+    const ids = [...new Set(vaults.map((vault) => `${chainId}-${vault.toLowerCase()}`))];
+    const BATCH_SIZE = 1000;
+    const batches: string[][] = [];
+    for (let i = 0; i < ids.length; i += BATCH_SIZE) {
+      batches.push(ids.slice(i, i + BATCH_SIZE));
+    }
+    const results = await Promise.all(
+      batches.map((batchIds) =>
+        this.querySilently<{
+          vaults: Array<{
+            id: string;
+            verseId: string;
+            deployedAt: string;
+            lastRate: string;
+            lastRateAt: string;
+            startRate7d: string;
+            startRate14d: string;
+            startRate30d: string;
+          }>;
+        }>(
+          chainId,
+          `query VaultAprStates($ids: [ID!]) {
+            vaults(first: 1000, where: { id_in: $ids }) {
+              id deployedAt lastRate lastRateAt startRate7d startRate14d startRate30d
+            }
+            ${META_FRAGMENT}
+          }`,
+          { ids: batchIds },
+        ),
+      ),
     );
-    if (r.status !== 'ok') return r;
     const out = new Map<string, VaultAprStateView>();
-    for (const row of r.data.vaults) {
-      const deployedAtSec = Number(row.deployedAt);
-      const lastRateAtSec = Number(row.lastRateAt);
-      if (!Number.isFinite(deployedAtSec) || deployedAtSec <= 0) continue;
-      if (!Number.isFinite(lastRateAtSec) || lastRateAtSec < deployedAtSec) continue;
-      out.set(row.id, {
-        vault: row.id,
-        deployedAtSec,
-        lastRate: row.lastRate,
-        lastRateAtSec,
-        startRate7d: row.startRate7d,
-        startRate14d: row.startRate14d,
-        startRate30d: row.startRate30d,
-      });
+    for (const r of results) {
+      if (r.status !== 'ok') return r;
+      for (const row of r.data.vaults) {
+        const deployedAtSec = Number(row.deployedAt);
+        const lastRateAtSec = Number(row.lastRateAt);
+        if (!Number.isFinite(deployedAtSec) || deployedAtSec <= 0) continue;
+        if (!Number.isFinite(lastRateAtSec) || lastRateAtSec < deployedAtSec) continue;
+        out.set(row.id, {
+          vault: row.id,
+          deployedAtSec,
+          lastRate: row.lastRate,
+          lastRateAtSec,
+          startRate7d: row.startRate7d,
+          startRate14d: row.startRate14d,
+          startRate30d: row.startRate30d,
+        });
+      }
     }
     return ok(out);
   }

@@ -20,4 +20,4 @@ export function legalSortForStage(stage: VerseStage, sort: string) {
   return SORT_OPTIONS_BY_STAGE[stage].includes(key) ? key : 'createtime'
 }
 
-export { sortVerses } from '@/lib/data/verse-sort'
+export { SUBGRAPH_NATIVE_SORTS, sortVerses } from '@/lib/data/verse-sort'

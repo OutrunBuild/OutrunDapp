@@ -27,15 +27,15 @@
 
 ## 3. 数据依赖
 
-排序列表/计数/进度主路径=Postgres 排名表（`verse_totals`/`verse_metrics` 派生索引，db→graph（仅关键词搜索）→live（仅列表第 1 页 24 行），三跳之内静默降级——数据稍旧无可见状态；none（三跳都不可答）→结果区 error 态（danger 描边 + 原因 + Retry / 换链），口径见 architecture.md §9.2 与 spec §7/§10）；关键词搜索与卡片展示字段补齐=Graph（RSC，短缓存+去重）；交易热度（已解锁 tab）=排名表 `volume_uasset_24h`（db 主档），live/搜索档=Graph 按小时桶现算。
+排序列表/计数/进度主路径=Postgres 排名表（`verse_totals`/`verse_metrics` 派生索引，db→graph（仅关键词搜索）→live（完整分页：子图原生时间戳键 `createtime`/`endtime`/`unlocktime` 走 O(1) `(field, id)` keyset 游标无行数上限；派生排序含全链 `participants` 在 <1000 行窗口内两阶段轻量排序+按页补卡+30s 入口缓存支持连续翻页；live 游标会话粘滞、刷新首页恢复 db；命中 1000 行上限时自动重定向规范 URL 至 `createtime` keyset、游标持久化 `cap` 并在排序下拉框禁用派生项），三跳之内静默降级——无可见横幅；none（三跳都不可答）→结果区 error 态（danger 描边 + 原因 + Retry / 换链），口径见 architecture.md §9.2 与 spec §7/§10）；关键词搜索与卡片展示字段补齐=Graph（RSC，短缓存+去重）；交易热度（已解锁 tab）=排名表 `volume_uasset_24h`（db 主档），live/搜索档=Graph 按小时桶现算。
 
 ## 4. URL 状态
 
-`?stage=genesis|locked|unlocked&sort=…&order=…&chain=…&mode=normal|fast&query=…&cursor=…`——全部进查询参数（轴集=stage/sort/order/chain/mode/query/cursor）；`cursor` 是排序列表的 keyset 续页令牌（spec §7：指纹=chain/stage/mode/query/sort/order，过滤轴变化即丢 cursor 回第一页），关键词搜索保留 `page=`（Graph ≤1000 行窗口，仅 query 非空时生效；query 非空忽略 cursor、query 为空忽略 page）；分享还原视图；tab 切换更新 URL（后退可用）。无 `all`/`refund` 值（跨阶段仅经搜索，退款态 Verse 动线由 Portfolio 承接）。
+`?stage=genesis|locked|unlocked&sort=…&order=…&chain=…&mode=normal|fast&query=…&cursor=…`——全部进查询参数（轴集=stage/sort/order/chain/mode/query/cursor）；`cursor` 是排序列表的 keyset 续页令牌（spec §7：指纹=chain/stage/mode/query/sort/order，过滤轴变化即丢 cursor 回第一页），关键词搜索保留 `page=`（Graph ≤1000 行窗口，仅 query 非空时生效；query 非空忽略 cursor、query 为空忽略 page）；分享还原视图；tab 切换更新 URL（后退可用）；live 命中 1000 行上限回退排序时由服务端重定向规范 `sort` 并丢弃旧派生 `cursor`。无 `all`/`refund` 值（跨阶段仅经搜索，退款态 Verse 动线由 Portfolio 承接）。
 
 ## 5. 文案键
 
-阶段名与排序标签=`discovery` 扁平键（`progress`（Success thresholds/距最低成功额度）、`omniRaised`、`sortVolume`（Trading Volume / 24h 交易量）等，随 `sort-options.ts` 排序全集）；`mode/allModes/normalMode/fastGenesis`（创世模式筛选器）；`fastGenesis`（Fast Genesis 徽章，glossary B）。术语引 glossary B 节。
+阶段名与排序标签=`discovery` 扁平键（`progress`（Success thresholds/距最低成功额度）、`omniRaised`、`sortVolume`（Trading Volume / 24h 交易量）、`sortUnavailable`（Unavailable / 暂不可用）等，随 `sort-options.ts` 排序全集）；`mode/allModes/normalMode/fastGenesis`（创世模式筛选器）；`fastGenesis`（Fast Genesis 徽章，glossary B）。术语引 glossary B 节。
 
 ## 6. 全状态标注
 
@@ -47,7 +47,7 @@ state.wallet.disconnected rendered-here（未连接完全可读）；state.walle
 
 ## 8. 错误恢复
 
-Postgres 挂：熔断 30 s→live（Graph 前 1000 行内排序）→再失败回落 Graph 存储键排序，前两跳静默降级；三跳全部失败时结果区渲染 error 态（danger 描边 + 原因 + Retry / 换链），不渲染「无匹配」；The Graph 挂：搜索空、列表数字仍在（DB）、卡片字段空槽；worker 停：用库里最后一轮值，心跳停超 1 h→live；RSC 抛错→error 边界重试（不清空 URL 参数）；单行数据缺字段：该行降级显示，不阻塞列表。
+Postgres 挂：熔断 30 s→live（子图原生时间戳键 keyset 全量分页；派生排序 <1000 行内可完整分页，≥1000 行自动退回 `createtime` keyset 且排序下拉框禁用派生项），前两跳静默降级无横幅；三跳全部失败时结果区渲染 error 态（danger 描边 + 原因 + Retry / 换链），不渲染「无匹配」；The Graph 挂：搜索空、列表数字仍在（DB）、卡片字段空槽；worker 停：用库里最后一轮值，心跳停超 1 h→live；RSC 抛错→error 边界重试（不清空 URL 参数）；单行数据缺字段：该行降级显示，不阻塞列表。
 
 ## 9. 视觉证据
 

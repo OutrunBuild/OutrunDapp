@@ -1173,8 +1173,8 @@ describe('ranked repository', () => {
       limit: 1,
       cursor: first.nextCursor,
     });
-    expect(degraded.source).toBe('none');
-    expect(degraded.rows).toHaveLength(0);
+    expect(degraded.source).toBe('live');
+    expect(degraded.rows.map((row) => row.id)).toEqual(['live']);
 
     priceUp = true;
     const resumed = await repo.getRankedVerseRows({
@@ -1187,13 +1187,21 @@ describe('ranked repository', () => {
     expect(ranking.text).toContain('t.verse_id) < (');
   });
 
-  it('serves the live first page for a stale cursor when the database is down', async () => {
+  it('serves the live first page for a stale cursor and passes a valid cursor to live when the database is down', async () => {
+    const seenLiveCursors: Array<unknown> = [];
     const { repo } = repository(
       (call) => {
         if (isRanking(call)) throw new Error('down');
         return { rows: [] };
       },
-      { sourceMode: 'db', pageCacheTtlMs: 0 },
+      {
+        sourceMode: 'db',
+        pageCacheTtlMs: 0,
+        livePage: async (_params, cursor) => {
+          seenLiveCursors.push(cursor);
+          return [sampleVerse({ id: cursor ? 'live-p2' : 'live' })];
+        },
+      },
     );
     const stale = encodeCursor({
       v: CURSOR_VERSION,
@@ -1203,16 +1211,18 @@ describe('ranked repository', () => {
     const live = await repo.getRankedVerseRows({ ...baseParams, cursor: stale });
     expect(live.source).toBe('live');
     expect(live.rows.map((row) => row.id)).toEqual(['live']);
+    expect(seenLiveCursors[0]).toBeNull();
 
-    // a still-valid second-page cursor must never be served as page one
+    // a still-valid second-page cursor forwards its anchor to live instead of serving page one
     const valid = encodeCursor({
       v: CURSOR_VERSION,
       fp: fingerprintFor(),
       seg: { UUSD: { v: '100', id: '9' }, UETH: null, UBNB: null },
     });
     const pageTwo = await repo.getRankedVerseRows({ ...baseParams, cursor: valid });
-    expect(pageTwo.source).toBe('none');
-    expect(pageTwo.rows).toEqual([]);
+    expect(pageTwo.source).toBe('live');
+    expect(pageTwo.rows.map((row) => row.id)).toEqual(['live-p2']);
+    expect(seenLiveCursors[1]).toEqual({ kind: 'offset', offset: 0, anchorIds: ['9'] });
   });
 
   it('defaults to the registration-time axis when no sort is given', async () => {
@@ -1402,8 +1412,8 @@ describe('ranked repository', () => {
       sort: 'createtime',
       cursor,
     });
-    // a cursor page cannot be served by live: explicit degradation, not page one
-    expect(dataFail.source).toBe('none');
+    // cursor page degrades to live with its boundary intact
+    expect(dataFail.source).toBe('live');
 
     // the database answered, so the probe must be closed, not stuck
     mode = 'ok';
@@ -1673,7 +1683,7 @@ describe('page cache identity', () => {
     const cursor = ascCursor('2026-10-01T00:00:00.000000Z');
     // same JSON, other whitespace: decodes to the same position
     const spaced = Buffer.from(
-      `{ "v": 5, "fp": "${fingerprintFor({ sort: 'createtime', order: 'asc' })}",` +
+      `{ "v": ${CURSOR_VERSION}, "fp": "${fingerprintFor({ sort: 'createtime', order: 'asc' })}",` +
         ` "seg": { "*": { "v": "2026-10-01T00:00:00.000000Z", "id": "9" } } }`,
     ).toString('base64url');
 
@@ -1984,8 +1994,8 @@ describe('statement timeouts', () => {
       cursor: ascCursor('2026-10-01T00:00:00.000000Z'),
     });
 
-    // a cursor page cannot be served by live: explicit degradation, not page one
-    expect(page.source).toBe('none');
+    // timed-out cursor page degrades to live without retrying the DB statement
+    expect(page.source).toBe('live');
     expect(calls.filter(isRanking)).toHaveLength(1);
     expect((await repo.getRankedVerseRows({ ...baseParams, sort: 'endtime' })).source).toBe('db');
   });
@@ -2090,8 +2100,8 @@ describe('statement timeouts', () => {
       cursor: ascCursor('2026-10-01T00:00:00.000000Z'),
     });
 
-    // a cursor page cannot be served by live: explicit degradation, not page one
-    expect(page.source).toBe('none');
+    // timed-out retry degrades to live without opening the circuit breaker
+    expect(page.source).toBe('live');
     expect(calls.filter(isRanking)).toHaveLength(2);
     const other = await repo.getRankedVerseRows({ ...baseParams, sort: 'endtime' });
     expect(other.source).toBe('db');
@@ -2534,5 +2544,419 @@ describe('read-only pool deadlines', () => {
     // stays pinned and the site serves the live rung long after the database recovered.
     expect(options.query_timeout).toBeLessThanOrEqual(30_000);
     expect(options.connectionTimeoutMillis).toBeLessThan(options.query_timeout);
+  });
+});
+
+describe('live pagination and failover', () => {
+  it('traverses 50 rows across 3 pages in live mode for derived sorts without duplicates or omissions', async () => {
+    const dataset = Array.from({ length: 50 }, (_, index) =>
+      sampleVerse({ id: String(100 - index), participationSizeUsd: (50 - index) * 100 }),
+    );
+    const repo = createMetricsRepository({
+      pool: null,
+      sourceMode: 'live',
+      cursorKey: 'live-secret',
+      pageCacheTtlMs: 0,
+      livePage: async (params, cursor) => {
+        let start = cursor?.kind === 'offset' ? cursor.offset : 0;
+        if (cursor?.kind === 'offset' && cursor.anchorIds.length > 0) {
+          const anchorIndex = dataset.findIndex((row) => cursor.anchorIds.includes(row.id));
+          if (anchorIndex >= 0) start = anchorIndex + 1;
+        }
+        const rows = dataset.slice(start, start + params.limit);
+        return {
+          rows,
+          hasMore: start + rows.length < dataset.length,
+          nextOffset: start + rows.length,
+        };
+      },
+    });
+
+    const collected: string[] = [];
+    let cursor: string | null = null;
+    let pages = 0;
+    do {
+      const page = await repo.getRankedVerseRows({
+        chainId: CHAIN,
+        stage: 'genesis',
+        sort: 'size',
+        order: 'desc',
+        limit: 24,
+        cursor,
+      });
+      expect(page.source).toBe('live');
+      collected.push(...page.rows.map((row) => row.id));
+      cursor = page.nextCursor;
+      pages += 1;
+    } while (cursor != null);
+
+    expect(pages).toBe(3);
+    expect(collected).toHaveLength(50);
+    expect(new Set(collected).size).toBe(50);
+    expect(collected).toEqual(dataset.map((row) => row.id));
+  });
+
+  it('traverses 50 rows across 3 pages in live mode for subgraph timestamp sorts using O(1) (field, id) keyset cursors', async () => {
+    const baseSec = 1_760_000_000;
+    const dataset = Array.from({ length: 50 }, (_, index) => {
+      const sec = baseSec - Math.floor(index / 2);
+      const id = String(1000 - index);
+      return sampleVerse({
+        id,
+        createdAt: new Date(sec * 1000).toISOString(),
+      });
+    });
+    const repo = createMetricsRepository({
+      pool: null,
+      sourceMode: 'live',
+      cursorKey: 'live-secret',
+      pageCacheTtlMs: 0,
+      livePage: async (params, cursor) => {
+        let filtered = dataset;
+        if (cursor?.kind === 'keyset') {
+          const boundarySec = Number(cursor.value);
+          const boundaryGraphId = `${CHAIN}-${cursor.verseId}`;
+          filtered = dataset.filter((row) => {
+            const sec = Math.floor(Date.parse(row.createdAt!) / 1000);
+            if (sec < boundarySec) return true;
+            if (sec === boundarySec) return `${CHAIN}-${row.id}` < boundaryGraphId;
+            return false;
+          });
+        }
+        const rows = filtered.slice(0, params.limit);
+        return { rows, hasMore: filtered.length > params.limit };
+      },
+    });
+
+    const collected: string[] = [];
+    let cursor: string | null = null;
+    let pages = 0;
+    do {
+      const page = await repo.getRankedVerseRows({
+        chainId: CHAIN,
+        stage: 'genesis',
+        sort: 'createtime',
+        order: 'desc',
+        limit: 24,
+        cursor,
+      });
+      expect(page.source).toBe('live');
+      collected.push(...page.rows.map((row) => row.id));
+      cursor = page.nextCursor;
+      pages += 1;
+    } while (cursor != null);
+
+    expect(pages).toBe(3);
+    expect(collected).toHaveLength(50);
+    expect(new Set(collected).size).toBe(50);
+    expect(collected).toEqual(dataset.map((row) => row.id));
+  });
+
+  it('reports effectiveSort=createtime and derivedSortsDisabled when live derived sort hits the 1000-row cap', async () => {
+    const repo = createMetricsRepository({
+      pool: null,
+      sourceMode: 'live',
+      cursorKey: 'live-secret',
+      pageCacheTtlMs: 0,
+      livePage: async () => ({
+        rows: [sampleVerse({ id: '900', createdAt: '2026-10-01T00:00:00.000Z' })],
+        hasMore: true,
+        derivedFallbackToDefault: true,
+        derivedSortsDisabled: true,
+      }),
+    });
+
+    const page = await repo.getRankedVerseRows({
+      chainId: CHAIN,
+      stage: 'locked',
+      sort: 'marketcap',
+      order: 'desc',
+      limit: 24,
+    });
+
+    expect(page.source).toBe('live');
+    expect(page.effectiveSort).toBe('createtime');
+    expect(page.derivedSortsDisabled).toBe(true);
+    expect(page.nextCursor).not.toBeNull();
+    const decoded = decodeCursor(page.nextCursor, 'live-secret');
+    expect(decoded?.fp).toBe(
+      fingerprintFor({ stage: 'locked', sort: 'createtime', order: 'desc' }),
+    );
+    expect(decoded?.seg['*']).toEqual({ v: '2026-10-01T00:00:00.000Z', id: '900' });
+  });
+
+  it('rejects tampered live cursors and resets to page one', async () => {
+    const seenCursors: unknown[] = [];
+    const repo = createMetricsRepository({
+      pool: null,
+      sourceMode: 'live',
+      cursorKey: 'live-secret',
+      pageCacheTtlMs: 0,
+      livePage: async (_params, cursor) => {
+        seenCursors.push(cursor);
+        return { rows: [sampleVerse({ id: '1' })], hasMore: false };
+      },
+    });
+
+    const forged = encodeCursor(
+      {
+        v: CURSOR_VERSION,
+        fp: fingerprintFor({ sort: 'size' }),
+        seg: {},
+        live: { o: 48, id: '12' },
+      },
+      'wrong-secret',
+    );
+    await repo.getRankedVerseRows({ ...baseParams, sort: 'size', cursor: forged });
+    expect(seenCursors).toEqual([null]);
+  });
+
+  it('keeps live timestamp cursor payload O(1) (<512 bytes) with 78-digit uint256 verseIds and rejects __proto__ / mixed live envelopes', () => {
+    const hugeId = '1' + '9'.repeat(77);
+    const encoded = encodeCursor(
+      {
+        v: CURSOR_VERSION,
+        fp: fingerprintFor({ stage: 'genesis', sort: 'createtime', order: 'desc' }),
+        seg: { '*': { v: '2026-10-01T00:00:00.000Z', id: hugeId } },
+        live: { engine: 'live', cap: true },
+      },
+      'secret',
+    );
+    expect(encoded.length).toBeLessThan(512);
+    const decoded = decodeCursor(encoded, 'secret');
+    expect(decoded?.seg['*']).toEqual({ v: '2026-10-01T00:00:00.000Z', id: hugeId });
+    expect(decoded?.live).toEqual({ engine: 'live', cap: true });
+
+    const protoPayload = Buffer.from(
+      `{"v":${CURSOR_VERSION},"fp":"abcdef12","seg":{"__proto__":{"v":"1","id":"1"},"*":{"v":"1","id":"1"}}}`,
+      'utf8',
+    ).toString('base64url');
+    expect(decodeCursor(protoPayload, null)).toBeNull();
+
+    const mixedLive = Buffer.from(
+      JSON.stringify({
+        v: CURSOR_VERSION,
+        fp: 'abcdef12',
+        seg: {},
+        live: { o: 24, id: '1', engine: 'live' },
+      }),
+      'utf8',
+    ).toString('base64url');
+    expect(decodeCursor(mixedLive, null)).toBeNull();
+  });
+
+  it('Sticky Session: live native and derived cursors stay on live when DB recovers mid-scroll, while page 1 resumes DB', async () => {
+    let dbDown = true;
+    let now = 1_000;
+    const { repo } = repository(
+      (call) => {
+        if (dbDown && isRanking(call)) throw new Error('down');
+        return { rows: [metricsRow({ verse_id: '101', raise_asset: 'UETH', size_uasset: '500' })] };
+      },
+      {
+        sourceMode: 'db',
+        now: () => now,
+        pageCacheTtlMs: 0,
+        livePage: async (_params, cursor) => {
+          if (!cursor) {
+            return {
+              rows: [sampleVerse({ id: '9', createdAt: '2026-10-01T00:00:00.000Z' })],
+              hasMore: true,
+              nextOffset: 1,
+            };
+          }
+          return {
+            rows: [sampleVerse({ id: '8', createdAt: '2026-09-30T00:00:00.000Z' })],
+            hasMore: false,
+            nextOffset: 2,
+          };
+        },
+      },
+    );
+
+    const liveTs1 = await repo.getRankedVerseRows({ ...baseParams, sort: 'createtime', limit: 1 });
+    const liveDerived1 = await repo.getRankedVerseRows({ ...baseParams, sort: 'size', limit: 1 });
+    expect(liveTs1.source).toBe('live');
+    expect(liveDerived1.source).toBe('live');
+
+    dbDown = false;
+    now += 30_000;
+
+    const liveTs2 = await repo.getRankedVerseRows({
+      ...baseParams,
+      sort: 'createtime',
+      limit: 1,
+      cursor: liveTs1.nextCursor,
+    });
+    expect(liveTs2.source).toBe('live');
+    expect(liveTs2.rows.map((row) => row.id)).toEqual(['8']);
+
+    const liveDerived2 = await repo.getRankedVerseRows({
+      ...baseParams,
+      sort: 'size',
+      limit: 1,
+      cursor: liveDerived1.nextCursor,
+    });
+    expect(liveDerived2.source).toBe('live');
+    expect(liveDerived2.rows.map((row) => row.id)).toEqual(['8']);
+
+    const freshDb1 = await repo.getRankedVerseRows({ ...baseParams, sort: 'size', limit: 1 });
+    expect(freshDb1.source).toBe('db');
+    expect(freshDb1.rows.map((row) => row.id)).toEqual(['101']);
+  });
+
+  it('persists derivedSortsDisabled across pages via cursor live.cap even after 30s LRU expiry', async () => {
+    let call = 0;
+    const repo = createMetricsRepository({
+      pool: null,
+      sourceMode: 'live',
+      cursorKey: 'live-secret',
+      pageCacheTtlMs: 0,
+      livePage: async () => {
+        call += 1;
+        if (call === 1) {
+          return {
+            rows: [sampleVerse({ id: '900', createdAt: '2026-10-02T00:00:00.000Z' })],
+            hasMore: true,
+            derivedFallbackToDefault: true,
+            derivedSortsDisabled: true,
+          };
+        }
+        return {
+          rows: [sampleVerse({ id: '899', createdAt: '2026-10-01T00:00:00.000Z' })],
+          hasMore: true,
+        };
+      },
+    });
+
+    const p1 = await repo.getRankedVerseRows({
+      chainId: CHAIN,
+      stage: 'locked',
+      sort: 'marketcap',
+      order: 'desc',
+      limit: 1,
+    });
+    expect(p1.effectiveSort).toBe('createtime');
+    expect(p1.derivedSortsDisabled).toBe(true);
+    expect(decodeCursor(p1.nextCursor, 'live-secret')?.live).toEqual({ engine: 'live', cap: true });
+
+    const p2 = await repo.getRankedVerseRows({
+      chainId: CHAIN,
+      stage: 'locked',
+      sort: 'createtime',
+      order: 'desc',
+      limit: 1,
+      cursor: p1.nextCursor,
+    });
+    expect(p2.derivedSortsDisabled).toBe(true);
+    expect(decodeCursor(p2.nextCursor, 'live-secret')?.live).toEqual({ engine: 'live', cap: true });
+  });
+
+  it('coalesces concurrent getMetricTotals calls and clears cached totals on invalidatePages', async () => {
+    let queryCount = 0;
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const pool: MetricsPool = {
+      async query() {
+        queryCount += 1;
+        if (queryCount === 1) await gate;
+        return { rows: [{ deployed_verse_count: queryCount * 10 }] };
+      },
+    };
+    const repo = createMetricsRepository({ pool, sourceMode: 'db', metricTotalsTtlMs: 60_000 });
+
+    const [a, b] = await Promise.all([
+      repo.getMetricTotals(),
+      (() => {
+        const p = repo.getMetricTotals();
+        release();
+        return p;
+      })(),
+    ]);
+    expect(queryCount).toBe(1);
+    expect(a).toEqual({ deployedVerseCount: 10, source: 'db' });
+    expect(b).toEqual({ deployedVerseCount: 10, source: 'db' });
+
+    repo.invalidatePages();
+    const after = await repo.getMetricTotals();
+    expect(queryCount).toBe(2);
+    expect(after).toEqual({ deployedVerseCount: 20, source: 'db' });
+  });
+
+  it('ignores stale in-flight getMetricTotals failure after invalidatePages', async () => {
+    let queryCount = 0;
+    let rejectFirst!: (error: Error) => void;
+    const firstQuery = new Promise<{ rows: Array<{ deployed_verse_count: number }> }>(
+      (_, reject) => {
+        rejectFirst = reject;
+      },
+    );
+    const pool: MetricsPool = {
+      async query() {
+        queryCount += 1;
+        if (queryCount === 1) return firstQuery;
+        return { rows: [{ deployed_verse_count: 42 }] };
+      },
+    };
+    const repo = createMetricsRepository({ pool, sourceMode: 'db', metricTotalsTtlMs: 60_000 });
+
+    const stale = repo.getMetricTotals();
+    repo.invalidatePages();
+    const fresh = await repo.getMetricTotals();
+    expect(fresh).toEqual({ deployedVerseCount: 42, source: 'db' });
+
+    rejectFirst(new Error('stale timeout'));
+    expect(await stale).toBeNull();
+
+    const cached = await repo.getMetricTotals();
+    expect(cached).toEqual({ deployedVerseCount: 42, source: 'db' });
+    expect(queryCount).toBe(2);
+  });
+
+  it('warms canonical createtime cache on cap fallback so redirect avoids double fetch', async () => {
+    let liveCalls = 0;
+    const repo = createMetricsRepository({
+      pool: null,
+      sourceMode: 'live',
+      cursorKey: 'live-secret',
+      livePage: async (params) => {
+        liveCalls += 1;
+        return {
+          rows: [
+            sampleVerse({
+              id: '10',
+              stage: 'locked',
+              createdAt: '2026-04-02T00:00:00.000Z',
+            }),
+          ],
+          hasMore: true,
+          derivedFallbackToDefault: params.sort === 'marketcap',
+          derivedSortsDisabled: true,
+        };
+      },
+    });
+
+    const p1 = await repo.getRankedVerseRows({
+      chainId: CHAIN,
+      stage: 'locked',
+      sort: 'marketcap',
+      order: 'desc',
+      limit: 1,
+    });
+    expect(p1.effectiveSort).toBe('createtime');
+    expect(liveCalls).toBe(1);
+
+    const redirected = await repo.getRankedVerseRows({
+      chainId: CHAIN,
+      stage: 'locked',
+      sort: 'createtime',
+      order: 'desc',
+      limit: 1,
+    });
+    expect(redirected.rows.map((row) => row.id)).toEqual(['10']);
+    expect(redirected.derivedSortsDisabled).toBe(true);
+    expect(liveCalls).toBe(1);
   });
 });

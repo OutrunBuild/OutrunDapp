@@ -5,6 +5,12 @@ import type { Verse } from './domain';
 
 export type VerseSortOrder = 'asc' | 'desc';
 
+export const SUBGRAPH_NATIVE_SORTS: ReadonlySet<string> = new Set([
+  'createtime',
+  'endtime',
+  'unlocktime',
+]);
+
 /** progress sort key takes the larger of the two thresholds (reaching either one counts).
  *  An unknown leg contributes nothing to the max; both unknown = a missing key, which sinks
  *  like every other nullable numeric key instead of ranking as 0. */
@@ -28,33 +34,76 @@ function dateValue(value: string | null) {
   return Number.isNaN(ms) ? null : ms;
 }
 
+function isDecimalDigits(value: string): boolean {
+  if (value.length === 0) return false;
+  for (let index = 0; index < value.length; index += 1) {
+    const code = value.charCodeAt(index);
+    if (code < 48 || code > 57) return false;
+  }
+  return true;
+}
+
+function stripLeadingZeros(value: string): string {
+  let start = 0;
+  while (start < value.length - 1 && value.charCodeAt(start) === 48) {
+    start += 1;
+  }
+  return start === 0 ? value : value.slice(start);
+}
+
+/** Deterministic tie-breaker matching the rank table's (sort_col, verse_id) ordering. */
+function compareVerseIds(a: string, b: string, direction: 1 | -1): number {
+  if (a === b) return 0;
+  if (isDecimalDigits(a) && isDecimalDigits(b)) {
+    const left = stripLeadingZeros(a);
+    const right = stripLeadingZeros(b);
+    if (left.length !== right.length) {
+      return (left.length < right.length ? -1 : 1) * direction;
+    }
+    return left === right ? 0 : (left < right ? -1 : 1) * direction;
+  }
+  return a.localeCompare(b) * direction;
+}
+
 /** Comparator for the ten list sort keys. `size` ranks the raise's USD value
  * (`participationSizeUsd` — same axis as the rank table's cross-asset merge); unknown keys
  * share raw participationSize. */
 export function compareVerses(a: Verse, b: Verse, sort: string, order: VerseSortOrder) {
   const direction = order === 'asc' ? 1 : -1;
-  if (sort === 'endtime')
-    return nullableNumberOrder(direction, dateValue(a.endsAt), dateValue(b.endsAt));
-  if (sort === 'unlocktime')
-    return nullableNumberOrder(direction, dateValue(a.unlockTimeAt), dateValue(b.unlockTimeAt));
-  if (sort === 'volume') return nullableNumberOrder(direction, a.volume24h, b.volume24h);
-  if (sort === 'marketcap') return nullableNumberOrder(direction, a.marketCapUsd, b.marketCapUsd);
-  if (sort === 'stakingapr') return nullableNumberOrder(direction, a.stakingApr, b.stakingApr);
-  if (sort === 'treasury')
-    return nullableNumberOrder(direction, a.treasuryFundUsd, b.treasuryFundUsd);
-  if (sort === 'participants') return direction * (a.participantCount - b.participantCount);
-  if (sort === 'progress')
-    return nullableNumberOrder(direction, progressValue(a), progressValue(b));
-  if (sort === 'createtime')
-    return nullableNumberOrder(direction, dateValue(a.createdAt), dateValue(b.createdAt));
-  if (sort === 'size') {
+  let primary: number;
+  if (sort === 'endtime') {
+    primary = nullableNumberOrder(direction, dateValue(a.endsAt), dateValue(b.endsAt));
+  } else if (sort === 'unlocktime') {
+    primary = nullableNumberOrder(direction, dateValue(a.unlockTimeAt), dateValue(b.unlockTimeAt));
+  } else if (sort === 'volume') {
+    primary = nullableNumberOrder(direction, a.volume24h, b.volume24h);
+  } else if (sort === 'marketcap') {
+    primary = nullableNumberOrder(direction, a.marketCapUsd, b.marketCapUsd);
+  } else if (sort === 'stakingapr') {
+    primary = nullableNumberOrder(direction, a.stakingApr, b.stakingApr);
+  } else if (sort === 'treasury') {
+    primary = nullableNumberOrder(direction, a.treasuryFundUsd, b.treasuryFundUsd);
+  } else if (sort === 'participants') {
+    primary = nullableNumberOrder(
+      direction,
+      a.omniParticipantCount ?? a.participantCount,
+      b.omniParticipantCount ?? b.participantCount,
+    );
+  } else if (sort === 'progress') {
+    primary = nullableNumberOrder(direction, progressValue(a), progressValue(b));
+  } else if (sort === 'createtime') {
+    primary = nullableNumberOrder(direction, dateValue(a.createdAt), dateValue(b.createdAt));
+  } else if (sort === 'size') {
     // Both unpriced (price feed down): fall back to the raw sum so the order never collapses
     // to input order; a single unpriced row still sinks — it is genuinely incomparable.
-    if (a.participationSizeUsd == null && b.participationSizeUsd == null)
-      return nullableNumberOrder(direction, a.participationSize, b.participationSize);
-    return nullableNumberOrder(direction, a.participationSizeUsd, b.participationSizeUsd);
+    primary =
+      a.participationSizeUsd == null && b.participationSizeUsd == null
+        ? nullableNumberOrder(direction, a.participationSize, b.participationSize)
+        : nullableNumberOrder(direction, a.participationSizeUsd, b.participationSizeUsd);
+  } else {
+    primary = nullableNumberOrder(direction, a.participationSize, b.participationSize);
   }
-  return nullableNumberOrder(direction, a.participationSize, b.participationSize);
+  return primary !== 0 ? primary : compareVerseIds(a.id, b.id, direction);
 }
 
 export function sortVerses(verses: Verse[], sort: string, order: VerseSortOrder) {

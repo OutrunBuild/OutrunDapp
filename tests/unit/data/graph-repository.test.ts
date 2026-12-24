@@ -682,6 +682,145 @@ describe('④ paged verse listing (no full pulls at any volume)', () => {
     expect(port.calls).toHaveLength(1);
   });
 
+  it('builds O(1) (field, id) keyset where clauses for desc/asc and validates order inputs', async () => {
+    const { repo, port } = paged([]);
+
+    await repo.getVersePage(11155111, { stage: 'genesis' }, 24, 99, {
+      field: 'registeredAtTimestamp',
+      direction: 'desc',
+      cursor: { value: '1700000000', verseId: '42' },
+    });
+    expect(port.calls[0]!.variables).toEqual({
+      first: 25,
+      skip: 0,
+      where: {
+        and: [
+          { stage: 'genesis' },
+          {
+            or: [
+              { registeredAtTimestamp_lt: '1700000000' },
+              {
+                and: [{ registeredAtTimestamp: '1700000000' }, { id_lt: '11155111-42' }],
+              },
+            ],
+          },
+        ],
+      },
+    });
+
+    await repo.getVersePage(11155111, {}, 24, 0, {
+      field: 'endTime',
+      direction: 'asc',
+      cursor: { value: '1700000500', verseId: '10' },
+    });
+    expect(port.calls[1]!.variables).toEqual({
+      first: 25,
+      skip: 0,
+      where: {
+        or: [
+          { endTime_gt: '1700000500' },
+          { and: [{ endTime: '1700000500' }, { id_gt: '11155111-10' }] },
+        ],
+      },
+    });
+
+    const badField = await repo.getVersePage(11155111, {}, 24, 0, {
+      field: 'verseId } injected {' as unknown as 'endTime',
+      direction: 'asc',
+    });
+    expect(badField.status).toBe('unavailable');
+
+    const badCursor = await repo.getVersePage(11155111, {}, 24, 0, {
+      field: 'endTime',
+      direction: 'asc',
+      cursor: { value: 'not-a-number', verseId: '10' },
+    });
+    expect(badCursor.status).toBe('unavailable');
+    expect(port.calls).toHaveLength(2);
+  });
+
+  it('getVaultAprStates requests first: 1000 and chunks >1000 vaults in parallel', async () => {
+    const calls: Array<{ query: string; variables?: Record<string, unknown> }> = [];
+    const port: GraphPort = {
+      async query<T>(
+        endpoint: string,
+        query: string,
+        variables?: Record<string, unknown>,
+      ): Promise<GraphResponse<T>> {
+        void endpoint;
+        calls.push({ query, variables });
+        const ids = (variables?.ids as string[]) ?? [];
+        return {
+          data: {
+            vaults: ids.map((id) => ({
+              id,
+              verseId: '1',
+              deployedAt: '1700000000',
+              lastRate: '1000000000000000000',
+              lastRateAt: '1700003600',
+              startRate7d: '1000000000000000000',
+              startRate14d: '1000000000000000000',
+              startRate30d: '1000000000000000000',
+            })),
+          } as T,
+          meta: { block: { number: 100, hasIndexingErrors: false } },
+        };
+      },
+    };
+    const repo = buildGraphRepository(port, (id) => resolveOutrunChain(id, ENV));
+    const vaults = Array.from(
+      { length: 1005 },
+      (_, i) => `0x${(i + 1).toString(16).padStart(40, '0')}`,
+    );
+    const res = await repo.getVaultAprStates(11155111, vaults);
+    expect(res.status).toBe('ok');
+    if (res.status !== 'ok') return;
+    expect(res.data.size).toBe(1005);
+    expect(calls).toHaveLength(2);
+    expect(calls[0]!.query).toContain('first: 1000');
+  });
+
+  it('getVerseVolumes paginates with id_gt keyset and parallel batches', async () => {
+    const calls: Array<{ query: string; variables?: Record<string, unknown> }> = [];
+    const port: GraphPort = {
+      async query<T>(
+        endpoint: string,
+        query: string,
+        variables?: Record<string, unknown>,
+      ): Promise<GraphResponse<T>> {
+        void endpoint;
+        calls.push({ query, variables });
+        const where = (variables?.where ?? {}) as { id_gt?: string; verseId_in?: string[] };
+        if (!where.id_gt) {
+          return {
+            data: {
+              verseHourDatas: Array.from({ length: 1000 }, (_, i) => ({
+                id: `11155111-1-${String(i).padStart(6, '0')}`,
+                verseId: '1',
+                volumeUAsset: '1',
+              })),
+            } as T,
+            meta: { block: { number: 100, hasIndexingErrors: false } },
+          };
+        }
+        return {
+          data: {
+            verseHourDatas: [{ id: '11155111-1-999999', verseId: '1', volumeUAsset: '5' }],
+          } as T,
+          meta: { block: { number: 100, hasIndexingErrors: false } },
+        };
+      },
+    };
+    const repo = buildGraphRepository(port, (id) => resolveOutrunChain(id, ENV));
+    const res = await repo.getVerseVolumes(11155111, [1n], 1700000000);
+    expect(res.status).toBe('ok');
+    if (res.status !== 'ok') return;
+    expect(res.data.get('1')).toBe(1005n);
+    expect(calls).toHaveLength(2);
+    expect(calls[0]!.query).toContain('orderBy: id');
+    expect((calls[1]!.variables?.where as { id_gt?: string }).id_gt).toBe('11155111-1-000999');
+  });
+
   it('getRaisedSums answers the omni sidecar and landed presence for an explicit verse set', async () => {
     const { repo } = paged([row('1'), row('2')]);
     const sidecar = await repo.getRaisedSums(11155111, [1n, 2n]);
@@ -1009,5 +1148,131 @@ describe('⑤ list-path query shapes', () => {
     expect(port.calls).toBe(before + 1); // this verse refetched
     await warm(6n);
     expect(port.calls).toBe(before + 1); // the other verse stayed warm
+  });
+
+  it('traverses (orderField, id) keyset pages without duplicates or skips and handles numericTieBreak', async () => {
+    const dataset = [
+      { verseId: '8', registeredAtTimestamp: '100', id: '421614-8' },
+      { verseId: '9', registeredAtTimestamp: '100', id: '421614-9' },
+      { verseId: '10', registeredAtTimestamp: '100', id: '421614-10' },
+      { verseId: '11', registeredAtTimestamp: '200', id: '421614-11' },
+      { verseId: '12', registeredAtTimestamp: '300', id: '421614-12' },
+    ].map((row) => ({
+      ...row,
+      name: `V${row.verseId}`,
+      symbol: `V${row.verseId}`,
+      description: '',
+      stage: 'Genesis',
+      flashGenesis: false,
+      uAsset: '0x0000000000000000000000000000000000000001',
+      memecoin: null,
+      pol: null,
+      yieldVault: null,
+      governor: null,
+      incentivizer: null,
+      endTime: '1700000000',
+      unlockTime: '1700000000',
+      omnichainIds: [421614],
+      communities: [],
+      totalGenesisFunds: '0',
+      totalLeveragedInterest: '0',
+      totalLeveragedDebt: '0',
+      totalPreorderFunds: '0',
+      participantCount: 0,
+    }));
+
+    const matchesClause = (
+      row: (typeof dataset)[number],
+      clause: Record<string, unknown>,
+    ): boolean => {
+      if (Array.isArray(clause.and)) {
+        return clause.and.every((sub) => matchesClause(row, sub as Record<string, unknown>));
+      }
+      if (Array.isArray(clause.or)) {
+        return clause.or.some((sub) => matchesClause(row, sub as Record<string, unknown>));
+      }
+      for (const [key, value] of Object.entries(clause)) {
+        if (key === 'registeredAtTimestamp') {
+          if (row.registeredAtTimestamp !== String(value)) return false;
+        } else if (key === 'registeredAtTimestamp_gt') {
+          if (BigInt(row.registeredAtTimestamp) <= BigInt(String(value))) return false;
+        } else if (key === 'registeredAtTimestamp_lt') {
+          if (BigInt(row.registeredAtTimestamp) >= BigInt(String(value))) return false;
+        } else if (key === 'id_gt') {
+          if (!(row.id > String(value))) return false;
+        } else if (key === 'id_lt') {
+          if (!(row.id < String(value))) return false;
+        }
+      }
+      return true;
+    };
+
+    const port: GraphPort = {
+      async query<T>(_endpoint: string, doc: string, vars?: Record<string, unknown>) {
+        const dir = doc.includes('orderDirection: asc') ? 1 : -1;
+        const where = (vars?.where as Record<string, unknown> | undefined) ?? {};
+        const first = Number(vars?.first ?? 100);
+        const filtered = dataset
+          .filter((row) => matchesClause(row, where))
+          .sort((a, b) => {
+            const ta = BigInt(a.registeredAtTimestamp);
+            const tb = BigInt(b.registeredAtTimestamp);
+            if (ta !== tb) return (ta < tb ? -1 : 1) * dir;
+            return a.id === b.id ? 0 : (a.id < b.id ? -1 : 1) * dir;
+          })
+          .slice(0, first);
+        return {
+          data: { verses: filtered } as T,
+          meta: { block: { number: 1, hasIndexingErrors: false } },
+        };
+      },
+    };
+    const repo = build(port);
+
+    const invalid = await repo.getVersePage(421614, {}, 2, 0, {
+      field: 'registeredAtTimestamp',
+      direction: 'sideways' as 'asc',
+    });
+    expect(invalid.status).toBe('unavailable');
+
+    const collected: string[] = [];
+    let cursor: { value: string; verseId: string } | undefined;
+    for (let i = 0; i < 5; i += 1) {
+      const page = await repo.getVersePage(421614, {}, 2, 0, {
+        field: 'registeredAtTimestamp',
+        direction: 'asc',
+        cursor,
+      });
+      expect(page.status).toBe('ok');
+      if (page.status !== 'ok') break;
+      collected.push(...page.data.verses.map((v) => String(v.verseId)));
+      if (!page.data.hasMore) break;
+      const last = page.data.verses.at(-1)!;
+      cursor = { value: String(last.registeredAt), verseId: String(last.verseId) };
+    }
+    expect(collected).toHaveLength(5);
+    expect(new Set(collected).size).toBe(5);
+
+    const numericAsc = await repo.getVersePage(421614, {}, 2, 0, {
+      field: 'registeredAtTimestamp',
+      direction: 'asc',
+      cursor: { value: '100', verseId: '9', numericTieBreak: true },
+    });
+    expect(numericAsc.status).toBe('ok');
+    if (numericAsc.status === 'ok') {
+      expect(numericAsc.data.verses.map((v) => String(v.verseId))).toEqual(['10', '11']);
+      expect(numericAsc.data.hasMore).toBe(true);
+    }
+
+    const numericDesc = await repo.getVersePage(421614, {}, 2, 0, {
+      field: 'registeredAtTimestamp',
+      direction: 'desc',
+      cursor: { value: '100', verseId: '10', numericTieBreak: true },
+    });
+    expect(numericDesc.status).toBe('ok');
+    if (numericDesc.status === 'ok') {
+      expect(numericDesc.data.verses.map((v) => String(v.verseId))).toEqual(['9', '8']);
+      expect(numericDesc.data.hasMore).toBe(false);
+    }
   });
 });

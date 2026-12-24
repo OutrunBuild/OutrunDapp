@@ -37,7 +37,7 @@ import {
   stageTabHref,
 } from './discovery-href'
 import { EconomyCard } from './economy-card'
-import { SORT_OPTIONS_BY_STAGE } from './sort-options'
+import { SORT_OPTIONS_BY_STAGE, SUBGRAPH_NATIVE_SORTS } from './sort-options'
 
 type GenesisMode = 'all' | 'normal' | 'fast'
 
@@ -69,6 +69,8 @@ type DiscoveryBrowserProps = {
   /** 'fast' = show only Fast Genesis cards; 'normal' = show only normal mode (no fastGenesis flag) */
   initialMode: GenesisMode
   initialQuery: string
+  /** True when live fallback hit the 1000-row cap and derived sorts are disabled. */
+  derivedSortsDisabled?: boolean
 }
 
 /** Infinite scroll: per-batch reveal size (= 3 columns × 2 rows) within the loaded server page */
@@ -92,6 +94,7 @@ export function DiscoveryBrowser({
   initialChain,
   initialMode,
   initialQuery,
+  derivedSortsDisabled = false,
 }: DiscoveryBrowserProps) {
   const copy = getCopy(locale)
   const router = useRouter()
@@ -243,6 +246,7 @@ export function DiscoveryBrowser({
   const sortItems = SORT_OPTIONS_BY_STAGE[initialStage].map((value) => ({
     value,
     label: sortLabels[value],
+    disabled: derivedSortsDisabled && !SUBGRAPH_NATIVE_SORTS.has(value),
   }))
   // Chain options come from the page result's chain id set (static TESTNETS) so spoke chains
   // stay listed; a chain without a subgraph endpoint is disabled instead of silently blank.
@@ -432,8 +436,13 @@ export function DiscoveryBrowser({
                 <SelectContent alignItemWithTrigger={false} align="start">
                   <SelectGroup>
                     {sortItems.map((item) => (
-                      <SelectItem key={item.value} value={item.value}>
+                      <SelectItem key={item.value} value={item.value} disabled={item.disabled}>
                         {item.label}
+                        {item.disabled ? (
+                          <span className="text-muted-foreground ml-auto text-xs">
+                            {copy.discovery.sortUnavailable}
+                          </span>
+                        ) : null}
                       </SelectItem>
                     ))}
                   </SelectGroup>

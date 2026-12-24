@@ -9,7 +9,9 @@
 // A cursor whose fingerprint (chain/stage/mode/query/sort/order) does not match the request is
 // treated as the first page instead of being rejected.
 //
-// Degradation ladder (spec §10): db → graph (search) → live (first page only) → none. The
+// Degradation ladder (spec §10): db → graph (search) → live (paginated: keyset for subgraph
+// timestamp sorts; <1000 bounded derived sorts with fallback to createtime at the 1000-row cap)
+// → none. The
 // breaker opens on the first database failure that is neither bad input (SQLSTATE 22xxx) nor a
 // statement the server cancelled for its own cost (SQLSTATE 57014), waits 30 s, then lets
 // exactly one probe through. Such a timeout only degrades its own page; three in a row with no
@@ -28,13 +30,16 @@ import 'server-only';
 import type { Verse } from './domain';
 import type { VerseCardView } from './graph/graph-repository';
 import type { VerseStage } from './types';
+import { SUBGRAPH_NATIVE_SORTS } from './verse-sort';
 import {
   CURSOR_VERSION,
   cursorSigningKey,
   decodeCursor,
   encodeCursor,
+  fallbackCursorSigningKey,
   verseListFingerprint,
   type FingerprintFields,
+  type LiveCursorMeta,
   type VerseCursor,
   type VerseCursorSegment,
 } from './cursor';
@@ -75,6 +80,22 @@ export type RankedVerseResult = {
   rows: Verse[];
   nextCursor: string | null;
   source: RankedVerseSource;
+  /** Present when a live derived sort hit the 1000-row subgraph cap and fell back to `createtime`. */
+  effectiveSort?: string;
+  /** True when live fallback hit the 1000-row cap so UI disables derived sort options. */
+  derivedSortsDisabled?: boolean;
+};
+
+export type LivePageCursor =
+  | { kind: 'keyset'; value: string; verseId: string; numericTieBreak?: boolean }
+  | { kind: 'offset'; offset: number; anchorIds: readonly string[] };
+
+export type LivePageResult = {
+  rows: Verse[];
+  hasMore: boolean;
+  nextOffset?: number;
+  derivedFallbackToDefault?: boolean;
+  derivedSortsDisabled?: boolean;
 };
 
 /** Home-page totals from the derived index (spec §3.4). Only the economy count is exposed:
@@ -95,7 +116,10 @@ export type MetricsRepositoryDeps = {
   expectedChainIds?: readonly number[];
   priceOf?: (symbol: string) => Promise<number | null>;
   loadCards?: (chainId: number, verseIds: readonly string[]) => Promise<Map<string, Verse>>;
-  livePage?: (params: NormalizedRankedParams) => Promise<Verse[]>;
+  livePage?: (
+    params: NormalizedRankedParams,
+    cursor: LivePageCursor | null,
+  ) => Promise<Verse[] | LivePageResult>;
   searchPage?: (params: NormalizedRankedParams) => Promise<Verse[]>;
   now?: () => number;
   /** HMAC key that makes a cursor unforgeable. Omitted → resolved from the environment
@@ -156,6 +180,7 @@ const DEFAULT_SORT = 'createtime';
 
 const CROSS_ASSETS = ['UUSD', 'UETH', 'UBNB'] as const;
 const SINGLE_SEGMENT = '*';
+const LIVE_DERIVED_CAP = 1000;
 
 const E18_DECIMALS = 18;
 const USD_DECIMALS = 6;
@@ -236,6 +261,32 @@ function validBoundaryValue(value: string, kind: SortKind): boolean {
 /** A cursor is usable only when its fingerprint, segment shape and boundary value shapes match
  *  this request, and — when the deployment holds a key — when it carries this deployment's
  *  signature. Anything else is treated as the first page (spec §7). */
+function isDbCursor(cursor: VerseCursor, definition: SortDefinition): boolean {
+  const keys = expectedSegmentKeys(definition);
+  if (!keys.every((key) => Object.hasOwn(cursor.seg, key))) return false;
+  if (
+    !keys.every((key) => {
+      const segment = cursor.seg[key];
+      return segment == null || validBoundaryValue(segment.v, definition.kind);
+    })
+  ) {
+    return false;
+  }
+  return !keys.every((key) => cursor.seg[key] == null);
+}
+
+function isLiveOffsetCursor(cursor: VerseCursor): boolean {
+  return cursor.live != null && 'o' in cursor.live;
+}
+
+function isLiveCursor(cursor: VerseCursor): boolean {
+  return cursor.live != null;
+}
+
+function isLiveNativeCap(cursor: VerseCursor | null): boolean {
+  return cursor?.live != null && 'engine' in cursor.live && cursor.live.cap === true;
+}
+
 function usableCursor(
   params: NormalizedRankedParams,
   definition: SortDefinition,
@@ -244,19 +295,16 @@ function usableCursor(
   const decoded = decodeCursor(params.cursor, cursorKey);
   if (!decoded) return null;
   if (decoded.fp !== verseListFingerprint(fingerprintFields(params))) return null;
-  const keys = expectedSegmentKeys(definition);
-  if (!keys.every((key) => key in decoded.seg)) return null;
-  if (
-    !keys.every((key) => {
-      const segment = decoded.seg[key];
-      return segment == null || validBoundaryValue(segment.v, definition.kind);
-    })
-  ) {
-    return null;
+  if (isLiveOffsetCursor(decoded)) {
+    return !SUBGRAPH_NATIVE_SORTS.has(params.sort) ? decoded : null;
   }
-  // No boundary left in any segment names no position: that request is page one.
-  if (keys.every((key) => decoded.seg[key] == null)) return null;
-  return decoded;
+  if (isDbCursor(decoded, definition)) {
+    if (decoded.live && 'engine' in decoded.live && !SUBGRAPH_NATIVE_SORTS.has(params.sort)) {
+      return null;
+    }
+    return decoded;
+  }
+  return null;
 }
 
 // --- value parsing (display boundary only) --------------------------------------------------
@@ -586,9 +634,9 @@ function boundaryClause(
   if (!segment) return '';
   const cast = definition.kind === 'timestamp' ? 'timestamptz' : 'numeric';
   const value = builder.param(segment.v, cast);
-  const id = builder.param(segment.id, 'numeric');
   const operator = direction === 'asc' ? '>' : '<';
   const alias = sortAlias(definition.table);
+  const id = builder.param(segment.id, 'numeric');
   return ` AND (${alias}.${definition.column}, ${alias}.verse_id) ${operator} (${value}, ${id})`;
 }
 
@@ -755,6 +803,13 @@ function boundaryIdentity(value: string, kind: SortKind): string {
  *  key reordering, and one number has several spellings — so every request for the same
  *  position shares one cache entry. */
 function cursorIdentity(cursor: VerseCursor, definition: SortDefinition): string {
+  const livePart = cursor.live
+    ? 'o' in cursor.live
+      ? ['o', cursor.live.o, cursor.live.id.replace(/^0+(?=\d)/, '')]
+      : cursor.live.cap
+        ? ['live', true]
+        : ['live']
+    : null;
   return JSON.stringify([
     cursor.fp,
     ...expectedSegmentKeys(definition).map((key) => {
@@ -763,6 +818,7 @@ function cursorIdentity(cursor: VerseCursor, definition: SortDefinition): string
         ? [key, boundaryIdentity(segment.v, definition.kind), segment.id.replace(/^0+(?=\d)/, '')]
         : null;
     }),
+    livePart,
   ]);
 }
 
@@ -824,7 +880,10 @@ export function createMetricsRepository(deps: MetricsRepositoryDeps): MetricsRep
   const staleMs = deps.staleMs ?? readMetricsStaleMs();
   /** A boundary this deployment did not issue is page one, so a forged far boundary never
    *  becomes a scan start point. */
-  const cursorKey = deps.cursorKey === undefined ? cursorSigningKey() : deps.cursorKey;
+  const cursorKey =
+    deps.cursorKey === undefined
+      ? (cursorSigningKey() ?? fallbackCursorSigningKey())
+      : deps.cursorKey;
   /** One load per page key: concurrent requests for a page share the load already in flight. */
   const inflight = new Map<string, Promise<RankedVerseResult>>();
   /** Bumped by every write invalidation. A load that started under an earlier value carries
@@ -841,6 +900,7 @@ export function createMetricsRepository(deps: MetricsRepositoryDeps): MetricsRep
    *  A gate transition (observed by backfillComplete) clears it, so a stale "ready" total can
    *  never survive a backfill reset. Expired entries are retried, never served. */
   let metricTotalsCache: { at: number; gateReady: boolean; value: MetricTotals } | null = null;
+  let totalsInflight: Promise<MetricTotals | null> | null = null;
   const probeCache = new Map<string, { at: number; present: boolean }>();
 
   function canAttemptDb(breaker: Breaker, source: string): boolean {
@@ -1247,36 +1307,147 @@ export function createMetricsRepository(deps: MetricsRepositoryDeps): MetricsRep
     return { rows: verses, nextCursor, source: 'db' };
   }
 
+  function toLivePageCursor(
+    params: NormalizedRankedParams,
+    cursor: VerseCursor | null,
+  ): LivePageCursor | null {
+    if (!cursor) return null;
+    if (SUBGRAPH_NATIVE_SORTS.has(params.sort)) {
+      const segment = cursor.seg[SINGLE_SEGMENT];
+      if (!segment) return null;
+      const ms = Date.parse(segment.v);
+      if (!Number.isFinite(ms)) return null;
+      const value = String(Math.floor(ms / 1000));
+      return isLiveCursor(cursor)
+        ? { kind: 'keyset', value, verseId: segment.id }
+        : { kind: 'keyset', value, verseId: segment.id, numericTieBreak: true };
+    }
+    if (cursor.live && 'o' in cursor.live) {
+      return { kind: 'offset', offset: cursor.live.o, anchorIds: [cursor.live.id] };
+    }
+    const anchorIds = [
+      ...new Set(
+        Object.values(cursor.seg)
+          .map((segment) => segment?.id)
+          .filter((id): id is string => id != null && /^\d+$/.test(id)),
+      ),
+    ];
+    if (anchorIds.length > 0) {
+      return { kind: 'offset', offset: 0, anchorIds };
+    }
+    return null;
+  }
+
+  function timestampFieldOf(row: Verse, sort: string): string | null {
+    if (sort === 'endtime') return row.endsAt;
+    if (sort === 'unlocktime') return row.unlockTimeAt;
+    return row.createdAt;
+  }
+
+  function buildLiveNextCursor(
+    params: NormalizedRankedParams,
+    page: LivePageResult,
+    priorCursor: LivePageCursor | null,
+    priorCap: boolean,
+  ): string | null {
+    if (!page.hasMore || page.rows.length === 0) return null;
+    const effectiveSort = page.derivedFallbackToDefault ? DEFAULT_SORT : params.sort;
+    const lastRow = page.rows.at(-1);
+    if (!lastRow || !/^\d+$/.test(lastRow.id)) return null;
+    const fp = verseListFingerprint(fingerprintFields({ ...params, sort: effectiveSort }));
+    if (SUBGRAPH_NATIVE_SORTS.has(effectiveSort)) {
+      const boundaryIso = timestampFieldOf(lastRow, effectiveSort);
+      if (!boundaryIso) return null;
+      const boundaryMs = Date.parse(boundaryIso);
+      if (!Number.isFinite(boundaryMs)) return null;
+      const cap = Boolean(page.derivedSortsDisabled || page.derivedFallbackToDefault || priorCap);
+      const liveMeta: LiveCursorMeta = cap ? { engine: 'live', cap: true } : { engine: 'live' };
+      return encodeCursor(
+        {
+          v: CURSOR_VERSION,
+          fp,
+          seg: { [SINGLE_SEGMENT]: { v: new Date(boundaryMs).toISOString(), id: lastRow.id } },
+          live: liveMeta,
+        },
+        cursorKey,
+      );
+    }
+    const nextOffset =
+      page.nextOffset ??
+      (priorCursor?.kind === 'offset' ? priorCursor.offset : 0) + page.rows.length;
+    if (nextOffset >= LIVE_DERIVED_CAP) return null;
+    return encodeCursor(
+      {
+        v: CURSOR_VERSION,
+        fp,
+        seg: {},
+        live: { o: nextOffset, id: lastRow.id },
+      },
+      cursorKey,
+    );
+  }
+
   async function live(
     params: NormalizedRankedParams,
     key: string,
-    firstPage: boolean,
+    cursor: VerseCursor | null,
+    epoch: number,
   ): Promise<RankedVerseResult> {
-    // live degrades to the first page only; a cursor page cannot be reconstructed there. Its
-    // own store keeps a flood of page-two positions from evicting the first page.
-    if (!firstPage) return lastGoodCursor.getStale(key) ?? EMPTY_RESULT;
+    const firstPage = cursor == null;
+    const outageStore = firstPage ? lastGood : lastGoodCursor;
     const loader = deps.livePage ?? defaultLivePage;
+    const liveCursor = toLivePageCursor(params, cursor);
+    const priorCap = isLiveNativeCap(cursor);
     try {
-      const rows = await loader(params);
-      const result: RankedVerseResult = { rows, nextCursor: null, source: 'live' };
+      const raw = await loader(params, liveCursor);
+      const page: LivePageResult = Array.isArray(raw)
+        ? {
+            rows: raw.slice(0, params.limit),
+            hasMore: raw.length > params.limit,
+            nextOffset:
+              (liveCursor?.kind === 'offset' ? liveCursor.offset : 0) +
+              Math.min(raw.length, params.limit),
+          }
+        : raw;
+      const nextCursor = buildLiveNextCursor(params, page, liveCursor, priorCap);
+      const derivedSortsDisabled = Boolean(
+        page.derivedFallbackToDefault || page.derivedSortsDisabled || priorCap,
+      );
+      const result: RankedVerseResult = page.derivedFallbackToDefault
+        ? {
+            rows: page.rows,
+            nextCursor,
+            source: 'live',
+            effectiveSort: DEFAULT_SORT,
+            derivedSortsDisabled: true,
+          }
+        : derivedSortsDisabled
+          ? { rows: page.rows, nextCursor, source: 'live', derivedSortsDisabled: true }
+          : { rows: page.rows, nextCursor, source: 'live' };
       // An empty page is not "last good data": replaying it after a later outage would let the
       // discovery empty state claim there is no Verse while the chain is merely unreadable.
-      if (rows.length > 0) lastGood.set(key, result, now());
+      if (page.rows.length > 0 && epoch === invalidations) {
+        outageStore.set(key, result, now());
+      }
       return result;
     } catch {
-      return lastGood.getStale(key) ?? EMPTY_RESULT;
+      return outageStore.getStale(key) ?? EMPTY_RESULT;
     }
   }
 
-  async function search(params: NormalizedRankedParams, key: string): Promise<RankedVerseResult> {
+  async function search(
+    params: NormalizedRankedParams,
+    key: string,
+    epoch: number,
+  ): Promise<RankedVerseResult> {
     const loader = deps.searchPage ?? defaultSearchPage;
     try {
       const rows = await loader(params);
       const result: RankedVerseResult = { rows, nextCursor: null, source: 'graph' };
-      if (rows.length > 0) lastGood.set(key, result, now());
+      if (rows.length > 0 && epoch === invalidations) lastGood.set(key, result, now());
       return result;
     } catch {
-      return live(params, key, true);
+      return live(params, key, null, epoch);
     }
   }
 
@@ -1287,12 +1458,13 @@ export function createMetricsRepository(deps: MetricsRepositoryDeps): MetricsRep
     error: unknown,
     params: NormalizedRankedParams,
     key: string,
-    firstPage: boolean,
+    cursor: VerseCursor | null,
+    epoch: number,
   ): Promise<RankedVerseResult> {
     if (isStatementTimeout(error)) noteStatementTimeout(rankedBreaker, 'ranked-page');
     else if (isDataException(error)) noteDbSuccess(rankedBreaker, 'ranked-page');
     else noteDbFailure(rankedBreaker, 'ranked-page', 'probe-failed');
-    return live(params, key, firstPage);
+    return live(params, key, cursor, epoch);
   }
 
   async function load(
@@ -1301,25 +1473,32 @@ export function createMetricsRepository(deps: MetricsRepositoryDeps): MetricsRep
     cursor: VerseCursor | null,
     epoch: number,
   ): Promise<RankedVerseResult> {
-    if (params.query !== '') return search(params, key);
+    if (params.query !== '') return search(params, key, epoch);
     const definition = SORT_DEFINITIONS[params.sort] ?? SORT_DEFINITIONS[DEFAULT_SORT]!;
-    const firstPage = cursor == null;
+    const dbCursor = cursor && isDbCursor(cursor, definition) ? cursor : null;
+    const firstPage = dbCursor == null;
+    const firstPageKey = pageKey(sourceMode, params, null);
     // A load that straddled a write invalidation carries pre-write rows: callers already
     // waiting get them, but they must not become the outage fallback.
     const remember = (result: RankedVerseResult): void => {
       if (epoch !== invalidations) return;
-      (firstPage ? lastGood : lastGoodCursor).set(key, result, now());
+      if (dbCursor == null) {
+        lastGood.set(firstPageKey, result, now());
+      } else {
+        lastGoodCursor.set(key, result, now());
+      }
     };
 
-    if (sourceMode === 'live') return live(params, key, firstPage);
+    if (sourceMode === 'live') return live(params, key, cursor, epoch);
+    if (cursor != null && isLiveCursor(cursor)) return live(params, key, cursor, epoch);
     const pool = deps.pool;
-    if (!pool) return live(params, key, firstPage);
-    if (!canAttemptDb(rankedBreaker, 'ranked-page')) return live(params, key, firstPage);
+    if (!pool) return live(params, key, cursor, epoch);
+    if (!canAttemptDb(rankedBreaker, 'ranked-page')) return live(params, key, cursor, epoch);
     if (sourceMode === 'auto') {
       const ready = await backfillComplete(pool, rankedBreaker, 'ranked-page');
-      if (!ready) return live(params, key, firstPage);
+      if (!ready) return live(params, key, cursor, epoch);
       // the gate read itself may have tripped the breaker
-      if (!canAttemptDb(rankedBreaker, 'ranked-page')) return live(params, key, firstPage);
+      if (!canAttemptDb(rankedBreaker, 'ranked-page')) return live(params, key, cursor, epoch);
     }
 
     // Cross-asset ranks exist only in the common USD unit. An unpriced asset matters only when
@@ -1360,10 +1539,10 @@ export function createMetricsRepository(deps: MetricsRepositoryDeps): MetricsRep
             sort: params.sort,
             asset: presentAsset,
           });
-          return live(params, key, firstPage);
+          return live(params, key, cursor, epoch);
         }
       } catch (error) {
-        return probeFailed(error, params, key, firstPage);
+        return probeFailed(error, params, key, cursor, epoch);
       }
       rankedAssets =
         params.stage === 'genesis'
@@ -1390,7 +1569,7 @@ export function createMetricsRepository(deps: MetricsRepositoryDeps): MetricsRep
         if (probe.queried) noteDbSuccess(rankedBreaker, 'ranked-page');
         present = probe.present;
       } catch (error) {
-        return probeFailed(error, params, key, firstPage);
+        return probeFailed(error, params, key, cursor, epoch);
       }
       if (!present) {
         // A cursor page has no cheaper form than "nothing left"; a first page still gets the
@@ -1405,7 +1584,7 @@ export function createMetricsRepository(deps: MetricsRepositoryDeps): MetricsRep
     }
 
     try {
-      const result = await queryDb(pool, params, definition, cursor, prices, rankedAssets);
+      const result = await queryDb(pool, params, definition, dbCursor, prices, rankedAssets);
       noteDbSuccess(rankedBreaker, 'ranked-page');
       if (result.rows.length === 0 && firstPage) {
         // A successful empty first page on a non-empty stage is a derived-key gap, not "no
@@ -1438,13 +1617,13 @@ export function createMetricsRepository(deps: MetricsRepositoryDeps): MetricsRep
             return fallback;
           }
         }
-        return live(params, key, firstPage);
+        return live(params, key, cursor, epoch);
       }
       if (isDataException(error)) {
         // 22xxx is bad input (a boundary value), not connectivity, but the database DID answer:
         // close a half-open probe (never leave `probing` stuck) and never open the breaker.
         // Retry once from the first page, which is the cursor contract's fallback.
-        if (cursor) {
+        if (dbCursor) {
           try {
             const result = await queryDb(pool, params, definition, null, prices, rankedAssets);
             noteDbSuccess(rankedBreaker, 'ranked-page');
@@ -1469,10 +1648,10 @@ export function createMetricsRepository(deps: MetricsRepositoryDeps): MetricsRep
         } else {
           noteDbSuccess(rankedBreaker, 'ranked-page');
         }
-        return live(params, key, firstPage);
+        return live(params, key, cursor, epoch);
       }
       noteDbFailure(rankedBreaker, 'ranked-page', 'query-failed');
-      return live(params, key, firstPage);
+      return live(params, key, cursor, epoch);
     }
   }
 
@@ -1494,7 +1673,30 @@ export function createMetricsRepository(deps: MetricsRepositoryDeps): MetricsRep
       const loading = load(params, key, cursor, epoch).then((result) => {
         // a `none` page is not cached: the next request should retry instead of pinning failure
         if (epoch === invalidations && result.source !== 'none') {
-          pageCache.set(key, result, now());
+          const ts = now();
+          pageCache.set(key, result, ts);
+          if (
+            result.effectiveSort &&
+            result.effectiveSort !== params.sort &&
+            cursor == null &&
+            result.rows.length > 0
+          ) {
+            const canonicalKey = pageKey(
+              sourceMode,
+              { ...params, sort: result.effectiveSort },
+              null,
+            );
+            pageCache.set(
+              canonicalKey,
+              {
+                rows: result.rows,
+                nextCursor: result.nextCursor,
+                source: result.source,
+                ...(result.derivedSortsDisabled ? { derivedSortsDisabled: true } : {}),
+              },
+              ts,
+            );
+          }
         }
         return result;
       });
@@ -1508,24 +1710,18 @@ export function createMetricsRepository(deps: MetricsRepositoryDeps): MetricsRep
 
     invalidatePages(): void {
       pageCache.clear();
-      // Existence probes (stage rows, sort keys) answer "is there anything to rank"; a write
-      // can change that answer, and a stale `false` pins the pre-write answer past the pages'
-      // freshness point.
       probeCache.clear();
-      // Loads already in flight read pre-write rows: detach them, so later requests start fresh
-      // loads and the stale ones refill no cache when they settle.
+      metricTotalsCache = null;
+      totalsInflight = null;
       invalidations += 1;
       inflight.clear();
     },
 
     async getMetricTotals(): Promise<MetricTotals | null> {
-      // Explicit live mode never consults the index, matching getRankedVerseRows.
       if (sourceMode === 'live') return null;
       const pool = deps.pool;
       if (!pool) return null;
 
-      // Auto mode resolves the backfill gate first. Its own 30 s cache makes the steady-state
-      // gate check SQL-free, and backfillComplete clears the aggregate on a gate transition.
       let gateReady = true;
       if (sourceMode === 'auto') {
         if (!canAttemptDb(totalsBreaker, 'home-totals')) return null;
@@ -1534,7 +1730,6 @@ export function createMetricsRepository(deps: MetricsRepositoryDeps): MetricsRep
           metricTotalsCache = null;
           return null;
         }
-        // the gate read itself may have tripped the breaker
         if (!canAttemptDb(totalsBreaker, 'home-totals')) return null;
       }
 
@@ -1542,38 +1737,39 @@ export function createMetricsRepository(deps: MetricsRepositoryDeps): MetricsRep
       if (cached && cached.gateReady === gateReady && now() - cached.at < metricTotalsTtlMs) {
         return cached.value;
       }
-      // In db mode the cache check above runs before the breaker, so only a miss consumes a
-      // half-open probe; in auto mode backfillComplete already closed or left it untouched.
+      if (totalsInflight) return totalsInflight;
       if (!canAttemptDb(totalsBreaker, 'home-totals')) return null;
 
+      const epoch = invalidations;
+      const loading = (async (): Promise<MetricTotals | null> => {
+        try {
+          const result = await run(
+            pool,
+            `SELECT count(DISTINCT verse_id)::int AS deployed_verse_count
+             FROM verse_metrics
+             WHERE stage IN ('locked', 'unlocked')`,
+          );
+          const count = asInteger(result.rows[0]?.deployed_verse_count);
+          noteDbSuccess(totalsBreaker, 'home-totals');
+          if (count == null) return null;
+          const value: MetricTotals = { deployedVerseCount: count, source: 'db' };
+          if (epoch === invalidations) {
+            metricTotalsCache = { at: now(), gateReady, value };
+          }
+          return value;
+        } catch {
+          if (epoch === invalidations) {
+            noteDbFailure(totalsBreaker, 'home-totals', 'aggregate-failed');
+            metricTotalsCache = null;
+          }
+          return null;
+        }
+      })();
+      totalsInflight = loading;
       try {
-        // COUNT(DISTINCT verse_id) is the spec's exact definition of "deployed economies";
-        // unlike the Graph fallback it has no 1000-row window. Rows are one per (verse, chain),
-        // so the DISTINCT is what folds a verse deployed on several chains into one economy.
-        // Participant totals are intentionally not derived here: `local_holders` is a per-verse
-        // distinct-marker count on one chain, so summing it is only an upper bound on unique
-        // users (one address counts once per verse), never chain-wide address dedupe. The home
-        // participants KPI keeps the Graph `ProtocolStats` source instead.
-        const result = await run(
-          pool,
-          `SELECT count(DISTINCT verse_id)::int AS deployed_verse_count
-           FROM verse_metrics
-           WHERE stage IN ('locked', 'unlocked')`,
-        );
-        const count = asInteger(result.rows[0]?.deployed_verse_count);
-        noteDbSuccess(totalsBreaker, 'home-totals');
-        if (count == null) return null;
-        const value: MetricTotals = { deployedVerseCount: count, source: 'db' };
-        metricTotalsCache = { at: now(), gateReady, value };
-        return value;
-      } catch {
-        // A failed refresh never falls back to the cached value: an expired total is not new.
-        // The heavy COUNT gets its own breaker and opens on the first failure, unlike the page
-        // statements: retrying it per request would cost every visitor another 5 s wait on an
-        // already slow database, while the home KPI has a Graph fallback to serve meanwhile.
-        noteDbFailure(totalsBreaker, 'home-totals', 'aggregate-failed');
-        metricTotalsCache = null;
-        return null;
+        return await loading;
+      } finally {
+        if (totalsInflight === loading) totalsInflight = null;
       }
     },
   };
@@ -1733,25 +1929,45 @@ export function chainPageSource(page: { chainIds: number[] }): RankedVerseSource
   return page.chainIds.length === 0 ? 'none' : 'graph';
 }
 
-async function pageFromGraph(params: NormalizedRankedParams): Promise<Verse[]> {
+async function pageFromGraph(
+  params: NormalizedRankedParams,
+  cursor: LivePageCursor | null = null,
+  fallbackOnDerivedCap = false,
+): Promise<LivePageResult> {
   const { getChainVersePage } = await import('./onchain-source');
+  const skip = cursor?.kind === 'offset' ? cursor.offset : 0;
   const page = await getChainVersePage(
     params.chainId,
     graphListFilter(params),
     params.limit,
-    0,
+    skip,
     params.sort,
     params.order,
+    {
+      cursor: cursor?.kind === 'keyset' ? cursor : undefined,
+      anchorIds: cursor?.kind === 'offset' ? cursor.anchorIds : undefined,
+      fallbackOnDerivedCap,
+    },
   );
-  return rowsFromChainPage(page);
+  const rows = rowsFromChainPage(page);
+  return {
+    rows,
+    hasMore: page.hasMore,
+    nextOffset: page.nextOffset,
+    derivedFallbackToDefault: page.derivedFallbackToDefault,
+    derivedSortsDisabled: page.derivedSortsDisabled,
+  };
 }
 
-function defaultLivePage(params: NormalizedRankedParams): Promise<Verse[]> {
-  return pageFromGraph(params);
+function defaultLivePage(
+  params: NormalizedRankedParams,
+  cursor: LivePageCursor | null,
+): Promise<LivePageResult> {
+  return pageFromGraph(params, cursor, true);
 }
 
-function defaultSearchPage(params: NormalizedRankedParams): Promise<Verse[]> {
-  return pageFromGraph(params);
+async function defaultSearchPage(params: NormalizedRankedParams): Promise<Verse[]> {
+  return (await pageFromGraph(params, null, false)).rows;
 }
 
 async function getDefaultRepository(): Promise<MetricsRepository> {

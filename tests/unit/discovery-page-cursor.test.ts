@@ -124,6 +124,57 @@ describe('DiscoveryPage ranked list axis', () => {
 
     expect(props.truncated).toBe(false);
   });
+
+  it('redirects to canonical effectiveSort URL (dropping stale cursor) when live falls back from a capped derived sort', async () => {
+    dataMock.getRankedVerseRows.mockResolvedValueOnce({
+      rows: [verse],
+      nextCursor: 'CURSOR-CREATETIME',
+      source: 'live',
+      effectiveSort: 'createtime',
+      derivedSortsDisabled: true,
+    });
+
+    let caught: unknown = null;
+    try {
+      await renderPage({
+        stage: 'genesis',
+        sort: 'size',
+        order: 'asc',
+        mode: 'fast',
+        chain: String(CHAIN),
+        cursor: 'STALE-DERIVED',
+      });
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught).toBeInstanceOf(Error);
+    expect((caught as Error).message).toBe('NEXT_REDIRECT');
+    const digest = (caught as { digest?: string }).digest ?? '';
+    const target = digest.split(';')[2] ?? '';
+    const url = new URL(target, 'https://outrun.test');
+    expect(url.pathname).toBe('/memeverse/explore');
+    expect(url.searchParams.get('stage')).toBe('genesis');
+    expect(url.searchParams.get('sort')).toBe('createtime');
+    expect(url.searchParams.get('order')).toBe('asc');
+    expect(url.searchParams.get('mode')).toBe('fast');
+    expect(url.searchParams.get('chain')).toBe(String(CHAIN));
+    expect(url.searchParams.has('cursor')).toBe(false);
+  });
+
+  it('forwards derivedSortsDisabled on createtime when cap is active without redirecting', async () => {
+    dataMock.getRankedVerseRows.mockResolvedValueOnce({
+      rows: [verse],
+      nextCursor: 'CURSOR-CREATETIME',
+      source: 'live',
+      derivedSortsDisabled: true,
+    });
+
+    const props = await renderPage({ stage: 'locked', sort: 'createtime', chain: String(CHAIN) });
+
+    expect(props.initialSort).toBe('createtime');
+    expect(props.derivedSortsDisabled).toBe(true);
+    expect(props.nextCursor).toBe('CURSOR-CREATETIME');
+  });
 });
 
 describe('DiscoveryPage keyword search axis', () => {

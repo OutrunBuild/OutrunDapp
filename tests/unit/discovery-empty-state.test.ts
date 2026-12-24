@@ -199,4 +199,84 @@ describe('DiscoveryBrowser empty state', () => {
       'Could Not Load Communities',
     );
   });
+
+  it('disables derived sort options silently (no banner) across genesis/locked/unlocked in en and zh', () => {
+    const enView = render(
+      createElement(
+        DiscoveryBrowser,
+        emptyProps({
+          locale: 'en',
+          initialStage: 'genesis',
+          initialSort: 'createtime',
+          derivedSortsDisabled: true,
+        }),
+      ),
+    );
+    expect(enView.container.querySelector('[role="alert"]')).toBeNull();
+    const enTrigger = enView.container.querySelector('#discovery-sort') as HTMLElement;
+    expect(enTrigger).not.toBeNull();
+    expect(enTrigger.textContent).toContain('Created Time');
+    fireEvent.keyDown(enTrigger, { key: 'ArrowDown' });
+    const enOptions = screen.getAllByRole('option');
+    const enSize = enOptions.find((el) => el.textContent?.includes('Total raised'));
+    const enCreate = enOptions.find((el) => el.textContent?.includes('Created Time'));
+    const enEnd = enOptions.find((el) => el.textContent?.toLowerCase().includes('deadline'));
+    expect(enSize).toBeDefined();
+    expect(enCreate).toBeDefined();
+    expect(enEnd).toBeDefined();
+    expect(enSize!.getAttribute('aria-disabled')).toBe('true');
+    expect(enSize!.textContent).toContain('Unavailable');
+    expect(enCreate!.getAttribute('aria-disabled')).not.toBe('true');
+    expect(enEnd!.getAttribute('aria-disabled')).not.toBe('true');
+    enView.unmount();
+
+    const lockedView = render(
+      createElement(
+        DiscoveryBrowser,
+        emptyProps({
+          locale: 'en',
+          initialStage: 'locked',
+          initialSort: 'createtime',
+          derivedSortsDisabled: true,
+        }),
+      ),
+    );
+    expect(lockedView.container.querySelector('[role="alert"]')).toBeNull();
+    fireEvent.keyDown(lockedView.container.querySelector('#discovery-sort') as HTMLElement, {
+      key: 'ArrowDown',
+    });
+    const lockedOptions = screen.getAllByRole('option');
+    const lockedUnlock = lockedOptions.find((el) => el.textContent?.includes('Unlock Time'));
+    const lockedMcap = lockedOptions.find((el) => el.textContent?.includes('Market Cap'));
+    expect(lockedUnlock).toBeDefined();
+    expect(lockedMcap).toBeDefined();
+    expect(lockedUnlock!.getAttribute('aria-disabled')).not.toBe('true');
+    expect(lockedMcap!.getAttribute('aria-disabled')).toBe('true');
+    lockedView.unmount();
+
+    const zhView = render(
+      createElement(
+        DiscoveryBrowser,
+        emptyProps({
+          locale: 'zh',
+          initialStage: 'unlocked',
+          initialSort: 'createtime',
+          derivedSortsDisabled: true,
+        }),
+      ),
+    );
+    expect(zhView.container.querySelector('[role="alert"]')).toBeNull();
+    const zhTrigger = zhView.container.querySelector('#discovery-sort') as HTMLElement;
+    expect(zhTrigger).not.toBeNull();
+    expect(zhTrigger.textContent).toContain('创建时间');
+    fireEvent.keyDown(zhTrigger, { key: 'ArrowDown' });
+    const zhOptions = screen.getAllByRole('option');
+    const zhVol = zhOptions.find((el) => el.textContent?.includes('24h'));
+    const zhCreate = zhOptions.find((el) => el.textContent?.includes('创建时间'));
+    expect(zhVol).toBeDefined();
+    expect(zhCreate).toBeDefined();
+    expect(zhVol!.getAttribute('aria-disabled')).toBe('true');
+    expect(zhVol!.textContent).toContain('暂不可用');
+    expect(zhCreate!.getAttribute('aria-disabled')).not.toBe('true');
+  });
 });

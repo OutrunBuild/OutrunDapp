@@ -36,11 +36,16 @@ export type ContractLogView = { blockNumber: number; args: Record<string, unknow
 
 export type ProbeResult = { ok: true; data: unknown } | { ok: false; reason: string };
 
+export type MulticallSettledResult =
+  { status: 'fulfilled'; value: unknown } | { status: 'rejected'; reason: unknown };
+
 export interface RpcPort {
   /** Single eth_call contract read */
   call(spec: ContractCallSpec): Promise<unknown>;
   /** Bounded multicall: one batched eth_call per chunk (order-preserving) */
   multicall(specs: readonly ContractCallSpec[]): Promise<unknown[]>;
+  /** Bounded multicall with per-call isolation (one reverting call does not fail the batch) */
+  multicallSettled?(specs: readonly ContractCallSpec[]): Promise<MulticallSettledResult[]>;
   /** eth_call probe of a state-mutating entry: ok=true means the call would succeed at head state */
   probe(spec: ContractCallSpec): Promise<ProbeResult>;
   getBalance(address: string): Promise<bigint>;

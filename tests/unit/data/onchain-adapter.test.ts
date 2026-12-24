@@ -1476,3 +1476,493 @@ describe('governance-scoped getters on a non-governance view chain', () => {
     expect(rpcMock.getVaultState.mock.calls.some(([chainId]) => chainId === 84532)).toBe(false);
   });
 });
+
+describe('getChainVersePage live pagination performance and cap fallback', () => {
+  const E = 10n ** 18n;
+  const UUSD = baseDeploy.contracts['UAsset.UUSD'];
+  const ok = (data: unknown) => ({ status: 'ok' as const, data });
+
+  function summary(verseId: bigint, participants: number, registeredAt = 1790000000n) {
+    return {
+      chainId: 11155111,
+      verseId,
+      name: `Verse ${verseId}`,
+      symbol: `V${verseId}`,
+      stage: 'genesis' as const,
+      flashGenesis: false,
+      uAsset: '0x0000000000000000000000000000000000000uasset',
+      memecoin: null,
+      pol: null,
+      yieldVault: null,
+      governor: null,
+      incentivizer: null,
+      endTime: 1800000000n,
+      unlockTime: 1800086400n,
+      omnichainIds: [11155111n, 421614n],
+      communities: [],
+      registeredAt,
+      raised: { genesis: 1n * E, leveraged: 0n, leveragedDebt: 0n, preorder: 0n },
+      participantCount: participants,
+    };
+  }
+
+  beforeEach(async () => {
+    const adapter = await import('../../../lib/data/onchain-source');
+    adapter.clearDiscoveryListCache();
+    graphMock.getVersePage.mockReset();
+    graphMock.getVerseList.mockReset();
+    graphMock.getRaisedSums.mockReset();
+  });
+
+  it('hits the entrance cache on page 2+ without re-running getVerseList', async () => {
+    const adapter = await import('../../../lib/data/onchain-source');
+    const list = Array.from({ length: 6 }, (_, index) => summary(BigInt(index + 1), index + 1));
+    graphMock.getVerseList.mockResolvedValue(ok(list));
+    graphMock.getRaisedSums.mockResolvedValue(
+      ok({ sums: new Map(), participants: new Map(), stages: new Map(), present: new Map() }),
+    );
+
+    const page1 = await adapter.getChainVersePage(
+      11155111,
+      { stage: 'genesis' },
+      2,
+      0,
+      'size',
+      'desc',
+    );
+    const page2 = await adapter.getChainVersePage(
+      11155111,
+      { stage: 'genesis' },
+      2,
+      2,
+      'size',
+      'desc',
+    );
+
+    expect(page1.rows).toHaveLength(2);
+    expect(page2.rows).toHaveLength(2);
+    expect(graphMock.getVerseList).toHaveBeenCalledTimes(1);
+  });
+
+  it('sorts participants by all-chain omniParticipantCount', async () => {
+    const adapter = await import('../../../lib/data/onchain-source');
+    graphMock.getVerseList.mockResolvedValue(ok([summary(1n, 2), summary(2n, 5)]));
+    graphMock.getRaisedSums.mockImplementation((chainId: number) =>
+      Promise.resolve(
+        chainId === 421614
+          ? ok({
+              sums: new Map(),
+              participants: new Map([['1', 10]]),
+              present: new Set(['1']),
+            })
+          : ok({ sums: new Map(), participants: new Map(), present: new Set() }),
+      ),
+    );
+
+    const page = await adapter.getChainVersePage(
+      11155111,
+      { stage: 'genesis' },
+      24,
+      0,
+      'participants',
+      'desc',
+    );
+    // Verse 1 has 2 local + 10 sibling = 12 omni participants > Verse 2's 5.
+    expect(page.rows.map((row) => row.id)).toEqual(['1', '2']);
+    expect(page.rows[0]!.omniParticipantCount).toBe(12);
+  });
+
+  it('falls back to subgraph-native createtime when a ranked derived sort hits the 1000-row cap', async () => {
+    const adapter = await import('../../../lib/data/onchain-source');
+    const saturated = Array.from({ length: 1000 }, (_, index) => summary(BigInt(index + 1), 1));
+    graphMock.getVerseList.mockResolvedValue(ok(saturated));
+    graphMock.getVersePage.mockResolvedValue(
+      ok({ chainId: 11155111, verses: [summary(999n, 1)], hasMore: true }),
+    );
+    graphMock.getRaisedSums.mockResolvedValue(
+      ok({ sums: new Map(), participants: new Map(), present: new Set() }),
+    );
+
+    const page = await adapter.getChainVersePage(
+      11155111,
+      { stage: 'genesis' },
+      24,
+      0,
+      'size',
+      'desc',
+      { fallbackOnDerivedCap: true },
+    );
+
+    expect(page.derivedFallbackToDefault).toBe(true);
+    expect(page.derivedSortsDisabled).toBe(true);
+    expect(page.hasMore).toBe(true);
+    expect(graphMock.getVersePage).toHaveBeenCalledWith(11155111, { stage: 'genesis' }, 24, 0, {
+      field: 'registeredAtTimestamp',
+      direction: 'desc',
+    });
+  });
+
+  it('isolates volume and treasury Phase-1 reads and deduplicates concurrent derived loads', async () => {
+    const adapter = await import('../../../lib/data/onchain-source');
+    const views = Array.from({ length: 48 }, (_, index) => ({
+      ...summary(BigInt(index + 1), index + 1),
+      stage: 'locked' as const,
+      memecoin: `0x${String(index + 1).padStart(40, 'a')}`,
+      governor: `0x${String(index + 1).padStart(40, 'b')}`,
+      omnichainIds: [11155111n],
+    }));
+
+    const setupMocks = () => {
+      graphMock.getVerseList.mockReset();
+      graphMock.getRaisedSums.mockReset();
+      graphMock.getVerseVolumes.mockReset();
+      graphMock.getVersePoolPrices.mockReset();
+      rpcMock.getTokenStats.mockReset();
+      rpcMock.getBalancesOf.mockReset();
+
+      graphMock.getVerseList.mockResolvedValue(ok(views));
+      graphMock.getRaisedSums.mockResolvedValue(
+        ok({
+          sums: new Map(),
+          participants: new Map(),
+          stages: new Map(),
+          present: new Set(),
+          governors: new Map(),
+          uAssets: new Map(),
+        }),
+      );
+      graphMock.getVerseVolumes.mockResolvedValue(
+        ok(new Map(views.map((v, i) => [String(v.verseId), BigInt((i + 1) * 1000) * E]))),
+      );
+      graphMock.getVersePoolPrices.mockResolvedValue(ok(new Map()));
+      rpcMock.getTokenStats.mockResolvedValue(ok(new Map()));
+      rpcMock.getBalancesOf.mockResolvedValue(
+        ok(new Map(views.map((v, i) => [v.governor.toLowerCase(), BigInt((i + 1) * 500) * E]))),
+      );
+    };
+
+    setupMocks();
+    const [volA, volB] = await Promise.all([
+      adapter.getChainVersePage(11155111, { stage: 'locked' }, 24, 0, 'volume', 'desc', {
+        fallbackOnDerivedCap: true,
+      }),
+      adapter.getChainVersePage(11155111, { stage: 'locked' }, 24, 0, 'volume', 'desc', {
+        fallbackOnDerivedCap: true,
+      }),
+    ]);
+    expect(volA.rows).toHaveLength(24);
+    expect(volB.rows).toHaveLength(24);
+    expect(graphMock.getVerseList).toHaveBeenCalledTimes(1);
+    expect(graphMock.getVersePoolPrices).toHaveBeenCalledTimes(1);
+    expect((graphMock.getVersePoolPrices.mock.calls[0]?.[1] as bigint[]).length).toBe(24);
+    expect(rpcMock.getBalancesOf).toHaveBeenCalledTimes(1);
+    expect((rpcMock.getBalancesOf.mock.calls[0]?.[2] as string[]).length).toBe(24);
+
+    adapter.clearDiscoveryListCache();
+    setupMocks();
+    const treas = await adapter.getChainVersePage(
+      11155111,
+      { stage: 'locked' },
+      24,
+      0,
+      'treasury',
+      'desc',
+      { fallbackOnDerivedCap: true },
+    );
+    expect(treas.rows).toHaveLength(24);
+    expect(graphMock.getVerseVolumes).toHaveBeenCalledTimes(1);
+    expect((graphMock.getVerseVolumes.mock.calls[0]?.[1] as bigint[]).length).toBe(24);
+    expect(graphMock.getVersePoolPrices).toHaveBeenCalledTimes(1);
+    expect((graphMock.getVersePoolPrices.mock.calls[0]?.[1] as bigint[]).length).toBe(24);
+  });
+
+  it('bounds 500-row derived pagination calls and serves page 2 from entrance cache', async () => {
+    const adapter = await import('../../../lib/data/onchain-source');
+    const views = Array.from({ length: 500 }, (_, index) => ({
+      ...summary(BigInt(index + 1), index + 1),
+      raised: { genesis: BigInt(index + 1) * E, leveraged: 0n, leveragedDebt: 0n, preorder: 0n },
+    }));
+    graphMock.getVerseList.mockResolvedValue(ok(views));
+    graphMock.getRaisedSums.mockResolvedValue(
+      ok({
+        sums: new Map(),
+        participants: new Map(),
+        stages: new Map(),
+        present: new Set(),
+        governors: new Map(),
+        uAssets: new Map(),
+      }),
+    );
+
+    const p1 = await adapter.getChainVersePage(
+      11155111,
+      { stage: 'genesis' },
+      24,
+      0,
+      'size',
+      'desc',
+      { fallbackOnDerivedCap: true },
+    );
+    const p2 = await adapter.getChainVersePage(
+      11155111,
+      { stage: 'genesis' },
+      24,
+      24,
+      'size',
+      'desc',
+      { fallbackOnDerivedCap: true },
+    );
+
+    expect(p1.rows).toHaveLength(24);
+    expect(p1.rows[0]?.id).toBe('500');
+    expect(p2.rows).toHaveLength(24);
+    expect(p2.rows[0]?.id).toBe('476');
+    expect(graphMock.getVerseList).toHaveBeenCalledTimes(1);
+    expect(graphMock.getVersePoolPrices).toHaveBeenCalledTimes(0);
+  });
+
+  it('skips caching incomplete Phase-1 volume sort and recovers accurate order on next request', async () => {
+    const adapter = await import('../../../lib/data/onchain-source');
+    const views = [
+      {
+        ...summary(1n, 1),
+        stage: 'locked' as const,
+        uAsset: UUSD,
+        memecoin: '0x0000000000000000000000000000000000000011',
+      },
+      {
+        ...summary(2n, 2),
+        stage: 'locked' as const,
+        uAsset: UUSD,
+        memecoin: '0x0000000000000000000000000000000000000022',
+      },
+    ];
+    graphMock.getVerseList.mockResolvedValue(ok(views));
+    graphMock.getRaisedSums.mockResolvedValue(
+      ok({
+        sums: new Map(),
+        participants: new Map(),
+        stages: new Map(),
+        present: new Map(),
+        governors: new Map(),
+        uAssets: new Map(),
+      }),
+    );
+    graphMock.getVersePoolPrices.mockResolvedValue(ok(new Map()));
+    rpcMock.getTokenStats.mockResolvedValue(ok(new Map()));
+    rpcMock.getBalancesOf.mockResolvedValue(ok(new Map()));
+    graphMock.getVerseVolumes
+      .mockResolvedValueOnce({ status: 'unavailable', reason: 'rpc-error', detail: 'transient' })
+      .mockResolvedValueOnce(
+        ok(
+          new Map([
+            ['1', 5n * E],
+            ['2', 2n * E],
+          ]),
+        ),
+      );
+
+    const first = await adapter.getChainVersePage(
+      11155111,
+      { stage: 'locked' },
+      24,
+      0,
+      'volume',
+      'desc',
+      { fallbackOnDerivedCap: true },
+    );
+    expect(first.rows).toHaveLength(2);
+    expect(first.rows.every((row) => row.volume24h == null)).toBe(true);
+    expect(graphMock.getVerseVolumes).toHaveBeenCalledTimes(1);
+
+    const second = await adapter.getChainVersePage(
+      11155111,
+      { stage: 'locked' },
+      24,
+      0,
+      'volume',
+      'desc',
+      { fallbackOnDerivedCap: true },
+    );
+    expect(graphMock.getVerseList).toHaveBeenCalledTimes(2);
+    expect(graphMock.getVerseVolumes).toHaveBeenCalledTimes(2);
+    expect(second.rows.map((row) => row.id)).toEqual(['1', '2']);
+  });
+
+  it('treats partial multicallSettled token stats as incomplete so marketcap sort is not pinned', async () => {
+    const adapter = await import('../../../lib/data/onchain-source');
+    const tokenA = '0x00000000000000000000000000000000000000a1';
+    const tokenB = '0x00000000000000000000000000000000000000b2';
+    const uAsset = UUSD.toLowerCase();
+    const views = [
+      { ...summary(1n, 1), stage: 'locked' as const, memecoin: tokenA, uAsset: UUSD },
+      { ...summary(2n, 2), stage: 'locked' as const, memecoin: tokenB, uAsset: UUSD },
+    ];
+    graphMock.getVerseList.mockResolvedValue(ok(views));
+    graphMock.getRaisedSums.mockResolvedValue(
+      ok({
+        sums: new Map(),
+        participants: new Map(),
+        stages: new Map(),
+        present: new Map(),
+        governors: new Map(),
+        uAssets: new Map(),
+      }),
+    );
+    graphMock.getVersePoolPrices.mockResolvedValue(ok(new Map()));
+    graphMock.getVerseVolumes.mockResolvedValue(ok(new Map()));
+    rpcMock.getBalancesOf.mockResolvedValue(ok(new Map()));
+    rpcMock.getTokenStats.mockResolvedValueOnce(
+      ok(
+        new Map([
+          [tokenA, { decimals: 18, totalSupply: 1000n * E }],
+          [uAsset, { decimals: 18, totalSupply: 1000n * E }],
+        ]),
+      ),
+    );
+    rpcMock.getTokenStats.mockResolvedValue(
+      ok(
+        new Map([
+          [tokenA, { decimals: 18, totalSupply: 1000n * E }],
+          [tokenB, { decimals: 18, totalSupply: 2000n * E }],
+          [uAsset, { decimals: 18, totalSupply: 1000n * E }],
+        ]),
+      ),
+    );
+
+    await adapter.getChainVersePage(11155111, { stage: 'locked' }, 24, 0, 'marketcap', 'desc', {
+      fallbackOnDerivedCap: true,
+    });
+    await adapter.getChainVersePage(11155111, { stage: 'locked' }, 24, 0, 'marketcap', 'desc', {
+      fallbackOnDerivedCap: true,
+    });
+
+    expect(graphMock.getVerseList).toHaveBeenCalledTimes(2);
+  });
+
+  it('canonicalizes filter cache keys across key order and trimmed query', async () => {
+    const adapter = await import('../../../lib/data/onchain-source');
+    const views = [summary(1n, 1)];
+    graphMock.getVerseList.mockResolvedValue(ok(views));
+    graphMock.getRaisedSums.mockResolvedValue(
+      ok({
+        sums: new Map(),
+        participants: new Map(),
+        stages: new Map(),
+        present: new Map(),
+        governors: new Map(),
+        uAssets: new Map(),
+      }),
+    );
+
+    await adapter.getChainVersePage(
+      11155111,
+      { stage: 'genesis', fastGenesis: true },
+      24,
+      0,
+      'size',
+      'desc',
+      { fallbackOnDerivedCap: true },
+    );
+    await adapter.getChainVersePage(
+      11155111,
+      { fastGenesis: true, stage: 'genesis' },
+      24,
+      0,
+      'size',
+      'desc',
+      { fallbackOnDerivedCap: true },
+    );
+
+    expect(graphMock.getVerseList).toHaveBeenCalledTimes(1);
+  });
+
+  it('retains readable sibling sidecars during Phase-2 enrichment when another sibling fails', async () => {
+    const adapter = await import('../../../lib/data/onchain-source');
+    const localMemecoin = '0x00000000000000000000000000000000000000c1';
+    const siblingMemecoin = '0x00000000000000000000000000000000000000c2';
+    const siblingGovernor = '0x00000000000000000000000000000000000000a1';
+    const views = [
+      {
+        ...summary(1n, 2),
+        stage: 'locked' as const,
+        uAsset: UUSD,
+        memecoin: localMemecoin,
+        omnichainIds: [421614n, 11155111n, 84532n],
+      },
+    ];
+    graphMock.getVerseList.mockResolvedValue(ok(views));
+    graphMock.getRaisedSums.mockImplementation(async (chainId: number) => {
+      if (chainId === 421614) {
+        return ok({
+          sums: new Map([
+            ['1', { genesis: 1n * E, leveraged: 0n, leveragedDebt: 0n, preorder: 0n }],
+          ]),
+          participants: new Map([['1', 3]]),
+          stages: new Map([['1', 'locked' as const]]),
+          present: new Map([['1', siblingMemecoin]]),
+          governors: new Map([['1', siblingGovernor]]),
+          uAssets: new Map([['1', UUSD]]),
+        });
+      }
+      return { status: 'unavailable' as const, reason: 'rpc-error' as const, detail: 'down' };
+    });
+    graphMock.getVersePoolPrices.mockImplementation(async (chainId: number) => {
+      if (chainId === 421614) {
+        const sqrtPrice1 = 1n << 96n;
+        return ok(
+          new Map([
+            [
+              '1',
+              {
+                token0: siblingMemecoin.toLowerCase(),
+                token1: UUSD.toLowerCase(),
+                sqrtPriceX96: sqrtPrice1,
+              },
+            ],
+          ]),
+        );
+      }
+      return ok(new Map());
+    });
+    rpcMock.getTokenStats.mockImplementation(async (chainId: number) => {
+      if (chainId === 421614) {
+        return ok(
+          new Map([
+            [siblingMemecoin.toLowerCase(), { decimals: 18, totalSupply: 100n * E }],
+            [UUSD.toLowerCase(), { decimals: 18, totalSupply: 1000n * E }],
+          ]),
+        );
+      }
+      return ok(new Map());
+    });
+    graphMock.getVerseVolumes.mockResolvedValue(ok(new Map()));
+    rpcMock.getBalancesOf.mockImplementation(async (chainId: number) => {
+      if (chainId === 421614) {
+        return ok(new Map([[siblingGovernor.toLowerCase(), 50n * E]]));
+      }
+      return ok(new Map());
+    });
+
+    const page = await adapter.getChainVersePage(
+      11155111,
+      { stage: 'locked' },
+      24,
+      0,
+      'participants',
+      'desc',
+      { fallbackOnDerivedCap: true },
+    );
+
+    expect(page.rows).toHaveLength(1);
+    const row = page.rows[0]!;
+    expect(row.marketCapUsd).toBeCloseTo(100, 6);
+    expect(row.treasuryFundUsd).toBeCloseTo(50, 6);
+    expect(row.volume24h).toBeNull();
+
+    await adapter.getChainVersePage(11155111, { stage: 'locked' }, 24, 0, 'participants', 'desc', {
+      fallbackOnDerivedCap: true,
+    });
+    expect(graphMock.getVerseList).toHaveBeenCalledTimes(2);
+  });
+});
