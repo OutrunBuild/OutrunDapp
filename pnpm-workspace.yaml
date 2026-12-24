@@ -14,6 +14,8 @@ overrides:
   cross-spawn@<7.1.2: 7.1.2
   # lower bound keeps cosmiconfig's yaml@1 on its own major
   yaml@>=2 <2.8.3: 2.8.4
+  # walletconnect pins es-toolkit 1.44.0 / 1.45.1 exactly; patched line is >=1.53.1 (GHSA-mc5p-3gj7-h877)
+  es-toolkit@>=1 <1.53.1: 1.54.0
 allowBuilds:
   '@reown/appkit': false
 minimumReleaseAgeExclude:
