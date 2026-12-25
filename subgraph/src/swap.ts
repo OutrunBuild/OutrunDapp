@@ -10,8 +10,6 @@ import {
   PoolInitializationAuthorized as HookPoolInitializationAuthorized,
   PoolInitialized as HookPoolInitialized,
   ProtocolFeeCollected as HookProtocolFeeCollected,
-  ReferralRebateAccrued as HookReferralRebateAccrued,
-  ReferralRebateClaimed as HookReferralRebateClaimed,
 } from '../generated/Hook/Hook';
 import {
   YTFlashSwapPOLForYT,
@@ -25,7 +23,6 @@ import {
   PoolFeeHourData,
   PoolLiquidity,
   PoolSwap,
-  ReferralRebate,
   Verse,
   VerseHourData,
   YTFlashSwap,
@@ -217,32 +214,6 @@ export function handlePoolSwap(event: PoolManagerSwap): void {
     }
   }
   pool.save();
-}
-
-export function handleReferralRebateAccrued(event: HookReferralRebateAccrued): void {
-  const e = new ReferralRebate(scopedId('rebate-accrued', event));
-  e.chainId = chainIdInt();
-  e.kind = 'accrued';
-  e.referrer = event.params.referrer;
-  e.recipient = null;
-  e.currency = event.params.currency;
-  e.amount = event.params.amount;
-  e.blockTimestamp = event.block.timestamp;
-  e.tx = event.transaction.hash;
-  e.save();
-}
-
-export function handleReferralRebateClaimed(event: HookReferralRebateClaimed): void {
-  const e = new ReferralRebate(scopedId('rebate-claimed', event));
-  e.chainId = chainIdInt();
-  e.kind = 'claimed';
-  e.referrer = event.params.referrer;
-  e.recipient = event.params.recipient;
-  e.currency = event.params.currency;
-  e.amount = event.params.amount;
-  e.blockTimestamp = event.block.timestamp;
-  e.tx = event.transaction.hash;
-  e.save();
 }
 
 function saveYtFlash(direction: string, verseId: BigInt, payer: Bytes, recipient: Bytes, exactYT: BigInt, polAmount: BigInt, referrer: Bytes, event: ethereum.Event): void {

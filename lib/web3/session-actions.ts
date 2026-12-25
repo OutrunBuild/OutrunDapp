@@ -13,6 +13,7 @@ import {
   outrunRouterAbi,
   polendAbi,
   psmAbi,
+  referralRegistryAbi,
   registrarOmnichainAbi,
   registrationCenterAbi,
   splitterAbi,
@@ -858,6 +859,36 @@ export function faucetBatchClaimCall(faucet: Hex, tokens: Hex[]): BatchExecution
     target: faucet,
     value: 0n,
     callData: encodeFunctionData({ abi: faucetAbi, functionName: 'batchClaim', args: [tokens] }),
+  };
+}
+
+/** Direct EOA call: pull the caller's pending referral rebate for one fee currency. */
+export function referralClaimRebateCall(
+  registry: Hex,
+  currency: Hex,
+  recipient: Hex,
+): BatchExecution {
+  return {
+    target: registry,
+    value: 0n,
+    callData: encodeFunctionData({
+      abi: referralRegistryAbi,
+      functionName: 'claimRebate',
+      args: [currency, recipient],
+    }),
+  };
+}
+
+/** Direct EOA call: update the caller's referral discount setting (0..1500 bps of total swap fee). */
+export function referralSetDiscountBpsCall(registry: Hex, discountBps: number): BatchExecution {
+  return {
+    target: registry,
+    value: 0n,
+    callData: encodeFunctionData({
+      abi: referralRegistryAbi,
+      functionName: 'setReferrerDiscountBps',
+      args: [discountBps],
+    }),
   };
 }
 

@@ -14,6 +14,7 @@ import {
 import {
   erc20ReadAbi,
   hookAbi,
+  hookLensAbi,
   interoperationAbi,
   launcherAbi,
   polendAbi,
@@ -338,7 +339,24 @@ export type SwapQuote = {
   /** True when both fee legs settle on the input side; false means the protocol leg is
    *  taken from the output and must be converted to input units before being added. */
   protocolFeeOnInput: boolean;
+  /** Referrer rebate share carved out of the protocol fee (0 when unbound or expired). */
+  referralRebateAmount?: bigint;
+  /** Friend fee discount carved out of the protocol fee (0 when unbound or expired). */
+  referralDiscountAmount?: bigint;
 };
+
+function parseSwapQuoteTuple(tuple: readonly unknown[]): SwapQuote {
+  return {
+    feeBps: BigInt(String(tuple[0])),
+    estimatedUserInputAmount: BigInt(String(tuple[1])),
+    estimatedUserOutputAmount: BigInt(String(tuple[2])),
+    estimatedProtocolFeeAmount: BigInt(String(tuple[3] ?? 0)),
+    estimatedLpFeeAmount: BigInt(String(tuple[4] ?? 0)),
+    protocolFeeOnInput: Boolean(tuple[5]),
+    referralRebateAmount: BigInt(String(tuple[6] ?? 0)),
+    referralDiscountAmount: BigInt(String(tuple[7] ?? 0)),
+  };
+}
 
 export async function readSwapQuote(
   reader: ContractReader,
@@ -369,14 +387,44 @@ export async function readSwapQuote(
       ],
     }),
   );
-  return {
-    feeBps: BigInt(String(tuple[0])),
-    estimatedUserInputAmount: BigInt(String(tuple[1])),
-    estimatedUserOutputAmount: BigInt(String(tuple[2])),
-    estimatedProtocolFeeAmount: BigInt(String(tuple[3] ?? 0)),
-    estimatedLpFeeAmount: BigInt(String(tuple[4] ?? 0)),
-    protocolFeeOnInput: Boolean(tuple[5]),
-  };
+  return parseSwapQuoteTuple(tuple);
+}
+
+/** Preview a swap with an unbound first-swap referrer hint via MemeverseUniswapHookLens. */
+export async function readSwapQuoteWithReferrer(
+  reader: ContractReader,
+  hookLens: Hex,
+  hook: Hex,
+  key: PoolKey,
+  params: { zeroForOne: boolean; amountSpecified: bigint; sqrtPriceLimitX96: bigint },
+  trader: Hex,
+  referrerHint: Hex,
+): Promise<SwapQuote> {
+  const tuple = asTupleArray(
+    await reader.read({
+      address: hookLens,
+      abi: hookLensAbi,
+      functionName: 'quoteSwapWithReferrer',
+      args: [
+        hook,
+        {
+          currency0: key.currency0,
+          currency1: key.currency1,
+          fee: key.fee,
+          tickSpacing: key.tickSpacing,
+          hooks: key.hooks,
+        },
+        {
+          zeroForOne: params.zeroForOne,
+          amountSpecified: params.amountSpecified,
+          sqrtPriceLimitX96: params.sqrtPriceLimitX96,
+        },
+        trader,
+        referrerHint,
+      ],
+    }),
+  );
+  return parseSwapQuoteTuple(tuple);
 }
 
 /** Live registration native fee: the center's own outbound LayerZero quote over the exact target

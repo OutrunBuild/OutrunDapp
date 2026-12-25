@@ -1,0 +1,198 @@
+import { formatUnits, isAddress } from 'viem';
+
+import { getChainConfig } from '../../web3/chains';
+import { createHttpGraphPort, type GraphPort } from './graph-port';
+
+export type ReferralHistoryTx = {
+  id: string;
+  txId: string;
+  chainId: number;
+  chainName: string;
+  friendAddress: string;
+  rebate: { amount: number; symbol: string; usd: number | null };
+  at: string;
+};
+
+export type ReferralHistoryFriend = {
+  address: string;
+  joinedAt: string;
+  volumeUsd: number | null;
+  earnedUsd: number | null;
+};
+
+export type ReferralSavedFee = {
+  currency: string;
+  symbol: string;
+  amount: number;
+};
+
+export type ReferralHistoryPayload = {
+  chainId: number;
+  chainName: string;
+  /** Exact count when <= 100 bindings exist; null when truncated beyond the 100-row cap. */
+  friendsCount: number | null;
+  transactions: ReferralHistoryTx[];
+  friends: ReferralHistoryFriend[];
+  /** Cumulative swap fees saved by this address as a referee via referral discounts, per currency. */
+  savedFees: ReferralSavedFee[];
+};
+
+export type ReferralHistoryResult =
+  | { status: 'ok'; data: ReferralHistoryPayload }
+  | { status: 'invalid' }
+  | { status: 'not-found' }
+  | { status: 'unavailable' };
+
+type RawBinding = {
+  referee: string;
+  boundAt: string;
+  firstTradeAt: string | null;
+};
+
+type RawRebate = {
+  id: string;
+  referee: string | null;
+  currency: string;
+  amount: string;
+  blockTimestamp: string;
+  tx: string;
+};
+
+type RawDiscount = {
+  currency: string;
+  amount: string;
+};
+
+type ReferralHistoryQueryResult = {
+  referralBindings: RawBinding[];
+  referralRebates: RawRebate[];
+  referralDiscounts?: RawDiscount[];
+};
+
+const MAX_BINDINGS_ROWS = 100;
+
+const REFERRAL_HISTORY_DOC = `
+  query ReferralHistory($referrer: Bytes!) {
+    referralBindings(
+      where: { referrer: $referrer }
+      orderBy: boundAt
+      orderDirection: desc
+      first: 101
+    ) {
+      referee
+      boundAt
+      firstTradeAt
+    }
+    referralRebates(
+      where: { referrer: $referrer, kind: "accrued" }
+      orderBy: blockTimestamp
+      orderDirection: desc
+      first: 100
+    ) {
+      id
+      referee
+      currency
+      amount
+      blockTimestamp
+      tx
+    }
+    referralDiscounts(
+      where: { referee: $referrer }
+      orderBy: blockTimestamp
+      orderDirection: desc
+      first: 1000
+    ) {
+      currency
+      amount
+    }
+    _meta {
+      block {
+        number
+      }
+      hasIndexingErrors
+    }
+  }
+`;
+
+export async function loadReferralHistory(
+  input: { address: string; chainId: number },
+  port: GraphPort = createHttpGraphPort(),
+): Promise<ReferralHistoryResult> {
+  if (!isAddress(input.address) || !Number.isInteger(input.chainId)) {
+    return { status: 'invalid' };
+  }
+  const resolved = getChainConfig(input.chainId);
+  if (resolved.status !== 'ok') return { status: 'not-found' };
+  const endpoint = resolved.config.subgraphEndpoint;
+  if (!endpoint) return { status: 'not-found' };
+
+  const { config } = resolved;
+  const currencyMap = new Map<string, string>();
+  if (config.contracts.status === 'deployed') {
+    for (const [name, addr] of Object.entries(config.contracts.addresses)) {
+      if (name.startsWith('UAsset.')) {
+        currencyMap.set(addr.toLowerCase(), name.slice('UAsset.'.length));
+      }
+    }
+  }
+
+  try {
+    const res = await port.query<ReferralHistoryQueryResult>(endpoint, REFERRAL_HISTORY_DOC, {
+      referrer: input.address.toLowerCase(),
+    });
+
+    const transactions: ReferralHistoryTx[] = res.data.referralRebates.map((row) => {
+      const symbol = currencyMap.get(row.currency.toLowerCase()) ?? 'TOKEN';
+      const amount = Number(formatUnits(BigInt(row.amount || '0'), 18));
+      return {
+        id: row.id,
+        txId: row.tx,
+        chainId: input.chainId,
+        chainName: config.viemChain.name,
+        friendAddress: row.referee ?? row.tx,
+        rebate: { amount, symbol, usd: null },
+        at: new Date(Number(row.blockTimestamp || '0') * 1000).toISOString(),
+      };
+    });
+
+    const truncated = res.data.referralBindings.length > MAX_BINDINGS_ROWS;
+    const bindingRows = truncated
+      ? res.data.referralBindings.slice(0, MAX_BINDINGS_ROWS)
+      : res.data.referralBindings;
+    const friends: ReferralHistoryFriend[] = bindingRows.map((row) => ({
+      address: row.referee,
+      joinedAt: new Date(Number(row.firstTradeAt ?? row.boundAt ?? '0') * 1000).toISOString(),
+      volumeUsd: null,
+      earnedUsd: null,
+    }));
+
+    const savedByCurrency = new Map<string, bigint>();
+    for (const row of res.data.referralDiscounts ?? []) {
+      const key = row.currency.toLowerCase();
+      const amt = BigInt(row.amount || '0');
+      if (amt <= 0n) continue;
+      savedByCurrency.set(key, (savedByCurrency.get(key) ?? 0n) + amt);
+    }
+    const savedFees: ReferralSavedFee[] = Array.from(savedByCurrency.entries())
+      .map(([currency, total]) => ({
+        currency,
+        symbol: currencyMap.get(currency) ?? 'TOKEN',
+        amount: Number(formatUnits(total, 18)),
+      }))
+      .sort((a, b) => a.symbol.localeCompare(b.symbol));
+
+    return {
+      status: 'ok',
+      data: {
+        chainId: input.chainId,
+        chainName: config.viemChain.name,
+        friendsCount: truncated ? null : friends.length,
+        transactions,
+        friends,
+        savedFees,
+      },
+    };
+  } catch {
+    return { status: 'unavailable' };
+  }
+}

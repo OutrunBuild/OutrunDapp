@@ -22,8 +22,8 @@ const REPO = fileURLToPath(new URL('.', import.meta.url)) + '../';
 const full = JSON.parse(readFileSync('/tmp/outrun-deploy-full.json', 'utf8'));
 
 const COMMITS = {
-  memeverse: 'a2d46ad132c27c4ad55723294f49ae3b17be3809',
-  outstake: '9ff17a7a7f11903ee828f26bae11873c8ec524c5',
+  memeverse: '9cd833ee41967a0c8dfb65ad6d763fc1219be4f3',
+  outstake: '251fcea58d1a915148634b54aaf4cd465f4cc6ce',
   kernel: 'cd697c7e21715d015e0643af22310a99aa17433b',
 };
 const KERNEL = {
@@ -212,6 +212,10 @@ function manifestContracts(chain) {
     MemeverseUniswapHook: deployedEntry({
       abi: 'MemeverseUniswapHookUpgradeable',
       row: row(chain, 'MemeverseUniswapHook'),
+    }),
+    MemeverseReferralRegistry: deployedEntry({
+      abi: 'MemeverseReferralRegistryUpgradeable',
+      row: row(chain, 'MemeverseReferralRegistry'),
     }),
     Permit2: {
       abi: 'Permit2',

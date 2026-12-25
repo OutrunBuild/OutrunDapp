@@ -223,18 +223,28 @@ describe('surface.faucet faucet status', () => {
 });
 
 describe('surface.referral referral snapshot', () => {
-  it('reads the rate and per-uAsset pending rebates', async () => {
+  it('reads tier, discount setting, epoch activity, thresholds, and per-uAsset pending rebates from ReferralRegistry', async () => {
     const { repo, port } = setup();
     const p = port(11155111);
-    p.enqueue('referrerRebateBps', 1000n);
-    p.enqueue('pendingRebateOf', 1n, 2n, 3n);
+    p.enqueue('referrerTier', 2);
+    p.enqueue('referralSettings', 400);
+    p.enqueue('epochStart', BigInt(Math.floor(Date.now() / 1000) - 60 * 60 * 24 * 35));
+    p.enqueue('pendingRebate', 1n, 2n, 3n);
+    p.enqueue('activityThreshold', 35n * 10n ** 18n, 2n * 10n ** 16n, 5n * 10n ** 16n);
+    p.enqueue('activeCount', 18, 12);
     const r = await repo.getReferralSnapshot(11155111, USER);
     expect(r.status).toBe('ok');
     if (r.status !== 'ok') return;
-    expect(r.data.ratePercent).toBe(10);
+    expect(r.data.tier).toBe(2);
+    expect(r.data.discountSettingBps).toBe(400);
+    expect(r.data.ratePercent).toBe(6);
+    expect(r.data.discountPercent).toBe(4);
+    expect(r.data.currentEpochActive).toBe(18);
+    expect(r.data.previousEpochActive).toBe(12);
     expect(r.data.pending).toHaveLength(3);
     expect(r.data.pending.every((row) => row.amount >= 1n && row.amount <= 3n)).toBe(true);
-    const pendingSpec = p.received.find((s) => s.functionName === 'pendingRebateOf')!;
+    expect(r.data.pending.every((row) => row.activityThreshold > 0n)).toBe(true);
+    const pendingSpec = p.received.find((s) => s.functionName === 'pendingRebate')!;
     expect(pendingSpec.args).toEqual([USER, expect.any(String)]);
   });
 });

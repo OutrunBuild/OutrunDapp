@@ -56,11 +56,37 @@ describe('getReferral degradation', () => {
     expect(referral!.friendsCount).toBeNull();
   });
 
-  it('a good snapshot serves the rate; the code stays null with no on-chain source', async () => {
-    rpcMock.getReferralSnapshot.mockResolvedValue(ok({ ratePercent: 10, pending: [] }));
+  it('a good snapshot serves the baseline rate and activity thresholds; the code stays null with no on-chain source', async () => {
+    rpcMock.getReferralSnapshot.mockResolvedValue(
+      ok({
+        tier: 1,
+        discountSettingBps: 0,
+        ratePercent: 5,
+        discountPercent: 0,
+        epochStartSec: 1_700_000_000,
+        currentEpochActive: null,
+        previousEpochActive: null,
+        pending: [
+          {
+            currency: '0x0C59169421884871504b7Ce14bDde58fc89b0540',
+            symbol: 'UUSD',
+            amount: 0n,
+            activityThreshold: 35n * 10n ** 18n,
+          },
+        ],
+      }),
+    );
     const adapter = await import('../../../lib/data/onchain-source');
     const referral = await adapter.getReferral();
-    expect(referral!.ratePercent).toBe(10);
+    expect(referral!.ratePercent).toBe(5);
+    expect(referral!.discountPercent).toBe(0);
+    expect(referral!.activityThresholds).toEqual([
+      {
+        symbol: 'UUSD',
+        address: '0x0C59169421884871504b7Ce14bDde58fc89b0540',
+        threshold: 35,
+      },
+    ]);
     expect(referral!.referralCode).toBeNull();
     // a readable rate does not imply the per-referrer KPIs are readable
     expect(referral!.totalEarnedUsd).toBeNull();

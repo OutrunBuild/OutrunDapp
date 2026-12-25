@@ -2444,12 +2444,12 @@ export async function getFaucet(): Promise<Faucet | null> {
   });
 }
 
-// --- referral (real rate via RPC; per-referrer pending/history not wired yet) ---
+// --- referral (real registry config via RPC; per-referrer tier/split/pending read client-side) ---
 
-// The SSR path is accountless — referrerRebateBps is a global hook config
-// (identical for the zero address), so the cached config read serves the rate; per-referrer
-// pending/history stay client/graph-driven. Until that wiring lands the three KPI scalars are
-// unknown: they return null (never 0, which would read as a real $0 balance).
+// The SSR path is accountless — querying MemeverseReferralRegistry for the zero address reads
+// the T1 baseline split and per-currency activity thresholds via the 30s config cache; connected
+// wallets read their live per-chain tier, active referees, discount setting, and claimable pending
+// rebates client-side. Unwired history KPI scalars stay null (never fabricated 0/$0).
 export async function getReferral(): Promise<Referral | null> {
   const snapshot = await cachedConfig('referral-hub', async () =>
     unwrap(
@@ -2460,9 +2460,19 @@ export async function getReferral(): Promise<Referral | null> {
     ),
   );
   const ratePercent = snapshot?.ratePercent ?? null;
+  const discountPercent = snapshot?.discountPercent ?? null;
+  const activityThresholds = (snapshot?.pending ?? [])
+    .filter((row) => row.activityThreshold > 0n)
+    .map((row) => ({
+      symbol: row.symbol,
+      address: row.currency,
+      threshold: Number(row.activityThreshold) / E18,
+    }));
   return {
     referralCode: null,
     ratePercent,
+    discountPercent,
+    activityThresholds,
     totalEarnedUsd: null,
     pendingUsd: null,
     friendsCount: null,

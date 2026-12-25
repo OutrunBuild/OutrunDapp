@@ -16,7 +16,8 @@ import { formatUnits, type Hex } from 'viem'
 
 import { getClientChainConfig } from '@/lib/web3/chains'
 import { slipDown } from '@/lib/web3/base-units'
-import { psmAbi } from '@/lib/web3/abis'
+import { psmAbi, referralRegistryAbi } from '@/lib/web3/abis'
+import { getStoredReferrer } from '@/lib/web3/referral-storage'
 import { limitForDirection, type PoolKey } from '@/lib/web3/session-actions'
 import { toBaseUnits } from '@/lib/web3/base-units'
 
@@ -25,6 +26,7 @@ import {
   readPsmQuote,
   readPTToken,
   readSwapQuote,
+  readSwapQuoteWithReferrer,
   readSwapSpotOutPerIn,
   type ContractReader,
 } from '@/lib/web3/execution-reads'
@@ -60,6 +62,54 @@ const ptTokenCache = new Map<string, Promise<Hex>>()
 
 /** PSM bindings are deployment constants too: one read per cage instance per page life. */
 const psmBindingCache = new Map<string, Promise<Hex>>()
+
+/**
+ * Per-(chain, eoa) on-chain binding lookup cache. Only populated when localStorage actually holds a
+ * candidate referrer, so traders without a stored ref link pay zero extra RPCs. Permanent once
+ * non-zero; unbound (zero) results are cached per page life and cleared on error.
+ */
+const onChainReferrerCache = new Map<string, Promise<Hex>>()
+
+/** Test helper: reset the in-memory on-chain referrer lookup cache. */
+export function clearOnChainReferrerCache(): void {
+  onChainReferrerCache.clear()
+}
+
+async function resolveEffectiveReferrerHint(
+  reader: ContractReader,
+  chainId: number,
+  registry: Hex | undefined,
+  eoa: Hex,
+): Promise<Hex | undefined> {
+  const stored = getStoredReferrer(eoa)
+  if (!stored || !registry || eoa.toLowerCase() === ZERO_ADDRESS) return undefined
+  const cacheKey = `${chainId}:${eoa.toLowerCase()}`
+  let pending = onChainReferrerCache.get(cacheKey)
+  if (!pending) {
+    pending = reader.read({
+      address: registry,
+      abi: referralRegistryAbi,
+      functionName: 'referrerOf',
+      args: [eoa],
+    }) as Promise<Hex>
+    onChainReferrerCache.set(cacheKey, pending)
+    pending.catch(() => {
+      if (onChainReferrerCache.get(cacheKey) === pending) onChainReferrerCache.delete(cacheKey)
+    })
+  }
+  try {
+    const bound = await pending
+    if (bound && bound.toLowerCase() !== ZERO_ADDRESS) {
+      // Already permanently bound on-chain — omit hookData so the router uses the on-chain binding
+      // instead of letting a stale localStorage link override per-swap attribution.
+      return undefined
+    }
+    return stored
+  } catch {
+    // Fail safe: never risk overriding an existing on-chain binding when the read fails.
+    return undefined
+  }
+}
 
 async function readPsmBinding(
   reader: ContractReader,
@@ -108,6 +158,9 @@ export type SwapQuoteContext = {
   reader: ContractReader
   router: Hex
   hook: Hex
+  hookLens?: Hex
+  /** Effective referrer hint to forward in v1 hookData (only when unbound on-chain). */
+  referrerHint?: Hex
   kernel: Hex
   manifestVersion: string
   tokenIn: Hex
@@ -141,6 +194,12 @@ export type SwapQuoteValue = {
   /** quoteSwap.estimatedUserOutputAmount (raw units of tokenOut) */
   out: bigint
   feeBps: bigint
+  /** Active friend referral discount from quoteSwap / quoteSwapWithReferrer (0n when none). */
+  referralDiscountAmount?: bigint
+  /** Referrer rebate from quoteSwap / quoteSwapWithReferrer (0n when none). */
+  referralRebateAmount?: bigint
+  /** True when the protocol fee (and referral discount) is denominated in pool input currency. */
+  protocolFeeOnInput?: boolean
   /** Pool spot (display tokenOut per tokenIn) read in the SAME pass as the quote — the
    *  price-impact reference shares the quote's clock, never the page-load age. null = the
    *  spot leg failed or the pool is empty; only the impact row degrades. */
@@ -186,8 +245,10 @@ export function swapQuoteKey(
   tokenOut: Hex,
   cardStableToken: Hex,
   amountIn: bigint,
+  referrerHint: Hex = ZERO_ADDRESS,
 ): string {
-  return `${chainId}:${verseId}:${trader}:${tokenIn}:${tokenOut}:${cardStableToken}:${amountIn}`
+  const base = `${chainId}:${verseId}:${trader}:${tokenIn}:${tokenOut}:${cardStableToken}:${amountIn}`
+  return referrerHint !== ZERO_ADDRESS ? `${base}:${referrerHint}` : base
 }
 
 /** Cache identity of a quote request. The pool legs and the input amount do not identify the
@@ -204,6 +265,7 @@ function quoteKeyOf(ctx: SwapQuoteContext, trader: Hex): string {
     ctx.tokenOut,
     ctx.reserve?.reserveToken ?? ZERO_ADDRESS,
     ctx.amountIn,
+    ctx.referrerHint ?? ZERO_ADDRESS,
   )
 }
 
@@ -263,6 +325,8 @@ export async function resolveSwapQuoteContext(input: {
   ) as Hex
   const router = contracts.MemeverseSwapRouter as Hex | undefined
   if (!router) return null
+  const hookLens = contracts.MemeverseUniswapHookLens as Hex | undefined
+  const referralRegistry = contracts.MemeverseReferralRegistry as Hex | undefined
   const pairCacheKey = `${input.chainId}:${poolTokenIn}:${poolTokenOut}`
   let key = poolKeyCache.get(pairCacheKey)
   if (!key) {
@@ -274,12 +338,14 @@ export async function resolveSwapQuoteContext(input: {
   // reserve leg, where the pool still quotes memecoin↔uAsset.
   const cardTokenIn = input.direction === 'stable-to-meme' ? (reserve?.reserveToken ?? poolTokenIn) : poolTokenIn
   const cardTokenOut = input.direction === 'stable-to-meme' ? poolTokenOut : (reserve?.reserveToken ?? poolTokenOut)
-  const [poolDecimalsIn, poolDecimalsOut, cardDecimalsIn, cardDecimalsOut] = await Promise.all([
-    getTokenDecimals(session.reader, input.chainId, poolTokenIn),
-    getTokenDecimals(session.reader, input.chainId, poolTokenOut),
-    getTokenDecimals(session.reader, input.chainId, cardTokenIn),
-    getTokenDecimals(session.reader, input.chainId, cardTokenOut),
-  ])
+  const [poolDecimalsIn, poolDecimalsOut, cardDecimalsIn, cardDecimalsOut, referrerHint] =
+    await Promise.all([
+      getTokenDecimals(session.reader, input.chainId, poolTokenIn),
+      getTokenDecimals(session.reader, input.chainId, poolTokenOut),
+      getTokenDecimals(session.reader, input.chainId, cardTokenIn),
+      getTokenDecimals(session.reader, input.chainId, cardTokenOut),
+      resolveEffectiveReferrerHint(session.reader, input.chainId, referralRegistry, input.eoa),
+    ])
   const amountIn = toBaseUnits(input.amount, cardDecimalsIn)
   // Dust below one base unit parses to 0n: no quote and no executable call — the click path
   // treats null as resolve-failed and the live path as an unavailable quote.
@@ -290,6 +356,8 @@ export async function resolveSwapQuoteContext(input: {
     reader: session.reader,
     router,
     hook: session.hook,
+    ...(hookLens ? { hookLens } : {}),
+    ...(referrerHint ? { referrerHint } : {}),
     kernel: resolved.config.kernel7702Implementation as Hex,
     manifestVersion: resolved.config.contracts.abiVersion,
     tokenIn: poolTokenIn,
@@ -336,17 +404,30 @@ export async function fetchSwapQuote(ctx: SwapQuoteContext, eoa: Hex): Promise<S
     poolLegInputOf(ctx),
     readSwapSpotOutPerIn(ctx.reader, ctx.router, ctx.hook, ctx.key, ctx.tokenIn, ctx.decimalsIn, ctx.decimalsOut),
   ])
-  const quote = await readSwapQuote(
-    ctx.reader,
-    ctx.router,
-    ctx.key,
-    {
-      zeroForOne: ctx.zeroForOne,
-      amountSpecified: -poolAmountIn,
-      sqrtPriceLimitX96: limitForDirection(ctx.zeroForOne),
-    },
-    eoa,
-  )
+  const swapParams = {
+    zeroForOne: ctx.zeroForOne,
+    amountSpecified: -poolAmountIn,
+    sqrtPriceLimitX96: limitForDirection(ctx.zeroForOne),
+  }
+  const referrerHint = ctx.referrerHint
+  let quote
+  if (referrerHint && ctx.hookLens) {
+    try {
+      quote = await readSwapQuoteWithReferrer(
+        ctx.reader,
+        ctx.hookLens,
+        ctx.hook,
+        ctx.key,
+        swapParams,
+        eoa,
+        referrerHint,
+      )
+    } catch {
+      quote = await readSwapQuote(ctx.reader, ctx.router, ctx.key, swapParams, eoa)
+    }
+  } else {
+    quote = await readSwapQuote(ctx.reader, ctx.router, ctx.key, swapParams, eoa)
+  }
   const swapOut = quote.estimatedUserOutputAmount
   // Router fee in POOL-INPUT currency. Exact-in charges the LP leg on the input; when the
   // protocol leg settles on the output it is converted back at this quote's own rate.
@@ -359,6 +440,9 @@ export async function fetchSwapQuote(ctx: SwapQuoteContext, eoa: Hex): Promise<S
         : 0n)
   const base = {
     feeBps: quote.feeBps,
+    referralDiscountAmount: quote.referralDiscountAmount ?? 0n,
+    referralRebateAmount: quote.referralRebateAmount ?? 0n,
+    protocolFeeOnInput: quote.protocolFeeOnInput,
     spotOutPerIn,
     decimalsIn: ctx.decimalsIn,
     decimalsOut: ctx.decimalsOut,

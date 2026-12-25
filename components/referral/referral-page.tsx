@@ -1,24 +1,22 @@
-import {
-  getReferral,
-  getDisplayAccount,
-  type Referral,
-  type Locale,
-} from '@/lib/data/site-data'
+import { getReferral, getDisplayAccount, type Locale } from '@/lib/data/site-data'
 
 import { OutrunShell } from '../global/app-shell'
-import { ChainLogoMark } from '../global/chain-icons'
 import { TokenIconMark } from '../global/token-icons'
 import { getCopy } from '../global/copy'
 import { ConnectWalletCta } from '../global/connect-wallet-cta'
-import { formatAmount, formatDay, formatHex } from '../global/signal-ui'
+import { formatAmount } from '../global/signal-ui'
 import { UserDataGate } from '../global/user-data-gate'
 
 import { Button } from '@/components/ui/button'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { formatBpsPercent, REFERRAL_TIERS } from '@/lib/web3/referral-math'
 
+import { ReferralAccountPanel } from './referral-account-panel'
+import { FriendsPanel, TransactionsPanel } from './referral-history-panels'
 import { ReferralHistory } from './referral-history-tabs'
 import { ReferralLinkPanel } from './referral-link-panel'
-import { RelativeTime } from './relative-time'
+import { ReferralStaticGate } from './referral-static-gate'
+
+export { FriendsPanel, TransactionsPanel }
 
 /**
  * /referral: stats cluster → link → how it works → pending → tabs history, following industry
@@ -57,16 +55,25 @@ export async function ReferralPage({ locale, host }: { locale: Locale; host: str
   const linkUrl =
     referral.referralCode != null ? `${origin}/ref/${referral.referralCode}` : null
 
-  // Split bar: LP 65 fixed; the rebate rate is carved out of the protocol's 35 for "you".
-  // Rate unread (null) → the protocol cut (35 − rate) is unknown with it: only the fixed LP
-  // segment stays, you/protocol slots degrade — never a fabricated 0% split
+  // Split bar: LP 65 fixed; rebate + optional friend discount are carved out of the protocol's
+  // 35%. Rate unread (null) → only the fixed LP segment stays, never a fabricated 0% split.
   const lpShare = 65
+  const discountShare =
+    referral.ratePercent != null && referral.discountPercent != null && referral.discountPercent > 0
+      ? referral.discountPercent
+      : 0
   const splitShares =
     referral.ratePercent != null
-      ? { you: referral.ratePercent, protocol: 35 - referral.ratePercent }
+      ? {
+          you: referral.ratePercent,
+          friend: discountShare,
+          protocol: 35 - referral.ratePercent - discountShare,
+        }
       : null
   const splitAria = splitShares
-    ? `${copy.split.lp} ${lpShare}% · ${copy.split.protocol} ${splitShares.protocol}% · ${copy.split.you} ${splitShares.you}%`
+    ? splitShares.friend > 0
+      ? `${copy.split.lp} ${lpShare}% · ${copy.split.protocol} ${splitShares.protocol}% · ${copy.split.you} ${splitShares.you}% · ${copy.split.friend} ${splitShares.friend}%`
+      : `${copy.split.lp} ${lpShare}% · ${copy.split.protocol} ${splitShares.protocol}% · ${copy.split.you} ${splitShares.you}%`
     : `${copy.split.lp} ${lpShare}%`
   // The rate-bearing step claim can't render without the rate; the rest of the intro stays
   const steps = splitShares
@@ -81,6 +88,8 @@ export async function ReferralPage({ locale, host }: { locale: Locale; host: str
     referral.friendsCount,
     referral.ratePercent,
   ].some((value) => value != null)
+  const tierActiveLabels = [copy.tiersActiveT1, copy.tiersActiveT2, copy.tiersActiveT3] as const
+  const activityThresholds = referral.activityThresholds ?? []
 
   return (
     <OutrunShell locale={locale} current="referral" accountAddress={displayAccount.address}>
@@ -95,9 +104,15 @@ export async function ReferralPage({ locale, host }: { locale: Locale; host: str
         </div>
       </header>
 
+      {/* Live per-chain tier, split configurator, and claimable rebates for connected wallets */}
+      <UserDataGate>
+        <ReferralAccountPanel locale={locale} />
+      </UserDataGate>
+
       {/* Stats cluster (industry consensus: key metrics grouped in the first screen); hidden
           when there is no user participation, and each cell drops when its read is unknown */}
       <UserDataGate>
+        <ReferralStaticGate>
         {hasStats ? (
         <section className="pf-panel ref-stats" aria-label={copy.statsLabel}>
           <div className="pf-panel__body ref-stats__grid" data-numeric>
@@ -132,12 +147,15 @@ export async function ReferralPage({ locale, host }: { locale: Locale; host: str
           </div>
         </section>
         ) : null}
+        </ReferralStaticGate>
       </UserDataGate>
 
       {/* Link → how it works → pending (each card keeps the page's space-6 rhythm); the link =
           the user's own shortcode, hidden along with the data cards */}
       <UserDataGate>
+        <ReferralStaticGate>
         {linkUrl != null ? <ReferralLinkPanel locale={locale} url={linkUrl} /> : null}
+        </ReferralStaticGate>
       </UserDataGate>
 
       {/* How it works: right after the link, understand the mechanism before
@@ -157,7 +175,7 @@ export async function ReferralPage({ locale, host }: { locale: Locale; host: str
                 </span>
                 <div>
                   <h3>{step.title.replaceAll('{rate}', `${referral.ratePercent}%`)}</h3>
-                  <p>{step.desc}</p>
+                  <p>{step.desc.replaceAll('{rate}', `${referral.ratePercent}%`)}</p>
                 </div>
               </li>
             ))}
@@ -176,6 +194,12 @@ export async function ReferralPage({ locale, host }: { locale: Locale; host: str
                     className="ref-split__seg ref-split__seg--you"
                     style={{ flexGrow: splitShares.you }}
                   />
+                  {splitShares.friend > 0 ? (
+                    <span
+                      className="ref-split__seg ref-split__seg--friend"
+                      style={{ flexGrow: splitShares.friend }}
+                    />
+                  ) : null}
                 </>
               ) : (
                 // Blank filler keeps the LP segment at its honest share (a lone flexGrow
@@ -200,7 +224,105 @@ export async function ReferralPage({ locale, host }: { locale: Locale; host: str
                   {copy.split.you} <span data-numeric>{splitShares.you}%</span>
                 </span>
               ) : null}
+              {splitShares && splitShares.friend > 0 ? (
+                <span>
+                  <i className="ref-split__dot ref-split__dot--friend" aria-hidden="true" />
+                  {copy.split.friend} <span data-numeric>{splitShares.friend}%</span>
+                </span>
+              ) : null}
             </p>
+          </div>
+          <div className="ref-tiers">
+            <span className="ref-split__label">{copy.tiersTitle}</span>
+            <div className="pf-table-wrap">
+              <table className="pf-table ref-tiers__table">
+                <caption className="sr-only">{copy.tiersTitle}</caption>
+                <thead>
+                  <tr>
+                    <th scope="col">{copy.tiersColTier}</th>
+                    <th scope="col" data-numeric>
+                      {copy.tiersColActive}
+                    </th>
+                    <th scope="col" data-numeric>{copy.tiersColTotal}</th>
+                    <th scope="col" data-numeric>{copy.tiersColRebate}</th>
+                    <th scope="col" data-numeric>{copy.tiersColDiscount}</th>
+                    <th scope="col" data-numeric>{copy.tiersColTreasury}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {REFERRAL_TIERS.map((tier, idx) => (
+                    <tr key={tier.tier}>
+                      <th scope="row" className="ref-tx__mono">
+                        {copy.tierLabel.replace('{n}', String(tier.tier))}
+                      </th>
+                      <td data-numeric>{tierActiveLabels[idx]}</td>
+                      <td data-numeric>{formatBpsPercent(tier.carveBps)}</td>
+                      <td data-numeric>
+                        {`${formatBpsPercent(tier.minRebateBps)}–${formatBpsPercent(tier.carveBps - tier.discountFloorBps)}`}
+                      </td>
+                      <td data-numeric>
+                        {`${formatBpsPercent(tier.discountFloorBps)}–${formatBpsPercent(tier.maxDiscountBps)}`}
+                      </td>
+                      <td data-numeric className="ref-dim">
+                        {formatBpsPercent(tier.treasuryBps)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <ul className="pf-mrows ref-tiers__mrows">
+              {REFERRAL_TIERS.map((tier, idx) => (
+                <li key={tier.tier} className="pf-mrow">
+                  <div className="pf-mrow__head">
+                    <span className="pf-mrow__id">
+                      <strong className="ref-tx__mono">
+                        {copy.tierLabel.replace('{n}', String(tier.tier))}
+                      </strong>
+                    </span>
+                    <span className="ref-tiers__mhead-total">
+                      <span className="ref-mrow__when">{copy.tiersColTotal}</span>
+                      <strong className="ref-mrow__gain ref-mrow__gain--mono" data-numeric>
+                        {formatBpsPercent(tier.carveBps)}
+                      </strong>
+                    </span>
+                  </div>
+                  <dl className="pf-mrow__facts">
+                    <div>
+                      <dt>{copy.tiersColActive}</dt>
+                      <dd data-numeric>{tierActiveLabels[idx]}</dd>
+                    </div>
+                    <div>
+                      <dt>{copy.tiersColRebate}</dt>
+                      <dd data-numeric>
+                        {`${formatBpsPercent(tier.minRebateBps)}–${formatBpsPercent(tier.carveBps - tier.discountFloorBps)}`}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>{copy.tiersColDiscount}</dt>
+                      <dd data-numeric>
+                        {`${formatBpsPercent(tier.discountFloorBps)}–${formatBpsPercent(tier.maxDiscountBps)}`}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>{copy.tiersColTreasury}</dt>
+                      <dd className="ref-dim" data-numeric>
+                        {formatBpsPercent(tier.treasuryBps)}
+                      </dd>
+                    </div>
+                  </dl>
+                </li>
+              ))}
+            </ul>
+            <p className="ref-tiers__note">{copy.tiersWindowNote}</p>
+            {activityThresholds.length > 0 ? (
+              <p className="ref-tiers__thresholds" data-numeric>
+                <span>{copy.tiersThresholdLabel}: </span>
+                {activityThresholds
+                  .map((item) => `${formatAmount(item.threshold, locale)} ${item.symbol}`)
+                  .join(' · ')}
+              </p>
+            ) : null}
           </div>
         </div>
       </section>
@@ -212,6 +334,7 @@ export async function ReferralPage({ locale, host }: { locale: Locale; host: str
       {/* Pending (hidden along with the stats cluster when there is no user participation;
           not rendered at all when nothing is pending) */}
       <UserDataGate>
+        <ReferralStaticGate>
         {referral.pending.length > 0 ? (
         <section className="pf-panel ref-pending" aria-labelledby="ref-pending-title">
           <header className="pf-panel__bar">
@@ -247,9 +370,11 @@ export async function ReferralPage({ locale, host }: { locale: Locale; host: str
           </div>
         </section>
         ) : null}
+        </ReferralStaticGate>
       </UserDataGate>
 
       <UserDataGate>
+        <ReferralStaticGate>
         {hasHistory ? (
         <ReferralHistory locale={locale} friendsCount={referral.friendsCount}>
           {{
@@ -258,202 +383,8 @@ export async function ReferralPage({ locale, host }: { locale: Locale; host: str
           }}
         </ReferralHistory>
         ) : null}
+        </ReferralStaticGate>
       </UserDataGate>
     </OutrunShell>
-  )
-}
-
-export function TransactionsPanel({
-  locale,
-  referral,
-  now,
-}: {
-  locale: Locale
-  referral: Referral
-  now: number
-}) {
-  const copy = getCopy(locale).referral
-  if (referral.transactions.length === 0) {
-    return (
-      <div className="empty-state">
-        <h3>{copy.tx.empty}</h3>
-      </div>
-    )
-  }
-  return (
-    <>
-    <div className="pf-table-wrap">
-      <table className="pf-table ref-tx">
-        <caption className="sr-only">{copy.tabTransactions}</caption>
-        <colgroup>
-          <col className="ref-tx__col-transaction" />
-          <col className="ref-tx__col-commission" />
-          <col className="ref-tx__col-network" />
-          <col className="ref-tx__col-referred" />
-          <col className="ref-tx__col-time" />
-        </colgroup>
-        <thead>
-          <tr>
-            <th scope="col">{copy.tx.transaction}</th>
-            <th scope="col" className="ref-tx__commission">{copy.tx.commission}</th>
-            <th scope="col" className="ref-tx__net">{copy.tx.network}</th>
-            <th scope="col">{copy.tx.referred}</th>
-            <th scope="col" data-numeric>{copy.tx.time}</th>
-          </tr>
-        </thead>
-        <tbody>
-          {referral.transactions.map((tx) => (
-            <tr key={tx.txId}>
-              <th scope="row" className="ref-tx__mono">
-                {formatHex(tx.txId)}
-              </th>
-              <td className="ref-tx__commission">
-                <span className="ref-tx__rebate">
-                  <span data-numeric>{formatAmount(tx.rebate.amount, locale)}</span>
-                  <Tooltip>
-                    <TooltipTrigger aria-label={tx.rebate.symbol} className="ref-tx__icon-trigger">
-                      <TokenIconMark symbol={tx.rebate.symbol} size={16} aria-hidden="true" />
-                    </TooltipTrigger>
-                    <TooltipContent>{tx.rebate.symbol}</TooltipContent>
-                  </Tooltip>
-                </span>
-              </td>
-              <td className="ref-tx__net">
-                <Tooltip>
-                  <TooltipTrigger aria-label={tx.chainName} className="ref-tx__icon-trigger">
-                    <ChainLogoMark chainId={tx.chainId} size={16} />
-                  </TooltipTrigger>
-                  <TooltipContent>{tx.chainName}</TooltipContent>
-                </Tooltip>
-              </td>
-              <td className="ref-tx__mono">{formatHex(tx.friendAddress)}</td>
-              <td data-numeric>
-                <RelativeTime at={tx.at} locale={locale} now={now} />
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-    {/* Mobile stacked ledger rows: ≤49rem hides the table and this list
-        takes over — the rebate amount leads + relative time right-anchored (wallet history
-        convention), referred/network as a two-fact grid, txid as a full-width audit slot */}
-    <ul className="pf-mrows">
-      {referral.transactions.map((tx) => (
-        <li key={tx.txId} className="pf-mrow">
-          <div className="pf-mrow__head">
-            <strong className="ref-mrow__gain" data-numeric>
-              {formatAmount(tx.rebate.amount, locale)}
-              <TokenIconMark symbol={tx.rebate.symbol} size={16} aria-hidden="true" />
-            </strong>
-            <span className="ref-mrow__when" data-numeric>
-              <RelativeTime at={tx.at} locale={locale} now={now} />
-            </span>
-          </div>
-          <dl className="pf-mrow__facts">
-            <div>
-              <dt>{copy.tx.referred}</dt>
-              <dd className="ref-tx__mono" data-numeric>
-                {formatHex(tx.friendAddress)}
-              </dd>
-            </div>
-            <div>
-              <dt>{copy.tx.network}</dt>
-              <dd className="ref-mrow__chain">
-                <ChainLogoMark chainId={tx.chainId} size={16} aria-hidden="true" />
-                {tx.chainName}
-              </dd>
-            </div>
-            <div className="ref-mrow__tx">
-              <dt>{copy.tx.transaction}</dt>
-              <dd className="ref-tx__mono" data-numeric>
-                {formatHex(tx.txId)}
-              </dd>
-            </div>
-          </dl>
-        </li>
-      ))}
-    </ul>
-    </>
-  )
-}
-
-export function FriendsPanel({ locale, referral }: { locale: Locale; referral: Referral }) {
-  const copy = getCopy(locale).referral
-  if (referral.friends.length === 0) {
-    return (
-      <div className="empty-state">
-        <h3>{copy.friendsTable.empty}</h3>
-        <p>{copy.friendsTable.emptyBody}</p>
-      </div>
-    )
-  }
-  return (
-    <>
-    <div className="pf-table-wrap">
-      <table className="pf-table ref-friends">
-        <caption className="sr-only">{copy.tabFriends}</caption>
-        <colgroup>
-          <col className="ref-friends__col-address" />
-          <col className="ref-friends__col-joined" />
-          <col className="ref-friends__col-volume" />
-          <col />
-        </colgroup>
-        <thead>
-          <tr>
-            <th scope="col">{copy.friendsTable.address}</th>
-            <th scope="col" className="ref-dim">{copy.friendsTable.joined}</th>
-            <th scope="col" className="ref-dim">{copy.friendsTable.volume}</th>
-            <th scope="col" data-numeric>{copy.friendsTable.earned}</th>
-          </tr>
-        </thead>
-        <tbody>
-          {referral.friends.map((friend) => (
-            <tr key={friend.address}>
-              <th scope="row" className="ref-tx__mono">
-                {formatHex(friend.address)}
-              </th>
-              <td className="ref-dim">{formatDay(friend.joinedAt, locale)}</td>
-              <td className="ref-dim">${formatAmount(friend.volumeUsd, locale)}</td>
-              <td data-numeric>${formatAmount(friend.earnedUsd, locale)}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-    {/* Mobile stacked ledger rows: address leads + referral contribution
-        right-anchored (the two remaining primary desktop columns), joined date / volume as a
-        two-fact grid (same muting as the desktop ref-dim) */}
-    <ul className="pf-mrows">
-      {referral.friends.map((friend) => (
-        <li key={friend.address} className="pf-mrow">
-          <div className="pf-mrow__head">
-            <span className="pf-mrow__id">
-              <strong className="ref-tx__mono" data-numeric>
-                {formatHex(friend.address)}
-              </strong>
-            </span>
-            <strong className="ref-mrow__gain ref-mrow__gain--mono" data-numeric>
-              ${formatAmount(friend.earnedUsd, locale)}
-            </strong>
-          </div>
-          <dl className="pf-mrow__facts">
-            <div>
-              <dt>{copy.friendsTable.joined}</dt>
-              <dd className="ref-dim" data-numeric>
-                {formatDay(friend.joinedAt, locale)}
-              </dd>
-            </div>
-            <div>
-              <dt>{copy.friendsTable.volume}</dt>
-              <dd className="ref-dim" data-numeric>
-                ${formatAmount(friend.volumeUsd, locale)}
-              </dd>
-            </div>
-          </dl>
-        </li>
-      ))}
-    </ul>
-    </>
   )
 }

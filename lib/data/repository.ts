@@ -29,6 +29,7 @@ import {
   outrunRouterAbi,
   polendAbi,
   psmAbi,
+  referralRegistryAbi,
   registrationCenterAbi,
   splitterAbi,
   stakingPositionAbi,
@@ -37,6 +38,12 @@ import {
   yieldVaultAbi,
   incentivizerAbi,
 } from '../web3/abis';
+import {
+  normalizeReferralTier,
+  referralEpochOf,
+  referralSplitBps,
+  type ReferralTier,
+} from '../web3/referral-math';
 
 export type DataUnavailable =
   | { reason: 'undeployed'; detail: string } // Structured undeployed (zero addresses/placeholders forbidden)
@@ -108,10 +115,27 @@ export type FaucetStatusView = {
 };
 
 export type ReferralSnapshotView = {
-  /** referrerRebateBps / 100 (1000 bps -> 10) */
+  /** Referrer's current tier (1, 2, or 3) from MemeverseReferralRegistry.referrerTier */
+  tier: ReferralTier;
+  /** Stored discount setting in bps of total swap fee (0..1500) from referralSettings */
+  discountSettingBps: number;
+  /** Effective rebate rate in percentage of total swap fee (e.g. 500 bps -> 5) */
   ratePercent: number;
-  /** in-kind pending rebates per supported fee currency */
-  pending: Array<{ currency: string; amount: bigint }>;
+  /** Effective referee discount rate in percentage of total swap fee */
+  discountPercent: number;
+  /** Epoch start unix timestamp in seconds (0 until setHook) */
+  epochStartSec: number;
+  /** Active referees in current epoch (null for zero address or unset epochStart) */
+  currentEpochActive: number | null;
+  /** Active referees in previous epoch (null for epoch 0, zero address, or unset epochStart) */
+  previousEpochActive: number | null;
+  /** in-kind pending rebates and activity thresholds per supported fee currency */
+  pending: Array<{
+    currency: string;
+    symbol: string;
+    amount: bigint;
+    activityThreshold: bigint;
+  }>;
 };
 
 export type RegistrationPreviewView = {
@@ -619,28 +643,68 @@ class RpcOnchainRepository implements OnchainRepository {
     const c = this.chain(chainId);
     if (c.status !== 'ok') return c;
     const { port, config } = c.data;
-    const hook = this.requireContract(config, 'MemeverseUniswapHook');
-    if (hook.status !== 'ok') return hook;
+    const registry = this.requireContract(config, 'MemeverseReferralRegistry');
+    if (registry.status !== 'ok') return registry;
     // Fee currencies on this chain = the uAsset family deployments
     const currencies =
       config.contracts.status === 'deployed'
         ? Object.entries(config.contracts.addresses)
             .filter(([name]) => name.startsWith('UAsset.'))
-            .map(([, address]) => address)
+            .map(([name, address]) => ({
+              symbol: name.slice('UAsset.'.length),
+              address,
+            }))
         : [];
+    const isZero = /^0x0{40}$/i.test(referrer);
     return this.guard(async () => {
       const raw = await port.multicall([
-        spec(hook.data, hookAbi, 'referrerRebateBps'),
-        ...currencies.map((currency) =>
-          spec(hook.data, hookAbi, 'pendingRebateOf', [referrer, currency]),
+        spec(registry.data, referralRegistryAbi, 'referrerTier', [referrer]),
+        spec(registry.data, referralRegistryAbi, 'referralSettings', [referrer]),
+        spec(registry.data, referralRegistryAbi, 'epochStart'),
+        ...currencies.map(({ address }) =>
+          spec(registry.data, referralRegistryAbi, 'pendingRebate', [referrer, address]),
+        ),
+        ...currencies.map(({ address }) =>
+          spec(registry.data, referralRegistryAbi, 'activityThreshold', [address]),
         ),
       ]);
-      const bps = raw[0] as bigint;
+      const tier = normalizeReferralTier(raw[0] as number | bigint);
+      const discountSettingBps = Number(raw[1] as number | bigint);
+      const epochStartSec = Number(raw[2] as bigint);
+      const split = referralSplitBps(tier, discountSettingBps);
+      let currentEpochActive: number | null = null;
+      let previousEpochActive: number | null = null;
+      if (!isZero && epochStartSec > 0) {
+        const currentEpoch = referralEpochOf(epochStartSec, Math.floor(Date.now() / 1000));
+        const epochCalls = [
+          spec(registry.data, referralRegistryAbi, 'activeCount', [referrer, BigInt(currentEpoch)]),
+        ];
+        if (currentEpoch > 0) {
+          epochCalls.push(
+            spec(registry.data, referralRegistryAbi, 'activeCount', [
+              referrer,
+              BigInt(currentEpoch - 1),
+            ]),
+          );
+        }
+        const epochRaw = await port.multicall(epochCalls);
+        currentEpochActive = Number(epochRaw[0] as number | bigint);
+        previousEpochActive = currentEpoch > 0 ? Number(epochRaw[1] as number | bigint) : 0;
+      }
+      const currencyCount = currencies.length;
       return {
-        ratePercent: Number(bps) / 100,
-        pending: currencies.map((currency, i) => ({
-          currency,
-          amount: raw[i + 1] as bigint,
+        tier,
+        discountSettingBps,
+        ratePercent: split.rebateBps / 100,
+        discountPercent: split.discountBps / 100,
+        epochStartSec,
+        currentEpochActive,
+        previousEpochActive,
+        pending: currencies.map(({ symbol, address }, i) => ({
+          currency: address,
+          symbol,
+          amount: raw[3 + i] as bigint,
+          activityThreshold: raw[3 + currencyCount + i] as bigint,
         })),
       };
     });

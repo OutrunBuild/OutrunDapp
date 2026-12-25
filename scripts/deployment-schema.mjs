@@ -66,8 +66,8 @@ export const contractEntrySchema = z.object({
 // directory may be pruned once deployments point at the new version (docs/architecture.md §8),
 // with rollback from git history. The enum lists every parseable
 // version name; new artifacts are always written with CURRENT_ABI_VERSION.
-export const ABI_VERSIONS = ['v1-rc', 'v1-rc2', 'v1-rc3', 'v1-rc4', 'v1-rc5'];
-export const CURRENT_ABI_VERSION = 'v1-rc5';
+export const ABI_VERSIONS = ['v1-rc', 'v1-rc2', 'v1-rc3', 'v1-rc4', 'v1-rc5', 'v1-rc6'];
+export const CURRENT_ABI_VERSION = 'v1-rc6';
 
 export const manifestSchema = z.object({
   abiVersion: z.enum(ABI_VERSIONS),

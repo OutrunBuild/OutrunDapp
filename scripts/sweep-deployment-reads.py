@@ -60,6 +60,7 @@ PIN_NAMES = {
     "MemeverseSwapRouter": "MEMEVERSE_SWAP_ROUTER",
     "MemeverseYTFlashSwapRouter": "MEMEVERSE_YT_FLASH_SWAP_ROUTER",
     "MemeverseUniswapHook": "MEMEVERSE_UNISWAP_HOOK",
+    "MemeverseReferralRegistry": "MEMEVERSE_REFERRAL_REGISTRY",
     "Faucet": "FAUCET",
     "GenesisCreditRegistry": "CREDIT_FACTORY_PROXY",
     "UETH": "UETH", "UUSD": "UUSD", "UBNB": "UBNB",
@@ -73,7 +74,12 @@ IMPL_PINS = {
     "MemePol": "POL_IMPLEMENTATION",
     "GovernanceCycleIncentivizerUpgradeable": "CYCLE_INCENTIVIZER_IMPLEMENTATION",
 }
-DOC_TITLE_TO_DISPLAY = {"MEMEVERSE_REGISTRAR": "MemeverseRegistrarAtLocal"}
+DOC_TITLE_TO_DISPLAY = {
+    "MEMEVERSE_REGISTRAR": "MemeverseRegistrarAtLocal",
+    "MemeverseRegistrar": "MemeverseRegistrarAtLocal",
+    "OutrunStakingPosition (wstETH)": "OutrunStakingPosition (UETH)",
+    "OutrunStakingPosition (sUSDe)": "OutrunStakingPosition (UUSD)",
+}
 IMPLNAME_TO_DISPLAY = {
     "OutrunWstETHSYUpgradeable": "OutrunWstETHSY",
     "OutrunStakedUSDeSYUpgradeable": "OutrunStakedUSDeSY",
@@ -86,6 +92,7 @@ REQUIRED = {
         "MemeverseLauncher", "MemeverseRegistrarAtLocal", "MemeverseFeePreviewReader",
         "POLend", "POLSplitter", "MemeverseSwapRouter", "MemeverseYTFlashSwapRouter",
         "MemeverseUniswapHookLens", "MemeverseUniswapHook", "Memecoin", "MemePol",
+        "MemeverseReferralRegistry",
         "UniswapLP", "MemecoinYieldVault", "PrincipalToken", "YieldToken",
         "OmnichainMemecoinStaker", "MemeverseOmnichainInteroperation",
         "MemeverseProxyDeployer", "OutrunRouter", "UETH", "UUSD", "UBNB",
@@ -136,8 +143,9 @@ def parse_doc():
             title, addr, tag = m.group(1), m.group(2).lower(), m.group(3)
             if title in DOC_SKIP or title.startswith("POOL_MANAGER"):
                 continue
-            for cid in CHAIN_TAGS.get(tag, []):
-                main.setdefault(cid, {})[title] = addr
+            for part in tag.split(","):
+                for cid in CHAIN_TAGS.get(part.strip(), []):
+                    main.setdefault(cid, {})[title] = addr
             continue
         m = re.match(r"\| ([A-Za-z0-9]+)(?:（([^（）]+) 的实现）)? \| `(0x[0-9a-fA-F]{40})` \|", line)
         if m:

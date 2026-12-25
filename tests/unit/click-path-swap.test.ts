@@ -118,7 +118,7 @@ function swapChain(verseId: string) {
       result: [CLICK.UASSET, CLICK.MEME, 3000, 60, CLICK.HOOK],
     },
     { abi: hookAbi, name: 'cachedLpTotalSupply', result: 0n },
-    { abi: swapRouterAbi, name: 'quoteSwap', result: [30n, E18, E18 / 100n, 0n, 0n, true] },
+    { abi: swapRouterAbi, name: 'quoteSwap', result: [30n, E18, E18 / 100n, 0n, 0n, true, 0n, 0n] },
     { abi: erc20ReadAbi, name: 'allowance', result: 0n },
   ]);
   H.browserClient = browserReadClient(chain);

@@ -10,7 +10,7 @@
 | OutStake | `ecc67c14d91884039a271452f5628fbd66bc4725` | `docs(deployment): wrapper tier mechanism is FOUNDRY_PROFILE=tN profiles (not --optimizer-runs CLI)` |
 | OutrunBook | main `d8f167ff1a90e481df39ca390dac92a7e8abf0a8`（zh 分支 `9ee861d` 同步） | `docs(memeverse): document post-launch POL supply entries — mintPOLToken from Locked, redeemMemecoinLiquidity from Unlocked` |
 
-> **复核口径**：Memeverse 与 OutStake 条目的行号引用以 §1 基线为准，行内 @ 提交优先。基线推进时，以「登记时点→基线」的变更文件清单与全部引用求交集：未变文件的引用成立，变更文件逐锚点重核。ABI 冻结来源以 `contracts/abi/v1-rc5/manifest.json` 的 `memeverseCommit`/`outstakeCommit` 为准；§1 是机制 spec 的行号复核基线，两者职责不同。
+> **复核口径**：Memeverse 与 OutStake 条目的行号引用以 §1 基线为准，行内 @ 提交优先。基线推进时，以「登记时点→基线」的变更文件清单与全部引用求交集：未变文件的引用成立，变更文件逐锚点重核。ABI 冻结来源以 `contracts/abi/v1-rc6/manifest.json` 的 `memeverseCommit`/`outstakeCommit` 为准；§1 是机制 spec 的行号复核基线，两者职责不同。
 
 ## 2. Kernel / CSP / 架构证据
 
@@ -18,10 +18,10 @@
 |---|---|---|
 | ZeroDev Kernel V3.3 tag commit | `cd697c7e21715d015e0643af22310a99aa17433b`（`v3.3`） | `docs/architecture/kernel-v3.3-evidence.md`（sha256 `01e0ebc67c9e9662…`） |
 | CSP origin 注册表 | `docs/security/csp-origins.json` | sha256 `4b236352fe87ab4f…`（当前 version 7：`runtimeOrigins` 登记监控项目 ingest 槽与 `/csp-report` 中转；`directives` 只含 `proxy.ts` 实际消费的 connect/frame/child 三组，其余指令以 `proxy.ts` 为唯一所有者；重算） |
-| 唯一架构真相 | `docs/architecture.md` | sha256 `08dd68af6d0261de…`（现行架构正文；重算） |
+| 唯一架构真相 | `docs/architecture.md` | sha256 `d95bdbfe94600eac…`（现行架构正文；重算） |
 | pnpm-lock | `pnpm-lock.yaml` | `docs/page-briefs/pnpm-lock.sha256`（重出=`scripts/write-file-hash.mjs`；CI=`check-lock-hash.mjs`） |
-| ABI 冻结 manifest | `contracts/abi/v1-rc5/manifest.json`（38 份 ABI + 三链合约/codehash/Kernel） | sha256 `4f3ea8addc7e845c…`（CI=check-abi-manifest.mjs；版本目录取 `scripts/deployment-schema.mjs` 的 `CURRENT_ABI_VERSION`；重算） |
-| deployments 链配置 | `deployments/{11155111,84532,421614}.json` | sha256 `46459a7b5727cb98…`(11155111)/`6bfd2fac4c67b57e…`(84532)/`3ee4d90edfccb45b…`(421614)（重算） |
+| ABI 冻结 manifest | `contracts/abi/v1-rc6/manifest.json`（39 份 ABI + 三链合约/codehash/Kernel） | sha256 `ce1f699568370b8a…`（CI=check-abi-manifest.mjs；版本目录取 `scripts/deployment-schema.mjs` 的 `CURRENT_ABI_VERSION`；重算） |
+| deployments 链配置 | `deployments/{11155111,84532,421614}.json` | sha256 `594b9815b4254b37…`(11155111)/`698441574a93b29d…`(84532)/`9451b0a6f78cd332…`(421614)（重算） |
 
 上表在仓文件（CSP 注册表、architecture、ABI manifest、deployments）改动后，在同一改动里把对应哈希重算为工作树文件 sha256 的前 16 位（`sha256sum <file> | cut -c1-16`）；登记值与文件不一致即登记过期。
 

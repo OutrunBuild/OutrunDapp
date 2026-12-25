@@ -346,7 +346,7 @@ contracts/abi/<abiVersion>/*.json
 contracts/abi/<abiVersion>/manifest.json
 ```
 
-`<abiVersion>` 由 `scripts/deployment-schema.mjs` 的 `CURRENT_ABI_VERSION` 决定（取值随该常量，本节不重复登记）；当前 `contracts/abi/` 含 `v1-rc4/` 与 `v1-rc5/`；`CURRENT_ABI_VERSION` 与 `deployments/*.json` 的 `abiVersion` 均指向 `v1-rc5`。发布目录写入后不可变：语义变化开新目录，不原地覆盖；非当前目录可在 deployments 换代后移除，回滚走 git 历史；`ABI_VERSIONS` 登记可解析的版本名。
+`<abiVersion>` 由 `scripts/deployment-schema.mjs` 的 `CURRENT_ABI_VERSION` 决定（取值随该常量，本节不重复登记）；当前 `contracts/abi/` 含 `v1-rc4/`、`v1-rc5/` 与 `v1-rc6/`；`CURRENT_ABI_VERSION` 与 `deployments/*.json` 的 `abiVersion` 均指向 `v1-rc6`。发布目录写入后不可变：语义变化开新目录，不原地覆盖；非当前目录可在 deployments 换代后移除，回滚走 git 历史；`ABI_VERSIONS` 登记可解析的版本名。
 
 manifest 记录：
 

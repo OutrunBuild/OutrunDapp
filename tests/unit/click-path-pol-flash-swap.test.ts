@@ -90,7 +90,7 @@ function flashChain() {
       name: 'getHookPoolKey',
       result: [CLICK.UASSET, CLICK.POL, 3000, 60, CLICK.HOOK],
     },
-    { abi: swapRouterAbi, name: 'quoteSwap', result: [30n, E18, E18 / 2n, 0n, 0n, true] },
+    { abi: swapRouterAbi, name: 'quoteSwap', result: [30n, E18, E18 / 2n, 0n, 0n, true, 0n, 0n] },
   ]);
   H.browserClient = browserReadClient(chain);
   const snap = snapshotAtRequest(chain);

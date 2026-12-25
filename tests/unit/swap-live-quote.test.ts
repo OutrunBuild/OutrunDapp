@@ -93,6 +93,11 @@ describe('swapQuoteKey', () => {
     expect(reserveSide).not.toBe(uAssetSide);
     // quoteSwap prices the trader's dynamic-fee batch state — another EOA is another quote.
     expect(swapQuoteKey(97, '21', '0xe0b', '0xa', '0xb', '0x0', 100n)).not.toBe(uAssetSide);
+    // referrerHint changes the friend discount and output amount — another referrer is another quote.
+    const withRefA = swapQuoteKey(97, '21', '0xe0a', '0xa', '0xb', '0x0', 100n, '0x1111' as Hex);
+    const withRefB = swapQuoteKey(97, '21', '0xe0a', '0xa', '0xb', '0x0', 100n, '0x2222' as Hex);
+    expect(withRefA).not.toBe(uAssetSide);
+    expect(withRefB).not.toBe(withRefA);
   });
 });
 

@@ -21,7 +21,8 @@
     "components/global/use-psm-swap.ts#usePsmSwap": "tests/unit/click-path-psm-swap.test.ts",
     "components/verse/refund-claim.tsx#useRefundClaim": "tests/unit/click-path-refund-claim.test.ts",
     "components/faucet/faucet-claims.tsx#FaucetClaims": "tests/unit/click-path-faucet-claims.test.ts",
-    "components/verse/participation-panel.tsx#ParticipationPanel": "tests/unit/click-path-participation.test.ts"
+    "components/verse/participation-panel.tsx#ParticipationPanel": "tests/unit/click-path-participation.test.ts",
+    "components/referral/referral-account-panel.tsx#ReferralAccountLive": "tests/unit/click-path-referral.test.ts"
   },
   "pending": {}
 }

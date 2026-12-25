@@ -23,6 +23,7 @@ export type ReferralAssetAmount = {
 };
 
 export type ReferralTransaction = {
+  id?: string;
   txId: string;
   friendAddress: string;
   chainId: number;
@@ -34,19 +35,31 @@ export type ReferralTransaction = {
 export type ReferralFriend = {
   address: string;
   joinedAt: string;
-  volumeUsd: number;
-  earnedUsd: number;
+  /** null = per-friend volume is not indexed on-chain yet (unknown, never $0) */
+  volumeUsd: number | null;
+  /** null = per-friend USD earnings are not priced on-chain yet (unknown, never $0) */
+  earnedUsd: number | null;
+};
+
+export type ReferralActivityThreshold = {
+  symbol: string;
+  address: string;
+  /** Protocol-fee threshold per 30-day epoch in token units (18-dec uAsset) */
+  threshold: number;
 };
 
 export type Referral = {
   /** Invite short code. There is no code→address registry on-chain yet, so this is always null
    *  and the link panel then renders nothing (never an empty-code /ref/ link) */
   referralCode: string | null;
-  /** Rebate rate (percentage of total fees; getReferralSnapshot on the hub chain multicalls the
-   *  hook's referrerRebateBps(), a global config identical for the zero address).
-   *  null=snapshot read failed (unknown, never 0%) → rate cell / split you+protocol /
-   *  {rate} step render no slot */
+  /** Baseline rebate rate (percentage of total swap fees; from MemeverseReferralRegistry T1
+   *  baseline via accountless SSR snapshot). null=snapshot read failed (unknown, never 0%) →
+   *  rate cell / split you+protocol / {rate} step render no slot */
   ratePercent: number | null;
+  /** Baseline referee discount rate (percentage of total swap fees). null=snapshot read failed */
+  discountPercent?: number | null;
+  /** On-chain per-currency epoch activity thresholds (empty when snapshot unavailable) */
+  activityThresholds?: ReferralActivityThreshold[];
   /** Cumulative earned USD. null=the per-referrer history read is not wired yet (unknown,
    *  never $0) → the earned cell renders no slot; a readable sum keeps its real value */
   totalEarnedUsd: number | null;

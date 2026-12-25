@@ -250,14 +250,68 @@ type PoolFeeHourData @entity(immutable: false) {
   amountLp: BigInt!
 }
 
+type ReferralBinding @entity(immutable: false) {
+  id: ID! # {chainId}-{referee}
+  chainId: Int!
+  referee: Bytes! @index
+  referrer: Bytes! @index
+  boundAt: BigInt!
+  firstTradeAt: BigInt
+  tx: Bytes!
+}
+
 type ReferralRebate @entity(immutable: true) {
   id: ID! # {chainId}-{blockNumber}-{logIndex}
   chainId: Int!
   kind: String! # accrued | claimed
-  referrer: Bytes!
+  referrer: Bytes! @index
+  referee: Bytes # accrued only
   recipient: Bytes # claim destination (claimed only)
   currency: Bytes!
   amount: BigInt!
+  blockTimestamp: BigInt!
+  tx: Bytes!
+}
+
+type ReferralDiscount @entity(immutable: true) {
+  id: ID! # {chainId}-discount-{txHash}-{logIndex}
+  chainId: Int!
+  referee: Bytes! @index
+  referrer: Bytes! @index
+  currency: Bytes!
+  amount: BigInt!
+  tier: Int!
+  blockTimestamp: BigInt!
+  tx: Bytes!
+}
+
+type ReferralActivity @entity(immutable: true) {
+  id: ID! # {chainId}-active-{epoch}-{referee}
+  chainId: Int!
+  referee: Bytes! @index
+  referrer: Bytes! @index
+  epoch: BigInt!
+  blockTimestamp: BigInt!
+  tx: Bytes!
+}
+
+type ReferralTierChange @entity(immutable: true) {
+  id: ID! # {chainId}-tier-{txHash}-{logIndex}
+  chainId: Int!
+  referrer: Bytes! @index
+  oldTier: Int!
+  newTier: Int!
+  epoch: BigInt!
+  blockTimestamp: BigInt!
+  tx: Bytes!
+}
+
+type ReferralSplitUpdate @entity(immutable: true) {
+  id: ID! # {chainId}-split-{txHash}-{logIndex}
+  chainId: Int!
+  referrer: Bytes! @index
+  oldDiscountBps: Int!
+  newDiscountBps: Int!
   blockTimestamp: BigInt!
   tx: Bytes!
 }

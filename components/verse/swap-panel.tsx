@@ -41,6 +41,7 @@ import { FieldError } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { SwapTokenSelectDialog, type SwapTokenOption } from './swap-token-select-dialog'
 import { buildSwapPlan, swapApprovalLegs, swapFeeBps } from './swap-plan'
+import { encodeReferralHookData } from '@/lib/web3/referral-math'
 import { cardAmountValid, exceedsSwapLimit } from './swap-amount'
 import {
   cardOutOf,
@@ -440,6 +441,15 @@ export function SwapPanel({
       : null
   const swapFeeText =
     feeBpsTotal != null ? `${formatPercent(feeBpsTotal / 100, locale, 2)}%` : null
+  const referralDiscountText =
+    liveUsable && liveQuote != null && (liveQuote.referralDiscountAmount ?? 0n) > 0n
+      ? (() => {
+          const dec = liveQuote.protocolFeeOnInput ? liveQuote.decimalsIn : liveQuote.decimalsOut
+          const sym = liveQuote.protocolFeeOnInput ? sellToken.symbol : buyToken.symbol
+          const val = Number(formatUnits(liveQuote.referralDiscountAmount ?? 0n, dec))
+          return val > 0 ? `-${fmtTokenAmount(val, locale)} ${sym}` : null
+        })()
+      : null
 
   type SwapPrepared = { spec: WriteSpec; snapshot: SwapSnapshot }
 
@@ -484,6 +494,7 @@ export function SwapPanel({
     const deadlineSecs = BigInt(
       Math.floor(Date.now() / 1000) + (Number(deadlineText) || 10) * 60,
     )
+    const hookData = ctx.referrerHint ? encodeReferralHookData(ctx.referrerHint) : undefined
     const plan = buildSwapPlan({
       ctx,
       minOut,
@@ -496,6 +507,7 @@ export function SwapPanel({
       deadline: deadlineSecs,
       eoa,
       allowances,
+      ...(hookData ? { hookData } : {}),
     })
     const { calls, calldata: batch } = buildSessionWrite({
       hook: ctx.hook,
@@ -872,6 +884,14 @@ export function SwapPanel({
           <dt>{copy.swapFee}</dt>
           <dd data-numeric>{swapFeeText ?? '--'}</dd>
         </div>
+        {referralDiscountText != null ? (
+          <div>
+            <dt>{copy.referralDiscount}</dt>
+            <dd data-numeric className="ref-discount-val">
+              {referralDiscountText}
+            </dd>
+          </div>
+        ) : null}
       </dl>
       <DialogCta
         locale={locale}

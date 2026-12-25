@@ -52,6 +52,8 @@ export type SwapPlanInput = {
   eoa: Hex
   /** Allowance values for `swapApprovalLegs(ctx)`, same order */
   allowances: readonly bigint[]
+  /** Optional v1 referral hookData envelope (`0x01 || bytes20(referrer)`). */
+  hookData?: Hex
 }
 
 export type SwapPlan = {
@@ -88,7 +90,7 @@ export function swapFeeBps(input: {
  *  the redemption on the reserve output, both derived from the same slippage setting; the buy
  *  leg floors only the swap, because the mint output is exact. */
 export function buildSwapPlan(input: SwapPlanInput): SwapPlan {
-  const { ctx, minOut, minUAssetOut, amountIn, uAssetIn, deadline, eoa } = input
+  const { ctx, minOut, minUAssetOut, amountIn, uAssetIn, deadline, eoa, hookData } = input
   const reserve = ctx.reserve
   if (reserve == null) {
     return {
@@ -101,6 +103,7 @@ export function buildSwapPlan(input: SwapPlanInput): SwapPlan {
         amountOutMinimum: minOut,
         recipient: eoa,
         deadline,
+        ...(hookData ? { hookData } : {}),
       }),
       preActions: [],
       approvals:
@@ -124,6 +127,7 @@ export function buildSwapPlan(input: SwapPlanInput): SwapPlan {
         amountOutMinimum: minOut,
         recipient: eoa,
         deadline,
+        ...(hookData ? { hookData } : {}),
       }),
       preActions: [psmMintCall(reserve.psm, eoa, amountIn)],
       approvals: [
@@ -152,6 +156,7 @@ export function buildSwapPlan(input: SwapPlanInput): SwapPlan {
       minReserveOut: minOut,
       recipient: eoa,
       deadline,
+      ...(hookData ? { hookData } : {}),
     }),
     preActions: [],
     approvals:

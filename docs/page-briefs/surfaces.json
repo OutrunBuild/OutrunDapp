@@ -166,14 +166,13 @@
       ],
       "dataDependencies": {
         "graph": [
-          "绑定/档位/让利比例与逐币种 pendingRebate、累计已赚（in-kind 多币种；当前前端/subgraph 仍接旧 hook API，待对齐新 Registry 接口）",
-          "被推荐朋友表（新事件含被推荐人地址；当前仍按旧事件索引，Friends 表为空）"
+          "ReferralRegistry 8 事件已接入 subgraph（ReferralRebate/ReferralBinding/ReferralDiscount/ReferralActivity/ReferralTierChange/ReferralSplitUpdate），前端历史表待后续接入"
         ],
         "rpc": [
-          "现接旧 hook API：pendingRebateOf(referrer, currency)、referrerRebateBps()；待对齐新 Registry 接口（pendingRebate、bindingOf、referrerTier 等）"
+          "MemeverseReferralRegistry：referrerTier(referrer)、referralSettings(referrer)、epochStart()、activeCount(referrer, epoch)、pendingRebate(referrer, currency)、activityThreshold(currency)"
         ],
         "tx": [
-          "claimRebate(currency, recipient)（逐币 pull，无批量；新机制领取入口在 Registry）"
+          "claimRebate(currency, recipient)（逐币 pull，无批量）与 setReferrerDiscountBps(discountBps)（0..1500 bps，直调 Registry）"
         ]
       },
       "note": "机制细节台账与行为契约见 components/design-system/contracts/pages.md §32；推荐返佣规则以 Memeverse referral spec 为准（source-map source.memeverse.referral）；链接短码为占位值（链上无 code 注册表，生产映射未实现）；/ref/<code> 落地路由与 swap 侧 ref 接线不在本期",

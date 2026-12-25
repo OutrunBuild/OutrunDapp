@@ -1,14 +1,16 @@
 'use client'
 
-import { useState } from 'react'
+import { useContext, useState } from 'react'
 import Image from 'next/image'
 import { Check, Gift, Link2 } from 'lucide-react'
 
 import type { Verse, Locale } from '@/lib/data/site-data'
+import { buildReferralUrl } from '@/lib/web3/referral-storage'
 
 import { XIcon } from '../global/brand-icons'
 import { getCopy } from '../global/copy'
 import { ActionDialogShell } from '../global/action-dialogs'
+import { AccountCenterContext } from '../global/use-account-center'
 import { useCopy } from '../global/use-copy'
 
 import { Button } from '@/components/ui/button'
@@ -27,12 +29,15 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 export function VerseShare({ locale, verse }: { locale: Locale; verse: Verse }) {
   const copy = getCopy(locale).verse
   const common = getCopy(locale).common
+  const center = useContext(AccountCenterContext)
   const [hintIndex, setHintIndex] = useState(0)
   const [shareOpen, setShareOpen] = useState(false)
   const [tweetIndex, setTweetIndex] = useState(0)
   const { copied, copy: copyToClipboard, reset: resetCopied } = useCopy()
 
-  const shareUrl = typeof window === 'undefined' ? '' : window.location.href
+  const baseUrl = typeof window === 'undefined' ? '' : window.location.href
+  const shareUrl =
+    center?.connected && center.address ? buildReferralUrl(baseUrl, center.address) : baseUrl
   const tweet = copy.shareTweets[tweetIndex]?.replaceAll('{symbol}', verse.symbol) ?? ''
 
   return (

@@ -1,15 +1,28 @@
 'use client';
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { useState, type ReactNode } from 'react';
+import { usePathname, useSearchParams } from 'next/navigation';
+import { Suspense, useEffect, useState, type ReactNode } from 'react';
 
 import type { Locale } from '@/lib/data/types';
 import { isWeb3Configured } from '@/lib/web3/active-provider';
+import { captureReferrerFromUrl } from '@/lib/web3/referral-storage';
 
 import { AccountCenterProvider } from './account-center-provider';
 import { PageChainProvider } from './page-chain-provider';
 import { WalletIslandBoundary } from './wallet-island-boundary';
 import { WalletRuntimeProvider } from './use-privy-wallet';
+
+/** Captures `?ref=0x...` or `/ref/0x...` on initial load and SPA navigations. */
+function ReferralUrlCapture() {
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const search = searchParams ? searchParams.toString() : '';
+  useEffect(() => {
+    captureReferrerFromUrl(search ? `?${search}` : undefined, pathname ?? undefined);
+  }, [pathname, search]);
+  return null;
+}
 
 /**
  * Public web3 shell (architecture.md §6/§7): QueryClient + the lightweight AccountCenter
@@ -33,6 +46,9 @@ export function Web3Providers({
   const [queryClient] = useState(() => new QueryClient());
   return (
     <QueryClientProvider client={queryClient}>
+      <Suspense fallback={null}>
+        <ReferralUrlCapture />
+      </Suspense>
       <AccountCenterProvider locale={locale} initialSessionHint={configured && initialSessionHint}>
         <WalletRuntimeProvider>
           <PageChainProvider>{children}</PageChainProvider>

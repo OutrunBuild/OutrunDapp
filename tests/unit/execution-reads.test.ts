@@ -194,6 +194,8 @@ describe('readSwapQuote', () => {
       estimatedProtocolFeeAmount: 5n,
       estimatedLpFeeAmount: 3n,
       protocolFeeOnInput: true,
+      referralRebateAmount: 0n,
+      referralDiscountAmount: 0n,
     });
   });
 });
