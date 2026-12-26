@@ -8,6 +8,7 @@
       "created_at": "timestamp with time zone",
       "genesis_raised": "numeric(78,0)",
       "leverage_interest": "numeric(78,0)",
+      "credit_interest": "numeric(78,0)",
       "preorder_raised": "numeric(78,0)",
       "local_supply": "numeric(78,0)",
       "local_holders": "integer",
