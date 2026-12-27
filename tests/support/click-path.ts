@@ -21,6 +21,7 @@ import {
   type Hex,
   type PublicClient,
 } from 'viem';
+import type { ReactNode } from 'react';
 
 import { launcherAbi } from '@/lib/web3/abis';
 
@@ -254,9 +255,13 @@ export function txCenterMock() {
   };
 }
 
-export function txConfirmMock(request: (spec: unknown) => Promise<unknown>) {
+export function txConfirmMock(
+  request: (spec: unknown) => Promise<unknown>,
+  options?: { renderFooter?: () => boolean },
+) {
   return {
-    TxConfirmDialog: () => null,
+    TxConfirmDialog: (props: { open?: boolean; footer?: ReactNode }): ReactNode =>
+      options?.renderFooter?.() && props.open ? props.footer : null,
     // `prewarm` exists because a prewarm host's build wrapper calls it: without it the wrapper
     // throws, the click's cold-miss build returns null, and the click falls back to a second
     // build — a path production never takes.

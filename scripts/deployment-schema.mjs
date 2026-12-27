@@ -64,9 +64,11 @@ export const contractEntrySchema = z.object({
 // change opens a NEW version directory instead of overwriting the old one, so one version never
 // holds two different byte sets. deployments/*.json name the version they use; a non-current RC
 // directory may be pruned once deployments point at the new version (docs/architecture.md §8),
-// with rollback from git history. The enum lists every parseable
-// version name; new artifacts are always written with CURRENT_ABI_VERSION.
-export const ABI_VERSIONS = ['v1-rc', 'v1-rc2', 'v1-rc3', 'v1-rc4', 'v1-rc5', 'v1-rc6'];
+// with rollback from git history. The enum lists every parseable version name; CURRENT_ABI_VERSION
+// names the deployed release used for validation and generator output.
+export const ABI_VERSIONS = ['v1-rc', 'v1-rc2', 'v1-rc3', 'v1-rc4', 'v1-rc5', 'v1-rc6', 'v1-rc7'];
+// The last release backed by the current deployment tables. v1-rc7 is registered as a
+// candidate until a real deployment round supplies its chain addresses and hashes.
 export const CURRENT_ABI_VERSION = 'v1-rc6';
 
 export const manifestSchema = z.object({

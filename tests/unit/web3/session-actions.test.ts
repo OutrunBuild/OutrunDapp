@@ -3,7 +3,14 @@
 // with unlimited as an explicit opt-in; session assembly keeps approvals? → action, the
 // begin/end guards present only for swapSession (hook-pool swap) paths.
 import { describe, expect, it } from 'vitest';
-import { decodeFunctionData, getFunctionSelector, maxUint256, padHex, type Hex } from 'viem';
+import {
+  decodeAbiParameters,
+  decodeFunctionData,
+  getFunctionSelector,
+  maxUint256,
+  padHex,
+  type Hex,
+} from 'viem';
 
 import {
   faucetAbi,
@@ -17,15 +24,17 @@ import {
   approvalCall,
   beginSessionCall,
   buildSessionWrite,
+  creditGenesisAndPreorderByPsmCall,
+  creditGenesisAndPreorderByUAssetCall,
   encodeSessionCalldata,
   endSessionCall,
   faucetBatchClaimCall,
   faucetClaimCall,
   flashPolToYtCall,
-  fundCreditInput,
   fundPsmInput,
   fundStakeInput,
   fundUAssetInput,
+  FUND_SOURCE,
   genesisAndPreorderCall,
   genesisCall,
   leveragedGenesisAndPreorderCall,
@@ -325,6 +334,10 @@ describe('combined router entrypoints', () => {
     minUAssetMinted: 0n,
   });
 
+  it('retires Credit from the shared FundSource enum without moving PSM or Stake', () => {
+    expect(FUND_SOURCE).toEqual({ UAsset: 0, Psm: 1, Stake: 2 });
+  });
+
   it('genesisAndPreorder targets the router with two uAsset FundInput legs', () => {
     const leg = genesisAndPreorderCall(ROUTER, {
       verseId: 21n,
@@ -342,35 +355,7 @@ describe('combined router entrypoints', () => {
     expect(decoded.args).toEqual([21n, uAssetLeg(50n), uAssetLeg(10n), EOA]);
   });
 
-  it('leveragedGenesisAndPreorder composes credit/uAsset legs per route', () => {
-    const credit = leveragedGenesisAndPreorderCall(ROUTER, {
-      verseId: 21n,
-      genesis: fundCreditInput(7n),
-      preorder: fundUAssetInput(10n),
-      user: EOA,
-    });
-    expect(credit.target).toBe(ROUTER);
-    expect(credit.callData.slice(0, 10)).toBe(
-      getFunctionSelector(
-        `leveragedGenesisAndPreorder(uint256,${fundInputSig},${fundInputSig},address)`,
-      ),
-    );
-    const decodedCredit = decodeFunctionData({ abi: outrunRouterAbi, data: credit.callData });
-    expect(decodedCredit.functionName).toBe('leveragedGenesisAndPreorder');
-    expect(decodedCredit.args).toEqual([
-      21n,
-      {
-        source: 3,
-        token: zeroAddress,
-        amount: 7n,
-        sp: zeroAddress,
-        minSyOut: 0n,
-        minUAssetMinted: 0n,
-      },
-      uAssetLeg(10n),
-      EOA,
-    ]);
-
+  it('leveragedGenesisAndPreorder composes uAsset/uAsset legs', () => {
     const uAsset = leveragedGenesisAndPreorderCall(ROUTER, {
       verseId: 21n,
       genesis: fundUAssetInput(5n),
@@ -382,35 +367,77 @@ describe('combined router entrypoints', () => {
   });
 });
 
+describe('dedicated credit combo builders', () => {
+  const zeroAddress = '0x0000000000000000000000000000000000000000' as Hex;
+
+  it('uAsset preorder encodes the dedicated signature with its independent selector', () => {
+    const action = creditGenesisAndPreorderByUAssetCall(ROUTER, {
+      verseId: 21n,
+      creditAmount: 7n,
+      preorderAmount: 10n,
+    });
+    expect(action.target).toBe(ROUTER);
+    expect(action.value).toBe(0n);
+    expect(action.callData.slice(0, 10)).toBe(
+      getFunctionSelector('leveragedGenesisWithCreditAndPreorderByUAsset(uint256,uint256,uint256)'),
+    );
+    expect(
+      decodeAbiParameters(
+        [{ type: 'uint256' }, { type: 'uint256' }, { type: 'uint256' }],
+        `0x${action.callData.slice(10)}`,
+      ),
+    ).toEqual([21n, 7n, 10n]);
+  });
+
+  it('PSM preorder encodes reserve and amount and forwards value only for native reserves', () => {
+    const erc20 = creditGenesisAndPreorderByPsmCall(ROUTER, {
+      verseId: 21n,
+      creditAmount: 7n,
+      reserveToken: TOKEN,
+      amountIn: 10n,
+    });
+    expect(erc20.target).toBe(ROUTER);
+    expect(erc20.value).toBe(0n);
+    expect(erc20.callData.slice(0, 10)).toBe(
+      getFunctionSelector(
+        'leveragedGenesisWithCreditAndPreorderByPSM(uint256,uint256,address,uint256)',
+      ),
+    );
+    expect(
+      decodeAbiParameters(
+        [{ type: 'uint256' }, { type: 'uint256' }, { type: 'address' }, { type: 'uint256' }],
+        `0x${erc20.callData.slice(10)}`,
+      ),
+    ).toEqual([21n, 7n, TOKEN, 10n]);
+
+    const native = creditGenesisAndPreorderByPsmCall(ROUTER, {
+      verseId: 21n,
+      creditAmount: 7n,
+      reserveToken: zeroAddress,
+      amountIn: 10n,
+    });
+    expect(native.value).toBe(10n);
+    expect(
+      decodeAbiParameters(
+        [{ type: 'uint256' }, { type: 'uint256' }, { type: 'address' }, { type: 'uint256' }],
+        `0x${native.callData.slice(10)}`,
+      ),
+    ).toEqual([21n, 7n, zeroAddress, 10n]);
+  });
+});
+
 describe('combined entrypoint golden calldata vectors', () => {
   // Golden vectors generated with `cast calldata` against IOutrunRouter at OutStake HEAD,
-  // whose enum order is UAsset=0, Psm=1, Stake=2, Credit=3. The router ABI erases the enum
-  // to a bare uint8, so decode-based assertions cannot see the numeric↔semantic FUND_SOURCE
-  // mapping — only byte-exact calldata can: the golden vector pins the mapping against
-  // contract-side enum reorder and builder typos alike (calldata bytes change iff mapping
-  // drifts). The credit-leg genesisAndPreorder vector is an encoder-level pin: the runtime
-  // family matrix rejects Credit there (FundSourceNotAllowed); only the leveraged entry
-  // accepts a credit-funded genesis leg.
+  // whose enum order is UAsset=0, Psm=1, Stake=2. The router ABI erases the enum to a bare
+  // uint8, so decode-based assertions cannot see the numeric↔semantic FUND_SOURCE mapping —
+  // only byte-exact calldata can: the golden vectors pin the mapping against contract-side
+  // enum reorder and builder typos alike (calldata bytes change iff mapping drifts).
   const golden = {
-    genesisAndPreorderCredit:
-      '0x4c1def1d000000000000000000000000000000000000000000000000000000000000001500000000000000000000000000000000000000000000000000000000000000030000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000003200000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000a0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001111111111111111111111111111111111111111',
     genesisAndPreorderUAsset:
       '0x4c1def1d000000000000000000000000000000000000000000000000000000000000001500000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000003200000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000a0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001111111111111111111111111111111111111111',
-    leveragedGenesisAndPreorderCredit:
-      '0x26cec0dd000000000000000000000000000000000000000000000000000000000000001500000000000000000000000000000000000000000000000000000000000000030000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000700000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000a0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001111111111111111111111111111111111111111',
     leveragedGenesisAndPreorderUAsset:
       '0x26cec0dd000000000000000000000000000000000000000000000000000000000000001500000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000500000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000a0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001111111111111111111111111111111111111111',
   } as const;
-
-  it('genesisAndPreorder byte-exact: credit genesis leg encodes source=3', () => {
-    const leg = genesisAndPreorderCall(ROUTER, {
-      verseId: 21n,
-      genesis: fundCreditInput(50n),
-      preorder: fundUAssetInput(10n),
-      user: EOA,
-    });
-    expect(leg.callData).toBe(golden.genesisAndPreorderCredit);
-  });
 
   it('genesisAndPreorder byte-exact: uAsset legs encode source=0', () => {
     const leg = genesisAndPreorderCall(ROUTER, {
@@ -420,16 +447,6 @@ describe('combined entrypoint golden calldata vectors', () => {
       user: EOA,
     });
     expect(leg.callData).toBe(golden.genesisAndPreorderUAsset);
-  });
-
-  it('leveragedGenesisAndPreorder byte-exact: credit genesis leg encodes source=3', () => {
-    const leg = leveragedGenesisAndPreorderCall(ROUTER, {
-      verseId: 21n,
-      genesis: fundCreditInput(7n),
-      preorder: fundUAssetInput(10n),
-      user: EOA,
-    });
-    expect(leg.callData).toBe(golden.leveragedGenesisAndPreorderCredit);
   });
 
   it('leveragedGenesisAndPreorder byte-exact: uAsset genesis leg encodes source=0', () => {

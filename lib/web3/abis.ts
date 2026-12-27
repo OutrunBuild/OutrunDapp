@@ -1,34 +1,34 @@
-// Frozen ABI registry (contracts/abi/v1-rc6/, governed by manifest.json + check-abi-manifest in CI).
+// Frozen ABI registry (contracts/abi/v1-rc7/, governed by manifest.json + check-abi-manifest in CI).
 // Only the ABIs the RPC data layer and the transaction pipeline call are imported.
 // The generic ERC20 read ABI is the frozen MockUSDC ABI (balanceOf/allowance/decimals/symbol/
 // totalSupply are chain-standard); ERC20 approve calldata for session batches reuses it.
 import type { Abi } from 'viem';
-import mockUsdcJson from '../../contracts/abi/v1-rc6/MockUSDC.json';
-import faucetJson from '../../contracts/abi/v1-rc6/Faucet.json';
-import genesisCreditJson from '../../contracts/abi/v1-rc6/GenesisCredit.json';
-import launcherJson from '../../contracts/abi/v1-rc6/MemeverseLauncherUpgradeable.json';
-import feePreviewReaderJson from '../../contracts/abi/v1-rc6/MemeverseFeePreviewReader.json';
-import interoperationJson from '../../contracts/abi/v1-rc6/MemeverseOmnichainInteroperation.json';
-import stakerJson from '../../contracts/abi/v1-rc6/OmnichainMemecoinStakerUpgradeable.json';
-import registrationCenterJson from '../../contracts/abi/v1-rc6/MemeverseRegistrationCenterUpgradeable.json';
-import hookJson from '../../contracts/abi/v1-rc6/MemeverseUniswapHookUpgradeable.json';
-import hookLensJson from '../../contracts/abi/v1-rc6/MemeverseUniswapHookLens.json';
-import referralRegistryJson from '../../contracts/abi/v1-rc6/MemeverseReferralRegistryUpgradeable.json';
-import psmJson from '../../contracts/abi/v1-rc6/OutrunPSMUpgradeable.json';
-import usrVaultJson from '../../contracts/abi/v1-rc6/OutrunUSRVaultUpgradeable.json';
-import stakingPositionJson from '../../contracts/abi/v1-rc6/OutrunStakingPositionUpgradeable.json';
-import kernelJson from '../../contracts/abi/v1-rc6/Kernel.json';
-import swapRouterJson from '../../contracts/abi/v1-rc6/MemeverseSwapRouter.json';
-import ytFlashRouterJson from '../../contracts/abi/v1-rc6/MemeverseYTFlashSwapRouter.json';
-import outrunRouterJson from '../../contracts/abi/v1-rc6/OutrunRouter.json';
-import permit2Json from '../../contracts/abi/v1-rc6/Permit2.json';
-import polendJson from '../../contracts/abi/v1-rc6/POLendUpgradeable.json';
-import incentivizerJson from '../../contracts/abi/v1-rc6/GovernanceCycleIncentivizerUpgradeable.json';
-import registrarOmnichainJson from '../../contracts/abi/v1-rc6/MemeverseRegistrarOmnichainUpgradeable.json';
-import splitterJson from '../../contracts/abi/v1-rc6/POLSplitterUpgradeable.json';
-import universalAssetsJson from '../../contracts/abi/v1-rc6/OutrunUniversalAssetsUpgradeable.json';
-import yieldVaultJson from '../../contracts/abi/v1-rc6/MemecoinYieldVault.json';
-import mockOutrunSusdsSyJson from '../../contracts/abi/v1-rc6/MockOutrunSUSDSSYUpgradeable.json';
+import mockUsdcJson from '../../contracts/abi/v1-rc7/MockUSDC.json';
+import faucetJson from '../../contracts/abi/v1-rc7/Faucet.json';
+import genesisCreditJson from '../../contracts/abi/v1-rc7/GenesisCredit.json';
+import launcherJson from '../../contracts/abi/v1-rc7/MemeverseLauncherUpgradeable.json';
+import feePreviewReaderJson from '../../contracts/abi/v1-rc7/MemeverseFeePreviewReader.json';
+import interoperationJson from '../../contracts/abi/v1-rc7/MemeverseOmnichainInteroperation.json';
+import stakerJson from '../../contracts/abi/v1-rc7/OmnichainMemecoinStakerUpgradeable.json';
+import registrationCenterJson from '../../contracts/abi/v1-rc7/MemeverseRegistrationCenterUpgradeable.json';
+import hookJson from '../../contracts/abi/v1-rc7/MemeverseUniswapHookUpgradeable.json';
+import hookLensJson from '../../contracts/abi/v1-rc7/MemeverseUniswapHookLens.json';
+import referralRegistryJson from '../../contracts/abi/v1-rc7/MemeverseReferralRegistryUpgradeable.json';
+import psmJson from '../../contracts/abi/v1-rc7/OutrunPSMUpgradeable.json';
+import usrVaultJson from '../../contracts/abi/v1-rc7/OutrunUSRVaultUpgradeable.json';
+import stakingPositionJson from '../../contracts/abi/v1-rc7/OutrunStakingPositionUpgradeable.json';
+import kernelJson from '../../contracts/abi/v1-rc7/Kernel.json';
+import swapRouterJson from '../../contracts/abi/v1-rc7/MemeverseSwapRouter.json';
+import ytFlashRouterJson from '../../contracts/abi/v1-rc7/MemeverseYTFlashSwapRouter.json';
+import outrunRouterJson from '../../contracts/abi/v1-rc7/OutrunRouter.json';
+import permit2Json from '../../contracts/abi/v1-rc7/Permit2.json';
+import polendJson from '../../contracts/abi/v1-rc7/POLendUpgradeable.json';
+import incentivizerJson from '../../contracts/abi/v1-rc7/GovernanceCycleIncentivizerUpgradeable.json';
+import registrarOmnichainJson from '../../contracts/abi/v1-rc7/MemeverseRegistrarOmnichainUpgradeable.json';
+import splitterJson from '../../contracts/abi/v1-rc7/POLSplitterUpgradeable.json';
+import universalAssetsJson from '../../contracts/abi/v1-rc7/OutrunUniversalAssetsUpgradeable.json';
+import yieldVaultJson from '../../contracts/abi/v1-rc7/MemecoinYieldVault.json';
+import mockOutrunSusdsSyJson from '../../contracts/abi/v1-rc7/MockOutrunSUSDSSYUpgradeable.json';
 
 const asAbi = (json: unknown) => json as Abi;
 

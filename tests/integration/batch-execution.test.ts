@@ -20,10 +20,12 @@ import {
   createWalletClient,
   encodeFunctionData,
   http,
+  parseEventLogs,
   parseUnits,
   type Abi,
   type Chain,
   type Hex,
+  type TransactionReceipt,
 } from 'viem';
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
 import { readFileSync } from 'node:fs';
@@ -35,7 +37,9 @@ import { WALLET_CHAINS } from '../../lib/web3/wallet-chains';
 import {
   erc20ReadAbi,
   faucetAbi,
+  genesisCreditAbi,
   launcherAbi,
+  outrunRouterAbi,
   polendAbi,
   psmAbi,
   stakingPositionAbi,
@@ -82,7 +86,8 @@ const mockUsdcAbi = [
 import type { Abi as JsonAbi } from 'viem';
 import {
   approvalCall,
-  fundCreditInput,
+  creditGenesisAndPreorderByPsmCall,
+  creditGenesisAndPreorderByUAssetCall,
   fundPsmInput,
   fundStakeInput,
   fundUAssetInput,
@@ -148,7 +153,7 @@ describe.skipIf(!ANVIL_URL)('participation batch fork execution', () => {
    */
   async function burner(): Promise<{
     address: Hex;
-    send: (call: BatchExecution) => Promise<void>;
+    send: (call: BatchExecution) => Promise<TransactionReceipt>;
   }> {
     const account = privateKeyToAccount(generatePrivateKey());
     const node = publicClient.transport as unknown as {
@@ -168,6 +173,7 @@ describe.skipIf(!ANVIL_URL)('participation batch fork execution', () => {
       });
       const receipt = await publicClient.waitForTransactionReceipt({ hash });
       expect(receipt.status).toBe('success');
+      return receipt;
     };
     return { address: account.address, send };
   }
@@ -210,16 +216,22 @@ describe.skipIf(!ANVIL_URL)('participation batch fork execution', () => {
     });
   }
 
-  async function fundCreditViaFaucet(b: Awaited<ReturnType<typeof burner>>): Promise<bigint> {
-    // Credits are dispensed by the faucet's held-token stock (claimHeld) — the same source
-    // the production flow uses; no synthetic minting.
-    await b.send({
-      target: C.faucet,
+  const CREDIT_MINTER = privateKeyToAccount(generatePrivateKey());
+
+  async function fundCreditViaLocalMinter(
+    b: Awaited<ReturnType<typeof burner>>,
+    amount = parseUnits('3', 18),
+  ): Promise<bigint> {
+    const mintWallet = createWalletClient({ account: CREDIT_MINTER, chain: CHAIN, transport });
+    const hash = await mintWallet.sendTransaction({
+      to: C.credit,
+      data: encode(genesisCreditAbi, 'mint', [b.address, amount]),
       value: 0n,
-      callData: encode(faucetAbi, 'claimHeld', [C.credit]),
     });
+    const receipt = await publicClient.waitForTransactionReceipt({ hash });
+    expect(receipt.status).toBe('success');
     const balance = await balanceOf(C.credit, b.address);
-    expect(balance > 0n, 'faucet claimHeld must fund credits').toBe(true);
+    expect(balance).toBe(amount);
     return balance;
   }
 
@@ -239,19 +251,158 @@ describe.skipIf(!ANVIL_URL)('participation batch fork execution', () => {
   async function executeBatch(
     b: Awaited<ReturnType<typeof burner>>,
     calls: readonly BatchExecution[],
-  ) {
-    for (const call of calls) await b.send(call);
+  ): Promise<TransactionReceipt> {
+    let receipt: TransactionReceipt | null = null;
+    for (const call of calls) receipt = await b.send(call);
+    if (receipt == null) throw new Error('executeBatch requires at least one call');
+    return receipt;
   }
 
   const approve = (token: Hex, spender: Hex, amount: bigint) =>
     approvalCall(token, spender, amount);
 
-  beforeAll(() => {
+  type CreditGenesisLog = {
+    address: Hex;
+    transactionHash: Hex;
+    logIndex: number;
+    args: { verseId: bigint; payer: Hex; user: Hex; creditAmount: bigint };
+  };
+  type PreorderLog = {
+    address: Hex;
+    transactionHash: Hex;
+    logIndex: number;
+    args: { verseId: bigint; caller: Hex; user: Hex; amountInUAsset: bigint };
+  };
+
+  function expectAtomicComboReceipt(input: {
+    receipt: TransactionReceipt;
+    user: Hex;
+    creditAmount: bigint;
+    expectedPreorder: bigint;
+  }): PreorderLog {
+    const creditLogs = parseEventLogs({
+      abi: polendAbi,
+      eventName: 'LeveragedGenesisWithCredit',
+      logs: input.receipt.logs,
+    }) as unknown as CreditGenesisLog[];
+    const preorderLogs = parseEventLogs({
+      abi: launcherAbi,
+      eventName: 'Preorder',
+      logs: input.receipt.logs,
+    }) as unknown as PreorderLog[];
+
+    expect(creditLogs).toHaveLength(1);
+    expect(preorderLogs).toHaveLength(1);
+    const creditLog = creditLogs[0]!;
+    const preorderLog = preorderLogs[0]!;
+    expect(creditLog.address.toLowerCase()).toBe(C.polend.toLowerCase());
+    expect(preorderLog.address.toLowerCase()).toBe(C.launcher.toLowerCase());
+    expect(creditLog.transactionHash.toLowerCase()).toBe(
+      input.receipt.transactionHash.toLowerCase(),
+    );
+    expect(preorderLog.transactionHash.toLowerCase()).toBe(
+      input.receipt.transactionHash.toLowerCase(),
+    );
+    expect(creditLog.logIndex).toBeLessThan(preorderLog.logIndex);
+    expect(creditLog.args).toEqual({
+      verseId,
+      payer: input.user,
+      user: input.user,
+      creditAmount: input.creditAmount,
+    });
+    expect(preorderLog.args).toEqual({
+      verseId,
+      caller: C.router,
+      user: input.user,
+      amountInUAsset: input.expectedPreorder,
+    });
+    return preorderLog;
+  }
+
+  beforeAll(async () => {
     expect(
       contracts.OutrunRouter,
       `deployments/${TEST_CHAIN_ID}.json must carry the wired contracts`,
     ).toBeDefined();
     expect(VERSE_ID, 'VERSE_ID env required for verse flows (see file header)').not.toBe('');
+    expect(ANVIL_URL, 'ANVIL_URL must be a fresh local fork').toMatch(
+      /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?\/?$/,
+    );
+    expect(await publicClient.getChainId(), 'local fork chain id').toBe(TEST_CHAIN_ID);
+    for (const [name, address] of Object.entries({
+      launcher: C.launcher,
+      router: C.router,
+      polend: C.polend,
+      psm: C.psmUusd,
+      uusd: C.uusd,
+      usdc: C.usdc,
+      credit: C.credit,
+    })) {
+      expect(address, `${name} address must be in deployments/${TEST_CHAIN_ID}.json`).toBeDefined();
+      expect(
+        ((await publicClient.getCode({ address })) ?? '0x').length,
+        `${name} must have code on the local fork`,
+      ).toBeGreaterThan(2);
+    }
+
+    const market = (await read(C.polend, polendAbi, 'getLendMarket', [verseId])) as readonly [
+      Hex,
+      Hex,
+      bigint,
+      ...unknown[],
+    ];
+    expect(market[0], 'POLend market uAsset must be registered').toBe(C.uusd);
+    expect(market[2], 'POLend Genesis market rate must be non-zero').toBeGreaterThan(0n);
+    expect(
+      await read<boolean>(C.credit, genesisCreditAbi, 'isCreditSink', [C.polend]),
+      'POLend must remain the Credit sink',
+    ).toBe(true);
+    expect(
+      await read<boolean>(C.credit, genesisCreditAbi, 'isCreditSink', [C.router]),
+      'Router must never be a Credit sink',
+    ).toBe(false);
+
+    const owner = await read<Hex>(C.credit, genesisCreditAbi, 'owner');
+    const node = publicClient.transport as unknown as {
+      request: (a: { method: string; params?: unknown }) => Promise<unknown>;
+    };
+    await node.request({
+      method: 'anvil_setBalance',
+      params: [owner, '0x8ac7230489e80000'],
+    });
+    await node.request({ method: 'anvil_impersonateAccount', params: [owner] });
+    const ownerWallet = createWalletClient({ chain: CHAIN, transport });
+    const capHash = await ownerWallet.sendTransaction({
+      account: owner,
+      to: C.credit,
+      data: encode(genesisCreditAbi, 'setMintCap', [
+        CREDIT_MINTER.address,
+        parseUnits('1000000', 18),
+      ]),
+      value: 0n,
+    });
+    const capReceipt = await publicClient.waitForTransactionReceipt({ hash: capHash });
+    expect(capReceipt.status).toBe('success');
+    expect(
+      await read<bigint>(C.credit, genesisCreditAbi, 'mintCap', [CREDIT_MINTER.address]),
+      'local test minter cap must be armed',
+    ).toBe(parseUnits('1000000', 18));
+    expect(
+      await read<Hex>(C.polend, polendAbi, 'creditFactory'),
+      'POLend credit factory must be wired',
+    ).not.toBe('0x0000000000000000000000000000000000000000');
+    expect(
+      await read<Hex>(C.polend, polendAbi, 'creditRouter'),
+      'POLend must trust the deployed Router for Credit combos',
+    ).toBe(C.router);
+    expect(
+      await read<Hex>(C.router, outrunRouterAbi, 'polend'),
+      'Router POLend target must match the deployed POLend',
+    ).toBe(C.polend);
+    expect(
+      await read<Hex>(C.router, outrunRouterAbi, 'memeverseLauncher'),
+      'Router launcher target must match the deployed launcher',
+    ).toBe(C.launcher);
   });
 
   it('combined genesisAndPreorder: uAsset genesis leg + Psm preorder leg lands and consumes approvals', async () => {
@@ -312,41 +463,60 @@ describe.skipIf(!ANVIL_URL)('participation batch fork execution', () => {
     expect((await preorderFundOf(b.address)) - preorderBefore).toBe(preorderAmount);
   }, 240_000);
 
-  it('combined leveragedGenesisAndPreorder: credit interest leg + uAsset preorder leg lands', async () => {
+  it('dedicated Credit combo (uAsset preorder) pulls Credit through POLend and lands both events atomically', async () => {
     const b = await burner();
-    const creditAmount = await fundCreditViaFaucet(b);
+    const creditAmount = await fundCreditViaLocalMinter(b, parseUnits('1', 18));
     const preorderAmount = parseUnits('1', 18);
-    await fundUsdc(b, preorderAmount + parseUnits('1', 18) + parseUnits('1', 18));
-    await fundUusdViaPsm(b, preorderAmount + parseUnits('1', 18));
+    await fundUsdc(b, preorderAmount + parseUnits('6', 18));
+    await fundUusdViaPsm(b, preorderAmount + parseUnits('5', 18));
 
     const interestBefore = await totalInterest();
     const preorderBefore = await preorderFundOf(b.address);
+    const userCreditBefore = await balanceOf(C.credit, b.address);
+    const userUassetBefore = await balanceOf(C.uusd, b.address);
+    const polendCreditBefore = await balanceOf(C.credit, C.polend);
+    const launcherUassetBefore = await balanceOf(C.uusd, C.launcher);
+    const routerCreditBefore = await balanceOf(C.credit, C.router);
+    const routerUassetBefore = await balanceOf(C.uusd, C.router);
 
-    await executeBatch(b, [
-      approve(C.credit, C.router, creditAmount),
+    const receipt = await executeBatch(b, [
+      approve(C.credit, C.polend, creditAmount),
       approve(C.uusd, C.router, preorderAmount),
-      leveragedGenesisAndPreorderCall(C.router, {
+      creditGenesisAndPreorderByUAssetCall(C.router, {
         verseId,
-        genesis: fundCreditInput(creditAmount),
-        preorder: fundUAssetInput(preorderAmount),
-        user: b.address,
+        creditAmount,
+        preorderAmount,
       }),
     ]);
 
+    expectAtomicComboReceipt({
+      receipt,
+      user: b.address,
+      creditAmount,
+      expectedPreorder: preorderAmount,
+    });
     expect((await totalInterest()) - interestBefore).toBe(creditAmount);
     expect((await preorderFundOf(b.address)) - preorderBefore).toBe(preorderAmount);
-    expect(await allowanceOf(C.credit, b.address, C.router)).toBe(0n);
+    expect(userCreditBefore - (await balanceOf(C.credit, b.address))).toBe(creditAmount);
+    expect(userUassetBefore - (await balanceOf(C.uusd, b.address))).toBe(preorderAmount);
+    expect((await balanceOf(C.credit, C.polend)) - polendCreditBefore).toBe(creditAmount);
+    expect((await balanceOf(C.uusd, C.launcher)) - launcherUassetBefore).toBe(preorderAmount);
+    expect(await balanceOf(C.credit, C.router)).toBe(routerCreditBefore);
+    expect(await balanceOf(C.uusd, C.router)).toBe(routerUassetBefore);
+    expect(await allowanceOf(C.credit, b.address, C.polend)).toBe(0n);
+    expect(await allowanceOf(C.uusd, b.address, C.router)).toBe(0n);
   }, 240_000);
 
   it('leveragedGenesisWithCredit single leg (POLend) lands', async () => {
     const b = await burner();
-    const creditAmount = await fundCreditViaFaucet(b);
+    const creditAmount = await fundCreditViaLocalMinter(b, parseUnits('1', 18));
     const interestBefore = await totalInterest();
     await executeBatch(b, [
       approve(C.credit, C.polend, creditAmount),
       leveragedGenesisWithCreditCall(C.polend, { verseId, creditAmount, user: b.address }),
     ]);
     expect((await totalInterest()) - interestBefore).toBe(creditAmount);
+    expect(await allowanceOf(C.credit, b.address, C.polend)).toBe(0n);
   }, 240_000);
 
   it('leveragedGenesisByPSM single leg (router, reserve interest) lands', async () => {
@@ -499,28 +669,54 @@ describe.skipIf(!ANVIL_URL)('participation batch fork execution', () => {
     expect((await preorderFundOf(b.address)) - preorderBefore).toBeGreaterThan(0n);
   }, 240_000);
 
-  it('combined leveraged: credit interest + Psm preorder lands', async () => {
+  it('dedicated Credit combo (PSM preorder) lands with one Credit approval and one business receipt', async () => {
     const b = await burner();
-    const creditAmount = await fundCreditViaFaucet(b);
+    const creditAmount = await fundCreditViaLocalMinter(b, parseUnits('1', 18));
     const preorderUsdc = parseUnits('10', 18);
     await fundUsdc(b, preorderUsdc + parseUnits('1', 18));
+
     const interestBefore = await totalInterest();
     const preorderBefore = await preorderFundOf(b.address);
+    const userCreditBefore = await balanceOf(C.credit, b.address);
+    const userUsdcBefore = await balanceOf(C.usdc, b.address);
+    const userUassetBefore = await balanceOf(C.uusd, b.address);
+    const polendCreditBefore = await balanceOf(C.credit, C.polend);
+    const launcherUassetBefore = await balanceOf(C.uusd, C.launcher);
+    const routerCreditBefore = await balanceOf(C.credit, C.router);
+    const routerUsdcBefore = await balanceOf(C.usdc, C.router);
+    const routerUassetBefore = await balanceOf(C.uusd, C.router);
 
-    await executeBatch(b, [
-      approve(C.credit, C.router, creditAmount),
+    const receipt = await executeBatch(b, [
+      approve(C.credit, C.polend, creditAmount),
       approve(C.usdc, C.router, preorderUsdc),
-      leveragedGenesisAndPreorderCall(C.router, {
+      creditGenesisAndPreorderByPsmCall(C.router, {
         verseId,
-        genesis: fundCreditInput(creditAmount),
-        preorder: fundPsmInput(C.usdc, preorderUsdc),
-        user: b.address,
+        creditAmount,
+        reserveToken: C.usdc,
+        amountIn: preorderUsdc,
       }),
     ]);
 
+    const preorderDelta = (await preorderFundOf(b.address)) - preorderBefore;
+    expect(preorderDelta).toBeGreaterThan(0n);
+    expect(preorderDelta).toBeLessThanOrEqual(preorderUsdc);
+    const preorderLog = expectAtomicComboReceipt({
+      receipt,
+      user: b.address,
+      creditAmount,
+      expectedPreorder: preorderDelta,
+    });
+    expect(preorderLog.args.amountInUAsset).toBe(preorderDelta);
     expect((await totalInterest()) - interestBefore).toBe(creditAmount);
-    expect((await preorderFundOf(b.address)) - preorderBefore).toBeGreaterThan(0n);
-    expect(await allowanceOf(C.credit, b.address, C.router)).toBe(0n);
+    expect(userCreditBefore - (await balanceOf(C.credit, b.address))).toBe(creditAmount);
+    expect(userUsdcBefore - (await balanceOf(C.usdc, b.address))).toBe(preorderUsdc);
+    expect(await balanceOf(C.uusd, b.address)).toBe(userUassetBefore);
+    expect((await balanceOf(C.credit, C.polend)) - polendCreditBefore).toBe(creditAmount);
+    expect((await balanceOf(C.uusd, C.launcher)) - launcherUassetBefore).toBe(preorderDelta);
+    expect(await balanceOf(C.credit, C.router)).toBe(routerCreditBefore);
+    expect(await balanceOf(C.usdc, C.router)).toBe(routerUsdcBefore);
+    expect(await balanceOf(C.uusd, C.router)).toBe(routerUassetBefore);
+    expect(await allowanceOf(C.credit, b.address, C.polend)).toBe(0n);
     expect(await allowanceOf(C.usdc, b.address, C.router)).toBe(0n);
   }, 240_000);
 

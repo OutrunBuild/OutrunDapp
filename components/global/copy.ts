@@ -840,6 +840,8 @@ const en = {
       confirm: 'Confirm',
       reviewTitle: 'Confirm Your Participation',
       reviewUnwired: "{asset} can’t execute this participation on-chain yet — pick another Pay with option.",
+      creditRouteUnavailable:
+        'The Genesis Credit for this market does not match the deployment. Refresh and verify the asset, then try again.',
       txSign: 'Waiting for signature',
       txCancelled: 'Cancelled',
       txCancelledNote: 'You declined the request. Nothing was sent.',
@@ -2157,6 +2159,7 @@ const zh: typeof en = {
       confirm: '确认',
       reviewTitle: '确认参与信息',
       reviewUnwired: '{asset} 暂无法在链上执行本次参与——请更换支付资产。',
+      creditRouteUnavailable: '当前市场的创世积分与部署配置不一致。请刷新并核对资产后再试。',
       txSign: '等待钱包签名',
       txCancelled: '已取消',
       txCancelledNote: '你拒绝了本次请求，未发送任何交易',

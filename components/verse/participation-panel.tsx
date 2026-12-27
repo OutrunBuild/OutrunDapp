@@ -49,7 +49,13 @@ import {
   type ContractReader,
 } from '@/lib/web3/execution-reads'
 import { buildReserveLeg, mergePullLegs } from './fund-leg'
-import { participationPullPlan, readPullTokenFacts } from './participation-pull-plan'
+import {
+  participationApprovalPlan,
+  participationPullPlan,
+  readPullTokenFacts,
+  resolveComboCredit,
+  ComboCreditResolutionError,
+} from './participation-pull-plan'
 import { useVerseLive } from './genesis-live'
 import {
   getVerseSession,
@@ -80,7 +86,8 @@ import { getBrowserReadClient } from '@/lib/web3/browser-rpc'
 import {
   approvalCall,
   buildSessionWrite,
-  fundCreditInput,
+  creditGenesisAndPreorderByPsmCall,
+  creditGenesisAndPreorderByUAssetCall,
   fundPsmInput,
   fundStakeInput,
   fundUAssetInput,
@@ -220,7 +227,7 @@ export function ParticipationPanel({
   const [resolving, setResolving] = useState(false)
   // Locks the CTA while the click resolves the prewarmed spec (before startPreparation).
   const [arming, setArming] = useState(false)
-  const [resolveFailed, setResolveFailed] = useState(false)
+  const [resolveFailed, setResolveFailed] = useState<false | 'generic' | 'credit'>(false)
   // Preparation generation: the dialog opens before the reads return, so a closed/re-submitted
   // window must never be handed the previous window's spec (stale amounts would be signed).
   const prepareSeq = useRef(0)
@@ -883,12 +890,18 @@ export function ParticipationPanel({
       // from the chosen route, so the decimals and the allowance reads — they need nothing
       // else — ride one round. The credit contract is in that set only on the credit route;
       // the deployment tables key credits per family, so a missing one fails visibly here.
-      const creditToken = (
+      const deployedCredit = (
         effectiveRoute === 'credit' ? contracts[`GenesisCredit.${raiseAssetSymbol}`] : undefined
       ) as Hex | undefined
-      if (effectiveRoute === 'credit' && !creditToken) {
+      if (effectiveRoute === 'credit' && !deployedCredit) {
         throw new Error(`GenesisCredit.${raiseAssetSymbol} not deployed`)
       }
+      // Dedicated Credit combos check the market cache first and only fall back to the factory
+      // on a cold market; the resolved address must match the deployment-approved token.
+      const creditToken =
+        effectiveRoute === 'credit' && wiredKind === 'leverage-preorder'
+          ? await resolveComboCredit(reader, polend, BigInt(verseId), uAsset, deployedCredit as Hex)
+          : deployedCredit
       const plan = participationPullPlan({
         kind: wiredKind,
         route: effectiveRoute,
@@ -899,9 +912,13 @@ export function ParticipationPanel({
         uAsset,
         credit: creditToken ?? null,
       })
-      const planSpender =
-        plan.spender === 'launcher' ? launcher : plan.spender === 'polend' ? polend : router
-      const facts = await readPullTokenFacts(reader, eoa, chainId, plan.tokens, planSpender)
+      const resolvePlanSpender = (spender: 'router' | 'launcher' | 'polend'): Hex =>
+        spender === 'launcher' ? launcher : spender === 'polend' ? polend : router
+      const plannedPulls = plan.pulls.map((pull) => ({
+        token: pull.token,
+        spender: resolvePlanSpender(pull.spender),
+      }))
+      const facts = await readPullTokenFacts(reader, eoa, chainId, plannedPulls)
       // Reserve pay legs all share one shape (record → token → chain decimals → display):
       // the decimals came in the round above, so the leg construction is pure (fund-leg.ts).
       const reserveLegFor = (record: { id: string } | null, amount: string, symbol: string) => {
@@ -922,7 +939,7 @@ export function ParticipationPanel({
       let inputs: string
       let spender: Hex
       let target: Hex
-      let pulls: { token: Hex; amount: bigint; display: string }[]
+      let pulls: { token: Hex; amount: bigint; display: string; spender?: Hex }[]
       if (wiredKind === 'genesis') {
         if (effectiveRoute === 'stake') {
           // Stake route (IOutrunRouter.genesisByToken): the pay asset is the SP's depositable
@@ -1167,26 +1184,27 @@ export function ParticipationPanel({
         const preorderBase = toBase(preorderAmount)
         const preorderDisplay = `${formatUnits(preorderBase, decimals)} ${raiseAssetSymbol}`
         if (effectiveRoute === 'credit') {
-          // Deployment tables key credits per family (GenesisCredit.<SYM>); a bare key exists
-          // nowhere — fail visibly instead of handing undefined to getTokenDecimals
-          const credit = contracts[`GenesisCredit.${raiseAssetSymbol}`] as Hex | undefined
-          if (!credit) throw new Error(`GenesisCredit.${raiseAssetSymbol} not deployed`)
+          const credit = creditToken as Hex
           const creditDecimals = facts.decimalsOf(credit)
           const interestBase = toBaseUnits(amount, creditDecimals)
           if (preorderPayIsUAsset) {
-            action = leveragedGenesisAndPreorderCall(router, {
+            action = creditGenesisAndPreorderByUAssetCall(router, {
               verseId: BigInt(verseId),
-              genesis: fundCreditInput(interestBase),
-              preorder: fundUAssetInput(preorderBase),
-              user: eoa,
+              creditAmount: interestBase,
+              preorderAmount: preorderBase,
             })
-            functionName = 'leveragedGenesisAndPreorder'
+            functionName = 'leveragedGenesisWithCreditAndPreorderByUAsset'
             inputs = `${formatUnits(interestBase, creditDecimals)} ${payAsset} + ${preorderDisplay}`
             target = router
             spender = router
             pulls = [
-              { token: credit, amount: interestBase, display: `${formatUnits(interestBase, creditDecimals)} ${payAsset}` },
-              { token: uAsset, amount: preorderBase, display: preorderDisplay },
+              {
+                token: credit,
+                amount: interestBase,
+                display: `${formatUnits(interestBase, creditDecimals)} ${payAsset}`,
+                spender: polend,
+              },
+              { token: uAsset, amount: preorderBase, display: preorderDisplay, spender: router },
             ]
           } else {
             const preorderLeg = reserveLegFor(
@@ -1194,24 +1212,30 @@ export function ParticipationPanel({
               preorderAmount,
               effectivePreorderAsset,
             )
-            action = leveragedGenesisAndPreorderCall(router, {
+            action = creditGenesisAndPreorderByPsmCall(router, {
               verseId: BigInt(verseId),
-              genesis: fundCreditInput(interestBase),
-              preorder: preorderLeg.funding,
-              user: eoa,
+              creditAmount: interestBase,
+              reserveToken: preorderLeg.token,
+              amountIn: preorderLeg.amount,
             })
-            functionName = 'leveragedGenesisAndPreorder'
+            functionName = 'leveragedGenesisWithCreditAndPreorderByPSM'
             inputs = `${formatUnits(interestBase, creditDecimals)} ${payAsset} + ${preorderLeg.display}`
             target = router
             spender = router
-            pulls = mergePullLegs(
+            pulls = [
               {
                 token: credit,
                 amount: interestBase,
                 display: `${formatUnits(interestBase, creditDecimals)} ${payAsset}`,
+                spender: polend,
               },
-              preorderLeg,
-            )
+              {
+                token: preorderLeg.token,
+                amount: preorderLeg.amount,
+                display: preorderLeg.display,
+                spender: router,
+              },
+            ]
           }
         } else if (payIsUAsset && preorderPayIsUAsset) {
           // uAsset-direct leverage interest with a uAsset preorder: both legs pay the raise
@@ -1370,18 +1394,19 @@ export function ParticipationPanel({
       // The allowances came in the round above. The branch must have settled on the plan the
       // reads ran against: a pull or a spender outside it fails the build instead of approving
       // a token the contract never pulls — or skipping one it does.
-      if (planSpender !== spender) {
-        throw new Error('outrun: participation pull plan drifted (spender)')
-      }
-      const allowances = pulls.map((leg) => facts.allowanceOf(leg.token))
-      const approvalLegs: BatchExecution[] = []
-      const approvalDisplays: string[] = []
-      pulls.forEach((leg, index) => {
-        if ((allowances[index] ?? 0n) < leg.amount) {
-          approvalLegs.push(approvalCall(leg.token, spender, leg.amount))
-          approvalDisplays.push(leg.display)
-        }
+      const normalizedPulls = pulls.map((leg) => ({
+        ...leg,
+        spender: leg.spender ?? spender,
+      }))
+      const { approvals, displays: approvalDisplays } = participationApprovalPlan({
+        plannedPulls,
+        pulls: normalizedPulls,
+        decimalsOf: facts.decimalsOf,
+        allowanceOf: facts.allowanceOf,
       })
+      const approvalLegs: BatchExecution[] = approvals.map((leg) =>
+        approvalCall(leg.token, leg.spender, leg.amount),
+      )
       const { calls, calldata: batch } = buildSessionWrite({
         hook,
         action,
@@ -1424,9 +1449,10 @@ export function ParticipationPanel({
         writeScope: { kind: 'verse', chainId, verseId: String(verseId) },
       }
       return spec
-    } catch {
+    } catch (error) {
       // The caller owns the failure state: a stranded generation must not paint an error
       // line into a newer review window.
+      if (error instanceof ComboCreditResolutionError) throw error
       return null
     }
   }
@@ -1523,7 +1549,7 @@ export function ParticipationPanel({
         ? supplied
         : await prepareParticipation({ aligned: true })
       if (seq !== prepareSeq.current) return
-      setResolveFailed(spec == null)
+      setResolveFailed(spec == null ? 'generic' : false)
       if (!spec) {
         setReviewing(true)
         return
@@ -1544,7 +1570,7 @@ export function ParticipationPanel({
       // The chain gate passed but the static half could not be read: open the review so the
       // degrade line sits next to a disabled Confirm instead of failing silently.
       setReviewing(true)
-      setResolveFailed(true)
+      setResolveFailed(error instanceof ComboCreditResolutionError ? 'credit' : 'generic')
     } finally {
       // On success `resolving` stays set until the review actually paints (see the open
       // effect), so the form CTA cannot start a second preparation in that window.
@@ -2261,7 +2287,13 @@ export function ParticipationPanel({
                 {fill(copy.verse.reviewUnwired, { asset: payAsset })}
               </p>
             ) : null}
-            {resolveFailed ? <FieldError>{copy.common.degrade.errorBody}</FieldError> : null}
+            {resolveFailed ? (
+              <FieldError>
+                {resolveFailed === 'credit'
+                  ? copy.verse.creditRouteUnavailable
+                  : copy.common.degrade.errorBody}
+              </FieldError>
+            ) : null}
           </>
         }
         actions={(lock) => (

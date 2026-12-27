@@ -24,16 +24,26 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, waitFor } from '@testing-library/react';
 import type { ClickPathChain } from '../support/click-path';
 import { arbitrumSepolia } from 'viem/chains';
-import { createPublicClient, custom, toFunctionSelector, type PublicClient } from 'viem';
+import {
+  createPublicClient,
+  custom,
+  decodeFunctionData,
+  toFunctionSelector,
+  type Hex,
+  type PublicClient,
+} from 'viem';
 
 import { setActiveEip1193Provider } from '../../lib/web3/active-provider';
-import { erc20ReadAbi } from '../../lib/web3/abis';
+import { erc20ReadAbi, outrunRouterAbi, polendAbi } from '../../lib/web3/abis';
 import { ParticipationPanel } from '../../components/verse/participation-panel';
+import { approvalCall, type BatchExecution } from '../../lib/web3/session-actions';
+import { getCopy } from '../../components/global/copy';
 import type { Asset, Locale } from '@/lib/data/site-data';
 
 const H = vi.hoisted(() => ({
   request: vi.fn(async (_spec: unknown) => undefined),
   onRequest: null as null | (() => void),
+  renderConfirmFooter: false,
   /** Runs when the click's alignment moves the wallet: the off-chain case flips its provider. */
   onSwitchChain: null as null | (() => void),
   // Per-case verse id: the session cache is module state keyed on it.
@@ -41,6 +51,7 @@ const H = vi.hoisted(() => ({
   // The case's raise uAsset: the deployment table's `UAsset.UUSD` and the verse tuple follow
   // it, so the decimals cache (module state keyed on chain + token) is as cold as the case says.
   uAsset: `0x${'22'.repeat(20)}` as `0x${string}`,
+  credit: `0x${'44'.repeat(20)}` as `0x${string}`,
   // The browser read client over the case's own fake chain, handed out by the module mock.
   browserClient: null as PublicClient | null,
   // The page's live-aggregates seam: no probe to run, no baseline row to override the props.
@@ -69,7 +80,9 @@ vi.mock('@/components/global/use-account-center', () => ({
   }),
 }));
 vi.mock('@/components/global/use-tx-center', () => txCenterMock());
-vi.mock('@/components/global/tx-confirm-dialog', () => txConfirmMock(H.request));
+vi.mock('@/components/global/tx-confirm-dialog', () =>
+  txConfirmMock(H.request, { renderFooter: () => H.renderConfirmFooter }),
+);
 vi.mock('@/components/global/use-tx-success', () => txSuccessGateMock());
 vi.mock('@/components/global/tx-progress-dialog', () => silentComponentsMock('TxProgressDialog'));
 vi.mock('@/components/global/tx-success-dialog', () => silentComponentsMock('TxSuccessDialog'));
@@ -96,7 +109,11 @@ vi.mock('@/lib/web3/chains', async () => {
           ...resolved.config,
           contracts: {
             ...contracts,
-            addresses: { ...contracts.addresses, 'UAsset.UUSD': H.uAsset },
+            addresses: {
+              ...contracts.addresses,
+              'UAsset.UUSD': H.uAsset,
+              'GenesisCredit.UUSD': H.credit,
+            },
           },
         },
       };
@@ -109,6 +126,17 @@ vi.mock('@/lib/web3/browser-rpc', () => ({
 
 const E18 = 10n ** 18n;
 const RAISE: Asset = { id: 'uasset:UUSD', symbol: 'UUSD', name: 'Mock UUSD', sourceRef: 'test' };
+const POLEND = `0x${'ab'.repeat(20)}` as Hex;
+const CREDIT_ROUTER = `0x${'cd'.repeat(20)}` as Hex;
+const ZERO = `0x${'00'.repeat(20)}` as Hex;
+
+function buttonByText(label: string): HTMLButtonElement {
+  const button = [...document.querySelectorAll<HTMLButtonElement>('button')].find(
+    (item) => item.textContent?.trim() === label,
+  );
+  if (button == null) throw new Error(`button not found: ${label}`);
+  return button;
+}
 
 /** The reads the panel issues, served from one selector table: the verse tuple, token decimals,
  *  the wallet's uAsset balance and the pull leg's allowance (zero: the send needs an approval).
@@ -161,7 +189,10 @@ function cta(): HTMLButtonElement {
 }
 
 /** Mount the form and give it its first focus — the use that warms the session. */
-async function openFocused(chain: ClickPathChain) {
+async function openFocused(
+  chain: ClickPathChain,
+  overrides: Partial<Parameters<typeof ParticipationPanel>[0]> = {},
+) {
   render(
     createElement(ParticipationPanel, {
       locale: 'en' as Locale,
@@ -181,6 +212,7 @@ async function openFocused(chain: ClickPathChain) {
       leverageInterestRaised: 0,
       walletBalances: {},
       sourceRef: 'test',
+      ...overrides,
     }),
   );
   await waitFor(() => expect(amountInput()).toBeTruthy());
@@ -189,6 +221,25 @@ async function openFocused(chain: ClickPathChain) {
   // The warm-up's chain probe, tuple and decimals land before the click starts its own ledger.
   await chain.idle();
   return { input, button: cta() };
+}
+
+function creditComboChain(verseId: string, uAsset: Hex, credit: Hex, cachedCredit: Hex) {
+  H.verseId = verseId;
+  H.uAsset = uAsset;
+  H.credit = credit;
+  const chain = clickPathChain(CLICK.CHAIN, [
+    verseRegistryRoute({ uAsset }),
+    {
+      abi: polendAbi,
+      name: 'getLendMarket',
+      result: [uAsset, ZERO, E18 / 10n, 0n, 0n, 0n, 0, cachedCredit],
+    },
+    { abi: erc20ReadAbi, name: 'decimals', result: 18 },
+    { abi: erc20ReadAbi, name: 'balanceOf', result: 100n * E18 },
+    { abi: erc20ReadAbi, name: 'allowance', result: 0n },
+  ]);
+  H.browserClient = browserReadClient(chain);
+  return chain;
 }
 
 async function submit(button: HTMLButtonElement): Promise<void> {
@@ -298,5 +349,93 @@ describe('ParticipationPanel: click → confirm.request', () => {
       rounds: 2,
       calls: ['eth_chainId', 'call:allowance'],
     });
+  });
+});
+
+describe('req.verse.credit-preorder', () => {
+  const CREDIT_ASSET = (credit: Hex): Asset => ({
+    id: credit,
+    symbol: 'cUUSD',
+    name: 'Genesis Credit UUSD',
+    sourceRef: 'test',
+    decimals: 18,
+  });
+
+  async function openCreditCombo(
+    chain: ClickPathChain,
+    credit: Hex,
+  ): Promise<{ button: HTMLButtonElement; copy: ReturnType<typeof getCopy> }> {
+    const copy = getCopy('en');
+    const { button } = await openFocused(chain, {
+      creditAsset: CREDIT_ASSET(credit),
+      normalRaised: 0,
+      preorderRaised: 0,
+      preorderCapacityRatio: 0.25,
+      preorderCapRatioBps: 2500,
+      preorderRemainingBase: '0',
+      leverageInterestRate: 0.1,
+      leverageDebtCap: 100,
+      leverageInterestRateWad: (E18 / 10n).toString(),
+      leverageInterestRaised: 0,
+    });
+    fireEvent.click(buttonByText(copy.verse.leverageMode));
+    await waitFor(() => expect(buttonByText(copy.verse.leverageCreditRoute)).toBeTruthy());
+    fireEvent.click(buttonByText(copy.verse.leverageCreditRoute));
+    fireEvent.click(buttonByText(copy.verse.oneClickPreorder));
+    await chain.idle();
+    fireEvent.change(amountInput(), { target: { value: '1' } });
+    const preorder = document.querySelector<HTMLInputElement>('#preorder-amount');
+    if (preorder == null) throw new Error('preorder input not mounted');
+    fireEvent.change(preorder, { target: { value: '1' } });
+    await chain.idle();
+    return { button, copy };
+  }
+
+  it('uses the dedicated entry, sends each leg to its own spender, and ignores stale verse capacity', async () => {
+    const uAsset = `0x${'91'.repeat(20)}` as Hex;
+    const credit = `0x${'92'.repeat(20)}` as Hex;
+    const chain = creditComboChain('390', uAsset, credit, credit);
+    setActiveEip1193Provider(chain.provider as never);
+    const { button } = await openCreditCombo(chain, credit);
+
+    await submit(button);
+
+    const spec = H.request.mock.calls[0]?.[0] as {
+      review?: { functionName?: string; targetContract?: Hex };
+      calls?: BatchExecution[];
+    };
+    expect(spec.review?.functionName).toBe('leveragedGenesisWithCreditAndPreorderByUAsset');
+    expect(spec.review?.targetContract).toBe(CREDIT_ROUTER);
+    expect(spec.calls).toHaveLength(3);
+    expect(spec.calls?.[0]).toEqual(approvalCall(credit, POLEND, E18));
+    expect(spec.calls?.[1]).toEqual(approvalCall(uAsset, CREDIT_ROUTER, E18));
+    const action = spec.calls?.[2];
+    if (action == null) throw new Error('credit combo action missing');
+    expect(decodeFunctionData({ abi: outrunRouterAbi, data: action.callData })).toMatchObject({
+      functionName: 'leveragedGenesisWithCreditAndPreorderByUAsset',
+      args: [390n, E18, E18],
+    });
+    expect(chain.count('call:getLendMarket')).toBeGreaterThan(0);
+  });
+
+  it('fails closed before approvals when the market Credit differs from the deployment table', async () => {
+    const uAsset = `0x${'93'.repeat(20)}` as Hex;
+    const credit = `0x${'94'.repeat(20)}` as Hex;
+    const otherCredit = `0x${'95'.repeat(20)}` as Hex;
+    const chain = creditComboChain('391', uAsset, credit, otherCredit);
+    setActiveEip1193Provider(chain.provider as never);
+    const { button, copy } = await openCreditCombo(chain, credit);
+    H.renderConfirmFooter = true;
+    chain.reset();
+
+    fireEvent.click(button);
+    await waitFor(() => expect(chain.count('call:getLendMarket')).toBeGreaterThan(0));
+    await chain.idle();
+    await waitFor(() =>
+      expect(document.body.textContent).toContain(copy.verse.creditRouteUnavailable),
+    );
+
+    expect(H.request).not.toHaveBeenCalled();
+    expect(chain.count('call:allowance')).toBe(0);
   });
 });

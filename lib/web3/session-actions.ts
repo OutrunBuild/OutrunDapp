@@ -257,7 +257,6 @@ export const FUND_SOURCE = {
   UAsset: 0,
   Psm: 1,
   Stake: 2,
-  Credit: 3,
 } as const;
 
 export type FundSourceId = (typeof FUND_SOURCE)[keyof typeof FUND_SOURCE];
@@ -278,17 +277,6 @@ const ZERO_ADDRESS = '0x0000000000000000000000000000000000000000' as Hex;
 export function fundUAssetInput(amount: bigint): FundInput {
   return {
     source: FUND_SOURCE.UAsset,
-    token: ZERO_ADDRESS,
-    amount,
-    sp: ZERO_ADDRESS,
-    minSyOut: 0n,
-    minUAssetMinted: 0n,
-  };
-}
-
-export function fundCreditInput(amount: bigint): FundInput {
-  return {
-    source: FUND_SOURCE.Credit,
     token: ZERO_ADDRESS,
     amount,
     sp: ZERO_ADDRESS,
@@ -354,6 +342,41 @@ export function leveragedGenesisAndPreorderCall(
       abi: outrunRouterAbi,
       functionName: 'leveragedGenesisAndPreorder',
       args: [input.verseId, input.genesis, input.preorder, input.user],
+    }),
+  };
+}
+
+/** Dedicated credit genesis + uAsset preorder path: the caller's Credit is pulled by POLend,
+ * while the Router pulls only the preorder uAsset. */
+export function creditGenesisAndPreorderByUAssetCall(
+  router: Hex,
+  input: { verseId: bigint; creditAmount: bigint; preorderAmount: bigint },
+): BatchExecution {
+  return {
+    target: router,
+    value: 0n,
+    callData: encodeFunctionData({
+      abi: outrunRouterAbi,
+      functionName: 'leveragedGenesisWithCreditAndPreorderByUAsset',
+      args: [input.verseId, input.creditAmount, input.preorderAmount],
+    }),
+  };
+}
+
+/** Dedicated credit genesis + PSM preorder path: native reserve calls attach `amountIn` as
+ * value and grant no ERC20 approval; ERC20 reserves are pulled by the Router. */
+export function creditGenesisAndPreorderByPsmCall(
+  router: Hex,
+  input: { verseId: bigint; creditAmount: bigint; reserveToken: Hex; amountIn: bigint },
+): BatchExecution {
+  const isNative = input.reserveToken.toLowerCase() === ZERO_ADDRESS;
+  return {
+    target: router,
+    value: isNative ? input.amountIn : 0n,
+    callData: encodeFunctionData({
+      abi: outrunRouterAbi,
+      functionName: 'leveragedGenesisWithCreditAndPreorderByPSM',
+      args: [input.verseId, input.creditAmount, input.reserveToken, input.amountIn],
     }),
   };
 }
