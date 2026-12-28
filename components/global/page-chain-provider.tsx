@@ -14,6 +14,7 @@ import {
   useState,
   type ReactNode,
 } from 'react';
+import { usePathname } from 'next/navigation';
 
 import { getActiveEip1193Provider } from '@/lib/web3/active-provider';
 import { TESTNET_CHAIN_IDS } from '@/lib/web3/chains';
@@ -26,6 +27,13 @@ const DEFAULT_PAGE_CHAIN = 11155111;
 
 function isPageChain(chainId: number): boolean {
   return (TESTNET_CHAIN_IDS as readonly number[]).includes(chainId);
+}
+
+/** /airdrop has no page-chain scope: its claim chain comes from the Claim API config and the lock. */
+function isNoPageChainPath(pathname: string | null): boolean {
+  if (pathname === null) return false;
+  const path = pathname.replace(/^\/zh(?=\/|$)/, '');
+  return path === '/airdrop' || path.startsWith('/airdrop/');
 }
 
 function readStoredPageChain(): number {
@@ -55,6 +63,7 @@ const PageChainContext = createContext<PageChainContextValue | null>(null);
 
 export function PageChainProvider({ children }: { children: ReactNode }) {
   const center = useAccountCenter();
+  const pathname = usePathname();
   // Server render carries no storage; hydration adopts the stored pick (default = hub).
   const [pageChainId, setPageChainState] = useState(DEFAULT_PAGE_CHAIN);
   useEffect(() => {
@@ -82,7 +91,7 @@ export function PageChainProvider({ children }: { children: ReactNode }) {
   const followSwitchRef = useRef(center.switchChainAction);
   followSwitchRef.current = center.switchChainAction;
   useEffect(() => {
-    if (!connected || sessionRestoring) return;
+    if (!connected || sessionRestoring || isNoPageChainPath(pathname)) return;
     const provider = getActiveEip1193Provider();
     if (!provider) return;
     let cancelled = false;
@@ -98,7 +107,7 @@ export function PageChainProvider({ children }: { children: ReactNode }) {
     return () => {
       cancelled = true;
     };
-  }, [pageChainId, connected, sessionRestoring]);
+  }, [pageChainId, pathname, connected, sessionRestoring]);
 
   const value = useMemo(() => ({ pageChainId, setPageChain }), [pageChainId, setPageChain]);
   return <PageChainContext.Provider value={value}>{children}</PageChainContext.Provider>;

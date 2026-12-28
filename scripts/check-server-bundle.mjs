@@ -24,6 +24,10 @@ export const FORBIDDEN_MARKERS = [
   'ALCHEMY_KEY_',
   'INFURA_KEY_',
   'SUBGRAPH_ENDPOINT_',
+  // Claim proxy secrets/config stay server-only (lib/airdrop/server.ts reads them).
+  'CLAIM_API_URL',
+  'CLAIM_API_TOKEN',
+  'CLAIM_APP_DOMAIN',
 ];
 
 /** Bundle text files only: images/fonts are binary and cannot carry an env name meaningfully. */

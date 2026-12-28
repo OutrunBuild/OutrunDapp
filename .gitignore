@@ -11,6 +11,8 @@ output/
 node_modules
 
 # Docs
+# Untracked Season 1 review input baseline (never read by the agent surface)
+docs/requirements
 docs/superpowers
 docs/audit
 docs/review

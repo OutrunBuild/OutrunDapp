@@ -69,6 +69,8 @@ const ALLOWLIST = {
     '@privy-io/wagmi': '4.0.20',
     // monitoring SDK (docs/architecture.md §14): single egress via sanitize-event
     '@sentry/nextjs': '11.28.0',
+    // Wallet Standard app registry (docs/architecture.md §9.3 /airdrop Phantom discovery)
+    '@wallet-standard/app': '1.1.1',
     // ranked-verse read path (spec §7): read-only Postgres pool, no ORM
     pg: '8.23.1',
     // server-only marker: hard-fails a client-bundle import of the DB/metrics read path

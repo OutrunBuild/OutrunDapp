@@ -212,6 +212,9 @@ importers:
       '@tanstack/react-query':
         specifier: 5.108.8
         version: 5.108.8(@types/react@19.3.4)(react@19.3.1)
+      '@wallet-standard/app':
+        specifier: 1.1.1
+        version: 1.1.1
       class-variance-authority:
         specifier: 0.7.1
         version: 0.7.1

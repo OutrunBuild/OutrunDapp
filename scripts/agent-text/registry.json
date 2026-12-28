@@ -128,6 +128,10 @@
       "role": "brief-index",
       "readBy": "on-demand"
     },
+    "docs/page-briefs/airdrop.md": {
+      "role": "brief",
+      "readBy": "on-demand"
+    },
     "docs/page-briefs/asset-flows.md": {
       "role": "brief",
       "readBy": "on-demand"

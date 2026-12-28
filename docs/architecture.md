@@ -57,7 +57,7 @@ Coding Agent 必须应用仓库内 `frontend-design`、`impeccable`、`web-desig
 
 ## 2. 信息架构与页面清单
 
-URL 方案：zh 路径带 `/zh` 前缀；en 为无前缀 canonical（`proxy.ts` 内部 rewrite 到 `/en/**`，应用树只有 `app/[locale]`）。表中的 `/` 代表落地页（en canonical `/`、zh `/zh`）。外部直连 `/en/**` 由 `proxy.ts` 307 收敛到无前缀 canonical（x-locale 防伪造守卫；307 防浏览器缓存）；`/launch` 无路由，随未匹配路径落 `app/not-found.tsx` 兜底页；`/memeverse` 段根 307 到 `/memeverse/explore`——裸段根落 404 会让钱包 SDK 读不到当前 URL 的 COOP 头。语言切换走 `components/global/routes.ts` 的 `localePath`，禁止手拼 `/${locale}`。共 7 条产品路由；另有 `/design-system` 设计系统工具页（内部，不进导航）与 4 条嵌入型资产动线（组件级，非路由）。动态段 `[verseId]` = 链上 uint256 verseId。
+URL 方案：zh 路径带 `/zh` 前缀；en 为无前缀 canonical（`proxy.ts` 内部 rewrite 到 `/en/**`，应用树只有 `app/[locale]`）。表中的 `/` 代表落地页（en canonical `/`、zh `/zh`）。外部直连 `/en/**` 由 `proxy.ts` 307 收敛到无前缀 canonical（x-locale 防伪造守卫；307 防浏览器缓存）；`/launch` 无路由，随未匹配路径落 `app/not-found.tsx` 兜底页；`/memeverse` 段根 307 到 `/memeverse/explore`——裸段根落 404 会让钱包 SDK 读不到当前 URL 的 COOP 头。语言切换走 `components/global/routes.ts` 的 `localePath`，禁止手拼 `/${locale}`。共 8 条产品路由；另有 `/design-system` 设计系统工具页（内部，不进导航）与 4 条嵌入型资产动线（组件级，非路由）。动态段 `[verseId]` = 链上 uint256 verseId。
 
 | 路由                    | 页面职责         | 核心功能与数据                                                                        |
 | ----------------------- | ---------------- | ------------------------------------------------------------------------------------- |
@@ -68,6 +68,7 @@ URL 方案：zh 路径带 `/zh` 前缀；en 为无前缀 canonical（`proxy.ts` 
 | `/portfolio`            | 统一资产与活动   | 六链余额、uAsset/SY 资产（行内跨链 BridgeDialog/面值兑换/存入储蓄入口）、CDP 仓位与债务赎回（open-term，`redeem` 唯一减借）、USR 储蓄（suToken）、GenesisCredit、Genesis/POL/PT/YT 凭证、待领取项、跨链在途/滞留提醒（跨链发起并入本页，无独立 bridge 页；交易历史归全局交易中心） |
 | `/referral`             | 推荐返佣         | 邀请链接（/ref/短码样式）、返佣 KPI（累计/待领/人数/档位）、逐币种领取、绑定与让利分账说明、流水与朋友表 |
 | `/faucet`               | 测试网水龙头     | 三 mock 代币领取（逐 token 24h 冷却/批量）、Get UUSD（PSM 面值 1:1）、生息资产直达创世入口 |
+| `/airdrop`              | Season 1 空投领取 | EVM 资格查询、领取链确认与永久链锁、EIP-712 选链意图与 `claimMerkle`；Phantom 资格查询、EVM + Phantom 双签绑定、Voucher 授权与 `claimVoucher`；只展示 Claim API 启用的 11155111/84532 测试网领取链 |
 
 全局交互面包含主网/测试网模式、链选择器（钱包链切换）、钱包选择器、交易中心、跨链消息详情、通知中心和中英文切换。跨链消息详情由交易中心承载；通知中心当前不提供——待办提醒由 `/portfolio` 可行动区与操作完成 toast 承接。全局交互面与页面一并进入 UI 验收。
 
@@ -390,6 +391,10 @@ viem 直接读取以下数据：
 Memeverse 动态部署的 Memecoin、POL、PT、YT、YieldVault 和 Governor 使用 subgraph data source template。每个实体主键包含 chainId 和链上唯一标识，禁止跨链仅用地址作为主键。
 
 发现页排序列表与首页跨链聚合基数的主读取路径是 Postgres 排名表：`verse_totals` 存 verse 级全链聚合值，`verse_metrics` 只存逐链排序键与卡片数值——两者都是链上读数的派生索引，可由 backfill 从链上重建、不持有独立口径，冲突以链上/子图为准。读取经 Next.js 服务端 repository（`lib/data/metrics-repository.ts`）完成，前面有 10 s 页缓存、last-good 页缓存和请求去重；subgraph 只承担关键词搜索（≤1000 行窗口）、卡片展示字段补齐与降级档。降级阶梯为 db → graph（仅关键词搜索）→ live（完整分页：子图原生时间戳键 `createtime`/`endtime`/`unlocktime` 走 O(1) `(field, id)` keyset 游标无行数上限，派生排序含全链 `participants` 在 <1000 行窗口内两阶段轻量排序+按页补卡+30 s 入口缓存支持连续翻页；live 游标采用会话粘滞避免翻页中途跨引擎切换导致顺序漂移、刷新首页即恢复 db；命中 1000 行上限时服务端重定向规范 URL 至 `createtime`、在游标内持久化 `cap` 标记并由排序下拉框禁用派生项）→ none：除坏输入（SQLSTATE 22xxx）与语句超时外的数据库失败首次即开熔断、等待 30 s 后放行恰好一个探针；语句超时（`statement_timeout`，SQLSTATE 57014）只降级当页，连续 3 次且期间没有语句完成才同样开熔断（auto 闸门读除外：它是每页的第一条语句，读不通即降级，不再逐次重试）；游标页的扫描量以同一个 5 s 超时为界（游标边界带服务端 HMAC 签名，未签发的边界按首页处理，多实例共用 `CURSOR_SECRET` 或同一个 `DATABASE_URL`，无库部署退回进程内随机密钥），回填未完成或心跳陈旧时同样闸住 db 档；各档静默降级（不显示用户可见横幅，结构化日志记 `{source, reason, ageMs}`），判定与配置口径以代码读取点为准（`lib/data/metrics-repository.ts` 的 `OUTRUN_METRICS_MODE`/`DATABASE_URL`/`METRICS_STALE_MS`、`lib/data/recompute.ts` 的 `RECOMPUTE_TOKEN`）。浏览器只查询当前用户必须实时读取的数据。页面同时读取 Graph `_meta.block.number` 和 RPC 最新安全块。subgraph 索引落后时同样静默降级（聚合历史数据稍旧，不显示用户可见状态）；余额、授权、账户代码和交易最终结果始终以 RPC 为准。
+
+### 9.3 Claim API（唯一获准的非链上数据源）
+
+Season 1 空投资格、链锁、Solana 绑定与 Voucher 授权由独立 Claim API 提供，它是本仓唯一获准的非链上数据源。浏览器不得直接访问 Claim API，也不得持有其 Bearer token：`/airdrop` 客户端只请求同仓 Next.js 服务端路由 `/api/airdrop/*`，服务端路由从仅服务端可读的 `CLAIM_API_URL`、`CLAIM_API_TOKEN`、`CLAIM_APP_DOMAIN` 读取配置并附加认证头调用 Claim API，再按严格运行时 schema 校验响应后返回。服务端不透传上游 URL、token、堆栈或内部错误细节，只透传稳定的错误码与 requestId；`/airdrop` 的领取链清单只来自 `GET /api/airdrop/config` 返回的 `claimChains`，不复制地址、启用状态或读取全局链选择器。链上成功一律以钱包 provider 的交易回执、`MerkleClaimed`/`VoucherClaimed` 事件和 `claimed`/`usedVoucher` 回读为准，随后上报 txHash 并以 Claim API 返回的 finalized 状态更新为已领取。领取交易由当前 EOA 直接调用 GenesisCreditDistributor，不启用 EIP-7702 智能账户流程。
 
 ## 10. UI 与可访问性标准
 

@@ -69,6 +69,7 @@ const SKIP_DIRS = new Set([
   'coverage',
   'playwright-report',
   'test-results',
+  'docs/requirements',
   'docs/review',
   'docs/superpowers',
   'docs/audit',

@@ -58,6 +58,18 @@ describe('check-server-bundle', () => {
     expect(result.stderr).toContain('SUBGRAPH_ENDPOINT_');
   });
 
+  it('fails on Claim API env names in client chunks', () => {
+    const root = fixture({
+      'claim.js':
+        'process.env.CLAIM_API_URL; process.env.CLAIM_API_TOKEN; process.env.CLAIM_APP_DOMAIN;',
+    });
+    const result = run(root);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain('CLAIM_API_URL');
+    expect(result.stderr).toContain('CLAIM_API_TOKEN');
+    expect(result.stderr).toContain('CLAIM_APP_DOMAIN');
+  });
+
   it('fails on a template literal that evaluates a server env var', () => {
     // The broad `\$\{[^}]*\}` placeholder matcher would erase this expression entirely; the\n// narrowed matcher must not.
     const root = fixture({ 'app.js': 'const db = `${process.env.PGDATABASE}`;' });

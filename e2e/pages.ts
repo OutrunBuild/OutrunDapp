@@ -13,6 +13,7 @@ export const PAGES: SmokePage[] = [
   { name: 'portfolio', path: '/portfolio' },
   { name: 'referral', path: '/referral' },
   { name: 'faucet', path: '/faucet' },
+  { name: 'airdrop', path: '/airdrop' },
   { name: 'design-system', path: '/design-system' },
 ];
 

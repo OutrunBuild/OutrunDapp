@@ -20,6 +20,12 @@ const mocks = vi.hoisted(() => ({
   liveChainId: 11155111,
 }));
 
+const navigation = vi.hoisted(() => ({ pathname: '/' }));
+
+vi.mock('next/navigation', () => ({
+  usePathname: () => navigation.pathname,
+}));
+
 vi.mock('../../components/global/use-account-center', () => ({
   useAccountCenter: () => ({
     connected: mocks.connected,
@@ -60,6 +66,7 @@ function renderProvider() {
 
 beforeEach(() => {
   window.localStorage.clear();
+  navigation.pathname = '/';
   mocks.connected = false;
   mocks.sessionRestoring = false;
   mocks.liveChainId = 11155111;
@@ -141,6 +148,19 @@ describe('PageChainProvider wallet follow', () => {
     renderProvider();
     await act(async () => {});
 
+    expect(mocks.providerRequest).not.toHaveBeenCalled();
+    expect(mocks.switchChainAction).not.toHaveBeenCalled();
+  });
+
+  it('skips silent wallet switching on /airdrop while keeping the stored page chain', async () => {
+    window.localStorage.setItem(PICK_KEY, '421614');
+    mocks.connected = true;
+    mocks.liveChainId = 84532;
+    navigation.pathname = '/airdrop';
+    renderProvider();
+    await act(async () => {});
+
+    expect(screen.getByText('chain-421614')).toBeTruthy();
     expect(mocks.providerRequest).not.toHaveBeenCalled();
     expect(mocks.switchChainAction).not.toHaveBeenCalled();
   });

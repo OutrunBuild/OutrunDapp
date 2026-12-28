@@ -55,6 +55,40 @@ describe('agent-text (instructions vs. executable checks)', () => {
     }
   });
 
+  it('check-agent-text: docs/requirements stays off the corpus surface while other docs fail closed', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'agent-text-requirements-'));
+    try {
+      mkdirSync(join(dir, 'scripts/agent-text'), { recursive: true });
+      mkdirSync(join(dir, 'docs/requirements'), { recursive: true });
+      writeFileSync(join(dir, '.gitignore'), 'node_modules\ndocs/requirements\n');
+      writeFileSync(join(dir, 'docs/requirements/season1.md'), '# requirement input\n');
+      writeFileSync(join(dir, 'AGENTS.md'), '# ok\n\nSmall and free of tables.\n');
+      writeFileSync(join(dir, 'scripts/agent-text/skills.json'), JSON.stringify({ skills: {} }));
+      writeFileSync(
+        join(dir, 'scripts/agent-text/registry.json'),
+        JSON.stringify({
+          budget: { agentsBytes: 16000, judgmentClaims: 24 },
+          skills: [],
+          allowlist: { walletBrand: [] },
+          corpus: { 'AGENTS.md': {} },
+          claims: [],
+        }),
+      );
+      expect(run(['--root', dir])).toContain('agent-text OK');
+
+      writeFileSync(join(dir, 'docs/unregistered.md'), '# stray doc\n');
+      let stderr = '';
+      try {
+        run(['--root', dir]);
+      } catch (error) {
+        stderr = String((error as { stderr?: unknown }).stderr ?? '');
+      }
+      expect(stderr).toContain('not in registry.corpus');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it('check-agent-text: skips on-disk skill presence when .agents/skills is absent while keeping registry-route parity', () => {
     const dir = mkdtempSync(join(tmpdir(), 'agent-text-no-skills-dir-'));
     try {

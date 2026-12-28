@@ -18,7 +18,8 @@
 |---|---|---|
 | ZeroDev Kernel V3.3 tag commit | `cd697c7e21715d015e0643af22310a99aa17433b`（`v3.3`） | `docs/architecture/kernel-v3.3-evidence.md`（sha256 `01e0ebc67c9e9662…`） |
 | CSP origin 注册表 | `docs/security/csp-origins.json` | sha256 `4b236352fe87ab4f…`（当前 version 7：`runtimeOrigins` 登记监控项目 ingest 槽与 `/csp-report` 中转；`directives` 只含 `proxy.ts` 实际消费的 connect/frame/child 三组，其余指令以 `proxy.ts` 为唯一所有者；重算） |
-| 唯一架构真相 | `docs/architecture.md` | sha256 `d95bdbfe94600eac…`（现行架构正文；重算） |
+| 唯一架构真相 | `docs/architecture.md` | sha256 `a8931cb7e3ef4bca…`（现行架构正文；重算） |
+| Claim API 边界 | `docs/architecture.md` §9.3 | 浏览器只经 Dapp 服务端 `/api/airdrop/*` 访问 Claim API；`/airdrop` brief = `airdrop.md` |
 | pnpm-lock | `pnpm-lock.yaml` | `docs/page-briefs/pnpm-lock.sha256`（重出=`scripts/write-file-hash.mjs`；CI=`check-lock-hash.mjs`） |
 | ABI 冻结 manifest | `contracts/abi/v1-rc6/manifest.json`（39 份 ABI + 三链合约/codehash/Kernel） | sha256 `ce1f699568370b8a…`（CI=check-abi-manifest.mjs；版本目录取 `scripts/deployment-schema.mjs` 的 `CURRENT_ABI_VERSION`；重算） |
 | deployments 链配置 | `deployments/{11155111,84532,421614}.json` | sha256 `594b9815b4254b37…`(11155111)/`698441574a93b29d…`(84532)/`9451b0a6f78cd332…`(421614)（重算） |
@@ -55,6 +56,7 @@
 | source.memeverse.interoperation | `docs/spec/interoperation/interoperation-details.md` | 跨链消息/桥（surface.message-details 跨链消息详情、surface.portfolio BridgeDialog） |
 | source.memeverse.layerzero | `docs/spec/interoperation/layerzero-oapp-oft.md` | LayerZero OApp/OFT（surface.message-details、surface.portfolio） |
 | source.memeverse.genesis | `docs/spec/polend/genesis.md` | 杠杆 Genesis/payer-user 分离（surface.verse Vault/参与面板） |
+| source.memeverse.credit-distributor | `src/credit/GenesisCreditDistributor.sol` @ `21179c12e7c6c5e5e5373fd73ff8393f06f82b0a` | Season 1 空投领取合约：`claimMerkle`/`claimVoucher`、`claimed`/`usedVoucher` 回读、`MerkleClaimed`/`VoucherClaimed` 事件（surface.airdrop） |
 | source.memeverse.hook | `src/swap/MemeverseUniswapHookUpgradeable.sol` | Hook 行为（surface.verse Liquidity）；基线 commit 的 referral 仍是旧机制（`claimRebate`/`pendingRebateOf`/`setReferrerRebateBps`）；删旧与按笔归因/Registry 记账在 Memeverse 工作区（未入 §1 基线；referral spec §13.2/§20；不登记行号） |
 | source.memeverse.glossary | `docs/GLOSSARY.md` @ `ff28c7d549ab803f8e48e0807a2c26575980e553` | Referral 词条（Referrer/Referee/Binding/firstTradeAt/Rebate/Discount，正文均指向 source.memeverse.referral 对应章节；Rebate in-kind 逐币累积不进国库=§8/§10、referrer=hookData 前 20 字节 packed=§3/§5；surface.referral）。词条与推荐返佣规格共用行内基线 |
 | source.memeverse.referral | `docs/spec/referral/README.md` @ `ff28c7d549ab803f8e48e0807a2c26575980e553` | 推荐返佣唯一真源（surface.referral、surface.verse Liquidity 分成说明）：绑定状态机 §4、按笔归因/首笔绑定/hookData §5、registrar §6、活跃/档位/epoch §7、分账/折扣/期限 §8、四路径资金流 §9、账本/领取 §10、按链独立（不含跨链同步）§11、Lens §12、接口/事件 §13/§14。该项使用行内独立规格基线，合约实现单独核验 |

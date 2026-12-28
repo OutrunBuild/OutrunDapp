@@ -1,8 +1,11 @@
 import type { ReactNode } from 'react'
 
+import Link from 'next/link'
+
 import type { Locale } from '@/lib/data/site-data'
 
 import { getCopy } from '../global/copy'
+import { localePath } from '../global/routes'
 
 /** Shared /portfolio page head: the title/sub block and the two header slots the connected
  *  view fills with the live signal strip (inside the text column) and the net-worth hero
@@ -26,6 +29,9 @@ export function PortfolioPageIntro({
           <span className="ax-fault-title__rip" data-dup={copy.title} aria-hidden="true" />
         </h1>
         <p>{copy.sub}</p>
+        <Link data-portfolio-airdrop-link href={localePath(locale, '/airdrop')}>
+          {copy.airdropCta}
+        </Link>
         {signalStrip}
       </div>
       {hero}

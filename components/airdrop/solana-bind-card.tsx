@@ -1,0 +1,403 @@
+'use client'
+
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+
+import { TxHashLink } from '@/components/global/tx-hash-link'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import {
+  buildBindingMessage, createDeadline, fetchAirdropSolanaAccount, postSolanaBinding,
+  randomNonceHex,
+} from '@/lib/airdrop/client'
+import { personalSignWithProvider, type AirdropEip1193Provider } from '@/lib/airdrop/evm'
+import {
+  connectPhantomWallet, discoverPhantomWallet, signPhantomMessage,
+  type PhantomAccount, type PhantomWallet,
+} from '@/lib/airdrop/phantom'
+import type { AirdropConfig, AirdropSolanaAccount } from '@/lib/airdrop/types'
+import {
+  errorCodeDataState, isAlertErrorCode, normalizeAirdropError, type AirdropUiError,
+} from '@/lib/airdrop/ui-state'
+import type { Locale } from '@/lib/data/site-data'
+
+import {
+  bindDataState, createUiError, errorDetail, flowErrorPhase, missingWalletError,
+  type AirdropCopy, type BindPhase,
+} from './airdrop-helpers'
+
+type PhantomState =
+  | { status: 'idle' }
+  | { status: 'connecting' }
+  | { status: 'connected'; account: PhantomAccount }
+  | { status: 'unavailable' }
+  | { status: 'error'; error: AirdropUiError }
+
+interface SolanaBindCardProps {
+  locale: Locale
+  copy: AirdropCopy
+  config: AirdropConfig
+  connectedAddress: string | null
+  loadAccount: (address: string) => Promise<void>
+  onRegisterPhantomRefresh: (refresh: (() => Promise<void>) | null) => void
+  provider: () => AirdropEip1193Provider | null
+  resetKey: string
+}
+
+export function SolanaBindCard({
+  locale, copy, config, connectedAddress, loadAccount, onRegisterPhantomRefresh,
+  provider, resetKey,
+}: SolanaBindCardProps) {
+  const [phantomState, setPhantomState] = useState<PhantomState>({ status: 'idle' })
+  const phantomWalletRef = useRef<PhantomWallet | null>(null)
+  const phantomAccountRef = useRef<PhantomAccount | null>(null)
+
+  const [solanaQuery, setSolanaQuery] = useState('')
+  const [solanaAccount, setSolanaAccount] = useState<AirdropSolanaAccount | null>(null)
+  const [solanaLoading, setSolanaLoading] = useState(false)
+  const [solanaError, setSolanaError] = useState<AirdropUiError | null>(null)
+  const [bindPhase, setBindPhase] = useState<BindPhase>('idle')
+  const [bindError, setBindError] = useState<AirdropUiError | null>(null)
+
+  const solanaRequestSeq = useRef(0)
+  const bindEpochRef = useRef(0)
+
+  useLayoutEffect(() => {
+    bindEpochRef.current += 1
+    setBindPhase('idle')
+    setBindError(null)
+  }, [resetKey])
+
+  useEffect(() => {
+    return () => {
+      bindEpochRef.current += 1
+      solanaRequestSeq.current += 1
+    }
+  }, [])
+
+  const loadSolanaAccount = useCallback(async (address: string) => {
+    const trimmed = address.trim()
+    if (trimmed.length === 0) return
+    const requestId = ++solanaRequestSeq.current
+    setSolanaLoading(true)
+    setSolanaError(null)
+    try {
+      const loaded = await fetchAirdropSolanaAccount(trimmed)
+      if (requestId !== solanaRequestSeq.current) return
+      setSolanaAccount(loaded)
+    } catch (error) {
+      if (requestId !== solanaRequestSeq.current) return
+      setSolanaError(normalizeAirdropError(error))
+      setSolanaAccount(null)
+    } finally {
+      if (requestId === solanaRequestSeq.current) setSolanaLoading(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    onRegisterPhantomRefresh(async () => {
+      if (phantomAccountRef.current === null) return
+      await loadSolanaAccount(phantomAccountRef.current.address)
+    })
+    return () => onRegisterPhantomRefresh(null)
+  }, [loadSolanaAccount, onRegisterPhantomRefresh])
+
+  const solanaWritesEnabled = config.solana.enabled && config.solana.claimChainId !== null
+  const bindablePhantom =
+    phantomState.status === 'connected' &&
+    solanaAccount !== null &&
+    phantomState.account.address === solanaAccount.solanaAddress
+      ? phantomState.account
+      : null
+  const phantomBindingMismatch =
+    phantomState.status === 'connected' &&
+    solanaAccount !== null &&
+    phantomState.account.address !== solanaAccount.solanaAddress
+
+  const handlePhantomConnect = useCallback(async () => {
+    setPhantomState({ status: 'connecting' })
+    setBindError(null)
+    setSolanaAccount(null)
+    setSolanaError(null)
+    solanaRequestSeq.current += 1
+    bindEpochRef.current += 1
+    setBindPhase('idle')
+    let wallet: PhantomWallet | null
+    try {
+      wallet = await discoverPhantomWallet()
+    } catch (error) {
+      setPhantomState({ status: 'error', error: normalizeAirdropError(error) })
+      return
+    }
+    if (wallet === null) {
+      setPhantomState({ status: 'unavailable' })
+      return
+    }
+    try {
+      const phantomAccountValue = await connectPhantomWallet(wallet)
+      phantomWalletRef.current = wallet
+      phantomAccountRef.current = phantomAccountValue
+      setPhantomState({ status: 'connected', account: phantomAccountValue })
+      setSolanaQuery(phantomAccountValue.address)
+      await loadSolanaAccount(phantomAccountValue.address)
+    } catch (error) {
+      phantomWalletRef.current = null
+      phantomAccountRef.current = null
+      setPhantomState({ status: 'error', error: normalizeAirdropError(error) })
+    }
+  }, [loadSolanaAccount])
+
+  const handleBindSolana = useCallback(async () => {
+    if (!solanaWritesEnabled) return
+    const epoch = bindEpochRef.current
+    const stale = (): boolean => bindEpochRef.current !== epoch
+    const evmProvider = provider()
+    const wallet = phantomWalletRef.current
+    const phantom = bindablePhantom
+    if (evmProvider === null || connectedAddress === null) {
+      setBindPhase('missing_wallet')
+      setBindError(missingWalletError(copy.connectEvmFirst))
+      return
+    }
+    if (wallet === null || phantom === null) {
+      if (phantomBindingMismatch) {
+        setBindPhase('failed')
+        setBindError(createUiError('ACCOUNT_MISMATCH', copy.phantomMismatch))
+      } else {
+        setBindPhase('missing_wallet')
+        setBindError(missingWalletError(copy.connectPhantomFirst))
+      }
+      return
+    }
+    if (config.solana.claimChainId === null) {
+      setBindPhase('failed')
+      setBindError(createUiError('CHAIN_NOT_SUPPORTED', copy.serviceError))
+      return
+    }
+    if (stale()) return
+    setBindError(null)
+    setBindPhase('signing')
+    try {
+      const nonce = randomNonceHex()
+      const deadline = createDeadline()
+      const message = buildBindingMessage({
+        appDomain: config.appDomain, environment: config.environment,
+        poolId: config.solana.poolId, solanaAddress: phantom.address,
+        evmAddress: connectedAddress, targetChainId: config.solana.claimChainId,
+        nonce, deadline,
+      })
+      const evmSignature = await personalSignWithProvider(evmProvider, connectedAddress, message)
+      if (stale()) return
+      const solanaSignature = await signPhantomMessage(wallet, phantom, message)
+      if (stale()) return
+      setBindPhase('submitting')
+      await postSolanaBinding({
+        poolId: config.solana.poolId, solanaAddress: phantom.address,
+        evmAddress: connectedAddress, targetChainId: config.solana.claimChainId,
+        appDomain: config.appDomain, environment: config.environment,
+        nonce, deadline, evmSignature, solanaSignature,
+      })
+      if (stale()) return
+      setBindPhase('succeeded')
+      await loadSolanaAccount(phantom.address)
+      if (stale()) return
+      await loadAccount(connectedAddress)
+      if (stale()) return
+    } catch (error) {
+      if (stale()) return
+      const normalized = normalizeAirdropError(error)
+      if (normalized.code === 'CHAIN_LOCK_CONFLICT' || normalized.code === 'SIGNER_UNAVAILABLE') {
+        await loadAccount(connectedAddress)
+        if (stale()) return
+      }
+      setBindPhase(flowErrorPhase(normalized))
+      setBindError(normalized)
+    }
+  }, [
+    bindablePhantom,
+    config,
+    connectedAddress,
+    copy.connectEvmFirst,
+    copy.connectPhantomFirst,
+    copy.phantomMismatch,
+    copy.serviceError,
+    loadAccount,
+    loadSolanaAccount,
+    phantomBindingMismatch,
+    provider,
+    solanaWritesEnabled,
+  ])
+
+  return (
+    <>
+      <h2>{copy.solanaTitle}</h2>
+      <p>{copy.solanaSub}</p>
+      {!solanaWritesEnabled ? <p role="status">{copy.statusUnavailableNote}</p> : null}
+      {phantomState.status !== 'connected' ? (
+        <Button
+          type="button"
+          data-airdrop-action="connect-phantom"
+          disabled={phantomState.status === 'connecting'}
+          onClick={() => void handlePhantomConnect()}
+        >
+          {phantomState.status === 'connecting' ? copy.phantomConnecting : copy.phantomConnect}
+        </Button>
+      ) : (
+        <p data-airdrop-phantom>
+          Phantom: <code>{phantomState.account.address}</code>
+        </p>
+      )}
+      {phantomState.status === 'unavailable' ? (
+        <p role="status" data-state="state.wallet.disconnected">
+          {copy.phantomUnavailable}
+        </p>
+      ) : null}
+      {phantomState.status === 'error' ? (
+        <p
+          role={isAlertErrorCode(phantomState.error.code) ? 'alert' : 'status'}
+          data-state={
+            phantomState.error.code === 'WALLET_REJECTED'
+              ? 'state.transaction.rejected'
+              : 'state.transaction.failed'
+          }
+          data-error-code={phantomState.error.code}
+        >
+          {errorDetail(copy, phantomState.error.code)}{' '}
+          <code>{phantomState.error.code}</code>
+        </p>
+      ) : null}
+      <label htmlFor="airdrop-solana-address">{copy.solanaAddressLabel}</label>
+      <Input
+        id="airdrop-solana-address"
+        value={solanaQuery}
+        placeholder={copy.solanaAddressPlaceholder}
+        onChange={(event) => setSolanaQuery(event.target.value)}
+      />
+      <Button
+        type="button"
+        data-airdrop-action="query-solana"
+        disabled={solanaLoading || solanaQuery.trim().length === 0}
+        onClick={() => void loadSolanaAccount(solanaQuery.trim())}
+      >
+        {solanaLoading ? copy.solanaQuerying : copy.solanaQuery}
+      </Button>
+      {solanaLoading ? <p data-state="state.data.loading">{copy.solanaQuerying}</p> : null}
+      {solanaError !== null ? (
+        <p
+          data-state={errorCodeDataState(solanaError.code)}
+          data-error-code={solanaError.code}
+          role={isAlertErrorCode(solanaError.code) ? 'alert' : 'status'}
+        >
+          {errorDetail(copy, solanaError.code)} <code>{solanaError.code}</code>
+        </p>
+      ) : null}
+      {solanaAccount ? (
+        <div data-airdrop-solana-account data-eligible={solanaAccount.eligible}>
+          {solanaAccount.eligible && solanaAccount.allocation ? (
+            <dl>
+              <dt>{copy.solanaEligible}</dt>
+              <dd>{copy.eligible}</dd>
+              <dt>{copy.amountLabel}</dt>
+              <dd>{solanaAccount.allocation.amountUsd}</dd>
+              <dt>{copy.amountWeiLabel}</dt>
+              <dd>{solanaAccount.allocation.amountWei}</dd>
+              <dt>{copy.tierLabel}</dt>
+              <dd>{solanaAccount.allocation.tier}</dd>
+              <dt>{copy.protocolsLabel}</dt>
+              <dd>{solanaAccount.allocation.protocols.join(', ') || '—'}</dd>
+              <dt>{copy.solanaClaimChain}</dt>
+              <dd>
+                {solanaAccount.binding?.claimChainId ??
+                  solanaAccount.voucher?.claimChainId ??
+                  config.solana.claimChainId ??
+                  '—'}
+              </dd>
+            </dl>
+          ) : (
+            <p data-state="state.data.empty">{copy.solanaNotEligible}</p>
+          )}
+          {solanaAccount.binding ? (
+            <div data-airdrop-binding data-airdrop-state="bound">
+              <h3>{copy.bound}</h3>
+              <p>
+                {copy.bindingEvm}: <code>{solanaAccount.binding.evmAddress}</code>
+              </p>
+              <p>
+                {copy.boundAt}: {solanaAccount.binding.boundAt}
+              </p>
+            </div>
+          ) : solanaAccount.eligible ? (
+            <div data-airdrop-bind>
+              <h3>{copy.bindingTitle}</h3>
+              {phantomBindingMismatch ? (
+                <p
+                  role="status"
+                  data-state="state.wallet.disconnected"
+                  data-error-code="ACCOUNT_MISMATCH"
+                >
+                  {copy.phantomMismatch}
+                </p>
+              ) : null}
+              <Button
+                type="button"
+                data-airdrop-action="bind-solana"
+                disabled={
+                  !solanaWritesEnabled ||
+                  bindablePhantom === null ||
+                  bindPhase === 'signing' ||
+                  bindPhase === 'submitting'
+                }
+                onClick={() => void handleBindSolana()}
+              >
+                {bindPhase === 'signing' || bindPhase === 'submitting'
+                  ? copy.binding
+                  : copy.bind}
+              </Button>
+            </div>
+          ) : null}
+          {solanaAccount.voucher !== null ? (
+            <div
+              data-airdrop-solana-voucher
+              data-voucher-status={solanaAccount.voucher.status}
+            >
+              <h3>{copy.voucherTitle}</h3>
+              <p>
+                {copy.voucherStatus}:{' '}
+                {solanaAccount.voucher.status === 'claimed' ? copy.voucherClaimed : copy.unclaimed}
+              </p>
+              <p>
+                voucherId: <code>{solanaAccount.voucher.voucherId}</code>
+              </p>
+              <p>
+                {copy.solanaClaimChain}: {solanaAccount.voucher.claimChainId}
+              </p>
+              {solanaAccount.voucher.txHash !== null ? (
+                <TxHashLink
+                  locale={locale}
+                  txHash={solanaAccount.voucher.txHash}
+                  txChainId={solanaAccount.voucher.claimChainId}
+                />
+              ) : null}
+            </div>
+          ) : null}
+          <div
+            data-state={bindDataState(bindPhase)}
+            data-error-code={bindError?.code ?? undefined}
+            aria-live="assertive"
+          >
+            {bindPhase === 'succeeded' ? <p>{copy.bound}</p> : null}
+            {bindPhase === 'signing' ? <p>{copy.signing}</p> : null}
+            {bindPhase === 'submitting' ? <p>{copy.submitting}</p> : null}
+            {bindError !== null ? (
+              <p
+                role={isAlertErrorCode(bindError.code) ? 'alert' : 'status'}
+                data-error-code={bindError.code}
+              >
+                {errorDetail(copy, bindError.code)} <code>{bindError.code}</code>
+              </p>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
+    </>
+  )
+}

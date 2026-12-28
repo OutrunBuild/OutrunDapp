@@ -143,6 +143,8 @@ describe('ChainSelectorDialog no-page-chain surfaces', () => {
     '/design-system',
     '/zh/design-system',
     '/design-system/tokens',
+    '/airdrop',
+    '/zh/airdrop',
   ])('renders nothing on %s', (path) => {
     nav.pathname = path;
     const { container } = render(createElement(ChainSelectorDialog, { locale: 'en', chains }));

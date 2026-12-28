@@ -81,6 +81,17 @@
 | 智能账户（EIP-7702） | 智能账户：在你自己的钱包地址上启用执行能力，不建新账户、不迁资产；每条链独立启用/替换/撤销 | Smart account (enable on your own address, per chain) | 每条链独立 |
 | 份额（消歧） | 三处「份额」必带限定词：**储蓄份额 / 收益库份额 / 创世份额** | savings / vault / genesis share | 消歧规则 |
 
+## G. 空投领取（Season 1）
+
+| 合约/机制术语 | zh 用户文案 | en 用户文案 | 备注 |
+|---|---|---|---|
+| crUUSD | crUUSD（Season 1 链上积分代币，1 crUUSD = 1 Credit，18 位精度） | crUUSD (Season 1 credit token, 1 crUUSD = 1 Credit, 18 decimals) | 不复用旧 cUUSD；页面不出现 cUUSD |
+| 资格快照（claim snapshot） | 资格快照：运营审核后冻结的可领取分配与 Merkle 根 | Eligibility snapshot | 只读导入，激活后永久不可替换 |
+| 领取链锁定（chain lock） | 领取链锁定：确认目标链后永久固定，不能改链重试 | Claim chain lock (permanent) | 跨链冲突展示只读信息 |
+| 领取凭证（Voucher） | 领取凭证：Solana 资格双签绑定后生成，每张独立在 Ethereum Sepolia 领取 crUUSD | Voucher | 不拆分、不合并、不改绑 |
+| Phantom | Phantom（Solana 钱包，仅 Wallet Standard） | Phantom | 只支持 Phantom，不提供其他 Solana 钱包 |
+| 领取（claim） | 领取：在选定的领取链上直接铸造 crUUSD | Claim | 链上直接铸造，无自动桥 |
+
 ## 用词规则（全站强制）
 
 1. 「到期」仅用于锁定期/预购窗口语境；CDP 仓位永远「无到期、随时可赎」。

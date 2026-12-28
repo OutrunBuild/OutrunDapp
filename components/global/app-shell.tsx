@@ -1,7 +1,7 @@
 import Image from 'next/image'
 import Link from 'next/link'
 import type { SVGProps } from 'react'
-import { Compass, Droplets, Home, PieChart, Users } from 'lucide-react'
+import { Compass, Droplets, Gift, Home, PieChart, Users } from 'lucide-react'
 
 import { ChainSelectorDialog } from './chain-selector-dialog'
 
@@ -39,6 +39,7 @@ const navItems = [
   // faucet: testnet faucet page; sidebar + mobile bottom bar follow all
   // available items (5 slots)
   { key: 'faucet', href: '/faucet', icon: Droplets, available: true },
+  { key: 'airdrop', href: '/airdrop', icon: Gift, available: true },
 ] as const
 
 // Portfolio is an account page (a bare login CTA before a wallet is connected): the sidebar and the
@@ -104,6 +105,7 @@ function MarketingHeader({
           { href: '/memeverse/launch', label: copy.common.create },
           { href: '/referral', label: copy.common.referral },
           { href: '/faucet', label: copy.common.faucet },
+          { href: '/airdrop', label: copy.common.airdrop },
         ].map((item, index) => (
           <Link className="marketing-nav__link" href={localePath(locale, item.href)} key={item.href}>
             {/* Terminal index number: decorative numbering, aria-hidden
@@ -218,7 +220,7 @@ export async function OutrunShell({
   children,
 }: ShellProps) {
   const copy = getCopy(locale)
-  // View-chain selector exposes only the 3 testnets (no mainnet options)
+  // View-chain selector exposes only the 3 testnets (no mainnet options).
   const chains = (await getChains()).filter((c) => c.env === 'testnet')
 
   if (current === 'home') {

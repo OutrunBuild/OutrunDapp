@@ -87,6 +87,10 @@
 | state.page.result | 页面级结果与后续操作 |
 | state.network.testnet | 测试网环境 |
 
+## Airdrop 页面状态
+
+`/airdrop` 复用上面的全局状态名；页面特有失败通过 `data-error-code` 暴露 Claim API 稳定错误码（如 `CHAIN_LOCK_CONFLICT`、`TX_PENDING`、`VOUCHER_ALREADY_USED`），不扩展全局状态枚举。
+
 ## 与视觉/组件层的关系
 
 - `components/design-system/state-matrix.md` 使用同一标识描述组件表现。提交与确认可共享展示，失败可细分为回滚或交易替换。

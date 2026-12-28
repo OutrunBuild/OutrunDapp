@@ -4,12 +4,17 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { OutrunShell } from '../../components/global/app-shell';
 
+const chainStub = vi.hoisted(() => ({ chains: [] as Array<{ chainId: number; env: string }> }));
+
 // The three header widgets (chain selector / wallet / locale menu) depend on
 // App Router and wallet context; none of them are subjects of the
 // nav-ownership semantics under test, so stub them out to finish SSR render
 // in a node environment.
 vi.mock('@/components/global/chain-selector-dialog', () => ({
-  ChainSelectorDialog: () => createElement('div', { 'data-testid': 'chain-stub' }),
+  ChainSelectorDialog: (props: { chains?: Array<{ chainId: number; env: string }> }) => {
+    chainStub.chains = props.chains ?? [];
+    return createElement('div', { 'data-testid': 'chain-stub' });
+  },
 }));
 vi.mock('@/components/global/wallet-control', () => ({
   WalletControl: () => createElement('div', { 'data-testid': 'wallet-stub' }),
@@ -33,7 +38,7 @@ vi.mock('next/headers', () => ({
 // 0 pixel diff), so assert at the SSR HTML layer here.
 async function renderShell(
   props: {
-    current?: 'home' | 'discover' | 'create' | 'referral' | 'faucet' | 'portfolio';
+    current?: 'home' | 'discover' | 'create' | 'referral' | 'faucet' | 'airdrop' | 'portfolio';
     locale?: 'en' | 'zh';
     connected?: boolean;
   } = {},
@@ -79,22 +84,24 @@ describe('OutrunShell nav-ownership semantics', () => {
 
   it('current="home": header four-entry nav + chain switcher + locale/wallet', async () => {
     const html = await renderShell({ current: 'home' });
-    expect(count(html, 'marketing-nav__link')).toBe(4);
+    expect(count(html, 'marketing-nav__link')).toBe(5);
     expect(html).toContain('>Explore<');
     expect(html).toContain('>Launch<');
     expect(html).toContain('>Referral<');
     expect(html).toContain('>Faucet<');
+    expect(html).toContain('>Airdrop<');
     expect(html).not.toContain('>Portfolio<');
     // Terminal index numbers: mono decorative numbering is
     // aria-hidden and stays out of the accessible name
-    expect(count(html, 'marketing-nav__index')).toBe(4);
-    expect(count(html, 'aria-hidden="true">0')).toBe(4);
+    expect(count(html, 'marketing-nav__index')).toBe(5);
+    expect(count(html, 'aria-hidden="true">0')).toBe(5);
     // Order guard: indexes map 1:1 to entries (Launch=02, same order as
-    // sidebar navItems), Explore→Launch→Referral→Faucet
+    // sidebar navItems), Explore→Launch→Referral→Faucet→Airdrop
     expect(html).toContain('aria-hidden="true">01</span>Explore');
     expect(html).toContain('aria-hidden="true">02</span>Launch');
     expect(html).toContain('aria-hidden="true">03</span>Referral');
     expect(html).toContain('aria-hidden="true">04</span>Faucet');
+    expect(html).toContain('aria-hidden="true">05</span>Airdrop');
     expect(html).toContain('data-testid="chain-stub"');
     expect(html).toContain('data-testid="locale-stub"');
     expect(html).toContain('data-testid="wallet-stub"');
@@ -128,16 +135,16 @@ describe('OutrunShell nav-ownership semantics', () => {
     expect(desktop).toContain('href="/portfolio"');
     expect(mobile).toContain('href="/portfolio"');
     expect(mobile).toContain('>Portfolio<');
-    expect(sidebarItems(html)).toBe(6);
-    expect(count(mobile, '<a ')).toBe(6);
+    expect(sidebarItems(html)).toBe(7);
+    expect(count(mobile, '<a ')).toBe(7);
   });
 
   it('disconnected: sidebar and bottom bar keep five items and no Portfolio', async () => {
     const html = await renderShell({ current: 'discover' });
     expect(html).not.toContain('href="/portfolio"');
     expect(html).not.toContain('>Portfolio<');
-    expect(sidebarItems(html)).toBe(5);
-    expect(count(html.split('mobile-navigation')[1], '<a ')).toBe(5);
+    expect(sidebarItems(html)).toBe(6);
+    expect(count(html.split('mobile-navigation')[1], '<a ')).toBe(6);
   });
 
   it('current="portfolio": one active state each in the sidebar item and the mobile slot', async () => {
@@ -157,5 +164,17 @@ describe('OutrunShell nav-ownership semantics', () => {
     const [desktop, mobile] = html.split('mobile-navigation');
     expect(desktop).toContain('>资产组合<');
     expect(mobile).toContain('>资产组合<');
+  });
+
+  it('passes the full testnet chain set to /airdrop like every other surface', async () => {
+    await renderShell({ current: 'airdrop' });
+    const airdropChains = chainStub.chains.filter((chain) => chain.env === 'testnet');
+    expect(airdropChains.map((chain) => Number(chain.chainId)).sort((a, b) => a - b)).toEqual([
+      84532, 421614, 11155111,
+    ]);
+    await renderShell({ current: 'discover' });
+    expect(chainStub.chains.map((chain) => Number(chain.chainId)).sort((a, b) => a - b)).toEqual(
+      airdropChains.map((chain) => Number(chain.chainId)).sort((a, b) => a - b),
+    );
   });
 });
