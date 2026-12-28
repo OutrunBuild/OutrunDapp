@@ -3,17 +3,26 @@ import {
   airdropJsonResponse,
   enforceAirdropRateLimit,
   readAirdropJsonBody,
+  resolveAirdropCallerKey,
+  resolveAirdropRequestId,
 } from '@/lib/airdrop/route';
 import { authorizeAirdropMerkle } from '@/lib/airdrop/server';
 
 export const dynamic = 'force-dynamic';
 
 export async function POST(request: Request): Promise<Response> {
+  const requestId = resolveAirdropRequestId(request);
   try {
-    enforceAirdropRateLimit(request, 'merkle-authorize');
-    const body = await readAirdropJsonBody(request);
-    return airdropJsonResponse(await authorizeAirdropMerkle(body));
+    await enforceAirdropRateLimit(request, 'merkle-authorize', { isWrite: true, requestId });
+    const body = await readAirdropJsonBody(request, requestId);
+    const clientIp = resolveAirdropCallerKey(request);
+    return airdropJsonResponse(
+      await authorizeAirdropMerkle(body, { requestId, clientIp }),
+      200,
+      {},
+      requestId,
+    );
   } catch (error) {
-    return airdropErrorJson(error);
+    return airdropErrorJson(error, requestId);
   }
 }

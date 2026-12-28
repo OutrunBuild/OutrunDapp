@@ -4,6 +4,43 @@ type Bucket = { start: number; count: number };
 
 const buckets = new Map<string, Bucket>();
 const MAX_BUCKETS = 10_000;
+const DEFAULT_PER_IP_MAX = 60;
+const DEFAULT_WINDOW_MS = 60_000;
+const DEFAULT_REDIS_TIMEOUT_MS = 2_000;
+
+function isLoopbackHostname(hostname: string): boolean {
+  const normalized = hostname.trim().toLowerCase();
+  return (
+    normalized === 'localhost' ||
+    normalized === '127.0.0.1' ||
+    normalized === '::1' ||
+    normalized === '[::1]'
+  );
+}
+
+export class AirdropRateLimitBackendError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'AirdropRateLimitBackendError';
+  }
+}
+
+const ATOMIC_FIXED_WINDOW_LUA = `
+local key = KEYS[1]
+local maxv = tonumber(ARGV[1])
+local win = tonumber(ARGV[2])
+local cur = tonumber(redis.call('GET', key) or '0')
+if cur + 1 > maxv then
+  local ttl = tonumber(redis.call('PTTL', key))
+  if ttl < 1 then ttl = win end
+  return {0, math.ceil(ttl / 1000)}
+end
+local nextv = redis.call('INCR', key)
+if nextv == 1 then
+  redis.call('PEXPIRE', key, win)
+end
+return {1, 0}
+`;
 
 function prune(timestamp: number, windowMs: number): void {
   for (const [key, bucket] of buckets) {
@@ -33,6 +70,7 @@ export interface RateLimitOptions {
   max?: number;
   windowMs?: number;
   now?: () => number;
+  fetchImpl?: typeof fetch;
 }
 
 export function checkAirdropRateLimit(
@@ -42,8 +80,11 @@ export function checkAirdropRateLimit(
   allowed: boolean;
   retryAfterSeconds: number;
 } {
-  const envMax = positiveIntFromEnv(process.env.AIRDROP_PROXY_RATE_LIMIT_MAX, 120);
-  const envWindowMs = positiveIntFromEnv(process.env.AIRDROP_PROXY_RATE_WINDOW_MS, 60_000);
+  const envMax = positiveIntFromEnv(process.env.AIRDROP_PROXY_RATE_LIMIT_MAX, DEFAULT_PER_IP_MAX);
+  const envWindowMs = positiveIntFromEnv(
+    process.env.AIRDROP_PROXY_RATE_WINDOW_MS,
+    DEFAULT_WINDOW_MS,
+  );
   const max = positiveFinite(options.max, envMax);
   const windowMs = positiveFinite(options.windowMs, envWindowMs);
   const now = options.now ?? (() => Date.now());
@@ -65,6 +106,93 @@ export function checkAirdropRateLimit(
   }
   current.count += 1;
   return { allowed: true, retryAfterSeconds: 0 };
+}
+
+export function isDistributedAirdropRateLimitConfigured(): boolean {
+  const url = process.env.AIRDROP_RATE_LIMIT_REDIS_REST_URL?.trim() ?? '';
+  const token = process.env.AIRDROP_RATE_LIMIT_REDIS_REST_TOKEN?.trim() ?? '';
+  return url.length > 0 || token.length > 0;
+}
+
+export async function checkAirdropRateLimitAsync(
+  key: string,
+  options: RateLimitOptions = {},
+): Promise<{
+  allowed: boolean;
+  retryAfterSeconds: number;
+}> {
+  const redisUrl = process.env.AIRDROP_RATE_LIMIT_REDIS_REST_URL?.trim() ?? '';
+  const redisToken = process.env.AIRDROP_RATE_LIMIT_REDIS_REST_TOKEN?.trim() ?? '';
+  if (redisUrl.length === 0 && redisToken.length === 0) {
+    return checkAirdropRateLimit(key, options);
+  }
+  if (redisUrl.length === 0 || redisToken.length === 0) {
+    throw new AirdropRateLimitBackendError('Incomplete Redis rate limit configuration');
+  }
+  let parsedRedisUrl: URL;
+  try {
+    parsedRedisUrl = new URL(redisUrl);
+  } catch {
+    throw new AirdropRateLimitBackendError('Redis rate limit store URL is invalid');
+  }
+  if (
+    parsedRedisUrl.protocol !== 'https:' &&
+    !(parsedRedisUrl.protocol === 'http:' && isLoopbackHostname(parsedRedisUrl.hostname))
+  ) {
+    throw new AirdropRateLimitBackendError(
+      'Redis rate limit store must use HTTPS unless it targets loopback',
+    );
+  }
+  const envMax = positiveIntFromEnv(process.env.AIRDROP_PROXY_RATE_LIMIT_MAX, DEFAULT_PER_IP_MAX);
+  const envWindowMs = positiveIntFromEnv(
+    process.env.AIRDROP_PROXY_RATE_WINDOW_MS,
+    DEFAULT_WINDOW_MS,
+  );
+  const max = Math.ceil(positiveFinite(options.max, envMax));
+  const windowMs = Math.ceil(positiveFinite(options.windowMs, envWindowMs));
+  const normalizedKey = `outrun:dapp:rl:${key.length > 200 ? key.slice(0, 200) : key}`;
+  const fetchImpl = options.fetchImpl ?? fetch;
+  let response: Response;
+  try {
+    response = await fetchImpl(redisUrl.replace(/\/+$/, ''), {
+      method: 'POST',
+      headers: {
+        authorization: `Bearer ${redisToken}`,
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify([
+        'EVAL',
+        ATOMIC_FIXED_WINDOW_LUA,
+        1,
+        normalizedKey,
+        String(max),
+        String(windowMs),
+      ]),
+      cache: 'no-store',
+      signal: AbortSignal.timeout(DEFAULT_REDIS_TIMEOUT_MS),
+    });
+  } catch {
+    throw new AirdropRateLimitBackendError('Redis rate limit store request failed');
+  }
+  let body: unknown;
+  try {
+    body = await response.json();
+  } catch {
+    throw new AirdropRateLimitBackendError('Redis rate limit store returned invalid JSON');
+  }
+  if (!response.ok || body === null || typeof body !== 'object' || 'error' in body) {
+    throw new AirdropRateLimitBackendError('Redis rate limit store rejected command');
+  }
+  const result = (body as { result?: unknown }).result;
+  if (!Array.isArray(result) || result.length < 2) {
+    throw new AirdropRateLimitBackendError('Redis rate limit store returned unexpected result');
+  }
+  const allowed = Number(result[0]) === 1;
+  const retryAfter = Number(result[1]);
+  return {
+    allowed,
+    retryAfterSeconds: allowed ? 0 : Math.max(1, Number.isFinite(retryAfter) ? retryAfter : 1),
+  };
 }
 
 export function resetAirdropRateLimit(): void {

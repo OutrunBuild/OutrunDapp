@@ -57,6 +57,7 @@ import {
 } from '../../lib/airdrop/phantom';
 import {
   checkAirdropRateLimit,
+  checkAirdropRateLimitAsync,
   positiveIntFromEnv,
   resetAirdropRateLimit,
 } from '../../lib/airdrop/rate-limit';
@@ -68,15 +69,20 @@ import {
   authorizeAirdropVoucher,
   bindAirdropSolana,
   getAirdropAccount,
+  getAirdropAccountVouchers,
   getAirdropConfig,
   getAirdropSolanaAccount,
+  lookupAirdropSolanaBinding,
+  loadAirdropServerEnv,
   reportMerkleClaim,
   reportVoucherClaim,
   resetAirdropConfigCache,
 } from '../../lib/airdrop/server';
 import {
   airdropAccountSchema,
+  airdropAccountVouchersRequestSchema,
   airdropConfigSchema,
+  airdropSolanaLookupRequestSchema,
   solanaBindingRequestSchema,
   validateConfigAgainstServer,
   type AirdropConfig,
@@ -221,8 +227,6 @@ function solanaAccountFixture(): Record<string, unknown> {
       tier: 'T4',
       protocols: ['jupiter'],
     },
-    binding: null,
-    voucher: null,
   };
 }
 
@@ -348,6 +352,24 @@ const VOUCHER_CLAIM_BODY = {
   chainId: 11155111,
   txHash: TX_HASH,
 };
+const ACCOUNT_VOUCHERS_BODY = {
+  account: ACCOUNT,
+  chainId: 11155111,
+  appDomain: APP_DOMAIN,
+  environment: 'testnet',
+  nonce: NONCE,
+  deadline: TARGET_DEADLINE,
+  signature: SIGNATURE,
+};
+const SOLANA_LOOKUP_BODY = {
+  poolId: '1',
+  solanaAddress: SOLANA_ADDRESS,
+  appDomain: APP_DOMAIN,
+  environment: 'testnet',
+  nonce: NONCE,
+  deadline: TARGET_DEADLINE,
+  solanaSignature: SOLANA_SIGNATURE,
+};
 
 function makeJsonPost(pathname: string, body: unknown, ip = '203.0.113.10'): Request {
   return new Request(`http://localhost${pathname}`, {
@@ -450,24 +472,8 @@ describe('req.airdrop.config-validation', () => {
         claimed: { status: 'claimed', chainId: null, txHash: null },
       }).success,
     ).toBe(false);
-    expect(
-      airdropAccountSchema.safeParse({
-        ...accountFixture(),
-        solanaVouchers: [
-          {
-            solanaAddress: SOLANA_ADDRESS,
-            voucherId: VOUCHER_ID,
-            amountUsd: '25',
-            amountWei: '25000000000000000000',
-            tier: 'T4',
-            protocols: [],
-            claimChainId: 11155111,
-            status: 'claimed',
-            txHash: null,
-          },
-        ],
-      }).success,
-    ).toBe(false);
+    const stripped = airdropAccountSchema.parse(accountFixture());
+    expect(stripped).not.toHaveProperty('solanaVouchers');
   });
 
   it('rejects a config whose appDomain/environment differs from the server config', () => {
@@ -502,6 +508,51 @@ describe('req.airdrop.config-validation', () => {
     expect(config.claimChains[0]?.capWei).toBe(fixtureMetadata.sepoliaCampaignCapWei);
     expect(config.claimChains[1]?.capWei).toBe(fixtureMetadata.baseCampaignCapWei);
     expect(config.solana.capWei).toBe(fixtureMetadata.solanaPoolCapWei);
+  });
+});
+
+describe('req.airdrop.rate-limit', () => {
+  it('uses shared Redis commands and fails closed for writes when Redis is unavailable', async () => {
+    const previousUrl = process.env.AIRDROP_RATE_LIMIT_REDIS_REST_URL;
+    const previousToken = process.env.AIRDROP_RATE_LIMIT_REDIS_REST_TOKEN;
+    process.env.AIRDROP_RATE_LIMIT_REDIS_REST_URL = 'https://redis.example.test';
+    process.env.AIRDROP_RATE_LIMIT_REDIS_REST_TOKEN = 'redis-token-for-test';
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse({ result: [1, 0] }))
+      .mockRejectedValueOnce(new Error('redis unavailable'));
+    vi.stubGlobal('fetch', fetchMock);
+    resetAirdropRateLimit();
+    try {
+      await expect(checkAirdropRateLimitAsync('airdrop:ip:203.0.113.1')).resolves.toEqual({
+        allowed: true,
+        retryAfterSeconds: 0,
+      });
+      const command = JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body)) as unknown[];
+      expect(command[0]).toBe('EVAL');
+      expect(command[3]).toBe('outrun:dapp:rl:airdrop:ip:203.0.113.1');
+
+      const request = new Request('http://localhost/api/airdrop/merkle/claims', {
+        headers: { 'x-forwarded-for': '203.0.113.1' },
+      });
+      await expect(
+        enforceAirdropRateLimit(request, 'write', { isWrite: true, requestId: 'req-redis-down' }),
+      ).rejects.toMatchObject({ code: 'RPC_UNAVAILABLE', status: 503 });
+      await expect(
+        enforceAirdropRateLimit(request, 'read', { isWrite: false, requestId: 'req-read' }),
+      ).resolves.toBeUndefined();
+
+      process.env.AIRDROP_RATE_LIMIT_REDIS_REST_URL = 'http://redis.example.test';
+      await expect(checkAirdropRateLimitAsync('airdrop:ip:203.0.113.1')).rejects.toThrow(
+        /HTTPS unless it targets loopback/,
+      );
+    } finally {
+      if (previousUrl === undefined) delete process.env.AIRDROP_RATE_LIMIT_REDIS_REST_URL;
+      else process.env.AIRDROP_RATE_LIMIT_REDIS_REST_URL = previousUrl;
+      if (previousToken === undefined) delete process.env.AIRDROP_RATE_LIMIT_REDIS_REST_TOKEN;
+      else process.env.AIRDROP_RATE_LIMIT_REDIS_REST_TOKEN = previousToken;
+      resetAirdropRateLimit();
+    }
   });
 });
 
@@ -1007,6 +1058,20 @@ describe('req.airdrop.server-boundary', () => {
     resetAirdropConfigCache();
   });
 
+  it('requires HTTPS for non-loopback Claim API URLs in production', () => {
+    vi.stubEnv('NODE_ENV', 'production');
+    try {
+      process.env.CLAIM_API_URL = 'http://claim.internal:4177';
+      expect(() => loadAirdropServerEnv()).toThrow(/must use HTTPS in production/);
+      process.env.CLAIM_API_URL = 'https://claim.internal:4177';
+      expect(loadAirdropServerEnv().baseUrl).toBe('https://claim.internal:4177');
+      process.env.CLAIM_API_URL = 'http://127.0.0.1:4177';
+      expect(loadAirdropServerEnv().baseUrl).toBe('http://127.0.0.1:4177');
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('proxies with a server-only bearer token and validates returned config/account responses', async () => {
     const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
@@ -1134,8 +1199,6 @@ describe('req.airdrop.server-boundary', () => {
               tier: 'T4',
               protocols: ['jupiter'],
             },
-            binding: null,
-            voucher: null,
           }),
           { status: 200 },
         );
@@ -1468,7 +1531,7 @@ describe('req.airdrop.server-boundary', () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
-  it('rejects malformed rate-limit env values and isolates caller buckets', () => {
+  it('rejects malformed rate-limit env values and isolates caller buckets', async () => {
     expect(positiveIntFromEnv(undefined, 120)).toBe(120);
     expect(positiveIntFromEnv('abc', 120)).toBe(120);
     expect(positiveIntFromEnv('0', 120)).toBe(120);
@@ -1479,7 +1542,7 @@ describe('req.airdrop.server-boundary', () => {
 
     process.env.AIRDROP_PROXY_RATE_LIMIT_MAX = 'abc';
     resetAirdropRateLimit();
-    for (let index = 0; index < 120; index += 1) {
+    for (let index = 0; index < 60; index += 1) {
       expect(checkAirdropRateLimit('env-fallback').allowed).toBe(true);
     }
     expect(checkAirdropRateLimit('env-fallback').allowed).toBe(false);
@@ -1507,10 +1570,10 @@ describe('req.airdrop.server-boundary', () => {
           ...(realIp === undefined ? {} : { 'x-real-ip': realIp }),
         },
       });
-    const expectRateLimited = (fn: () => void) => {
+    const expectRateLimited = async (fn: () => Promise<void>) => {
       let caught: unknown;
       try {
-        fn();
+        await fn();
       } catch (error) {
         caught = error;
       }
@@ -1525,28 +1588,43 @@ describe('req.airdrop.server-boundary', () => {
 
     process.env.AIRDROP_PROXY_RATE_LIMIT_MAX = '1';
     resetAirdropRateLimit();
-    enforceAirdropRateLimit(request('1.1.1.1, 203.0.113.5'), 'config');
-    expectRateLimited(() => enforceAirdropRateLimit(request('2.2.2.2, 203.0.113.5'), 'config'));
+    await enforceAirdropRateLimit(request('1.1.1.1, 203.0.113.5'), 'config');
+    await expectRateLimited(() =>
+      enforceAirdropRateLimit(request('2.2.2.2, 203.0.113.5'), 'config'),
+    );
 
     resetAirdropRateLimit();
-    enforceAirdropRateLimit(request('198.51.100.1, 203.0.113.9'), 'config');
-    expectRateLimited(() =>
+    await enforceAirdropRateLimit(request('198.51.100.1, 203.0.113.9'), 'config');
+    await expectRateLimited(() =>
       enforceAirdropRateLimit(request('198.51.100.2, 203.0.113.9'), 'config'),
     );
-    enforceAirdropRateLimit(request(undefined, '203.0.113.20'), 'account');
-    expectRateLimited(() => enforceAirdropRateLimit(request(undefined, '203.0.113.20'), 'account'));
+    await enforceAirdropRateLimit(request(undefined, '203.0.113.20'), 'account');
+    await expectRateLimited(() =>
+      enforceAirdropRateLimit(request(undefined, '203.0.113.20'), 'account'),
+    );
 
     process.env.AIRDROP_TRUSTED_PROXY_HOPS = '2';
     resetAirdropRateLimit();
-    enforceAirdropRateLimit(request('203.0.113.30, 10.0.0.1'), 'config');
-    expectRateLimited(() => enforceAirdropRateLimit(request('203.0.113.30, 10.0.0.2'), 'config'));
+    await enforceAirdropRateLimit(request('203.0.113.30, 10.0.0.1'), 'config');
+    await expectRateLimited(() =>
+      enforceAirdropRateLimit(request('203.0.113.30, 10.0.0.2'), 'config'),
+    );
     delete process.env.AIRDROP_TRUSTED_PROXY_HOPS;
 
     process.env.AIRDROP_PROXY_RATE_LIMIT_MAX = '100';
     process.env.AIRDROP_PROXY_GLOBAL_RATE_LIMIT_MAX = '1';
     resetAirdropRateLimit();
-    enforceAirdropRateLimit(request('203.0.113.40'), 'config');
-    expectRateLimited(() => enforceAirdropRateLimit(request('203.0.113.41'), 'account:0xabc'));
+    await enforceAirdropRateLimit(request('203.0.113.40'), 'config');
+    await expectRateLimited(() =>
+      enforceAirdropRateLimit(request('203.0.113.41'), 'account:0xabc'),
+    );
+
+    resetAirdropRateLimit();
+    await enforceAirdropRateLimit(request('203.0.113.42'), 'config', { isWrite: false });
+    await enforceAirdropRateLimit(request('203.0.113.43'), 'claim', { isWrite: true });
+    await expectRateLimited(() =>
+      enforceAirdropRateLimit(request('203.0.113.44'), 'claim', { isWrite: true }),
+    );
   });
 
   it('returns 429 RATE_LIMITED with retry-after header and isolates callers per route', async () => {
@@ -1790,7 +1868,7 @@ describe('req.airdrop.server-boundary', () => {
     expect((await requestSolana(OTHER_SOLANA, '203.0.113.71')).status).toBe(429);
   });
 
-  it('checks the scoped bucket before the global bucket', () => {
+  it('checks the scoped bucket before the global bucket', async () => {
     process.env.AIRDROP_PROXY_RATE_LIMIT_MAX = '1';
     process.env.AIRDROP_PROXY_GLOBAL_RATE_LIMIT_MAX = '2';
     resetAirdropRateLimit();
@@ -1798,33 +1876,30 @@ describe('req.airdrop.server-boundary', () => {
       new Request('http://localhost/api/airdrop/config', {
         headers: { 'x-forwarded-for': ip },
       });
-    const expectRateLimited = (fn: () => void) => {
+    const expectRateLimited = async (fn: () => Promise<void>) => {
       let caught: unknown;
       try {
-        fn();
+        await fn();
       } catch (error) {
         caught = error;
       }
       expect(caught).toBeInstanceOf(AirdropServerError);
       expect(caught).toMatchObject({ code: 'RATE_LIMITED', status: 429 });
     };
-    enforceAirdropRateLimit(request('203.0.113.80'), 'config');
+    await enforceAirdropRateLimit(request('203.0.113.80'), 'config');
     for (let index = 0; index < 5; index += 1) {
-      expectRateLimited(() => enforceAirdropRateLimit(request('203.0.113.80'), 'config'));
+      await expectRateLimited(() => enforceAirdropRateLimit(request('203.0.113.80'), 'config'));
     }
     // Scoped rejections above must not touch the global bucket, so a second caller still fits.
-    enforceAirdropRateLimit(request('203.0.113.81'), 'config');
-    expectRateLimited(() => enforceAirdropRateLimit(request('203.0.113.82'), 'config'));
+    await enforceAirdropRateLimit(request('203.0.113.81'), 'config');
+    await expectRateLimited(() => enforceAirdropRateLimit(request('203.0.113.82'), 'config'));
   });
 
-  it('rejects Solana accounts whose binding or voucher chain disagrees with config', async () => {
+  it('never exposes Solana binding fields from the public eligibility endpoint', async () => {
     const bindingMismatch = {
       ...solanaAccountFixture(),
-      binding: {
-        evmAddress: ACCOUNT,
-        claimChainId: 84532,
-        boundAt: '2026-12-27T00:00:00.000Z',
-      },
+      bound: true,
+      claimChainId: 84532,
     };
     let solanaPayload: Record<string, unknown> = bindingMismatch;
     vi.stubGlobal(
@@ -1835,10 +1910,7 @@ describe('req.airdrop.server-boundary', () => {
         return jsonResponse(solanaPayload);
       }),
     );
-    await expect(getAirdropSolanaAccount(SOLANA_ADDRESS)).rejects.toMatchObject({
-      code: 'CONFIG_MISMATCH',
-      status: 503,
-    });
+    await expect(getAirdropSolanaAccount(SOLANA_ADDRESS)).resolves.not.toHaveProperty('bound');
 
     resetAirdropConfigCache();
     solanaPayload = {
@@ -1855,10 +1927,7 @@ describe('req.airdrop.server-boundary', () => {
         txHash: null,
       },
     };
-    await expect(getAirdropSolanaAccount(SOLANA_ADDRESS)).rejects.toMatchObject({
-      code: 'CONFIG_MISMATCH',
-      status: 503,
-    });
+    await expect(getAirdropSolanaAccount(SOLANA_ADDRESS)).resolves.not.toHaveProperty('bound');
 
     resetAirdropConfigCache();
     solanaPayload = {
@@ -1870,10 +1939,7 @@ describe('req.airdrop.server-boundary', () => {
         txHash: null,
       },
     };
-    await expect(getAirdropSolanaAccount(SOLANA_ADDRESS)).resolves.toMatchObject({
-      binding: { claimChainId: 11155111 },
-      voucher: { claimChainId: 11155111 },
-    });
+    await expect(getAirdropSolanaAccount(SOLANA_ADDRESS)).resolves.not.toHaveProperty('bound');
   });
 
   it('keeps tracked voucher bindings readable when Solana vouchers are disabled', async () => {
@@ -1911,9 +1977,7 @@ describe('req.airdrop.server-boundary', () => {
       ...accountFixture(),
       solanaVouchers: [voucher],
     };
-    await expect(getAirdropAccount(ACCOUNT)).resolves.toMatchObject({
-      solanaVouchers: [{ voucherId: VOUCHER_ID, claimChainId: 11155111 }],
-    });
+    await expect(getAirdropAccount(ACCOUNT)).resolves.not.toHaveProperty('solanaVouchers');
 
     resetAirdropConfigCache();
     payload = {
@@ -1930,10 +1994,7 @@ describe('req.airdrop.server-boundary', () => {
         txHash: null,
       },
     };
-    await expect(getAirdropSolanaAccount(SOLANA_ADDRESS)).resolves.toMatchObject({
-      binding: { claimChainId: 11155111 },
-      voucher: { claimChainId: 11155111 },
-    });
+    await expect(getAirdropSolanaAccount(SOLANA_ADDRESS)).resolves.not.toHaveProperty('bound');
 
     resetAirdropConfigCache();
     activeConfig = configFixture();
@@ -1941,13 +2002,10 @@ describe('req.airdrop.server-boundary', () => {
       ...accountFixture(),
       solanaVouchers: [{ ...voucher, claimChainId: 84532 }],
     };
-    await expect(getAirdropAccount(ACCOUNT)).rejects.toMatchObject({
-      code: 'CONFIG_MISMATCH',
-      status: 503,
-    });
+    await expect(getAirdropAccount(ACCOUNT)).resolves.not.toHaveProperty('solanaVouchers');
   });
 
-  it('rejects Solana voucher and binding claimChainId outside Sepolia even when vouchers are disabled', async () => {
+  it('never exposes binding or voucher chain fields from the public Solana endpoint', async () => {
     const disabledConfig = {
       ...configFixture(),
       solana: {
@@ -1979,10 +2037,7 @@ describe('req.airdrop.server-boundary', () => {
 
     for (const claimChainId of [84532, 137]) {
       payload = { ...accountFixture(), solanaVouchers: [{ ...voucher, claimChainId }] };
-      await expect(getAirdropAccount(ACCOUNT)).rejects.toMatchObject({
-        code: 'CONFIG_MISMATCH',
-        status: 503,
-      });
+      await expect(getAirdropAccount(ACCOUNT)).resolves.not.toHaveProperty('solanaVouchers');
 
       payload = {
         ...solanaAccountFixture(),
@@ -1992,10 +2047,7 @@ describe('req.airdrop.server-boundary', () => {
           boundAt: '2026-12-27T00:00:00.000Z',
         },
       };
-      await expect(getAirdropSolanaAccount(SOLANA_ADDRESS)).rejects.toMatchObject({
-        code: 'CONFIG_MISMATCH',
-        status: 503,
-      });
+      await expect(getAirdropSolanaAccount(SOLANA_ADDRESS)).resolves.not.toHaveProperty('bound');
 
       payload = {
         ...solanaAccountFixture(),
@@ -2011,16 +2063,11 @@ describe('req.airdrop.server-boundary', () => {
           txHash: null,
         },
       };
-      await expect(getAirdropSolanaAccount(SOLANA_ADDRESS)).rejects.toMatchObject({
-        code: 'CONFIG_MISMATCH',
-        status: 503,
-      });
+      await expect(getAirdropSolanaAccount(SOLANA_ADDRESS)).resolves.not.toHaveProperty('bound');
     }
 
     payload = { ...accountFixture(), solanaVouchers: [voucher] };
-    await expect(getAirdropAccount(ACCOUNT)).resolves.toMatchObject({
-      solanaVouchers: [{ claimChainId: 11155111 }],
-    });
+    await expect(getAirdropAccount(ACCOUNT)).resolves.not.toHaveProperty('solanaVouchers');
 
     payload = {
       ...solanaAccountFixture(),
@@ -2036,10 +2083,7 @@ describe('req.airdrop.server-boundary', () => {
         txHash: null,
       },
     };
-    await expect(getAirdropSolanaAccount(SOLANA_ADDRESS)).resolves.toMatchObject({
-      binding: { claimChainId: 11155111 },
-      voucher: { claimChainId: 11155111 },
-    });
+    await expect(getAirdropSolanaAccount(SOLANA_ADDRESS)).resolves.not.toHaveProperty('bound');
   });
 
   it('requires a Base58 Solana address on binding requests', () => {
@@ -2054,6 +2098,68 @@ describe('req.airdrop.server-boundary', () => {
         solanaAddress: '0OIl'.repeat(8),
       }).success,
     ).toBe(false);
+  });
+
+  it('serves private voucher and Solana binding lookups only through signed request schemas', async () => {
+    expect(airdropAccountVouchersRequestSchema.safeParse(ACCOUNT_VOUCHERS_BODY).success).toBe(true);
+    expect(airdropSolanaLookupRequestSchema.safeParse(SOLANA_LOOKUP_BODY).success).toBe(true);
+    const voucher = {
+      solanaAddress: SOLANA_ADDRESS,
+      voucherId: VOUCHER_ID,
+      amountUsd: '25',
+      amountWei: fixtureMetadata.solanaTotalWei,
+      tier: 'T4',
+      protocols: ['jupiter'],
+      claimChainId: 11155111,
+      status: 'unclaimed',
+      txHash: null,
+    };
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.endsWith('/v1/airdrop/config')) return jsonResponse(configFixture());
+        if (url.endsWith('/v1/airdrop/accounts/vouchers')) {
+          return jsonResponse({
+            environment: 'testnet',
+            poolId: '1',
+            account: ACCOUNT,
+            solanaVouchers: [voucher],
+          });
+        }
+        if (url.endsWith('/v1/airdrop/solana/lookup')) {
+          return jsonResponse({
+            environment: 'testnet',
+            poolId: '1',
+            solanaAddress: SOLANA_ADDRESS,
+            bound: true,
+            binding: {
+              evmAddress: ACCOUNT,
+              claimChainId: 11155111,
+              boundAt: '2026-12-27T00:00:00.000Z',
+            },
+            voucher: {
+              voucherId: VOUCHER_ID,
+              claimChainId: 11155111,
+              status: 'unclaimed',
+              txHash: null,
+            },
+          });
+        }
+        throw new Error(`unexpected url ${url}`);
+      }),
+    );
+    resetAirdropConfigCache();
+    await expect(getAirdropAccountVouchers(ACCOUNT_VOUCHERS_BODY)).resolves.toMatchObject({
+      account: ACCOUNT,
+      solanaVouchers: [{ voucherId: VOUCHER_ID, claimChainId: 11155111 }],
+    });
+    resetAirdropConfigCache();
+    await expect(lookupAirdropSolanaBinding(SOLANA_LOOKUP_BODY)).resolves.toMatchObject({
+      bound: true,
+      binding: { claimChainId: 11155111 },
+      voucher: { voucherId: VOUCHER_ID },
+    });
   });
 
   it('rejects Solana binding and voucher authorization responses that disagree with requests', async () => {

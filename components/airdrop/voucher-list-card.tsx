@@ -1,22 +1,23 @@
 'use client'
 
-import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react'
 
 import { TxHashLink } from '@/components/global/tx-hash-link'
 import { Button } from '@/components/ui/button'
 import {
-  AirdropClientError, buildVoucherAuthorizationTypedData, createDeadline,
-  postVoucherAuthorization, postVoucherClaim, randomNonceHex,
+  AirdropClientError, buildAccountLookupTypedData, buildVoucherAuthorizationTypedData,
+  createDeadline, createLookupDeadline, postAirdropAccountVouchers, postVoucherAuthorization,
+  postVoucherClaim, randomNonceHex,
 } from '@/lib/airdrop/client'
 import {
   AirdropEvmError, encodeClaimVoucherData, ensureProviderChain, readProviderChainId,
   sendProviderTransaction, signTypedDataWithProvider, verifyVoucherClaimOnChain,
   type AirdropEip1193Provider,
 } from '@/lib/airdrop/evm'
-import type { AirdropAccount, AirdropConfig } from '@/lib/airdrop/types'
+import type { AirdropAccount, AirdropConfig, AirdropSolanaVoucher } from '@/lib/airdrop/types'
 import {
   isAlertErrorCode, normalizeAirdropError, voucherFlowDataState, voucherFlowError,
-  voucherFlowPendingTxHash, voucherFlowsReducer, type VoucherClaimRecord,
+  voucherFlowPendingTxHash, voucherFlowsReducer, type AirdropUiError, type VoucherClaimRecord,
   type VoucherFlowEvent, type VoucherFlowsState,
 } from '@/lib/airdrop/ui-state'
 import type { Locale } from '@/lib/data/site-data'
@@ -56,7 +57,12 @@ export function VoucherListCard(props: VoucherListCardProps) {
     voucherFlowsReducer,
     {} as VoucherFlowsState,
   )
+  const [voucherList, setVoucherList] = useState<AirdropSolanaVoucher[]>([])
+  const [vouchersLoaded, setVouchersLoaded] = useState(false)
+  const [lookupLoading, setLookupLoading] = useState(false)
+  const [lookupError, setLookupError] = useState<AirdropUiError | null>(null)
   const voucherEpochRef = useRef(0)
+  const voucherLookupSequenceRef = useRef(0)
 
   const dispatchVoucherEvent = useCallback((voucherId: string, event: VoucherFlowEvent) => {
     voucherDispatch({ type: 'DISPATCH', voucherId, event })
@@ -64,12 +70,18 @@ export function VoucherListCard(props: VoucherListCardProps) {
 
   useLayoutEffect(() => {
     voucherEpochRef.current += 1
+    voucherLookupSequenceRef.current += 1
     voucherDispatch({ type: 'RESET' })
+    setVoucherList([])
+    setVouchersLoaded(false)
+    setLookupLoading(false)
+    setLookupError(null)
   }, [resetKey])
 
   useEffect(() => {
     return () => {
       voucherEpochRef.current += 1
+      voucherLookupSequenceRef.current += 1
     }
   }, [])
 
@@ -79,10 +91,72 @@ export function VoucherListCard(props: VoucherListCardProps) {
     account !== null &&
     connectedAddress === account.account.toLowerCase()
 
+  const handleLoadVouchers = useCallback(async () => {
+    const sequence = ++voucherLookupSequenceRef.current
+    const stale = (): boolean => voucherLookupSequenceRef.current !== sequence
+    setLookupLoading(false)
+    if (account === null) return
+    const evmProvider = provider()
+    if (evmProvider === null || connectedAddress === null) {
+      setLookupError(missingWalletError())
+      return
+    }
+    if (connectedAddress !== account.account.toLowerCase()) {
+      setLookupError(createUiError('ACCOUNT_MISMATCH', copy.readOnlyMismatch))
+      return
+    }
+    const chainId = config.claimChains[0]?.chainId
+    if (chainId === undefined) {
+      setLookupError(createUiError('CHAIN_NOT_SUPPORTED', copy.serviceError))
+      return
+    }
+    setLookupLoading(true)
+    setLookupError(null)
+    try {
+      const nonce = randomNonceHex()
+      const deadline = createLookupDeadline()
+      const typedData = buildAccountLookupTypedData({
+        appDomain: config.appDomain,
+        environment: config.environment,
+        account: connectedAddress,
+        chainId,
+        nonce,
+        deadline,
+      })
+      const signature = await signTypedDataWithProvider(evmProvider, connectedAddress, typedData)
+      if (stale()) return
+      const response = await postAirdropAccountVouchers({
+        account: connectedAddress,
+        chainId,
+        appDomain: config.appDomain,
+        environment: config.environment,
+        nonce,
+        deadline,
+        signature,
+      })
+      if (stale()) return
+      setVoucherList(response.solanaVouchers)
+      setVouchersLoaded(true)
+    } catch (error) {
+      if (!stale()) setLookupError(normalizeAirdropError(error))
+    } finally {
+      if (!stale()) setLookupLoading(false)
+    }
+  }, [
+    account,
+    config.appDomain,
+    config.claimChains,
+    config.environment,
+    connectedAddress,
+    copy.readOnlyMismatch,
+    copy.serviceError,
+    provider,
+  ])
+
   const verifyAndReportVoucher = useCallback(
     async (
       evmProvider: AirdropEip1193Provider,
-      voucher: AirdropAccount['solanaVouchers'][number],
+      voucher: AirdropSolanaVoucher,
       claim: VoucherClaimRecord,
       epoch: number,
     ) => {
@@ -110,6 +184,13 @@ export function VoucherListCard(props: VoucherListCardProps) {
         })
         if (stale()) return
         dispatchVoucherEvent(voucher.voucherId, { type: 'SUCCEEDED' })
+        setVoucherList((current) =>
+          current.map((item) =>
+            item.voucherId === voucher.voucherId
+              ? { ...item, status: 'claimed', txHash }
+              : item,
+          ),
+        )
         await loadAccount(claim.account)
         if (stale()) return
         await refreshSolanaAccount()
@@ -126,6 +207,15 @@ export function VoucherListCard(props: VoucherListCardProps) {
         }
         if (normalized.code === 'ALREADY_CLAIMED') {
           dispatchVoucherEvent(voucher.voucherId, { type: 'SUCCEEDED' })
+          if (voucher.txHash !== null) {
+            setVoucherList((current) =>
+              current.map((item) =>
+                item.voucherId === voucher.voucherId
+                  ? { ...item, status: 'claimed', txHash: voucher.txHash }
+                  : item,
+              ),
+            )
+          }
           await loadAccount(claim.account)
           if (stale()) return
           return
@@ -145,7 +235,7 @@ export function VoucherListCard(props: VoucherListCardProps) {
   )
 
   const handleVoucherClaim = useCallback(
-    async (voucher: AirdropAccount['solanaVouchers'][number]) => {
+    async (voucher: AirdropSolanaVoucher) => {
       if (account === null || !solanaWritesEnabled) return
       const epoch = voucherEpochRef.current
       const stale = (): boolean => voucherEpochRef.current !== epoch
@@ -322,7 +412,7 @@ export function VoucherListCard(props: VoucherListCardProps) {
   )
 
   const handleRetryVoucherReport = useCallback(
-    async (voucher: AirdropAccount['solanaVouchers'][number]) => {
+    async (voucher: AirdropSolanaVoucher) => {
       const state = voucherFlows[voucher.voucherId] ?? IDLE_VOUCHER_STATE
       if (!('claim' in state) || state.claim.txHash === null) return
       const epoch = voucherEpochRef.current
@@ -339,7 +429,6 @@ export function VoucherListCard(props: VoucherListCardProps) {
     [dispatchVoucherEvent, provider, verifyAndReportVoucher, voucherFlows],
   )
 
-  const voucherList = account?.solanaVouchers ?? []
   const pendingSyncVoucherIds = useMemo(
     () =>
       Object.entries(voucherFlows)
@@ -378,6 +467,35 @@ export function VoucherListCard(props: VoucherListCardProps) {
   return (
     <div data-airdrop-vouchers>
       <h3>{copy.voucherTitle}</h3>
+      {account !== null ? (
+        <div data-airdrop-voucher-lookup>
+          <Button
+            type="button"
+            data-airdrop-action="verify-account-vouchers"
+            disabled={!connectedMatchesAccount || lookupLoading}
+            onClick={() => void handleLoadVouchers()}
+          >
+            {lookupLoading ? copy.verifyingWalletVouchers : copy.verifyWalletVouchers}
+          </Button>
+          {!connectedMatchesAccount ? (
+            <p
+              role="status"
+              data-state="state.data.error"
+              data-error-code={connectedAddress !== null ? 'ACCOUNT_MISMATCH' : 'MISSING_WALLET'}
+            >
+              {connectedAddress !== null ? copy.readOnlyMismatch : copy.connectEvmFirst}
+            </p>
+          ) : null}
+          {lookupError !== null ? (
+            <p
+              role="status"
+              data-error-code={lookupError.code}
+            >
+              {errorDetail(copy, lookupError.code)} <code>{lookupError.code}</code>
+            </p>
+          ) : null}
+        </div>
+      ) : null}
       {voucherList.some((voucher) => voucher.status === 'unclaimed') &&
       !connectedMatchesAccount ? (
         <p
@@ -388,7 +506,7 @@ export function VoucherListCard(props: VoucherListCardProps) {
           {connectedAddress !== null ? copy.readOnlyMismatch : copy.connectEvmFirst}
         </p>
       ) : null}
-      {voucherList.length === 0 ? (
+      {vouchersLoaded && voucherList.length === 0 ? (
         <p data-state="state.data.empty">{copy.noVouchers}</p>
       ) : (
         <ul>

@@ -126,9 +126,38 @@ function accountFixture(overrides: Record<string, unknown> = {}) {
     defaultTargetChainId: 11155111,
     lock: null,
     claimed: { status: 'unclaimed', chainId: null, txHash: null },
-    solanaVouchers: [],
     ...overrides,
   };
+}
+
+function voucherLookupResponse(
+  vouchers: ReturnType<typeof voucherFixture>[],
+  account: string = ADDRESS_A,
+) {
+  return {
+    environment: 'testnet',
+    poolId: '1',
+    account,
+    solanaVouchers: vouchers,
+  };
+}
+
+async function openPrivateVouchers(_account: string = ADDRESS_A) {
+  const verifyButton = await waitFor(() => {
+    const button = document.querySelector<HTMLButtonElement>(
+      '[data-airdrop-action="verify-account-vouchers"]',
+    );
+    expect(button).toBeTruthy();
+    return button!;
+  });
+  fireEvent.click(verifyButton);
+  return waitFor(() => {
+    const button = document.querySelector<HTMLButtonElement>(
+      '[data-airdrop-action="claim-voucher"]',
+    );
+    expect(button).toBeTruthy();
+    return button!;
+  });
 }
 
 function merkleReceipt() {
@@ -425,6 +454,16 @@ describe('AirdropClient account changes, chain lock and Phantom', () => {
           const address = decodeURIComponent(url.slice('/api/airdrop/accounts/'.length));
           return json(accountFixture({ account: address }));
         }
+        if (url === '/api/airdrop/solana/lookup') {
+          return json({
+            environment: 'testnet',
+            poolId: '1',
+            solanaAddress: SOLANA_ADDRESS,
+            bound: false,
+            binding: null,
+            voucher: null,
+          });
+        }
         if (url === '/api/airdrop/merkle/authorizations') {
           return json(merkleAuthResponse(JSON.parse(String(init?.body))));
         }
@@ -613,14 +652,15 @@ describe('AirdropClient voucher flow', () => {
       vi.fn(async (input: RequestInfo | URL) => {
         const url = String(input);
         if (url === '/api/airdrop/config') return json(configFixture());
-        if (url.startsWith('/api/airdrop/accounts/')) {
+        if (url === '/api/airdrop/accounts/vouchers') {
           return json(
-            accountFixture({
-              solanaVouchers: [
-                voucherFixture(claimedReady ? { status: 'claimed', txHash: TX_HASH } : {}),
-              ],
-            }),
+            voucherLookupResponse([
+              voucherFixture(claimedReady ? { status: 'claimed', txHash: TX_HASH } : {}),
+            ]),
           );
+        }
+        if (url.startsWith('/api/airdrop/accounts/')) {
+          return json(accountFixture());
         }
         if (url === '/api/airdrop/vouchers/authorizations') {
           return json(
@@ -635,11 +675,7 @@ describe('AirdropClient voucher flow', () => {
       }),
     );
     render(createElement(AirdropClient, { locale: 'en' }));
-    const voucherButton = await waitFor(() => {
-      const button = document.querySelector('[data-airdrop-action="claim-voucher"]');
-      expect(button).toBeTruthy();
-      return button as HTMLButtonElement;
-    });
+    const voucherButton = await openPrivateVouchers();
     fireEvent.click(voucherButton);
     await waitFor(() =>
       expect(document.querySelector('[data-error-code="VOUCHER_ALREADY_USED"]')).toBeTruthy(),
@@ -659,7 +695,7 @@ describe('AirdropClient voucher flow', () => {
     );
 
     claimedReady = true;
-    fireEvent.click(document.querySelector('[data-airdrop-action="query-evm"]')!);
+    fireEvent.click(document.querySelector('[data-airdrop-action="verify-account-vouchers"]')!);
     await waitFor(() => {
       const node = document.querySelector('[data-airdrop-voucher]');
       expect(node?.getAttribute('data-voucher-status')).toBe('claimed');
@@ -681,9 +717,9 @@ describe('AirdropClient voucher flow', () => {
       vi.fn(async (input: RequestInfo | URL) => {
         const url = String(input);
         if (url === '/api/airdrop/config') return json(configFixture());
-        if (url.startsWith('/api/airdrop/accounts/')) {
-          return json(accountFixture({ solanaVouchers: [voucherFixture()] }));
-        }
+        if (url === '/api/airdrop/accounts/vouchers')
+          return json(voucherLookupResponse([voucherFixture()]));
+        if (url.startsWith('/api/airdrop/accounts/')) return json(accountFixture());
         if (url === '/api/airdrop/vouchers/authorizations') {
           return json(
             {
@@ -697,11 +733,7 @@ describe('AirdropClient voucher flow', () => {
       }),
     );
     const view = render(createElement(AirdropClient, { locale: 'en' }));
-    const voucherButton = await waitFor(() => {
-      const button = document.querySelector('[data-airdrop-action="claim-voucher"]');
-      expect(button).toBeTruthy();
-      return button as HTMLButtonElement;
-    });
+    const voucherButton = await openPrivateVouchers();
     fireEvent.click(voucherButton);
     await waitFor(() =>
       expect(document.querySelector('[data-error-code="VOUCHER_ALREADY_USED"]')).toBeTruthy(),
@@ -738,8 +770,6 @@ function solanaAccountFixture(overrides: Record<string, unknown> = {}) {
       tier: 'T4',
       protocols: [],
     },
-    binding: null,
-    voucher: null,
     ...overrides,
   };
 }
@@ -772,6 +802,133 @@ function stubPhantom(address: string = SOLANA_ADDRESS): void {
   state.connect.mockResolvedValue({ address });
   state.signPhantom.mockResolvedValue(`0x${'33'.repeat(64)}`);
 }
+
+describe('AirdropClient private lookup concurrency', () => {
+  it('does not apply a late voucher response after the account switches', async () => {
+    setConnected(ADDRESS_A);
+    state.provider = makeProvider('voucher').provider;
+    const lookupGate = deferred<Response>();
+    let lookupStarted = false;
+    const accountRequests: string[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url === '/api/airdrop/config') return json(configFixture());
+        if (url === '/api/airdrop/accounts/vouchers') {
+          lookupStarted = true;
+          return lookupGate.promise;
+        }
+        if (url.startsWith('/api/airdrop/accounts/')) {
+          const address = decodeURIComponent(url.slice('/api/airdrop/accounts/'.length));
+          accountRequests.push(address.toLowerCase());
+          return json(accountFixture({ account: address }));
+        }
+        throw new Error(url);
+      }),
+    );
+    const view = render(createElement(AirdropClient, { locale: 'en' }));
+    fireEvent.click(
+      await waitFor(() => {
+        const button = document.querySelector<HTMLButtonElement>(
+          '[data-airdrop-action="verify-account-vouchers"]',
+        );
+        expect(button).toBeTruthy();
+        return button!;
+      }),
+    );
+    await waitFor(() => expect(lookupStarted).toBe(true));
+
+    setConnected(ADDRESS_B);
+    view.rerender(createElement(AirdropClient, { locale: 'en' }));
+    await waitFor(() => expect(accountRequests).toContain(ADDRESS_B));
+
+    await act(async () => {
+      lookupGate.resolve(json(voucherLookupResponse([voucherFixture()], ADDRESS_A)));
+      await Promise.resolve();
+    });
+    await flushTimers();
+    expect(document.querySelector('[data-airdrop-voucher]')).toBeNull();
+    expect(
+      document.querySelector<HTMLButtonElement>('[data-airdrop-action="verify-account-vouchers"]')
+        ?.disabled,
+    ).toBe(false);
+  });
+
+  it('does not apply a late Solana lookup response after the account switches', async () => {
+    setConnected(ADDRESS_A);
+    stubPhantom(SOLANA_ADDRESS);
+    const lookupGate = deferred<Response>();
+    let lookupStarted = false;
+    const accountRequests: string[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url === '/api/airdrop/config') return json(configFixture());
+        if (url.startsWith('/api/airdrop/accounts/')) {
+          const address = decodeURIComponent(url.slice('/api/airdrop/accounts/'.length));
+          accountRequests.push(address.toLowerCase());
+          return json(accountFixture({ account: address }));
+        }
+        if (url === '/api/airdrop/solana/lookup') {
+          lookupStarted = true;
+          return lookupGate.promise;
+        }
+        if (url.startsWith('/api/airdrop/solana/')) return json(solanaAccountFixture());
+        throw new Error(url);
+      }),
+    );
+    const view = render(createElement(AirdropClient, { locale: 'en' }));
+    fireEvent.click(
+      await waitFor(() => {
+        const button = document.querySelector<HTMLButtonElement>(
+          '[data-airdrop-action="connect-phantom"]',
+        );
+        expect(button).toBeTruthy();
+        return button!;
+      }),
+    );
+    fireEvent.click(
+      await waitFor(() => {
+        const button = document.querySelector<HTMLButtonElement>(
+          '[data-airdrop-action="verify-phantom-binding"]',
+        );
+        expect(button).toBeTruthy();
+        return button!;
+      }),
+    );
+    await waitFor(() => expect(lookupStarted).toBe(true));
+
+    setConnected(ADDRESS_B);
+    view.rerender(createElement(AirdropClient, { locale: 'en' }));
+    await waitFor(() => expect(accountRequests).toContain(ADDRESS_B));
+
+    await act(async () => {
+      lookupGate.resolve(
+        json({
+          environment: 'testnet',
+          poolId: '1',
+          solanaAddress: SOLANA_ADDRESS,
+          bound: true,
+          binding: {
+            evmAddress: ADDRESS_A,
+            claimChainId: 11155111,
+            boundAt: '2026-12-27T00:00:00.000Z',
+          },
+          voucher: null,
+        }),
+      );
+      await Promise.resolve();
+    });
+    await flushTimers();
+    expect(document.querySelector('[data-airdrop-state="bound"]')).toBeNull();
+    expect(
+      document.querySelector<HTMLButtonElement>('[data-airdrop-action="verify-phantom-binding"]')
+        ?.disabled,
+    ).toBe(false);
+  });
+});
 
 describe('AirdropClient error copy mapping', () => {
   it('maps every required error code and keeps SOLANA_BINDING_CONFLICT distinct', () => {
@@ -853,12 +1010,15 @@ describe('AirdropClient epoch guards and chain recheck', () => {
     setConnected(ADDRESS_A);
     const signGate = deferred<Hex>();
     let signStarted = false;
+    let typedDataCalls = 0;
     let authorizationPosts = 0;
     let sends = 0;
     state.provider = {
       request: vi.fn(async (args: { method: string; params?: unknown }) => {
         if (args.method === 'eth_chainId') return '0xaa36a7';
         if (args.method === 'eth_signTypedData_v4') {
+          typedDataCalls += 1;
+          if (typedDataCalls === 1) return SIGNATURE;
           signStarted = true;
           return signGate.promise;
         }
@@ -874,9 +1034,9 @@ describe('AirdropClient epoch guards and chain recheck', () => {
       vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
         const url = String(input);
         if (url === '/api/airdrop/config') return json(configFixture());
-        if (url.startsWith('/api/airdrop/accounts/')) {
-          return json(accountFixture({ solanaVouchers: [voucherFixture()] }));
-        }
+        if (url === '/api/airdrop/accounts/vouchers')
+          return json(voucherLookupResponse([voucherFixture()]));
+        if (url.startsWith('/api/airdrop/accounts/')) return json(accountFixture());
         if (url === '/api/airdrop/vouchers/authorizations') {
           authorizationPosts += 1;
           return json(voucherAuthResponse(JSON.parse(String(init?.body))));
@@ -885,13 +1045,7 @@ describe('AirdropClient epoch guards and chain recheck', () => {
       }),
     );
     const view = render(createElement(AirdropClient, { locale: 'en' }));
-    const voucherButton = await waitFor(() => {
-      const button = document.querySelector<HTMLButtonElement>(
-        '[data-airdrop-action="claim-voucher"]',
-      );
-      expect(button).toBeTruthy();
-      return button!;
-    });
+    const voucherButton = await openPrivateVouchers();
     fireEvent.click(voucherButton);
     await waitFor(() => expect(signStarted).toBe(true));
     view.unmount();
@@ -925,6 +1079,16 @@ describe('AirdropClient epoch guards and chain recheck', () => {
           const address = decodeURIComponent(url.slice('/api/airdrop/accounts/'.length));
           return json(accountFixture({ account: address }));
         }
+        if (url === '/api/airdrop/solana/lookup') {
+          return json({
+            environment: 'testnet',
+            poolId: '1',
+            solanaAddress: SOLANA_ADDRESS,
+            bound: false,
+            binding: null,
+            voucher: null,
+          });
+        }
         if (url.startsWith('/api/airdrop/solana/')) {
           return json(solanaAccountFixture());
         }
@@ -938,6 +1102,15 @@ describe('AirdropClient epoch guards and chain recheck', () => {
     const view = render(createElement(AirdropClient, { locale: 'en' }));
     await waitFor(() => expect(document.querySelector('[data-airdrop-account]')).toBeTruthy());
     fireEvent.click(document.querySelector('[data-airdrop-action="connect-phantom"]')!);
+    fireEvent.click(
+      await waitFor(() => {
+        const button = document.querySelector<HTMLButtonElement>(
+          '[data-airdrop-action="verify-phantom-binding"]',
+        );
+        expect(button).toBeTruthy();
+        return button!;
+      }),
+    );
     const bindButton = await waitFor(() => {
       const button = document.querySelector<HTMLButtonElement>(
         '[data-airdrop-action="bind-solana"]',
@@ -956,7 +1129,7 @@ describe('AirdropClient epoch guards and chain recheck', () => {
     });
     await flushTimers();
     expect(bindingPosts).toBe(0);
-    expect(state.signPhantom).not.toHaveBeenCalled();
+    expect(state.signPhantom).toHaveBeenCalledTimes(1);
   });
 
   it('disables chain controls while a Merkle authorization is in flight and ignores late callbacks', async () => {
@@ -1087,9 +1260,9 @@ describe('AirdropClient epoch guards and chain recheck', () => {
       vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
         const url = String(input);
         if (url === '/api/airdrop/config') return json(configFixture());
-        if (url.startsWith('/api/airdrop/accounts/')) {
-          return json(accountFixture({ solanaVouchers: [voucherFixture()] }));
-        }
+        if (url === '/api/airdrop/accounts/vouchers')
+          return json(voucherLookupResponse([voucherFixture()]));
+        if (url.startsWith('/api/airdrop/accounts/')) return json(accountFixture());
         if (url === '/api/airdrop/vouchers/authorizations') {
           return json(voucherAuthResponse(JSON.parse(String(init?.body))));
         }
@@ -1097,13 +1270,7 @@ describe('AirdropClient epoch guards and chain recheck', () => {
       }),
     );
     render(createElement(AirdropClient, { locale: 'en' }));
-    const voucherButton = await waitFor(() => {
-      const button = document.querySelector<HTMLButtonElement>(
-        '[data-airdrop-action="claim-voucher"]',
-      );
-      expect(button).toBeTruthy();
-      return button!;
-    });
+    const voucherButton = await openPrivateVouchers();
     fireEvent.click(voucherButton);
     await waitFor(() =>
       expect(
@@ -1254,7 +1421,7 @@ describe('AirdropClient refresh, Solana ordering and voucher guards', () => {
       await Promise.resolve();
     });
     await waitFor(() =>
-      expect(document.querySelector('[data-airdrop-action="bind-solana"]')).toBeTruthy(),
+      expect(document.querySelector('[data-airdrop-action="verify-phantom-binding"]')).toBeTruthy(),
     );
     await act(async () => {
       addressAGate.resolve(
@@ -1313,7 +1480,7 @@ describe('AirdropClient refresh, Solana ordering and voucher guards', () => {
     await waitFor(() => expect(document.querySelector('[data-airdrop-account]')).toBeTruthy());
     fireEvent.click(document.querySelector('[data-airdrop-action="connect-phantom"]')!);
     await waitFor(() =>
-      expect(document.querySelector('[data-airdrop-action="bind-solana"]')).toBeTruthy(),
+      expect(document.querySelector('[data-airdrop-action="verify-phantom-binding"]')).toBeTruthy(),
     );
     await waitFor(() =>
       expect(
@@ -1325,15 +1492,15 @@ describe('AirdropClient refresh, Solana ordering and voucher guards', () => {
     fireEvent.click(document.querySelector('[data-airdrop-action="query-solana"]')!);
     await waitFor(() => {
       const hint = document.querySelector(
-        '[data-airdrop-bind] [data-error-code="ACCOUNT_MISMATCH"]',
+        '[data-airdrop-binding] [data-error-code="ACCOUNT_MISMATCH"]',
       );
       expect(hint).toBeTruthy();
     });
-    const bindButton = document.querySelector<HTMLButtonElement>(
-      '[data-airdrop-action="bind-solana"]',
+    const verifyButton = document.querySelector<HTMLButtonElement>(
+      '[data-airdrop-action="verify-phantom-binding"]',
     );
-    expect(bindButton?.disabled).toBe(true);
-    expect(document.querySelector('[data-airdrop-bind]')?.textContent).toContain(
+    expect(verifyButton?.disabled).toBe(true);
+    expect(document.querySelector('[data-airdrop-binding]')?.textContent).toContain(
       getCopy('en').airdrop.phantomMismatch,
     );
     expect(bindingPosts).toBe(0);
@@ -1350,12 +1517,7 @@ describe('AirdropClient refresh, Solana ordering and voucher guards', () => {
         if (url.startsWith('/api/airdrop/accounts/')) {
           const address = decodeURIComponent(url.slice('/api/airdrop/accounts/'.length));
           if (address.toLowerCase() === ADDRESS_B.toLowerCase()) {
-            return json(
-              accountFixture({
-                account: ADDRESS_B,
-                solanaVouchers: [voucherFixture()],
-              }),
-            );
+            return json(accountFixture({ account: ADDRESS_B }));
           }
           return json(accountFixture());
         }
@@ -1368,10 +1530,12 @@ describe('AirdropClient refresh, Solana ordering and voucher guards', () => {
     fireEvent.change(input, { target: { value: ADDRESS_B } });
     fireEvent.click(document.querySelector('[data-airdrop-action="query-evm"]')!);
     await waitFor(() =>
-      expect(document.querySelector('[data-airdrop-action="claim-voucher"]')).toBeTruthy(),
+      expect(
+        document.querySelector('[data-airdrop-action="verify-account-vouchers"]'),
+      ).toBeTruthy(),
     );
     const button = document.querySelector<HTMLButtonElement>(
-      '[data-airdrop-action="claim-voucher"]',
+      '[data-airdrop-action="verify-account-vouchers"]',
     );
     expect(button?.disabled).toBe(true);
     const hint = document.querySelector(
@@ -1385,6 +1549,7 @@ describe('AirdropClient refresh, Solana ordering and voucher guards', () => {
     setConnected(ADDRESS_A);
     stubPhantom(SOLANA_ADDRESS);
     const providerRequest = vi.fn(async (args: { method: string }) => {
+      if (args.method === 'eth_signTypedData_v4') return SIGNATURE;
       throw new Error(`unexpected ${args.method}`);
     });
     state.provider = { request: providerRequest };
@@ -1402,9 +1567,11 @@ describe('AirdropClient refresh, Solana ordering and voucher guards', () => {
       vi.fn(async (input: RequestInfo | URL) => {
         const url = String(input);
         if (url === '/api/airdrop/config') return json(disabledConfig);
+        if (url === '/api/airdrop/accounts/vouchers')
+          return json(voucherLookupResponse([voucherFixture()]));
         if (url.startsWith('/api/airdrop/accounts/')) {
           const address = decodeURIComponent(url.slice('/api/airdrop/accounts/'.length));
-          return json(accountFixture({ account: address, solanaVouchers: [voucherFixture()] }));
+          return json(accountFixture({ account: address }));
         }
         if (url === `/api/airdrop/solana/${SOLANA_ADDRESS}`) {
           return json(solanaAccountFixture());
@@ -1413,17 +1580,6 @@ describe('AirdropClient refresh, Solana ordering and voucher guards', () => {
           return json(
             solanaAccountFixture({
               solanaAddress: OTHER_SOLANA,
-              binding: {
-                evmAddress: ADDRESS_A,
-                claimChainId: 11155111,
-                boundAt: '2026-12-27T00:00:00.000Z',
-              },
-              voucher: {
-                voucherId: VOUCHER_ID,
-                claimChainId: 11155111,
-                status: 'unclaimed',
-                txHash: null,
-              },
             }),
           );
         }
@@ -1440,23 +1596,12 @@ describe('AirdropClient refresh, Solana ordering and voucher guards', () => {
     render(createElement(AirdropClient, { locale: 'en' }));
     await waitFor(() => expect(document.querySelector('[data-airdrop-account]')).toBeTruthy());
     fireEvent.click(document.querySelector('[data-airdrop-action="connect-phantom"]')!);
-    const bindButton = await waitFor(() => {
-      const button = document.querySelector<HTMLButtonElement>(
-        '[data-airdrop-action="bind-solana"]',
-      );
-      expect(button).toBeTruthy();
-      return button!;
-    });
-    expect(bindButton.disabled).toBe(true);
-    fireEvent.click(bindButton);
+    await waitFor(() =>
+      expect(document.querySelector('[data-airdrop-action="verify-phantom-binding"]')).toBeTruthy(),
+    );
+    expect(document.querySelector('[data-airdrop-action="bind-solana"]')).toBeNull();
 
-    const claimButton = await waitFor(() => {
-      const button = document.querySelector<HTMLButtonElement>(
-        '[data-airdrop-action="claim-voucher"]',
-      );
-      expect(button).toBeTruthy();
-      return button!;
-    });
+    const claimButton = await openPrivateVouchers();
     expect(claimButton.disabled).toBe(true);
     fireEvent.click(claimButton);
 
@@ -1474,38 +1619,40 @@ describe('AirdropClient refresh, Solana ordering and voucher guards', () => {
     fireEvent.change(input, { target: { value: OTHER_SOLANA } });
     fireEvent.click(document.querySelector('[data-airdrop-action="query-solana"]')!);
     await waitFor(() => expect(document.querySelector('[data-airdrop-binding]')).toBeTruthy());
-    expect(document.querySelector('[data-airdrop-binding]')?.textContent).toContain(ADDRESS_A);
-    expect(document.querySelector('[data-airdrop-solana-voucher]')?.textContent).toContain(
-      VOUCHER_ID,
-    );
-    expect(providerRequest).not.toHaveBeenCalled();
     expect(state.signPhantom).not.toHaveBeenCalled();
     expect(writePosts).toBe(0);
   });
 
   it('renders the Solana account voucher details and hides them when absent', async () => {
+    setConnected(ADDRESS_A);
+    stubPhantom(SOLANA_ADDRESS);
     vi.stubGlobal(
       'fetch',
       vi.fn(async (input: RequestInfo | URL) => {
         const url = String(input);
         if (url === '/api/airdrop/config') return json(configFixture());
         if (url.startsWith('/api/airdrop/accounts/')) return json(accountFixture());
+        if (url === '/api/airdrop/solana/lookup') {
+          return json({
+            environment: 'testnet',
+            poolId: '1',
+            solanaAddress: SOLANA_ADDRESS,
+            bound: true,
+            binding: {
+              evmAddress: ADDRESS_A,
+              claimChainId: 11155111,
+              boundAt: '2026-12-27T00:00:00.000Z',
+            },
+            voucher: {
+              voucherId: VOUCHER_ID,
+              claimChainId: 11155111,
+              status: 'claimed',
+              txHash: TX_HASH,
+            },
+          });
+        }
         if (url === `/api/airdrop/solana/${SOLANA_ADDRESS}`) {
-          return json(
-            solanaAccountFixture({
-              binding: {
-                evmAddress: ADDRESS_A,
-                claimChainId: 11155111,
-                boundAt: '2026-12-27T00:00:00.000Z',
-              },
-              voucher: {
-                voucherId: VOUCHER_ID,
-                claimChainId: 11155111,
-                status: 'claimed',
-                txHash: TX_HASH,
-              },
-            }),
-          );
+          return json(solanaAccountFixture());
         }
         if (url === `/api/airdrop/solana/${OTHER_SOLANA}`) {
           return json(
@@ -1530,6 +1677,23 @@ describe('AirdropClient refresh, Solana ordering and voucher guards', () => {
     const input = document.querySelector<HTMLInputElement>('#airdrop-solana-address')!;
     fireEvent.change(input, { target: { value: SOLANA_ADDRESS } });
     fireEvent.click(document.querySelector('[data-airdrop-action="query-solana"]')!);
+    fireEvent.click(
+      await waitFor(() => {
+        const button = document.querySelector<HTMLButtonElement>(
+          '[data-airdrop-action="connect-phantom"]',
+        );
+        expect(button).toBeTruthy();
+        return button!;
+      }),
+    );
+    const verifyButton = await waitFor(() => {
+      const button = document.querySelector<HTMLButtonElement>(
+        '[data-airdrop-action="verify-phantom-binding"]',
+      );
+      expect(button).toBeTruthy();
+      return button!;
+    });
+    fireEvent.click(verifyButton);
     const voucherCard = await waitFor(() => {
       const node = document.querySelector('[data-airdrop-solana-voucher]');
       expect(node).toBeTruthy();
@@ -1558,7 +1722,6 @@ describe('AirdropClient Solana binding and voucher main flows', () => {
   it('completes the Solana binding flow', async () => {
     setConnected(ADDRESS_A);
     stubPhantom(SOLANA_ADDRESS);
-    let bound = false;
     let bindingPosts = 0;
     let postedBody: Record<string, unknown> = {};
     state.provider = {
@@ -1576,10 +1739,19 @@ describe('AirdropClient Solana binding and voucher main flows', () => {
           const address = decodeURIComponent(url.slice('/api/airdrop/accounts/'.length));
           return json(accountFixture({ account: address }));
         }
+        if (url === '/api/airdrop/solana/lookup') {
+          return json({
+            environment: 'testnet',
+            poolId: '1',
+            solanaAddress: SOLANA_ADDRESS,
+            bound: false,
+            binding: null,
+            voucher: null,
+          });
+        }
         if (url === '/api/airdrop/solana/bindings') {
           bindingPosts += 1;
           postedBody = JSON.parse(String(init?.body)) as Record<string, unknown>;
-          bound = true;
           return json({
             binding: {
               poolId: '1',
@@ -1593,25 +1765,22 @@ describe('AirdropClient Solana binding and voucher main flows', () => {
             },
           });
         }
-        if (url.startsWith('/api/airdrop/solana/')) {
-          return json(
-            solanaAccountFixture({
-              binding: bound
-                ? {
-                    evmAddress: ADDRESS_A,
-                    claimChainId: 11155111,
-                    boundAt: '2026-12-27T00:00:00.000Z',
-                  }
-                : null,
-            }),
-          );
-        }
+        if (url.startsWith('/api/airdrop/solana/')) return json(solanaAccountFixture());
         throw new Error(url);
       }),
     );
     render(createElement(AirdropClient, { locale: 'en' }));
     await waitFor(() => expect(document.querySelector('[data-airdrop-account]')).toBeTruthy());
     fireEvent.click(document.querySelector('[data-airdrop-action="connect-phantom"]')!);
+    fireEvent.click(
+      await waitFor(() => {
+        const button = document.querySelector<HTMLButtonElement>(
+          '[data-airdrop-action="verify-phantom-binding"]',
+        );
+        expect(button).toBeTruthy();
+        return button!;
+      }),
+    );
     const bindButton = await waitFor(() => {
       const button = document.querySelector<HTMLButtonElement>(
         '[data-airdrop-action="bind-solana"]',
@@ -1635,7 +1804,7 @@ describe('AirdropClient Solana binding and voucher main flows', () => {
       evmSignature: SIGNATURE,
     });
     expect(String(postedBody.solanaSignature)).toMatch(/^0x[0-9a-f]{128}$/);
-    expect(state.signPhantom).toHaveBeenCalledTimes(1);
+    expect(state.signPhantom).toHaveBeenCalledTimes(2);
     const bindState = document.querySelector(
       '[aria-live="assertive"][data-state="state.transaction.succeeded"]',
     );
@@ -1657,6 +1826,16 @@ describe('AirdropClient Solana binding and voucher main flows', () => {
         const url = String(input);
         if (url === '/api/airdrop/config') return json(configFixture());
         if (url.startsWith('/api/airdrop/accounts/')) return json(accountFixture());
+        if (url === '/api/airdrop/solana/lookup') {
+          return json({
+            environment: 'testnet',
+            poolId: '1',
+            solanaAddress: SOLANA_ADDRESS,
+            bound: false,
+            binding: null,
+            voucher: null,
+          });
+        }
         if (url.startsWith('/api/airdrop/solana/')) return json(solanaAccountFixture());
         if (url === '/api/airdrop/solana/bindings') {
           bindingPosts += 1;
@@ -1668,6 +1847,15 @@ describe('AirdropClient Solana binding and voucher main flows', () => {
     render(createElement(AirdropClient, { locale: 'en' }));
     await waitFor(() => expect(document.querySelector('[data-airdrop-account]')).toBeTruthy());
     fireEvent.click(document.querySelector('[data-airdrop-action="connect-phantom"]')!);
+    fireEvent.click(
+      await waitFor(() => {
+        const button = document.querySelector<HTMLButtonElement>(
+          '[data-airdrop-action="verify-phantom-binding"]',
+        );
+        expect(button).toBeTruthy();
+        return button!;
+      }),
+    );
     const bindButton = await waitFor(() => {
       const button = document.querySelector<HTMLButtonElement>(
         '[data-airdrop-action="bind-solana"]',
@@ -1680,7 +1868,7 @@ describe('AirdropClient Solana binding and voucher main flows', () => {
       expect(document.querySelector('[data-error-code="WALLET_REJECTED"]')).toBeTruthy(),
     );
     expect(bindingPosts).toBe(0);
-    expect(state.signPhantom).not.toHaveBeenCalled();
+    expect(state.signPhantom).toHaveBeenCalledTimes(1);
   });
 
   it('maps SOLANA_BINDING_CONFLICT to its dedicated copy', async () => {
@@ -1699,6 +1887,16 @@ describe('AirdropClient Solana binding and voucher main flows', () => {
         const url = String(input);
         if (url === '/api/airdrop/config') return json(configFixture());
         if (url.startsWith('/api/airdrop/accounts/')) return json(accountFixture());
+        if (url === '/api/airdrop/solana/lookup') {
+          return json({
+            environment: 'testnet',
+            poolId: '1',
+            solanaAddress: SOLANA_ADDRESS,
+            bound: false,
+            binding: null,
+            voucher: null,
+          });
+        }
         if (url === '/api/airdrop/solana/bindings') {
           bindingPosts += 1;
           return json(
@@ -1716,6 +1914,15 @@ describe('AirdropClient Solana binding and voucher main flows', () => {
     render(createElement(AirdropClient, { locale: 'en' }));
     await waitFor(() => expect(document.querySelector('[data-airdrop-account]')).toBeTruthy());
     fireEvent.click(document.querySelector('[data-airdrop-action="connect-phantom"]')!);
+    fireEvent.click(
+      await waitFor(() => {
+        const button = document.querySelector<HTMLButtonElement>(
+          '[data-airdrop-action="verify-phantom-binding"]',
+        );
+        expect(button).toBeTruthy();
+        return button!;
+      }),
+    );
     const bindButton = await waitFor(() => {
       const button = document.querySelector<HTMLButtonElement>(
         '[data-airdrop-action="bind-solana"]',
@@ -1745,15 +1952,14 @@ describe('AirdropClient Solana binding and voucher main flows', () => {
       vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
         const url = String(input);
         if (url === '/api/airdrop/config') return json(configFixture());
-        if (url.startsWith('/api/airdrop/accounts/')) {
+        if (url === '/api/airdrop/accounts/vouchers') {
           return json(
-            accountFixture({
-              solanaVouchers: [
-                voucherFixture(claimed ? { status: 'claimed', txHash: TX_HASH } : {}),
-              ],
-            }),
+            voucherLookupResponse([
+              voucherFixture(claimed ? { status: 'claimed', txHash: TX_HASH } : {}),
+            ]),
           );
         }
+        if (url.startsWith('/api/airdrop/accounts/')) return json(accountFixture());
         if (url === '/api/airdrop/vouchers/authorizations') {
           return json(voucherAuthResponse(JSON.parse(String(init?.body))));
         }
@@ -1775,13 +1981,7 @@ describe('AirdropClient Solana binding and voucher main flows', () => {
       }),
     );
     render(createElement(AirdropClient, { locale: 'en' }));
-    const voucherButton = await waitFor(() => {
-      const button = document.querySelector<HTMLButtonElement>(
-        '[data-airdrop-action="claim-voucher"]',
-      );
-      expect(button).toBeTruthy();
-      return button!;
-    });
+    const voucherButton = await openPrivateVouchers();
     fireEvent.click(voucherButton);
     await waitFor(() =>
       expect(
@@ -1805,9 +2005,9 @@ describe('AirdropClient Solana binding and voucher main flows', () => {
       vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
         const url = String(input);
         if (url === '/api/airdrop/config') return json(configFixture());
-        if (url.startsWith('/api/airdrop/accounts/')) {
-          return json(accountFixture({ solanaVouchers: [voucherFixture()] }));
-        }
+        if (url === '/api/airdrop/accounts/vouchers')
+          return json(voucherLookupResponse([voucherFixture()]));
+        if (url.startsWith('/api/airdrop/accounts/')) return json(accountFixture());
         if (url === '/api/airdrop/vouchers/authorizations') {
           return json(voucherAuthResponse(JSON.parse(String(init?.body))));
         }
@@ -1837,13 +2037,7 @@ describe('AirdropClient Solana binding and voucher main flows', () => {
       }),
     );
     render(createElement(AirdropClient, { locale: 'en' }));
-    const voucherButton = await waitFor(() => {
-      const button = document.querySelector<HTMLButtonElement>(
-        '[data-airdrop-action="claim-voucher"]',
-      );
-      expect(button).toBeTruthy();
-      return button!;
-    });
+    const voucherButton = await openPrivateVouchers();
     fireEvent.click(voucherButton);
     const retry = await waitFor(() => {
       const button = document.querySelector<HTMLButtonElement>(

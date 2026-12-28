@@ -6,15 +6,17 @@ import { TxHashLink } from '@/components/global/tx-hash-link'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import {
-  buildBindingMessage, createDeadline, fetchAirdropSolanaAccount, postSolanaBinding,
-  randomNonceHex,
+  buildBindingMessage, buildSolanaLookupMessage, createDeadline, createLookupDeadline,
+  fetchAirdropSolanaAccount, postAirdropSolanaLookup, postSolanaBinding, randomNonceHex,
 } from '@/lib/airdrop/client'
 import { personalSignWithProvider, type AirdropEip1193Provider } from '@/lib/airdrop/evm'
 import {
   connectPhantomWallet, discoverPhantomWallet, signPhantomMessage,
   type PhantomAccount, type PhantomWallet,
 } from '@/lib/airdrop/phantom'
-import type { AirdropConfig, AirdropSolanaAccount } from '@/lib/airdrop/types'
+import type {
+  AirdropConfig, AirdropSolanaAccount, AirdropSolanaLookupResponse,
+} from '@/lib/airdrop/types'
 import {
   errorCodeDataState, isAlertErrorCode, normalizeAirdropError, type AirdropUiError,
 } from '@/lib/airdrop/ui-state'
@@ -57,20 +59,29 @@ export function SolanaBindCard({
   const [solanaError, setSolanaError] = useState<AirdropUiError | null>(null)
   const [bindPhase, setBindPhase] = useState<BindPhase>('idle')
   const [bindError, setBindError] = useState<AirdropUiError | null>(null)
+  const [privateLookup, setPrivateLookup] = useState<AirdropSolanaLookupResponse | null>(null)
+  const [lookupLoading, setLookupLoading] = useState(false)
+  const [lookupError, setLookupError] = useState<AirdropUiError | null>(null)
 
   const solanaRequestSeq = useRef(0)
   const bindEpochRef = useRef(0)
+  const lookupRequestSeq = useRef(0)
 
   useLayoutEffect(() => {
     bindEpochRef.current += 1
+    lookupRequestSeq.current += 1
     setBindPhase('idle')
     setBindError(null)
+    setPrivateLookup(null)
+    setLookupLoading(false)
+    setLookupError(null)
   }, [resetKey])
 
   useEffect(() => {
     return () => {
       bindEpochRef.current += 1
       solanaRequestSeq.current += 1
+      lookupRequestSeq.current += 1
     }
   }, [])
 
@@ -78,6 +89,10 @@ export function SolanaBindCard({
     const trimmed = address.trim()
     if (trimmed.length === 0) return
     const requestId = ++solanaRequestSeq.current
+    lookupRequestSeq.current += 1
+    setPrivateLookup(null)
+    setLookupLoading(false)
+    setLookupError(null)
     setSolanaLoading(true)
     setSolanaError(null)
     try {
@@ -113,6 +128,53 @@ export function SolanaBindCard({
     solanaAccount !== null &&
     phantomState.account.address !== solanaAccount.solanaAddress
 
+  const handleLookupBinding = useCallback(async () => {
+    const requestId = ++lookupRequestSeq.current
+    const stale = (): boolean => lookupRequestSeq.current !== requestId
+    setLookupLoading(false)
+    const wallet = phantomWalletRef.current
+    const phantom = phantomState.status === 'connected' ? phantomState.account : null
+    if (wallet === null || phantom === null || solanaAccount === null) {
+      setLookupError(missingWalletError(copy.connectPhantomFirst))
+      return
+    }
+    if (phantom.address !== solanaAccount.solanaAddress) {
+      setLookupError(createUiError('ACCOUNT_MISMATCH', copy.phantomMismatch))
+      return
+    }
+    setLookupLoading(true)
+    setLookupError(null)
+    try {
+      const nonce = randomNonceHex()
+      const deadline = createLookupDeadline()
+      const message = buildSolanaLookupMessage({
+        appDomain: config.appDomain,
+        environment: config.environment,
+        poolId: config.solana.poolId,
+        solanaAddress: phantom.address,
+        nonce,
+        deadline,
+      })
+      const solanaSignature = await signPhantomMessage(wallet, phantom, message)
+      if (stale()) return
+      const lookup = await postAirdropSolanaLookup({
+        poolId: config.solana.poolId,
+        solanaAddress: phantom.address,
+        appDomain: config.appDomain,
+        environment: config.environment,
+        nonce,
+        deadline,
+        solanaSignature,
+      })
+      if (stale()) return
+      setPrivateLookup(lookup)
+    } catch (error) {
+      if (!stale()) setLookupError(normalizeAirdropError(error))
+    } finally {
+      if (!stale()) setLookupLoading(false)
+    }
+  }, [config, copy.connectPhantomFirst, copy.phantomMismatch, solanaAccount, phantomState])
+
   const handlePhantomConnect = useCallback(async () => {
     setPhantomState({ status: 'connecting' })
     setBindError(null)
@@ -120,6 +182,10 @@ export function SolanaBindCard({
     setSolanaError(null)
     solanaRequestSeq.current += 1
     bindEpochRef.current += 1
+    lookupRequestSeq.current += 1
+    setPrivateLookup(null)
+    setLookupLoading(false)
+    setLookupError(null)
     setBindPhase('idle')
     let wallet: PhantomWallet | null
     try {
@@ -190,7 +256,7 @@ export function SolanaBindCard({
       const solanaSignature = await signPhantomMessage(wallet, phantom, message)
       if (stale()) return
       setBindPhase('submitting')
-      await postSolanaBinding({
+      const bound = await postSolanaBinding({
         poolId: config.solana.poolId, solanaAddress: phantom.address,
         evmAddress: connectedAddress, targetChainId: config.solana.claimChainId,
         appDomain: config.appDomain, environment: config.environment,
@@ -200,6 +266,23 @@ export function SolanaBindCard({
       setBindPhase('succeeded')
       await loadSolanaAccount(phantom.address)
       if (stale()) return
+      setPrivateLookup({
+        environment: config.environment,
+        poolId: bound.binding.poolId,
+        solanaAddress: bound.binding.solanaAddress,
+        bound: true,
+        binding: {
+          evmAddress: bound.binding.evmAddress,
+          claimChainId: bound.binding.claimChainId as 11155111,
+          boundAt: bound.binding.boundAt,
+        },
+        voucher: {
+          voucherId: bound.binding.voucherId,
+          claimChainId: bound.binding.claimChainId as 11155111,
+          status: 'unclaimed',
+          txHash: null,
+        },
+      })
       await loadAccount(connectedAddress)
       if (stale()) return
     } catch (error) {
@@ -306,8 +389,8 @@ export function SolanaBindCard({
               <dd>{solanaAccount.allocation.protocols.join(', ') || '—'}</dd>
               <dt>{copy.solanaClaimChain}</dt>
               <dd>
-                {solanaAccount.binding?.claimChainId ??
-                  solanaAccount.voucher?.claimChainId ??
+                {privateLookup?.binding?.claimChainId ??
+                  privateLookup?.voucher?.claimChainId ??
                   config.solana.claimChainId ??
                   '—'}
               </dd>
@@ -315,15 +398,50 @@ export function SolanaBindCard({
           ) : (
             <p data-state="state.data.empty">{copy.solanaNotEligible}</p>
           )}
-          {solanaAccount.binding ? (
+          {privateLookup === null ? (
+            <div data-airdrop-binding data-airdrop-state="unknown">
+              <h3>{copy.bindingTitle}</h3>
+              {phantomBindingMismatch ? (
+                <p
+                  role="status"
+                  data-state="state.wallet.disconnected"
+                  data-error-code="ACCOUNT_MISMATCH"
+                >
+                  {copy.phantomMismatch}
+                </p>
+              ) : null}
+              <Button
+                type="button"
+                data-airdrop-action="verify-phantom-binding"
+                disabled={
+                  lookupLoading ||
+                  phantomState.status !== 'connected' ||
+                  phantomBindingMismatch
+                }
+                onClick={() => void handleLookupBinding()}
+              >
+                {lookupLoading ? copy.verifyingPhantomBinding : copy.verifyPhantomBinding}
+              </Button>
+              {lookupError !== null ? (
+                <p role="status" data-error-code={lookupError.code}>
+                  {errorDetail(copy, lookupError.code)} <code>{lookupError.code}</code>
+                </p>
+              ) : null}
+            </div>
+          ) : privateLookup.bound ? (
             <div data-airdrop-binding data-airdrop-state="bound">
               <h3>{copy.bound}</h3>
               <p>
-                {copy.bindingEvm}: <code>{solanaAccount.binding.evmAddress}</code>
+                {copy.bindingEvm}: <code>{privateLookup.binding?.evmAddress ?? '—'}</code>
               </p>
               <p>
-                {copy.boundAt}: {solanaAccount.binding.boundAt}
+                {copy.boundAt}: {privateLookup.binding?.boundAt ?? '—'}
               </p>
+              {lookupError !== null ? (
+                <p role="status" data-error-code={lookupError.code}>
+                  {errorDetail(copy, lookupError.code)} <code>{lookupError.code}</code>
+                </p>
+              ) : null}
             </div>
           ) : solanaAccount.eligible ? (
             <div data-airdrop-bind>
@@ -354,27 +472,27 @@ export function SolanaBindCard({
               </Button>
             </div>
           ) : null}
-          {solanaAccount.voucher !== null ? (
+          {privateLookup?.voucher ? (
             <div
               data-airdrop-solana-voucher
-              data-voucher-status={solanaAccount.voucher.status}
+              data-voucher-status={privateLookup.voucher.status}
             >
               <h3>{copy.voucherTitle}</h3>
               <p>
                 {copy.voucherStatus}:{' '}
-                {solanaAccount.voucher.status === 'claimed' ? copy.voucherClaimed : copy.unclaimed}
+                {privateLookup.voucher.status === 'claimed' ? copy.voucherClaimed : copy.unclaimed}
               </p>
               <p>
-                voucherId: <code>{solanaAccount.voucher.voucherId}</code>
+                voucherId: <code>{privateLookup.voucher.voucherId}</code>
               </p>
               <p>
-                {copy.solanaClaimChain}: {solanaAccount.voucher.claimChainId}
+                {copy.solanaClaimChain}: {privateLookup.voucher.claimChainId}
               </p>
-              {solanaAccount.voucher.txHash !== null ? (
+              {privateLookup.voucher.txHash !== null ? (
                 <TxHashLink
                   locale={locale}
-                  txHash={solanaAccount.voucher.txHash}
-                  txChainId={solanaAccount.voucher.claimChainId}
+                  txHash={privateLookup.voucher.txHash}
+                  txChainId={privateLookup.voucher.claimChainId}
                 />
               ) : null}
             </div>

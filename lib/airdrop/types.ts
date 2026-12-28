@@ -167,7 +167,6 @@ export const airdropAccountSchema = z
       chainId: z.number().int().positive().nullable(),
       txHash: bytes32Hex.nullable(),
     }),
-    solanaVouchers: z.array(airdropSolanaVoucherSchema),
   })
   .superRefine((value, ctx) => {
     if (value.eligible && value.allocation === null) {
@@ -219,6 +218,28 @@ export const airdropAccountSchema = z
         message: 'claimed account requires chainId',
       });
     }
+  });
+export type AirdropAccount = z.infer<typeof airdropAccountSchema>;
+export type AirdropSolanaVoucher = z.infer<typeof airdropSolanaVoucherSchema>;
+
+export const airdropAccountVouchersRequestSchema = z.object({
+  account: evmAddress,
+  chainId: z.number().int().positive(),
+  appDomain: z.string().min(1),
+  environment: z.literal('testnet'),
+  nonce: bytes32Hex,
+  deadline: unixSeconds,
+  signature: signature65,
+});
+
+export const airdropAccountVouchersResponseSchema = z
+  .object({
+    environment: z.literal('testnet'),
+    poolId: z.literal('1'),
+    account: evmAddress,
+    solanaVouchers: z.array(airdropSolanaVoucherSchema),
+  })
+  .superRefine((value, ctx) => {
     for (const [index, voucher] of value.solanaVouchers.entries()) {
       if (voucher.status === 'unclaimed' && voucher.txHash !== null) {
         ctx.addIssue({
@@ -236,7 +257,7 @@ export const airdropAccountSchema = z
       }
     }
   });
-export type AirdropAccount = z.infer<typeof airdropAccountSchema>;
+export type AirdropAccountVouchersResponse = z.infer<typeof airdropAccountVouchersResponseSchema>;
 
 export const airdropSolanaAllocationSchema = z.object({
   amountUsd: decimalUsd,
@@ -252,6 +273,41 @@ export const airdropSolanaAccountSchema = z
     solanaAddress: z.string().min(1),
     eligible: z.boolean(),
     allocation: airdropSolanaAllocationSchema.nullable(),
+  })
+  .superRefine((value, ctx) => {
+    if (value.eligible && value.allocation === null) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['allocation'],
+        message: 'eligible requires allocation',
+      });
+    }
+    if (!value.eligible && value.allocation !== null) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['allocation'],
+        message: 'ineligible carries allocation',
+      });
+    }
+  });
+export type AirdropSolanaAccount = z.infer<typeof airdropSolanaAccountSchema>;
+
+export const airdropSolanaLookupRequestSchema = z.object({
+  poolId: z.literal('1'),
+  solanaAddress: z.string().regex(/^[1-9A-HJ-NP-Za-km-z]{32,44}$/, 'invalid Solana address'),
+  appDomain: z.string().min(1),
+  environment: z.literal('testnet'),
+  nonce: bytes32Hex,
+  deadline: unixSeconds,
+  solanaSignature: signature64,
+});
+
+export const airdropSolanaLookupResponseSchema = z
+  .object({
+    environment: z.literal('testnet'),
+    poolId: z.literal('1'),
+    solanaAddress: z.string().min(1),
+    bound: z.boolean(),
     binding: z
       .object({
         evmAddress: evmAddress,
@@ -269,18 +325,14 @@ export const airdropSolanaAccountSchema = z
       .nullable(),
   })
   .superRefine((value, ctx) => {
-    if (value.eligible && value.allocation === null) {
-      ctx.addIssue({
-        code: 'custom',
-        path: ['allocation'],
-        message: 'eligible requires allocation',
-      });
+    if (value.bound && value.binding === null) {
+      ctx.addIssue({ code: 'custom', path: ['binding'], message: 'bound lookup requires binding' });
     }
-    if (!value.eligible && value.allocation !== null) {
+    if (!value.bound && value.binding !== null) {
       ctx.addIssue({
         code: 'custom',
-        path: ['allocation'],
-        message: 'ineligible carries allocation',
+        path: ['binding'],
+        message: 'unbound lookup cannot carry binding',
       });
     }
     if (value.voucher !== null && value.binding === null) {
@@ -301,7 +353,7 @@ export const airdropSolanaAccountSchema = z
       });
     }
   });
-export type AirdropSolanaAccount = z.infer<typeof airdropSolanaAccountSchema>;
+export type AirdropSolanaLookupResponse = z.infer<typeof airdropSolanaLookupResponseSchema>;
 
 export const merkleAuthorizationSchema = z.object({
   lock: z.object({

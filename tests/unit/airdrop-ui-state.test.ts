@@ -64,7 +64,6 @@ function accountFixture(overrides: Partial<AirdropAccount> = {}): AirdropAccount
     defaultTargetChainId: 11155111,
     lock: null,
     claimed: { status: 'unclaimed', chainId: null, txHash: null },
-    solanaVouchers: [],
     ...overrides,
   };
 }

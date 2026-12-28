@@ -1,6 +1,6 @@
 import { AirdropClientError } from './client';
 import { AirdropEvmError, type AirdropEvmErrorCode } from './evm';
-import type { AirdropAccount, AirdropConfig } from './types';
+import type { AirdropAccount, AirdropConfig, AirdropSolanaVoucher } from './types';
 
 export interface AirdropUiError {
   code: string;
@@ -407,7 +407,7 @@ export function voucherFlowReducer(
 }
 
 export function voucherFlowDataState(
-  voucherStatus: AirdropAccount['solanaVouchers'][number]['status'],
+  voucherStatus: AirdropSolanaVoucher['status'],
   state: VoucherFlowState,
 ): string | undefined {
   if (voucherStatus === 'claimed') return 'state.transaction.succeeded';

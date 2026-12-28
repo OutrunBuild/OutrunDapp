@@ -25,3 +25,13 @@ export const VOUCHER_AUTHORIZATION_INTENT_TYPES = {
     { name: 'deadline', type: 'uint256' },
   ],
 } as const;
+
+export const AIRDROP_ACCOUNT_LOOKUP_TYPES = {
+  AirdropAccountLookup: [
+    { name: 'appDomain', type: 'string' },
+    { name: 'environment', type: 'string' },
+    { name: 'account', type: 'address' },
+    { name: 'nonce', type: 'bytes32' },
+    { name: 'deadline', type: 'uint256' },
+  ],
+} as const;

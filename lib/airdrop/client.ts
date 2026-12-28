@@ -1,4 +1,5 @@
 import {
+  AIRDROP_ACCOUNT_LOOKUP_TYPES,
   AIRDROP_DOMAIN_NAME,
   AIRDROP_DOMAIN_VERSION,
   CLAIM_CHAIN_INTENT_TYPES,
@@ -6,8 +7,10 @@ import {
 } from './typed-data';
 import type {
   AirdropAccount,
+  AirdropAccountVouchersResponse,
   AirdropConfig,
   AirdropSolanaAccount,
+  AirdropSolanaLookupResponse,
   MerkleAuthorizationResponse,
   MerkleClaimResponse,
   SolanaBindingResponse,
@@ -91,9 +94,22 @@ export const fetchAirdropAccount = (address: string): Promise<AirdropAccount> =>
     `/api/airdrop/accounts/${encodeURIComponent(address.toLowerCase())}`,
   );
 
+export const postAirdropAccountVouchers = (
+  body: unknown,
+): Promise<AirdropAccountVouchersResponse> =>
+  proxyRequest<AirdropAccountVouchersResponse>('/api/airdrop/accounts/vouchers', {
+    method: 'POST',
+    body,
+  });
+
 export const fetchAirdropSolanaAccount = (address: string): Promise<AirdropSolanaAccount> =>
   proxyRequest<AirdropSolanaAccount>(`/api/airdrop/solana/${encodeURIComponent(address)}`);
 
+export const postAirdropSolanaLookup = (body: unknown): Promise<AirdropSolanaLookupResponse> =>
+  proxyRequest<AirdropSolanaLookupResponse>('/api/airdrop/solana/lookup', {
+    method: 'POST',
+    body,
+  });
 export const postMerkleAuthorization = (body: unknown): Promise<MerkleAuthorizationResponse> =>
   proxyRequest<MerkleAuthorizationResponse>('/api/airdrop/merkle/authorizations', {
     method: 'POST',
@@ -119,6 +135,7 @@ export const postVoucherClaim = (body: unknown): Promise<VoucherClaimResponse> =
   proxyRequest<VoucherClaimResponse>('/api/airdrop/vouchers/claims', { method: 'POST', body });
 
 export const AIRDROP_DEADLINE_SECONDS = 840;
+export const AIRDROP_LOOKUP_DEADLINE_SECONDS = 540;
 
 export function randomNonceHex(): `0x${string}` {
   const bytes = new Uint8Array(32);
@@ -128,6 +145,36 @@ export function randomNonceHex(): `0x${string}` {
 
 export function createDeadline(nowSeconds: number = Math.floor(Date.now() / 1000)): number {
   return nowSeconds + AIRDROP_DEADLINE_SECONDS;
+}
+
+export function createLookupDeadline(nowSeconds: number = Math.floor(Date.now() / 1000)): number {
+  return nowSeconds + AIRDROP_LOOKUP_DEADLINE_SECONDS;
+}
+
+export function buildAccountLookupTypedData(input: {
+  appDomain: string;
+  environment: string;
+  account: string;
+  chainId: number;
+  nonce: string;
+  deadline: number;
+}) {
+  return {
+    domain: {
+      name: AIRDROP_DOMAIN_NAME,
+      version: AIRDROP_DOMAIN_VERSION,
+      chainId: input.chainId,
+    },
+    types: AIRDROP_ACCOUNT_LOOKUP_TYPES,
+    primaryType: 'AirdropAccountLookup' as const,
+    message: {
+      appDomain: input.appDomain,
+      environment: input.environment,
+      account: input.account.toLowerCase(),
+      nonce: input.nonce,
+      deadline: String(input.deadline),
+    },
+  };
 }
 
 export function buildClaimChainIntentTypedData(input: {
@@ -211,6 +258,26 @@ export function buildBindingMessage(input: {
     `solanaAddress=${input.solanaAddress}`,
     `evmAddress=${input.evmAddress.toLowerCase()}`,
     `targetChainId=${input.targetChainId}`,
+    `nonce=${input.nonce.toLowerCase()}`,
+    `deadline=${input.deadline}`,
+  ].join('\n');
+}
+/** Fixed UTF-8 Solana lookup text: single \n separators, no trailing newline. */
+export function buildSolanaLookupMessage(input: {
+  appDomain: string;
+  environment: string;
+  poolId: string;
+  solanaAddress: string;
+  nonce: string;
+  deadline: number;
+}): string {
+  return [
+    'OutrunAirdropLookup',
+    'version=1',
+    `appDomain=${input.appDomain}`,
+    `environment=${input.environment}`,
+    `poolId=${input.poolId}`,
+    `solanaAddress=${input.solanaAddress}`,
     `nonce=${input.nonce.toLowerCase()}`,
     `deadline=${input.deadline}`,
   ].join('\n');

@@ -1,12 +1,26 @@
 import 'server-only';
 
+import { randomUUID } from 'node:crypto';
+
 import { AirdropServerError, airdropErrorResponse } from './server';
-import { checkAirdropRateLimit, positiveIntFromEnv } from './rate-limit';
+import {
+  AirdropRateLimitBackendError,
+  checkAirdropRateLimit,
+  checkAirdropRateLimitAsync,
+  positiveIntFromEnv,
+} from './rate-limit';
 
 const MAX_BODY_BYTES = 64 * 1024;
+const REQUEST_ID_RE = /^[a-zA-Z0-9._-]{8,128}$/;
 
-function invalidRequest(message: string): AirdropServerError {
-  return new AirdropServerError('INVALID_REQUEST', 400, message);
+function invalidRequest(message: string, requestId?: string): AirdropServerError {
+  return new AirdropServerError('INVALID_REQUEST', 400, message, requestId);
+}
+
+export function resolveAirdropRequestId(request: Request): string {
+  const raw = request.headers.get('x-request-id')?.trim();
+  if (raw !== undefined && REQUEST_ID_RE.test(raw)) return raw;
+  return randomUUID();
 }
 
 /**
@@ -14,7 +28,11 @@ function invalidRequest(message: string): AirdropServerError {
  * the closest trusted proxies, so take the hop-count-th entry from the right to stop a client
  * from spoofing the left-most x-forwarded-for value.
  */
-function resolveCallerKey(request: Request): string {
+export function resolveAirdropCallerKey(request: Request): string {
+  if (process.env.AIRDROP_TRUST_CLOUDFLARE?.trim() === 'true') {
+    const cfIp = request.headers.get('cf-connecting-ip')?.trim();
+    if (cfIp !== undefined && cfIp.length > 0) return cfIp;
+  }
   const hops = positiveIntFromEnv(process.env.AIRDROP_TRUSTED_PROXY_HOPS, 1);
   const forwarded = request.headers.get('x-forwarded-for');
   if (forwarded !== null) {
@@ -32,20 +50,57 @@ function resolveCallerKey(request: Request): string {
   return 'unknown';
 }
 
-export function enforceAirdropRateLimit(request: Request, scope: string): void {
-  const callerKey = resolveCallerKey(request);
-  const scoped = checkAirdropRateLimit(`airdrop:${scope}:${callerKey}`);
-  if (!scoped.allowed) {
-    throw new AirdropServerError('RATE_LIMITED', 429, 'Too many requests', undefined, {
-      retryAfter: scoped.retryAfterSeconds,
-    });
-  }
-  const globalMax = positiveIntFromEnv(process.env.AIRDROP_PROXY_GLOBAL_RATE_LIMIT_MAX, 6000);
-  const global = checkAirdropRateLimit('airdrop:global', { max: globalMax });
-  if (!global.allowed) {
-    throw new AirdropServerError('RATE_LIMITED', 429, 'Too many requests', undefined, {
-      retryAfter: global.retryAfterSeconds,
-    });
+export interface EnforceRateLimitOptions {
+  isWrite?: boolean;
+  requestId?: string;
+}
+
+export async function enforceAirdropRateLimit(
+  request: Request,
+  _scope: string,
+  options: EnforceRateLimitOptions = {},
+): Promise<void> {
+  const callerKey = resolveAirdropCallerKey(request);
+  const globalMax = positiveIntFromEnv(process.env.AIRDROP_PROXY_GLOBAL_RATE_LIMIT_MAX, 600);
+  const globalKey = options.isWrite === true ? 'airdrop:global:write' : 'airdrop:global:read';
+  const requestId = options.requestId ?? resolveAirdropRequestId(request);
+  const runPair = async (
+    check: (
+      key: string,
+      opts?: { max?: number },
+    ) =>
+      | { allowed: boolean; retryAfterSeconds: number }
+      | Promise<{ allowed: boolean; retryAfterSeconds: number }>,
+  ): Promise<void> => {
+    const perIp = await check(`airdrop:ip:${callerKey}`);
+    if (!perIp.allowed) {
+      throw new AirdropServerError('RATE_LIMITED', 429, 'Too many requests', requestId, {
+        retryAfter: perIp.retryAfterSeconds,
+      });
+    }
+    const global = await check(globalKey, { max: globalMax });
+    if (!global.allowed) {
+      throw new AirdropServerError('RATE_LIMITED', 429, 'Too many requests', requestId, {
+        retryAfter: global.retryAfterSeconds,
+      });
+    }
+  };
+  try {
+    await runPair(checkAirdropRateLimitAsync);
+  } catch (error) {
+    if (error instanceof AirdropRateLimitBackendError) {
+      if (options.isWrite === true) {
+        throw new AirdropServerError(
+          'RPC_UNAVAILABLE',
+          503,
+          'Rate limit backend unavailable',
+          requestId,
+        );
+      }
+      await runPair(checkAirdropRateLimit);
+      return;
+    }
+    throw error;
   }
 }
 
@@ -53,33 +108,38 @@ export function airdropJsonResponse(
   payload: unknown,
   status = 200,
   headers: Record<string, string> = {},
+  requestId?: string,
 ): Response {
   return Response.json(payload, {
     status,
-    headers: { 'cache-control': 'no-store', ...headers },
+    headers: {
+      'cache-control': 'no-store',
+      ...(requestId === undefined ? {} : { 'x-request-id': requestId }),
+      ...headers,
+    },
   });
 }
 
-export function airdropErrorJson(error: unknown): Response {
-  const result = airdropErrorResponse(error);
-  return airdropJsonResponse(result.body, result.status, result.headers ?? {});
+export function airdropErrorJson(error: unknown, requestId?: string): Response {
+  const result = airdropErrorResponse(error, requestId);
+  return airdropJsonResponse(result.body, result.status, result.headers ?? {}, result.requestId);
 }
 
-export async function readAirdropJsonBody(request: Request): Promise<unknown> {
+export async function readAirdropJsonBody(request: Request, requestId?: string): Promise<unknown> {
   const mediaType = request.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase() ?? '';
   if (mediaType !== 'application/json') {
-    throw invalidRequest('Content type must be application/json');
+    throw invalidRequest('Content type must be application/json', requestId);
   }
   const contentLength = request.headers.get('content-length');
   if (contentLength !== null) {
     const length = Number(contentLength);
     if (Number.isFinite(length) && length > MAX_BODY_BYTES) {
-      throw invalidRequest('Request body is too large');
+      throw invalidRequest('Request body is too large', requestId);
     }
   }
   const body = request.body;
   if (body === null) {
-    throw invalidRequest('Request body is required');
+    throw invalidRequest('Request body is required', requestId);
   }
   const reader = body.getReader();
   const decoder = new TextDecoder();
@@ -93,7 +153,7 @@ export async function readAirdropJsonBody(request: Request): Promise<unknown> {
         totalBytes += value.byteLength;
         if (totalBytes > MAX_BODY_BYTES) {
           await reader.cancel().catch(() => undefined);
-          throw invalidRequest('Request body is too large');
+          throw invalidRequest('Request body is too large', requestId);
         }
         text += decoder.decode(value, { stream: true });
       }
@@ -101,14 +161,14 @@ export async function readAirdropJsonBody(request: Request): Promise<unknown> {
     text += decoder.decode();
   } catch (error) {
     if (error instanceof AirdropServerError) throw error;
-    throw invalidRequest('Invalid request body');
+    throw invalidRequest('Invalid request body', requestId);
   }
   if (text.trim().length === 0) {
-    throw invalidRequest('Request body is required');
+    throw invalidRequest('Request body is required', requestId);
   }
   try {
     return JSON.parse(text) as unknown;
   } catch {
-    throw invalidRequest('Invalid JSON body');
+    throw invalidRequest('Invalid JSON body', requestId);
   }
 }
