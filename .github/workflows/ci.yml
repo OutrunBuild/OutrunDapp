@@ -12,6 +12,10 @@ on:
     branches: [main]
   pull_request:
 
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
 jobs:
   gates:
     # Pinned to ubuntu-24.04: @graphprotocol/graph-cli matchstick binary check only allows Ubuntu 22/24.
@@ -28,6 +32,16 @@ jobs:
       # docs/design frozen-manifest working-tree integrity (pure node, no dependencies; wired 2026-10-09 to prevent silent drift —
       # the 147 stale manifest entries left after the v0-input tree deletion are the cautionary tale)
       - run: node scripts/check-design-freeze.mjs
+      - name: Get pnpm store directory
+        id: pnpm-cache
+        shell: bash
+        run: echo "STORE_PATH=$(pnpm store path)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        with:
+          path: ${{ steps.pnpm-cache.outputs.STORE_PATH }}
+          key: ${{ runner.os }}-pnpm-store-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: |
+            ${{ runner.os }}-pnpm-store-
       - run: pnpm install --frozen-lockfile
       # Production dependency audit gate (network: the npm audit endpoint, hence its own step and not a vitest
       # contract gate). Accepted advisories and their reasons live in docs/security/accepted-advisories.json;
@@ -59,10 +73,35 @@ jobs:
           node-version-file: .node-version
       - run: npm install -g --ignore-scripts pnpm@12.30.1
       - run: node scripts/check-runtime.mjs --strict
+      - name: Get pnpm store directory
+        id: pnpm-cache
+        shell: bash
+        run: echo "STORE_PATH=$(pnpm store path)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        with:
+          path: ${{ steps.pnpm-cache.outputs.STORE_PATH }}
+          key: ${{ runner.os }}-pnpm-store-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: |
+            ${{ runner.os }}-pnpm-store-
       - run: pnpm install --frozen-lockfile
       # proof 3 drives Chromium through @playwright/test; the runner image ships no browser
-      - run: pnpm exec playwright install --with-deps chromium
+      - name: Cache Playwright browsers
+        id: playwright-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ runner.os }}-playwright-${{ hashFiles('pnpm-lock.yaml') }}
+      - run: pnpm exec playwright install-deps chromium
+      - if: steps.playwright-cache.outputs.cache-hit != 'true'
+        run: pnpm exec playwright install chromium
       - run: node scripts/check-csp-policy.mjs --self-test
+      - name: Cache Next.js build cache
+        uses: actions/cache@v4
+        with:
+          path: .next/cache
+          key: ${{ runner.os }}-nextjs-${{ hashFiles('pnpm-lock.yaml') }}-${{ hashFiles('app/**', 'components/**', 'lib/**', 'next.config.ts', 'proxy.ts') }}
+          restore-keys: |
+            ${{ runner.os }}-nextjs-${{ hashFiles('pnpm-lock.yaml') }}-
       - run: pnpm build
       # Post-build architecture compliance: the client-bundle leak gate (check 5) scans .next/static,
       # so the vitest run in `gates` (no build there) always reports it deferred — this is the one
