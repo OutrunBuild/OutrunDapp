@@ -15,6 +15,11 @@
  * hero totals wallet + savings + the participation USD total the participations scan publishes
  * (participation-total.ts — refund legs ride it too); legs with no price source (yield-vault
  * memecoin, multi-token incentives) stay out.
+ *
+ * When PortfolioLedgerProvider wraps the connected page, every wrapper reads that single lifted
+ * ledger from context; isolated mounts/tests without the provider fall back to their own hook
+ * call. The wrapper components keep hooks unconditional: each branch renders a component with
+ * its own fixed hook order.
  */
 import type {
   CdpPosition,
@@ -33,7 +38,13 @@ import type { AssetRowView } from './assets-zone'
 import { AssetsZone } from './assets-zone'
 import { inTransitUsd, withInTransit } from './in-transit-total'
 import { useBridgeTransfers } from '../global/cross-chain-transfers'
-import { useAllChainLedger, type UsdPriceTable, type VerseHead } from './live-balances'
+import {
+  useAllChainLedger,
+  usePortfolioLedgerContext,
+  type AllChainLedger,
+  type UsdPriceTable,
+  type VerseHead,
+} from './live-balances'
 import { usePageChain } from '../global/page-chain-provider'
 import { executionChainId } from '@/lib/web3/chains'
 import { useParticipationUsdTotal } from './participation-total'
@@ -46,14 +57,7 @@ import type { ProtectionExitContext } from './protection-exit-dialog'
  *  full-table sweep. */
 export type GraphEndpoints = Record<number, string | null>
 
-export function LiveAssetsZone({
-  locale,
-  ssrAssets,
-  chains,
-  usdPrices,
-  verseHeads,
-  graphEndpoints,
-}: {
+type AssetsProps = {
   locale: Locale
   ssrAssets: AssetRowView[]
   /** Execution chain family — the deployed testnets (bridge dialog from/to) */
@@ -61,8 +65,15 @@ export function LiveAssetsZone({
   usdPrices: UsdPriceTable
   verseHeads: VerseHead[]
   graphEndpoints: GraphEndpoints
-}) {
-  const all = useAllChainLedger(usdPrices, verseHeads, graphEndpoints)
+}
+
+function AssetsZoneConnected({
+  locale,
+  ssrAssets,
+  chains,
+  usdPrices,
+  all,
+}: AssetsProps & { all: AllChainLedger }) {
   // The page-chain pick is only Mint's initial chain (its dialog carries chain chips);
   // the page itself is all-chain and the header selector is absent on /portfolio.
   const { pageChainId } = usePageChain()
@@ -92,37 +103,48 @@ export function LiveAssetsZone({
   // and the row total (plus the page hero) should not dip in between.
   const assets = withInTransit(mergedAssets, transfers, usdPrices)
   return (
-    <>
-      <AssetsZone
-        locale={locale}
-        assets={assets}
-        transfers={transfers}
-        chains={chains}
-        psmByChain={psmByChain}
-        reserveBalancesByChain={reserveBalancesByChain}
-        uAssetBalancesByChain={all.uAssetBalancesByChain}
-        defaultChainId={defaultChainId}
-      />
-    </>
+    <AssetsZone
+      locale={locale}
+      assets={assets}
+      transfers={transfers}
+      chains={chains}
+      psmByChain={psmByChain}
+      reserveBalancesByChain={reserveBalancesByChain}
+      uAssetBalancesByChain={all.uAssetBalancesByChain}
+      defaultChainId={defaultChainId}
+    />
   )
 }
 
-export function LiveSavingsZone({
-  locale,
-  ssrRows,
-  ssrUAssetBalances,
-  usdPrices,
-  verseHeads,
-  graphEndpoints,
-}: {
+function AssetsZoneStandalone(props: AssetsProps) {
+  const all = useAllChainLedger(props.usdPrices, props.verseHeads, props.graphEndpoints)
+  return <AssetsZoneConnected {...props} all={all} />
+}
+
+export function LiveAssetsZone(props: AssetsProps) {
+  const shared = usePortfolioLedgerContext()
+  return shared ? (
+    <AssetsZoneConnected {...props} all={shared} />
+  ) : (
+    <AssetsZoneStandalone {...props} />
+  )
+}
+
+type SavingsProps = {
   locale: Locale
   ssrRows: UsrSavings[]
   ssrUAssetBalances: Record<string, number>
   usdPrices: UsdPriceTable
   verseHeads: VerseHead[]
   graphEndpoints: GraphEndpoints
-}) {
-  const all = useAllChainLedger(usdPrices, verseHeads, graphEndpoints)
+}
+
+function SavingsZoneConnected({
+  locale,
+  ssrRows,
+  ssrUAssetBalances,
+  all,
+}: SavingsProps & { all: AllChainLedger }) {
   // A card's deposit/withdraw balance leg is chain-local: the flat map only serves the SSR rows
   return (
     <SavingsZone
@@ -134,22 +156,35 @@ export function LiveSavingsZone({
   )
 }
 
-export function LiveStakedPositionsZone({
-  locale,
-  ssrRows,
-  ssrUAssetBalances,
-  usdPrices,
-  verseHeads,
-  graphEndpoints,
-}: {
+function SavingsZoneStandalone(props: SavingsProps) {
+  const all = useAllChainLedger(props.usdPrices, props.verseHeads, props.graphEndpoints)
+  return <SavingsZoneConnected {...props} all={all} />
+}
+
+export function LiveSavingsZone(props: SavingsProps) {
+  const shared = usePortfolioLedgerContext()
+  return shared ? (
+    <SavingsZoneConnected {...props} all={shared} />
+  ) : (
+    <SavingsZoneStandalone {...props} />
+  )
+}
+
+type StakedPositionsProps = {
   locale: Locale
   ssrRows: CdpPosition[]
   ssrUAssetBalances: Record<string, number>
   usdPrices: UsdPriceTable
   verseHeads: VerseHead[]
   graphEndpoints: GraphEndpoints
-}) {
-  const all = useAllChainLedger(usdPrices, verseHeads, graphEndpoints)
+}
+
+function StakedPositionsZoneConnected({
+  locale,
+  ssrRows,
+  ssrUAssetBalances,
+  all,
+}: StakedPositionsProps & { all: AllChainLedger }) {
   // A row's redeem balance leg is chain-local: the flat map only serves the SSR rows
   return (
     <StakedPositionsZone
@@ -161,40 +196,66 @@ export function LiveStakedPositionsZone({
   )
 }
 
-export function LiveVaultZone({
-  locale,
-  ssrRows,
-  usdPrices,
-  verseHeads,
-  graphEndpoints,
-}: {
+function StakedPositionsZoneStandalone(props: StakedPositionsProps) {
+  const all = useAllChainLedger(props.usdPrices, props.verseHeads, props.graphEndpoints)
+  return <StakedPositionsZoneConnected {...props} all={all} />
+}
+
+export function LiveStakedPositionsZone(props: StakedPositionsProps) {
+  const shared = usePortfolioLedgerContext()
+  return shared ? (
+    <StakedPositionsZoneConnected {...props} all={shared} />
+  ) : (
+    <StakedPositionsZoneStandalone {...props} />
+  )
+}
+
+type VaultProps = {
   locale: Locale
   ssrRows: VaultRow[]
   usdPrices: UsdPriceTable
   verseHeads: VerseHead[]
   graphEndpoints: GraphEndpoints
-}) {
-  const all = useAllChainLedger(usdPrices, verseHeads, graphEndpoints)
+}
+
+function VaultZoneConnected({
+  locale,
+  ssrRows,
+  all,
+}: VaultProps & { all: AllChainLedger }) {
   const rows = all.landed ? all.vaultRows : ssrRows
   return <VaultZone locale={locale} vaultRows={rows} />
 }
 
-export function LiveActionZone({
-  locale,
-  ssrActions,
-  protectionExits,
-  usdPrices,
-  verseHeads,
-  graphEndpoints,
-}: {
+function VaultZoneStandalone(props: VaultProps) {
+  const all = useAllChainLedger(props.usdPrices, props.verseHeads, props.graphEndpoints)
+  return <VaultZoneConnected {...props} all={all} />
+}
+
+export function LiveVaultZone(props: VaultProps) {
+  const shared = usePortfolioLedgerContext()
+  return shared ? (
+    <VaultZoneConnected {...props} all={shared} />
+  ) : (
+    <VaultZoneStandalone {...props} />
+  )
+}
+
+type ActionProps = {
   locale: Locale
   ssrActions: PortfolioAction[]
   protectionExits?: Record<string, ProtectionExitContext>
   usdPrices: UsdPriceTable
   verseHeads: VerseHead[]
   graphEndpoints: GraphEndpoints
-}) {
-  const all = useAllChainLedger(usdPrices, verseHeads, graphEndpoints)
+}
+
+function ActionZoneConnected({
+  locale,
+  ssrActions,
+  protectionExits,
+  all,
+}: ActionProps & { all: AllChainLedger }) {
   const actions = all.landed ? all.actions : ssrActions
   // Refund rows are the to-do zone's second kind: the ledger has no SSR face for
   // them, so nothing landed yet means none to show.
@@ -209,24 +270,37 @@ export function LiveActionZone({
   )
 }
 
-/** KPI status strip: to-do count + claimable verse count, live-counted from the probe's derived
- *  to-do rows once landed. Zero-data collapses the strip (no zero-value placeholders) — the
- *  same rule the SSR face follows. */
-export function LiveSignalStrip({
-  locale,
-  ssrSignals,
-  usdPrices,
-  verseHeads,
-  graphEndpoints,
-}: {
+function ActionZoneStandalone(props: ActionProps) {
+  const all = useAllChainLedger(props.usdPrices, props.verseHeads, props.graphEndpoints)
+  return <ActionZoneConnected {...props} all={all} />
+}
+
+export function LiveActionZone(props: ActionProps) {
+  const shared = usePortfolioLedgerContext()
+  return shared ? (
+    <ActionZoneConnected {...props} all={shared} />
+  ) : (
+    <ActionZoneStandalone {...props} />
+  )
+}
+
+type SignalProps = {
   locale: Locale
   ssrSignals: { actionCount: number; claimableVerses: number }
   usdPrices: UsdPriceTable
   verseHeads: VerseHead[]
   graphEndpoints: GraphEndpoints
-}) {
+}
+
+/** KPI status strip: to-do count + claimable verse count, live-counted from the probe's derived
+ *  to-do rows once landed. Zero-data collapses the strip (no zero-value placeholders) — the
+ *  same rule the SSR face follows. */
+function SignalStripConnected({
+  locale,
+  ssrSignals,
+  all,
+}: SignalProps & { all: AllChainLedger }) {
   const copy = getCopy(locale).portfolio
-  const all = useAllChainLedger(usdPrices, verseHeads, graphEndpoints)
   const signals = all.landed ? all.signals : ssrSignals
   const signalItems = [
     { href: '#pf-actions', tone: 'warning', label: copy.signals.todo, value: signals.actionCount },
@@ -265,21 +339,21 @@ export function LiveSignalStrip({
   )
 }
 
-/** Total-assets hero with live legs: wallet + savings from the all-chain probe (rows carry the SSR
- *  price table, so the USD conversion keeps one snapshot semantics) and the participations
- *  scan's published USD total (locked holdings at pool prices + genesis principal +
- *  refund-stage unrefunded principal). Legs without a price source stay out by the
- *  no-fabrication rule. Zero-total renders nothing (no zero-value placeholders) — identical
- *  to the SSR face. */
-export function LiveNetWorthHero({
-  locale,
-  ssrWalletUsd,
-  ssrSavingsUsd,
-  usdPrices,
-  verseHeads,
-  graphEndpoints,
-  chains,
-}: {
+function SignalStripStandalone(props: SignalProps) {
+  const all = useAllChainLedger(props.usdPrices, props.verseHeads, props.graphEndpoints)
+  return <SignalStripConnected {...props} all={all} />
+}
+
+export function LiveSignalStrip(props: SignalProps) {
+  const shared = usePortfolioLedgerContext()
+  return shared ? (
+    <SignalStripConnected {...props} all={shared} />
+  ) : (
+    <SignalStripStandalone {...props} />
+  )
+}
+
+type HeroProps = {
   locale: Locale
   ssrWalletUsd: number
   ssrSavingsUsd: number
@@ -287,9 +361,23 @@ export function LiveNetWorthHero({
   verseHeads: VerseHead[]
   graphEndpoints: GraphEndpoints
   chains: Array<{ chainId: number; name: string }>
-}) {
+}
+
+/** Total-assets hero with live legs: wallet + savings from the all-chain probe (rows carry the SSR
+ *  price table, so the USD conversion keeps one snapshot semantics) and the participations
+ *  scan's published USD total (locked holdings at pool prices + genesis principal +
+ *  refund-stage unrefunded principal). Legs without a price source stay out by the
+ *  no-fabrication rule. Zero-total renders nothing (no zero-value placeholders) — identical
+ *  to the SSR face. */
+function NetWorthHeroConnected({
+  locale,
+  ssrWalletUsd,
+  ssrSavingsUsd,
+  usdPrices,
+  chains,
+  all,
+}: HeroProps & { all: AllChainLedger }) {
   const copy = getCopy(locale).portfolio
-  const all = useAllChainLedger(usdPrices, verseHeads, graphEndpoints)
   // The wallet leg spans the deployed testnets (same legs the assets section merges): the page
   // chain's ledger rows + the cross-chain rows, which price off the SSR table — zero-priced
   // legs stay out of the sum
@@ -324,5 +412,19 @@ export function LiveNetWorthHero({
         ≈ ${formatAmount(totalUsd, locale)}
       </strong>
     </div>
+  )
+}
+
+function NetWorthHeroStandalone(props: HeroProps) {
+  const all = useAllChainLedger(props.usdPrices, props.verseHeads, props.graphEndpoints)
+  return <NetWorthHeroConnected {...props} all={all} />
+}
+
+export function LiveNetWorthHero(props: HeroProps) {
+  const shared = usePortfolioLedgerContext()
+  return shared ? (
+    <NetWorthHeroConnected {...props} all={shared} />
+  ) : (
+    <NetWorthHeroStandalone {...props} />
   )
 }

@@ -25,6 +25,7 @@ const NOT_LANDED: Ledger = {
 };
 vi.mock('../../components/portfolio/live-balances', () => ({
   useAllChainLedger: () => live.ledger ?? NOT_LANDED,
+  usePortfolioLedgerContext: () => null,
 }));
 
 const refundAction: PortfolioAction = {
