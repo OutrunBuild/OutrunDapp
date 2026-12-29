@@ -4,6 +4,7 @@ import { WalletCards } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
 import type { Locale } from '@/lib/data/site-data'
+import { isWeb3Configured } from '@/lib/web3/active-provider'
 
 import { ctaBusyProps } from './action-dialogs'
 import { getCopy } from './copy'
@@ -11,6 +12,7 @@ import { useLiveZonePresence } from './live-presence'
 import { NavCta } from './nav-cta'
 import { localePath } from './routes'
 import { useAccountCenter } from './use-account-center'
+import { warmWalletIsland } from './wallet-island-loader'
 import { useWalletSelectorPending } from './wallet-selector-state'
 
 /**
@@ -35,6 +37,9 @@ export function ConnectWalletCta({
   const { connected, connectAction, privyAvailability } = useAccountCenter()
   const pending = useWalletSelectorPending(privyAvailability)
   const copy = getCopy(locale)
+  const warmOnIntent = (): void => {
+    if (isWeb3Configured() && !connected) warmWalletIsland()
+  }
   if (connected) return null
   return (
     <div className={className ? `connect-cta ${className}` : 'connect-cta'}>
@@ -44,6 +49,9 @@ export function ConnectWalletCta({
         className="ax-ghost-cta connect-cta__button"
         {...ctaBusyProps(pending)}
         onClick={pending ? undefined : connectAction}
+        onPointerEnter={warmOnIntent}
+        onFocus={warmOnIntent}
+        onTouchStart={warmOnIntent}
       >
         {pending ? (
           <>

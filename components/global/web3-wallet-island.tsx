@@ -5,6 +5,7 @@
 // the initial client graph.
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { PrivyProvider, usePrivy, useSign7702Authorization, useWallets } from '@privy-io/react-auth';
 import { WagmiProvider as PrivyWagmiProvider } from '@privy-io/wagmi';
 import { useAccount } from 'wagmi';
@@ -85,17 +86,20 @@ export function Web3WalletIsland({ locale }: { locale: Locale }) {
     typeof window === 'undefined' ? null : readChainPreference(),
   );
   const [privyConfig] = useState(() => buildPrivyConfig(initialChainId));
+  const [queryClient] = useState(() => new QueryClient());
   if (!appId) return null;
   return (
     <PrivyProvider appId={appId} config={privyConfig}>
-      <PrivyWagmiProvider config={config} reconnectOnMount>
-        <WalletRuntimeBridge />
-        <AccountCenterBridge />
-        <LoginSessionRestore />
-        <InjectedSessionRestore />
-        <WalletSelectorHost locale={locale} />
-        <AccountMenuPortal locale={locale} />
-      </PrivyWagmiProvider>
+      <QueryClientProvider client={queryClient}>
+        <PrivyWagmiProvider config={config} reconnectOnMount>
+          <WalletRuntimeBridge />
+          <AccountCenterBridge />
+          <LoginSessionRestore />
+          <InjectedSessionRestore />
+          <WalletSelectorHost locale={locale} />
+          <AccountMenuPortal locale={locale} />
+        </PrivyWagmiProvider>
+      </QueryClientProvider>
     </PrivyProvider>
   );
 }

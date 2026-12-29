@@ -24,10 +24,11 @@ function setStatus(next: WalletIslandStatus): void {
 }
 
 /**
- * Load the wallet island chunk once (the module carries Privy/wagmi and the wallet UI).
- * Intended call sites: idle after first paint, session hint after first paint, pointer/focus/
- * touch intent on the Login control, and an explicit connect click. A failed load resets so
- * the next intent can retry; the current shell stays usable without it.
+ * Load the wallet island chunk once (the module carries Privy/wagmi/React Query and the wallet
+ * UI). Intended call sites: session hint after first paint, pointer/focus/touch intent on a
+ * connect control, and an explicit connect click. Anonymous visitors do not auto-warm the
+ * chunk. A failed load resets so the next intent can retry; the current shell stays usable
+ * without it.
  */
 export function preloadWalletIsland(): Promise<{ Web3WalletIsland: WalletIslandComponent }> {
   if (pending) return pending;

@@ -7,14 +7,17 @@ import { describe, expect, it } from 'vitest';
 import { sepolia } from 'viem/chains';
 
 import {
-  buildChainTransports,
   getActiveEip1193Provider,
   getPrivyAppId,
   isWeb3Configured,
   setActiveEip1193Provider,
-  WALLET_CHAINS,
 } from '../../../lib/web3/active-provider';
-import { buildPrivyConfig, buildWagmiConfig } from '../../../lib/web3/wallet-provider-config';
+import { WALLET_CHAINS } from '../../../lib/web3/wallet-chains';
+import {
+  buildChainTransports,
+  buildPrivyConfig,
+  buildWagmiConfig,
+} from '../../../lib/web3/wallet-provider-config';
 
 describe('getPrivyAppId', () => {
   it('returns null when missing or blank', () => {

@@ -43,8 +43,12 @@ const CANDIDATE_PATHS =
 
 let cachedAtMs = -1
 let cachedHrefs: string[] = []
+let prodResolvedHrefs: string[] | null = null
 
 async function loadPreloadHrefs(): Promise<string[]> {
+  // Production `.next` is immutable for the lifetime of `next start`: resolve once process-wide
+  // and skip per-request filesystem stat syscalls on every SSR render.
+  if (process.env.NODE_ENV === 'production' && prodResolvedHrefs !== null) return prodResolvedHrefs
   for (const manifestPath of CANDIDATE_PATHS) {
     // The path is dynamic by design (NEXT_DIST_DIR + NODE_ENV pick which tree to read), so
     // Turbopack cannot bound it statically and would sweep the whole project into every route's
@@ -60,7 +64,10 @@ async function loadPreloadHrefs(): Promise<string[]> {
     } catch {
       continue
     }
-    if (mtimeMs === cachedAtMs) return cachedHrefs
+    if (mtimeMs === cachedAtMs) {
+      if (process.env.NODE_ENV === 'production') prodResolvedHrefs = cachedHrefs
+      return cachedHrefs
+    }
 
     try {
       const manifest = JSON.parse(await readFile(absolute, 'utf8')) as {
@@ -69,6 +76,7 @@ async function loadPreloadHrefs(): Promise<string[]> {
       const files = [...new Set(Object.values(manifest.app ?? {}).flat())]
       cachedHrefs = files.map((file) => `/_next/${file}`)
       cachedAtMs = mtimeMs
+      if (process.env.NODE_ENV === 'production') prodResolvedHrefs = cachedHrefs
       return cachedHrefs
     } catch {
       continue

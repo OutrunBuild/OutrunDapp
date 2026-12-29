@@ -1,5 +1,5 @@
 import { AirdropEvmError } from '@/lib/airdrop/evm'
-import { isAirdropErrorCode, type AirdropErrorCode, type AirdropStatus } from '@/lib/airdrop/types'
+import { isAirdropErrorCode, type AirdropErrorCode, type AirdropStatus } from '@/lib/airdrop/error-codes'
 import {
   normalizeAirdropError, type AirdropUiError, type MerkleFlowState, type VoucherFlowState,
 } from '@/lib/airdrop/ui-state'

@@ -17,7 +17,7 @@ import {
 import { usePathname } from 'next/navigation';
 
 import { getActiveEip1193Provider } from '@/lib/web3/active-provider';
-import { TESTNET_CHAIN_IDS } from '@/lib/web3/chains';
+import { TESTNET_CHAIN_IDS } from '@/lib/web3/chain-ids';
 
 import { useAccountCenter } from './use-account-center';
 
