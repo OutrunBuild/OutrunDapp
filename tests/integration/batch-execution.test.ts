@@ -370,6 +370,10 @@ describe.skipIf(!ANVIL_URL)('participation batch fork execution', () => {
       method: 'anvil_setBalance',
       params: [owner, '0x8ac7230489e80000'],
     });
+    await node.request({
+      method: 'anvil_setBalance',
+      params: [CREDIT_MINTER.address, '0x8ac7230489e80000'],
+    });
     await node.request({ method: 'anvil_impersonateAccount', params: [owner] });
     const ownerWallet = createWalletClient({ chain: CHAIN, transport });
     const capHash = await ownerWallet.sendTransaction({
