@@ -290,7 +290,7 @@ function ReferralAccountLive({ locale, address }: { locale: Locale; address: Hex
           abiVersion:
             resolved.config.contracts.status === 'deployed'
               ? resolved.config.contracts.abiVersion
-              : 'v1-rc6',
+              : 'v1-rc8',
           tier,
           storedDiscountBps,
           effectiveActive,

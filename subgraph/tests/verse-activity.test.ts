@@ -142,16 +142,24 @@ function leveragedGenesis(at: BigInt, interestAmount: BigInt): void {
 /** POLend view the leveraged handlers read after each event: the borrowed principal is the
  * contract's own answer (interest x 1e18 / rate), so the mapping stores whatever it returns. */
 function mockLeveragedDebt(debt: BigInt): void {
-  createMockedFunction(HOOK, 'getLeveragedDebtInfo', 'getLeveragedDebtInfo(uint256):((uint256,uint256,uint256,uint256,uint256))')
+  createMockedFunction(
+    HOOK,
+    'getLeveragedDebtInfo',
+    'getLeveragedDebtInfo(uint256):((uint256,uint256,uint256,uint256,uint256,uint256,uint256,uint256,uint256))',
+  )
     .withArgs([ethereum.Value.fromUnsignedBigInt(VEE_ID)])
     .returns([
       ethereum.Value.fromTuple(
         changetype<ethereum.Tuple>([
           ethereum.Value.fromUnsignedBigInt(debt.div(BigInt.fromI32(10))),
+          ethereum.Value.fromUnsignedBigInt(debt.div(BigInt.fromI32(20))),
+          ethereum.Value.fromUnsignedBigInt(debt.div(BigInt.fromI32(20))),
           ethereum.Value.fromUnsignedBigInt(debt),
           ethereum.Value.fromUnsignedBigInt(BigInt.fromString('100000000000000000')),
-          ethereum.Value.fromUnsignedBigInt(BigInt.fromString('50000000000000000000')),
-          ethereum.Value.fromUnsignedBigInt(BigInt.fromI32(0)),
+          ethereum.Value.fromUnsignedBigInt(BigInt.fromString('500000000000000000000')),
+          ethereum.Value.fromUnsignedBigInt(BigInt.fromString('400000000000000000000')),
+          ethereum.Value.fromUnsignedBigInt(BigInt.fromString('100000000000000000000')),
+          ethereum.Value.fromUnsignedBigInt(BigInt.fromString('80000000000000000000')),
         ]),
       ),
     ]);

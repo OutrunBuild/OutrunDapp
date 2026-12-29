@@ -386,16 +386,6 @@ type UsrVaultActivity @entity(immutable: true) {
   tx: Bytes!
 }
 
-type GenesisCreditClaim @entity(immutable: true) {
-  id: ID! # {chainId}-{credit}-{blockNumber}-{logIndex}
-  chainId: Int!
-  credit: Bytes!
-  user: Bytes!
-  amount: BigInt!
-  blockTimestamp: BigInt!
-  tx: Bytes!
-}
-
 # --- Staking / governance / cycle rewards / treasury ---------------------------------
 
 # Reverse map written once at settlement: the Incentivizer's treasury events

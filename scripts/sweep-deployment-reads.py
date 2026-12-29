@@ -12,8 +12,8 @@
 #      doc's "未识别代理" rows, resolved through their impl appendix entries).
 #   4. Etherscan v2 getcontractcreation (ETHEREUMSCAN_API_KEY) — deployment tx + block per
 #      address, past and current generations alike.
-#   5. GenesisCreditRegistry.creditOf — the credit trio. PT/YT: cross-gen fallback to the
-#      previous manifest address (creation info still fetched via etherscan).
+#   5. PT/YT: cross-gen fallback to the previous manifest address (creation info still
+#      fetched via etherscan).
 #
 # Row shape: { name, address, implementation?, tx?, block(hex string — generate-deployment-artifacts
 # parses with parseInt(block, 16)), codehash? }
@@ -62,7 +62,8 @@ PIN_NAMES = {
     "MemeverseUniswapHook": "MEMEVERSE_UNISWAP_HOOK",
     "MemeverseReferralRegistry": "MEMEVERSE_REFERRAL_REGISTRY",
     "Faucet": "FAUCET",
-    "GenesisCreditRegistry": "CREDIT_FACTORY_PROXY",
+    "GenesisCredit": "SEASON1_CREDIT",
+    "GenesisCreditDistributor": "GENESIS_CREDIT_DISTRIBUTOR",
     "UETH": "UETH", "UUSD": "UUSD", "UBNB": "UBNB",
     "MockUSDC": "MOCK_USDC", "MockSUSDS": "MOCK_SUSDS", "MockAUSDC": "MOCK_AUSDC",
     "MockOutrunAUSDCSY": "MOCK_AUSDC_SY", "MockOutrunSUSDSSY": "MOCK_SUSDS_SY",
@@ -99,14 +100,15 @@ REQUIRED = {
         "OutrunPSM (UETH)", "OutrunPSM (UUSD)", "OutrunPSM (UBNB)",
         "OutrunUSRVault (UETH)", "OutrunUSRVault (UUSD)", "OutrunUSRVault (UBNB)",
         "Faucet", "MockUSDC", "MockSUSDS", "MockAUSDC",
-        "MockOutrunAUSDCSY", "MockOutrunSUSDSSY", "GenesisCreditRegistry",
-        "cUETH", "cUUSD", "cUBNB",
+        "MockOutrunAUSDCSY", "MockOutrunSUSDSSY",
         "OutrunStakingPosition (aUSDC)", "OutrunStakingPosition (sUSDS)",
         "MemecoinDaoGovernorUpgradeable", "GovernanceCycleIncentivizerUpgradeable",
     ],
     "11155111": ["MemeverseRegistrationCenter", "OutrunWstETHSY", "OutrunStakedUSDeSY",
-                 "OutrunStakingPosition (UETH)", "OutrunStakingPosition (UUSD)"],
-    "84532": ["OutrunAaveV3SY", "OutrunStakingPosition (aUSDC(AaveV3))"],
+                 "OutrunStakingPosition (UETH)", "OutrunStakingPosition (UUSD)",
+                 "GenesisCredit", "GenesisCreditDistributor"],
+    "84532": ["OutrunAaveV3SY", "OutrunStakingPosition (aUSDC(AaveV3))",
+              "GenesisCredit", "GenesisCreditDistributor"],
 }
 # doc titles that exist but are not generator row() targets
 DOC_SKIP = {"LzEndpointRegistry", "YieldDispatcher", "DynamicFeeFacet", "SettlementFacet",
@@ -179,12 +181,6 @@ def codehash(rpc, addr):
 def impl_of(rpc, addr):
     v = cast(["storage", addr, EIP1967_IMPL_SLOT], rpc).lower().replace("0x", "")
     tail = v[-40:]
-    return ("0x" + tail) if set(tail) <= set("0123456789abcdef") and tail != "0" * 40 else None
-
-
-def call_addr(rpc, to, sig, *args):
-    m = cast(["call", to, sig, *args], rpc).lower().replace("0x", "")
-    tail = m[-40:]
     return ("0x" + tail) if set(tail) <= set("0123456789abcdef") and tail != "0" * 40 else None
 
 
@@ -266,6 +262,8 @@ def main():
         for display, pin in PIN_NAMES.items():
             if display == "MemeverseRegistrationCenter" and cid != "11155111":
                 continue
+            if display in ("GenesisCredit", "GenesisCreditDistributor") and cid == "421614":
+                continue
             a = pins.get(pin)
             if a and not any(e["address"] == a for e in entries.values()):
                 put(display, a, info=None)
@@ -274,16 +272,7 @@ def main():
             if a and display not in entries:
                 put(display, a, info=None)
 
-        # 3. credits
-        cf = pins.get("CREDIT_FACTORY_PROXY")
-        for u in ("UETH", "UUSD", "UBNB"):
-            cr = call_addr(rpc, cf, "creditOf(address)(address)", pins[u])
-            if cr:
-                put(f"c{u}", cr, info=None)
-            else:
-                problems.append(f"{cid}: creditOf({u}) zero")
-
-        # 4. PT/YT cross-gen fallback
+        # 3. PT/YT cross-gen fallback
         rc4 = json.loads((ROOT / "contracts/abi/v1-rc4/manifest.json").read_text())
         for disp in ("PrincipalToken", "YieldToken"):
             if disp not in entries:
@@ -291,7 +280,7 @@ def main():
                 put(disp, a, info=None)
                 print(f"[note] {cid}: {disp} cross-gen fallback {a}")
 
-        # 5. etherscan creation info for every address; impl slots for every proxy
+        # 4. etherscan creation info for every address; impl slots for every proxy
         all_addrs = {e["address"] for e in entries.values()}
         cinfo = creation_info(key, cid, all_addrs)
         impl_addrs = {}

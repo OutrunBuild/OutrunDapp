@@ -2355,13 +2355,16 @@ export async function getParticipationOptions(
     reserves,
     yieldSourceRegistry,
     // Deployment-table wired: the raise uAsset's paired GenesisCredit (leverage-credit direct
-    // pay) — table lookup only, no network leg.
-    creditAsset: contractAsset(`GenesisCredit.${raiseAssetSymbol}`),
+    // pay) — table lookup only, no network leg. Credit deployments can differ per chain (the
+    // Season 1 crUUSD exists only on Ethereum Sepolia and Base Sepolia), so an execution-chain
+    // scope must not fall back to another chain's token.
+    creditAsset: contractAsset(`GenesisCredit.${raiseAssetSymbol}`, execChainId),
   };
 }
 
-function contractAsset(key: string): Asset | null {
-  for (const chainId of TESTNETS) {
+function contractAsset(key: string, execChainId?: number): Asset | null {
+  const chains = execChainId != null && TESTNETS.includes(execChainId) ? [execChainId] : TESTNETS;
+  for (const chainId of chains) {
     const addr = deployedContracts(chainId)[key];
     if (addr) {
       const family = key.split('.').pop() ?? key;

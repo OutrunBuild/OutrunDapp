@@ -1,5 +1,5 @@
 // OutStake position events and user activity: CDP stake/redeem, PSM face-value swaps, USR vault
-// deposits/withdrawals, GenesisCredit merkle claims. Family instances (per uAsset / per SY) emit
+// deposits/withdrawals. Family instances (per uAsset / per SY) emit
 // structurally identical events; each data source gets its own handler because codegen event
 // classes are nominal per source.
 import { BigInt, Bytes, ethereum } from '@graphprotocol/graph-ts';

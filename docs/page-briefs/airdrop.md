@@ -40,7 +40,7 @@
 `/airdrop` 不显示 Arbitrum Sepolia、BSC Sepolia 或主网文案；目标链选择器只列出 `config.claimChains`，已锁定后不可改选。
 
 ### req.airdrop.merkle-flow
-EVM 领取必须先切到目标链再签 EIP-712 `ClaimChainIntent`；后端返回 `MerkleClaim` 许可后调用 `claimMerkle(campaignId, amountWei, merkleProof, account, deadline, signature)`；交易回执、`MerkleClaimed` 事件与 `claimed` 回读通过后才上报 txHash 并进入已领取只读状态。
+EVM 领取必须先切到目标链再签 EIP-712 `ClaimChainIntent`；后端返回 `MerkleClaim` 许可后调用 `claimMerkle(campaignId, amountWei, merkleProof, to, deadline, signature)`（`to == msg.sender`）；交易回执、`MerkleClaimed` 事件与 `claimed` 回读通过后才上报 txHash 并进入已领取只读状态。
 
 ### req.airdrop.solana-binding
 Solana 绑定只支持 Phantom（Wallet Standard）；绑定消息使用固定 UTF-8 文本（`\n` 分隔、无尾换行），EVM 先 `personal_sign`、Phantom 再 `signMessage`，两枚签名与资格地址一致后才写入绑定；已绑定地址不可改绑或合并。
