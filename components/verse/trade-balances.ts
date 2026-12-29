@@ -479,6 +479,101 @@ async function probeVerseBalances(deps: ProbeDeps): Promise<VerseBalances> {
 // Exported for the dedup contract tests (tests/unit/trade-balances-dedup.test.ts).
 const inflightProbes = new Map<string, Promise<VerseBalances>>()
 
+type RetryHub = {
+  subscribers: Set<() => void>
+  timer: ReturnType<typeof setTimeout> | null
+  attempts: number
+  /** A failed probe arrived while hidden/offline: retry immediately when visibility/online resumes. */
+  waitingForResume: boolean
+  onResume: (() => void) | null
+}
+const retryHubs = new Map<string, RetryHub>()
+
+function canRetryNow(): boolean {
+  if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return false
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return false
+  return true
+}
+
+function getRetryHub(scope: string): RetryHub {
+  let hub = retryHubs.get(scope)
+  if (!hub) {
+    hub = { subscribers: new Set(), timer: null, attempts: 0, waitingForResume: false, onResume: null }
+    retryHubs.set(scope, hub)
+  }
+  return hub
+}
+
+function notifyHub(hub: RetryHub): void {
+  hub.waitingForResume = false
+  for (const fn of [...hub.subscribers]) fn()
+}
+
+function armSharedRetry(scope: string): void {
+  const hub = getRetryHub(scope)
+  if (hub.subscribers.size === 0 || hub.timer != null) return
+  if (!canRetryNow()) {
+    hub.waitingForResume = true
+    return
+  }
+  hub.attempts += 1
+  const base =
+    hub.attempts <= PROBE_RETRIES
+      ? PROBE_RETRY_BASE_MS * 2 ** (hub.attempts - 1)
+      : PROBE_REARM_MS
+  const delay = Math.round(base * (1 - PROBE_JITTER + Math.random() * PROBE_JITTER * 2))
+  hub.timer = setTimeout(() => {
+    hub.timer = null
+    if (!canRetryNow()) {
+      hub.waitingForResume = true
+      return
+    }
+    notifyHub(hub)
+  }, delay)
+}
+
+function clearRetryBackoff(scope: string): void {
+  const hub = retryHubs.get(scope)
+  if (!hub) return
+  hub.attempts = 0
+  hub.waitingForResume = false
+  if (hub.timer != null) {
+    clearTimeout(hub.timer)
+    hub.timer = null
+  }
+}
+
+function subscribeRetry(scope: string, fn: () => void): () => void {
+  const hub = getRetryHub(scope)
+  hub.subscribers.add(fn)
+  if (hub.onResume === null) {
+    hub.onResume = () => {
+      if (!canRetryNow() || hub.timer != null || !hub.waitingForResume) return
+      notifyHub(hub)
+    }
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', hub.onResume)
+    }
+    if (typeof window !== 'undefined') {
+      window.addEventListener('online', hub.onResume)
+    }
+  }
+  return () => {
+    hub.subscribers.delete(fn)
+    if (hub.subscribers.size > 0) return
+    if (hub.timer != null) clearTimeout(hub.timer)
+    if (hub.onResume !== null) {
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', hub.onResume)
+      }
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('online', hub.onResume)
+      }
+    }
+    retryHubs.delete(scope)
+  }
+}
+
 /** Local refresh counters belong to individual dialogs. Supersede an older run on the
  *  transition only; including those counters in the key would fragment every later write. */
 export function sharedVerseProbe(deps: ProbeDeps, writeNonce = 0, replace = false): Promise<VerseBalances> {
@@ -530,6 +625,12 @@ export function useVerseBalances(input: {
   // balances are shared state across surfaces, the writing component alone must not be the
   // only one that converges
   const writeNonce = useVerseWriteNonce()
+  // Keep one subscription per mounted hook across probe/refresh effect reruns so the shared
+  // hub's retry budget survives re-renders instead of resetting when subscribers briefly drop.
+  useEffect(() => {
+    if (!active) return
+    return subscribeRetry(scope, () => setRetryTick((tick) => tick + 1))
+  }, [scope, active])
   useEffect(() => {
     const verseId = input.verseId
     if (!active || account == null || verseId == null) return
@@ -537,18 +638,12 @@ export function useVerseBalances(input: {
     const replace = last?.scope === scope && last.writeNonce === writeNonce && last.refreshKey !== input.refreshKey
     previous.current = { scope, writeNonce, refreshKey: input.refreshKey }
     let cancelled = false
-    let retryTimer: ReturnType<typeof setTimeout> | undefined
     const fail = () => {
       setBalances(null)
       retries.current += 1
-      // Fast phase doubles from the 2s base; past the budget the slow clock holds the 60s
-      // floor — one attempt per tick (no fresh fast bursts), success resets at the read below
-      const base =
-        retries.current <= PROBE_RETRIES
-          ? PROBE_RETRY_BASE_MS * 2 ** (retries.current - 1)
-          : PROBE_REARM_MS
-      const delay = Math.round(base * (1 - PROBE_JITTER + Math.random() * PROBE_JITTER * 2))
-      retryTimer = setTimeout(() => setRetryTick((tick) => tick + 1), delay)
+      // Shared per-scope backoff prevents 10+ mounted consumers from firing independent
+      // jittered retry storms that defeat in-flight dedup during RPC outages.
+      armSharedRetry(scope)
     }
     void (async () => {
       try {
@@ -559,6 +654,7 @@ export function useVerseBalances(input: {
         )
         if (cancelled) return
         retries.current = 0
+        clearRetryBackoff(scope)
         setBalances({ scope, value: next })
       } catch (error) {
         if (cancelled) return
@@ -574,7 +670,6 @@ export function useVerseBalances(input: {
     })()
     return () => {
       cancelled = true
-      clearTimeout(retryTimer)
     }
   }, [scope, active, account, execChain, input.verseId, input.uAssetSymbol, input.refreshKey, retryTick, writeNonce])
 

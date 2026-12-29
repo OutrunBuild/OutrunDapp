@@ -32,6 +32,7 @@ import { readPoolKey, readSwapQuote, type ContractReader } from '@/lib/web3/exec
 import { useAccountCenter } from '../global/use-account-center'
 import { getTokenDecimals } from '../global/write-session'
 import { resolveBrowserVerseSession } from '@/lib/web3/execution-reads'
+import { startLivePolling } from './live-poll'
 
 const REFRESH_MS = 10_000
 const DEBOUNCE_MS = 400
@@ -286,7 +287,8 @@ export function useFlashQuote({
     }
     let cancelled = false
     setPending(true)
-    const load = async () => {
+    const load = async (): Promise<void> => {
+      if (cancelled) return
       const id = ++seq.current
       try {
         const next = await readFull()
@@ -308,14 +310,10 @@ export function useFlashQuote({
         if (!cancelled && id === seq.current) setPending(false)
       }
     }
-    const timer = window.setTimeout(() => void load(), DEBOUNCE_MS)
-    const refresh = window.setInterval(() => {
-      if (document.visibilityState === 'visible') void load()
-    }, REFRESH_MS)
+    const stop = startLivePolling({ intervalMs: REFRESH_MS, initialDelayMs: DEBOUNCE_MS, task: load })
     return () => {
       cancelled = true
-      window.clearTimeout(timer)
-      window.clearInterval(refresh)
+      stop()
     }
   }, [enabled, readFull, ytAmount])
 

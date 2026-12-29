@@ -164,6 +164,64 @@ describe('useVerseBalances identity and freshness', () => {
   );
 });
 
+describe('shared retry coordination', () => {
+  beforeEach(() => {
+    wallet.address = ACCOUNT;
+    wallet.nonce = 0;
+    rpc.multicall.mockReset();
+  });
+  afterEach(cleanup);
+
+  it('does not fire fresh probes on visibilitychange when no retry is waiting', async () => {
+    const first = stubSession();
+    const view = renderHook(() => useVerseBalances({ verseId: '70', chainId: 11155111 }));
+    first.settle();
+    await waitFor(() => expect(view.result.current?.memecoin).toBe(1));
+    expect(rpc.multicall).toHaveBeenCalledTimes(1);
+    document.dispatchEvent(new Event('visibilitychange'));
+    await flushProbe();
+    expect(rpc.multicall).toHaveBeenCalledTimes(1);
+    view.unmount();
+  });
+
+  it('shares one backoff timer across mounted consumers of the same scope', async () => {
+    vi.useFakeTimers();
+    const random = vi.spyOn(Math, 'random').mockReturnValue(0.5);
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      stubRejectingSession();
+      const a = renderHook(() => useVerseBalances({ verseId: '71', chainId: 11155111 }));
+      const b = renderHook(() => useVerseBalances({ verseId: '71', chainId: 11155111 }));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      expect(rpc.multicall).toHaveBeenCalledTimes(1);
+
+      // One retry tick from the shared 2s backoff fans out to both consumers, whose simultaneous
+      // re-reads collapse into one shared probe. The next failure must keep the shared budget and
+      // schedule the 4s step, not reset to 2s when subscribers re-render.
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(2_000);
+      });
+      expect(rpc.multicall).toHaveBeenCalledTimes(2);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(3_999);
+      });
+      expect(rpc.multicall).toHaveBeenCalledTimes(2);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1);
+      });
+      expect(rpc.multicall).toHaveBeenCalledTimes(3);
+      a.unmount();
+      b.unmount();
+    } finally {
+      random.mockRestore();
+      errors.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+});
+
 describe('sharedVerseProbe', () => {
   beforeEach(() => {
     rpc.multicall.mockReset();

@@ -16,6 +16,7 @@ import { arbitrumSepolia } from 'viem/chains';
 import { createPublicClient, custom, type PublicClient } from 'viem';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { erc20ReadAbi, launcherAbi } from '../../lib/web3/abis';
 import { resolveBrowserVerseSession } from '../../lib/web3/execution-reads';
 
 const H = vi.hoisted(() => ({
@@ -102,6 +103,51 @@ describe('resolveBrowserVerseSession', () => {
     await expect(session('365')).rejects.toThrow();
 
     // Both reads reached the chain — an unserved call is ledgered under its selector.
+    expect(chain.state.calls).toHaveLength(2);
+  });
+
+  it('batches same-tick session reads into one multicall while keeping account-bearing reads direct', async () => {
+    const chain = clickPathChain(CLICK.CHAIN, [
+      verseRegistryRoute({}),
+      { abi: erc20ReadAbi, name: 'decimals', result: 6 },
+      { abi: erc20ReadAbi, name: 'totalSupply', result: 1_000n },
+      { abi: launcherAbi, name: 'claimablePreorderMemecoin', result: 1n },
+    ]);
+    H.browserClient = createPublicClient({
+      chain: arbitrumSepolia,
+      transport: custom({ request: chain.provider.request }),
+      batch: { multicall: true },
+    });
+    const resolved = await session('366');
+    chain.reset();
+
+    const [decimals, supply, claimable] = await Promise.all([
+      resolved.reader.read({
+        address: CLICK.UASSET,
+        abi: erc20ReadAbi,
+        functionName: 'decimals',
+      }),
+      resolved.reader.read({
+        address: CLICK.UASSET,
+        abi: erc20ReadAbi,
+        functionName: 'totalSupply',
+      }),
+      resolved.client.readContract({
+        address: CLICK.LAUNCHER,
+        abi: launcherAbi,
+        functionName: 'claimablePreorderMemecoin',
+        args: [1n],
+        account: CLICK.EOA,
+      }),
+    ]);
+
+    expect(decimals).toBe(6);
+    expect(supply).toBe(1_000n);
+    expect(claimable).toBe(1n);
+    expect(chain.state.calls.filter((call) => call === 'call:aggregate3')).toHaveLength(1);
+    expect(
+      chain.state.calls.filter((call) => call === 'call:claimablePreorderMemecoin'),
+    ).toHaveLength(1);
     expect(chain.state.calls).toHaveLength(2);
   });
 });

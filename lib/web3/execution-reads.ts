@@ -9,6 +9,7 @@ import {
   type Abi,
   type Chain,
   type Hex,
+  type PublicClient,
 } from 'viem';
 
 import {
@@ -735,6 +736,8 @@ export async function resolveVerseSession(input: {
   chainId: number;
   eoa: Hex;
   verseId: bigint;
+  /** Optional pre-built PublicClient (e.g. browser read channel with batch.multicall enabled). */
+  publicClient?: PublicClient;
 }): Promise<VerseSession> {
   const resolved = getClientChainConfig(input.chainId);
   if (resolved.status !== 'ok' || resolved.config.contracts.status !== 'deployed') {
@@ -746,10 +749,12 @@ export async function resolveVerseSession(input: {
   const kernel = resolved.config.kernel7702Implementation as Hex;
   if (!launcher) throw new Error('outrun: launcher missing');
   if (!hook) throw new Error('outrun: hook missing');
-  const client = createPublicClient({
-    chain: resolved.config.viemChain,
-    transport: custom({ request: input.request }),
-  });
+  const client =
+    input.publicClient ??
+    createPublicClient({
+      chain: resolved.config.viemChain,
+      transport: custom({ request: input.request }),
+    });
   const reader: ContractReader = {
     read: (readParams) => client.readContract(readParams) as Promise<unknown>,
   };
@@ -795,6 +800,7 @@ export async function resolveBrowserVerseSession(input: {
   if (!client) throw new Error(`outrun: chain ${input.chainId} has no browser read client`);
   const pending = resolveVerseSession({
     request: client.request as unknown as Eip1193Request,
+    publicClient: client,
     chainId: input.chainId,
     eoa: '0x0000000000000000000000000000000000000000',
     verseId: input.verseId,
