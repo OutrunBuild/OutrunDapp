@@ -22,8 +22,8 @@ const REPO = fileURLToPath(new URL('.', import.meta.url)) + '../';
 const full = JSON.parse(readFileSync('/tmp/outrun-deploy-full.json', 'utf8'));
 
 const COMMITS = {
-  memeverse: '21179c12e7c6c5e5e5373fd73ff8393f06f82b0a',
-  outstake: 'eb41474771ca067fd1a29eeae9a240e30f50a361',
+  memeverse: '4da2f96f9162c50101825bec55f8283ee4590258',
+  outstake: '498b8878a863fe6693ed9d11015ef92995408694',
   kernel: 'cd697c7e21715d015e0643af22310a99aa17433b',
 };
 const KERNEL = {
@@ -329,23 +329,33 @@ function manifestContracts(chain) {
       row: row(chain, 'MemeverseRegistrationCenter'),
     });
   }
-  // GenesisCreditRegistry and the credit trio live on ALL three chains (CREATE3
-  // same address everywhere): Ethereum Sepolia is the claim home chain (merkle minting is
-  // homeChainEid-gated), Base/Arb instances are OFT bridge endpoints only.
-  c.GenesisCreditRegistry = deployedEntry({
-    abi: 'GenesisCredit',
-    row: row(chain, 'GenesisCreditRegistry'),
-    note: 'registry dispenses per-verse GenesisCredit credits (home chain = Ethereum Sepolia per GENESIS_CREDIT_HOME_EID); abi field points at the credit token ABI — the registry itself is not a frontend call target',
-  });
-  c.GenesisCredit = instancesEntry({
-    abi: 'GenesisCredit',
-    instances: {
-      UETH: row(chain, 'cUETH'),
-      UUSD: row(chain, 'cUUSD'),
-      UBNB: row(chain, 'cUBNB'),
-    },
-    note: "this generation's credit trio, dispensed via Faucet claimHeld",
-  });
+  // Season 1 crUUSD is a single GenesisCredit token on Ethereum Sepolia and Base Sepolia
+  // (same CREATE3 address on both), bound to UUSD via POLend.setCredit. Arbitrum has no
+  // credit deployment in this generation. The deployment key keeps the per-family
+  // `GenesisCredit.<uAsset>` shape the frontend ledger and participation routes consume.
+  if (isSep || isBase) {
+    c.GenesisCredit = instancesEntry({
+      abi: 'GenesisCredit',
+      instances: {
+        UUSD: row(chain, 'GenesisCredit'),
+      },
+      note: 'Season 1 crUUSD (sink-only GenesisCredit) bound to UUSD on Ethereum Sepolia and Base Sepolia',
+    });
+    c.GenesisCreditDistributor = deployedEntry({
+      abi: 'GenesisCreditDistributor',
+      row: row(chain, 'GenesisCreditDistributor'),
+      note: 'Season 1 Mint-on-claim distributor (Merkle campaigns / Voucher pools)',
+    });
+  } else {
+    c.GenesisCredit = undeployedEntry(
+      'GenesisCredit',
+      'Season 1 crUUSD is deployed on Ethereum Sepolia and Base Sepolia only',
+    );
+    c.GenesisCreditDistributor = undeployedEntry(
+      'GenesisCreditDistributor',
+      'Season 1 claim distributor is deployed on Ethereum Sepolia and Base Sepolia only',
+    );
+  }
   return c;
 }
 
@@ -384,7 +394,7 @@ for (const { id, env, explorer, layerZeroEid, safeBlockLag, alchemyHost, infuraH
       }
     }
   }
-  // Trusted infra beyond the ABI list: pool manager + credit factory.
+  // Trusted infra beyond the ABI list: Uniswap v4 PoolManager.
   contracts.UniswapV4PoolManager = POOL_MANAGER[id];
 
   // Keyed by checksummed implementation address: raw impl rows share names across

@@ -24,7 +24,6 @@ const CREDIT = token(0xa3);
 const UASSET = token(0xa4);
 const FRESH = token(0xa5);
 const ZERO = `0x${'00'.repeat(20)}` as Hex;
-const FACTORY = token(0xf1);
 const POLEND = token(0xab);
 
 type Spender = 'router' | 'launcher' | 'polend';
@@ -335,7 +334,7 @@ describe('participationApprovalPlan', () => {
 describe('resolveComboCredit', () => {
   const market = (creditToken: Hex) => [UASSET, token(0xb1), 1n, 0n, 0n, 0n, 0n, creditToken];
 
-  it('uses the warm market cache without consulting the factory', async () => {
+  it('uses the warm market cache without consulting creditOf', async () => {
     const read = vi.fn(async (call: { functionName: string }) => {
       if (call.functionName === 'getLendMarket') return market(CREDIT);
       throw new Error(`unexpected read: ${call.functionName}`);
@@ -347,10 +346,9 @@ describe('resolveComboCredit', () => {
     expect(read.mock.calls.some(([call]) => call.functionName === 'creditOf')).toBe(false);
   });
 
-  it('resolves a cold market through creditFactory().creditOf(uAsset)', async () => {
+  it('resolves a cold market through POLend.creditOf(uAsset)', async () => {
     const read = vi.fn(async (call: { functionName: string }) => {
       if (call.functionName === 'getLendMarket') return market(ZERO);
-      if (call.functionName === 'creditFactory') return FACTORY;
       if (call.functionName === 'creditOf') return CREDIT;
       throw new Error(`unexpected read: ${call.functionName}`);
     });
@@ -359,7 +357,7 @@ describe('resolveComboCredit', () => {
     await expect(resolveComboCredit(reader, POLEND, 7n, UASSET, CREDIT)).resolves.toBe(CREDIT);
     expect(read.mock.calls.filter(([call]) => call.functionName === 'creditOf')).toHaveLength(1);
     expect(read.mock.calls.find(([call]) => call.functionName === 'creditOf')?.[0]).toMatchObject({
-      address: FACTORY,
+      address: POLEND,
       args: [UASSET],
     });
   });
@@ -376,29 +374,17 @@ describe('resolveComboCredit', () => {
     );
   });
 
-  it('rejects a zero factory resolution and propagates read failures', async () => {
-    const zeroFactoryReader: ContractReader = {
+  it('rejects a zero creditOf resolution and propagates read failures', async () => {
+    const zeroCreditReader: ContractReader = {
       read: vi.fn(async (call: { functionName: string }) => {
         if (call.functionName === 'getLendMarket') return market(ZERO);
-        if (call.functionName === 'creditFactory') return FACTORY;
         if (call.functionName === 'creditOf') return ZERO;
         throw new Error('unexpected read');
       }),
     };
-    await expect(resolveComboCredit(zeroFactoryReader, POLEND, 7n, UASSET, CREDIT)).rejects.toThrow(
+    await expect(resolveComboCredit(zeroCreditReader, POLEND, 7n, UASSET, CREDIT)).rejects.toThrow(
       /resolved zero/,
     );
-
-    const missingFactoryReader: ContractReader = {
-      read: vi.fn(async (call: { functionName: string }) => {
-        if (call.functionName === 'getLendMarket') return market(ZERO);
-        if (call.functionName === 'creditFactory') return ZERO;
-        throw new Error('unexpected read');
-      }),
-    };
-    await expect(
-      resolveComboCredit(missingFactoryReader, POLEND, 7n, UASSET, CREDIT),
-    ).rejects.toThrow(/factory is not configured/);
 
     const failingReader: ContractReader = {
       read: vi.fn(async () => {

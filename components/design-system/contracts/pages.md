@@ -33,7 +33,7 @@
 
 - surfaces.json ID：surface.referral
 
-> 现状：已对齐 `MemeverseReferralRegistry`（`v1-rc6`）三档推荐返佣机制与 `claimRebate` / `setReferrerDiscountBps` 链上直写；推荐规则以 source-map source.memeverse.referral 为准。
+> 现状：已对齐 `MemeverseReferralRegistry`（`v1-rc8`）三档推荐返佣机制与 `claimRebate` / `setReferrerDiscountBps` 链上直写；推荐规则以 source-map source.memeverse.referral 为准。
 
 | 方面 | 契约 |
 |---|---|

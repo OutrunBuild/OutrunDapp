@@ -311,9 +311,12 @@ function openDialog({ settleQuote = true }: { settleQuote?: boolean } = {}) {
   })();
 }
 
-const addressOf = (key: string) =>
-  (getClientChainConfig(421614) as { config: { contracts: { addresses: Record<string, string> } } })
-    .config.contracts.addresses[key]!;
+const addressOf = (key: string, chainId = 421614) =>
+  (
+    getClientChainConfig(chainId) as {
+      config: { contracts: { addresses: Record<string, string> } };
+    }
+  ).config.contracts.addresses[key]!;
 const lastQuoteAddress = () =>
   bridgeState.browserRead.mock.calls
     .map(([args]) => args as { address: string; functionName: string })
@@ -321,20 +324,27 @@ const lastQuoteAddress = () =>
     .at(-1)!
     .address.toLowerCase();
 
-async function sendOneUeth(kind: 'uasset' | 'credit'): Promise<string> {
+async function sendOneRow(options: {
+  kind: 'uasset' | 'credit';
+  assetSymbol: string;
+  chains: Array<{ chainId: number; name: string }>;
+  balancesByChain: Array<{ chainId: number; name: string; amount: number }>;
+}): Promise<string> {
   render(
     createElement(BridgeDialog, {
       locale: 'en' as Locale,
       triggerLabel: 'Send cross-chain',
-      assetSymbol: 'UETH',
-      kind,
-      chains: CHAINS,
-      balancesByChain: FROM_BALANCES,
+      assetSymbol: options.assetSymbol,
+      kind: options.kind,
+      chains: options.chains,
+      balancesByChain: options.balancesByChain,
     }),
   );
   fireEvent.click(screen.getByRole('button', { name: 'Send cross-chain' }));
   await screen.findByText(COPY.bridgeTitle);
-  fireEvent.change(screen.getByLabelText(`${COPY.amount} (UETH)`), { target: { value: '1' } });
+  fireEvent.change(screen.getByLabelText(`${COPY.amount} (${options.assetSymbol})`), {
+    target: { value: '1' },
+  });
   await waitFor(() => expect(bridgeState.quoteArgs).toBeTruthy(), { timeout: 4000 });
   await waitFor(
     () => {
@@ -355,9 +365,17 @@ describe('bridgeOftKey', () => {
 
 describe('BridgeDialog contract resolution', () => {
   it('quotes and sends a credit row on the GenesisCredit contract', async () => {
-    const expected = addressOf('GenesisCredit.UETH').toLowerCase();
-    expect(expected).not.toBe(addressOf('UAsset.UETH').toLowerCase());
-    expect(await sendOneUeth('credit')).toBe(expected);
+    const expected = addressOf('GenesisCredit.UUSD', 11155111).toLowerCase();
+    expect(expected).not.toBe(addressOf('UAsset.UUSD', 11155111).toLowerCase());
+    const chain = { chainId: 11155111, name: 'Ethereum Sepolia' };
+    expect(
+      await sendOneRow({
+        kind: 'credit',
+        assetSymbol: 'UUSD',
+        chains: [chain, { chainId: 84532, name: 'Base Sepolia' }],
+        balancesByChain: [{ ...chain, amount: 5 }],
+      }),
+    ).toBe(expected);
     fireEvent.click(screen.getByRole('button', { name: COPY.bridgeSend }));
     await waitFor(() => expect(bridgeState.tx.executeSession).toHaveBeenCalledTimes(1));
     const spec = bridgeState.tx.executeSession.mock.calls[0][0] as {
@@ -368,7 +386,14 @@ describe('BridgeDialog contract resolution', () => {
 
   it('keeps quoting and sending a uasset row on the uAsset contract', async () => {
     const expected = addressOf('UAsset.UETH').toLowerCase();
-    expect(await sendOneUeth('uasset')).toBe(expected);
+    expect(
+      await sendOneRow({
+        kind: 'uasset',
+        assetSymbol: 'UETH',
+        chains: CHAINS,
+        balancesByChain: FROM_BALANCES,
+      }),
+    ).toBe(expected);
     fireEvent.click(screen.getByRole('button', { name: COPY.bridgeSend }));
     await waitFor(() => expect(bridgeState.tx.executeSession).toHaveBeenCalledTimes(1));
     const spec = bridgeState.tx.executeSession.mock.calls[0][0] as {

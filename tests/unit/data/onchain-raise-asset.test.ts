@@ -107,6 +107,17 @@ describe('unknown raise-asset degradation', () => {
     });
   });
 
+  it('credit option follows the execution chain deployment', async () => {
+    const adapter = await import('../../../lib/data/onchain-source');
+    const sepolia = JSON.parse(readFileSync(join(repo, 'deployments/11155111.json'), 'utf8'));
+    const sepoliaOptions = await adapter.getParticipationOptions('UUSD', 11155111);
+    expect(sepoliaOptions.creditAsset?.id).toBe(sepolia.contracts['GenesisCredit.UUSD']);
+    expect(sepoliaOptions.creditAsset?.symbol).toBe('UUSD(Credit)');
+
+    const arbitrumOptions = await adapter.getParticipationOptions('UUSD', 421614);
+    expect(arbitrumOptions.creditAsset).toBeNull();
+  });
+
   it('null symbol has no USD sample (rows hide)', async () => {
     const adapter = await import('../../../lib/data/onchain-source');
     expect(await adapter.getAssetUsdPrice(null)).toBeNull();

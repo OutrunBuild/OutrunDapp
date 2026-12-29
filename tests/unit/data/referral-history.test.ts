@@ -68,15 +68,15 @@ describe('loadReferralHistory', () => {
           ],
           referralDiscounts: [
             {
-              currency: '0x0C59169421884871504b7Ce14bDde58fc89b0540',
+              currency: '0xF772439787041648c5C107033dA8B3A32EbB3f09',
               amount: '2500000000000000000',
             },
             {
-              currency: '0x0C59169421884871504b7Ce14bDde58fc89b0540',
+              currency: '0xF772439787041648c5C107033dA8B3A32EbB3f09',
               amount: '1500000000000000000',
             },
             {
-              currency: '0x814186654b4C36b56Ee1094114a6D94a63Abd48c',
+              currency: '0x63fE838Ec38aae56006748356b6406f7Fc2811A2',
               amount: '50000000000000000',
             },
           ],
@@ -95,12 +95,12 @@ describe('loadReferralHistory', () => {
     ]);
     expect(res.data.savedFees).toEqual([
       {
-        currency: '0x814186654b4c36b56ee1094114a6d94a63abd48c',
+        currency: '0x63fe838ec38aae56006748356b6406f7fc2811a2',
         symbol: 'UETH',
         amount: 0.05,
       },
       {
-        currency: '0x0c59169421884871504b7ce14bdde58fc89b0540',
+        currency: '0xf772439787041648c5c107033da8b3a32ebb3f09',
         symbol: 'UUSD',
         amount: 4,
       },

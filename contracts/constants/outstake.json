@@ -1,5 +1,5 @@
 {
   "source": "src/position/OutrunStakingPositionUpgradeable.sol",
-  "outstakeCommit": "251fcea58d1a915148634b54aaf4cd465f4cc6ce",
+  "outstakeCommit": "498b8878a863fe6693ed9d11015ef92995408694",
   "dutyCap": "1000000004431822129783699001"
 }

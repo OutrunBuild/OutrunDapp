@@ -276,13 +276,6 @@ const FAMILY_SOURCES = [
     ['CdpPositionEvent', 'CdpPosition'],
   ],
   [
-    'GenesisCredit.',
-    'GenesisCredit',
-    'src/genesis-credit.ts',
-    [['Claimed', 'handleGenesisCreditClaimed']],
-    ['GenesisCreditClaim'],
-  ],
-  [
     'UAsset.',
     'OutrunUniversalAssetsUpgradeable',
     'src/crosschain.ts',

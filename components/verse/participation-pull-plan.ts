@@ -2,7 +2,7 @@
 // allowance reads depend on nothing but the pull tokens and the contract that spends them —
 // both follow from the chosen route — so the click path issues them together in one round
 // instead of awaiting one leg after another (docs/engineering/performance.md · 点击链路 RPC 预算).
-import { formatUnits, parseAbi, type Hex } from 'viem'
+import { formatUnits, type Hex } from 'viem'
 
 import type { ContractReader } from '@/lib/web3/execution-reads'
 import { readAllowances } from '@/lib/web3/execution-reads'
@@ -20,7 +20,6 @@ export type ParticipationSpender = 'router' | 'launcher' | 'polend'
 export type ParticipationPull = { token: Hex; spender: ParticipationSpender }
 
 const ZERO_ADDRESS = '0x0000000000000000000000000000000000000000'
-const CREDIT_OF_ABI = parseAbi(['function creditOf(address uAsset) view returns (address)'])
 
 export class ComboCreditResolutionError extends Error {
   constructor(message: string, cause?: unknown) {
@@ -172,8 +171,8 @@ export function participationApprovalPlan(input: {
 
 /**
  * Resolve the Credit token a combo call will use. POLend's cached market token wins; only a
- * zero cache reads `creditFactory().creditOf(uAsset)`. The resolved token must be non-zero and
- * match the deployment-approved address, else construction fails closed.
+ * zero cache reads `POLend.creditOf(uAsset)`. The resolved token must be non-zero and match
+ * the deployment-approved address, else construction fails closed.
  */
 export async function resolveComboCredit(
   reader: ContractReader,
@@ -195,22 +194,14 @@ export async function resolveComboCredit(
     }
     let resolved = cached as Hex
     if (sameAddress(resolved, ZERO_ADDRESS)) {
-      const factory = await reader.read({
+      const credit = await reader.read({
         address: polend,
         abi: polendAbi,
-        functionName: 'creditFactory',
-      })
-      if (typeof factory !== 'string' || sameAddress(factory, ZERO_ADDRESS)) {
-        throw new ComboCreditResolutionError('outrun: POLend credit factory is not configured')
-      }
-      const credit = await reader.read({
-        address: factory as Hex,
-        abi: CREDIT_OF_ABI,
         functionName: 'creditOf',
         args: [uAsset],
       })
       if (typeof credit !== 'string' || sameAddress(credit, ZERO_ADDRESS)) {
-        throw new ComboCreditResolutionError('outrun: GenesisCredit factory resolved zero')
+        throw new ComboCreditResolutionError('outrun: POLend creditOf resolved zero')
       }
       resolved = credit as Hex
     }

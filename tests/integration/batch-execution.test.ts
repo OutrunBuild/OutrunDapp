@@ -13,8 +13,8 @@
 // Same conventions as type4-session.test.ts: skips without ANVIL_URL, one burner per test
 // (faucet cooldowns persist on the fork). Verse flows need a verse that is in **Genesis with a
 // non-zero preorder capacity** — a registered-but-unfunded verse reverts the preorder legs, so
-// seed one with `script/seed-integration-verse.sh`. Credit legs additionally require the OFT home
-// chain (Ethereum Sepolia); on a spoke the credit token has no local supply to claim.
+// seed one with `script/seed-integration-verse.sh`. Credit legs require a chain carrying the
+// Season 1 crUUSD deployment (Ethereum Sepolia or Base Sepolia).
 import {
   createPublicClient,
   createWalletClient,
@@ -388,9 +388,9 @@ describe.skipIf(!ANVIL_URL)('participation batch fork execution', () => {
       'local test minter cap must be armed',
     ).toBe(parseUnits('1000000', 18));
     expect(
-      await read<Hex>(C.polend, polendAbi, 'creditFactory'),
-      'POLend credit factory must be wired',
-    ).not.toBe('0x0000000000000000000000000000000000000000');
+      await read<Hex>(C.polend, polendAbi, 'creditOf', [C.uusd]),
+      'POLend creditOf(UUSD) must resolve to the deployed crUUSD',
+    ).toBe(C.credit);
     expect(
       await read<Hex>(C.polend, polendAbi, 'creditRouter'),
       'POLend must trust the deployed Router for Credit combos',
