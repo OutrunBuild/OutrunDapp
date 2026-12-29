@@ -46,6 +46,7 @@ import {
   CHAIN_IDS,
   MAINNET_CHAIN_IDS,
   REGISTRATION_HUB_CHAIN_ID,
+  getChainConfig,
   resolveOutrunChain,
   type EnvLookup,
 } from '@/lib/web3/chains';
@@ -2241,7 +2242,7 @@ export async function getAssets(): Promise<Asset[]> {
 
 export async function getChains(): Promise<ChainInfo[]> {
   return CHAIN_IDS.map((chainId) => {
-    const resolved = resolveOutrunChain(chainId);
+    const resolved = getChainConfig(chainId);
     const config = resolved.status === 'ok' ? resolved.config : null;
     return {
       chainId,

@@ -1,6 +1,6 @@
 'use client'
 
-import { Suspense, useEffect } from 'react'
+import { Suspense, useEffect, useRef } from 'react'
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import { Check, ChevronDown, Languages } from 'lucide-react'
 
@@ -34,20 +34,21 @@ function LocaleMenuInner({ locale }: { locale: Locale }) {
   const router = useRouter()
   const pathname = usePathname()
   const search = useSearchParams().toString()
-  // The menu is permanent in the top bar: prefetch the other-language link on mount.
-  // Dropdown items only mount once the menu opens, and prefetching starts then —
-  // clicking immediately on first open would fall back to a full page load because the
-  // prefetch is not ready, wiping all session state — prefetching early removes this
-  // race window.
+  const other: Locale = locale === 'zh' ? 'en' : 'zh'
+  const otherHref = hrefForLocale(other, pathname, search)
+  const prefetchedHref = useRef<string | null>(null)
   useEffect(() => {
-    const other: Locale = locale === 'zh' ? 'en' : 'zh'
-    const href = hrefForLocale(other, pathname, search)
-    // Do not prefetch the home counterpart href ('/' or '/zh'): '/' follows the cookie
-    // 307, and a prefetch following the redirect would cache the mis-targeted payload;
-    // home switching uses a full page jump, so no prefetch is needed
-    if (href === '/' || href === '/zh') return
-    router.prefetch(href)
-  }, [router, locale, pathname, search])
+    prefetchedHref.current = null
+  }, [otherHref])
+  // Prefetch the other-language link on trigger intent rather than on every route/query mount:
+  // eager mount prefetch doubles dynamic SSR/RPC load on every page load and filter/tab change
+  // for a dropdown most visitors never open. Skip the home counterpart ('/' or '/zh'): '/'
+  // follows the cookie 307 and home switches use a full page jump.
+  const prefetchOther = () => {
+    if (otherHref === '/' || otherHref === '/zh' || prefetchedHref.current === otherHref) return
+    prefetchedHref.current = otherHref
+    router.prefetch(otherHref)
+  }
 
   // Back/forward reconciliation: after a language switch, pressing back restores the
   // shared-segment cache via popstate (= the post-switch language), so the URL prefix
@@ -105,6 +106,9 @@ function LocaleMenuInner({ locale }: { locale: Locale }) {
       <DropdownMenuTrigger
         className="locale-menu__trigger"
         aria-label={`${copy.common.languageLabel}: ${visibleLabel}`}
+        onPointerEnter={prefetchOther}
+        onFocus={prefetchOther}
+        onTouchStart={prefetchOther}
       >
         <Languages aria-hidden="true" className="size-4" />
         <span>{locale === 'zh' ? copy.common.languageZh : copy.common.languageEnShort}</span>

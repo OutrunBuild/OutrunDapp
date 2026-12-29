@@ -2,29 +2,15 @@
 
 // Post-first-paint wallet island boundary: nothing here mounts Privy/wagmi or touches
 // the network during SSR / before first paint. Returning sessions (server cookie or
-// client marker) load right after the first frame; anonymous visitors warm in browser
-// idle time and on pointer/focus/touch intent from the Login control.
+// client marker) load right after the first frame; anonymous visitors stay on the
+// lightweight shell until pointer/focus/touch intent or a click on a connect control warms
+// the island chunk.
 import { useEffect } from 'react';
 
 import type { Locale } from '@/lib/data/types';
 import { hasClientSessionHint } from '@/lib/web3/session-hint';
 
 import { preloadWalletIsland, useWalletIslandComponent } from './wallet-island-loader';
-
-const IDLE_WARM_TIMEOUT_MS = 2_000;
-const IDLE_WARM_FALLBACK_MS = 300;
-
-function skipsIdleWarm(): boolean {
-  if (typeof navigator === 'undefined') return false;
-  const connection = (
-    navigator as Navigator & {
-      connection?: { saveData?: boolean; effectiveType?: string };
-    }
-  ).connection;
-  if (!connection) return false;
-  if (connection.saveData === true) return true;
-  return connection.effectiveType === 'slow-2g' || connection.effectiveType === '2g';
-}
 
 function afterFirstPaint(run: () => void): () => void {
   if (typeof window.requestAnimationFrame === 'function') {
@@ -38,15 +24,6 @@ function afterFirstPaint(run: () => void): () => void {
     };
   }
   const timer = window.setTimeout(run, 0);
-  return () => window.clearTimeout(timer);
-}
-
-function inIdle(run: () => void): () => void {
-  if (typeof window.requestIdleCallback === 'function') {
-    const id = window.requestIdleCallback(run, { timeout: IDLE_WARM_TIMEOUT_MS });
-    return () => window.cancelIdleCallback(id);
-  }
-  const timer = window.setTimeout(run, IDLE_WARM_FALLBACK_MS);
   return () => window.clearTimeout(timer);
 }
 
@@ -66,8 +43,9 @@ export function WalletIslandBoundary({
     if (initialSessionHint || hasClientSessionHint()) {
       return afterFirstPaint(run);
     }
-    if (skipsIdleWarm()) return undefined;
-    return inIdle(run);
+    // Anonymous visitors keep the 1.38 MB Privy/wagmi SDK off the initial load: warm the chunk
+    // only on explicit connect intent (pointer/focus/touch/click on the Login control).
+    return undefined;
   }, [initialSessionHint]);
 
   return Island ? <Island locale={locale} /> : null;

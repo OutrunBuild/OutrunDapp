@@ -145,6 +145,14 @@ describe('wallet chunk recovery in the public shell', () => {
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
+  it('warms the wallet island from connect-CTA intent rather than waiting for the click', () => {
+    const { container } = renderShell();
+    loader.preload.mockClear();
+    const cta = container.querySelector('.connect-cta__button')!;
+    fireEvent.pointerEnter(cta);
+    expect(loader.preload).toHaveBeenCalledTimes(1);
+  });
+
   it('still offers Login when all browser persistence is blocked', async () => {
     const blocked = () => {
       throw new DOMException('Blocked', 'SecurityError');
@@ -165,11 +173,11 @@ describe('WalletIslandBoundary scheduling', () => {
     expect(loader.preload).not.toHaveBeenCalled();
   });
 
-  it('warms in idle time after first paint for an anonymous visitor', async () => {
+  it('does not auto-warm in idle time for an anonymous visitor (waits for connect intent)', async () => {
     render(createElement(WalletIslandBoundary, { locale: 'en', initialSessionHint: false }));
     expect(loader.preload).not.toHaveBeenCalled();
-    await advance(300);
-    expect(loader.preload).toHaveBeenCalledTimes(1);
+    await advance(8_000);
+    expect(loader.preload).not.toHaveBeenCalled();
   });
 
   it('loads right after the first paint when a server session hint exists', async () => {
