@@ -279,4 +279,54 @@ describe('useWritePrewarm', () => {
     });
     expect(resolved).toEqual({ draft: 'a' });
   });
+
+  it('defers background builds while the tab is hidden and starts on visibility resume', async () => {
+    let visibility: DocumentVisibilityState = 'hidden';
+    Object.defineProperty(document, 'visibilityState', {
+      configurable: true,
+      get: () => visibility,
+    });
+    try {
+      const build = vi.fn(async () => ({ draft: 'a' }));
+      render(createElement(Harness, { enabled: true, draftKey: 'draft-a', build, api }));
+      await settle(WRITE_PREWARM_DEBOUNCE_MS * 4);
+      expect(build).not.toHaveBeenCalled();
+
+      visibility = 'visible';
+      document.dispatchEvent(new Event('visibilitychange'));
+      await settle(WRITE_PREWARM_DEBOUNCE_MS);
+      expect(build).toHaveBeenCalledTimes(1);
+    } finally {
+      delete (document as { visibilityState?: unknown }).visibilityState;
+    }
+  });
+
+  it('defers while offline and retries when the browser comes back online', async () => {
+    let online = false;
+    Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => online });
+    try {
+      const build = vi.fn(async () => ({ draft: 'a' }));
+      render(createElement(Harness, { enabled: true, draftKey: 'draft-a', build, api }));
+      await settle(WRITE_PREWARM_DEBOUNCE_MS * 4);
+      expect(build).not.toHaveBeenCalled();
+
+      online = true;
+      window.dispatchEvent(new Event('online'));
+      await settle(WRITE_PREWARM_DEBOUNCE_MS);
+      expect(build).toHaveBeenCalledTimes(1);
+    } finally {
+      delete (navigator as { onLine?: unknown }).onLine;
+    }
+  });
+
+  it('unmounting clears every pending bump timer (no background rebuilds after teardown)', async () => {
+    const build = vi.fn(async () => ({ draft: 'a' }));
+    const view = render(createElement(Harness, { enabled: true, draftKey: 'draft-a', build, api }));
+    await settle(WRITE_PREWARM_DEBOUNCE_MS);
+    expect(build).toHaveBeenCalledTimes(1);
+
+    view.unmount();
+    await settle(WRITE_PREWARM_TTL_MS * 3);
+    expect(build).toHaveBeenCalledTimes(1);
+  });
 });

@@ -440,11 +440,22 @@ export function VerseTabs({
     const start = performance.now()
     const align = () => section.scrollIntoView({ block: 'start', behavior: 'instant' })
     align()
-    const ro = new ResizeObserver(() => {
+    let disconnected = false
+    let stopTimer: number | undefined = undefined
+    let ro: ResizeObserver | null = null
+    const stop = () => {
+      if (disconnected) return
+      disconnected = true
+      if (stopTimer != null) window.clearTimeout(stopTimer)
+      ro?.disconnect()
+    }
+    ro = new ResizeObserver(() => {
       if (performance.now() - start < 3500) align()
+      else stop()
     })
     ro.observe(document.body)
-    return () => ro.disconnect()
+    stopTimer = window.setTimeout(stop, 3600)
+    return () => stop()
   }, [initialTab])
 
   // Intent prefetch runs in parallel with any other tab's read now (independent route

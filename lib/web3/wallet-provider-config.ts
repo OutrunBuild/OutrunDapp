@@ -3,9 +3,33 @@
 // request before first paint.
 import type { PrivyProvider } from '@privy-io/react-auth';
 import { createConfig } from '@privy-io/wagmi';
+import { custom, type Transport } from 'viem';
 
-import { buildChainTransports } from './active-provider';
+import { getActiveEip1193Provider } from './active-provider';
 import { ETH_SEPOLIA, WALLET_CHAINS } from './wallet-chains';
+
+async function registryRequest(args: { method: string; params?: unknown }): Promise<unknown> {
+  const provider = getActiveEip1193Provider();
+  if (!provider) throw new Error('outrun: no active wallet provider');
+  return provider.request(args);
+}
+
+/** One provider-backed transport per chain (own seam: unit tests pin this, not wagmi internals). */
+export function buildChainTransports(): Record<(typeof WALLET_CHAINS)[number]['id'], Transport> {
+  const transport = () =>
+    custom(
+      {
+        request: registryRequest,
+      },
+      // Fail-closed must be immediate: no silent retries when no wallet is connected.
+      { retryCount: 0 },
+    );
+  return {
+    [WALLET_CHAINS[0].id]: transport(),
+    [WALLET_CHAINS[1].id]: transport(),
+    [WALLET_CHAINS[2].id]: transport(),
+  };
+}
 
 export function buildWagmiConfig(): ReturnType<typeof createConfig> {
   return createConfig({

@@ -1,8 +1,7 @@
 'use client';
 
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { usePathname, useSearchParams } from 'next/navigation';
-import { Suspense, useEffect, useState, type ReactNode } from 'react';
+import { Suspense, useEffect, type ReactNode } from 'react';
 
 import type { Locale } from '@/lib/data/types';
 import { isWeb3Configured } from '@/lib/web3/active-provider';
@@ -25,12 +24,12 @@ function ReferralUrlCapture() {
 }
 
 /**
- * Public web3 shell (architecture.md §6/§7): QueryClient + the lightweight AccountCenter
- * context + page chain + wallet-state seams. It imports no Privy/wagmi modules; the wallet
- * island (PrivyProvider + Privy/Wagmi providers + restore effects + wallet UI) is a
- * separate dynamically imported chunk warmed after first paint, on session hint, intent
- * or click. Without NEXT_PUBLIC_PRIVY_APP_ID no island is ever mounted and every wallet
- * hook keeps seeing Disconnected.
+ * Public web3 shell (architecture.md §6/§7): the lightweight AccountCenter context + page
+ * chain + wallet-state seams. It imports no Privy/wagmi/React Query modules; the wallet island
+ * (QueryClientProvider + PrivyProvider + Privy/Wagmi providers + restore effects + wallet UI)
+ * is a separate dynamically imported chunk loaded after first paint on a session hint, or on
+ * connect intent/click. Without NEXT_PUBLIC_PRIVY_APP_ID no island is ever mounted and every
+ * wallet hook keeps seeing Disconnected.
  */
 export function Web3Providers({
   children,
@@ -42,10 +41,8 @@ export function Web3Providers({
   initialSessionHint?: boolean;
 }) {
   const configured = isWeb3Configured();
-  // wagmi hooks (account/chain reads) require a query client even where no wallet ever connects.
-  const [queryClient] = useState(() => new QueryClient());
   return (
-    <QueryClientProvider client={queryClient}>
+    <>
       <Suspense fallback={null}>
         <ReferralUrlCapture />
       </Suspense>
@@ -60,6 +57,6 @@ export function Web3Providers({
           ) : null}
         </WalletRuntimeProvider>
       </AccountCenterProvider>
-    </QueryClientProvider>
+    </>
   );
 }

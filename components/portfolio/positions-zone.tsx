@@ -33,6 +33,7 @@ import { verseHref } from '../global/routes'
 import { RowChainMark, rowChainParam } from './row-chain'
 import { formatAmount, formatMarketCap, formatPercent, SectionHeading } from '../global/signal-ui'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { Button } from '@/components/ui/button'
 import { CdpRedeemDialog, UsrSavingsDialog } from './portfolio-dialogs'
 
 /** Balance maps a zone reads a row's uAsset leg from: the flat SSR map, plus the live
@@ -67,6 +68,12 @@ export function StakedPositionsZone({
 }) {
   const copy = getCopy(locale).portfolio.positions
   const [chainFilter, setChainFilter] = useState<number | null>(null)
+  const [selectedPosition, setSelectedPosition] = useState<CdpPosition | null>(null)
+  const [redeemOpen, setRedeemOpen] = useState(false)
+  const openRedeem = (position: CdpPosition): void => {
+    setSelectedPosition(position)
+    setRedeemOpen(true)
+  }
   if (cdpPositions.length === 0) return null
 
   const chainList = [...new Map(cdpPositions.map((p) => [p.chainId, p.chainName]))]
@@ -169,11 +176,6 @@ export function StakedPositionsZone({
             </thead>
             <tbody>
               {rows.map((position) => {
-                const balance = balanceOn(
-                  { uAssetBalances, uAssetBalancesByChain },
-                  position.chainId,
-                  position.uAssetSymbol,
-                )
                 return (
                   <tr key={position.id}>
                     <th scope="row">
@@ -217,18 +219,13 @@ export function StakedPositionsZone({
                     </td>
                     <td>
                       <div className="pf-positions__act">
-                        <CdpRedeemDialog
-                          locale={locale}
-                          triggerLabel={copy.cdpRedeem}
-                          uAssetSymbol={position.uAssetSymbol}
-                          collateralSymbol={position.collateralSymbol}
-                          collateralAmount={position.collateralAmount}
-                          debt={position.debt}
-                          uAssetBalance={balance}
-                          positionId={position.positionId}
-                          spAddress={position.spAddress}
-                          chainId={position.chainId}
-                        />
+                        <Button
+                          variant="outline"
+                          size="xs"
+                          onClick={() => openRedeem(position)}
+                        >
+                          {copy.cdpRedeem}
+                        </Button>
                       </div>
                     </td>
                   </tr>
@@ -252,22 +249,13 @@ export function StakedPositionsZone({
                     <strong className="ax-ticker">{position.yieldSource}</strong>
                   )}
                 </span>
-                <CdpRedeemDialog
-                  locale={locale}
-                  triggerLabel={copy.cdpRedeem}
-                  uAssetSymbol={position.uAssetSymbol}
-                  collateralSymbol={position.collateralSymbol}
-                  collateralAmount={position.collateralAmount}
-                  debt={position.debt}
-                  uAssetBalance={balanceOn(
-                    { uAssetBalances, uAssetBalancesByChain },
-                    position.chainId,
-                    position.uAssetSymbol,
-                  )}
-                  positionId={position.positionId}
-                  spAddress={position.spAddress}
-                  chainId={position.chainId}
-                />
+                <Button
+                  variant="outline"
+                  size="xs"
+                  onClick={() => openRedeem(position)}
+                >
+                  {copy.cdpRedeem}
+                </Button>
               </div>
               <dl className="pf-mrow__facts">
                 <div>
@@ -291,6 +279,26 @@ export function StakedPositionsZone({
           ))}
         </ul>
       </div>
+      {selectedPosition ? (
+        <CdpRedeemDialog
+          key={selectedPosition.id}
+          open={redeemOpen}
+          onOpenChange={setRedeemOpen}
+          locale={locale}
+          uAssetSymbol={selectedPosition.uAssetSymbol}
+          collateralSymbol={selectedPosition.collateralSymbol}
+          collateralAmount={selectedPosition.collateralAmount}
+          debt={selectedPosition.debt}
+          uAssetBalance={balanceOn(
+            { uAssetBalances, uAssetBalancesByChain },
+            selectedPosition.chainId,
+            selectedPosition.uAssetSymbol,
+          )}
+          positionId={selectedPosition.positionId}
+          spAddress={selectedPosition.spAddress}
+          chainId={selectedPosition.chainId}
+        />
+      ) : null}
     </section>
   )
 }

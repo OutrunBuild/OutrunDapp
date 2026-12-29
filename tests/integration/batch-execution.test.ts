@@ -345,14 +345,14 @@ describe.skipIf(!ANVIL_URL)('participation batch fork execution', () => {
       ).toBeGreaterThan(2);
     }
 
-    const market = (await read(C.polend, polendAbi, 'getLendMarket', [verseId])) as readonly [
-      Hex,
-      Hex,
-      bigint,
-      ...unknown[],
-    ];
-    expect(market[0], 'POLend market uAsset must be registered').toBe(C.uusd);
-    expect(market[2], 'POLend Genesis market rate must be non-zero').toBeGreaterThan(0n);
+    const market = await read<{ uAsset: Hex; interestRate: bigint }>(
+      C.polend,
+      polendAbi,
+      'getLendMarket',
+      [verseId],
+    );
+    expect(market.uAsset, 'POLend market uAsset must be registered').toBe(C.uusd);
+    expect(market.interestRate, 'POLend Genesis market rate must be non-zero').toBeGreaterThan(0n);
     expect(
       await read<boolean>(C.credit, genesisCreditAbi, 'isCreditSink', [C.polend]),
       'POLend must remain the Credit sink',
@@ -369,6 +369,10 @@ describe.skipIf(!ANVIL_URL)('participation batch fork execution', () => {
     await node.request({
       method: 'anvil_setBalance',
       params: [owner, '0x8ac7230489e80000'],
+    });
+    await node.request({
+      method: 'anvil_setBalance',
+      params: [CREDIT_MINTER.address, '0x8ac7230489e80000'],
     });
     await node.request({ method: 'anvil_impersonateAccount', params: [owner] });
     const ownerWallet = createWalletClient({ chain: CHAIN, transport });

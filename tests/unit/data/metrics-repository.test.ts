@@ -2362,6 +2362,67 @@ describe('sort-key existence probe', () => {
     expect(calls.filter(isTreasuryRank)).toHaveLength(1);
     expect(calls.filter(isDefaultOrderRank)).toHaveLength(1);
   });
+
+  it('re-opens the breaker when the page query fails after an existence probe closed a half-open probe', async () => {
+    let now = 1_000;
+    const { repo, calls } = repository(
+      (call) => {
+        if (isKeyProbe(call) || call.text.includes('SELECT 1 FROM verse_totals')) {
+          return { rows: [metricsRow()] };
+        }
+        if (isRanking(call)) throw new Error('down');
+        return { rows: [metricsRow()] };
+      },
+      { pageCacheTtlMs: 0, now: () => now },
+    );
+    const params = { ...baseParams, stage: 'unlocked', sort: 'marketcap' };
+
+    expect((await repo.getRankedVerseRows(params)).source).toBe('live');
+    now += 30_000;
+    // Half-open request: its probes answer (closing the half-open probe), then the ranking
+    // query fails. That fresh failure must re-open the breaker, not be ignored as stale.
+    expect((await repo.getRankedVerseRows(params)).source).toBe('live');
+
+    const openedCalls = calls.length;
+    expect((await repo.getRankedVerseRows(params)).source).toBe('live');
+    expect(calls).toHaveLength(openedCalls);
+  });
+
+  it('a request starting after invalidatePages does not join a pre-invalidation in-flight probe', async () => {
+    let announce: () => void = () => {};
+    let release: () => void = () => {};
+    const held = new Promise<void>((resolve) => {
+      announce = resolve;
+    });
+    let probeCalls = 0;
+    const { repo } = repository(
+      async (call) => {
+        if (!isKeyProbe(call)) return { rows: [metricsRow({ verse_id: '3' })] };
+        probeCalls += 1;
+        if (probeCalls === 1) {
+          announce();
+          await new Promise<void>((resolve) => {
+            release = resolve;
+          });
+        }
+        return { rows: [{ one: 1 }] };
+      },
+      { pageCacheTtlMs: 0 },
+    );
+
+    const stale = repo.getRankedVerseRows(unlocked());
+    await held;
+    repo.invalidatePages();
+    const fresh = repo.getRankedVerseRows(unlocked());
+    const freshResult = await Promise.race([
+      fresh,
+      new Promise<string>((resolve) => setTimeout(() => resolve('stuck'), 100)),
+    ]);
+    expect(freshResult).not.toBe('stuck');
+    expect((freshResult as { source: string }).source).toBe('db');
+    release();
+    expect((await stale).source).toBe('db');
+  });
 });
 
 describe('outage fallback store', () => {
@@ -2530,7 +2591,6 @@ describe('signed cursors', () => {
     expect(calls.filter(isRanking).at(-1)!.text).not.toContain('m.verse_id) > (');
   });
 });
-
 // The read pool's deadlines are the only defence against a host that stops answering: the
 // server-side statement timeout cannot fire on a statement that never arrives, and an
 // unsettled statement would pin the half-open probe. The pool itself needs a live database,

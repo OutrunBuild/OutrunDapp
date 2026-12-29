@@ -1,7 +1,7 @@
 // Same-machine SWR disk seed store: the graph repository's happy path already exercises a seed
 // round trip, but the store's own failure contract (corrupt file, missing directory, last write
 // wins, atomic rename) is only ever mocked elsewhere. These cases drive the real fs implementation.
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -96,5 +96,76 @@ describe('persisted-swr (same-machine disk seed store)', () => {
     expect(readSeed(ns, 'a')).toEqual({ at: 300, value: 'A' });
     expect(readSeed(ns, 'b')).toBeNull();
     expect(readSeed(ns, 'c')).toEqual({ at: 200, value: 'C' });
+  });
+
+  it('scans escaped keys/strings, nested containers, primitives, and bigint leaves', () => {
+    const ns = freshNamespace();
+    const file = join(DIR, `${ns}.json`);
+    mkdirSync(DIR, { recursive: true });
+    writeFileSync(
+      file,
+      JSON.stringify({
+        'quote"key\\': { at: 10, value: 'line\nquote"slash\\ end' },
+        nested: {
+          at: 11,
+          value: {
+            list: [1, { deep: [true, null, 'a]b{c}'] }],
+            big: { $bigint: '123456789012345678901234567890' },
+            text: 'brace } and bracket ] inside string',
+          },
+        },
+        primitive: { at: 12, value: 1500 },
+      }),
+    );
+    expect(readSeed(ns, 'quote"key\\')).toEqual({
+      at: 10,
+      value: 'line\nquote"slash\\ end',
+    });
+    expect(readSeed(ns, 'nested')).toEqual({
+      at: 11,
+      value: {
+        list: [1, { deep: [true, null, 'a]b{c}'] }],
+        big: 123456789012345678901234567890n,
+        text: 'brace } and bracket ] inside string',
+      },
+    });
+    expect(readSeed(ns, 'primitive')).toEqual({ at: 12, value: 1500 });
+  });
+
+  it('reads an empty object and degrades malformed or trailing files to no seed', () => {
+    const ns = freshNamespace();
+    mkdirSync(DIR, { recursive: true });
+    const file = join(DIR, `${ns}.json`);
+    for (const bad of [
+      '{"a":}',
+      '{"a":{"at":1,"value":1},}',
+      '{"a":{"at":1,"value":1}} trailing',
+      '[]',
+      '{"a":{"at":1,"value":[1,2}',
+    ]) {
+      writeFileSync(file, bad);
+      // External corruption bumps mtime: the cached store must reload and return no seed.
+      const future = new Date(Date.now() + seq * 1000 + 10_000);
+      utimesSync(file, future, future);
+      seq += 1;
+      expect(readSeed(ns, 'a')).toBeNull();
+    }
+    writeFileSync(file, '{}');
+    const future = new Date(Date.now() + seq * 1000 + 20_000);
+    utimesSync(file, future, future);
+    seq += 1;
+    expect(readSeed(ns, 'a')).toBeNull();
+  });
+
+  it('detects an external process replacing the seed file', () => {
+    const ns = freshNamespace();
+    writeSeed(ns, 'verse', 1, { v: 'local' });
+    expect(readSeed(ns, 'verse')).toEqual({ at: 1, value: { v: 'local' } });
+    const file = join(DIR, `${ns}.json`);
+    const stat = statSync(file);
+    writeFileSync(file, JSON.stringify({ verse: { at: 2, value: { v: 'external' } } }));
+    const bumped = new Date(stat.mtimeMs + 5_000);
+    utimesSync(file, bumped, bumped);
+    expect(readSeed(ns, 'verse')).toEqual({ at: 2, value: { v: 'external' } });
   });
 });

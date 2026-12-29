@@ -1563,6 +1563,32 @@ describe('req.airdrop.server-boundary', () => {
       true,
     );
 
+    // Capacity eviction keeps Map recency aligned with bucket start time: a bucket reset after
+    // its window moves to the tail, and a later flood clears the expired prefix instead of
+    // paying an O(N) scan per new key.
+    resetAirdropRateLimit();
+    let nowMs = 1_700_000_000_000;
+    for (let index = 0; index < 10_000; index += 1) {
+      expect(
+        checkAirdropRateLimit(`ip:${index}`, { now: () => nowMs, windowMs: 60_000, max: 1 })
+          .allowed,
+      ).toBe(true);
+    }
+    nowMs += 60_000;
+    expect(
+      checkAirdropRateLimit('ip:0', { now: () => nowMs, windowMs: 60_000, max: 1 }).allowed,
+    ).toBe(true);
+    expect(
+      checkAirdropRateLimit('ip:0', { now: () => nowMs, windowMs: 60_000, max: 1 }).allowed,
+    ).toBe(false);
+    expect(
+      checkAirdropRateLimit('ip:new', { now: () => nowMs, windowMs: 60_000, max: 1 }).allowed,
+    ).toBe(true);
+    expect(
+      checkAirdropRateLimit('ip:1', { now: () => nowMs, windowMs: 60_000, max: 1 }).allowed,
+    ).toBe(true);
+    resetAirdropRateLimit();
+
     const request = (forwarded?: string, realIp?: string) =>
       new Request('http://localhost/api/airdrop/config', {
         headers: {

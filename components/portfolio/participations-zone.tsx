@@ -186,7 +186,8 @@ type MulticallContract = {
 }
 
 /** Chunked multicall: viem issues one eth_call per chunk, so the multi-chain scan pays
- *  ceil(legs/100) RPC calls per chain instead of a single gas-capped call. */
+ *  ceil(legs/100) RPC calls per chain instead of a single gas-capped call. Chunks run
+ *  sequentially: parallel request bursts are what trip public-RPC rate limits. */
 async function multicallChunked(
   client: { multicall: (args: { contracts: never; allowFailure: boolean }) => Promise<unknown> },
   contracts: MulticallContract[],
@@ -1012,6 +1013,15 @@ export function foldRetiredRefundRows(
   });
 }
 
+const participantsJsonKeyCache = new WeakMap<object, string>()
+function cachedParticipantsKey(candidates: ParticipationCandidate[]): string {
+  const hit = participantsJsonKeyCache.get(candidates)
+  if (hit !== undefined) return hit
+  const key = JSON.stringify(candidates)
+  participantsJsonKeyCache.set(candidates, key)
+  return key
+}
+
 type ParticipationFoldInputs = {
   account: string
   byVerse: Map<string, { head: ParticipationCandidate; pieces: ChainScanPiece[] }>
@@ -1166,6 +1176,8 @@ async function scanVerseChain(
       ytClaimed: multicallLeg(infoResults[base + 3]) as boolean | null,
     }
   })
+  const voucherWiringById = new Map(voucherWiring.map((entry) => [entry.id, entry]))
+  const scopesById = new Map(scopes.map((entry) => [entry.id, entry]))
   const wired = voucherWiring.filter(
     ({ trio }) => trio != null && trio.every((token) => token && token !== ZERO_ADDRESS),
   )
@@ -1240,7 +1252,7 @@ async function scanVerseChain(
       // 5=totalLeveragedYT, 6=state
       const auxLpRaw = tupleArray(multicallLeg(entitlementResults[base + 6]))
       const genesis = multicallLeg(ledgerResults[index * 4]) as [bigint, boolean, boolean] | null
-      const normalFunds = voucherWiring.find(({ id: vid }) => vid === id)?.totalNormalFunds ?? null
+      const normalFunds = voucherWiringById.get(id)?.totalNormalFunds ?? null
       const isBigint = (value: unknown): value is bigint => typeof value === 'bigint'
       legsByVerse.set(id, {
         userFund: genesis ? genesis[0] : 0n,
@@ -1270,11 +1282,16 @@ async function scanVerseChain(
     const leverageClaimedByVerse = new Map<string, boolean>()
     let leverageClaimScanOk = false
     try {
+      const resolvedChain = getClientChainConfig(chainId)
+      const deploymentBlock =
+        resolvedChain.status === 'ok' && resolvedChain.config.contracts.status === 'deployed'
+          ? BigInt(resolvedChain.config.contracts.deploymentBlock)
+          : 0n
       const claimLogs = (await client.getLogs({
         address: polend,
         event: CLAIM_LEVERAGED_YT_EVENT[0],
         args: { user: account },
-        fromBlock: 0n,
+        fromBlock: deploymentBlock,
         toBlock: 'latest',
       } as never)) as unknown as Array<{ args: { verseId?: bigint } }>
       claimLogs.forEach((log) => {
@@ -1287,7 +1304,7 @@ async function scanVerseChain(
 
     // Round 6 — pricing + memecoin balance, slot-keyed. PT rides the PT/uAsset pool market
     // price (YT = POL market − PT market, floor 0).
-    const scopedHeads = new Map(lockedScopes.map(({ id }) => [id, scopes.find(({ id: vid }) => vid === id)?.head]))
+    const scopedHeads = new Map(lockedScopes.map(({ id }) => [id, scopesById.get(id)?.head]))
     const raiseAsset = scopedHeads.get(lockedScopes[0].id)?.raiseAsset ?? null
     const uAssetUsd = await readUAssetUsd(client, chainId, raiseAsset)
     const pricingContracts: MulticallContract[] = []
@@ -1304,7 +1321,7 @@ async function scanVerseChain(
       const legs = legsByVerse.get(id)
       if (tokens == null || legs == null) return
       const { uAsset, memecoin, pol } = tokens
-      const pt = voucherWiring.find(({ id: vid }) => vid === id)?.trio?.[0] ?? ZERO_ADDRESS
+      const pt = voucherWiringById.get(id)?.trio?.[0] ?? ZERO_ADDRESS
       poolFeeTokensByVerse.set(id, [
         [memecoin, uAsset],
         [pol, uAsset],
@@ -1526,7 +1543,7 @@ async function scanVerseChain(
       const ytUAsset = impliedYtPriceUAsset(polUAsset, ptUAsset)
       const uAssetAddrLower = tokens.uAsset.toLowerCase()
       const memecoinAddrLower = tokens.memecoin.toLowerCase()
-      const ptLower = (voucherWiring.find(({ id: vid }) => vid === id)?.trio?.[0] ?? ZERO_ADDRESS).toLowerCase()
+      const ptLower = (voucherWiringById.get(id)?.trio?.[0] ?? ZERO_ADDRESS).toLowerCase()
       const rowSymbol = scopedHeads.get(id)?.symbol ?? ''
       const fees = normalFeeEntitlement(legs)
       const leveragedPendingYt = leveragedYtEntitlement({
@@ -1764,6 +1781,7 @@ function AccountParticipations({
   // Focus re-read: participations confirmed elsewhere (verse page in this tab included) bump
   // the on-chain ledgers without remounting this zone.
   const [readNonce, setReadNonce] = useState(0)
+  const lastFocusScanRef = useRef(0)
   // A confirmed refund claim retires its claimed legs locally. The scan fold reads the latest
   // retirement when it lands; the effect below re-derives only the refund rows from the last
   // scan's pieces, so a retirement never becomes a full re-scan (or a transient blank list).
@@ -1791,7 +1809,11 @@ function AccountParticipations({
   useEffect(() => {
     if (!walletReady) return
     const onFocus = () => {
-      if (document.visibilityState === 'visible') setReadNonce((nonce) => nonce + 1)
+      if (document.visibilityState !== 'visible') return
+      const now = Date.now()
+      if (now - lastFocusScanRef.current < 1000) return
+      lastFocusScanRef.current = now
+      setReadNonce((nonce) => nonce + 1)
     }
     document.addEventListener('visibilitychange', onFocus)
     window.addEventListener('focus', onFocus)
@@ -1819,9 +1841,11 @@ function AccountParticipations({
       .map((cid) => ({ cid, reader: browserReaderFor(cid) }))
       .filter((entry): entry is { cid: number; reader: WalletProviderReader } => entry.reader != null)
     const scopesByChain = new Map<number, Array<{ head: ParticipationCandidate; id: string }>>()
+    const candidatesByParsedId = new Map<string, ParticipationCandidate>()
     candidates.forEach((head) => {
       const id = parseVerseIdParam(head.id)
       if (id == null) return
+      if (!candidatesByParsedId.has(id)) candidatesByParsedId.set(id, head)
       if (!readers.some((entry) => entry.cid === head.execChain)) return
       let list = scopesByChain.get(head.execChain)
       if (!list) {
@@ -1852,7 +1876,7 @@ function AccountParticipations({
               .filter((symbol): symbol is string => symbol != null),
           ),
         ]
-        const key = JSON.stringify([account, readNonce, attempt, readers.map(({ cid }) => cid), candidates])
+        const key = `${account}|${readNonce}|${attempt}|${readers.map(({ cid }) => cid).join(',')}|${cachedParticipantsKey(candidates)}`
         const run = flight.current?.key === key ? flight.current.run : Promise.all([
           Promise.all(
             readers
@@ -1894,7 +1918,7 @@ function AccountParticipations({
             let entry = byVerse.get(vid)
             if (!entry) {
               // The verse-level head fields (symbol/raiseAsset/dates) are chain-invariant
-              const head = candidates.find((candidate) => parseVerseIdParam(candidate.id) === vid)
+              const head = candidatesByParsedId.get(vid)
               if (head == null) return
               entry = { head, pieces: [] }
               byVerse.set(vid, entry)

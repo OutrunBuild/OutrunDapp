@@ -1249,9 +1249,12 @@ export function CdpRedeemDialog({
   positionId,
   spAddress,
   chainId: rowChainId,
+  open,
+  onOpenChange,
 }: {
   locale: Locale
-  triggerLabel: string
+  /** Trigger label for uncontrolled mode; omitted when the parent owns the row triggers. */
+  triggerLabel?: string
   uAssetSymbol: string
   collateralSymbol: string
   collateralAmount: number
@@ -1264,6 +1267,9 @@ export function CdpRedeemDialog({
   positionId?: number
   /** Staking-position contract for this row: same plumbing gate as positionId. */
   spAddress?: Hex
+  /** Controlled mode: omit the built-in trigger and let the parent drive visibility. */
+  open?: boolean
+  onOpenChange?: (open: boolean) => void
 }) {
   const copy = getCopy(locale).portfolio.positions
   const center = useAccountCenter()
@@ -1468,12 +1474,17 @@ export function CdpRedeemDialog({
     ],
   }
 
+  const controlled = open !== undefined
   return (
     <>
-      <Dialog>
-      <DialogTrigger data-slot="button" render={<Button variant="outline" size="xs" />}>
-        {triggerLabel}
-      </DialogTrigger>
+      <Dialog
+        {...(controlled ? { open, onOpenChange } : {})}
+      >
+      {!controlled ? (
+        <DialogTrigger data-slot="button" render={<Button variant="outline" size="xs" />}>
+          {triggerLabel ?? copy.cdpRedeem}
+        </DialogTrigger>
+      ) : null}
       <ActionDialogShell title={`${copy.cdpRedeem} · ${uAssetSymbol}`} closeLabel={getCopy(locale).common.close}>
         <AmountField
           locale={locale}
