@@ -32,6 +32,7 @@ import {
 } from '@/lib/web3/execution-reads'
 import { getTokenDecimals } from '../global/write-session'
 import { resolveBrowserVerseSession } from '@/lib/web3/execution-reads'
+import { startLivePolling } from './live-poll'
 
 export const QUOTE_DEBOUNCE_MS = 400
 export const QUOTE_REFRESH_MS = 10_000
@@ -639,19 +640,11 @@ export function useSwapLiveQuote(input: SwapLiveQuoteInput): SwapLiveQuote {
         }
       }
     }
-    void load()
-    const id = window.setInterval(() => {
-      if (document.visibilityState === 'visible' && run === seq.current) void load()
-    }, QUOTE_REFRESH_MS)
-    const onVisible = () => {
-      if (document.visibilityState === 'visible' && run === seq.current) void load()
-    }
-    document.addEventListener('visibilitychange', onVisible)
+    const stop = startLivePolling({ intervalMs: QUOTE_REFRESH_MS, task: load })
     return () => {
       cancelled = true
       seq.current += 1
-      window.clearInterval(id)
-      document.removeEventListener('visibilitychange', onVisible)
+      stop()
     }
   }, [
     armed,
