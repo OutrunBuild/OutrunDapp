@@ -529,13 +529,13 @@
       }
     },
     {
-      "id": "secret-read-ban",
+      "id": "env-commit-ban",
       "area": "security",
       "disposition": "enforced",
       "enforcement": {
         "kind": "config",
-        "file": ".claude/settings.json",
-        "test": "Read(.env)"
+        "file": ".gitignore",
+        "test": ".env"
       }
     },
     {
