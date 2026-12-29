@@ -18,9 +18,8 @@ afterEach(() => {
   vi.unstubAllGlobals();
   delete process.env.SENTRY_DSN;
   delete process.env.NEXT_PUBLIC_SENTRY_DSN;
-  delete process.env.VERCEL_PROJECT_PRODUCTION_URL;
-  delete process.env.VERCEL_URL;
   delete process.env.APP_ORIGIN;
+  delete process.env.SENTRY_ENVIRONMENT;
 });
 
 describe('CSP collector route', () => {
@@ -88,7 +87,7 @@ describe('CSP collector route', () => {
   // With a known public origin, a report about another site is not evidence of anything here.
   it('drops a report about another origin when the deployment knows its public origin', async () => {
     process.env.SENTRY_DSN = 'https://key123@o1.ingest.sentry.io/7';
-    process.env.VERCEL_PROJECT_PRODUCTION_URL = 'outrun.example.com';
+    process.env.APP_ORIGIN = 'https://outrun.example.com';
     const forward = vi.fn(async () => new Response(null, { status: 200 }));
     vi.stubGlobal('fetch', forward);
     try {
@@ -105,7 +104,7 @@ describe('CSP collector route', () => {
       expect(response.status).toBe(204);
       expect(forward).not.toHaveBeenCalled();
     } finally {
-      delete process.env.VERCEL_PROJECT_PRODUCTION_URL;
+      delete process.env.APP_ORIGIN;
     }
   });
 

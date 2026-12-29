@@ -59,15 +59,9 @@ function ownedDirectives(csp: string): Record<string, string[]> {
 }
 
 // The response for a plain http://localhost request with the deployment variables cleared, so no
-// runtime origin (the DSN) and no public origin (APP_ORIGIN, the Vercel variables) is mixed in.
+// runtime origin (the DSN) and no public origin (APP_ORIGIN) is mixed in.
 function plainResponse(): NextResponse {
-  const names = [
-    'SENTRY_DSN',
-    'NEXT_PUBLIC_SENTRY_DSN',
-    'APP_ORIGIN',
-    'VERCEL_PROJECT_PRODUCTION_URL',
-    'VERCEL_URL',
-  ];
+  const names = ['SENTRY_DSN', 'NEXT_PUBLIC_SENTRY_DSN', 'APP_ORIGIN'];
   const saved = names.map((name) => [name, process.env[name]] as const);
   for (const name of names) delete process.env[name];
   try {
@@ -319,11 +313,7 @@ describe('CSP origin registry scope', () => {
 
   it('falls back to the request origin when no public origin is configured', () => {
     const previous = process.env.APP_ORIGIN;
-    const previousProd = process.env.VERCEL_PROJECT_PRODUCTION_URL;
-    const previousVercel = process.env.VERCEL_URL;
     delete process.env.APP_ORIGIN;
-    delete process.env.VERCEL_PROJECT_PRODUCTION_URL;
-    delete process.env.VERCEL_URL;
     try {
       const res = proxy(new NextRequest(new URL('http://localhost:4199/')));
       expect(res.headers.get('reporting-endpoints')).toContain(
@@ -331,8 +321,6 @@ describe('CSP origin registry scope', () => {
       );
     } finally {
       if (previous !== undefined) process.env.APP_ORIGIN = previous;
-      if (previousProd !== undefined) process.env.VERCEL_PROJECT_PRODUCTION_URL = previousProd;
-      if (previousVercel !== undefined) process.env.VERCEL_URL = previousVercel;
     }
   });
 

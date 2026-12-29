@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Vercel custom Install Command. Node 26 no longer ships Corepack, and pnpm 12 manages
+// Deployment/CI bootstrap. Node 26 no longer ships Corepack, and pnpm 12 manages
 // its own version from package.json's `packageManager` field (it switches to that
 // version and records it in pnpm-lock.yaml as packageManagerDependencies). The bootstrap
 // therefore only ensures the pinned pnpm is on PATH, then runs the frozen install.

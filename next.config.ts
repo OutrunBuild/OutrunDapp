@@ -31,11 +31,6 @@ const nextConfig: NextConfig = {
     // Brand images are local static assets, kept out of the image optimization pipeline (avoids the sharp dependency)
     unoptimized: true,
   },
-  // Deployment environment for monitoring: Vercel exposes VERCEL_ENV (production / preview /
-  // development) at build time only, and the browser SDK reads it as NEXT_PUBLIC_VERCEL_ENV.
-  env: {
-    NEXT_PUBLIC_VERCEL_ENV: process.env.VERCEL_ENV ?? '',
-  },
   async headers() {
     // CSP is not configured here: proxy.ts builds it per request and ships it on every rewritten response
     return [

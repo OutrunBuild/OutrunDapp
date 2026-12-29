@@ -48,10 +48,7 @@ const ACCEPTED_TYPES = new Set([
 ]);
 
 export async function POST(request: Request) {
-  const endpoint = sentryCspEndpoint(
-    serverDsn(),
-    process.env.SENTRY_ENVIRONMENT ?? process.env.VERCEL_ENV,
-  );
+  const endpoint = sentryCspEndpoint(serverDsn(), process.env.SENTRY_ENVIRONMENT);
   // No project configured: accept and drop, so the browser does not retry against a 4xx.
   if (!endpoint) return new Response(null, { status: 204 });
 
@@ -75,9 +72,7 @@ export async function POST(request: Request) {
   // also carries forged reports. The warning makes the misconfiguration visible in the logs.
   const origin = publicOrigin();
   if (!origin) {
-    console.warn(
-      '[csp-report] no public origin (APP_ORIGIN / VERCEL_PROJECT_PRODUCTION_URL / VERCEL_URL): forwarding unfiltered',
-    );
+    console.warn('[csp-report] no public origin (APP_ORIGIN): forwarding unfiltered');
   }
   const violations = sanitizeViolations(parsed, origin);
   if (violations.length === 0) return new Response(null, { status: 204 });

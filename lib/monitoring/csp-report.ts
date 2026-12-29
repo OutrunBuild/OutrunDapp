@@ -120,29 +120,20 @@ export function sanitizeViolations(
 }
 
 /**
- * The site's public origin, from the places a deployment actually exposes it, most reliable first.
- * The request's own URL is deliberately NOT used: behind a proxy or the platform's router,
+ * The site's public origin. The request's own URL is deliberately NOT used: behind a reverse proxy,
  * `request.url` carries the container host, not the domain the browser used (verified: sending
- * `x-forwarded-host` does not change it). `APP_ORIGIN` is the escape hatch for a self-hosted
- * deployment that sets none of the platform variables.
+ * `x-forwarded-host` does not change it). The self-hosted deployment sets APP_ORIGIN to its public
+ * origin.
  */
 export function publicOrigin(): string | undefined {
-  const candidates = [
-    process.env.APP_ORIGIN,
-    process.env.VERCEL_PROJECT_PRODUCTION_URL,
-    process.env.VERCEL_URL,
-  ];
-  for (const candidate of candidates) {
-    if (!candidate) continue;
-    try {
-      // The platform variables carry a bare host, without a scheme.
-      const url = new URL(candidate.includes('://') ? candidate : `https://${candidate}`);
-      return url.origin;
-    } catch {
-      // A malformed variable must not silently disable the check for the others.
-    }
+  const candidate = process.env.APP_ORIGIN;
+  if (!candidate) return undefined;
+  try {
+    const url = new URL(candidate.includes('://') ? candidate : `https://${candidate}`);
+    return url.origin;
+  } catch {
+    return undefined;
   }
-  return undefined;
 }
 
 function sameOrigin(url: string, origin: string): boolean {

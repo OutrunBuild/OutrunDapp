@@ -1,7 +1,7 @@
 #!/usr/bin/env node
-// Root runtime checker. Modes:
-//   --strict           local/CI: exact Node from .node-version, pnpm 12.30.1 from package.json
-//   --vercel --require-package   Vercel: record actual node, require package.json engines
+// Root runtime checker: exact Node from .node-version, pnpm 12.30.1 from package.json.
+//   --strict           assert the exact Node patch and pnpm pin
+//   --require-package  also assert package.json engines and packageManager
 // No project deps are installed by this script (see bootstrap-pnpm.mjs).
 //
 // pnpm 12 reads `packageManager` and switches itself to that pnpm version, so the
@@ -13,25 +13,17 @@ import { execFileSync } from 'node:child_process';
 
 const args = new Set(process.argv.slice(2));
 const strict = args.has('--strict');
-const vercel = args.has('--vercel');
 const requirePackage = args.has('--require-package');
 const problems = [];
 
 const nodeVersion = process.version.slice(1);
-const actualMajor = nodeVersion.split('.')[0];
-const runtimeNote = { mode: vercel ? 'vercel' : 'local', node: nodeVersion };
+const runtimeNote = { mode: strict ? 'strict' : 'local', node: nodeVersion };
 
 if (existsSync('.node-version')) {
   const pinned = readFileSync('.node-version', 'utf8').trim();
   if (strict) {
     if (nodeVersion !== pinned)
       problems.push(`node ${nodeVersion} != pinned ${pinned} (.node-version)`);
-  } else if (vercel) {
-    if (actualMajor !== pinned.split('.')[0])
-      problems.push(`vercel node major ${actualMajor} != pinned major ${pinned.split('.')[0]}`);
-    console.log(
-      `vercel node: ${nodeVersion} (pinned ${pinned}; platform rolls patches — recorded, not asserted)`,
-    );
   }
 } else {
   problems.push('.node-version missing');
@@ -49,10 +41,9 @@ try {
   pnpmV = execFileSync('pnpm', ['--version'], { encoding: 'utf8' }).trim();
   if (pnpmV !== pinnedPnpm) problems.push(`pnpm ${pnpmV} != ${pinnedPnpm} (packageManager)`);
 } catch {
-  if (!vercel)
-    problems.push(
-      `pnpm unavailable (install pnpm@${pinnedPnpm} globally: npm install -g pnpm@${pinnedPnpm})`,
-    );
+  problems.push(
+    `pnpm unavailable (install pnpm@${pinnedPnpm} globally: npm install -g pnpm@${pinnedPnpm})`,
+  );
 }
 
 if (requirePackage) {
