@@ -128,13 +128,23 @@ export function DiscoveryBrowser({
     setPrevVerses(verses)
     if (continued) {
       const incomingIds = new Set(verses.map((verse) => verse.id))
-      setKeptVerses((kept) =>
-        [...kept, ...prevVerses].filter(
-          (verse, index, list) =>
-            !incomingIds.has(verse.id) &&
-            list.findIndex((candidate) => candidate.id === verse.id) === index,
-        ),
-      )
+      setKeptVerses((kept) => {
+        const seen = new Set<string>()
+        const out: Verse[] = []
+        for (const verse of kept) {
+          if (!incomingIds.has(verse.id) && !seen.has(verse.id)) {
+            seen.add(verse.id)
+            out.push(verse)
+          }
+        }
+        for (const verse of prevVerses) {
+          if (!incomingIds.has(verse.id) && !seen.has(verse.id)) {
+            seen.add(verse.id)
+            out.push(verse)
+          }
+        }
+        return out
+      })
     } else {
       setKeptVerses([])
       setVisibleCount(GRID_BATCH_SIZE)
