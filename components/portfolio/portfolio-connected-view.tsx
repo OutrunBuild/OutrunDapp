@@ -14,6 +14,7 @@ import { ConnectWalletCta, ExploreCta } from '../global/connect-wallet-cta'
 import { UserDataGate } from '../global/user-data-gate'
 import type { AssetRowView } from './assets-zone'
 import type { UsdPriceTable, VerseHead } from './live-balances'
+import { PortfolioLedgerProvider } from './live-balances'
 import type { GraphEndpoints } from './live-zones'
 import {
   LiveActionZone,
@@ -78,7 +79,11 @@ export function portfolioConnectedView({
       ? endpoint : null
   }
   return (
-    <>
+    <PortfolioLedgerProvider
+      usdPrices={usdPrices}
+      verseHeads={verseHeads}
+      graphEndpoints={graphEndpoints}
+    >
       <PortfolioPageIntro
         locale={locale}
         signalStrip={
@@ -192,6 +197,6 @@ export function portfolioConnectedView({
           }}
         </PortfolioZoneTabs>
       </UserDataGate>
-    </>
+    </PortfolioLedgerProvider>
   )
 }
