@@ -58,7 +58,7 @@
 - **切链延迟只靠客户端路由缓存**：页面数据按 URL 的 `?chain=` 服务端渲染，切链成本一次路由往返；削减它不许靠让余额/报价抢跑（那会造出“余额已切新链、池价还是旧链”的混合屏）。
   - `next.config.ts` `experimental.staleTimes.dynamic = 30`：动态段进客户端路由缓存，30s 内重复切链 / 前进后退 0 次服务端渲染；窗口与数据层 `CONFIG_TTL_MS`（30s）同档，不新增过期层级；写后 `router.refresh()` 照常失效（段缓存 + bfcache 一并清）。
   - **首次切到某条链仍是一次冷渲染，这是已知成本**。不要用 `router.prefetch()` 假装消除它：AUTO 预取走 PPR 策略，本项目无 PPR/无 `loading.tsx`，调度器会直接 bail、不发页面数据请求（`next/dist/client/components/segment-cache/scheduler.js` 的 LoadingBoundary 分支），只会让人误以为已经预热。要真正消除需要 PPR 或 loading 边界 + 完整 RSC 预热，属独立改造。空窗期的可见反馈落在触发它的按钮上：按钮形态的站内导航链接原地进入 busy 态（`NavCta`，登记见 `docs/design-system/components.md`「导航 CTA pending 态」），旧页面留在屏上直到新路由提交，不引入 loading 边界或进度条。
-- **排名表读取路径的预算**（`lib/data/metrics-repository.ts`）：发现页排序列表与首页跨链聚合的主读取路径走只读 Postgres 池；降级阶梯（db → graph → live → none）与口径见 `docs/architecture.md` §9.2 与 metrics spec，本条只钉预算，数值以代码常量为准。
-  - 只读池（`readOnlyPoolOptions`）：`max: 2`、`statement_timeout` 5 s（`READ_ONLY_STATEMENT_TIMEOUT_MS`）、客户端 `query_timeout` 6 s（服务端上限 +1 s：不再应答的 socket 先于内核重传预算结算）、`connectionTimeoutMillis` 1 s。
+- **排名表读取路径的预算**（`lib/data/metrics-repository.ts`）：生产 Vercel 通过 OutrunBackend 只读 Metrics API 读取 Postgres 排名表，Dapp 不直接连接 Postgres；本地/测试直连适配器沿用同一只读池参数。降级阶梯（api → graph → live → none）与口径见 `docs/architecture.md` §9.2 与 metrics spec，本条只钉预算，数值以代码常量为准。
+  - Metrics API 只读池（`readOnlyPoolOptions`）：`max: 2`、`statement_timeout` 5 s（`READ_ONLY_STATEMENT_TIMEOUT_MS`）、客户端 `query_timeout` 6 s（服务端上限 +1 s：不再应答的 socket 先于内核重传预算结算）、`connectionTimeoutMillis` 1 s。Dapp 对 Metrics API 使用有界请求超时、10 s 页缓存和 last-good 熔断回放。
   - 页缓存：`DEFAULT_PAGE_CACHE_TTL_MS` 10 s × `PAGE_CACHE_LIMIT` 200 条；last-good 页 `LAST_GOOD_LIMIT` 128 条，熔断期间回放上一份好页。
-  - 熔断与闸门：`DEFAULT_BREAKER_COOLDOWN_MS` 30 s（首次数据库失败即开，冷却后只放行一个探针）；auto 闸门（回填完成 / 心跳新鲜）`DEFAULT_GATE_TTL_MS` 30 s；worker 心跳陈旧窗 `DEFAULT_STALE_MS` 1 h（`METRICS_STALE_MS`）。
+  - 熔断与闸门：`DEFAULT_BREAKER_COOLDOWN_MS` 30 s（首次 API/数据库失败即开，冷却后只放行一个探针）；auto 闸门（回填完成 / 心跳新鲜）`DEFAULT_GATE_TTL_MS` 30 s 由 Metrics API 执行，worker 心跳陈旧窗 `DEFAULT_STALE_MS` 1 h（`METRICS_STALE_MS`）。

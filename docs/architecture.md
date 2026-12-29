@@ -14,13 +14,13 @@ meta:
 | 适用产品 | Memeverse + OutStake DApp                       |
 | 目标网络 | Ethereum、Base、BNB Smart Chain，含主网与测试网 |
 | 交付方式 | 按业务模块独立交付；每个模块达到 §15 上线标准后发布 |
-| 部署平台 | Cloudflare + Dapp VPS（Nginx/Caddy → Next.js）  |
+| 部署平台 | Vercel（生产、Preview、Staging）；Cloudflare + Dapp VPS 为自托管迁移目标 |
 
 本文档定义 Outrun 去中心化应用（DApp）的前端架构、账户模型、页面范围、数据边界和质量门槛。它是实现和验收的单一真相源。实现不得降低页面范围、绕过 EIP-7702 账户要求或用生产假数据替代真实链上数据。
 
 ## 主路径摘要
 
-应用覆盖 8 条产品路由（另含 `/design-system` 工具页）、双语响应式与全部页面状态，栈为 Next.js 16、React 19、TypeScript、Tailwind CSS、shadcn/ui、TanStack Query、wagmi 3、viem、Privy 和 Kernel V3.3。Privy 接入 embedded EOA 及外部 EOA；目标外部钱包为 MetaMask、OKX Wallet、Coinbase Wallet、WalletConnect，当前实现仅 MetaMask 单钱包（外部钱包支持面的实现状态见 §7）。Memeverse 写操作由 EOA 发送 EIP-7702 Type-4，在 Kernel 中原子执行 `approval? → beginAccountSession → Router → endAccountSession`；gas 由用户支付。数据走直接 RPC、六链 The Graph，以及仅 `/airdrop` 使用的 Claim API（§9.3）；ABI 从固定合约 commit 冻结，测试含 Vitest、Playwright、Anvil fork 和测试网，生产部署在 Cloudflare 前置的 Dapp VPS。
+应用覆盖 8 条产品路由（另含 `/design-system` 工具页）、双语响应式与全部页面状态，栈为 Next.js 16、React 19、TypeScript、Tailwind CSS、shadcn/ui、TanStack Query、wagmi 3、viem、Privy 和 Kernel V3.3。Privy 接入 embedded EOA 及外部 EOA；目标外部钱包为 MetaMask、OKX Wallet、Coinbase Wallet、WalletConnect，当前实现仅 MetaMask 单钱包（外部钱包支持面的实现状态见 §7）。Memeverse 写操作由 EOA 发送 EIP-7702 Type-4，在 Kernel 中原子执行 `approval? → beginAccountSession → Router → endAccountSession`；gas 由用户支付。数据走直接 RPC、六链 The Graph、OutrunBackend 只读指标 API，以及仅 `/airdrop` 使用的 Claim API（§9.2、§9.3）；ABI 从固定合约 commit 冻结，测试含 Vitest、Playwright、Anvil fork 和测试网，生产前端部署在 Vercel，后端服务通过 Cloudflare Tunnel + Access 仅供 Vercel 服务端访问。
 
 ## 1. 产品目标与术语
 
@@ -78,10 +78,10 @@ URL 方案：zh 路径带 `/zh` 前缀；en 为无前缀 canonical（`proxy.ts` 
 
 | 层                                   | 组件                               | 固定版本                           | 用途                                                                                                                                                             |
 | ------------------------------------ | ---------------------------------- | ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Runtime                              | Node.js                            | 26.15.1（本地/CI/生产）            | 本地、CI 与生产统一使用 Lithium LTS `26.15.1`                                                                                                                  |
+| Runtime                              | Node.js                            | 26.15.1（本地/CI/自托管 VPS）；26.x（Vercel） | 本地、CI 与自托管 VPS 使用精确 patch `26.15.1`；Vercel 使用平台支持的 `26.x` 并记录实际 patch                                               |
 | Package manager                      | pnpm                               | 12.30.1                            | 严格依赖解析和高效缓存                                                                                                                                           |
 | Toolchain bootstrap                  | pnpm 全局安装（npm `-g --ignore-scripts`） | 12.30.1                            | Node 26 不再分发 Corepack；CI/bootstrap 全局安装钉住的 pnpm，pnpm 12 自管版本（`packageManager` + lockfile `packageManagerDependencies`）                        |
-| Framework                            | Next.js                            | 16.5.3                             | App Router、React Server Components、服务端数据聚合和自托管 Node runtime（`next start`）                                                                         |
+| Framework                            | Next.js                            | 16.5.3                             | App Router、React Server Components、服务端数据聚合；Vercel 与自托管 Node runtime（`next start`）双目标                                                            |
 | UI runtime                           | React                              | 19.3.1                             | 页面和交互组件                                                                                                                                                   |
 | React types                          | `@types/react`、`@types/react-dom` | 19.3.4 / 19.3.0                   | React 19 类型声明，Testing Library 必填 peer                                                                                                                     |
 | Node types                           | `@types/node`                      | 26.6.12                            | Node.js 26 类型声明，Next.js/Vitest 构建支持                                                                                                                     |
@@ -123,7 +123,7 @@ TypeScript 采用双编译器布局：package manager 以 `typescript7: npm:type
 
 Next.js 16 production build 必须在 `next.config.ts` 显式保持 `experimental.useTypeScriptCli: true`，让 `next build` 调用项目 `.bin/tsc`（`vendor/typescript-bridge` 的 bin，转发 `typescript7` 的 TS 7 CLI）；禁止设置 `useTypeScriptCli: false` 或 `typescript.ignoreBuildErrors: true`。因此 Next build 与独立 `pnpm exec tsc --noEmit` 使用同一个 TS 7 编译器，普通包名 `typescript` 的 TS 6 API 只供 typescript-eslint typed lint 使用。
 
-Node.js `26.15.1` 是本地、CI 与生产的精确 pin（Lithium LTS 线）。三者都通过根目录 `.node-version` 使用该 patch，不接受生产环境漂移到其他 patch。Node 26 不再随 Node 分发 Corepack；工具链固定的是 pnpm 本身：本地、CI 与生产用 npm `--ignore-scripts` 安装固定版本 `pnpm@12.30.1`，pnpm 12 读取 `packageManager` 自行切到该版本并把它记入 `pnpm-lock.yaml` 的 `packageManagerDependencies`（frozen install 会因 pnpm 版本不一致而拒绝）。`node scripts/bootstrap-pnpm.mjs` 提供无依赖的 bootstrap 与 `--check-only` 校验，可用于部署脚本或 CI；生产安装必须执行 frozen install。统一检查入口为 `node scripts/check-runtime.mjs --strict`。
+Node.js `26.15.1` 是本地、CI 与自托管 VPS 的精确 pin（Lithium LTS 线），这些环境都通过根目录 `.node-version` 使用该 patch。Vercel 项目选择平台支持的 `26.x`，构建证据必须记录实际 `process.version`，不得把平台自动滚动 patch 写成 `26.15.1`。Node 26 不再随 Node 分发 Corepack；工具链固定的是 pnpm 本身：所有环境用 npm `--ignore-scripts` 安装固定版本 `pnpm@12.30.1`，pnpm 12 读取 `packageManager` 自行切到该版本并把它记入 `pnpm-lock.yaml` 的 `packageManagerDependencies`（frozen install 会因 pnpm 版本不一致而拒绝）。`node scripts/bootstrap-pnpm.mjs` 提供无依赖的 bootstrap 与 `--check-only` 校验，可用于 Vercel Install Command、部署脚本或 CI；所有环境都必须执行 frozen install。本地/CI/自托管检查入口为 `node scripts/check-runtime.mjs --strict`。
 
 ## 4. 应用结构与状态边界
 
@@ -391,11 +391,11 @@ viem 直接读取以下数据：
 
 Memeverse 动态部署的 Memecoin、POL、PT、YT、YieldVault 和 Governor 使用 subgraph data source template。每个实体主键包含 chainId 和链上唯一标识，禁止跨链仅用地址作为主键。
 
-发现页排序列表与首页跨链聚合基数的主读取路径是 Postgres 排名表：`verse_totals` 存 verse 级全链聚合值，`verse_metrics` 只存逐链排序键与卡片数值——两者都是链上读数的派生索引，可由 backfill 从链上重建、不持有独立口径，冲突以链上/子图为准。读取经 Next.js 服务端 repository（`lib/data/metrics-repository.ts`）完成，前面有 10 s 页缓存、last-good 页缓存和请求去重；subgraph 只承担关键词搜索（≤1000 行窗口）、卡片展示字段补齐与降级档。降级阶梯为 db → graph（仅关键词搜索）→ live（完整分页：子图原生时间戳键 `createtime`/`endtime`/`unlocktime` 走 O(1) `(field, id)` keyset 游标无行数上限，派生排序含全链 `participants` 在 <1000 行窗口内两阶段轻量排序+按页补卡+30 s 入口缓存支持连续翻页；live 游标采用会话粘滞避免翻页中途跨引擎切换导致顺序漂移、刷新首页即恢复 db；命中 1000 行上限时服务端重定向规范 URL 至 `createtime`、在游标内持久化 `cap` 标记并由排序下拉框禁用派生项）→ none：除坏输入（SQLSTATE 22xxx）与语句超时外的数据库失败首次即开熔断、等待 30 s 后放行恰好一个探针；语句超时（`statement_timeout`，SQLSTATE 57014）只降级当页，连续 3 次且期间没有语句完成才同样开熔断（auto 闸门读除外：它是每页的第一条语句，读不通即降级，不再逐次重试）；游标页的扫描量以同一个 5 s 超时为界（游标边界带服务端 HMAC 签名，未签发的边界按首页处理，多实例共用 `CURSOR_SECRET` 或同一个 `DATABASE_URL`，无库部署退回进程内随机密钥），回填未完成或心跳陈旧时同样闸住 db 档；各档静默降级（不显示用户可见横幅，结构化日志记 `{source, reason, ageMs}`），判定与配置口径以代码读取点为准（`lib/data/metrics-repository.ts` 的 `OUTRUN_METRICS_MODE`/`DATABASE_URL`/`METRICS_STALE_MS`、`lib/data/recompute.ts` 的 `RECOMPUTE_TOKEN`）。浏览器只查询当前用户必须实时读取的数据。页面同时读取 Graph `_meta.block.number` 和 RPC 最新安全块。subgraph 索引落后时同样静默降级（聚合历史数据稍旧，不显示用户可见状态）；余额、授权、账户代码和交易最终结果始终以 RPC 为准。
+发现页排序列表与首页跨链聚合基数的主读取路径是 OutrunBackend 维护的 Postgres 排名表：`verse_totals` 存 verse 级全链聚合值，`verse_metrics` 只存逐链排序键与卡片数值，两者都是链上读数的派生索引，可由 backfill 从链上重建、不持有独立口径，冲突以链上/子图为准。生产前端部署在 Vercel，Dapp 不直接连接 Postgres：Next.js 服务端 repository（`lib/data/metrics-repository.ts`）通过仅服务端可读的 `OUTRUN_METRICS_API_URL`、`OUTRUN_METRICS_API_TOKEN`、`BACKEND_CF_ACCESS_CLIENT_ID` 和 `BACKEND_CF_ACCESS_CLIENT_SECRET` 调用 OutrunBackend 只读 Metrics API；上游请求携带 `Authorization: Bearer` 与 `CF-Access-Client-Id` / `CF-Access-Client-Secret`。API 以只读数据库角色读取 `verse_metrics`、`verse_totals`、`sync_state`、`service_heartbeat`，返回受限 JSON 与不透明游标。Vercel 生产环境不得配置 `DATABASE_URL`；本地测试和自托管回退才可使用只读本地/测试连接。Dapp 服务端保留 10 s 页缓存、last-good 页缓存和请求去重，subgraph 只承担关键词搜索（≤1000 行窗口）、卡片展示字段补齐与降级档。降级阶梯为 `metrics API → graph（仅关键词搜索）→ live → none`：live 完整分页使用子图原生时间戳键 `createtime`/`endtime`/`unlocktime` 的 O(1) `(field, id)` keyset 游标，派生排序含全链 `participants` 在 <1000 行窗口内两阶段轻量排序并按页补卡，live 游标采用会话粘滞避免翻页中途跨引擎切换导致顺序漂移，刷新首页恢复 API 档；命中 1000 行上限时服务端重定向规范 URL 至 `createtime`、在游标内持久化 `cap` 标记并由排序下拉框禁用派生项。除坏输入（SQLSTATE 22xxx）与语句超时外的 API/数据库失败首次即开熔断，等待 30 s 后放行恰好一个探针；语句超时（`statement_timeout`，SQLSTATE 57014）只降级当页，连续 3 次且期间没有语句完成才同样开熔断。Metrics API 内部沿用只读池参数（`max: 2`、`statement_timeout` 5 s、`query_timeout` 6 s、`connection_timeout` 1 s）并执行回填完成与 worker 心跳闸门；回填未完成或心跳陈旧时 API 返回不可用，Dapp 进入 Graph/live 降级。Dapp 侧 fallback 游标继续使用 `CURSOR_SECRET`，Metrics API 返回的游标由 Backend 自己的密钥签名并保持不透明，不得由浏览器解释。各档静默降级（不显示用户可见横幅，结构化日志记 `{source, reason, ageMs}`），判定与配置口径以代码读取点为准（`lib/data/metrics-repository.ts` 的 `OUTRUN_METRICS_MODE`/`OUTRUN_METRICS_API_URL`/`METRICS_STALE_MS`、`lib/data/recompute.ts` 的 `OUTRUN_RECOMPUTE_URL`/`RECOMPUTE_TOKEN`）。写后刷新通过 `OUTRUN_RECOMPUTE_URL`、`RECOMPUTE_TOKEN` 和 Cloudflare Access 服务令牌调用 OutrunBackend 重算端点，默认只允许本地/自托管回环地址，Vercel 生产不得硬编码 `http://127.0.0.1:4176/recompute`。浏览器只查询当前用户必须实时读取的数据，页面同时读取 Graph `_meta.block.number` 和 RPC 最新安全块，subgraph 索引落后时同样静默降级；余额、授权、账户代码和交易最终结果始终以 RPC 为准。当前代码仍保留本地/测试直连 Postgres 的适配器，接入 Vercel 生产前必须完成 Metrics API 适配并移除生产 `DATABASE_URL`。
 
-### 9.3 Claim API（唯一获准的非链上数据源）
+### 9.3 Claim API（唯一获准的非链上业务数据源）
 
-Season 1 空投资格、链锁、Solana 绑定与 Voucher 授权由独立 Claim API 提供，它是本仓唯一获准的非链上数据源。浏览器不得直接访问 Claim API，也不得持有其 Bearer token：`/airdrop` 客户端只请求同仓 Next.js 服务端路由 `/api/airdrop/*`，服务端路由从仅服务端可读的 `CLAIM_API_URL`、`CLAIM_API_TOKEN`、`CLAIM_APP_DOMAIN` 读取配置并附加认证头调用 Claim API，再按严格运行时 schema 校验响应后返回。服务端不透传上游 URL、token、堆栈或内部错误细节，只透传稳定的错误码与 requestId；`/airdrop` 的领取链清单只来自 `GET /api/airdrop/config` 返回的 `claimChains`，不复制地址、启用状态或读取全局链选择器。公开资格查询不返回 `bound`、绑定地址或 Voucher；EVM 钱包签 `AirdropAccountLookup` 后调用 `/api/airdrop/accounts/vouchers`，Phantom 签固定文本后调用 `/api/airdrop/solana/lookup`。所有代理路由按可信客户端地址共享限流桶，全局额度按 `airdrop:global:read` 与 `airdrop:global:write` 分离，公开读流量不能耗尽写请求额度；生产配置 Upstash Redis 时跨实例计数，Redis 不可用时写路由和私有查询返回 503。链上成功一律以钱包 provider 的交易回执、`MerkleClaimed`/`VoucherClaimed` 事件和 `claimed`/`usedVoucher` 回读为准，随后上报 txHash 并以 Claim API 返回的 finalized 状态更新为已领取。领取交易由当前 EOA 直接调用 GenesisCreditDistributor，不启用 EIP-7702 智能账户流程。
+Season 1 空投资格、链锁、Solana 绑定与 Voucher 授权由独立 Claim API 提供，它是本仓唯一获准的非链上业务数据源；§9.2 的只读 Metrics API 只承载链上读数的派生索引。浏览器不得直接访问 Claim API，也不得持有其 Bearer token：`/airdrop` 客户端只请求同仓 Next.js 服务端路由 `/api/airdrop/*`，服务端路由从仅服务端可读的 `CLAIM_API_URL`、`CLAIM_API_TOKEN`、`CLAIM_APP_DOMAIN`、`BACKEND_CF_ACCESS_CLIENT_ID` 和 `BACKEND_CF_ACCESS_CLIENT_SECRET` 读取配置，附加 `Authorization: Bearer` 与 `CF-Access-Client-Id` / `CF-Access-Client-Secret` 调用 Claim API，再按严格运行时 schema 校验响应后返回。生产 Claim API VPS 只监听回环地址，由本机 `cloudflared` 通过 Cloudflare Tunnel + Access 暴露给 Vercel 服务端；浏览器不得获得 Access 或 Bearer token。服务端不透传上游 URL、token、堆栈或内部错误细节，只透传稳定的错误码与 requestId；`/airdrop` 的领取链清单只来自 `GET /api/airdrop/config` 返回的 `claimChains`，不复制地址、启用状态或读取全局链选择器。公开资格查询不返回 `bound`、绑定地址或 Voucher；EVM 钱包签 `AirdropAccountLookup` 后调用 `/api/airdrop/accounts/vouchers`，Phantom 签固定文本后调用 `/api/airdrop/solana/lookup`。Vercel 生产设置 `AIRDROP_TRUST_CLOUDFLARE=false`，并在 Staging 用真实请求头核验后配置准确的 `AIRDROP_TRUSTED_PROXY_HOPS`（初始候选 1），以可信代理链解析客户端地址再转发给 Claim API；若部署层改用 Cloudflare 前置 Vercel，再单独启用 `AIRDROP_TRUST_CLOUDFLARE=true` 并重新验收。所有代理路由按可信客户端地址共享限流桶，全局额度按 `airdrop:global:read` 与 `airdrop:global:write` 分离，公开读流量不能耗尽写请求额度；生产必须配置 Upstash Redis，跨 Vercel 实例计数，Redis 不可用时写路由和私有查询返回 503。链上成功一律以钱包 provider 的交易回执、`MerkleClaimed`/`VoucherClaimed` 事件和 `claimed`/`usedVoucher` 回读为准，随后上报 txHash 并以 Claim API 返回的 finalized 状态更新为已领取。领取交易由当前 EOA 直接调用 GenesisCreditDistributor，不启用 EIP-7702 智能账户流程。
 
 ## 10. UI 与可访问性标准
 
@@ -450,7 +450,7 @@ GitHub Actions 是唯一 CI。所有 PR 必须通过：
 - Playwright 桌面/移动与中文/英文。
 - ABI/manifest schema、SHA256、地址和 codehash 校验。
 
-运行时和包管理器绑定是机器可执行契约：根目录 `.node-version` 必须为 `26.15.1`；`pnpm-workspace.yaml` 必须包含根 package 与 `vendor/typescript-bridge` 并固定 `@typescript/old: npm:typescript@6.0.3` override；前端 `package.json` 必须包含 `engines.node: "26.x"`、`engines.pnpm: "12.30.1"` 和 `packageManager: "pnpm@12.30.1"`。本地、GitHub Actions 与生产 Dapp VPS 都用 `.node-version` 的精确 Node patch 和 pnpm `12.30.1`，并在构建前运行 `node scripts/check-runtime.mjs --strict`、`pnpm --version` 与 `pnpm install --frozen-lockfile`。生产发布在 Dapp VPS 上执行 `pnpm build`，通过 Nginx/Caddy 反向代理到 `pnpm start` 的 Node 进程；应用、构建产物与运行进程使用同一 commit、Node patch、pnpm 版本和 lockfile hash，实际版本写入部署证据。
+运行时和包管理器绑定是机器可执行契约：根目录 `.node-version` 必须为 `26.15.1`；`pnpm-workspace.yaml` 必须包含根 package 与 `vendor/typescript-bridge` 并固定 `@typescript/old: npm:typescript@6.0.3` override；前端 `package.json` 必须包含 `engines.node: "26.x"`、`engines.pnpm: "12.30.1"` 和 `packageManager: "pnpm@12.30.1"`。本地、GitHub Actions 与自托管 VPS 使用 `.node-version` 的精确 `26.15.1` 和 pnpm `12.30.1`，在构建前运行 `node scripts/check-runtime.mjs --strict`、`pnpm --version` 与 `pnpm install --frozen-lockfile`。Vercel 项目使用平台支持的 `26.x`、pnpm `12.30.1` 与 `pnpm install --frozen-lockfile`，记录实际 `process.version`；平台默认安装不满足时以 `node scripts/bootstrap-pnpm.mjs` 作为 Install Command。生产前端由 Vercel 从受保护主分支构建；自托管迁移目标执行同一份 `pnpm build`，通过 Nginx/Caddy 反向代理到 `pnpm start`，应用、构建产物与运行进程使用同一 commit、Node patch、pnpm 版本和 lockfile hash。
 
 格式门禁固定使用 Prettier `3.10.3` 和仓库根目录 `.prettierrc.json`，命令为 `pnpm exec prettier --check .`；不得以缺少 `format:check` script 或只运行 ESLint 代替格式检查。
 
@@ -460,17 +460,24 @@ GitHub Actions 是唯一 CI。所有 PR 必须通过：
 
 环境划分固定为：
 
-| 环境       | 网络             | 用途                                                           |
-| ---------- | ---------------- | -------------------------------------------------------------- |
-| Preview    | 测试网           | PR 临时预览：视觉、交互和基础 smoke，仅使用测试网密钥          |
-| Staging    | 三条测试网       | 准生产：真实测试网合约、Privy、Kernel、Graph、Claim API 全链路验收 |
-| Production | 三条主网         | 正式用户流量；受保护主分支构建后部署到 Dapp VPS               |
+| 环境                    | 网络             | 用途                                                                                     |
+| ----------------------- | ---------------- | ---------------------------------------------------------------------------------------- |
+| Preview                 | 测试网           | Vercel PR Preview：视觉、交互和基础 smoke；Deployment Protection，只使用测试网密钥       |
+| Staging                 | 三条测试网       | Vercel Staging：稳定 staging 域名，真实测试网合约、Privy、Kernel、Graph、Claim API 全链路 |
+| Production              | 三条主网         | Vercel Production：受保护主分支构建，正式用户流量                                         |
+| Self-hosted migration   | 按环境           | 可选 Cloudflare + Dapp VPS（Nginx/Caddy → `next start`），与 Vercel 使用同一构建和环境契约 |
 
-生产部署只从受保护主分支产生。Preview 可由 CI 或内部隔离环境提供，Staging 运行与生产同构的 VPS/反向代理拓扑，但只连接测试网。生产环境变量、域名、钱包配置和 Claim API 地址与 Preview、Staging 完全隔离。
+生产部署只从受保护主分支产生。Preview 使用 Vercel PR Preview，Staging 使用 Vercel Staging 和稳定的 staging 域名，两者只连接测试网 Claim API、只读 Metrics API 和测试网基础设施，不得持有生产 Claim API token、生产 Cloudflare Access 服务令牌或生产数据库凭据。生产环境变量、域名、钱包配置、后端 URL 和 Access 服务令牌与 Preview、Staging 完全隔离。
 
-每个生产部署记录应用 commit、依赖锁文件 hash、ABI 版本、部署 manifest hash、Node/pnpm 版本和构建产物摘要。前端故障通过保留的上一版构建产物或容器镜像回滚到最近匹配部署；回滚目标必须匹配当前链上代理和 Kernel codehash。没有匹配构建时，应用进入只读维护模式并停止所有写操作。
+Vercel 服务端是 Claim API、只读 Metrics API 和写后重算端点的唯一调用方。三个后端入口都通过 Cloudflare Tunnel 暴露，并由 Cloudflare Access 服务令牌和各自的应用级 token 双重鉴权；Claim API 与 Metrics API 使用 `Authorization: Bearer`，recompute 使用 `x-recompute-token`。浏览器永远拿不到这些 token。Vercel 生产环境不得配置 `DATABASE_URL`，发现页指标只能经 `OUTRUN_METRICS_API_URL` 调用 OutrunBackend Metrics API 获取。后端 VPS 不开放 80/443 等公网入站端口，Claim API 继续绑定回环地址，Signer Service 仅允许 Claim API 通过私有网络和 mTLS 访问。
 
-VPS 运行环境必须把 `APP_ORIGIN` 设为对外正式 origin，CSP 上报地址与同源过滤只使用该值。`SENTRY_ENVIRONMENT` 标记转发 CSP 报告的环境为 `preview`、`staging` 或 `production`。
+Vercel 使用平台支持的 Node.js `26.x`，构建证据记录实际 `process.version`；pnpm 固定 `12.30.1` 并执行 frozen install，平台默认安装不满足时使用 `node scripts/bootstrap-pnpm.mjs` 作为 Install Command。由于 §14 的每请求 CSP nonce 强制所有页面动态渲染，Vercel 会为每个 HTML 请求执行函数，不能使用 ISR、PPR、静态 HTML 或 CDN 整页缓存；动态函数的用量和费用必须纳入上线预算。Preview 与 Staging 同样接受动态渲染，不开启生产 Sentry DSN，Preview 无法设置固定 `APP_ORIGIN` 时不得把 CSP 上报发到生产域名。
+
+生产与 Staging 的稳定域名必须把 `APP_ORIGIN` 设为对外正式 origin，CSP 上报地址与同源过滤只使用该值；`SENTRY_ENVIRONMENT` 标记转发 CSP 报告的环境为 `preview`、`staging` 或 `production`。Vercel 生产响应必须验证不暴露 `X-Middleware-Rewrite`；自托管 VPS 由 Nginx/Caddy 剥离该头。
+
+每个生产部署记录应用 commit、依赖锁文件 hash、ABI 版本、部署 manifest hash、Node/pnpm 版本和构建产物摘要。前端故障通过 Vercel 回滚到最近匹配的上一版部署；自托管 VPS 保留上一版构建产物或容器镜像用于回滚。回滚目标必须匹配当前链上代理和 Kernel codehash；没有匹配构建时，应用进入只读维护模式并停止所有写操作。
+
+自托管迁移目标继续使用同一份 `pnpm build` 产物和 `pnpm start` 进程，Node 固定 `26.15.1`、pnpm 固定 `12.30.1`，由 Nginx/Caddy 提供 TLS 和反向代理。迁移只改变部署平台和边缘层，不修改页面代码、CSP 生成逻辑、环境变量名称或后端 API 契约。
 
 ## 13. 监控与运维信号
 
@@ -490,7 +497,7 @@ Sentry 记录脱敏后的：
 - RPC 5 分钟错误率超过 1% 或 p95 超过 2 秒告警。
 - Graph 索引落后时静默降级（聚合数据稍旧），不做用户可见展示。
 - Type-4 transaction Pending 超过 2 分钟提示用户，超过 10 分钟触发运维告警。
-- Privy、Alchemy、Infura、Graph、Dapp VPS 和 Cloudflare 用量达到 70% 预警、90% 高优先级告警。
+- Privy、Alchemy、Infura、Graph、Vercel、Cloudflare 和后端 VPS 用量达到 70% 预警、90% 高优先级告警。
 - Kernel implementation、Memeverse/OutStake 代理实现、peer、暂停和 rate-limit 配置发生未登记变化时立即告警。
 
 Sentry 中的钱包地址不发送：出口清洗把 `0x` 地址、交易哈希与签名替换为占位符，比哈希化更严。只有用户主动复制或进入区块浏览器时展示完整地址。Session Replay 默认关闭且未安装。
@@ -515,7 +522,7 @@ CSP 违规报告走同源中转：浏览器的 `report-to` / `report-uri` 指向
 - 内容安全策略（Content Security Policy，CSP）使用 Next.js App Router 的每请求 nonce 模式。Next.js 16 `proxy.ts` 必须用 Web Crypto 为每次请求生成独立高熵 nonce，将同一 nonce 写入 request 的 `x-nonce`、request CSP header 和 response CSP header；`script-src` 固定包含 `'self'`、`'nonce-<request-value>'`、`'strict-dynamic'` 与已登记的 Cloudflare challenge origin，生产环境禁止 `'unsafe-inline'`/`'unsafe-eval'`。Next.js 从 request CSP 自动为 framework/page scripts 附 nonce；站点代码不输出内联脚本，目前没有读取 `x-nonce` 的消费方。Nonce 页面全部动态渲染，明确放弃静态优化、ISR、PPR 和默认 Edge CDN 页面缓存；这一安全取舍不得在实现阶段改回静态模式或 SRI。
 - `style-src` 的取值固定为 `'self' 'unsafe-inline'`、不带 nonce：`'unsafe-inline'` 与 nonce/hash 在同一条 style source list 里不能并存，而十余处 React `style` 内联值与 base-ui Positioner 的定位变量都落在 nonce 管不到的属性面，属性面只能由 `'unsafe-inline'` 放行；元素面的内联 `<style>`（如 `components/design-system/font-preload.tsx` 的 CJK `@font-face`、`react-easy-crop` 在创建页裁切弹窗里的运行时注入）要放行就得给 nonce，而响应头因此出现第二个 nonce，与本节「response CSP 中恰有一个 nonce」的判据冲突。拆 `style-src-elem`/`style-src-attr` 能保住属性面，但要付老引擎回落账：不支持这两条指令的引擎回落到 `style-src`，写严则属性样式全丢、写宽则对它们等于没收紧，收益只剩元素面。nonce 只在 `proxy.ts` 组装的 `script-src` 上，`csp-origins.json` 的 `noncePolicy.directive` 是登记字段、不驱动运行时。该取值的任何变化须同轮改本句与 `tests/unit/csp-registry.test.ts` 的取值锁；变化若引入 nonce，还要同轮改该文件的 nonce 计数断言与 `scripts/check-csp-policy.mjs` 判据 2。
 - CSP 的 origin 注册表是 `docs/security/csp-origins.json`，`directives` **只承载三组**被 `proxy.ts` 消费的指令：`frame-src`/`child-src` 允许 `auth.privy.io`、WalletConnect verify 域名和 Cloudflare challenge；`connect-src` 允许 Privy auth/RPC、WalletConnect relay/explorer、`'self'`、浏览器读通道 RPC origin（`lib/web3/browser-rpc.ts` 的端点表；`tests/unit/csp-registry.test.ts` 双向派生锁——端点 origin 必须登记，登记的 RPC origin 不得超出端点表）以及客户端子图 origin `api.studio.thegraph.com`。注册表的 `runtimeOrigins` 只登记运行时来源，不参与 `directives` 生成：监控项目的 ingest origin 在请求时从 DSN 解析并追加进 `connect-src`（`tests/unit/csp-registry.test.ts` 锁响应侧），CSP 上报指向本站 `/csp-report`。其余指令（`default-src`/`script-src`/`style-src`/`img-src`/`font-src`/`object-src`/`base-uri`/`form-action`/`frame-ancestors`/`report-to`/`report-uri`）以 `proxy.ts` 为唯一所有者，禁止在 JSON 里另写一份（两份取值曾出现 `font-src` 不一致且 JSON 侧从不生效）。服务端 RPC 和带凭据的 Graph endpoint 不交给浏览器。Portfolio 仅转发上述 Studio 域名的公开查询路径用于 CDP 发现；其余地址传 `null`，沿用浏览器公共 RPC 扫描；其他分析域名默认不加入，启用前必须先在该文件登记 origin 并重新审查。`default-src` 固定为 `'self'`：兜住 header 未点名的取数指令（manifest、media、prefetch 等），未列指令默认同源而非不受约束；当前每个有消费面的指令都已显式列出，它不改变现状，`worker-src` 仍回落到显式的 `child-src`。`worker-src`/`manifest-src` 未下发，首个 Worker/manifest 消费面落地时再补；补齐前不得在 JSON 里保留这两项造成"已配置"的错觉。`proxy.ts` 所有的指令取值（`script-src` 的 nonce 以占位符归一，上报地址取无部署变量时 `http://localhost` 请求的源）与三组注册表指令在响应侧的 token 序列都由 `tests/unit/csp-registry.test.ts` 锁定，上报组的两个响应头同轮锁定，取值变化须同轮改该测试。JSON 的 `noncePolicy`/`version`/`runtimeOrigins` 为登记性字段：`noncePolicy.minimumEncodedLength` 是 nonce 形状下界的单一来源、由 `check-csp-policy.mjs` 消费，其余字段仅登记不设运行时消费，`version` 作收缩版本标记与 `docs/page-briefs/source-map.md` 的 sha256 登记呼应。禁止未登记的 bare `*` 或任意第三方脚本源。CI 必须对两次独立 production 请求证明 nonce 形状有效且互不相同、response CSP 中恰有一个 nonce，并用 Playwright 证明每个可执行 `<script>` 的 DOM `nonce` 与该响应一致；只校验 JSON、只发 `Content-Security-Policy-Report-Only` 或复用 nonce 均失败。
-- 响应头隔离由 `next.config.ts` 的 `headers()` 统一声明，`tests/unit/response-headers.test.ts` 锁值：`X-Frame-Options: DENY` 配 `frame-ancestors 'none'`，`Cross-Origin-Opener-Policy: same-origin-allow-popups` 阻断 opener 引用（XS-Leaks 与跨窗导航）。`Cross-Origin-Resource-Policy: same-origin` 拒绝其他源的 no-cors 资源加载（存在性探测、热链字体与图片）：全站资源只被同源消费，导航不受该头约束，故不设路径例外；出现跨源消费方时，仅为对应路径在 `/(.*)` 规则之后追加取值不同的规则（同键后者覆盖）。COOP **不得改为 `same-origin`**：Coinbase Wallet SDK 读该头，取值恰为 `same-origin` 时拒绝工作；`same-origin-allow-popups` 保留站内钱包 popup。取值经真 MetaMask 13.60.0 实测：账户连接、`outrun_account` cookie 与单个 Privy iframe 均不受影响。框架自身发出的两个响应头去向固定：`X-Powered-By` 由顶层 `poweredByHeader: false` 关闭（Next 在渲染出口写入，`headers()` 规则先应用、覆盖会被后写盖掉，故不设头规则）；`X-Middleware-Rewrite` 是 `proxy.ts` 调 `NextResponse.rewrite` 的传输头，自托管服务端会原样下发、应用层没有删除通道（头规则在中间件之前应用，proxy 内删除会让路由退化成 `x-middleware-refresh` 空响应），属已知残留，生产由 Nginx/Caddy 反向代理剥离并纳入部署验收；不得为此改动 rewrite 结构。
+- 响应头隔离由 `next.config.ts` 的 `headers()` 统一声明，`tests/unit/response-headers.test.ts` 锁值：`X-Frame-Options: DENY` 配 `frame-ancestors 'none'`，`Cross-Origin-Opener-Policy: same-origin-allow-popups` 阻断 opener 引用（XS-Leaks 与跨窗导航）。`Cross-Origin-Resource-Policy: same-origin` 拒绝其他源的 no-cors 资源加载（存在性探测、热链字体与图片）：全站资源只被同源消费，导航不受该头约束，故不设路径例外；出现跨源消费方时，仅为对应路径在 `/(.*)` 规则之后追加取值不同的规则（同键后者覆盖）。COOP **不得改为 `same-origin`**：Coinbase Wallet SDK 读该头，取值恰为 `same-origin` 时拒绝工作；`same-origin-allow-popups` 保留站内钱包 popup。取值经真 MetaMask 13.60.0 实测：账户连接、`outrun_account` cookie 与单个 Privy iframe 均不受影响。框架自身发出的两个响应头去向固定：`X-Powered-By` 由顶层 `poweredByHeader: false` 关闭（Next 在渲染出口写入，`headers()` 规则先应用、覆盖会被后写盖掉，故不设头规则）；`X-Middleware-Rewrite` 是 `proxy.ts` 调 `NextResponse.rewrite` 的传输头，自托管服务端会原样下发、应用层没有删除通道（头规则在中间件之前应用，proxy 内删除会让路由退化成 `x-middleware-refresh` 空响应），属已知残留。生产 Vercel 响应必须验证不暴露该头；自托管 VPS 由 Nginx/Caddy 反向代理剥离。两种部署都把它纳入上线验收，不得为此改动 rewrite 结构。
 - 前端不得根据 `tx.origin`、URL 地址或客户端参数推断链上权限。
 
 ## 15. 模块完成标准
@@ -560,15 +567,16 @@ CSP 违规报告走同源中转：浏览器的 `report-to` / `report-uri` 指向
 
 | 组件                     |                                        基线成本 |
 | ------------------------ | ----------------------------------------------: |
-| Dapp VPS                 | 2 vCPU / 4 GB / 40 GB SSD；按供应商报价         |
-| Cloudflare               | Free 档 $0；升级 WAF/限流时按套餐计              |
+| Vercel 前端              | Pro 套餐 + 动态函数、带宽和日志用量；以当期官网为准 |
+| Cloudflare               | Free 档 $0；后端 Tunnel/Access 与 WAF/限流升级按套餐计 |
+| 自托管迁移目标 Dapp VPS  | 可选。2 vCPU / 4 GB / 40 GB SSD；按供应商报价    |
 | Privy                    | 0 至 499 MAU 为 $0；500 至 2,499 MAU 为 $299/月 |
 | Alchemy                  |                               30M CU/月免费档起 |
 | Infura                   |                          免费档作为 fallback 起 |
 | The Graph Studio/Network |                         100,000 查询/月免费档起 |
 | GitHub Actions           |            公共仓免费；私有仓按 GitHub 账户额度 |
 
-基线平台成本为 Dapp VPS 与 Cloudflare 套餐费用；Type-4 交易由用户支付 gas，Privy、RPC、Graph 和 CI 超额费用按实际流量增加。
+基线平台成本为 Vercel 前端、Cloudflare 后端入口以及 Claim API、Signer Service、Metrics VPS 和托管 Postgres 等后端资源；Type-4 交易由用户支付 gas，Privy、RPC、Graph 和 CI 超额费用按实际流量增加。
 
 ## 18. 版本与维护证据
 
@@ -579,7 +587,7 @@ CSP 违规报告走同源中转：浏览器的 `report-to` / `report-uri` 指向
 - **工具链**：ESLint/typescript-eslint、Prettier、Vitest/vite/jsdom/Testing Library、Playwright/axe、Graph CLI、Foundry —— 各自 release/npm 页；Foundry 与 Memeverse/OutStake CI 同版本。
 - **本地 skill（不在 package.json，必须在此钉住）**：`frontend-design` 无版本号、按 SHA256 固定；`impeccable 4.1.2`；`web-design-guidelines 1.0.0`、`vercel-react-best-practices 1.0.0`。文件名与目录以 `.agents/skills/` 为准。
 - **外部规范依据**：Next.js App Router nonce CSP 与动态渲染代价、[`useTypeScriptCli`](https://nextjs.org/docs/app/api-reference/config/next-config-js/useTypeScriptCli)、Node.js/pnpm、Privy/WalletConnect CSP、[ZeroDev Kernel V3.3](https://github.com/zerodevapp/kernel/tree/v3.3)（逐链证据见 `docs/architecture/kernel-v3.3-evidence.md`）。
-- **无版本号的托管服务**：Alchemy、Infura、Cloudflare、Dapp VPS 供应商、GitHub Actions —— 价格与配额以官网为准。
+- **无版本号的托管服务**：Alchemy、Infura、Vercel、Cloudflare、VPS 供应商、GitHub Actions —— 价格与配额以官网为准。
 - **Node 26 兼容性核验**：各依赖 `engines` 均接受 Node 26——Next `>=20.9.0`、typescript7 `>=16.20.0`、ESLint `^20.19.0 || ^22.13.0 || >=24`、vite `^20.19.0 || >=22.12.0`、Vitest `^22.12.0 || ^24.0.0 || >=26.0.0`、Playwright `>=20`、graph-cli `>=20.18.1`。本机已跑 frozen install、typecheck、lint、format、test、production build。
 
 证据分级：以上取自官方 release、npm、源码仓或服务官方文档，不把无法版本化核验的社区讨论当作共识。框架分层、逐链基础设施映射、Type-4 simulation 边界与交付门属架构判断；月成本只代表当前公开价格，发布前按实际用量复核。
