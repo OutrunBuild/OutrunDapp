@@ -202,13 +202,22 @@ importers:
         version: 1.10.0(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@privy-io/react-auth':
         specifier: 3.53.1
-        version: 3.53.1(@stripe/stripe-js@1.54.2)(@types/react@19.3.4)(debug@4.4.3(supports-color@8.1.1))(encoding@0.1.13)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(supports-color@8.1.1)(typescript@vendor+typescript-bridge)(use-sync-external-store@1.4.0(react@19.3.1))(zod@4.6.7)
+        version: 3.53.1(@solana-program/system@0.10.0(@solana/kit@5.5.1(typescript@vendor+typescript-bridge)))(@solana-program/token@0.9.0(@solana/kit@5.5.1(typescript@vendor+typescript-bridge)))(@solana/kit@5.5.1(typescript@vendor+typescript-bridge))(@stripe/stripe-js@1.54.2)(@types/react@19.3.4)(debug@4.4.3(supports-color@8.1.1))(encoding@0.1.13)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(supports-color@8.1.1)(typescript@vendor+typescript-bridge)(use-sync-external-store@1.4.0(react@19.3.1))(zod@4.6.7)
       '@privy-io/wagmi':
         specifier: 4.0.20
-        version: 4.0.20(b23fbc5c6f93070a154b0492686d669b)
+        version: 4.0.20(9fc2f231db45a4d47574e61821f25129)
       '@sentry/nextjs':
         specifier: 11.28.0
         version: 11.28.0(next@16.5.3(@opentelemetry/api@1.9.1)(@playwright/test@1.66.1)(@types/node@26.6.12)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react@19.3.1)(vite@8.4.4(@types/node@26.6.12)(jiti@2.7.0)(yaml@2.8.4))
+      '@solana-program/system':
+        specifier: 0.10.0
+        version: 0.10.0(@solana/kit@5.5.1(typescript@vendor+typescript-bridge))
+      '@solana-program/token':
+        specifier: 0.9.0
+        version: 0.9.0(@solana/kit@5.5.1(typescript@vendor+typescript-bridge))
+      '@solana/kit':
+        specifier: 5.5.1
+        version: 5.5.1(typescript@vendor+typescript-bridge)
       '@tanstack/react-query':
         specifier: 5.108.8
         version: 5.108.8(@types/react@19.3.4)(react@19.3.1)
@@ -6744,7 +6753,7 @@ snapshots:
 
   '@privy-io/popup@0.0.6': {}
 
-  '@privy-io/react-auth@3.53.1(@stripe/stripe-js@1.54.2)(@types/react@19.3.4)(debug@4.4.3(supports-color@8.1.1))(encoding@0.1.13)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(supports-color@8.1.1)(typescript@vendor+typescript-bridge)(use-sync-external-store@1.4.0(react@19.3.1))(zod@4.6.7)':
+  '@privy-io/react-auth@3.53.1(@solana-program/system@0.10.0(@solana/kit@5.5.1(typescript@vendor+typescript-bridge)))(@solana-program/token@0.9.0(@solana/kit@5.5.1(typescript@vendor+typescript-bridge)))(@solana/kit@5.5.1(typescript@vendor+typescript-bridge))(@stripe/stripe-js@1.54.2)(@types/react@19.3.4)(debug@4.4.3(supports-color@8.1.1))(encoding@0.1.13)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(supports-color@8.1.1)(typescript@vendor+typescript-bridge)(use-sync-external-store@1.4.0(react@19.3.1))(zod@4.6.7)':
     dependencies:
       '@base-org/account': 1.1.1(@types/react@19.3.4)(react@19.3.1)(typescript@vendor+typescript-bridge)(use-sync-external-store@1.4.0(react@19.3.1))(zod@4.6.7)
       '@base-ui/react': 1.10.0(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -6791,6 +6800,10 @@ snapshots:
       tinycolor2: 1.6.0
       viem: 2.57.17(typescript@vendor+typescript-bridge)(zod@4.6.7)
       zustand: 5.0.15(@types/react@19.3.4)(react@19.3.1)(use-sync-external-store@1.4.0(react@19.3.1))
+    optionalDependencies:
+      '@solana-program/system': 0.10.0(@solana/kit@5.5.1(typescript@vendor+typescript-bridge))
+      '@solana-program/token': 0.9.0(@solana/kit@5.5.1(typescript@vendor+typescript-bridge))
+      '@solana/kit': 5.5.1(typescript@vendor+typescript-bridge)
     transitivePeerDependencies:
       - '@azure/app-configuration'
       - '@azure/cosmos'
@@ -6840,9 +6853,9 @@ snapshots:
 
   '@privy-io/urls@0.0.6': {}
 
-  '@privy-io/wagmi@4.0.20(b23fbc5c6f93070a154b0492686d669b)':
+  '@privy-io/wagmi@4.0.20(9fc2f231db45a4d47574e61821f25129)':
     dependencies:
-      '@privy-io/react-auth': 3.53.1(@stripe/stripe-js@1.54.2)(@types/react@19.3.4)(debug@4.4.3(supports-color@8.1.1))(encoding@0.1.13)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(supports-color@8.1.1)(typescript@vendor+typescript-bridge)(use-sync-external-store@1.4.0(react@19.3.1))(zod@4.6.7)
+      '@privy-io/react-auth': 3.53.1(@solana-program/system@0.10.0(@solana/kit@5.5.1(typescript@vendor+typescript-bridge)))(@solana-program/token@0.9.0(@solana/kit@5.5.1(typescript@vendor+typescript-bridge)))(@solana/kit@5.5.1(typescript@vendor+typescript-bridge))(@stripe/stripe-js@1.54.2)(@types/react@19.3.4)(debug@4.4.3(supports-color@8.1.1))(encoding@0.1.13)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(supports-color@8.1.1)(typescript@vendor+typescript-bridge)(use-sync-external-store@1.4.0(react@19.3.1))(zod@4.6.7)
       react: 19.3.1
       viem: 2.58.14(typescript@vendor+typescript-bridge)(zod@4.6.7)
       wagmi: 3.7.12(@safe-global/safe-apps-provider@0.18.6(typescript@vendor+typescript-bridge)(zod@4.6.7))(@safe-global/safe-apps-sdk@9.1.0(typescript@vendor+typescript-bridge)(zod@4.6.7))(@tanstack/query-core@5.108.8)(@tanstack/react-query@5.108.8(@types/react@19.3.4)(react@19.3.1))(@types/react@19.3.4)(@walletconnect/ethereum-provider@2.26.0(@types/react@19.3.4)(@x402/core@2.34.0)(@x402/evm@2.34.0(typescript@vendor+typescript-bridge))(debug@4.4.3(supports-color@8.1.1))(encoding@0.1.13)(react@19.3.1)(supports-color@8.1.1)(typescript@vendor+typescript-bridge)(use-sync-external-store@1.4.0(react@19.3.1))(zod@4.6.7))(react@19.3.1)(typescript@vendor+typescript-bridge)(viem@2.58.14(typescript@vendor+typescript-bridge)(zod@4.6.7))
@@ -7519,12 +7532,10 @@ snapshots:
   '@solana-program/system@0.10.0(@solana/kit@5.5.1(typescript@vendor+typescript-bridge))':
     dependencies:
       '@solana/kit': 5.5.1(typescript@vendor+typescript-bridge)
-    optional: true
 
   '@solana-program/token@0.9.0(@solana/kit@5.5.1(typescript@vendor+typescript-bridge))':
     dependencies:
       '@solana/kit': 5.5.1(typescript@vendor+typescript-bridge)
-    optional: true
 
   '@solana/accounts@5.5.1(typescript@vendor+typescript-bridge)':
     dependencies:
@@ -7538,7 +7549,6 @@ snapshots:
       typescript: link:vendor/typescript-bridge
     transitivePeerDependencies:
       - fastestsmallesttextencoderdecoder
-    optional: true
 
   '@solana/addresses@5.5.1(typescript@vendor+typescript-bridge)':
     dependencies:
@@ -7551,21 +7561,18 @@ snapshots:
       typescript: link:vendor/typescript-bridge
     transitivePeerDependencies:
       - fastestsmallesttextencoderdecoder
-    optional: true
 
   '@solana/assertions@5.5.1(typescript@vendor+typescript-bridge)':
     dependencies:
       '@solana/errors': 5.5.1(typescript@vendor+typescript-bridge)
     optionalDependencies:
       typescript: link:vendor/typescript-bridge
-    optional: true
 
   '@solana/codecs-core@5.5.1(typescript@vendor+typescript-bridge)':
     dependencies:
       '@solana/errors': 5.5.1(typescript@vendor+typescript-bridge)
     optionalDependencies:
       typescript: link:vendor/typescript-bridge
-    optional: true
 
   '@solana/codecs-data-structures@5.5.1(typescript@vendor+typescript-bridge)':
     dependencies:
@@ -7574,7 +7581,6 @@ snapshots:
       '@solana/errors': 5.5.1(typescript@vendor+typescript-bridge)
     optionalDependencies:
       typescript: link:vendor/typescript-bridge
-    optional: true
 
   '@solana/codecs-numbers@5.5.1(typescript@vendor+typescript-bridge)':
     dependencies:
@@ -7582,7 +7588,6 @@ snapshots:
       '@solana/errors': 5.5.1(typescript@vendor+typescript-bridge)
     optionalDependencies:
       typescript: link:vendor/typescript-bridge
-    optional: true
 
   '@solana/codecs-strings@5.5.1(typescript@vendor+typescript-bridge)':
     dependencies:
@@ -7591,7 +7596,6 @@ snapshots:
       '@solana/errors': 5.5.1(typescript@vendor+typescript-bridge)
     optionalDependencies:
       typescript: link:vendor/typescript-bridge
-    optional: true
 
   '@solana/codecs@5.5.1(typescript@vendor+typescript-bridge)':
     dependencies:
@@ -7604,7 +7608,6 @@ snapshots:
       typescript: link:vendor/typescript-bridge
     transitivePeerDependencies:
       - fastestsmallesttextencoderdecoder
-    optional: true
 
   '@solana/errors@5.5.1(typescript@vendor+typescript-bridge)':
     dependencies:
@@ -7612,17 +7615,14 @@ snapshots:
       commander: 14.0.2
     optionalDependencies:
       typescript: link:vendor/typescript-bridge
-    optional: true
 
   '@solana/fast-stable-stringify@5.5.1(typescript@vendor+typescript-bridge)':
     optionalDependencies:
       typescript: link:vendor/typescript-bridge
-    optional: true
 
   '@solana/functional@5.5.1(typescript@vendor+typescript-bridge)':
     optionalDependencies:
       typescript: link:vendor/typescript-bridge
-    optional: true
 
   '@solana/instruction-plans@5.5.1(typescript@vendor+typescript-bridge)':
     dependencies:
@@ -7636,7 +7636,6 @@ snapshots:
       typescript: link:vendor/typescript-bridge
     transitivePeerDependencies:
       - fastestsmallesttextencoderdecoder
-    optional: true
 
   '@solana/instructions@5.5.1(typescript@vendor+typescript-bridge)':
     dependencies:
@@ -7644,7 +7643,6 @@ snapshots:
       '@solana/errors': 5.5.1(typescript@vendor+typescript-bridge)
     optionalDependencies:
       typescript: link:vendor/typescript-bridge
-    optional: true
 
   '@solana/keys@5.5.1(typescript@vendor+typescript-bridge)':
     dependencies:
@@ -7657,7 +7655,6 @@ snapshots:
       typescript: link:vendor/typescript-bridge
     transitivePeerDependencies:
       - fastestsmallesttextencoderdecoder
-    optional: true
 
   '@solana/kit@5.5.1(typescript@vendor+typescript-bridge)':
     dependencies:
@@ -7689,12 +7686,10 @@ snapshots:
       - bufferutil
       - fastestsmallesttextencoderdecoder
       - utf-8-validate
-    optional: true
 
   '@solana/nominal-types@5.5.1(typescript@vendor+typescript-bridge)':
     optionalDependencies:
       typescript: link:vendor/typescript-bridge
-    optional: true
 
   '@solana/offchain-messages@5.5.1(typescript@vendor+typescript-bridge)':
     dependencies:
@@ -7710,7 +7705,6 @@ snapshots:
       typescript: link:vendor/typescript-bridge
     transitivePeerDependencies:
       - fastestsmallesttextencoderdecoder
-    optional: true
 
   '@solana/options@5.5.1(typescript@vendor+typescript-bridge)':
     dependencies:
@@ -7723,12 +7717,10 @@ snapshots:
       typescript: link:vendor/typescript-bridge
     transitivePeerDependencies:
       - fastestsmallesttextencoderdecoder
-    optional: true
 
   '@solana/plugin-core@5.5.1(typescript@vendor+typescript-bridge)':
     optionalDependencies:
       typescript: link:vendor/typescript-bridge
-    optional: true
 
   '@solana/programs@5.5.1(typescript@vendor+typescript-bridge)':
     dependencies:
@@ -7738,12 +7730,10 @@ snapshots:
       typescript: link:vendor/typescript-bridge
     transitivePeerDependencies:
       - fastestsmallesttextencoderdecoder
-    optional: true
 
   '@solana/promises@5.5.1(typescript@vendor+typescript-bridge)':
     optionalDependencies:
       typescript: link:vendor/typescript-bridge
-    optional: true
 
   '@solana/rpc-api@5.5.1(typescript@vendor+typescript-bridge)':
     dependencies:
@@ -7762,17 +7752,14 @@ snapshots:
       typescript: link:vendor/typescript-bridge
     transitivePeerDependencies:
       - fastestsmallesttextencoderdecoder
-    optional: true
 
   '@solana/rpc-parsed-types@5.5.1(typescript@vendor+typescript-bridge)':
     optionalDependencies:
       typescript: link:vendor/typescript-bridge
-    optional: true
 
   '@solana/rpc-spec-types@5.5.1(typescript@vendor+typescript-bridge)':
     optionalDependencies:
       typescript: link:vendor/typescript-bridge
-    optional: true
 
   '@solana/rpc-spec@5.5.1(typescript@vendor+typescript-bridge)':
     dependencies:
@@ -7780,7 +7767,6 @@ snapshots:
       '@solana/rpc-spec-types': 5.5.1(typescript@vendor+typescript-bridge)
     optionalDependencies:
       typescript: link:vendor/typescript-bridge
-    optional: true
 
   '@solana/rpc-subscriptions-api@5.5.1(typescript@vendor+typescript-bridge)':
     dependencies:
@@ -7795,7 +7781,6 @@ snapshots:
       typescript: link:vendor/typescript-bridge
     transitivePeerDependencies:
       - fastestsmallesttextencoderdecoder
-    optional: true
 
   '@solana/rpc-subscriptions-channel-websocket@5.5.1(typescript@vendor+typescript-bridge)':
     dependencies:
@@ -7809,7 +7794,6 @@ snapshots:
     transitivePeerDependencies:
       - bufferutil
       - utf-8-validate
-    optional: true
 
   '@solana/rpc-subscriptions-spec@5.5.1(typescript@vendor+typescript-bridge)':
     dependencies:
@@ -7819,7 +7803,6 @@ snapshots:
       '@solana/subscribable': 5.5.1(typescript@vendor+typescript-bridge)
     optionalDependencies:
       typescript: link:vendor/typescript-bridge
-    optional: true
 
   '@solana/rpc-subscriptions@5.5.1(typescript@vendor+typescript-bridge)':
     dependencies:
@@ -7840,7 +7823,6 @@ snapshots:
       - bufferutil
       - fastestsmallesttextencoderdecoder
       - utf-8-validate
-    optional: true
 
   '@solana/rpc-transformers@5.5.1(typescript@vendor+typescript-bridge)':
     dependencies:
@@ -7853,7 +7835,6 @@ snapshots:
       typescript: link:vendor/typescript-bridge
     transitivePeerDependencies:
       - fastestsmallesttextencoderdecoder
-    optional: true
 
   '@solana/rpc-transport-http@5.5.1(typescript@vendor+typescript-bridge)':
     dependencies:
@@ -7863,7 +7844,6 @@ snapshots:
       undici-types: 7.30.0
     optionalDependencies:
       typescript: link:vendor/typescript-bridge
-    optional: true
 
   '@solana/rpc-types@5.5.1(typescript@vendor+typescript-bridge)':
     dependencies:
@@ -7877,7 +7857,6 @@ snapshots:
       typescript: link:vendor/typescript-bridge
     transitivePeerDependencies:
       - fastestsmallesttextencoderdecoder
-    optional: true
 
   '@solana/rpc@5.5.1(typescript@vendor+typescript-bridge)':
     dependencies:
@@ -7894,7 +7873,6 @@ snapshots:
       typescript: link:vendor/typescript-bridge
     transitivePeerDependencies:
       - fastestsmallesttextencoderdecoder
-    optional: true
 
   '@solana/signers@5.5.1(typescript@vendor+typescript-bridge)':
     dependencies:
@@ -7911,14 +7889,12 @@ snapshots:
       typescript: link:vendor/typescript-bridge
     transitivePeerDependencies:
       - fastestsmallesttextencoderdecoder
-    optional: true
 
   '@solana/subscribable@5.5.1(typescript@vendor+typescript-bridge)':
     dependencies:
       '@solana/errors': 5.5.1(typescript@vendor+typescript-bridge)
     optionalDependencies:
       typescript: link:vendor/typescript-bridge
-    optional: true
 
   '@solana/sysvars@5.5.1(typescript@vendor+typescript-bridge)':
     dependencies:
@@ -7930,7 +7906,6 @@ snapshots:
       typescript: link:vendor/typescript-bridge
     transitivePeerDependencies:
       - fastestsmallesttextencoderdecoder
-    optional: true
 
   '@solana/transaction-confirmation@5.5.1(typescript@vendor+typescript-bridge)':
     dependencies:
@@ -7950,7 +7925,6 @@ snapshots:
       - bufferutil
       - fastestsmallesttextencoderdecoder
       - utf-8-validate
-    optional: true
 
   '@solana/transaction-messages@5.5.1(typescript@vendor+typescript-bridge)':
     dependencies:
@@ -7967,7 +7941,6 @@ snapshots:
       typescript: link:vendor/typescript-bridge
     transitivePeerDependencies:
       - fastestsmallesttextencoderdecoder
-    optional: true
 
   '@solana/transactions@5.5.1(typescript@vendor+typescript-bridge)':
     dependencies:
@@ -7987,7 +7960,6 @@ snapshots:
       typescript: link:vendor/typescript-bridge
     transitivePeerDependencies:
       - fastestsmallesttextencoderdecoder
-    optional: true
 
   '@stripe/crypto@1.1.3(@stripe/stripe-js@1.54.2)':
     dependencies:
@@ -9218,8 +9190,7 @@ snapshots:
       escape-string-regexp: 1.0.5
       supports-color: 5.5.0
 
-  chalk@5.6.2:
-    optional: true
+  chalk@5.6.2: {}
 
   character-entities@2.0.2: {}
 
@@ -9296,8 +9267,7 @@ snapshots:
       delayed-stream: 1.0.0
     optional: true
 
-  commander@14.0.2:
-    optional: true
+  commander@14.0.2: {}
 
   commander@2.20.3: {}
 
@@ -11490,8 +11460,7 @@ snapshots:
 
   uncrypto@0.1.3: {}
 
-  undici-types@7.30.0:
-    optional: true
+  undici-types@7.30.0: {}
 
   undici-types@8.9.0: {}
 

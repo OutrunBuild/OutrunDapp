@@ -67,6 +67,11 @@ const ALLOWLIST = {
     viem: '2.58.14',
     '@privy-io/react-auth': '3.53.1',
     '@privy-io/wagmi': '4.0.20',
+    // Privy 3.53.1 resolves Solana modules from its ESM graph even without Privy Solana use;
+    // Phantom is integrated directly through @wallet-standard/app
+    '@solana-program/system': '0.10.0',
+    '@solana-program/token': '0.9.0',
+    '@solana/kit': '5.5.1',
     // monitoring SDK (docs/architecture.md §14): single egress via sanitize-event
     '@sentry/nextjs': '11.28.0',
     // Wallet Standard app registry (docs/architecture.md §9.3 /airdrop Phantom discovery)
