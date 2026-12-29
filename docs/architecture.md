@@ -20,7 +20,7 @@ meta:
 
 ## 主路径摘要
 
-应用覆盖 7 条产品路由（另含 `/design-system` 工具页）、双语响应式与全部页面状态，栈为 Next.js 16、React 19、TypeScript、Tailwind CSS、shadcn/ui、TanStack Query、wagmi 3、viem、Privy 和 Kernel V3.3。Privy 接入 embedded EOA 及外部 EOA；目标外部钱包为 MetaMask、OKX Wallet、Coinbase Wallet、WalletConnect，当前实现仅 MetaMask 单钱包（外部钱包支持面的实现状态见 §7）。Memeverse 写操作由 EOA 发送 EIP-7702 Type-4，在 Kernel 中原子执行 `approval? → beginAccountSession → Router → endAccountSession`；gas 由用户支付。数据走直接 RPC 与六链 The Graph，ABI 从固定合约 commit 冻结；测试含 Vitest、Playwright、Anvil fork 和测试网，部署 Vercel。
+应用覆盖 8 条产品路由（另含 `/design-system` 工具页）、双语响应式与全部页面状态，栈为 Next.js 16、React 19、TypeScript、Tailwind CSS、shadcn/ui、TanStack Query、wagmi 3、viem、Privy 和 Kernel V3.3。Privy 接入 embedded EOA 及外部 EOA；目标外部钱包为 MetaMask、OKX Wallet、Coinbase Wallet、WalletConnect，当前实现仅 MetaMask 单钱包（外部钱包支持面的实现状态见 §7）。Memeverse 写操作由 EOA 发送 EIP-7702 Type-4，在 Kernel 中原子执行 `approval? → beginAccountSession → Router → endAccountSession`；gas 由用户支付。数据走直接 RPC、六链 The Graph，以及仅 `/airdrop` 使用的 Claim API（§9.3）；ABI 从固定合约 commit 冻结，测试含 Vitest、Playwright、Anvil fork 和测试网，部署 Vercel。
 
 ## 1. 产品目标与术语
 
@@ -50,7 +50,7 @@ UI 验收必须满足以下条件：
 - 同时提供中文和英文内容，禁止只验证一种语言后推断另一种语言可用。
 - 覆盖未连接、连接中、错误网络、普通 EOA、智能账户启用中、已启用智能账户、授权、签名、提交、确认、成功、失败、Loading…、Empty 和 Error 状态。
 - 所有主流程可点击完成，禁止静态拼图、空按钮、占位页面和 lorem 文本。
-- 数据只有一条路径：链上（RPC + 各链 subgraph）。不存在第二数据源、构建开关或数据快照；页面统一经 `lib/data/site-data.ts` 取数，客户端组件经 `lib/data` 的在册面（`'use server'` action 模块与 client-safe 纯模块，名单以 `eslint.config.mjs` 的 allowlist 为准）取数。
+- 指标与 verse 页面只有链上数据路径（RPC + 各链 subgraph），统一经 `lib/data/site-data.ts` 取数，客户端组件经 `lib/data` 的在册面（`'use server'` action 模块与 client-safe 纯模块，名单以 `eslint.config.mjs` 的 allowlist 为准）取数。不存在通用第二数据源、构建开关或静态快照；`/airdrop` 是唯一例外，经同仓 `/api/airdrop/*` 服务端路由读取 Claim API（§9.3）。
 - 设计真相固定在 `PRODUCT.md`、`DESIGN.md`、设计 token、页面 brief 与组件契约中。
 
 Coding Agent 必须应用仓库内 `frontend-design`、`impeccable`、`web-design-guidelines` 和 `vercel-react-best-practices`：`frontend-design` 固定品牌视觉，`impeccable` 管理设计文档与成品质量，`web-design-guidelines` 检查可访问性和交互，`vercel-react-best-practices` 约束生产 React 实现。
@@ -521,7 +521,7 @@ CSP 违规报告走同源中转：浏览器的 `report-to` / `report-uri` 指向
 
 - 对应页面通过设计验收，桌面和移动无布局重叠或文本溢出。
 - 中文和英文内容完整。
-- 只使用真实测试网/主网数据，生产路径只用链上读数，不使用预置数据。
+- 只使用真实测试网/主网数据；生产路径除 `/airdrop` 的 Claim API 审核快照外只用链上读数，不使用预置演示数据。
 - 正常、Loading…、Empty、Error、暂停、错误网络和拒签状态完整。
 - 写操作包含正确执行上下文的 Type-4 simulation、交易审阅、明确 authorization/transaction 签名阶段和最终结果。
 - ABI、地址、codehash 和起始块来自冻结 manifest。

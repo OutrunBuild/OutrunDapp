@@ -50,7 +50,7 @@
 
 ## 4. 数据边界（只留判断）
 
-单一构建、只有链上，没有第二数据源、构建开关或数据快照。客户端可取数的面以 `eslint.config.mjs` 的 import 白名单为准；钱包与浏览器只读通道见 `lib/web3/README.md`。
+指标与 verse 页面只有链上数据路径，没有通用第二数据源、构建开关或样本快照；`/airdrop` 是唯一例外，经同仓 `/api/airdrop/*` 服务端路由读取 Claim API 与审核快照，浏览器不得直连。客户端可取数的面以 `eslint.config.mjs` 的 import 白名单为准；钱包与浏览器只读通道见 `lib/web3/README.md`。
 
 - 缺失字段一律 `null`，禁止用 `0` 或近似值顶替。null 槽默认整槽不渲染；结构必须撑住时才渲染 `unavailable` 占位（经济体卡信号区、首页 KPI 带，登记在 `components/design-system/component-contract.md`）。
 - 跨链聚合槽（累计募集、参与人数、市值、供应量）是**可读链的部分和**：某条链读失败就跳过它、显示其余链的汇总，绝不因一条链失败把整槽置 null。
