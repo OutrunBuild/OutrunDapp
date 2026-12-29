@@ -23,6 +23,10 @@ const unavailable = <T>(
 ): DataResult<T> => ({ status: 'unavailable', reason, detail });
 const ok = <T>(data: T): DataResult<T> => ({ status: 'ok', data });
 
+/** Deterministic numeric-string id ordering (same set → same query cache key across sort orders). */
+const numericIdCompare = (a: string, b: string): number =>
+  a.length - b.length || (a < b ? -1 : a > b ? 1 : 0);
+
 // ---------------------------------------------------------------------------
 // Graph ViewModels — aggregate/history domain ONLY (see the RPC-authoritative note above)
 // ---------------------------------------------------------------------------
@@ -986,7 +990,7 @@ class GraphRepository implements GraphOnchainRepository {
     chainId: number,
     verseIds: readonly string[],
   ): Promise<DataResult<VerseCardView[]>> {
-    const ids = [...new Set(verseIds.filter((id) => /^\d+$/.test(id)))];
+    const ids = [...new Set(verseIds.filter((id) => /^\d+$/.test(id)))].sort(numericIdCompare);
     if (ids.length === 0) return ok([]);
     // One verseId_in read: a DB-ranked page hydrates its whole card set without point reads.
     const r = await this.querySilently<{ verses: VerseCardRow[] }>(
@@ -1035,7 +1039,7 @@ class GraphRepository implements GraphOnchainRepository {
         uAssets: new Map(),
       });
     }
-    const ids = [...new Set(verseIds.map(String))];
+    const ids = [...new Set(verseIds.map(String))].sort(numericIdCompare);
     // Stored totals + presence in one round trip. The participation legs are a separate,
     // conditional read: only rows whose totals are null (a pre-totals endpoint) need them, and
     // pulling up to 3×1000 participation rows for every sibling on every page is pure payload
@@ -1129,7 +1133,7 @@ class GraphRepository implements GraphOnchainRepository {
     verseIds: readonly bigint[],
   ): Promise<DataResult<Map<string, string | null>>> {
     if (verseIds.length === 0) return ok(new Map());
-    const ids = [...new Set(verseIds.map(String))];
+    const ids = [...new Set(verseIds.map(String))].sort(numericIdCompare);
     const r = await this.querySilently<{
       verses: Array<{ verseId: string; memecoin: string | null }>;
     }>(
@@ -1149,7 +1153,7 @@ class GraphRepository implements GraphOnchainRepository {
     verseIds: readonly bigint[],
   ): Promise<DataResult<Map<string, { token0: string; token1: string; sqrtPriceX96: bigint }>>> {
     if (verseIds.length === 0) return ok(new Map());
-    const ids = [...new Set(verseIds.map(String))];
+    const ids = [...new Set(verseIds.map(String))].sort(numericIdCompare);
     // `Pool.verseId` is set only on the main (memecoin/uAsset) pool, so this stays one row per
     // verse; `lastSqrtPriceX96` rides the same row (no swap-history aggregation).
     const r = await this.querySilently<{
@@ -1188,7 +1192,7 @@ class GraphRepository implements GraphOnchainRepository {
     sinceSec: number,
   ): Promise<DataResult<Map<string, bigint>>> {
     if (verseIds.length === 0) return ok(new Map());
-    const ids = [...new Set(verseIds.map(String))];
+    const ids = [...new Set(verseIds.map(String))].sort(numericIdCompare);
     const BATCH_SIZE = 200;
     const CONCURRENCY = 4;
     const batches: string[][] = [];
@@ -1575,7 +1579,7 @@ class GraphRepository implements GraphOnchainRepository {
     vaults: readonly string[],
   ): Promise<DataResult<Map<string, VaultAprStateView>>> {
     if (vaults.length === 0) return ok(new Map());
-    const ids = [...new Set(vaults.map((vault) => `${chainId}-${vault.toLowerCase()}`))];
+    const ids = [...new Set(vaults.map((vault) => `${chainId}-${vault.toLowerCase()}`))].sort();
     const BATCH_SIZE = 1000;
     const batches: string[][] = [];
     for (let i = 0; i < ids.length; i += BATCH_SIZE) {
