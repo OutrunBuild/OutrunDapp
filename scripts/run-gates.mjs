@@ -1,14 +1,13 @@
 #!/usr/bin/env node
-// Runs the delivery gate catalog sequentially and stops at the first failure.
+// Runs the delivery gate catalog, parallelizing independent gates while keeping
+// `build` -> `architecture` strictly ordered (the client-bundle leak scan only
+// has teeth after `build` rewrites `.next`).
 //
 //   node scripts/run-gates.mjs            daily + delivery
 //   node scripts/run-gates.mjs --daily    daily only
 //   node scripts/run-gates.mjs --list     print the catalog and exit
-//
-// Sequential on purpose: `build` rewrites .next, and the architecture gate's bundle
-// scan only has teeth after that build, so order is part of the contract.
 
-import { execFileSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DAILY, DELIVERY, formatCatalog } from './gates.mjs';
@@ -22,18 +21,67 @@ if (argv.includes('--list')) {
 const repo = join(dirname(fileURLToPath(import.meta.url)), '..');
 const gates = argv.includes('--daily') ? DAILY : [...DAILY, ...DELIVERY];
 
-for (const gate of gates) {
+function runGate(gate) {
   const started = Date.now();
-  console.log(`\n▶ ${gate.id}: ${gate.argv.join(' ')}`);
-  try {
-    execFileSync(gate.argv[0], gate.argv.slice(1), { cwd: repo, stdio: 'inherit' });
-  } catch {
-    console.error(
-      `\n✗ gate ${gate.id} failed (${gate.argv.join(' ')}) — fix the code, not the gate`,
-    );
-    process.exit(1);
-  }
-  console.log(`✓ ${gate.id} (${((Date.now() - started) / 1000).toFixed(1)}s)`);
+  return new Promise((resolve) => {
+    const child = spawn(gate.argv[0], gate.argv.slice(1), {
+      cwd: repo,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    let output = '';
+    child.stdout.on('data', (chunk) => {
+      output += chunk;
+    });
+    child.stderr.on('data', (chunk) => {
+      output += chunk;
+    });
+    child.on('error', (err) => {
+      resolve({ gate, code: 1, output: `${output}\n${err.message}`, ms: Date.now() - started });
+    });
+    child.on('close', (code) => {
+      resolve({ gate, code: code ?? 1, output, ms: Date.now() - started });
+    });
+  });
 }
 
-console.log(`\n✓ ${gates.length} gates passed`);
+// `build` writes `.next` and `architecture` scans `.next/static`, so run that pair
+// sequentially as one lane while every independent gate runs concurrently.
+const buildGate = gates.find((g) => g.id === 'build');
+const archGate = gates.find((g) => g.id === 'architecture');
+const independent = gates.filter((g) => g.id !== 'build' && g.id !== 'architecture');
+
+const lanes = independent.map((g) => () => runGate(g).then((r) => [r]));
+if (buildGate || archGate) {
+  lanes.push(async () => {
+    const results = [];
+    if (buildGate) {
+      const b = await runGate(buildGate);
+      results.push(b);
+      if (b.code !== 0) return results;
+    }
+    if (archGate) results.push(await runGate(archGate));
+    return results;
+  });
+}
+
+const startedAll = Date.now();
+const settled = (await Promise.all(lanes.map((fn) => fn()))).flat();
+const failed = settled.filter((r) => r.code !== 0);
+
+for (const r of settled) {
+  const sec = (r.ms / 1000).toFixed(1);
+  if (r.code === 0) {
+    console.log(`✓ ${r.gate.id} (${sec}s)`);
+  } else {
+    console.error(
+      `\n✗ gate ${r.gate.id} failed (${r.gate.argv.join(' ')}) — fix the code, not the gate`,
+    );
+    if (r.output.trim()) console.error(r.output.trim());
+  }
+}
+
+if (failed.length > 0) {
+  process.exit(1);
+}
+
+console.log(`\n✓ ${gates.length} gates passed (${((Date.now() - startedAll) / 1000).toFixed(1)}s)`);

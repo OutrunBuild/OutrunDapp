@@ -25,8 +25,8 @@ export default defineConfig({
   // cases against the smoke server. Excluded at the config layer.
   testIgnore: 'wallet-*.spec.ts',
   timeout: 60_000,
-  fullyParallel: false,
-  workers: 1,
+  fullyParallel: true,
+  workers: process.env.E2E_WORKERS ? Number(process.env.E2E_WORKERS) : 3,
   retries: process.env.CI ? 2 : 1,
   reporter: [['list']],
   use: {

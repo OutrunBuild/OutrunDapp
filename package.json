@@ -19,6 +19,7 @@
     "audit:agent-text": "node scripts/audit-agent-text.mjs",
     "check:agent-text": "node scripts/check-agent-text.mjs",
     "test": "vitest run",
+    "test:changed": "vitest run --changed",
     "test:e2e": "playwright test",
     "test:subgraph": "node scripts/setup-subgraph-tests.mjs && cd subgraph && pnpm exec graph codegen && pnpm exec graph codegen subgraph.base-sepolia.yaml && LD_LIBRARY_PATH=\"$(pwd)/node_modules/.libpq/usr/lib/x86_64-linux-gnu:${LD_LIBRARY_PATH:-}\" pnpm exec graph test -v 0.6.0",
     "check:design": "node scripts/check-design-bare-values.mjs",
