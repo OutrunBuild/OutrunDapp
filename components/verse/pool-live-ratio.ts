@@ -18,6 +18,7 @@ import {
   resolveBrowserVerseSession,
   resolvePoolTokens,
 } from '@/lib/web3/execution-reads'
+import { startLivePolling } from './live-poll'
 
 const REFRESH_MS = 10_000
 /** Reference liquidity for the ratio quote: the amounts are linear in liquidity, so a
@@ -74,7 +75,7 @@ export function usePoolLiveRatio({
   useEffect(() => {
     if (!enabled) return
     let cancelled = false
-    const load = async () => {
+    const load = async (): Promise<void> => {
       const id = ++seq.current
       setPending(true)
       try {
@@ -88,13 +89,10 @@ export function usePoolLiveRatio({
         if (!cancelled && id === seq.current) setPending(false)
       }
     }
-    void load()
-    const timer = window.setInterval(() => {
-      if (document.visibilityState === 'visible') void load()
-    }, REFRESH_MS)
+    const stop = startLivePolling({ intervalMs: REFRESH_MS, task: load })
     return () => {
       cancelled = true
-      window.clearInterval(timer)
+      stop()
     }
   }, [enabled, readRatio])
 

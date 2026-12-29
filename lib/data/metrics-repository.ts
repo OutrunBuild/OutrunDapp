@@ -760,6 +760,7 @@ type Breaker = {
   openedAt: number;
   probing: boolean;
   changedAt: number;
+  version: number;
 };
 
 const DEFAULT_STALE_MS = 60 * 60_000;
@@ -893,15 +894,29 @@ export function createMetricsRepository(deps: MetricsRepositoryDeps): MetricsRep
   let timeoutStreak = 0;
   // Two breakers: one slow COUNT for the home KPI band must never degrade the ranked list,
   // and a failing ranked page must not block the home aggregate (item: shared-breaker defect).
-  const rankedBreaker: Breaker = { state: 'closed', openedAt: 0, probing: false, changedAt: 0 };
-  const totalsBreaker: Breaker = { state: 'closed', openedAt: 0, probing: false, changedAt: 0 };
+  const rankedBreaker: Breaker = {
+    state: 'closed',
+    openedAt: 0,
+    probing: false,
+    changedAt: 0,
+    version: 0,
+  };
+  const totalsBreaker: Breaker = {
+    state: 'closed',
+    openedAt: 0,
+    probing: false,
+    changedAt: 0,
+    version: 0,
+  };
   let gate: { at: number; value: boolean } | null = null;
+  let gateInflight: Promise<boolean> | null = null;
   /** Last successful home aggregate, tagged with the backfill-gate state it was read under.
    *  A gate transition (observed by backfillComplete) clears it, so a stale "ready" total can
    *  never survive a backfill reset. Expired entries are retried, never served. */
   let metricTotalsCache: { at: number; gateReady: boolean; value: MetricTotals } | null = null;
   let totalsInflight: Promise<MetricTotals | null> | null = null;
   const probeCache = new Map<string, { at: number; present: boolean }>();
+  const probeInflight = new Map<string, Promise<{ present: boolean; queried: boolean }>>();
 
   function canAttemptDb(breaker: Breaker, source: string): boolean {
     if (breaker.state === 'closed') return true;
@@ -914,48 +929,65 @@ export function createMetricsRepository(deps: MetricsRepositoryDeps): MetricsRep
       breaker.state = 'half-open';
       breaker.probing = true;
       breaker.changedAt = now();
+      breaker.version += 1;
       logBreakerTransition(source, 'open', 'half-open', 'cooldown-elapsed', ageMs);
       return true;
     }
     return false;
   }
 
-  function noteDbSuccess(breaker: Breaker, source: string): void {
+  function noteDbSuccess(breaker: Breaker, source: string, expectedVersion?: number): boolean {
+    if (expectedVersion !== undefined && breaker.version !== expectedVersion) return false;
     const from = breaker.state;
     breaker.state = 'closed';
     breaker.probing = false;
     if (from !== 'closed') {
       const ageMs = now() - breaker.changedAt;
       breaker.changedAt = now();
+      breaker.version += 1;
       logBreakerTransition(source, from, 'closed', 'probe-ok', ageMs);
     }
+    return true;
   }
 
   /** `reason` is a classified label ('gate-read-failed' | 'probe-failed' | 'query-failed'
    *  'query-timeout' | 'aggregate-failed'), never the error text. */
-  function noteDbFailure(breaker: Breaker, source: string, reason: string): void {
+  function noteDbFailure(
+    breaker: Breaker,
+    source: string,
+    reason: string,
+    expectedVersion?: number,
+  ): boolean {
+    if (expectedVersion !== undefined && breaker.version !== expectedVersion) return false;
     const from = breaker.state;
     breaker.state = 'open';
     breaker.openedAt = now();
     breaker.probing = false;
+    breaker.version += 1;
     if (from !== 'open') {
       const ageMs = now() - breaker.changedAt;
       breaker.changedAt = now();
       logBreakerTransition(source, from, 'open', reason, ageMs);
     }
+    return true;
   }
 
   /** A statement cancelled for its own cost. It is weak evidence: it releases a half-open probe
    *  (the database answered, and the probe must not stay stuck) but never closes a breaker that
    *  is open — by then the pool is typically saturated, and another request just found it so.
    *  The breaker opens once nothing completes between timeouts: overload, not one slow page. */
-  function noteStatementTimeout(breaker: Breaker, source: string): void {
+  function noteStatementTimeout(breaker: Breaker, source: string, expectedVersion?: number): void {
     timeoutStreak += 1;
     if (timeoutStreak >= TIMEOUT_STREAK_LIMIT) {
-      noteDbFailure(breaker, source, 'query-timeout');
+      noteDbFailure(breaker, source, 'query-timeout', expectedVersion);
       return;
     }
-    if (breaker.state === 'half-open') noteDbSuccess(breaker, source);
+    if (
+      breaker.state === 'half-open' &&
+      (expectedVersion === undefined || breaker.version === expectedVersion)
+    ) {
+      noteDbSuccess(breaker, source, expectedVersion);
+    }
   }
 
   /** One statement on the read pool. Whatever the database completes proves it is serving, so
@@ -1012,37 +1044,52 @@ export function createMetricsRepository(deps: MetricsRepositoryDeps): MetricsRep
     const current = now();
     // A cached gate answer is not database evidence, so it must not consume a half-open probe.
     if (breaker.state === 'closed' && gate && current - gate.at < gateTtlMs) return gate.value;
-    try {
-      const result = await run(pool, 'SELECT chain_id, backfill_done FROM sync_state');
-      const done = new Map<number, boolean>();
-      for (const row of result.rows) {
-        const chainId = asInteger(row.chain_id);
-        if (chainId != null) done.set(chainId, asBoolean(row.backfill_done) === true);
+    if (breaker.state === 'closed' && gateInflight) return gateInflight;
+    const dbVersion = breaker.version;
+    const loading = (async (): Promise<boolean> => {
+      try {
+        const result = await run(pool, 'SELECT chain_id, backfill_done FROM sync_state');
+        const done = new Map<number, boolean>();
+        for (const row of result.rows) {
+          const chainId = asInteger(row.chain_id);
+          if (chainId != null) done.set(chainId, asBoolean(row.backfill_done) === true);
+        }
+        const chains = await expectedChains();
+        const backfilled = chains.every((chainId) => done.get(chainId) === true);
+        const value = backfilled ? await heartbeatFresh(pool, current) : false;
+        // A gate transition invalidates the aggregate read under the previous state immediately.
+        if (gate != null && gate.value !== value) metricTotalsCache = null;
+        gate = { at: current, value };
+        noteDbSuccess(breaker, source, dbVersion);
+        return value;
+      } catch {
+        // No 57014 exemption here: a read that gates every page cannot answer, so each retry would
+        // only add another statement timeout to the user's wait. Opening degrades at once.
+        noteDbFailure(breaker, source, 'gate-read-failed', dbVersion);
+        return false;
       }
-      const chains = await expectedChains();
-      const backfilled = chains.every((chainId) => done.get(chainId) === true);
-      const value = backfilled ? await heartbeatFresh(pool, current) : false;
-      // A gate transition invalidates the aggregate read under the previous state immediately.
-      if (gate != null && gate.value !== value) metricTotalsCache = null;
-      gate = { at: current, value };
-      noteDbSuccess(breaker, source);
-      return value;
-    } catch {
-      // No 57014 exemption here: a read that gates every page cannot answer, so each retry would
-      // only add another statement timeout to the user's wait. Opening degrades at once.
-      noteDbFailure(breaker, source, 'gate-read-failed');
-      return false;
+    })();
+    if (breaker.state === 'closed') {
+      gateInflight = loading;
+      try {
+        return await loading;
+      } finally {
+        if (gateInflight === loading) gateInflight = null;
+      }
     }
+    return loading;
   }
 
   /** Pins a probe answer for `probeTtlMs` — unless a write invalidated the pages while the probe
    *  was running: that answer describes the pre-write table and must not be pinned. */
   function rememberProbe(key: string, present: boolean, epoch: number): void {
     if (epoch !== invalidations) return;
+    probeCache.delete(key);
     probeCache.set(key, { at: now(), present });
-    if (probeCache.size > 64) {
+    while (probeCache.size > 512) {
       const oldest = probeCache.keys().next().value;
-      if (oldest !== undefined) probeCache.delete(oldest);
+      if (oldest === undefined) break;
+      probeCache.delete(oldest);
     }
   }
 
@@ -1070,37 +1117,52 @@ export function createMetricsRepository(deps: MetricsRepositoryDeps): MetricsRep
     // A cached answer is not database evidence, so it must never consume a half-open probe:
     // only a closed breaker may use the cache.
     if (rankedBreaker.state === 'closed' && cached && now() - cached.at < probeTtlMs) {
+      probeCache.delete(key);
+      probeCache.set(key, cached);
       return { present: cached.present, queried: false };
     }
-    const builder = createBuilder();
-    const chainId = builder.param(params.chainId, 'int');
-    const stage = builder.param(params.stage, 'text');
-    const assetParam = asset == null ? null : builder.param(asset, 'text');
-    const mode = modeClause(params, builder);
-    const scope = assetParam == null ? '' : ` AND t.raise_asset = ${assetParam}`;
-    // `AS ranked` keeps this statement distinct from the stage-rows probe below, which opens
-    // with `SELECT 1 FROM verse_metrics m`.
-    const text =
-      assetParam != null && params.stage === 'genesis'
-        ? `SELECT 1 FROM verse_totals t
-           JOIN verse_metrics m ON m.verse_id = t.verse_id
-           WHERE m.chain_id = ${chainId} AND m.stage = ${stage} AND t.raise_asset = ${assetParam}
-             AND t.${column} IS NOT NULL${mode}
-           LIMIT 1`
-        : `SELECT 1 AS ranked FROM verse_metrics m
-           CROSS JOIN LATERAL (
-             SELECT 1 FROM verse_totals t
-             WHERE t.verse_id = m.verse_id${scope}
+    const inflight = rankedBreaker.state === 'closed' ? probeInflight.get(key) : undefined;
+    if (inflight) return inflight;
+    const runProbe = (async (): Promise<{ present: boolean; queried: boolean }> => {
+      const builder = createBuilder();
+      const chainId = builder.param(params.chainId, 'int');
+      const stage = builder.param(params.stage, 'text');
+      const assetParam = asset == null ? null : builder.param(asset, 'text');
+      const mode = modeClause(params, builder);
+      const scope = assetParam == null ? '' : ` AND t.raise_asset = ${assetParam}`;
+      // `AS ranked` keeps this statement distinct from the stage-rows probe below, which opens
+      // with `SELECT 1 FROM verse_metrics m`.
+      const text =
+        assetParam != null && params.stage === 'genesis'
+          ? `SELECT 1 FROM verse_totals t
+             JOIN verse_metrics m ON m.verse_id = t.verse_id
+             WHERE m.chain_id = ${chainId} AND m.stage = ${stage} AND t.raise_asset = ${assetParam}
                AND t.${column} IS NOT NULL${mode}
-             LIMIT 1
-           ) keyed
-           WHERE m.chain_id = ${chainId} AND m.stage = ${stage}
-           LIMIT 1`;
-    const epoch = invalidations;
-    const result = await run(pool, text, builder.values);
-    const present = result.rows.length > 0;
-    rememberProbe(key, present, epoch);
-    return { present, queried: true };
+             LIMIT 1`
+          : `SELECT 1 AS ranked FROM verse_metrics m
+             CROSS JOIN LATERAL (
+               SELECT 1 FROM verse_totals t
+               WHERE t.verse_id = m.verse_id${scope}
+                 AND t.${column} IS NOT NULL${mode}
+               LIMIT 1
+             ) keyed
+             WHERE m.chain_id = ${chainId} AND m.stage = ${stage}
+             LIMIT 1`;
+      const epoch = invalidations;
+      const result = await run(pool, text, builder.values);
+      const present = result.rows.length > 0;
+      rememberProbe(key, present, epoch);
+      return { present, queried: true };
+    })();
+    if (rankedBreaker.state === 'closed') {
+      probeInflight.set(key, runProbe);
+      try {
+        return await runProbe;
+      } finally {
+        if (probeInflight.get(key) === runProbe) probeInflight.delete(key);
+      }
+    }
+    return runProbe;
   }
 
   /** Does this (chain, stage, mode) hold any verse row at all, ignoring sort-key nulls (spec
@@ -1141,8 +1203,12 @@ export function createMetricsRepository(deps: MetricsRepositoryDeps): MetricsRep
     params: NormalizedRankedParams,
   ): Promise<RankedVerseResult | null> {
     if (params.sort === DEFAULT_SORT) return null;
+    const fallbackVersion = rankedBreaker.version;
     try {
-      if (!(await stageHasRows(pool, params))) return null;
+      if (!(await stageHasRows(pool, params))) {
+        noteDbSuccess(rankedBreaker, 'ranked-page', fallbackVersion);
+        return null;
+      }
       const fallback = await queryDb(
         pool,
         params,
@@ -1151,6 +1217,7 @@ export function createMetricsRepository(deps: MetricsRepositoryDeps): MetricsRep
         null,
         null,
       );
+      noteDbSuccess(rankedBreaker, 'ranked-page', fallbackVersion);
       if (fallback.rows.length === 0) return null;
       console.warn('[metrics] ranked sort empty on a non-empty stage: serving default order', {
         chainId: params.chainId,
@@ -1162,9 +1229,13 @@ export function createMetricsRepository(deps: MetricsRepositoryDeps): MetricsRep
     } catch (error) {
       // The page itself still renders, but the failure is classified like any page statement:
       // a connection failure here is the same evidence it would be one line up the stack.
-      if (isStatementTimeout(error)) noteStatementTimeout(rankedBreaker, 'ranked-page');
-      else if (isDataException(error)) noteDbSuccess(rankedBreaker, 'ranked-page');
-      else noteDbFailure(rankedBreaker, 'ranked-page', 'query-failed');
+      if (isStatementTimeout(error)) {
+        noteStatementTimeout(rankedBreaker, 'ranked-page', fallbackVersion);
+      } else if (isDataException(error)) {
+        noteDbSuccess(rankedBreaker, 'ranked-page', fallbackVersion);
+      } else {
+        noteDbFailure(rankedBreaker, 'ranked-page', 'query-failed', fallbackVersion);
+      }
       return null;
     }
   }
@@ -1289,12 +1360,21 @@ export function createMetricsRepository(deps: MetricsRepositoryDeps): MetricsRep
     crossAssetPrices: ReadonlyMap<string, number | null> | null,
     rankedAssets: ReadonlySet<string> | null,
   ): Promise<RankedVerseResult> {
-    const prices = crossAssetPrices ?? (await priceLookup());
+    const pricesPromise =
+      crossAssetPrices != null ? Promise.resolve(crossAssetPrices) : priceLookup();
     const legs = rankedAssets ?? new Set<string>(CROSS_ASSETS);
-    const query = definition.crossAsset
-      ? buildCrossAssetQuery(params, definition, cursor, prices, legs)
-      : buildSingleKeyQuery(params, definition, cursor);
-    const result = await run(pool, query.text, query.values);
+    let result: { rows: readonly Record<string, unknown>[] };
+    let prices: ReadonlyMap<string, number | null>;
+    if (definition.crossAsset) {
+      // A cross-asset SQL statement embeds each USD price; it can only start once prices exist.
+      prices = await pricesPromise;
+      const query = buildCrossAssetQuery(params, definition, cursor, prices, legs);
+      result = await run(pool, query.text, query.values);
+    } else {
+      // A single-key statement does not depend on prices: read it while the prices resolve.
+      const query = buildSingleKeyQuery(params, definition, cursor);
+      [result, prices] = await Promise.all([run(pool, query.text, query.values), pricesPromise]);
+    }
     const rows = result.rows;
     const cards = await loadCardsSafe(params.chainId, rows);
     const selected = selectRows(rows, cards, params.limit);
@@ -1460,10 +1540,15 @@ export function createMetricsRepository(deps: MetricsRepositoryDeps): MetricsRep
     key: string,
     cursor: VerseCursor | null,
     epoch: number,
+    expectedVersion?: number,
   ): Promise<RankedVerseResult> {
-    if (isStatementTimeout(error)) noteStatementTimeout(rankedBreaker, 'ranked-page');
-    else if (isDataException(error)) noteDbSuccess(rankedBreaker, 'ranked-page');
-    else noteDbFailure(rankedBreaker, 'ranked-page', 'probe-failed');
+    if (isStatementTimeout(error)) {
+      noteStatementTimeout(rankedBreaker, 'ranked-page', expectedVersion);
+    } else if (isDataException(error)) {
+      noteDbSuccess(rankedBreaker, 'ranked-page', expectedVersion);
+    } else {
+      noteDbFailure(rankedBreaker, 'ranked-page', 'probe-failed', expectedVersion);
+    }
     return live(params, key, cursor, epoch);
   }
 
@@ -1500,6 +1585,7 @@ export function createMetricsRepository(deps: MetricsRepositoryDeps): MetricsRep
       // the gate read itself may have tripped the breaker
       if (!canAttemptDb(rankedBreaker, 'ranked-page')) return live(params, key, cursor, epoch);
     }
+    let dbVersion = rankedBreaker.version;
 
     // Cross-asset ranks exist only in the common USD unit. An unpriced asset matters only when
     // it actually has rows competing in this sort: probe existence (cached 60 s). No rows →
@@ -1518,10 +1604,15 @@ export function createMetricsRepository(deps: MetricsRepositoryDeps): MetricsRep
           : CROSS_ASSETS;
       const ranked = new Set<string>();
       try {
+        // Parallelize the 3 cross-asset LIMIT 1 probes (1 RTT instead of 3 sequential RTTs).
+        const probeResults = await Promise.all(
+          probedAssets.map((asset) => sortKeyHasRows(pool, params, definition.column, asset)),
+        );
         let presentAsset: string | null = null;
         let probed = false;
-        for (const asset of probedAssets) {
-          const probe = await sortKeyHasRows(pool, params, definition.column, asset);
+        for (let i = 0; i < probedAssets.length; i++) {
+          const asset = probedAssets[i]!;
+          const probe = probeResults[i]!;
           probed = probed || probe.queried;
           if (!probe.present) continue;
           if (priced.get(asset) != null) {
@@ -1533,7 +1624,11 @@ export function createMetricsRepository(deps: MetricsRepositoryDeps): MetricsRep
         }
         // Only an executed probe is database evidence. A cached answer must not consume a
         // half-open probe, and a probe that forces a degradation still proves the connection.
-        if (probed) noteDbSuccess(rankedBreaker, 'ranked-page');
+        if (probed && noteDbSuccess(rankedBreaker, 'ranked-page', dbVersion)) {
+          // Closing a half-open probe advances the version; this request's later statements
+          // are fresh evidence against the breaker it just closed.
+          dbVersion = rankedBreaker.version;
+        }
         if (presentAsset != null) {
           console.warn('[metrics] cross-asset ranking degraded: unpriced asset has rows', {
             sort: params.sort,
@@ -1542,7 +1637,7 @@ export function createMetricsRepository(deps: MetricsRepositoryDeps): MetricsRep
           return live(params, key, cursor, epoch);
         }
       } catch (error) {
-        return probeFailed(error, params, key, cursor, epoch);
+        return probeFailed(error, params, key, cursor, epoch, dbVersion);
       }
       rankedAssets =
         params.stage === 'genesis'
@@ -1566,10 +1661,12 @@ export function createMetricsRepository(deps: MetricsRepositoryDeps): MetricsRep
       try {
         const probe = await sortKeyHasRows(pool, params, definition.column);
         // Executed probes are database evidence, exactly like the cross-asset ones above.
-        if (probe.queried) noteDbSuccess(rankedBreaker, 'ranked-page');
+        if (probe.queried && noteDbSuccess(rankedBreaker, 'ranked-page', dbVersion)) {
+          dbVersion = rankedBreaker.version;
+        }
         present = probe.present;
       } catch (error) {
-        return probeFailed(error, params, key, cursor, epoch);
+        return probeFailed(error, params, key, cursor, epoch, dbVersion);
       }
       if (!present) {
         // A cursor page has no cheaper form than "nothing left"; a first page still gets the
@@ -1585,7 +1682,9 @@ export function createMetricsRepository(deps: MetricsRepositoryDeps): MetricsRep
 
     try {
       const result = await queryDb(pool, params, definition, dbCursor, prices, rankedAssets);
-      noteDbSuccess(rankedBreaker, 'ranked-page');
+      if (noteDbSuccess(rankedBreaker, 'ranked-page', dbVersion)) {
+        dbVersion = rankedBreaker.version;
+      }
       if (result.rows.length === 0 && firstPage) {
         // A successful empty first page on a non-empty stage is a derived-key gap, not "no
         // verses" — fall back to the default order instead of surfacing an empty list (§15②).
@@ -1601,7 +1700,7 @@ export function createMetricsRepository(deps: MetricsRepositoryDeps): MetricsRep
       if (isStatementTimeout(error)) {
         // Cancelled for its own cost: the database is serving, so only this page degrades.
         // Retrying would run the same statement again; a cursor page has no cheaper form.
-        noteStatementTimeout(rankedBreaker, 'ranked-page');
+        noteStatementTimeout(rankedBreaker, 'ranked-page', dbVersion);
         console.warn('[metrics] ranked statement timed out: degrading this page', {
           chainId: params.chainId,
           stage: params.stage,
@@ -1626,7 +1725,7 @@ export function createMetricsRepository(deps: MetricsRepositoryDeps): MetricsRep
         if (dbCursor) {
           try {
             const result = await queryDb(pool, params, definition, null, prices, rankedAssets);
-            noteDbSuccess(rankedBreaker, 'ranked-page');
+            noteDbSuccess(rankedBreaker, 'ranked-page', dbVersion);
             if (result.rows.length === 0) {
               const fallback = await emptyPageFallback(pool, params);
               if (fallback) {
@@ -1638,19 +1737,19 @@ export function createMetricsRepository(deps: MetricsRepositoryDeps): MetricsRep
             return result;
           } catch (retryError) {
             if (isStatementTimeout(retryError)) {
-              noteStatementTimeout(rankedBreaker, 'ranked-page');
+              noteStatementTimeout(rankedBreaker, 'ranked-page', dbVersion);
             } else if (isDataException(retryError)) {
-              noteDbSuccess(rankedBreaker, 'ranked-page');
+              noteDbSuccess(rankedBreaker, 'ranked-page', dbVersion);
             } else {
-              noteDbFailure(rankedBreaker, 'ranked-page', 'query-failed');
+              noteDbFailure(rankedBreaker, 'ranked-page', 'query-failed', dbVersion);
             }
           }
         } else {
-          noteDbSuccess(rankedBreaker, 'ranked-page');
+          noteDbSuccess(rankedBreaker, 'ranked-page', dbVersion);
         }
         return live(params, key, cursor, epoch);
       }
-      noteDbFailure(rankedBreaker, 'ranked-page', 'query-failed');
+      noteDbFailure(rankedBreaker, 'ranked-page', 'query-failed', dbVersion);
       return live(params, key, cursor, epoch);
     }
   }
@@ -1711,6 +1810,7 @@ export function createMetricsRepository(deps: MetricsRepositoryDeps): MetricsRep
     invalidatePages(): void {
       pageCache.clear();
       probeCache.clear();
+      probeInflight.clear();
       metricTotalsCache = null;
       totalsInflight = null;
       invalidations += 1;
@@ -1739,6 +1839,7 @@ export function createMetricsRepository(deps: MetricsRepositoryDeps): MetricsRep
       }
       if (totalsInflight) return totalsInflight;
       if (!canAttemptDb(totalsBreaker, 'home-totals')) return null;
+      const totalsVersion = totalsBreaker.version;
 
       const epoch = invalidations;
       const loading = (async (): Promise<MetricTotals | null> => {
@@ -1750,7 +1851,7 @@ export function createMetricsRepository(deps: MetricsRepositoryDeps): MetricsRep
              WHERE stage IN ('locked', 'unlocked')`,
           );
           const count = asInteger(result.rows[0]?.deployed_verse_count);
-          noteDbSuccess(totalsBreaker, 'home-totals');
+          noteDbSuccess(totalsBreaker, 'home-totals', totalsVersion);
           if (count == null) return null;
           const value: MetricTotals = { deployedVerseCount: count, source: 'db' };
           if (epoch === invalidations) {
@@ -1759,7 +1860,7 @@ export function createMetricsRepository(deps: MetricsRepositoryDeps): MetricsRep
           return value;
         } catch {
           if (epoch === invalidations) {
-            noteDbFailure(totalsBreaker, 'home-totals', 'aggregate-failed');
+            noteDbFailure(totalsBreaker, 'home-totals', 'aggregate-failed', totalsVersion);
             metricTotalsCache = null;
           }
           return null;

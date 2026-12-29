@@ -43,8 +43,13 @@ return {1, 0}
 `;
 
 function prune(timestamp: number, windowMs: number): void {
+  // Map order follows bucket start time because a window reset deletes and re-inserts the key.
+  // Expired buckets therefore form a prefix: drop it in O(expired), then evict one oldest active
+  // bucket if the table is still at capacity. This is O(1) amortized under an IP flood, whereas
+  // scanning every active bucket per new key was O(N^2).
   for (const [key, bucket] of buckets) {
-    if (timestamp - bucket.start >= windowMs) buckets.delete(key);
+    if (timestamp - bucket.start < windowMs) break;
+    buckets.delete(key);
   }
   while (buckets.size >= MAX_BUCKETS) {
     const oldest = buckets.keys().next().value as string | undefined;
@@ -93,6 +98,8 @@ export function checkAirdropRateLimit(
   const current = buckets.get(normalizedKey);
   if (current === undefined && buckets.size >= MAX_BUCKETS) prune(timestamp, windowMs);
   if (current === undefined || timestamp - current.start >= windowMs) {
+    // Re-insert on window reset so Map iteration order tracks bucket start time for O(1) eviction.
+    if (current !== undefined) buckets.delete(normalizedKey);
     buckets.set(normalizedKey, { start: timestamp, count: 1 });
     return { allowed: true, retryAfterSeconds: 0 };
   }

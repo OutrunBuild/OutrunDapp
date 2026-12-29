@@ -14,15 +14,17 @@ import { ETH_SEPOLIA } from './wallet-chains';
 
 export type EnvLookup = Record<string, string | undefined>;
 
-export const CHAIN_IDS = [1, 8453, 56, 421614, 84532, 11155111] as const;
-export const MAINNET_CHAIN_IDS = [1, 8453, 56] as const;
-export const TESTNET_CHAIN_IDS = [421614, 84532, 11155111] as const;
+export {
+  CHAIN_IDS,
+  MAINNET_CHAIN_IDS,
+  REGISTRATION_HUB_CHAIN_ID,
+  TESTNET_CHAIN_IDS,
+} from './chain-ids';
 
 /** The registration hub: the only chain carrying `MemeverseRegistrationCenter` (symbol registry +
  *  registration fan-out origin). Spokes carry `MemeverseRegistrarOmnichain` only. Single source —
  *  reads, quotes and the sponsored-fee surfaces all resolve the hub here rather than re-deriving
  *  it, so a future center migration is one edit. */
-export const REGISTRATION_HUB_CHAIN_ID = 11155111;
 
 /** Wallet-execution chain for a verse governed on `governanceChainId`: mainnet governance chains
  * execute on their testnet twin while mainnets are undeployed; testnet ids are their own. */
@@ -495,7 +497,7 @@ export function getChainConfig(chainId: number): ResolvedChain {
   let r = resolvedCache.get(chainId);
   if (!r) {
     r = resolveOutrunChain(chainId);
-    resolvedCache.set(chainId, r);
+    if (REGISTRY.has(chainId)) resolvedCache.set(chainId, r);
   }
   return r;
 }
@@ -615,7 +617,7 @@ export function getClientChainConfig(chainId: number): ResolvedChain {
   let r = clientResolvedCache.get(chainId);
   if (!r) {
     r = resolveClientChain(chainId);
-    clientResolvedCache.set(chainId, r);
+    if (REGISTRY.has(chainId)) clientResolvedCache.set(chainId, r);
   }
   return r;
 }

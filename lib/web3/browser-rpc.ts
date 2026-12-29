@@ -4,15 +4,18 @@
 // rate-capped, bare public endpoints never reach mainnet. These URLs must never merge into
 // OutrunChainConfig.rpc (server path) or any server config. Every origin here must be
 // registered in docs/security/csp-origins.json connect-src.
-import { createPublicClient, fallback, http, type PublicClient } from 'viem';
+import { createPublicClient, fallback, http, type PublicClient, type Transport } from 'viem';
 
 import { getClientChainConfig } from './chains';
+import { ENDPOINT_COOLDOWN_MS, healthGatedTransport, shouldThrow } from './rpc-health';
 
 const BROWSER_RPC_ENDPOINTS: Record<number, readonly string[]> = {
   421614: ['https://arbitrum-sepolia-rpc.publicnode.com', 'https://sepolia-rollup.arbitrum.io/rpc'],
   84532: ['https://base-sepolia-rpc.publicnode.com', 'https://sepolia.base.org'],
   11155111: ['https://ethereum-sepolia-rpc.publicnode.com', 'https://1rpc.io/sepolia'],
 };
+
+const DEFAULT_BROWSER_RPC_TIMEOUT_MS = 8_000;
 
 export function browserReadChainIds(): number[] {
   return Object.keys(BROWSER_RPC_ENDPOINTS).map(Number);
@@ -33,6 +36,24 @@ export function browserRpcUrls(chainId: number): readonly string[] {
   return BROWSER_RPC_ENDPOINTS[chainId] ?? [];
 }
 
+export function buildBrowserRpcTransport(
+  urls: readonly string[],
+  options: { timeoutMs?: number; cooldownMs?: number } = {},
+): Transport {
+  const timeoutMs = options.timeoutMs ?? DEFAULT_BROWSER_RPC_TIMEOUT_MS;
+  const cooldownMs = options.cooldownMs ?? ENDPOINT_COOLDOWN_MS;
+  return fallback(
+    urls.map((url) =>
+      healthGatedTransport(http(url, { timeout: timeoutMs, retryCount: 0 }), cooldownMs),
+    ),
+    // Strict order (first entry preferred, later entries failover): a latency rank
+    // let a rate-limited endpoint outrank the reliable one and serve the failures.
+    // retryCount: 0 disables fallback's default (3) outer retries; otherwise a dual outage
+    // repeats both endpoints 4x with backoff instead of one bounded pass.
+    { rank: false, shouldThrow, retryCount: 0 },
+  );
+}
+
 const clients = new Map<number, PublicClient>();
 
 export function getBrowserReadClient(chainId: number): PublicClient | null {
@@ -44,12 +65,7 @@ export function getBrowserReadClient(chainId: number): PublicClient | null {
   if (resolved.status !== 'ok') return null;
   const client = createPublicClient({
     chain: resolved.config.viemChain,
-    transport: fallback(
-      urls.map((url) => http(url, { timeout: 8_000 })),
-      // Strict order (first entry preferred, later entries failover): a latency rank
-      // let a rate-limited endpoint outrank the reliable one and serve the failures.
-      { rank: false },
-    ),
+    transport: buildBrowserRpcTransport(urls),
     // same-tick readContract calls aggregate into one multicall3 batch
     batch: { multicall: true },
   });

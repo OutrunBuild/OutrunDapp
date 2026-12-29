@@ -832,6 +832,9 @@ class RpcOnchainRepository implements OnchainRepository {
     if (c.status !== 'ok') return c;
     const launcher = this.requireContract(c.data.config, 'MemeverseLauncher');
     if (launcher.status !== 'ok') return launcher;
+    const contracts = c.data.config.contracts;
+    const deploymentBlock =
+      contracts.status === 'deployed' ? BigInt(contracts.deploymentBlock) : 0n;
     const { port } = c.data;
     return this.guard(async () => {
       const logs = await port.getLogs({
@@ -839,6 +842,7 @@ class RpcOnchainRepository implements OnchainRepository {
         abi: launcherAbi,
         eventName: 'ChangeStage',
         args: { verseId },
+        fromBlock: deploymentBlock,
       });
       let stageBlock: number | null = null;
       for (const log of logs) {
@@ -859,6 +863,9 @@ class RpcOnchainRepository implements OnchainRepository {
     if (c.status !== 'ok') return c;
     const polend = this.requireContract(c.data.config, 'POLend');
     if (polend.status !== 'ok') return polend;
+    const contracts = c.data.config.contracts;
+    const deploymentBlock =
+      contracts.status === 'deployed' ? BigInt(contracts.deploymentBlock) : 0n;
     const { port } = c.data;
     return this.guard(async () => {
       // A credit-only participant emits no ClaimRefund at all (IPOLend.sol:105) — both events
@@ -870,6 +877,7 @@ class RpcOnchainRepository implements OnchainRepository {
             abi: polendAbi,
             eventName,
             args: { verseId, user: account },
+            fromBlock: deploymentBlock,
           }),
         ),
       );

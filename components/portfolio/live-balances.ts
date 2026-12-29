@@ -19,7 +19,7 @@
 // sequential (AutoIncrementIdUpgradeable._nextId) and never reused, so a 16-deep chunked sweep
 // of positions(id) walks the table per staking contract and stops at the first zero owner —
 // bounded by CDP_SWEEP_MAX_CHUNKS rounds so a runaway table cannot pin the page.
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { createContext, createElement, useContext, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { formatUnits, type Abi, type Hex } from 'viem'
 
 import type {
@@ -1047,11 +1047,12 @@ async function probePortfolioLedger(
           args: [entry.claimable as bigint],
         })),
       )
+      const vaultRowByVerseId = new Map(vaultRows.map((row) => [row.verse.id, row]))
       claimableEntries.forEach((entry, index) => {
         const assetsBase = asBigint(slotValue(convertRes, index))
         if (assetsBase == null || assetsBase <= 0n) return
         const readyTotal = Number(formatUnits(assetsBase, memecoinDecimals))
-        const row = vaultRows.find((candidate) => candidate.verse.id === entry.verse.id)
+        const row = vaultRowByVerseId.get(entry.verse.id)
         if (row) row.readyTotal = readyTotal
         vaultReady.push({ verse: entry.verse, readyTotal })
       })
@@ -1517,10 +1518,11 @@ export function useAllChainLedger(
   const accountKey = active && account != null ? account.toLowerCase() : null
 
   // The price table and verse heads arrive as fresh objects per SSR render; their serialized
-  // identity (not the references) decides whether a landed probe is stale
-  const pricesKey = JSON.stringify(usdPrices)
-  const versesKey = JSON.stringify(verseHeads)
-  const endpointsKey = JSON.stringify(graphEndpoints)
+  // identity (not the references) decides whether a landed probe is stale. Memoize by object
+  // reference so the 9 zone/deck consumers in one render wave serialize verseHeads once.
+  const pricesKey = cachedJsonKey(usdPrices)
+  const versesKey = cachedJsonKey(verseHeads)
+  const endpointsKey = cachedJsonKey(graphEndpoints)
   const chainIds = browserReadChainIds()
   const chainKey = chainIds.join(',')
   const presence = useLivePresence()
@@ -1641,4 +1643,36 @@ export function useAllChainLedger(
   }, [presence, state, attempt])
 
   return { ...merged, refunds, signals, byChain: ledgers }
+}
+
+const ledgerJsonKeyCache = new WeakMap<object, string>()
+function cachedJsonKey(value: object): string {
+  const hit = ledgerJsonKeyCache.get(value)
+  if (hit !== undefined) return hit
+  const key = JSON.stringify(value)
+  ledgerJsonKeyCache.set(value, key)
+  return key
+}
+
+const PortfolioLedgerContext = createContext<AllChainLedger | null>(null)
+
+/** Lifts the single all-chain ledger probe above all portfolio zones/deck so one probe, one
+ *  merge and one presence publish serve every zone instead of 9 duplicate hook runs. */
+export function PortfolioLedgerProvider({
+  usdPrices,
+  verseHeads,
+  graphEndpoints,
+  children,
+}: {
+  usdPrices: UsdPriceTable
+  verseHeads: VerseHead[]
+  graphEndpoints: Record<number, string | null>
+  children: ReactNode
+}): ReactNode {
+  const all = useAllChainLedger(usdPrices, verseHeads, graphEndpoints)
+  return createElement(PortfolioLedgerContext.Provider, { value: all }, children)
+}
+
+export function usePortfolioLedgerContext(): AllChainLedger | null {
+  return useContext(PortfolioLedgerContext)
 }

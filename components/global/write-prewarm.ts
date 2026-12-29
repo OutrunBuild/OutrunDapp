@@ -39,7 +39,12 @@ const products = new Map<string, Product>()
 /** Builds in flight: a click during one awaits it instead of starting a second full read set. */
 const flights = new Map<string, Promise<void>>()
 let generation = 0
-let flightSeq = 0
+
+function canPrewarm(): boolean {
+  if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return false
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return false
+  return true
+}
 
 /** A send ended (or began): its nonce/balance/allowance moved, so every product is stale. */
 export function invalidateWritePrewarms(): void {
@@ -134,6 +139,7 @@ export function useWritePrewarm<T>(options: {
   // rebuilds.
   const [revision, setRevision] = useState(0)
   const regen = useRef(false)
+  const flightSeq = useRef(0)
 
   useEffect(() => {
     if (!enabled || provider == null || chainId == null || account == null) return
@@ -143,20 +149,41 @@ export function useWritePrewarm<T>(options: {
     // A regeneration (expiry or retry) must rebuild even though the last attempt succeeded.
     if (immediate) attempted.current = null
     if (attempted.current === key) return
+    let disposed = false
+    let needsResume = true
+    let bumpTimer: number | undefined
+    const clearBump = (): void => {
+      if (bumpTimer != null) {
+        window.clearTimeout(bumpTimer)
+        bumpTimer = undefined
+      }
+    }
     const bump = (delay: number): void => {
-      window.setTimeout(() => {
+      clearBump()
+      if (disposed) return
+      if (!canPrewarm()) {
+        needsResume = true
+        return
+      }
+      bumpTimer = window.setTimeout(() => {
+        bumpTimer = undefined
+        if (disposed) return
         regen.current = true
         setRevision((n) => n + 1)
       }, delay)
     }
     const startedGeneration = generation
-    const startedFlight = ++flightSeq
+    const startedFlight = ++flightSeq.current
     const flightRef: { current: Promise<void> | null } = { current: null }
     // A build belongs to one flight: a newer draft or an invalidation supersedes it.
     const alive = (): boolean =>
-      startedFlight === flightSeq && startedGeneration === generation
+      !disposed && startedFlight === flightSeq.current && startedGeneration === generation
     const run = (): Promise<void> =>
       (async () => {
+        if (!canPrewarm()) {
+          needsResume = true
+          return
+        }
         // The chain is a hard precondition: a spec read on another chain describes a state
         // this click will not execute against.
         if ((await liveChain(provider)) !== chainId) {
@@ -192,6 +219,12 @@ export function useWritePrewarm<T>(options: {
     // A regeneration starts at once; the first build waits out the draft debounce.
     let timer: number | undefined
     const start = (): void => {
+      if (disposed) return
+      if (!canPrewarm()) {
+        needsResume = true
+        return
+      }
+      needsResume = false
       const promise = run()
       flightRef.current = promise
       flights.set(key, promise)
@@ -199,11 +232,38 @@ export function useWritePrewarm<T>(options: {
         if (flights.get(key) === flightRef.current) flights.delete(key)
       })
     }
+    const onResume = (): void => {
+      if (disposed || !canPrewarm() || !needsResume) return
+      if (attempted.current === key && !immediate) {
+        needsResume = false
+        regen.current = true
+        setRevision((n) => n + 1)
+      } else {
+        start()
+      }
+    }
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', onResume)
+    }
+    if (typeof window !== 'undefined') {
+      window.addEventListener('online', onResume)
+    }
     if (immediate) start()
-    else timer = window.setTimeout(start, WRITE_PREWARM_DEBOUNCE_MS)
+    else if (canPrewarm()) {
+      needsResume = false
+      timer = window.setTimeout(start, WRITE_PREWARM_DEBOUNCE_MS)
+    }
     return () => {
+      disposed = true
       if (timer != null) window.clearTimeout(timer)
-      flightSeq += 1
+      clearBump()
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', onResume)
+      }
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('online', onResume)
+      }
+      flightSeq.current += 1
     }
   }, [enabled, draftKey, account, chainId, provider, revision, maxAgeMs])
 

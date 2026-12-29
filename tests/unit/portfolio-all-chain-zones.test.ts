@@ -192,7 +192,11 @@ describe('all-chain portfolio zones', () => {
         uAssetBalancesByChain: balancesByChain,
       }),
     );
-    // The table and the mobile ledger rows each mount one dialog per position
+    expect(capture.seen).toHaveLength(0);
+    const table = screen.getByRole('table');
+    for (const button of within(table).getAllByRole('button', { name: /redeem/i })) {
+      fireEvent.click(button);
+    }
     expect(new Set(capture.seen.map((entry) => `${entry.chainId}:${entry.uAssetBalance}`))).toEqual(
       new Set([`${A}:900`, `${B}:11`]),
     );

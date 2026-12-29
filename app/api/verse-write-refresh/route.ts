@@ -17,18 +17,35 @@ export const dynamic = 'force-dynamic';
 // fan-outs. Concurrent triggers for the same verse share one run; a short cooldown after
 // it settles absorbs duplicate deliveries (double-tap writes, retry storms).
 const REFRESH_COOLDOWN_MS = 5_000;
+const MAX_RUNS = 512;
 const runs = new Map<string, { run: Promise<void>; settledAt: number }>();
 
+/** Keep the map bounded with O(1) typical work: only evict when a new key would exceed the cap,
+ *  dropping the oldest settled entry (in-flight entries are never dropped, so duplicate POSTs
+ *  still coalesce). Expired entries need no eager sweep — hits treat them as absent and the
+ *  entry is overwritten when that verse runs again. */
+function pruneRuns(): void {
+  if (runs.size < MAX_RUNS) return;
+  for (const [key, entry] of runs) {
+    if (entry.settledAt === 0) continue;
+    runs.delete(key);
+    return;
+  }
+}
+
 async function runRefreshOnce(key: string, input: Parameters<typeof refreshVerseAfterWrite>[0]) {
+  const nowMs = Date.now();
   const hit = runs.get(key);
-  if (hit && (hit.settledAt === 0 || Date.now() - hit.settledAt < REFRESH_COOLDOWN_MS)) {
+  if (hit && (hit.settledAt === 0 || nowMs - hit.settledAt < REFRESH_COOLDOWN_MS)) {
     await hit.run;
     return true;
   }
+  if (!runs.has(key)) pruneRuns();
   const run = refreshVerseAfterWrite(input).finally(() => {
     const current = runs.get(key);
     if (current?.run === run) current.settledAt = Date.now();
   });
+  runs.delete(key);
   runs.set(key, { run, settledAt: 0 });
   await run;
   return false;

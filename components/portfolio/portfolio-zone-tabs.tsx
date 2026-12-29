@@ -28,7 +28,13 @@ import { getCopy } from '../global/copy'
 import { useLivePresence, useLiveZoneState } from '../global/live-presence'
 import { PortfolioConnectError, PortfolioConnectSkeleton } from './portfolio-connect-handoff'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
-import { useAllChainLedger, type UsdPriceTable, type VerseHead } from './live-balances'
+import {
+  useAllChainLedger,
+  usePortfolioLedgerContext,
+  type AllChainLedger,
+  type UsdPriceTable,
+  type VerseHead,
+} from './live-balances'
 import type { GraphEndpoints } from './live-zones'
 import { clearPortfolioHash } from './section-anchor'
 
@@ -44,30 +50,27 @@ const ANCHOR_ZONES: Record<string, PfZoneKey> = {
   'pf-participations': 'participations',
 }
 
-export function PortfolioZoneTabs({
-  locale,
-  initialZone,
-  emptyState,
-  ssrActions,
-  ssrSignals,
-  usdPrices,
-  verseHeads,
-  graphEndpoints,
-  children,
-}: {
+type PortfolioZoneTabsProps = {
   locale: Locale
   initialZone: PfZoneKey
   emptyState?: ReactNode
-  /** Server-rendered to-do rows — the face before the ledger probe lands; always empty
-   *  (personal data never rides the server path) */
   ssrActions: PortfolioAction[]
-  /** Server-rendered KPI counts, same face contract as `ssrActions` */
   ssrSignals: { actionCount: number; claimableVerses: number }
   usdPrices: UsdPriceTable
   verseHeads: VerseHead[]
   graphEndpoints: GraphEndpoints
   children: Record<PfZoneKey, ReactNode>
-}) {
+}
+
+function PortfolioZoneTabsConnected({
+  locale,
+  initialZone,
+  emptyState,
+  ssrActions,
+  ssrSignals,
+  children,
+  all,
+}: PortfolioZoneTabsProps & { all: AllChainLedger }) {
   const copy = getCopy(locale).portfolio.tabs
   // To-do presence follows the live ledger — the same face contract as every Live*Zone
   // wrapper on this page. SSR personal data is always empty, so a gate on
@@ -75,7 +78,6 @@ export function PortfolioZoneTabs({
   // stranded. The ledger is all-chain, so a to-do on any chain shows the tab regardless of the
   // chain selector. The count is the zone's own (protection reminders + refund rows), the same
   // number the KPI chip shows. It drives the tab only — the wrap below stays mounted.
-  const all = useAllChainLedger(usdPrices, verseHeads, graphEndpoints)
   const signals = all.landed ? all.signals : ssrSignals
   const hasAction = all.landed ? all.signals.actionCount > 0 : ssrActions.length > 0
   const [zone, setZone] = useState<PfZoneKey>(initialZone)
@@ -180,5 +182,19 @@ export function PortfolioZoneTabs({
         </div>
       </div>
     </div>
+  )
+}
+
+function PortfolioZoneTabsStandalone(props: PortfolioZoneTabsProps) {
+  const all = useAllChainLedger(props.usdPrices, props.verseHeads, props.graphEndpoints)
+  return <PortfolioZoneTabsConnected {...props} all={all} />
+}
+
+export function PortfolioZoneTabs(props: PortfolioZoneTabsProps) {
+  const shared = usePortfolioLedgerContext()
+  return shared ? (
+    <PortfolioZoneTabsConnected {...props} all={shared} />
+  ) : (
+    <PortfolioZoneTabsStandalone {...props} />
   )
 }

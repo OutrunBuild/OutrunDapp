@@ -11,6 +11,7 @@ import type { Hex } from 'viem'
 
 import { readLiquidityQuote, resolveBrowserVerseSession } from '@/lib/web3/execution-reads'
 import { getTokenDecimals } from '../global/write-session'
+import { startLivePolling } from './live-poll'
 
 const REFRESH_MS = 10_000
 
@@ -87,7 +88,7 @@ export function usePoolMintQuote({
   useEffect(() => {
     if (!enabled) return
     let cancelled = false
-    const load = async () => {
+    const load = async (): Promise<void> => {
       const id = ++seq.current
       try {
         const next = await read()
@@ -97,13 +98,10 @@ export function usePoolMintQuote({
         // A failed poll keeps the last quote; the dialog has no error face for it.
       }
     }
-    void load()
-    const timer = window.setInterval(() => {
-      if (document.visibilityState === 'visible') void load()
-    }, REFRESH_MS)
+    const stop = startLivePolling({ intervalMs: REFRESH_MS, task: load })
     return () => {
       cancelled = true
-      window.clearInterval(timer)
+      stop()
     }
   }, [enabled, read])
 
