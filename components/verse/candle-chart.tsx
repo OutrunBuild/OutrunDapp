@@ -36,29 +36,44 @@ const MA_COLOR_VARS = ['--or-cyan', '--accent-echo', '--color-text-secondary'] a
 const MA_ALPHAS = [0.55, 0.45, 0.9] as const
 
 export function aggregate(candles: Candle[], size: number): Candle[] {
-  const out: Candle[] = []
+  if (candles.length === 0) return []
+  if (size <= 1) return candles.slice()
+  const count = Math.ceil(candles.length / size)
+  const out: Candle[] = new Array(count)
+  let outIdx = count - 1
   for (let end = candles.length; end > 0; end -= size) {
-    const bucket = candles.slice(Math.max(0, end - size), end)
-    out.unshift({
-      t: bucket[0].t,
-      o: bucket[0].o,
-      h: Math.max(...bucket.map((c) => c.h)),
-      l: Math.min(...bucket.map((c) => c.l)),
-      c: bucket[bucket.length - 1].c,
-      v: bucket.reduce((sum, c) => sum + c.v, 0),
-    })
+    const start = Math.max(0, end - size)
+    let h = candles[start].h
+    let l = candles[start].l
+    let v = 0
+    for (let i = start; i < end; i++) {
+      const c = candles[i]
+      if (c.h > h) h = c.h
+      if (c.l < l) l = c.l
+      v += c.v
+    }
+    out[outIdx--] = {
+      t: candles[start].t,
+      o: candles[start].o,
+      h,
+      l,
+      c: candles[end - 1].c,
+      v,
+    }
   }
   return out
 }
 
 /** Simple moving average; the first window-1 entries are null */
 function movingAverage(values: number[], window: number): Array<number | null> {
-  return values.map((_, i) => {
-    if (i < window - 1) return null
-    let sum = 0
-    for (let j = i - window + 1; j <= i; j++) sum += values[j]
-    return sum / window
-  })
+  const out: Array<number | null> = new Array(values.length)
+  let sum = 0
+  for (let i = 0; i < values.length; i++) {
+    sum += values[i]
+    if (i >= window) sum -= values[i - window]
+    out[i] = i >= window - 1 ? sum / window : null
+  }
+  return out
 }
 
 /** The render layer never invents colors — token hex values are read at runtime with alpha added */
@@ -256,11 +271,13 @@ export function CandleChart({
         close: candle.c,
       })),
     )
+    const upColor = withAlpha(cssVar('--color-success'), 0.35)
+    const downColor = withAlpha(cssVar('--color-danger'), 0.35)
     volumeSeriesRef.current?.setData(
       series.map<HistogramData<UTCTimestamp>>((candle) => ({
         time: toTime(candle.t),
         value: candle.v,
-        color: withAlpha(candle.c >= candle.o ? cssVar('--color-success') : cssVar('--color-danger'), 0.35),
+        color: candle.c >= candle.o ? upColor : downColor,
       })),
     )
     const toLine = (values: Array<number | null>) =>

@@ -546,7 +546,7 @@ export async function applySizeUsdKey(
     if (asset == null) continue;
     const usd = await priceOf(asset);
     if (usd == null) {
-      complete = false;
+      if (hasConfiguredUsdFeed(asset)) complete = false;
       continue;
     }
     for (const row of rows) {
@@ -620,7 +620,7 @@ async function fillPageMarketCaps(
     if (!usdByAsset.has(plan.raiseAsset)) {
       const usd = await priceOf(plan.raiseAsset);
       usdByAsset.set(plan.raiseAsset, usd);
-      if (usd == null) complete = false;
+      if (usd == null && hasConfiguredUsdFeed(plan.raiseAsset)) complete = false;
     }
   }
   for (const plan of plans) {
@@ -1226,7 +1226,8 @@ async function fillDeployedStageMetrics(
       if (!usdByAsset.has(symbol)) {
         const usd = symbol == null ? null : await priceOf(symbol);
         usdByAsset.set(symbol, usd);
-        if (symbol != null && usd == null) usdPricesComplete = false;
+        if (symbol != null && usd == null && hasConfiguredUsdFeed(symbol))
+          usdPricesComplete = false;
       }
     }
   }
@@ -3265,6 +3266,13 @@ export async function getGovernanceState(
  *  (ETH→Ethereum Sepolia; UBNB has no feed in this chain set — no BSC testnet — so its
  *  USD row hides). A stale or failed feed reads as null → the USD rows simply hide. */
 const NATIVE_USD_FEED_CHAIN: Record<string, number> = { UETH: 11155111 };
+
+/** Whether `symbol` structurally has a configured USD price feed. UBNB has no chain set
+ *  feed (no BSC testnet), so its USD value is deterministically null rather than a transient
+ *  RPC miss; list caches may treat that null as complete without fabricating a USD figure. */
+export function hasConfiguredUsdFeed(symbol: string | null): boolean {
+  return symbol === 'UUSD' || (symbol != null && symbol in NATIVE_USD_FEED_CHAIN);
+}
 
 export async function getAssetUsdPrice(symbol: string | null): Promise<number | null> {
   if (symbol == null) return null;

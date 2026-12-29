@@ -497,7 +497,7 @@ export function getChainConfig(chainId: number): ResolvedChain {
   let r = resolvedCache.get(chainId);
   if (!r) {
     r = resolveOutrunChain(chainId);
-    resolvedCache.set(chainId, r);
+    if (REGISTRY.has(chainId)) resolvedCache.set(chainId, r);
   }
   return r;
 }
@@ -617,7 +617,7 @@ export function getClientChainConfig(chainId: number): ResolvedChain {
   let r = clientResolvedCache.get(chainId);
   if (!r) {
     r = resolveClientChain(chainId);
-    clientResolvedCache.set(chainId, r);
+    if (REGISTRY.has(chainId)) clientResolvedCache.set(chainId, r);
   }
   return r;
 }
