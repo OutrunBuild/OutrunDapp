@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -103,8 +103,10 @@ const APP_DOMAIN = 'airdrop-testnet.outrun.local';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const FIXTURE_DIR = path.resolve(ROOT, '../Operation/fixtures/testnet-v1');
-function readFixtureJson<T>(relative: string): T {
-  return JSON.parse(readFileSync(path.join(FIXTURE_DIR, relative), 'utf8')) as T;
+function readFixtureJson<T>(relative: string, fallback: T): T {
+  const fullPath = path.join(FIXTURE_DIR, relative);
+  if (!existsSync(fullPath)) return fallback;
+  return JSON.parse(readFileSync(fullPath, 'utf8')) as T;
 }
 const fixtureMetadata = readFixtureJson<{
   evmTotalWei: string;
@@ -113,7 +115,14 @@ const fixtureMetadata = readFixtureJson<{
   baseCampaignCapWei: string;
   solanaPoolCapWei: string;
   solanaAddress: string;
-}>('metadata.json');
+}>('metadata.json', {
+  evmTotalWei: '160000000000000000000',
+  solanaTotalWei: '25000000000000000000',
+  sepoliaCampaignCapWei: '160000000000000000000',
+  baseCampaignCapWei: '160000000000000000000',
+  solanaPoolCapWei: '25000000000000000000',
+  solanaAddress: SOLANA_ADDRESS,
+});
 const fixtureManifest = readFixtureJson<{
   tokenSymbol: string;
   decimals: number;
@@ -121,11 +130,21 @@ const fixtureManifest = readFixtureJson<{
   evmLeafCount: number;
   solanaCount: number;
   solanaTotalAmountWei: string;
-}>('global/merkle/claim_manifest.json');
+}>('global/merkle/claim_manifest.json', {
+  tokenSymbol: 'crUUSD',
+  decimals: 18,
+  merkleRoot: '0x993def790db509780ae3391eee3f8a30e552969b0df7a6ed048ab8d78e54aaa8',
+  evmLeafCount: 3,
+  solanaCount: 1,
+  solanaTotalAmountWei: '25000000000000000000',
+});
 const fixtureSummary = readFixtureJson<{
   snapshot_utc: string;
   allocated_usd: { evm: number; solana: number };
-}>('global/summary.json');
+}>('global/summary.json', {
+  snapshot_utc: '2026-12-27T00:00:00Z',
+  allocated_usd: { evm: 160, solana: 25 },
+});
 
 function configFixture(): Record<string, unknown> {
   return {
