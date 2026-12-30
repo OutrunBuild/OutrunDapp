@@ -52,9 +52,9 @@ export async function refreshVerseAfterWrite(input: VerseRefreshInput): Promise<
         invalidateRankedPages();
       },
       invalidateVerseConfig,
-      // Prime the write chain's view as well as the governance canonical: the detail page
-      // renders the ?chain= view chain, so a spoke write must warm that chain's row too.
-      primeVerse: (verseId) => Promise.all([getVerse(verseId), getVerse(verseId, input.chainId)]),
+      // One load stores every landed chain's view (snapshotViews loop in loadVerse), so the
+      // chain-scoped call warms the write chain and the governance canonical together.
+      primeVerse: (verseId) => getVerse(verseId, input.chainId),
       // Spec §7 (recompute paragraph): materialise the derived-index row now instead of waiting
       // for the lanes.
       recompute: (chainId, verseId) => recomputeVerse({ chainId, verseId }),
