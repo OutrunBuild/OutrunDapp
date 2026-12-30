@@ -1,12 +1,13 @@
 // @vitest-environment jsdom
 // Lifecycle regression: a custom (possibly invalid) gas selection must not survive into
 // the next review window — otherwise every new window opens with Confirm pre-blocked.
-import { act, render, waitFor } from '@testing-library/react';
+import { act, cleanup, render, waitFor } from '@testing-library/react';
 import { createElement, useState } from 'react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Hex } from 'viem';
 
 import {
+  GAS_REFRESH_MS,
   isCustomGasValid,
   useGasQuote,
   type GasQuote,
@@ -20,21 +21,6 @@ vi.mock('../../../components/global/use-privy-wallet', () => ({
   useWalletAuthorization: () => ({ signAuthorization: vi.fn() }),
 }));
 
-vi.mock('../../../lib/web3/active-provider', () => ({
-  // The wallet-list seam picks its implementation at module evaluation time.
-  isWeb3Configured: () => true,
-  useActiveEip1193Provider: () => ({
-    request: async ({ method }: { method: string }) => {
-      if (method === 'eth_gasPrice') return '0x5f5e100';
-      if (method === 'eth_maxPriorityFeePerGas') return '0x5f5e100';
-      if (method === 'eth_getBlockByNumber') return { baseFeePerGas: '0x0' };
-      if (method === 'eth_getCode') return providerRpc.code;
-      if (method === 'eth_estimateGas') return providerRpc.estimateGas;
-      throw new Error(`unexpected ${method}`);
-    },
-  }),
-}));
-
 const resolveSpy = vi.hoisted(() => vi.fn(async (_input: unknown) => 400_000n));
 
 // Mutable RPC answers for the direct-branch tests; the shared provider mock dispatches
@@ -42,6 +28,26 @@ const resolveSpy = vi.hoisted(() => vi.fn(async (_input: unknown) => 400_000n));
 const providerRpc = vi.hoisted(() => ({
   code: '0x' as string,
   estimateGas: '0x0' as string,
+  onRequest: null as ((method: string) => Promise<unknown>) | null,
+}));
+
+const sharedProvider = vi.hoisted(() => ({
+  request: async ({ method }: { method: string }) => {
+    if (providerRpc.onRequest) return providerRpc.onRequest(method);
+    if (method === 'eth_gasPrice') return '0x5f5e100';
+    if (method === 'eth_feeHistory') return null;
+    if (method === 'eth_maxPriorityFeePerGas') return '0x5f5e100';
+    if (method === 'eth_getBlockByNumber') return { baseFeePerGas: '0x0' };
+    if (method === 'eth_getCode') return providerRpc.code;
+    if (method === 'eth_estimateGas') return providerRpc.estimateGas;
+    throw new Error(`unexpected ${method}`);
+  },
+}));
+
+vi.mock('../../../lib/web3/active-provider', () => ({
+  // The wallet-list seam picks its implementation at module evaluation time.
+  isWeb3Configured: () => true,
+  useActiveEip1193Provider: () => sharedProvider,
 }));
 
 vi.mock('../../../lib/web3/viem-type4-adapter', () => ({
@@ -89,6 +95,7 @@ describe('isCustomGasValid', () => {
 describe('useGasQuote window lifecycle', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    providerRpc.onRequest = null;
   });
 
   it('resets a custom selection to the average preset when a new window opens', async () => {
@@ -214,29 +221,38 @@ describe('useGasQuote — first (undelegated) write sizing', () => {
 
 describe('useGasQuote — direct write gas sizing', () => {
   const TARGET = '0xA9b08D52D00B00fEB8c09FECF614aa415141d90D' as Hex;
+  const DIRECT_SPEC = { to: TARGET, data: '0x1234' as Hex };
   // 546,493 — the wallet-priced (codeless) estimate Sepolia reported for the delegated
   // requestRedeem that OOG'd on-chain as 655,791 = 546,493 × 1.2.
   const ESTIMATE = '0x856bd' as string;
 
   function DirectHarness({
     onOverride,
+    onQuote,
   }: {
     onOverride: (value: { gasLimit: bigint } | null) => void;
+    onQuote?: (quote: GasQuote) => void;
   }) {
-    useGasQuote({
+    const quote = useGasQuote({
       locale: 'en',
       chainId: 11155111,
       eoa: EOA,
       kernel: KERNEL,
       data: null,
-      direct: { to: TARGET, data: '0x1234' as Hex },
+      direct: DIRECT_SPEC,
       active: true,
       resetToken: 'direct-write',
       nativeUsdPrice: null,
       onResolved: onOverride,
     });
+    onQuote?.(quote);
     return null;
   }
+
+  afterEach(() => {
+    cleanup();
+    providerRpc.onRequest = null;
+  });
 
   it('pads the quote-shortfall margin onto the underestimated estimate when delegated', async () => {
     providerRpc.code = '0xef010063c0c19a282a1b52b07dd5a65b58948a07dae32b';
@@ -269,6 +285,210 @@ describe('useGasQuote — direct write gas sizing', () => {
     );
     await waitFor(() => expect(published).not.toBeNull());
     expect(published!.gasLimit).toBe((546_493n * 120n) / 100n);
+    view.unmount();
+  });
+
+  it('dispatches eth_estimateGas and eth_getCode in parallel (1 sequential RTT)', async () => {
+    let releaseEstimate!: () => void;
+    const estimateGate = new Promise<void>((resolve) => {
+      releaseEstimate = resolve;
+    });
+    let getCodeDispatchedBeforeEstimateResolved = false;
+    let estimateResolved = false;
+
+    providerRpc.onRequest = async (method) => {
+      if (method === 'eth_gasPrice') return '0x5f5e100';
+      if (method === 'eth_feeHistory') return null;
+      if (method === 'eth_estimateGas') {
+        await estimateGate;
+        estimateResolved = true;
+        return ESTIMATE;
+      }
+      if (method === 'eth_getCode') {
+        getCodeDispatchedBeforeEstimateResolved = !estimateResolved;
+        return '0x';
+      }
+      throw new Error(`unexpected ${method}`);
+    };
+
+    let published: { gasLimit: bigint } | null = null;
+    const view = render(
+      createElement(DirectHarness, {
+        onOverride: (value: { gasLimit: bigint } | null) => {
+          published = value;
+        },
+      }),
+    );
+
+    await waitFor(() => expect(getCodeDispatchedBeforeEstimateResolved).toBe(true));
+    releaseEstimate();
+    await waitFor(() => expect(published).not.toBeNull());
+    expect(published!.gasLimit).toBe((546_493n * 120n) / 100n);
+    view.unmount();
+  });
+
+  it('preserves eth_estimateGas error even when eth_getCode rejects first', async () => {
+    let releaseEstimate!: () => void;
+    const estimateGate = new Promise<void>((resolve) => {
+      releaseEstimate = resolve;
+    });
+    let getCodeRejected = false;
+
+    providerRpc.onRequest = async (method) => {
+      if (method === 'eth_gasPrice') return '0x5f5e100';
+      if (method === 'eth_feeHistory') return null;
+      if (method === 'eth_getCode') {
+        getCodeRejected = true;
+        throw Object.assign(new Error('network timeout'), { code: -32603 });
+      }
+      if (method === 'eth_estimateGas') {
+        await estimateGate;
+        throw Object.assign(new Error('execution reverted: InsufficientBalance'), { code: -32000 });
+      }
+      throw new Error(`unexpected ${method}`);
+    };
+
+    let quote: GasQuote | null = null;
+    const view = render(
+      createElement(DirectHarness, {
+        onOverride: () => {},
+        onQuote: (q: GasQuote) => {
+          quote = q;
+        },
+      }),
+    );
+
+    await waitFor(() => expect(getCodeRejected).toBe(true));
+    releaseEstimate();
+    await waitFor(() => expect(quote?.failed).toBe(true));
+    expect(quote!.failureKind).toBe('reverted');
+    view.unmount();
+  });
+});
+
+describe('useGasQuote — completion-paced polling and visibility gating', () => {
+  let visibility: DocumentVisibilityState = 'visible';
+
+  function setVisibility(next: DocumentVisibilityState): void {
+    visibility = next;
+    document.dispatchEvent(new Event('visibilitychange'));
+  }
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    visibility = 'visible';
+    providerRpc.onRequest = null;
+    Object.defineProperty(document, 'visibilityState', {
+      configurable: true,
+      get: () => visibility,
+    });
+  });
+
+  afterEach(() => {
+    cleanup();
+    providerRpc.onRequest = null;
+    vi.useRealTimers();
+    delete (document as { visibilityState?: unknown }).visibilityState;
+  });
+
+  function PollHarness() {
+    useGasQuote({
+      locale: 'en',
+      chainId: 11155111,
+      eoa: EOA,
+      kernel: KERNEL,
+      data: '0x1234' as Hex,
+      active: true,
+      resetToken: 'poll-test',
+      nativeUsdPrice: null,
+      onResolved: () => {},
+    });
+    return null;
+  }
+
+  it('never overlaps slow wallet RPC ticks and paces the next tick from completion', async () => {
+    let gasPriceCalls = 0;
+    let releaseFirst!: () => void;
+    const firstGate = new Promise<void>((resolve) => {
+      releaseFirst = resolve;
+    });
+
+    providerRpc.onRequest = async (method) => {
+      if (method === 'eth_gasPrice') {
+        gasPriceCalls += 1;
+        if (gasPriceCalls === 1) await firstGate;
+        return '0x5f5e100';
+      }
+      if (method === 'eth_feeHistory') return null;
+      throw new Error(`unexpected ${method}`);
+    };
+
+    const view = render(createElement(PollHarness));
+    expect(gasPriceCalls).toBe(1);
+
+    // Advance past GAS_REFRESH_MS while first RPC is still pending: must NOT overlap.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(GAS_REFRESH_MS * 2);
+    });
+    expect(gasPriceCalls).toBe(1);
+
+    // Complete first RPC; next tick must wait a full GAS_REFRESH_MS after completion.
+    await act(async () => {
+      releaseFirst();
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(GAS_REFRESH_MS - 1);
+    });
+    expect(gasPriceCalls).toBe(1);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1);
+    });
+    expect(gasPriceCalls).toBe(2);
+    view.unmount();
+  });
+
+  it('pauses while hidden and refreshes immediately on return only if stale', async () => {
+    let gasPriceCalls = 0;
+    providerRpc.onRequest = async (method) => {
+      if (method === 'eth_gasPrice') {
+        gasPriceCalls += 1;
+        return '0x5f5e100';
+      }
+      if (method === 'eth_feeHistory') return null;
+      throw new Error(`unexpected ${method}`);
+    };
+
+    const view = render(createElement(PollHarness));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(gasPriceCalls).toBe(1);
+
+    // Hide briefly (< GAS_REFRESH_MS) and return: still fresh, no immediate RPC.
+    setVisibility('hidden');
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5_000);
+    });
+    setVisibility('visible');
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(gasPriceCalls).toBe(1);
+
+    // Hide for longer than GAS_REFRESH_MS: no ticks while hidden, immediate refresh on return.
+    setVisibility('hidden');
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(GAS_REFRESH_MS * 2);
+    });
+    expect(gasPriceCalls).toBe(1);
+
+    setVisibility('visible');
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(gasPriceCalls).toBe(2);
     view.unmount();
   });
 });
