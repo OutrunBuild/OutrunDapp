@@ -608,9 +608,14 @@ export function sharedVerseProbe(deps: ProbeDeps, writeNonce = 0, replace = fals
   const existing = inflightProbes.get(key)
   if (existing && !replace) return existing
   const entry = beginProbeGeneration(scope)
-  const run = probeVerseBalances(deps).finally(() => {
-    if (inflightProbes.get(key) === run) inflightProbes.delete(key)
-  })
+  const run = probeVerseBalances(deps)
+    .catch((error: unknown) => {
+      console.error('[verse-balances] shared probe run failed', error)
+      throw error
+    })
+    .finally(() => {
+      if (inflightProbes.get(key) === run) inflightProbes.delete(key)
+    })
   probeRunTokens.set(run, entry)
   inflightProbes.set(key, run)
   return run
@@ -688,15 +693,8 @@ export function useVerseBalances(input: {
         retries.current = 0
         clearRetryBackoffForRun(scope, entry)
         setBalances({ scope, value: next })
-      } catch (error) {
+      } catch {
         if (cancelled) return
-        // The pin renders as a plain '--'; without the logged error a dead probe is
-        // undebuggable after the fact
-        const label =
-          retries.current <= PROBE_RETRIES
-            ? `attempt ${retries.current + 1}/${PROBE_RETRIES + 1}`
-            : `re-arm ${retries.current - PROBE_RETRIES}`
-        console.error(`[verse-balances] probe run failed (${label})`, error)
         fail(entry)
       }
     })()
