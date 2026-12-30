@@ -67,6 +67,7 @@ afterEach(() => {
   cleanup();
   vi.useRealTimers();
   vi.restoreAllMocks();
+  delete (document as { visibilityState?: unknown }).visibilityState;
 });
 
 describe('RegistrationSpreadDialog', () => {
@@ -178,5 +179,103 @@ describe('RegistrationSpreadDialog', () => {
     } finally {
       process.off('unhandledRejection', onRejection);
     }
+  });
+
+  it('pauses polling while hidden (0 calls over 1 hour) and resumes promptly when visible', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(STARTED_AT * 1000);
+    let visibility: DocumentVisibilityState = 'hidden';
+    Object.defineProperty(document, 'visibilityState', {
+      configurable: true,
+      get: () => visibility,
+    });
+
+    renderDialog();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(3_600_000);
+    });
+    expect(mocks.readHubSymbolRegistration).toHaveBeenCalledTimes(0);
+    expect(mocks.readRegistrationSpread).toHaveBeenCalledTimes(0);
+
+    await act(async () => {
+      visibility = 'visible';
+      document.dispatchEvent(new Event('visibilitychange'));
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(mocks.readHubSymbolRegistration).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      visibility = 'hidden';
+      document.dispatchEvent(new Event('visibilitychange'));
+      await vi.advanceTimersByTimeAsync(3_600_000);
+    });
+    expect(mocks.readHubSymbolRegistration).toHaveBeenCalledTimes(1);
+  });
+
+  it('preserves 4s cadence for the first 60s and backs off progressively over 1 hour', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(STARTED_AT * 1000);
+    mocks.readHubSymbolRegistration.mockResolvedValue({
+      uniqueId: '421075',
+      endTime: String(STARTED_AT + 100),
+      nonce: '1',
+    });
+    mocks.readRegistrationSpread.mockResolvedValue([
+      { chainId: 11155111, registered: true },
+      { chainId: 84532, registered: false },
+    ]);
+
+    renderDialog();
+    // First 60s: 1 immediate tick + 15 ticks at 4s = 16 polls (unchanged from baseline).
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(60_000);
+    });
+    expect(mocks.readRegistrationSpread).toHaveBeenCalledTimes(16);
+
+    // 60s..180s: 12 polls at 10s cadence (total 28).
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(120_000);
+    });
+    expect(mocks.readRegistrationSpread).toHaveBeenCalledTimes(28);
+
+    // 180s..3600s: 114 polls at 30s cadence (total 142 over 1 hour vs 901 before).
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(3_420_000);
+    });
+    expect(mocks.readRegistrationSpread).toHaveBeenCalledTimes(142);
+  });
+
+  it('does not resume polling on visibilitychange once all chains have landed', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(STARTED_AT * 1000);
+    let visibility: DocumentVisibilityState = 'visible';
+    Object.defineProperty(document, 'visibilityState', {
+      configurable: true,
+      get: () => visibility,
+    });
+    mocks.readHubSymbolRegistration.mockResolvedValue({
+      uniqueId: '421075',
+      endTime: String(STARTED_AT + 100),
+      nonce: '1',
+    });
+    mocks.readRegistrationSpread.mockResolvedValue([
+      { chainId: 11155111, registered: true },
+      { chainId: 84532, registered: true },
+    ]);
+
+    renderDialog();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(mocks.readRegistrationSpread).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      visibility = 'hidden';
+      document.dispatchEvent(new Event('visibilitychange'));
+      visibility = 'visible';
+      document.dispatchEvent(new Event('visibilitychange'));
+      await vi.advanceTimersByTimeAsync(60_000);
+    });
+    expect(mocks.readRegistrationSpread).toHaveBeenCalledTimes(1);
   });
 });

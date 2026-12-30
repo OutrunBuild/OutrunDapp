@@ -27,11 +27,20 @@ import { ChainLogoMark } from '../global/chain-icons'
 import { getCopy } from '../global/copy'
 import { NavCta } from '../global/nav-cta'
 import { verseHref } from '../global/routes'
+import { startLivePolling } from '../verse/live-poll'
 
-const POLL_MS = 4000
+const INITIAL_POLL_MS = 4_000
+const MEDIUM_POLL_MS = 10_000
+const STALLED_POLL_MS = 30_000
 /** Long cross-chain waits are normal (official DVN delivery can still take minutes); past this
  *  point the dialog explains the wait instead of spinning silently. */
 const STALLED_AFTER_MS = 3 * 60 * 1000
+
+export function registrationSpreadPollIntervalMs(elapsedMs: number): number {
+  if (elapsedMs < 60_000) return INITIAL_POLL_MS
+  if (elapsedMs < STALLED_AFTER_MS) return MEDIUM_POLL_MS
+  return STALLED_POLL_MS
+}
 
 export function RegistrationSpreadDialog({
   locale,
@@ -75,43 +84,44 @@ export function RegistrationSpreadDialog({
       return
     }
     let cancelled = false
-    let timer: ReturnType<typeof setTimeout> | null = null
     setStalled(false)
 
-    const tick = async () => {
-      let complete = false
-      try {
-        let current = verseIdRef.current
-        if (current == null) {
-          const record = await readHubSymbolRegistration(symbol)
-          if (cancelled) return
-          if (record != null && Number(record.endTime) > startedAt) {
-            current = record.uniqueId
-            verseIdRef.current = current
-            setVerseId(current)
+    const stop = startLivePolling({
+      intervalMs: registrationSpreadPollIntervalMs,
+      task: async () => {
+        let complete = false
+        try {
+          let current = verseIdRef.current
+          if (current == null) {
+            const record = await readHubSymbolRegistration(symbol)
+            if (cancelled) return false
+            if (record != null && Number(record.endTime) > startedAt) {
+              current = record.uniqueId
+              verseIdRef.current = current
+              setVerseId(current)
+            }
           }
+          if (current != null) {
+            const next = await readRegistrationSpread(current, pollChainIds)
+            if (cancelled) return false
+            setSpread(next)
+            complete = next.length > 0 && next.every((entry) => entry.registered)
+          }
+        } catch {
+          // A rejected read is not completion: keep the last spread and retry on the next tick.
         }
-        if (current != null) {
-          const next = await readRegistrationSpread(current, pollChainIds)
-          if (cancelled) return
-          setSpread(next)
-          complete = next.length > 0 && next.every((entry) => entry.registered)
+        if (cancelled) return false
+        if (complete) {
+          setStalled(false)
+          return false
         }
-      } catch {
-        // A rejected read is not completion: keep the last spread and retry on the next tick.
-      }
-      if (cancelled) return
-      if (complete) {
-        setStalled(false)
-        return
-      }
-      if (Date.now() - startedAt * 1000 > STALLED_AFTER_MS) setStalled(true)
-      timer = setTimeout(() => void tick(), POLL_MS)
-    }
-    void tick()
+        if (Date.now() - startedAt * 1000 > STALLED_AFTER_MS) setStalled(true)
+        return true
+      },
+    })
     return () => {
       cancelled = true
-      if (timer != null) clearTimeout(timer)
+      stop()
     }
   }, [open, symbol, startedAt, pollChainIds])
 

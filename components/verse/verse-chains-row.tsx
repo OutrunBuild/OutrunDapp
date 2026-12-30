@@ -26,8 +26,19 @@ import { ActionDialogShell } from '../global/action-dialogs'
 import { ChainLogoMark } from '../global/chain-icons'
 import { getCopy } from '../global/copy'
 import { usePageChain } from '../global/page-chain-provider'
+import { startLivePolling } from './live-poll'
 
-const POLL_MS = 5000
+const INITIAL_POLL_MS = 5_000
+const MEDIUM_POLL_MS = 15_000
+const SLOW_POLL_MS = 30_000
+const IDLE_POLL_MS = 60_000
+
+export function verseChainsPollIntervalMs(elapsedMs: number): number {
+  if (elapsedMs < 60_000) return INITIAL_POLL_MS
+  if (elapsedMs < 180_000) return MEDIUM_POLL_MS
+  if (elapsedMs < 600_000) return SLOW_POLL_MS
+  return IDLE_POLL_MS
+}
 
 /** Interactive props for one chain icon: a landed chain switches the page chain, an unlanded
  *  one opens the status dialog. Unknown (no spread read) keeps the icon inert. */
@@ -80,24 +91,26 @@ export function VerseChainsRow({
   useEffect(() => {
     if (!pending || initialSpread == null) return
     let cancelled = false
-    let timer: ReturnType<typeof setTimeout> | null = null
     const chainIds = initialSpread.map((entry) => entry.chainId)
-    const tick = async () => {
-      try {
-        const next = await readRegistrationSpread(verseId, chainIds)
-        if (cancelled) return
-        setSpread(next)
-        if (!next.some((entry) => !entry.registered)) return
-      } catch {
-        // A rejected read (server-action transport failure) is not a landing: keep the previous
-        // spread and retry on the next tick instead of leaving the row frozen mid-registration.
-      }
-      if (!cancelled) timer = setTimeout(() => void tick(), POLL_MS)
-    }
-    timer = setTimeout(() => void tick(), POLL_MS)
+    const stop = startLivePolling({
+      intervalMs: verseChainsPollIntervalMs,
+      initialDelayMs: INITIAL_POLL_MS,
+      task: async () => {
+        try {
+          const next = await readRegistrationSpread(verseId, chainIds)
+          if (cancelled) return false
+          setSpread(next)
+          if (!next.some((entry) => !entry.registered)) return false
+        } catch {
+          // A rejected read (server-action transport failure) is not a landing: keep the previous
+          // spread and retry on the next tick instead of leaving the row frozen mid-registration.
+        }
+        return true
+      },
+    })
     return () => {
       cancelled = true
-      if (timer != null) clearTimeout(timer)
+      stop()
     }
   }, [pending, verseId, initialSpread])
 
