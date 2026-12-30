@@ -68,7 +68,7 @@ vi.mock('@/lib/data/site-data', async (importOriginal) => {
     getParticipationRows: () => read('getParticipationRows', () => []),
     getVerse: (id: string) => read('getVerse', () => reads.rows.verses.get(id) ?? null),
     getPolPosition: (id: string) => read('getPolPosition', () => ({ polAddress: id })),
-    getChainVerses: () => read('getChainVerses', () => []),
+    getPortfolioVerseHeads: () => read('getPortfolioVerseHeads', () => []),
   };
 });
 
@@ -141,7 +141,7 @@ const ROOT_READS = [
   'getVaultRows',
   'getCdpPositions',
   'getParticipationRows',
-  'getChainVerses',
+  'getPortfolioVerseHeads',
 ];
 
 describe('PortfolioPage read fan-out', () => {

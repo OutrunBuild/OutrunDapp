@@ -24,6 +24,7 @@ import type {
   UsrSavings,
   VaultRow,
   Verse,
+  VerseHead,
   VerseChainAggregates,
   VerseTrade,
   WalletAsset,
@@ -61,6 +62,7 @@ import {
   CHAIN_IDS,
   MAINNET_CHAIN_IDS,
   REGISTRATION_HUB_CHAIN_ID,
+  executionChainId,
   getChainConfig,
   resolveOutrunChain,
   type EnvLookup,
@@ -970,6 +972,32 @@ async function buildChainRows(): Promise<{
  * settles its own genesis independently. A chain whose subgraph failed contributes no rows. */
 export async function getChainVerses(): Promise<Verse[]> {
   return (await buildChainRows()).rows;
+}
+
+/** Lean portfolio scan heads: only the identity/deadline fields the ledger probes consume.
+ *  Avoids paying for the full list payload, threshold RPC, market caps, and snapshot writes
+ *  that the discovery/home pages need. A failed chain contributes no heads (partial sum). */
+export async function getPortfolioVerseHeads(): Promise<VerseHead[]> {
+  const results = await Promise.all(TESTNETS.map((chainId) => graph().getVerseHeads(chainId)));
+  const heads: VerseHead[] = [];
+  for (const result of results) {
+    const list = unwrap(result);
+    if (!list) continue;
+    for (const view of list) {
+      heads.push({
+        id: String(view.verseId),
+        symbol: view.symbol,
+        name: view.name,
+        stage: view.stage,
+        raiseAsset: uAssetSymbol(view.uAsset),
+        endsAt: iso(view.endTime),
+        unlockAt: iso(view.unlockTime),
+        unlockedAt: null,
+        execChain: executionChainId(view.chainId),
+      });
+    }
+  }
+  return heads;
 }
 
 /** Derived-sort list cache: the full filtered list must be enriched (prices, supply, volume,
