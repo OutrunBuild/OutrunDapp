@@ -642,7 +642,11 @@ async function fillPageMarketCaps(
     plans.push({ row, chains, raiseAsset });
   }
   if (plans.length === 0) return { data: new Map(), complete: true };
-  const data = await loadChainMarketData(plans.flatMap((plan) => plan.chains));
+  const raiseAssets = [...new Set(plans.map((plan) => plan.raiseAsset))];
+  const [data, usdEntries] = await Promise.all([
+    loadChainMarketData(plans.flatMap((plan) => plan.chains)),
+    Promise.all(raiseAssets.map(async (asset) => [asset, await priceOf(asset)] as const)),
+  ]);
   let complete = true;
   for (const chainData of data.values()) {
     if (chainData.prices == null || !chainData.statsComplete) {
@@ -651,12 +655,9 @@ async function fillPageMarketCaps(
     }
   }
   const usdByAsset = new Map<string, number | null>();
-  for (const plan of plans) {
-    if (!usdByAsset.has(plan.raiseAsset)) {
-      const usd = await priceOf(plan.raiseAsset);
-      usdByAsset.set(plan.raiseAsset, usd);
-      if (usd == null && hasConfiguredUsdFeed(plan.raiseAsset)) complete = false;
-    }
+  for (const [asset, usd] of usdEntries) {
+    usdByAsset.set(asset, usd);
+    if (usd == null && hasConfiguredUsdFeed(asset)) complete = false;
   }
   for (const plan of plans) {
     const usd = usdByAsset.get(plan.raiseAsset);
@@ -1177,6 +1178,27 @@ async function fillDeployedStageMetrics(
           })()
       : Promise.resolve({ stats: null, complete: false }),
   ]);
+  const usdSymbols = [...new Set(deployedViews.map((view) => uAssetSymbol(view.uAsset)))];
+  const usdByAssetPromise =
+    wantVolume || wantTreasury
+      ? Promise.all(
+          usdSymbols.map(
+            async (symbol) => [symbol, symbol == null ? null : await priceOf(symbol)] as const,
+          ),
+        ).then((entries) => {
+          const usdByAsset = new Map<string | null, number | null>();
+          let usdPricesComplete = true;
+          for (const [symbol, usd] of entries) {
+            usdByAsset.set(symbol, usd);
+            if (symbol != null && usd == null && hasConfiguredUsdFeed(symbol))
+              usdPricesComplete = false;
+          }
+          return { usdByAsset, usdPricesComplete };
+        })
+      : Promise.resolve({
+          usdByAsset: new Map<string | null, number | null>(),
+          usdPricesComplete: true,
+        });
   const volumes = volumeResult.sums;
   const ownStats = ownStatsResult.stats;
   const rowById = new Map(rows.map((row) => [row.id, row]));
@@ -1243,19 +1265,7 @@ async function fillDeployedStageMetrics(
       }),
     );
   }
-  const usdByAsset = new Map<string | null, number | null>();
-  let usdPricesComplete = true;
-  if (wantVolume || wantTreasury) {
-    for (const view of deployedViews) {
-      const symbol = uAssetSymbol(view.uAsset);
-      if (!usdByAsset.has(symbol)) {
-        const usd = symbol == null ? null : await priceOf(symbol);
-        usdByAsset.set(symbol, usd);
-        if (symbol != null && usd == null && hasConfiguredUsdFeed(symbol))
-          usdPricesComplete = false;
-      }
-    }
-  }
+  const { usdByAsset, usdPricesComplete } = await usdByAssetPromise;
   for (const view of deployedViews) {
     const row = rowById.get(String(view.verseId));
     if (!row) continue;
@@ -2228,10 +2238,14 @@ async function deployedVerseCountFromGraph(): Promise<number | null> {
  *  a failed chain contributes nothing, and null is kept only when no chain answered, so a
  *  nothing-read band never renders as a fabricated 0. */
 export async function getHomeMetrics() {
-  const [indexTotals, perChain, supplies] = await Promise.all([
+  const knownSymbols = [...new Set(deployedAssets().map((asset) => asset.symbol))];
+  const [indexTotals, perChain, supplies, priceEntries] = await Promise.all([
     getMetricTotals().catch(() => null),
     Promise.all(TESTNETS.map((chainId) => graph().getHomeMetrics(chainId))),
     uAssetSupplyLegs(),
+    Promise.all(
+      knownSymbols.map(async (symbol) => [symbol, await getAssetUsdPrice(symbol)] as const),
+    ),
   ]);
 
   let participantCount: number | null = null;
@@ -2246,11 +2260,16 @@ export async function getHomeMetrics() {
 
   let tvlUsd: number | null = null;
   if (supplies != null) {
-    const symbols = [...new Set(supplies.map((leg) => leg.symbol))];
-    const priceRows = await Promise.all(
-      symbols.map(async (symbol) => [symbol, await getAssetUsdPrice(symbol)] as const),
-    );
-    const priceOf = new Map(priceRows);
+    const priceOf = new Map(priceEntries);
+    const missing = [
+      ...new Set(supplies.map((leg) => leg.symbol).filter((symbol) => !priceOf.has(symbol))),
+    ];
+    if (missing.length > 0) {
+      const extra = await Promise.all(
+        missing.map(async (symbol) => [symbol, await getAssetUsdPrice(symbol)] as const),
+      );
+      for (const [symbol, price] of extra) priceOf.set(symbol, price);
+    }
     tvlUsd = tvlUsdFromUAssetSupplies(supplies, (symbol) => priceOf.get(symbol) ?? null);
   }
 

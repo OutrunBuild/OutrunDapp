@@ -922,6 +922,7 @@ export function createMetricsRepository(deps: MetricsRepositoryDeps): MetricsRep
   let totalsInflight: Promise<MetricTotals | null> | null = null;
   const probeCache = new Map<string, { at: number; present: boolean }>();
   const probeInflight = new Map<string, Promise<{ present: boolean; queried: boolean }>>();
+  const stageProbeInflight = new Map<string, Promise<boolean>>();
 
   function canAttemptDb(breaker: Breaker, source: string): boolean {
     if (breaker.state === 'closed') return true;
@@ -1195,22 +1196,35 @@ export function createMetricsRepository(deps: MetricsRepositoryDeps): MetricsRep
     if (rankedBreaker.state === 'closed' && cached && now() - cached.at < probeTtlMs) {
       return cached.present;
     }
+    const inflight = rankedBreaker.state === 'closed' ? stageProbeInflight.get(key) : undefined;
+    if (inflight) return inflight;
     const builder = createBuilder();
     const chainId = builder.param(params.chainId, 'int');
     const stage = builder.param(params.stage, 'text');
     const mode = modeClause(params, builder);
     const epoch = invalidations;
-    const result = await run(
-      pool,
-      `SELECT 1 FROM verse_metrics m
-       JOIN verse_totals t ON t.verse_id = m.verse_id
-       WHERE m.chain_id = ${chainId} AND m.stage = ${stage}${mode}
-       LIMIT 1`,
-      builder.values,
-    );
-    const present = result.rows.length > 0;
-    rememberProbe(key, present, epoch);
-    return present;
+    const probe = (async (): Promise<boolean> => {
+      const result = await run(
+        pool,
+        `SELECT 1 FROM verse_metrics m
+         JOIN verse_totals t ON t.verse_id = m.verse_id
+         WHERE m.chain_id = ${chainId} AND m.stage = ${stage}${mode}
+         LIMIT 1`,
+        builder.values,
+      );
+      const present = result.rows.length > 0;
+      rememberProbe(key, present, epoch);
+      return present;
+    })();
+    if (rankedBreaker.state === 'closed') {
+      stageProbeInflight.set(key, probe);
+      try {
+        return await probe;
+      } finally {
+        if (stageProbeInflight.get(key) === probe) stageProbeInflight.delete(key);
+      }
+    }
+    return probe;
   }
 
   /** Spec §15②: a ranked sort that returns an empty page while the stage still has verses is a
@@ -1609,18 +1623,37 @@ export function createMetricsRepository(deps: MetricsRepositoryDeps): MetricsRep
     let prices: Map<string, number | null> | null = null;
     let rankedAssets: ReadonlySet<string> | null = null;
     if (definition.crossAsset) {
-      const priced = await priceLookup();
+      let priced: Map<string, number | null>;
+      let probedAssets: readonly string[];
+      let probeResults: Array<{ present: boolean; queried: boolean }>;
+      if (params.stage === 'genesis') {
+        priced = await priceLookup();
+        probedAssets = CROSS_ASSETS.filter((asset) => priced.get(asset) == null);
+        try {
+          probeResults = await Promise.all(
+            probedAssets.map((asset) => sortKeyHasRows(pool, params, definition.column, asset)),
+          );
+        } catch (error) {
+          return probeFailed(error, params, key, cursor, epoch, dbVersion);
+        }
+      } else {
+        probedAssets = CROSS_ASSETS;
+        try {
+          const [priceResult, results] = await Promise.all([
+            priceLookup(),
+            Promise.all(
+              probedAssets.map((asset) => sortKeyHasRows(pool, params, definition.column, asset)),
+            ),
+          ]);
+          priced = priceResult;
+          probeResults = results;
+        } catch (error) {
+          return probeFailed(error, params, key, cursor, epoch, dbVersion);
+        }
+      }
       prices = priced;
-      const probedAssets =
-        params.stage === 'genesis'
-          ? CROSS_ASSETS.filter((asset) => priced.get(asset) == null)
-          : CROSS_ASSETS;
       const ranked = new Set<string>();
       try {
-        // Parallelize the 3 cross-asset LIMIT 1 probes (1 RTT instead of 3 sequential RTTs).
-        const probeResults = await Promise.all(
-          probedAssets.map((asset) => sortKeyHasRows(pool, params, definition.column, asset)),
-        );
         let presentAsset: string | null = null;
         let probed = false;
         for (let i = 0; i < probedAssets.length; i++) {
