@@ -300,6 +300,7 @@ function onStorage(event: StorageEvent): void {
 function onVisibilityChange(): void {
   if (typeof document === 'undefined' || document.visibilityState !== 'visible') return
   void tick()
+  if (deliveryRetryTimer == null) void retryDeliveries()
 }
 
 function attachClientListeners(): void {
@@ -453,6 +454,7 @@ function scheduleDeliveryRetry(): void {
 async function retryDeliveries(): Promise<void> {
   const account = pollAccount
   if (account == null || listeners.size === 0) return
+  if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return
   const candidates = records.filter(
     (record) =>
       record.account === account &&
@@ -468,38 +470,68 @@ async function retryDeliveries(): Promise<void> {
     return
   }
   const found = new Map<string, Hex>()
+  const groups = new Map<
+    string,
+    { dstChainId: number; client: PublicClient; records: BridgeTransferRecord[] }
+  >()
   for (const record of candidates) {
-    const attempt = Math.min(
-      deliveryAttempts.get(record.id) ?? 1,
-      DELIVERY_RETRY_LOOKBACKS.length,
-    )
     const resolved = getClientChainConfig(record.dstChainId)
     const client = resolved.status === 'ok' ? getBrowserReadClient(record.dstChainId) : null
     if (client == null) continue
-    try {
+    const key = `${record.dstChainId}:${(record.receiver as string).toLowerCase()}:${record.srcEid}:${(record.sender as string).toLowerCase()}`
+    const group = groups.get(key) ?? {
+      dstChainId: record.dstChainId,
+      client,
+      records: [],
+    }
+    group.records.push(record)
+    groups.set(key, group)
+  }
+  await Promise.all(
+    [...groups.values()].map(async (group) => {
       const endpoint = await readCachedOftEndpoint(
-        client,
-        record.dstChainId,
-        record.receiver as Hex,
-      )
-      const hashes = await readDeliveredTxHashes(
-        client,
+        group.client,
+        group.dstChainId,
+        group.records[0]!.receiver as Hex,
+      ).catch(() => null)
+      if (endpoint == null) {
+        for (const record of group.records) {
+          deliveryAttempts.set(record.id, (deliveryAttempts.get(record.id) ?? 1) + 1)
+        }
+        return
+      }
+      const first = group.records[0]!
+      const lane: InboundLane = {
         endpoint,
-        {
-          dstOft: record.receiver as Hex,
-          srcEid: record.srcEid!,
-          sender: record.sender as Hex,
-        },
-        [record.nonce!],
-        DELIVERY_RETRY_LOOKBACKS[attempt - 1],
+        dstOft: first.receiver as Hex,
+        srcEid: first.srcEid!,
+        sender: first.sender as Hex,
+      }
+      const maxAttempt = Math.max(
+        ...group.records.map((record) =>
+          Math.min(deliveryAttempts.get(record.id) ?? 1, DELIVERY_RETRY_LOOKBACKS.length),
+        ),
       )
-      const hash = hashes.get(record.nonce!)
-      if (hash) found.set(record.id, hash)
+    try {
+      const hashes = await readDeliveredTxHashes(
+        group.client,
+        endpoint,
+        lane,
+        group.records.map((record) => record.nonce!),
+        DELIVERY_RETRY_LOOKBACKS[maxAttempt - 1],
+      )
+      for (const record of group.records) {
+        const hash = hashes.get(record.nonce!)
+        if (hash) found.set(record.id, hash)
+      }
     } catch {
       // Transport failure: the next retry uses a wider window.
     }
-    deliveryAttempts.set(record.id, (deliveryAttempts.get(record.id) ?? 1) + 1)
-  }
+      for (const record of group.records) {
+        deliveryAttempts.set(record.id, (deliveryAttempts.get(record.id) ?? 1) + 1)
+      }
+    }),
+  )
   if (found.size > 0) {
     records = records.map((record) => {
       const hash = found.get(record.id)
