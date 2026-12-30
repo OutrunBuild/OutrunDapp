@@ -116,6 +116,7 @@ describe('loadVerseTabData (tab route loader)', () => {
     expect(data.verseArgs).toEqual([['7', 421614]]);
     expect(data.tradeArgs.map((args) => args.slice(0, 2))).toEqual([['7', 421614]]);
     expect(data.tradeArgs[0]?.[2]).toBe(data.verse);
+    expect(data.tradeArgs[0]?.[3]).toEqual({ includeCandles: false });
     expect(data.calls).toEqual(['getVerse', 'getVerseTrade', 'getPolPosition', 'getAssetUsdPrice']);
   });
 

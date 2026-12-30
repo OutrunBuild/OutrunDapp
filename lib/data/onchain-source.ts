@@ -2891,6 +2891,7 @@ export async function getVerseTrade(
   verseId: string,
   chainId?: number,
   resolvedVerse?: Verse,
+  options?: { includeCandles?: boolean },
 ): Promise<VerseTrade | null> {
   const verse = resolvedVerse ?? (await getVerse(verseId, chainId));
   if (!verse) return null;
@@ -2925,15 +2926,19 @@ export async function getVerseTrade(
       ? Math.max(0, Math.floor(Date.now() / 1000) - Number(view.endTime))
       : null;
   const defaultGranularity: CandleGranularity = pickDefaultGranularity(poolAgeSec);
-  const protectionWindowPromise = resolveCandleProtectionWindow(verse, view.chainId);
-  const candlePromise: Promise<CandlePageResult | null> = process.env.DATABASE_URL
-    ? getVerseCandles({
-        chainId: view.chainId,
-        verseId: verse.id,
-        granularity: defaultGranularity,
-        limit: 300,
-      }).catch(() => null)
+  const includeCandles = options?.includeCandles !== false;
+  const protectionWindowPromise = includeCandles
+    ? resolveCandleProtectionWindow(verse, view.chainId)
     : Promise.resolve(null);
+  const candlePromise: Promise<CandlePageResult | null> =
+    includeCandles && process.env.DATABASE_URL
+      ? getVerseCandles({
+          chainId: view.chainId,
+          verseId: verse.id,
+          granularity: defaultGranularity,
+          limit: 300,
+        }).catch(() => null)
+      : Promise.resolve(null);
   const [uAssetUsd, [omniSupply, feesR], candlePage, protectionWindow] = await Promise.all([
     getAssetUsdPrice(verse.raiseAsset),
     early?.current()
@@ -2942,20 +2947,22 @@ export async function getVerseTrade(
     candlePromise,
     protectionWindowPromise,
   ]);
-  const candleContext: CandleContext = {
-    chainId: view.chainId,
-    verseId: verse.id,
-    defaultGranularity,
-    hasMore: candlePage?.hasMore ?? false,
-    indexedThroughTs: candlePage?.indexedThroughTs ?? null,
-    protectionWindow,
-    livePool: {
-      memecoin: comp.tokens.memecoin,
-      uAsset: comp.tokens.uAsset,
-      memecoinDecimals: comp.decimals[comp.tokens.memecoin.toLowerCase()] ?? 18,
-      uAssetDecimals: comp.decimals[comp.tokens.uAsset.toLowerCase()] ?? 18,
-    },
-  };
+  const candleContext: CandleContext | undefined = includeCandles
+    ? {
+        chainId: view.chainId,
+        verseId: verse.id,
+        defaultGranularity,
+        hasMore: candlePage?.hasMore ?? false,
+        indexedThroughTs: candlePage?.indexedThroughTs ?? null,
+        protectionWindow,
+        livePool: {
+          memecoin: comp.tokens.memecoin,
+          uAsset: comp.tokens.uAsset,
+          memecoinDecimals: comp.decimals[comp.tokens.memecoin.toLowerCase()] ?? 18,
+          uAssetDecimals: comp.decimals[comp.tokens.uAsset.toLowerCase()] ?? 18,
+        },
+      }
+    : undefined;
   return buildVerseTrade(
     verse,
     comp,
