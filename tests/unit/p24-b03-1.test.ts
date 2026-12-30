@@ -85,6 +85,8 @@ vi.mock('@/lib/web3/active-provider', () => ({
 
 vi.mock('@/lib/web3/execution-reads', () => ({
   readAllowances: async () => [0n],
+  peekStaticCall: () => undefined,
+  rememberStaticCall: () => {},
 }));
 
 vi.mock('@/lib/web3/session-actions', () => ({

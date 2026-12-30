@@ -36,7 +36,12 @@ import { yieldVaultAbi } from '@/lib/web3/abis/yield-vault'
 import { getBrowserReadClient } from '@/lib/web3/browser-rpc'
 import { getClientChainConfig } from '@/lib/web3/chains'
 
-import { readVerseAddresses, type ContractReader } from '@/lib/web3/execution-reads'
+import {
+  peekStaticCall,
+  readVerseAddresses,
+  rememberStaticCall,
+  type ContractReader,
+} from '@/lib/web3/execution-reads'
 import { useAccountCenter } from '../global/use-account-center'
 import { useVerseExecChain } from './view-exec-chain'
 import { useVerseWriteNonce } from '../global/verse-write-signal'
@@ -201,6 +206,47 @@ async function probeVerseBalances(deps: ProbeDeps): Promise<VerseBalances> {
     list.push(call)
     return list.length - 1
   }
+  const hasZeroAddress = (value: unknown): boolean =>
+    typeof value === 'string'
+      ? value.toLowerCase() === ZERO_ADDRESS
+      : Array.isArray(value) &&
+        value.some((item) => typeof item === 'string' && item.toLowerCase() === ZERO_ADDRESS)
+  // 部署期拓扑（PT/YT、PSM reserve、LP 代币）走部署期常量缓存：命中项直接复用，
+  // 未命中项仍合并成一次 multicall，冷启动不增加往返，热探测跳过整个前置批次。
+  const staticBatch = async (list: ProbeCall[]): Promise<ProbeSlot[]> => {
+    const slots: ProbeSlot[] = Array.from({ length: list.length }, () => ({ status: 'failure' }))
+    const misses: number[] = []
+    const cached: Promise<void>[] = []
+    list.forEach((call, index) => {
+      const hit = peekStaticCall(execChain, call)
+      if (hit) {
+        cached.push(
+          hit.then(
+            (value) => {
+              slots[index] = { status: 'success', result: value }
+            },
+            () => {
+              slots[index] = { status: 'failure' }
+            },
+          ),
+        )
+      } else {
+        misses.push(index)
+      }
+    })
+    if (misses.length > 0) {
+      const batch = await batchOf(misses.map((index) => list[index]!))
+      misses.forEach((callIndex, slotIndex) => {
+        const slot = batch[slotIndex] ?? { status: 'failure' }
+        slots[callIndex] = slot
+        if (slot.status === 'success' && !hasZeroAddress(slot.result)) {
+          rememberStaticCall(execChain, list[callIndex]!, slot.result)
+        }
+      })
+    }
+    if (cached.length > 0) await Promise.all(cached)
+    return slots
+  }
 
   // Batch 1 — optional resolution legs. PT/YT addresses and the PSM reserve feed the
   // later batches' token lists, so they resolve first in their own single call.
@@ -210,7 +256,7 @@ async function probeVerseBalances(deps: ProbeDeps): Promise<VerseBalances> {
     ? resolvePush({ address: splitter, abi: splitterAbi, functionName: 'getPTAndYT', args: [BigInt(verseId)] })
     : -1
   const reserveIdx = psm ? resolvePush({ address: psm, abi: psmAbi, functionName: 'reserveToken' }) : -1
-  const resolved = await batchOf(resolveCalls)
+  const resolved = await staticBatch(resolveCalls)
   const slotOf =
     (slots: ProbeSlot[]) =>
     (index: number): { hit: boolean; value: unknown } => {
@@ -251,7 +297,7 @@ async function probeVerseBalances(deps: ProbeDeps): Promise<VerseBalances> {
       lpIndex.set(kind, lpPush({ address: router, abi: swapRouterAbi, functionName: 'lpToken', args: [a, b] }))
     }
   }
-  const lpResolved = await batchOf(lpCalls)
+  const lpResolved = await staticBatch(lpCalls)
   const lpSlot = slotOf(lpResolved)
   // lpToken answers zero addresses for pools that never had liquidity added (it does not
   // revert) — a settled verse with only some of its four pools funded reads the unfunded
