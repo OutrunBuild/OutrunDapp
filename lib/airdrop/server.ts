@@ -286,6 +286,27 @@ function validateContext(body: { appDomain: string; environment: string }): Serv
   return env;
 }
 
+async function upstreamRequestWithConfig<T>(
+  env: ServerEnv,
+  path: string,
+  schema: z.ZodType<T>,
+  init: { method: 'GET' | 'POST'; body?: unknown; ctx?: AirdropProxyContext },
+  assertResponse: (response: T) => void,
+): Promise<{ response: T; config: AirdropConfig }> {
+  const [upstreamResult, configResult] = await Promise.allSettled([
+    upstreamRequest(env, path, schema, init),
+    getCachedAirdropConfig(),
+  ]);
+  if (upstreamResult.status === 'rejected') {
+    throw upstreamResult.reason;
+  }
+  assertResponse(upstreamResult.value);
+  if (configResult.status === 'rejected') {
+    throw configResult.reason;
+  }
+  return { response: upstreamResult.value, config: configResult.value };
+}
+
 export async function getAirdropAccount(
   rawAddress: string,
   ctx?: AirdropProxyContext,
@@ -294,16 +315,17 @@ export async function getAirdropAccount(
     throw new AirdropServerError('INVALID_REQUEST', 400, 'Invalid EVM address', ctx?.requestId);
   }
   const env = loadAirdropServerEnv();
-  const account = await upstreamRequest(
+  const { response: account, config } = await upstreamRequestWithConfig(
     env,
     `/v1/airdrop/accounts/${encodeURIComponent(rawAddress.toLowerCase())}`,
     airdropAccountSchema,
     { method: 'GET', ctx },
+    (candidate) => {
+      if (candidate.account.toLowerCase() !== rawAddress.toLowerCase()) {
+        throw configMismatch('Claim service account mismatch', ctx?.requestId);
+      }
+    },
   );
-  if (account.account.toLowerCase() !== rawAddress.toLowerCase()) {
-    throw configMismatch('Claim service account mismatch', ctx?.requestId);
-  }
-  const config = await getCachedAirdropConfig();
   const enabledChainIds = new Set(config.claimChains.map((chain) => chain.chainId));
   if (account.defaultTargetChainId !== null && !enabledChainIds.has(account.defaultTargetChainId)) {
     throw configMismatch('Claim service target chain mismatch', ctx?.requestId);
@@ -322,16 +344,17 @@ export async function getAirdropAccountVouchers(
     ctx,
   );
   const env = validateContext(parsedRequest.data);
-  const response = await upstreamRequest(
+  const { response, config } = await upstreamRequestWithConfig(
     env,
     '/v1/airdrop/accounts/vouchers',
     airdropAccountVouchersResponseSchema,
     { method: 'POST', body: parsedRequest.data, ctx },
+    (candidate) => {
+      if (candidate.account.toLowerCase() !== parsedRequest.data.account.toLowerCase()) {
+        throw configMismatch('Claim service account voucher mismatch', ctx?.requestId);
+      }
+    },
   );
-  if (response.account.toLowerCase() !== parsedRequest.data.account.toLowerCase()) {
-    throw configMismatch('Claim service account voucher mismatch', ctx?.requestId);
-  }
-  const config = await getCachedAirdropConfig();
   if (config.solana.enabled && config.solana.claimChainId !== null) {
     for (const voucher of response.solanaVouchers) {
       if (voucher.claimChainId !== config.solana.claimChainId) {
@@ -373,16 +396,17 @@ export async function lookupAirdropSolanaBinding(
     ctx,
   );
   const env = validateContext(parsedRequest.data);
-  const response = await upstreamRequest(
+  const { response, config } = await upstreamRequestWithConfig(
     env,
     '/v1/airdrop/solana/lookup',
     airdropSolanaLookupResponseSchema,
     { method: 'POST', body: parsedRequest.data, ctx },
+    (candidate) => {
+      if (candidate.solanaAddress !== parsedRequest.data.solanaAddress) {
+        throw configMismatch('Claim service Solana lookup mismatch', ctx?.requestId);
+      }
+    },
   );
-  if (response.solanaAddress !== parsedRequest.data.solanaAddress) {
-    throw configMismatch('Claim service Solana lookup mismatch', ctx?.requestId);
-  }
-  const config = await getCachedAirdropConfig();
   if (
     config.solana.enabled &&
     config.solana.claimChainId !== null &&

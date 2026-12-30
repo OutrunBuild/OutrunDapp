@@ -1550,6 +1550,213 @@ describe('req.airdrop.server-boundary', () => {
     expect(configCalls).toBe(2);
   });
 
+  it('overlaps upstream read and cold config fetch in one RTT for account, vouchers and solana lookup', async () => {
+    const cases = [
+      {
+        name: 'getAirdropAccount',
+        primaryPath: `/v1/airdrop/accounts/${ACCOUNT.toLowerCase()}`,
+        primaryBody: accountFixture(),
+        run: () => getAirdropAccount(ACCOUNT),
+        expected: { account: ACCOUNT },
+      },
+      {
+        name: 'getAirdropAccountVouchers',
+        primaryPath: '/v1/airdrop/accounts/vouchers',
+        primaryBody: {
+          environment: 'testnet',
+          poolId: '1',
+          account: ACCOUNT,
+          solanaVouchers: [solanaVoucherFixture()],
+        },
+        run: () => getAirdropAccountVouchers(ACCOUNT_VOUCHERS_BODY),
+        expected: { account: ACCOUNT },
+      },
+      {
+        name: 'lookupAirdropSolanaBinding',
+        primaryPath: '/v1/airdrop/solana/lookup',
+        primaryBody: {
+          environment: 'testnet',
+          poolId: '1',
+          solanaAddress: SOLANA_ADDRESS,
+          bound: true,
+          binding: {
+            evmAddress: ACCOUNT,
+            claimChainId: 11155111,
+            boundAt: '2026-12-27T00:00:00.000Z',
+          },
+          voucher: {
+            voucherId: VOUCHER_ID,
+            claimChainId: 11155111,
+            status: 'unclaimed',
+            txHash: null,
+          },
+        },
+        run: () => lookupAirdropSolanaBinding(SOLANA_LOOKUP_BODY),
+        expected: { solanaAddress: SOLANA_ADDRESS, bound: true },
+      },
+    ];
+
+    for (const testCase of cases) {
+      resetAirdropConfigCache();
+      let inFlight = 0;
+      let maxInFlight = 0;
+      const startedPaths: string[] = [];
+      const primaryGate: { release?: () => void } = {};
+      const configGate: { release?: () => void } = {};
+      const primaryReady = new Promise<void>((resolve) => {
+        primaryGate.release = resolve;
+      });
+      const configReady = new Promise<void>((resolve) => {
+        configGate.release = resolve;
+      });
+
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async (input: RequestInfo | URL) => {
+          const pathname = new URL(String(input)).pathname;
+          startedPaths.push(pathname);
+          inFlight += 1;
+          maxInFlight = Math.max(maxInFlight, inFlight);
+          try {
+            if (pathname === '/v1/airdrop/config') {
+              await configReady;
+              return jsonResponse(configFixture());
+            }
+            if (pathname === testCase.primaryPath) {
+              await primaryReady;
+              return jsonResponse(testCase.primaryBody);
+            }
+            throw new Error(`unexpected path ${pathname}`);
+          } finally {
+            inFlight -= 1;
+          }
+        }),
+      );
+
+      const pending = testCase.run();
+      await Promise.resolve();
+      expect(startedPaths, testCase.name).toEqual(
+        expect.arrayContaining([testCase.primaryPath, '/v1/airdrop/config']),
+      );
+      expect(maxInFlight, testCase.name).toBe(2);
+
+      configGate.release?.();
+      primaryGate.release?.();
+      await expect(pending, testCase.name).resolves.toMatchObject(testCase.expected);
+    }
+  });
+
+  it('preserves primary upstream error and mismatch precedence over earlier config rejection', async () => {
+    const cases = [
+      {
+        name: 'getAirdropAccount',
+        primaryPath: `/v1/airdrop/accounts/${ACCOUNT.toLowerCase()}`,
+        mismatchBody: { ...accountFixture(), account: OTHER_ACCOUNT },
+        run: () => getAirdropAccount(ACCOUNT),
+      },
+      {
+        name: 'getAirdropAccountVouchers',
+        primaryPath: '/v1/airdrop/accounts/vouchers',
+        mismatchBody: {
+          environment: 'testnet',
+          poolId: '1',
+          account: OTHER_ACCOUNT,
+          solanaVouchers: [solanaVoucherFixture()],
+        },
+        run: () => getAirdropAccountVouchers(ACCOUNT_VOUCHERS_BODY),
+      },
+      {
+        name: 'lookupAirdropSolanaBinding',
+        primaryPath: '/v1/airdrop/solana/lookup',
+        mismatchBody: {
+          environment: 'testnet',
+          poolId: '1',
+          solanaAddress: '5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d',
+          bound: false,
+          binding: null,
+          voucher: null,
+        },
+        run: () => lookupAirdropSolanaBinding(SOLANA_LOOKUP_BODY),
+      },
+    ];
+
+    for (const testCase of cases) {
+      resetAirdropConfigCache();
+      const primaryGate: { release?: () => void } = {};
+      const primaryReady = new Promise<void>((resolve) => {
+        primaryGate.release = resolve;
+      });
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async (input: RequestInfo | URL) => {
+          const pathname = new URL(String(input)).pathname;
+          if (pathname === '/v1/airdrop/config') {
+            return jsonResponse(
+              {
+                error: { code: 'RPC_UNAVAILABLE', message: 'config down', details: {} },
+                requestId: 'req-cfg-503',
+              },
+              503,
+            );
+          }
+          if (pathname === testCase.primaryPath) {
+            await primaryReady;
+            return jsonResponse(
+              {
+                error: { code: 'RATE_LIMITED', message: 'slow down', details: { retryAfter: 7 } },
+                requestId: 'req-primary-429',
+              },
+              429,
+            );
+          }
+          throw new Error(`unexpected path ${pathname}`);
+        }),
+      );
+      const pendingError = testCase.run().catch((error: unknown) => error);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      primaryGate.release?.();
+      await expect(pendingError, `${testCase.name} primary 429`).resolves.toMatchObject({
+        code: 'RATE_LIMITED',
+        status: 429,
+        requestId: 'req-primary-429',
+        details: { retryAfter: 7 },
+      });
+
+      resetAirdropConfigCache();
+      const mismatchGate: { release?: () => void } = {};
+      const mismatchReady = new Promise<void>((resolve) => {
+        mismatchGate.release = resolve;
+      });
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async (input: RequestInfo | URL) => {
+          const pathname = new URL(String(input)).pathname;
+          if (pathname === '/v1/airdrop/config') {
+            return jsonResponse(
+              {
+                error: { code: 'RPC_UNAVAILABLE', message: 'config down', details: {} },
+                requestId: 'req-cfg-503',
+              },
+              503,
+            );
+          }
+          if (pathname === testCase.primaryPath) {
+            await mismatchReady;
+            return jsonResponse(testCase.mismatchBody);
+          }
+          throw new Error(`unexpected path ${pathname}`);
+        }),
+      );
+      const pendingMismatch = testCase.run().catch((error: unknown) => error);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      mismatchGate.release?.();
+      await expect(pendingMismatch, `${testCase.name} mismatch`).resolves.toMatchObject({
+        code: 'CONFIG_MISMATCH',
+        status: 503,
+      });
+    }
+  });
+
   it('validates context and target chain from config before merkle authorization POST', async () => {
     const narrowConfig = configFixture();
     (narrowConfig.claimChains as unknown[]).pop();
