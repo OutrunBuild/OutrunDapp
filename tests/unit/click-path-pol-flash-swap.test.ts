@@ -141,7 +141,7 @@ installClickPathHooks(H, {
 });
 
 describe('PolFlashSwapDialog: click → confirm.request', () => {
-  it('costs one probe and three quote rounds, the pool keys riding beside the probe', async () => {
+  it('costs one probe and three quote rounds with the pair pool keys cached', async () => {
     const { chain, snap } = flashChain();
     setActiveEip1193Provider(chain.provider as never);
     const cta = await openArmed();
@@ -151,20 +151,13 @@ describe('PolFlashSwapDialog: click → confirm.request', () => {
     fireEvent.click(cta);
     await waitFor(() => expect(H.request).toHaveBeenCalledTimes(1));
 
-    // probe ‖ pool keys · flash leg · wrapper at the base size · wrapper at the slipped size:
-    // each quote feeds the next, so each is its own round; the session the batch needs was
-    // warmed when the dialog opened and resolves behind the alignment's hand-off.
+    // probe ‖ flash leg · wrapper at the base size · wrapper at the slipped size: each quote
+    // feeds the next, so each is its own round. The pair pool keys were warmed by the dialog's
+    // quote poll and the session the batch needs was warmed when the dialog opened.
     expect(snap.seen[0]).toEqual({
       probes: 1,
-      rounds: 4,
-      calls: [
-        'eth_chainId',
-        'call:getHookPoolKey',
-        'call:getHookPoolKey',
-        'call:quoteSwap',
-        'call:quoteSwap',
-        'call:quoteSwap',
-      ],
+      rounds: 3,
+      calls: ['eth_chainId', 'call:quoteSwap', 'call:quoteSwap', 'call:quoteSwap'],
     });
   });
 });

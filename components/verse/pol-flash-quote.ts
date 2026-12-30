@@ -28,7 +28,13 @@ import {
 } from '@/lib/web3/flash-route'
 import { limitForDirection, type PoolKey } from '@/lib/web3/session-actions'
 
-import { readPoolKey, readSwapQuote, type ContractReader } from '@/lib/web3/execution-reads'
+import {
+  peekStaticCall,
+  readPoolKey,
+  readSwapQuote,
+  rememberStaticCall,
+  type ContractReader,
+} from '@/lib/web3/execution-reads'
 import { useAccountCenter } from '../global/use-account-center'
 import { getTokenDecimals } from '../global/write-session'
 import { resolveBrowserVerseSession } from '@/lib/web3/execution-reads'
@@ -36,6 +42,29 @@ import { startLivePolling } from './live-poll'
 
 const REFRESH_MS = 10_000
 const DEBOUNCE_MS = 400
+const ZERO_ADDRESS = '0x0000000000000000000000000000000000000000'
+
+/** Pool keys are deployment constants; one read per reader+pair serves the 10s poll and click. */
+const poolKeyCache = new WeakMap<ContractReader, Map<string, PoolKey>>()
+
+async function cachedReadPoolKey(
+  reader: ContractReader,
+  router: Hex,
+  tokenA: Hex,
+  tokenB: Hex,
+): Promise<PoolKey> {
+  let byPair = poolKeyCache.get(reader)
+  if (!byPair) {
+    byPair = new Map()
+    poolKeyCache.set(reader, byPair)
+  }
+  const key = `${router.toLowerCase()}:${tokenA.toLowerCase()}:${tokenB.toLowerCase()}`
+  const hit = byPair.get(key)
+  if (hit) return hit
+  const value = await readPoolKey(reader, router, tokenA, tokenB)
+  byPair.set(key, value)
+  return value
+}
 
 export type FlashQuoteRead = {
   quote: FlashQuote | null
@@ -70,9 +99,9 @@ export async function readFlashQuote(input: {
   const uAssetIsCurrency0 = tokens.uAsset.toLowerCase() < tokens.pol.toLowerCase()
 
   const [ptPolKey, wrapperKey] = await Promise.all([
-    readPoolKey(reader, router, tokens.pt, tokens.pol),
+    cachedReadPoolKey(reader, router, tokens.pt, tokens.pol),
     asset === 'uasset'
-      ? readPoolKey(reader, router, tokens.pol, tokens.uAsset)
+      ? cachedReadPoolKey(reader, router, tokens.pol, tokens.uAsset)
       : Promise.resolve(null),
   ])
 
@@ -221,15 +250,25 @@ export function useFlashQuote({
     const router = session.contracts.MemeverseSwapRouter as Hex | undefined
     const splitter = session.contracts.POLSplitter as Hex | undefined
     if (!router || !splitter) return null
-    const raw = (await session.reader.read({
+    const ptYtPolCall = {
       address: splitter,
       abi: splitterAbi,
       functionName: 'getPTAndYTAndPOL',
       args: [BigInt(verseId)],
-    })) as unknown
+    }
+    const cachedTrio = peekStaticCall<[Hex, Hex, Hex]>(chainId, ptYtPolCall)
+    const raw = (cachedTrio ?? (await session.reader.read(ptYtPolCall))) as unknown
     const tuple = Array.isArray(raw) ? raw : Object.values(raw as Record<string, unknown>)
     const [pt, yt, pol] = tuple.map((value) => value as Hex)
     if (!pt || !yt || !pol) return null
+    if (
+      !cachedTrio &&
+      pt.toLowerCase() !== ZERO_ADDRESS &&
+      yt.toLowerCase() !== ZERO_ADDRESS &&
+      pol.toLowerCase() !== ZERO_ADDRESS
+    ) {
+      rememberStaticCall(chainId, ptYtPolCall, [pt, yt, pol] as [Hex, Hex, Hex])
+    }
     const [ytDecimals, polDecimals, uAssetDecimals] = await Promise.all([
       getTokenDecimals(session.reader, chainId, yt),
       getTokenDecimals(session.reader, chainId, pol),
