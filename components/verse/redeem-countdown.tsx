@@ -39,12 +39,6 @@ export function RedeemCountdown({
   // Origin frozen on the first render (useRef keeps its first argument).
   const originRef = useRef(Number.isFinite(deadlineMs) ? deadlineMs - remainingMs : null)
   const [elapsedMs, setElapsedMs] = useState<number | null>(null)
-  useEffect(() => {
-    setElapsedMs(0)
-    const start = Date.now()
-    const id = setInterval(() => setElapsedMs(Date.now() - start), 1000)
-    return () => clearInterval(id)
-  }, [])
   const origin = originRef.current
   // Wall rows read the real clock on every render (the interval's state bump keeps the render
   // loop going); frozen rows run the snapshot-anchored timeline frozen at first render.
@@ -57,6 +51,44 @@ export function RedeemCountdown({
     (origin == null || elapsedMs == null
       ? Math.max(0, remainingMs)
       : Math.max(0, deadlineMs - origin - elapsedMs))
+  const done = left <= 0
+  const initializedRef = useRef(false)
+  useEffect(() => {
+    if (!initializedRef.current) {
+      initializedRef.current = true
+      setElapsedMs(0)
+    }
+    if (done) return
+    const start = Date.now()
+    let id: ReturnType<typeof setInterval> | null = null
+    const startTicking = () => {
+      if (id == null) id = setInterval(() => setElapsedMs(Date.now() - start), 1000)
+    }
+    const stopTicking = () => {
+      if (id != null) {
+        clearInterval(id)
+        id = null
+      }
+    }
+    if (typeof document === 'undefined' || document.visibilityState !== 'hidden') startTicking()
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') {
+        stopTicking()
+      } else {
+        setElapsedMs(Date.now() - start)
+        startTicking()
+      }
+    }
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', onVisibility)
+    }
+    return () => {
+      stopTicking()
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', onVisibility)
+      }
+    }
+  }, [done])
   const pad = (n: number) => String(n).padStart(2, '0')
   const time = `${pad(Math.floor(left / 3_600_000))}:${pad(Math.floor((left % 3_600_000) / 60_000))}:${pad(Math.floor((left % 60_000) / 1000))}`
   const [before, after] = template.split('{t}')
