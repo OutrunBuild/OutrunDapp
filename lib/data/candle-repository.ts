@@ -4,6 +4,7 @@ import type { Pool } from 'pg';
 import { formatUnits } from 'viem';
 
 import type { Candle, CandleGranularity } from './domain';
+import { LruMap } from './lru-map';
 import { readOnlyPoolOptions } from './metrics-repository';
 
 export const CANDLE_GRANULARITIES: readonly CandleGranularity[] = [
@@ -104,27 +105,96 @@ async function getSharedReadOnlyPool(): Promise<Pool | null> {
 
 type CacheEntry = {
   value: CandlePageResult;
-  at: number;
+  expiresAt: number;
+};
+
+type SyncStateEntry = {
+  value: number | null;
+  expiresAt: number;
 };
 
 const CACHE_MAX = 256;
+const SYNC_STATE_CACHE_MAX = 64;
 const FINE_TTL_MS = 15_000;
 const COARSE_TTL_MS = 60_000;
-const candleCache = new Map<string, CacheEntry>();
-const inflight = new Map<string, Promise<CandlePageResult>>();
+const HISTORICAL_TTL_MS = 300_000;
+const SYNC_STATE_TTL_MS = 15_000;
 
-function cacheTtlFor(granularity: CandleGranularity): number {
+let cacheGeneration = 0;
+const candleCache = new LruMap<string, CacheEntry>(CACHE_MAX);
+const inflight = new Map<string, Promise<CandlePageResult>>();
+const syncStateCache = new LruMap<number, SyncStateEntry>(SYNC_STATE_CACHE_MAX);
+const syncStateInflight = new Map<number, Promise<number | null>>();
+
+export function clearCandleCache(): void {
+  cacheGeneration += 1;
+  candleCache.clear();
+  inflight.clear();
+  syncStateCache.clear();
+  syncStateInflight.clear();
+}
+
+function cacheTtlFor(
+  granularity: CandleGranularity,
+  alignedBefore: number | undefined,
+  result: CandlePageResult,
+): number {
+  const stepSec = CANDLE_STEP_SECONDS[granularity];
+  if (
+    alignedBefore !== undefined &&
+    result.candles.length > 0 &&
+    result.indexedThroughTs !== null &&
+    alignedBefore < result.indexedThroughTs - stepSec
+  ) {
+    return HISTORICAL_TTL_MS;
+  }
   return granularity === '1m' || granularity === '5m' || granularity === '15m'
     ? FINE_TTL_MS
     : COARSE_TTL_MS;
 }
 
-function putCache(key: string, value: CandlePageResult): void {
-  if (candleCache.size >= CACHE_MAX) {
-    const oldest = candleCache.keys().next().value;
-    if (oldest !== undefined) candleCache.delete(oldest);
+function putCache(key: string, value: CandlePageResult, ttlMs: number): void {
+  candleCache.set(key, { value, expiresAt: Date.now() + ttlMs });
+}
+
+async function getIndexedThroughTs(pool: Pool, chainId: number): Promise<number | null> {
+  const cached = syncStateCache.get(chainId);
+  if (cached) {
+    if (Date.now() < cached.expiresAt) return cached.value;
+    syncStateCache.delete(chainId);
   }
-  candleCache.set(key, { value, at: Date.now() });
+
+  const pending = syncStateInflight.get(chainId);
+  if (pending) return pending;
+
+  const generation = cacheGeneration;
+  const promise = pool
+    .query<{ last_swap_ts: string }>(
+      'SELECT last_swap_ts::text AS last_swap_ts FROM candle_sync_state WHERE chain_id = $1',
+      [chainId],
+    )
+    .then((syncRes) => {
+      const rawSyncTs = syncRes.rows[0]?.last_swap_ts;
+      const indexedThroughTs =
+        rawSyncTs !== undefined && Number.isFinite(Number(rawSyncTs)) && Number(rawSyncTs) > 0
+          ? Number(rawSyncTs)
+          : null;
+      if (generation === cacheGeneration) {
+        syncStateCache.set(chainId, {
+          value: indexedThroughTs,
+          expiresAt: Date.now() + SYNC_STATE_TTL_MS,
+        });
+      }
+      return indexedThroughTs;
+    })
+    .finally(() => {
+      if (generation === cacheGeneration) {
+        syncStateInflight.delete(chainId);
+      }
+    });
+
+  syncStateInflight.set(chainId, promise);
+  return promise;
 }
 
 type RawDbRow = {
@@ -243,12 +313,9 @@ async function fetchCandlesFromDb(input: CandleQueryInput): Promise<CandlePageRe
   const { sql, params, limit } = buildCandleQuery(input);
 
   try {
-    const [candlesRes, syncRes] = await Promise.all([
+    const [candlesRes, indexedThroughTs] = await Promise.all([
       pool.query<RawDbRow>(sql, params),
-      pool.query<{ last_swap_ts: string }>(
-        'SELECT last_swap_ts::text AS last_swap_ts FROM candle_sync_state WHERE chain_id = $1',
-        [input.chainId],
-      ),
+      getIndexedThroughTs(pool, input.chainId),
     ]);
 
     const hasMore = candlesRes.rows.length > limit;
@@ -270,12 +337,6 @@ async function fetchCandlesFromDb(input: CandleQueryInput): Promise<CandlePageRe
           Number.isFinite(c.c) &&
           c.c > 0,
       );
-
-    const rawSyncTs = syncRes.rows[0]?.last_swap_ts;
-    const indexedThroughTs =
-      rawSyncTs !== undefined && Number.isFinite(Number(rawSyncTs)) && Number(rawSyncTs) > 0
-        ? Number(rawSyncTs)
-        : null;
 
     return {
       candles: rawCandles,
@@ -299,26 +360,31 @@ export async function getVerseCandles(input: CandleQueryInput): Promise<CandlePa
     normalizedLimit,
   ].join(':');
 
-  const ttl = cacheTtlFor(input.granularity);
   const cached = candleCache.get(key);
-  if (cached && Date.now() - cached.at < ttl) {
-    return cached.value;
+  if (cached) {
+    if (Date.now() < cached.expiresAt) return cached.value;
+    candleCache.delete(key);
   }
 
   const pending = inflight.get(key);
   if (pending) return pending;
 
+  const generation = cacheGeneration;
   const promise = fetchCandlesFromDb({
     ...input,
     before: alignedBefore,
     limit: normalizedLimit,
   })
     .then((result) => {
-      if (result.source === 'db') putCache(key, result);
+      if (result.source === 'db' && generation === cacheGeneration) {
+        putCache(key, result, cacheTtlFor(input.granularity, alignedBefore, result));
+      }
       return result;
     })
     .finally(() => {
-      inflight.delete(key);
+      if (generation === cacheGeneration) {
+        inflight.delete(key);
+      }
     });
 
   inflight.set(key, promise);
