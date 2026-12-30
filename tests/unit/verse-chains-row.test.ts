@@ -59,6 +59,7 @@ function renderRow(
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
+  delete (document as { visibilityState?: unknown }).visibilityState;
 });
 
 beforeEach(() => {
@@ -225,5 +226,111 @@ describe('VerseChainsRow registration poll', () => {
     });
     expect(readSpread).toHaveBeenCalledTimes(1);
     expect(screen.getByText('Spoke chains').tagName).toBe('SPAN');
+  });
+
+  it('pauses polling while hidden (0 calls over 1 hour) and resumes promptly when visible', async () => {
+    vi.useFakeTimers();
+    let visibility: DocumentVisibilityState = 'hidden';
+    Object.defineProperty(document, 'visibilityState', {
+      configurable: true,
+      get: () => visibility,
+    });
+
+    renderRow([
+      { chainId: 11155111, registered: true },
+      { chainId: 84532, registered: false },
+    ]);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(3_600_000);
+    });
+    expect(readSpread).toHaveBeenCalledTimes(0);
+
+    await act(async () => {
+      visibility = 'visible';
+      document.dispatchEvent(new Event('visibilitychange'));
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(readSpread).toHaveBeenCalledTimes(1);
+
+    // Hiding again cancels the armed timer and halts all subsequent reads.
+    await act(async () => {
+      visibility = 'hidden';
+      document.dispatchEvent(new Event('visibilitychange'));
+      await vi.advanceTimersByTimeAsync(3_600_000);
+    });
+    expect(readSpread).toHaveBeenCalledTimes(1);
+  });
+
+  it('preserves 5s cadence for the first 60s and backs off progressively over 1 hour', async () => {
+    vi.useFakeTimers();
+    renderRow([
+      { chainId: 11155111, registered: true },
+      { chainId: 84532, registered: false },
+    ]);
+
+    // First 60s: 12 polls at 5s cadence (unchanged from baseline).
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(60_000);
+    });
+    expect(readSpread).toHaveBeenCalledTimes(12);
+
+    // 60s..180s: 8 polls at 15s cadence (total 20).
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(120_000);
+    });
+    expect(readSpread).toHaveBeenCalledTimes(20);
+
+    // 180s..600s: 14 polls at 30s cadence (total 34).
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(420_000);
+    });
+    expect(readSpread).toHaveBeenCalledTimes(34);
+
+    // 600s..3600s: 50 polls at 60s cadence (total 84 over 1 hour vs 720 before).
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(3_000_000);
+    });
+    expect(readSpread).toHaveBeenCalledTimes(84);
+  });
+
+  it('never overlaps slow in-flight registration reads', async () => {
+    vi.useFakeTimers();
+    let resolveRead!: (value: { chainId: number; registered: boolean }[]) => void;
+    readSpread.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveRead = resolve;
+        }),
+    );
+
+    renderRow([
+      { chainId: 11155111, registered: true },
+      { chainId: 84532, registered: false },
+    ]);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5_000);
+    });
+    expect(readSpread).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(20_000);
+    });
+    expect(readSpread).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      resolveRead([
+        { chainId: 11155111, registered: true },
+        { chainId: 84532, registered: false },
+      ]);
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(readSpread).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5_000);
+    });
+    expect(readSpread).toHaveBeenCalledTimes(2);
   });
 });

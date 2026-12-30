@@ -95,4 +95,59 @@ describe('startLivePolling', () => {
     expect(task).not.toHaveBeenCalled();
     expect(vi.getTimerCount()).toBe(0);
   });
+
+  it('supports dynamic intervalMs backoff based on elapsed polling time', async () => {
+    const task = vi.fn(async () => undefined);
+    const stop = startLivePolling({
+      intervalMs: (elapsedMs) => (elapsedMs < 10_000 ? 5_000 : 20_000),
+      task,
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(task).toHaveBeenCalledTimes(1);
+
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(task).toHaveBeenCalledTimes(2);
+
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(task).toHaveBeenCalledTimes(3);
+
+    // At t=10s elapsedMs >= 10s, so next tick waits 20s.
+    await vi.advanceTimersByTimeAsync(19_999);
+    expect(task).toHaveBeenCalledTimes(3);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(task).toHaveBeenCalledTimes(4);
+    stop();
+  });
+
+  it('stops permanently and removes listeners when task returns false', async () => {
+    const task = vi.fn(async () => false);
+    startLivePolling({ intervalMs: 5_000, task });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(task).toHaveBeenCalledTimes(1);
+    expect(vi.getTimerCount()).toBe(0);
+
+    await vi.advanceTimersByTimeAsync(60_000);
+    setVisibility('hidden');
+    setVisibility('visible');
+    setOnline(false);
+    setOnline(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(task).toHaveBeenCalledTimes(1);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('does not arm initialDelayMs timer while hidden and resumes immediately when visible', async () => {
+    visibility = 'hidden';
+    const task = vi.fn(async () => undefined);
+    const stop = startLivePolling({ intervalMs: 5_000, initialDelayMs: 5_000, task });
+    expect(vi.getTimerCount()).toBe(0);
+
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(task).not.toHaveBeenCalled();
+
+    setVisibility('visible');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(task).toHaveBeenCalledTimes(1);
+    stop();
+  });
 });
