@@ -65,6 +65,17 @@ const nextConfig: NextConfig = {
         source: '/fonts/noto-sc-subset-chars.json',
         headers: [{ key: 'Cache-Control', value: 'public, max-age=0, must-revalidate' }],
       },
+      ...['/brand/:path*', '/tokens/:path*', '/chains/:path*', '/nav/:path*', '/login/:path*'].map(
+        (source) => ({
+          source,
+          headers: [
+            {
+              key: 'Cache-Control',
+              value: 'public, max-age=86400, stale-while-revalidate=604800',
+            },
+          ],
+        }),
+      ),
     ];
   },
 };
