@@ -166,9 +166,11 @@ export function handleProtocolFeeCollected(event: HookProtocolFeeCollected): voi
 }
 
 export function handlePoolSwap(event: PoolManagerSwap): void {
+  const pool = Pool.load(poolKey(event.params.id));
   const e = new PoolSwap(scopedId(event.params.id.toHexString() + '-swap', event));
   e.chainId = chainIdInt();
   e.poolId = event.params.id;
+  e.verseId = pool !== null ? pool.verseId : null;
   e.sender = event.params.sender;
   e.amount0 = event.params.amount0;
   e.amount1 = event.params.amount1;
@@ -176,13 +178,15 @@ export function handlePoolSwap(event: PoolManagerSwap): void {
   e.liquidity = event.params.liquidity;
   e.tick = BigInt.fromI32(event.params.tick);
   e.fee = BigInt.fromI32(event.params.fee);
+  e.blockNumber = event.block.number;
+  e.logIndex = event.logIndex.toI32();
+  e.swapKey = event.block.number.times(BigInt.fromI32(1000000)).plus(event.logIndex);
   e.blockTimestamp = event.block.timestamp;
   e.tx = event.transaction.hash;
   e.save();
 
   // Live price + hourly volume rollup for the main pool. The card's 24h volume sums the last
   // 24 buckets; raw swap history stays immutable and is never aggregated at request time.
-  const pool = Pool.load(poolKey(event.params.id));
   if (pool === null) return;
   // Only the main pool (memecoin/uAsset) feeds the card's price and 24h volume. Auxiliary
   // POL/PT pools carry no verseId, so skipping them avoids an entity write on every swap

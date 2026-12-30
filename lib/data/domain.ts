@@ -202,6 +202,32 @@ export type ParticipationOptions = {
 
 export type Candle = { t: string; o: number; h: number; l: number; c: number; v: number };
 
+export type CandleGranularity = '1m' | '5m' | '15m' | '1h' | '4h' | '1d' | '1w';
+
+export type CandleProtectionWindow = {
+  /** Unix timestamp in seconds when the 24h liquidity protection window opened. */
+  start: number;
+  /** Unix timestamp in seconds when public swaps resume (`start + 86400`). */
+  end: number;
+};
+
+export type CandleLivePool = {
+  memecoin: string;
+  uAsset: string;
+  memecoinDecimals: number;
+  uAssetDecimals: number;
+};
+
+export type CandleContext = {
+  chainId: number;
+  verseId: string;
+  defaultGranularity: CandleGranularity;
+  hasMore: boolean;
+  indexedThroughTs: number | null;
+  protectionWindow: CandleProtectionWindow | null;
+  livePool: CandleLivePool | null;
+};
+
 export type FineCandles = {
   '1m': Candle[];
   '5m': Candle[];
@@ -213,6 +239,8 @@ export type VerseTrade = {
   candles: Candle[];
   /** Fine-granularity candle samples (all granularities selectable); null=source missing */
   fineCandles: FineCandles | null;
+  /** Optional server-backed candle pagination, protection window, and live-tick metadata. */
+  candleContext?: CandleContext;
   tokenStats: {
     price: number | null;
     change24h: number | null;

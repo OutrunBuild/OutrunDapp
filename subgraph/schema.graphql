@@ -196,6 +196,9 @@ type PoolSwap @entity(immutable: true) {
   id: ID! # {chainId}-{poolId}-{blockNumber}-{logIndex}
   chainId: Int!
   poolId: Bytes!
+  # Main pool only (resolved from Pool.verseId); null for auxiliary POL/PT pools so candle
+  # ingestion can filter main-pool swaps via `verseId_not: null`.
+  verseId: BigInt @index
   sender: Bytes!
   amount0: BigInt!
   amount1: BigInt!
@@ -203,7 +206,11 @@ type PoolSwap @entity(immutable: true) {
   liquidity: BigInt!
   tick: BigInt!
   fee: BigInt!
-  blockTimestamp: BigInt!
+  blockNumber: BigInt! @index
+  logIndex: Int!
+  # Monotonic intra-chain keyset cursor: blockNumber * 1_000_000 + logIndex
+  swapKey: BigInt! @index
+  blockTimestamp: BigInt! @index
   tx: Bytes!
 }
 

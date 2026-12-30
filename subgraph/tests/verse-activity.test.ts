@@ -341,3 +341,36 @@ test('swaps never touch lastActivityAt — hourly buckets carry swap activity', 
   swap(ONE_E18, PRICE2, DAY0.plus(HOUR), 3);
   assert.fieldEquals('Verse', verseRowId(), 'lastActivityAt', DAY0.toString());
 });
+
+test('main-pool PoolSwap stamps verseId, blockNumber, and logIndex for incremental candle sync', () => {
+  begin();
+  registerVerse(DAY0);
+  deployMainPool(DAY0);
+  const event = newTypedMockEventWithParams<PoolManagerSwap>([
+    new ethereum.EventParam('id', ethereum.Value.fromFixedBytes(POOL_ID)),
+    new ethereum.EventParam('sender', ethereum.Value.fromAddress(USER)),
+    new ethereum.EventParam('amount0', ethereum.Value.fromSignedBigInt(FIVE_E18)),
+    new ethereum.EventParam('amount1', ethereum.Value.fromSignedBigInt(FIVE_E18.neg())),
+    new ethereum.EventParam('sqrtPriceX96', ethereum.Value.fromUnsignedBigInt(PRICE1)),
+    new ethereum.EventParam('liquidity', ethereum.Value.fromUnsignedBigInt(BigInt.fromI32(0))),
+    new ethereum.EventParam('tick', ethereum.Value.fromI32(1)),
+    new ethereum.EventParam('fee', ethereum.Value.fromI32(0)),
+  ]);
+  event.address = POOL_MANAGER;
+  event.block.number = BigInt.fromI32(123456);
+  event.block.timestamp = DAY0.plus(BigInt.fromI32(120));
+  event.logIndex = BigInt.fromI32(7);
+  handlePoolSwap(event);
+
+  const swapId =
+    CHAIN_ID +
+    '-' +
+    POOL_ID.toHexString() +
+    '-swap-' +
+    event.transaction.hash.toHexString() +
+    '-7';
+  assert.fieldEquals('PoolSwap', swapId, 'verseId', VEE_ID.toString());
+  assert.fieldEquals('PoolSwap', swapId, 'blockNumber', '123456');
+  assert.fieldEquals('PoolSwap', swapId, 'logIndex', '7');
+  assert.fieldEquals('PoolSwap', swapId, 'swapKey', '123456000007');
+});

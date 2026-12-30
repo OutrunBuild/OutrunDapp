@@ -24,7 +24,7 @@
 | 推荐返佣 | 推荐码/链接携带（返佣归属展示）。**未实装**：返佣展示不在本期；referral 机制见 surface.referral 与 source-map source.memeverse.referral，前端待对齐新 Registry 接口 |
 | 代币统计条 | 市值/流动性/24h 成交量/持有人数/总供应（Graph+主池价计算）——memecoin 交易信任信号 |
 | 合约地址 | CA 地址+复制按钮（图表区下方） |
-| K 线图 | Memecoin/uAsset 主池价格 K 线（OHLC）：粒度切换（7 档，含 15m/4h/1w）；保护窗区间标注为暂停交易段=未实装规范项（窗口内无成交）；成交懒加载；reduced-motion 下无动画只静态渲染；当前数据层 `candles=[]`、`fineCandles=null`（Graph 聚合未接线），无数据时不渲染蜡烛 |
+| K 线图 | Memecoin/uAsset 主池价格 K 线（OHLC）：`OutrunBackend` 独立 `candle` lane 每 30s 按 `swapKey` 键集分页与整分钟边界回扫拉取 Subgraph 主池 `PoolSwap`，单事务对账写入 `verse_candle_1m`（30 天滚窗）与 `verse_candle_1h`（永久归档，含 `uasset_decimals`），经 `CandleRepository`（有界倒序索引扫描、步长对齐 `before`、规范化 `limit`、只返回真实非空桶）+ `GET /api/verses/[chainId]/[verseId]/candles` 分页提供；7 档粒度切换（`1m/5m/15m/1h/4h/1d/1w`，初始粒度按开池时长自适应 `<6h→1m` / `6h-3d→15m` / `>3d→1h`）+ 向左滚动服务端分页；保护窗 `[unlockedAt, +24h)` 由 SSR 权威下发并以 `ProtectionWindowPrimitive` 二分插值半透明竖带标注；每 10s 浏览器只读 RPC 通过 `series.update()` 增量刷新当前最后一根蜡烛并每 30s 静默合并服务端权威尾桶（`prefers-reduced-motion` 与活跃保护窗内停用）；无数据时不渲染蜡烛 |
 | 池信息卡 | 四池概览（TVL/24h 量）；**池卡 APR=7 天 LP 费用年化**：子图 lp 费用 7 天窗口逐池逐币求和（`getPoolLpFeesSince`，币对发现池、5 分钟桶化窗口沿金库 APR 同惯例；读取=小时桶实体 `PoolFeeHourData` 优先（索引时聚合、O(窗口) 行），子图未部署该实体时自动回退窗口内 `PoolFee(kind=lp)` 原始事件分页（O(事件)、25 页上限），实体部署后不再使用该回退）÷ 本池 TVL（两侧同 uAsset 计价，无需 USD 样本）×365/7（`poolFeeApr7d`）；窗口无费用=诚实 0%，子图失败/池无行=槽位不渲染；币价不可得=整槽 null（部分费用和不得冒充 APR）；分子=LP 实得份额（费用 65/35 分账中 LP 恒得 65%——source-map source.memeverse.referral），非毛费用；窗口内费用按当前池价折算（市场通行近似，子图无逐事件 USD 计价）；24h 量仍空槽（等索引化 PoolSwap 历史） |
 
 桌面：Swap+K 线左（大）+池信息右；流动性 Tab 切换。移动：Tab（Swap/流动性/池信息）纵排，K 线 390px 折叠展开。密度=高（全站密度天花板之一，交易台密度允许）。

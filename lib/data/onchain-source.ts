@@ -9,6 +9,10 @@
 // for want of an on-chain source (claimable set comes from claim() probes).
 import type {
   Asset,
+  CandleContext,
+  CandleGranularity,
+  CandleProtectionWindow,
+  FineCandles,
   GovernanceState,
   Participation,
   ParticipationOptions,
@@ -29,6 +33,11 @@ import type { CreateConfig, Faucet, Referral } from './view-models';
 import type { DataResult } from '@/lib/data/repository';
 import { getOnchainRepository } from '@/lib/data/repository';
 import { getMetricTotals } from '@/lib/data/metrics-repository';
+import {
+  getVerseCandles,
+  pickDefaultGranularity,
+  type CandlePageResult,
+} from '@/lib/data/candle-repository';
 import {
   buildStakingApr,
   buildStakingAprFromVaultState,
@@ -69,7 +78,8 @@ import {
 import { executorRewardRateSlot } from '@/lib/web3/claim-slots';
 
 // 24h liquidity protection window — single source in lib/data/types (client-safe)
-export { PROTECTION_WINDOW_MS } from '@/lib/data/types';
+import { PROTECTION_WINDOW_MS } from '@/lib/data/types';
+export { PROTECTION_WINDOW_MS };
 
 const rpc = () => getOnchainRepository();
 const graph = () => getGraphRepository();
@@ -2733,6 +2743,8 @@ function buildVerseTrade(
   uAssetUsd: number | null,
   omniSupply: bigint | null,
   poolFees: Map<string, Map<string, bigint>> | null = null,
+  candlePage: CandlePageResult | null = null,
+  candleContext?: CandleContext,
 ): VerseTrade {
   const legOf = (kind: PoolKind) => comp.legs.find((leg) => leg.kind === kind)!;
   const dec = (kind: VerseTokenKind) => comp.decimals[comp.tokens[kind].toLowerCase()] ?? 18;
@@ -2833,9 +2845,22 @@ function buildVerseTrade(
       quoteSymbol: symbolOf(quoteKind),
     };
   });
+  const initialCandles = candlePage?.candles ?? [];
+  const defaultGranularity = candleContext?.defaultGranularity ?? '1h';
+  const isFineDefault =
+    defaultGranularity === '1m' || defaultGranularity === '5m' || defaultGranularity === '15m';
+  const fineCandles: FineCandles | null =
+    isFineDefault && initialCandles.length > 0
+      ? {
+          '1m': defaultGranularity === '1m' ? initialCandles : [],
+          '5m': defaultGranularity === '5m' ? initialCandles : [],
+          '15m': defaultGranularity === '15m' ? initialCandles : [],
+        }
+      : null;
   return {
-    candles: [],
-    fineCandles: null,
+    candles: isFineDefault ? [] : initialCandles,
+    fineCandles,
+    ...(candleContext ? { candleContext } : {}),
     tokenStats: {
       price: priceMeme,
       change24h: null,
@@ -2851,6 +2876,23 @@ function buildVerseTrade(
     },
     pools,
   };
+}
+
+async function resolveCandleProtectionWindow(
+  verse: Verse,
+  chainId: number,
+): Promise<CandleProtectionWindow | null> {
+  const durationSec = Math.floor(PROTECTION_WINDOW_MS / 1000);
+  if (verse.unlockedAt) {
+    const parsed = Math.floor(Date.parse(verse.unlockedAt) / 1000);
+    if (Number.isFinite(parsed) && parsed > 0) {
+      return { start: parsed, end: parsed + durationSec };
+    }
+  }
+  if (verse.stage !== 'unlocked' || !process.env.DATABASE_URL) return null;
+  const unlockedAt = await getVerseUnlockedAt(chainId, BigInt(verse.id)).catch(() => null);
+  if (unlockedAt == null || unlockedAt <= 0) return null;
+  return { start: unlockedAt, end: unlockedAt + durationSec };
 }
 
 export async function getVerseTrade(
@@ -2886,18 +2928,49 @@ export async function getVerseTrade(
     });
   });
   if (!comp) return emptyVerseTrade(verse);
-  const [uAssetUsd, [omniSupply, feesR]] = await Promise.all([
+  const poolAgeSec =
+    view.endTime != null && Number(view.endTime) > 0
+      ? Math.max(0, Math.floor(Date.now() / 1000) - Number(view.endTime))
+      : null;
+  const defaultGranularity: CandleGranularity = pickDefaultGranularity(poolAgeSec);
+  const protectionWindow = await resolveCandleProtectionWindow(verse, view.chainId);
+  const candlePromise: Promise<CandlePageResult | null> = process.env.DATABASE_URL
+    ? getVerseCandles({
+        chainId: view.chainId,
+        verseId: verse.id,
+        granularity: defaultGranularity,
+        limit: 300,
+      }).catch(() => null)
+    : Promise.resolve(null);
+  const [uAssetUsd, [omniSupply, feesR], candlePage] = await Promise.all([
     getAssetUsdPrice(verse.raiseAsset),
     early?.current()
       ? early.result
       : readTradeExtras(verse, view.chainId, comp.tokens, tradeFeeSince()),
+    candlePromise,
   ]);
+  const candleContext: CandleContext = {
+    chainId: view.chainId,
+    verseId: verse.id,
+    defaultGranularity,
+    hasMore: candlePage?.hasMore ?? false,
+    indexedThroughTs: candlePage?.indexedThroughTs ?? null,
+    protectionWindow,
+    livePool: {
+      memecoin: comp.tokens.memecoin,
+      uAsset: comp.tokens.uAsset,
+      memecoinDecimals: comp.decimals[comp.tokens.memecoin.toLowerCase()] ?? 18,
+      uAssetDecimals: comp.decimals[comp.tokens.uAsset.toLowerCase()] ?? 18,
+    },
+  };
   return buildVerseTrade(
     verse,
     comp,
     uAssetUsd,
     omniSupply,
     feesR.status === 'ok' ? feesR.data : null,
+    candlePage,
+    candleContext,
   );
 }
 

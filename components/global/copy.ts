@@ -1039,6 +1039,7 @@ const en = {
       ohlc: { open: 'O', high: 'H', low: 'L', close: 'C' },
       chartAlt: 'candlestick chart',
       vol: 'Vol',
+      protectionPaused: 'Protection window — swaps paused',
       // —— Swap ——
       swapTitle: 'Swap',
       swapPay: 'Pay',
@@ -2458,6 +2459,7 @@ const zh: typeof en = {
       ohlc: { open: '开', high: '高', low: '低', close: '收' },
       chartAlt: 'K 线图',
       vol: '量',
+      protectionPaused: '保护窗 · 暂停公开兑换',
       swapTitle: '兑换',
       swapPay: '支付',
       swapReceive: '接收',

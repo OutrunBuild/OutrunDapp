@@ -55,6 +55,41 @@
       "id": "text",
       "beat_at": "timestamp with time zone",
       "note": "text"
+    },
+    "verse_candle_1m": {
+      "chain_id": "integer",
+      "verse_id": "numeric(78,0)",
+      "bucket_start": "timestamp with time zone",
+      "open_price": "double precision",
+      "high_price": "double precision",
+      "low_price": "double precision",
+      "close_price": "double precision",
+      "volume_uasset": "numeric(78,0)",
+      "uasset_decimals": "smallint",
+      "swap_count": "integer",
+      "first_swap_key": "bigint",
+      "last_swap_key": "bigint"
+    },
+    "verse_candle_1h": {
+      "chain_id": "integer",
+      "verse_id": "numeric(78,0)",
+      "bucket_start": "timestamp with time zone",
+      "open_price": "double precision",
+      "high_price": "double precision",
+      "low_price": "double precision",
+      "close_price": "double precision",
+      "volume_uasset": "numeric(78,0)",
+      "uasset_decimals": "smallint",
+      "swap_count": "integer",
+      "first_swap_key": "bigint",
+      "last_swap_key": "bigint"
+    },
+    "candle_sync_state": {
+      "chain_id": "integer",
+      "last_block_number": "bigint",
+      "last_log_index": "integer",
+      "last_swap_ts": "bigint",
+      "updated_at": "timestamp with time zone"
     }
   }
 }

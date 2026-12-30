@@ -150,8 +150,10 @@ export async function VerseTradeDesk({
             </div>
           </div>
           <CandleChart
+            key={`${trade.candleContext?.chainId ?? 'local'}:${trade.candleContext?.verseId ?? verse.id}`}
             candles={trade.candles}
             fineCandles={trade.fineCandles}
+            candleContext={trade.candleContext}
             locale={locale}
             pairLabel={verse.raiseAsset ? `${verse.symbol}/${verse.raiseAsset}` : verse.symbol}
             header={
