@@ -4,27 +4,25 @@
 // Amounts are bigint base units; the dialogs convert display strings before calling in.
 import { encodeFunctionData, type Hex } from 'viem';
 
-import {
-  erc20ReadAbi,
-  faucetAbi,
-  hookAbi,
-  incentivizerAbi,
-  interoperationAbi,
-  launcherAbi,
-  outrunRouterAbi,
-  polendAbi,
-  psmAbi,
-  referralRegistryAbi,
-  registrarOmnichainAbi,
-  registrationCenterAbi,
-  splitterAbi,
-  stakingPositionAbi,
-  swapRouterAbi,
-  uAssetOftAbi,
-  yieldVaultAbi,
-  ytFlashRouterAbi,
-  usrVaultAbi,
-} from './abis';
+import { erc20ReadAbi } from './abis/erc20-read';
+import { faucetAbi } from './abis/faucet';
+import { hookAbi } from './abis/hook';
+import { incentivizerAbi } from './abis/incentivizer';
+import { interoperationAbi } from './abis/interoperation';
+import { launcherAbi } from './abis/launcher';
+import { outrunRouterAbi } from './abis/outrun-router';
+import { polendAbi } from './abis/polend';
+import { psmAbi } from './abis/psm';
+import { referralRegistryAbi } from './abis/referral-registry';
+import { registrarOmnichainAbi } from './abis/registrar-omnichain';
+import { registrationCenterAbi } from './abis/registration-center';
+import { splitterAbi } from './abis/splitter';
+import { stakingPositionAbi } from './abis/staking-position';
+import { swapRouterAbi } from './abis/swap-router';
+import { uAssetOftAbi } from './abis/u-asset-oft';
+import { usrVaultAbi } from './abis/usr-vault';
+import { yieldVaultAbi } from './abis/yield-vault';
+import { ytFlashRouterAbi } from './abis/yt-flash-router';
 import { buildSessionBatch, encodeKernelExecute, type BatchExecution } from './kernel';
 
 export type { BatchExecution };

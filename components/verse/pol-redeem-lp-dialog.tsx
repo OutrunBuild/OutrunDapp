@@ -22,7 +22,7 @@ import {
   buildSessionWrite,
   redeemMemecoinLiquidityCall,
 } from '@/lib/web3/session-actions'
-import { swapRouterAbi } from '@/lib/web3/abis'
+import { swapRouterAbi } from '@/lib/web3/abis/swap-router'
 import { useParams } from 'next/navigation'
 import { parseVerseIdParam } from '../global/routes'
 import { useVerseExecChain } from './view-exec-chain'

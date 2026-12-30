@@ -27,7 +27,11 @@ import type {
   VerseStage,
 } from '@/lib/data/site-data'
 import { hasConfiguredUsdFeed, uAssetUsdFeedChain } from '@/lib/web3/asset-usd'
-import { erc20ReadAbi, launcherAbi, polendAbi, splitterAbi, swapRouterAbi } from '@/lib/web3/abis'
+import { erc20ReadAbi } from '@/lib/web3/abis/erc20-read'
+import { launcherAbi } from '@/lib/web3/abis/launcher'
+import { polendAbi } from '@/lib/web3/abis/polend'
+import { splitterAbi } from '@/lib/web3/abis/splitter'
+import { swapRouterAbi } from '@/lib/web3/abis/swap-router'
 import { browserReadChainIds } from '@/lib/web3/browser-rpc'
 import { getClientChainConfig } from '@/lib/web3/chains'
 import { readNativeUsdPrice } from '@/lib/web3/native-price'

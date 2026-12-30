@@ -23,7 +23,7 @@ import {
 import { getTokenDecimals, getVerseSession } from '../global/write-session'
 import { useVerseSessionPrefetchOn } from '../global/use-verse-session-prefetch'
 import { specMatches, useWritePrewarm, type PrewarmBuildCaller } from '../global/write-prewarm'
-import { swapRouterAbi } from '@/lib/web3/abis'
+import { swapRouterAbi } from '@/lib/web3/abis/swap-router'
 import { getActiveEip1193Provider, useActiveEip1193Provider } from '@/lib/web3/active-provider'
 import {
   approvalCall,

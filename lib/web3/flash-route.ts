@@ -4,7 +4,7 @@
 // never fall back to a sample price.
 import { encodeFunctionData, type Hex } from 'viem';
 
-import { swapRouterAbi } from './abis';
+import { swapRouterAbi } from './abis/swap-router';
 import { slipDown, slipUp } from './base-units';
 import type { BatchExecution } from './kernel';
 import type { SwapQuote } from './execution-reads';

@@ -1,6 +1,6 @@
 import { isAddress, isHex, padHex, type Hex } from 'viem'
 
-import { stakerAbi } from '@/lib/web3/abis'
+import { stakerAbi } from '@/lib/web3/abis/staker'
 import { getBrowserReadClient } from '@/lib/web3/browser-rpc'
 import { getClientChainConfig } from '@/lib/web3/chains'
 import { BRIDGE_DELAY_AFTER_MS, nextArrivalPollDelayMs } from '@/lib/web3/lz-arrival'

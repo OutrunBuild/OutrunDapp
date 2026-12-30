@@ -20,7 +20,7 @@ import {
 } from '@/lib/web3/execution-reads'
 import { getTokenDecimals, getVerseSession } from '../global/write-session'
 import { useVerseSessionPrefetchOn } from '../global/use-verse-session-prefetch'
-import { splitterAbi } from '@/lib/web3/abis'
+import { splitterAbi } from '@/lib/web3/abis/splitter'
 import { getActiveEip1193Provider } from '@/lib/web3/active-provider'
 import {
   approvalCall,

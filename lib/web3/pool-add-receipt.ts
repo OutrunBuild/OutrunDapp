@@ -8,7 +8,7 @@
 // pipeline (the executor hands the settled receipt's logs up); this module is pure decoding.
 import { decodeEventLog, encodeEventTopics } from 'viem';
 
-import { hookAbi } from './abis';
+import { hookAbi } from './abis/hook';
 import type { ReceiptLogView } from './transfer-receipt';
 
 /** Readable signature for test fixtures; the decode itself rides the frozen hook ABI below,

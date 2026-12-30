@@ -5,7 +5,7 @@ import { formatUnits, zeroAddress, type Hex } from 'viem'
 
 import type { ReferralHistoryPayload } from '@/lib/data/graph/referral-history'
 import type { Locale } from '@/lib/data/site-data'
-import { referralRegistryAbi } from '@/lib/web3/abis'
+import { referralRegistryAbi } from '@/lib/web3/abis/referral-registry'
 import { getActiveEip1193Provider, useActiveEip1193Provider } from '@/lib/web3/active-provider'
 import { getBrowserReadClient } from '@/lib/web3/browser-rpc'
 import { executionChainId, getClientChainConfig } from '@/lib/web3/chains'

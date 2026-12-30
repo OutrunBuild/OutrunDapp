@@ -28,7 +28,11 @@
 import { useEffect, useRef, useState } from 'react'
 import { formatUnits, type Abi, type Hex } from 'viem'
 
-import { erc20ReadAbi, psmAbi, splitterAbi, swapRouterAbi, yieldVaultAbi } from '@/lib/web3/abis'
+import { erc20ReadAbi } from '@/lib/web3/abis/erc20-read'
+import { psmAbi } from '@/lib/web3/abis/psm'
+import { splitterAbi } from '@/lib/web3/abis/splitter'
+import { swapRouterAbi } from '@/lib/web3/abis/swap-router'
+import { yieldVaultAbi } from '@/lib/web3/abis/yield-vault'
 import { getBrowserReadClient } from '@/lib/web3/browser-rpc'
 import { getClientChainConfig } from '@/lib/web3/chains'
 

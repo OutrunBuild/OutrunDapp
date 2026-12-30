@@ -30,16 +30,14 @@ import type {
   VaultRow,
   WalletAsset,
 } from '@/lib/data/site-data'
-import {
-  erc20ReadAbi,
-  incentivizerAbi,
-  launcherAbi,
-  polendAbi,
-  psmAbi,
-  stakingPositionAbi,
-  usrVaultAbi,
-  yieldVaultAbi,
-} from '@/lib/web3/abis'
+import { erc20ReadAbi } from '@/lib/web3/abis/erc20-read'
+import { incentivizerAbi } from '@/lib/web3/abis/incentivizer'
+import { launcherAbi } from '@/lib/web3/abis/launcher'
+import { polendAbi } from '@/lib/web3/abis/polend'
+import { psmAbi } from '@/lib/web3/abis/psm'
+import { stakingPositionAbi } from '@/lib/web3/abis/staking-position'
+import { usrVaultAbi } from '@/lib/web3/abis/usr-vault'
+import { yieldVaultAbi } from '@/lib/web3/abis/yield-vault'
 import { PROTECTION_WINDOW_MS } from '@/lib/data/types'
 import { browserReadChainIds } from '@/lib/web3/browser-rpc'
 

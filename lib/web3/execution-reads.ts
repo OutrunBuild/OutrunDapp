@@ -12,19 +12,17 @@ import {
   type PublicClient,
 } from 'viem';
 
-import {
-  erc20ReadAbi,
-  hookAbi,
-  hookLensAbi,
-  interoperationAbi,
-  launcherAbi,
-  polendAbi,
-  psmAbi,
-  registrarOmnichainAbi,
-  registrationCenterAbi,
-  splitterAbi,
-  swapRouterAbi,
-} from '@/lib/web3/abis';
+import { erc20ReadAbi } from '@/lib/web3/abis/erc20-read';
+import { hookAbi } from '@/lib/web3/abis/hook';
+import { hookLensAbi } from '@/lib/web3/abis/hook-lens';
+import { interoperationAbi } from '@/lib/web3/abis/interoperation';
+import { launcherAbi } from '@/lib/web3/abis/launcher';
+import { polendAbi } from '@/lib/web3/abis/polend';
+import { psmAbi } from '@/lib/web3/abis/psm';
+import { registrarOmnichainAbi } from '@/lib/web3/abis/registrar-omnichain';
+import { registrationCenterAbi } from '@/lib/web3/abis/registration-center';
+import { splitterAbi } from '@/lib/web3/abis/splitter';
+import { swapRouterAbi } from '@/lib/web3/abis/swap-router';
 import {
   encodeRegistrationFanOutMessage,
   type RegistrationQuoteShape,
