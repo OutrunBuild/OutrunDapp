@@ -93,6 +93,9 @@ const auxLpTokenCache = new Map<string, Hex>()
 
 const CHAIN_STAGES: readonly VerseStage[] = ['genesis', 'refund', 'locked', 'unlocked']
 
+/** Refocus rescans every held chain; keep rapid tab/window switches from paying it repeatedly. */
+const FOCUS_SCAN_THROTTLE_MS = 30_000
+
 /** On-chain Stage enum (IMemeverseLauncher.sol:11, getMemeverseByVerseId tuple index 5) →
  *  VerseStage; a failed or unknown read returns null and the caller falls back to the head's
  *  subgraph stage */
@@ -1813,7 +1816,7 @@ function AccountParticipations({
     const onFocus = () => {
       if (document.visibilityState !== 'visible') return
       const now = Date.now()
-      if (now - lastFocusScanRef.current < 1000) return
+      if (now - lastFocusScanRef.current < FOCUS_SCAN_THROTTLE_MS) return
       lastFocusScanRef.current = now
       setReadNonce((nonce) => nonce + 1)
     }

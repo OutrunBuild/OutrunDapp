@@ -138,6 +138,27 @@ describe('live participation scope', () => {
     expect(scans).toHaveBeenCalledTimes(4);
   });
 
+  it('throttles rapid focus/visibility rescans to one per 30s without blocking a later refocus', async () => {
+    vi.useFakeTimers();
+    try {
+      scans.mockClear();
+      render(zone());
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      const baseline = scans.mock.calls.length;
+      fireEvent.focus(window);
+      fireEvent.focus(window);
+      document.dispatchEvent(new Event('visibilitychange'));
+      expect(scans).toHaveBeenCalledTimes(baseline + 1);
+      vi.advanceTimersByTime(30_000);
+      fireEvent.focus(window);
+      expect(scans).toHaveBeenCalledTimes(baseline + 2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('hides the published total when the address is retained but no longer connected', () => {
     function Hero() {
       return createElement('span', null, useParticipationUsdTotal());
