@@ -588,26 +588,42 @@ class RpcOnchainRepository implements OnchainRepository {
             .map(([, address]) => address)
         : [];
     return this.guard(async () => {
-      const limitRaw = await port.multicall(
-        candidates.map((token) => spec(faucet.data, faucetAbi, 'tokenInfos', [token])),
-      );
+      const [limitRaw, psmState] = await (async () => {
+        const all = await port.multicall([
+          ...candidates.map((token) => spec(faucet.data, faucetAbi, 'tokenInfos', [token])),
+          ...psmStateSpecs(psm.data),
+        ]);
+        return [
+          all.slice(0, candidates.length),
+          all.slice(candidates.length) as [bigint, bigint, bigint, bigint, string, string],
+        ] as const;
+      })();
       const served = candidates.filter((_, i) => (limitRaw[i] as bigint) > 0n);
       const limits = served.map((token) => limitRaw[candidates.indexOf(token)] as bigint);
-      const metaRaw = served.length
-        ? await port.multicall(
-            served.flatMap((token) => [
-              spec(token, erc20ReadAbi, 'symbol'),
-              spec(token, erc20ReadAbi, 'name'),
-            ]),
-          )
-        : [];
-      const probes = account
-        ? await Promise.all(
-            served.map((token) =>
-              port.probe(spec(faucet.data, faucetAbi, 'claim', [token], account)),
-            ),
-          )
-        : null;
+      const [tinWad, toutWad, stockCap, netMinted, uAsset, reserve] = psmState;
+      const [metaRaw, probes, balances] = await Promise.all([
+        served.length
+          ? port.multicall(
+              served.flatMap((token) => [
+                spec(token, erc20ReadAbi, 'symbol'),
+                spec(token, erc20ReadAbi, 'name'),
+              ]),
+            )
+          : Promise.resolve([]),
+        account
+          ? Promise.all(
+              served.map((token) =>
+                port.probe(spec(faucet.data, faucetAbi, 'claim', [token], account)),
+              ),
+            )
+          : Promise.resolve(null),
+        account
+          ? port.multicall([
+              spec(uAsset, erc20ReadAbi, 'balanceOf', [account]),
+              spec(reserve, erc20ReadAbi, 'balanceOf', [account]),
+            ])
+          : Promise.resolve(null),
+      ]);
       const tokens: FaucetTokenView[] = served.map((token, i) => ({
         address: token,
         symbol: metaRaw[i * 2] as string,
@@ -615,22 +631,6 @@ class RpcOnchainRepository implements OnchainRepository {
         dailyLimit: limits[i]!,
         claimable: probes ? probes[i]!.ok : null,
       }));
-
-      const psmState = (await port.multicall(psmStateSpecs(psm.data))) as [
-        bigint,
-        bigint,
-        bigint,
-        bigint,
-        string,
-        string,
-      ];
-      const [tinWad, toutWad, stockCap, netMinted, uAsset, reserve] = psmState;
-      const balances = account
-        ? await port.multicall([
-            spec(uAsset, erc20ReadAbi, 'balanceOf', [account]),
-            spec(reserve, erc20ReadAbi, 'balanceOf', [account]),
-          ])
-        : null;
       return {
         chainId,
         faucet: faucet.data,
@@ -973,53 +973,70 @@ class RpcOnchainRepository implements OnchainRepository {
       const port = c.data.port;
       // Family binding per SP: uAsset() must equal the requested family uAsset (asset-flows source.outstake.accounting:
       // registry is chain-read, never hardcoded — a UETH verse never sees USD sources)
-      const bound = await Promise.all(
-        entries.map(async ([name, sp]) => {
-          const meta = await port.multicall([
-            spec(sp, stakingPositionAbi, 'uAsset'),
-            spec(sp, stakingPositionAbi, 'SY'),
-          ]);
-          return { name, sp, uAsset: meta[0] as string, sy: meta[1] as string };
+      const boundMeta = await port.multicall(
+        entries.flatMap(([, sp]) => [
+          spec(sp, stakingPositionAbi, 'uAsset'),
+          spec(sp, stakingPositionAbi, 'SY'),
+        ]),
+      );
+      const bound = entries.map(([name, sp], i) => ({
+        name,
+        sp,
+        uAsset: boundMeta[i * 2] as string,
+        sy: boundMeta[i * 2 + 1] as string,
+      }));
+      const kept = bound.filter((row) => row.uAsset.toLowerCase() === uAsset.toLowerCase());
+      const tokensInBySource = await Promise.all(
+        kept.map(async (source) => {
+          const tokensIn = (await port.call(spec(source.sy, syReadAbi, 'getTokensIn'))) as string[];
+          return tokensIn.filter((token) => token !== ZERO);
+        }),
+      );
+      const allTokens = tokensInBySource.flat();
+      const tokenMeta = allTokens.length
+        ? await port.multicall(
+            allTokens.flatMap((address) => [
+              spec(address, erc20ReadAbi, 'symbol'),
+              spec(address, erc20ReadAbi, 'decimals'),
+            ]),
+          )
+        : [];
+      let tokenOffset = 0;
+      const tokensBySource = tokensInBySource.map((tokensIn) =>
+        tokensIn.map((address) => {
+          const index = tokenOffset++;
+          return {
+            address,
+            symbol: tokenMeta[index * 2] as string,
+            decimals: tokenMeta[index * 2 + 1] as number,
+          };
         }),
       );
       // Sources are independent — each one's SY→tokens→previews chain closes internally — so the
       // family fans out concurrently; serial sources were the measured cold-path wall driver
       return Promise.all(
-        bound
-          .filter((row) => row.uAsset.toLowerCase() === uAsset.toLowerCase())
-          .map(async (source) => {
-            const tokensIn = (
-              (await port.call(spec(source.sy, syReadAbi, 'getTokensIn'))) as string[]
-            ).filter((token) => token !== ZERO);
-            const tokens = await Promise.all(
-              tokensIn.map(async (address) => {
-                const meta = await port.multicall([
-                  spec(address, erc20ReadAbi, 'symbol'),
-                  spec(address, erc20ReadAbi, 'decimals'),
-                ]);
-                return { address, symbol: meta[0] as string, decimals: meta[1] as number };
-              }),
-            );
-            // Anchor preview: uAsset minted for exactly one display token — the same math the UI
-            // multiplies the input by; a failed preview degrades to null (face value 1), never blocks
-            const anchored = await Promise.all(
-              tokens.map(async (token) => {
-                try {
-                  const preview = (await port.call(
-                    spec(router.data, outrunRouterAbi, 'previewStakeFromToken', [
-                      source.sp,
-                      token.address,
-                      10n ** BigInt(token.decimals),
-                    ]),
-                  )) as bigint;
-                  return { ...token, anchorValue: Number(preview) / 1e18, previewBase: preview };
-                } catch {
-                  return { ...token, anchorValue: null, previewBase: null };
-                }
-              }),
-            );
-            return { ...source, tokens: anchored };
-          }),
+        kept.map(async (source, sourceIndex) => {
+          const tokens = tokensBySource[sourceIndex] ?? [];
+          // Anchor preview: uAsset minted for exactly one display token — the same math the UI
+          // multiplies the input by; a failed preview degrades to null (face value 1), never blocks
+          const anchored = await Promise.all(
+            tokens.map(async (token) => {
+              try {
+                const preview = (await port.call(
+                  spec(router.data, outrunRouterAbi, 'previewStakeFromToken', [
+                    source.sp,
+                    token.address,
+                    10n ** BigInt(token.decimals),
+                  ]),
+                )) as bigint;
+                return { ...token, anchorValue: Number(preview) / 1e18, previewBase: preview };
+              } catch {
+                return { ...token, anchorValue: null, previewBase: null };
+              }
+            }),
+          );
+          return { ...source, tokens: anchored };
+        }),
       );
     });
   }
