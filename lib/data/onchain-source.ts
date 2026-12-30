@@ -193,10 +193,9 @@ export function invalidateVerseConfig(verseId: string): void {
   for (const key of verseTimestampCache.keys()) {
     if (key.endsWith(`:${id}`)) verseTimestampCache.delete(key);
   }
-  for (const key of versePtCache.keys()) {
-    if (key.endsWith(`:${id}`)) versePtCache.delete(key);
-  }
 }
+
+const versePtInflight = new Map<string, Promise<string | null>>();
 
 async function cachedVersePtAddress(
   chainId: number,
@@ -206,10 +205,21 @@ async function cachedVersePtAddress(
   const key = `${chainId}:${splitter.toLowerCase()}:${verseId}`;
   const cached = versePtCache.get(key);
   if (cached && cached.expiresAt > Date.now()) return cached.value;
-  const pt = unwrap(await rpc().getVersePtAddress(chainId, splitter, verseId));
-  if (!pt || pt === ZERO_ADDRESS) return null;
-  versePtCache.set(key, { value: pt, expiresAt: Date.now() + VERSE_PT_TTL_MS });
-  return pt;
+  const pending = versePtInflight.get(key);
+  if (pending) return pending;
+  const promise = rpc()
+    .getVersePtAddress(chainId, splitter, verseId)
+    .then((result) => {
+      const pt = unwrap(result);
+      if (!pt || pt === ZERO_ADDRESS) return null;
+      versePtCache.set(key, { value: pt, expiresAt: Date.now() + VERSE_PT_TTL_MS });
+      return pt;
+    })
+    .finally(() => {
+      if (versePtInflight.get(key) === promise) versePtInflight.delete(key);
+    });
+  versePtInflight.set(key, promise);
+  return promise;
 }
 
 // Seed namespace carries a schema version: a 0n leg means an honestly empty pool, never a
