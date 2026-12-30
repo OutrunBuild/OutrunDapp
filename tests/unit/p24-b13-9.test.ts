@@ -111,6 +111,7 @@ async function openAndSetDeadline(
 describe('b13-9: Add Liquidity deadline follows deadlineToNumber and gates non-whole minutes', () => {
   it("empty/'0' deadline falls back to the documented 1 minute, not 10", async () => {
     const chain = liquidityChain();
+    const before = Math.floor(Date.now() / 1000);
     const { copy, dialog } = await openAndSetDeadline(
       chain,
       createElement(PoolAddLiquidityDialog, {
@@ -123,7 +124,6 @@ describe('b13-9: Add Liquidity deadline follows deadlineToNumber and gates non-w
       }),
       '0',
     );
-    const before = Math.floor(Date.now() / 1000);
     fireEvent.click(within(dialog).getByRole('button', { name: copy.addLiquidity }));
     await waitFor(() => expect(H.specs.length).toBe(1));
     const after = Math.floor(Date.now() / 1000);
