@@ -236,6 +236,7 @@ describe('invalidateVerseConfig', () => {
     const warm = readCount();
     await warmAll(adapter);
     expect(readCount()).toEqual(warm);
+    const ptCalls = rpcMock.getVersePtAddress.mock.calls.length;
 
     seedMock.deleteSeedsMatching.mockClear();
     adapter.invalidateVerseConfig('9001');
@@ -272,6 +273,8 @@ describe('invalidateVerseConfig', () => {
     expect(after.gov).toBeGreaterThan(warm.gov);
     expect(after.stage).toBeGreaterThan(warm.stage);
     expect(after.lockedat).toBeGreaterThan(warm.lockedat);
+    // PT is deployed once and never moves: the write invalidation must not force a re-read.
+    expect(rpcMock.getVersePtAddress).toHaveBeenCalledTimes(ptCalls);
   });
 
   it('matches every surface spelling of the id and ignores unknown ids', async () => {
