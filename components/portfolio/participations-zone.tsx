@@ -1031,21 +1031,27 @@ async function scanVerseChain(
   const router = addresses.MemeverseSwapRouter as Hex | undefined
   if (!launcher || !polend) return { pieces, incomplete: true }
 
-  // Round 1 — genesis ledger: the participation basis on this chain
+  // Round 1 — genesis ledger + the launcher struct's stage/token legs: the participation
+  // basis and the stage/token truth on this chain ride one multicall.
   const ledgerCalls = scopes.flatMap(({ id }) => {
     const verseId = BigInt(id as string)
     return [
       { address: launcher, abi: launcherAbi, functionName: 'userGenesisData', args: [verseId, account] },
       { address: launcher, abi: launcherAbi, functionName: 'userPreorderData', args: [verseId, account] },
       { address: polend, abi: polendAbi, functionName: 'getUserLeveragedDebt', args: [verseId, account] },
-      { address: launcher, abi: launcherAbi, functionName: 'getUAssetByVerseId', args: [verseId] },
+      { address: launcher, abi: launcherAbi, functionName: 'getMemeverseByVerseId', args: [verseId] },
     ]
   })
   const ledgerResults = (await multicallChunked(client, ledgerCalls)) as Array<{
     status: string
     result?: unknown
   }>
-  const uAssetByVerse = scopes.map((_, index) => multicallLeg(ledgerResults[index * 4 + 3]))
+  const scopeTuples = scopes.map((_, index) =>
+    tupleArray(multicallLeg(ledgerResults[index * 4 + 3])),
+  )
+  const uAssetByVerse = scopeTuples.map((tuple) =>
+    typeof tuple[4] === 'string' ? tuple[4] : null,
+  )
   const uniqueUAssets = [
     ...new Set(
       uAssetByVerse.filter(
@@ -1054,36 +1060,25 @@ async function scanVerseChain(
     ),
   ]
   const uncachedAssets = uniqueUAssets.filter((address) => !uAssetDecimalsCache.has(address))
-  // Round 2 — stage re-read (the head's stage is a subgraph hint; the launcher struct is
-  // the truth) mixed with uncached uAsset decimals. Tuple order
-  // (IMemeverseLauncher.Memeverse, IMemeverseLauncher.sol:44-60): 4=uAsset, 5=currentStage,
-  // 7=memecoin, 8=pol — the pricing legs ride the same read for free.
-  const stageCalls = scopes.map(({ id }) => ({
-    address: launcher,
-    abi: launcherAbi,
-    functionName: 'getMemeverseByVerseId',
-    args: [BigInt(id as string)],
-  }))
-  const stageResults = (await multicallChunked(
-    client,
-    [
-      ...uncachedAssets.map((address) => ({
+  // Round 2 — only uncached uAsset decimals; every address cached means no second round.
+  if (uncachedAssets.length > 0) {
+    const decimalResults = (await multicallChunked(
+      client,
+      uncachedAssets.map((address) => ({
         address: address as Hex,
         abi: erc20ReadAbi,
         functionName: 'decimals',
       })),
-      ...stageCalls,
-    ],
-  )) as Array<{ status: string; result?: unknown }>
-  uncachedAssets.forEach((address, index) => {
-    const value = multicallLeg(stageResults[index])
-    if (typeof value === 'number') uAssetDecimalsCache.set(address, value)
-  })
+    )) as Array<{ status: string; result?: unknown }>
+    uncachedAssets.forEach((address, index) => {
+      const value = multicallLeg(decimalResults[index])
+      if (typeof value === 'number') uAssetDecimalsCache.set(address, value)
+    })
+  }
   const stageByVerse = new Map<string, VerseStage>()
   const tokensByVerse = new Map<string, { uAsset: string; memecoin: string; pol: string }>()
   scopes.forEach(({ head }, i) => {
-    const leg = multicallLeg(stageResults[uncachedAssets.length + i])
-    const tuple = leg == null ? [] : tupleArray(leg)
+    const tuple = scopeTuples[i] ?? []
     stageByVerse.set(head.id, stageFromChain(tuple[5]) ?? head.stage)
     tokensByVerse.set(head.id, {
       uAsset: typeof tuple[4] === 'string' ? tuple[4] : ZERO_ADDRESS,
@@ -1745,7 +1740,6 @@ async function scanVerseChain(
     piece.refundFlags = { normal: Boolean(genesis[1]), preorder: Boolean(preorder[2]) }
   })
   const incomplete = ledgerResults.some((slot) => slot.status !== 'success') ||
-    stageResults.some((slot) => slot.status !== 'success') ||
     voucherWiring.some(({ trio }) => trio == null) ||
     balanceResults.some((slot) => slot.status !== 'success')
   return { pieces, incomplete }

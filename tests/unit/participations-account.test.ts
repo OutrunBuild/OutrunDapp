@@ -37,6 +37,7 @@ const candidates: ParticipationCandidate[] = [
 ];
 let gate: Promise<void> | null = null;
 const scans = vi.fn();
+const scanBatches: string[][] = [];
 
 vi.mock('../../components/global/use-account-center', () => ({ useAccountCenter: () => wallet }));
 vi.mock('../../lib/web3/browser-rpc', () => ({ browserReadChainIds: () => [CHAIN] }));
@@ -45,6 +46,7 @@ vi.mock('../../components/global/wallet-provider-reader', () => ({
     addresses: { MemeverseLauncher: A, POLend: B, POLSplitter: A },
     client: {
       async multicall({ contracts }: { contracts: { functionName: string }[] }) {
+        scanBatches.push(contracts.map((contract) => contract.functionName));
         if (contracts.some((c) => c.functionName === 'userGenesisData')) scans();
         if (gate) await gate;
         const values: Record<string, unknown> = {
@@ -169,6 +171,18 @@ describe('live participation scope', () => {
     wallet.connected = false;
     view.rerender(createElement(Hero));
     expect(view.container.textContent).toBe('');
+  });
+
+  it('reads the launcher stage/token tuple in round 1 and never asks getUAssetByVerseId', async () => {
+    scanBatches.length = 0;
+    render(zone());
+    await screen.findByRole('button', { name: copy.expandEntitlements });
+    expect(scanBatches.some((batch) => batch.includes('getUAssetByVerseId'))).toBe(false);
+    expect(
+      scanBatches.some(
+        (batch) => batch.includes('userGenesisData') && batch.includes('getMemeverseByVerseId'),
+      ),
+    ).toBe(true);
   });
 
   it('does not leave presence on teardown or let a late scan restore it', async () => {
