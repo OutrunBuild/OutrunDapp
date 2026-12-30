@@ -2925,7 +2925,7 @@ export async function getVerseTrade(
       ? Math.max(0, Math.floor(Date.now() / 1000) - Number(view.endTime))
       : null;
   const defaultGranularity: CandleGranularity = pickDefaultGranularity(poolAgeSec);
-  const protectionWindow = await resolveCandleProtectionWindow(verse, view.chainId);
+  const protectionWindowPromise = resolveCandleProtectionWindow(verse, view.chainId);
   const candlePromise: Promise<CandlePageResult | null> = process.env.DATABASE_URL
     ? getVerseCandles({
         chainId: view.chainId,
@@ -2934,12 +2934,13 @@ export async function getVerseTrade(
         limit: 300,
       }).catch(() => null)
     : Promise.resolve(null);
-  const [uAssetUsd, [omniSupply, feesR], candlePage] = await Promise.all([
+  const [uAssetUsd, [omniSupply, feesR], candlePage, protectionWindow] = await Promise.all([
     getAssetUsdPrice(verse.raiseAsset),
     early?.current()
       ? early.result
       : readTradeExtras(verse, view.chainId, comp.tokens, tradeFeeSince()),
     candlePromise,
+    protectionWindowPromise,
   ]);
   const candleContext: CandleContext = {
     chainId: view.chainId,
