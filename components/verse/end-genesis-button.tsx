@@ -99,9 +99,16 @@ export function EndGenesisButton({
     // back to gated (the tick below only starts while gated, so it cannot correct this itself).
     setNow(Date.now())
     if (canTrigger) return
-    const id = setInterval(() => setNow(Date.now()), 1000)
-    return () => clearInterval(id)
-  }, [canTrigger])
+    const deadlineTimer = setTimeout(
+      () => setNow(Date.now()),
+      Math.max(0, endsAtMs - Date.now()),
+    )
+    const id = setInterval(() => setNow(Date.now()), 30_000)
+    return () => {
+      clearTimeout(deadlineTimer)
+      clearInterval(id)
+    }
+  }, [canTrigger, endsAtMs])
   // Countdown label runs only while the button is actually GATED — a Fast verse that met
   // a threshold is triggerable before the deadline and shows the action text, not a
   // countdown. The date just left the stats card, so the gated button is the only place

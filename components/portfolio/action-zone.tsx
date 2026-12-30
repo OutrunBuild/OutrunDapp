@@ -61,16 +61,44 @@ function DeadlineClock({
     deadlineMs != null && Number.isFinite(deadlineMs) ? deadlineMs - remainingMs : null,
   )
   const [elapsed, setElapsed] = useState(0)
-  useEffect(() => {
-    const start = Date.now()
-    const id = setInterval(() => setElapsed(Date.now() - start), 1000)
-    return () => clearInterval(id)
-  }, [])
   const origin = originRef.current
   const left =
     origin == null || deadlineMs == null
       ? Math.max(0, remainingMs - elapsed)
       : Math.max(0, deadlineMs - origin - elapsed)
+  const done = left <= 0
+  useEffect(() => {
+    if (done) return
+    const start = Date.now()
+    let id: ReturnType<typeof setInterval> | null = null
+    const startTicking = () => {
+      if (id == null) id = setInterval(() => setElapsed(Date.now() - start), 1000)
+    }
+    const stopTicking = () => {
+      if (id != null) {
+        clearInterval(id)
+        id = null
+      }
+    }
+    if (typeof document === 'undefined' || document.visibilityState !== 'hidden') startTicking()
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') {
+        stopTicking()
+      } else {
+        setElapsed(Date.now() - start)
+        startTicking()
+      }
+    }
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', onVisibility)
+    }
+    return () => {
+      stopTicking()
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', onVisibility)
+      }
+    }
+  }, [done])
   const pad = (n: number) => String(n).padStart(2, '0')
   const time = `${pad(Math.floor(left / HOUR_MS))}:${pad(Math.floor((left % HOUR_MS) / 60_000))}:${pad(Math.floor((left % 60_000) / 1000))}`
   return <span data-numeric>{template.replace('{t}', time)}</span>

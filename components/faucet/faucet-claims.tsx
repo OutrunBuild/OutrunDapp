@@ -258,9 +258,27 @@ export function FaucetClaims({ locale, faucet }: { locale: Locale; faucet: Fauce
   useEffect(() => {
     if (!hasCooldown && !hasOnchainCooldown) return
     const start = Date.now()
-    const id = setInterval(() => setElapsedMs(Date.now() - start), 1000)
-    return () => clearInterval(id)
-  }, [hasCooldown, hasOnchainCooldown])
+    const deadlines = [
+      ...faucet.tokens
+        .map((token) => token.cooldownRemainingMs)
+        .filter((remaining): remaining is number => remaining != null && remaining > 0)
+        .map((remaining) => start + remaining),
+      ...Object.values(readyAt).filter((value): value is number => value != null && value > start),
+    ]
+    const earliest = deadlines.length > 0 ? Math.min(...deadlines) : null
+    const deadlineTimer =
+      earliest == null
+        ? null
+        : setTimeout(
+            () => setElapsedMs(Date.now() - start),
+            Math.max(0, earliest - Date.now()),
+          )
+    const id = setInterval(() => setElapsedMs(Date.now() - start), 30_000)
+    return () => {
+      if (deadlineTimer != null) clearTimeout(deadlineTimer)
+      clearInterval(id)
+    }
+  }, [hasCooldown, hasOnchainCooldown, faucet.tokens, readyAt])
 
   // Splitting swapFrom's {a} placeholder; parts are trimmed because every gap around the
   // inline USDC unit comes from .fc-claims__from's flex gap — the copy's own typographic
