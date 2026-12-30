@@ -86,7 +86,7 @@ export async function loadVerseTabData(input: unknown, tab: unknown): Promise<Ve
       return null;
     const [trade, polPosition, staking, governance, pendingProtocolFees, uAssetUsd] =
       await Promise.all([
-        getVerseTrade(verse.id, chainId, verse),
+        getVerseTrade(verse.id, chainId, verse, { includeCandles: false }),
         getPolPosition(verse.id, chainId, verse),
         key === 'vault' ? getStaking(verse.id, chainId, verse) : null,
         key === 'dao' ? getGovernanceState(verse.id, chainId, verse) : null,
