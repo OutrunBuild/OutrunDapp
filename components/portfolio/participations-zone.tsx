@@ -17,7 +17,7 @@
 import Link from 'next/link'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { ChevronDown, Info } from 'lucide-react'
-import { formatUnits, parseAbi, type Hex } from 'viem'
+import { formatUnits, type Hex } from 'viem'
 
 import type {
   ParticipationChainPosition,
@@ -69,6 +69,7 @@ import {
 import { publishParticipationUsdTotal } from './participation-total'
 import { cachedJsonKey } from './cached-json-key'
 import { chunkedMulticall, type MulticallContract } from './chunked-multicall'
+import { rememberLeveragedYtClaimed, scanLeveragedYtClaims } from './leveraged-claim-scan'
 import { tupleArray } from './tuple-array'
 
 const GROUP_ORDER: VerseStage[] = ['genesis', 'locked', 'unlocked', 'refund']
@@ -89,10 +90,6 @@ const CLAIMABLE_LEND_STATES = new Set([2, 3])
 /** Aux-pool LP token addresses are deployment-stable per (verse, pool) — resolved once via
  *  the router view, cached for every later scan */
 const auxLpTokenCache = new Map<string, Hex>()
-
-const CLAIM_LEVERAGED_YT_EVENT = parseAbi([
-  'event ClaimLeveragedYT(uint256 indexed verseId, address indexed user, address indexed to, uint256 amount)',
-])
 
 const CHAIN_STAGES: readonly VerseStage[] = ['genesis', 'refund', 'locked', 'unlocked']
 
@@ -1248,31 +1245,30 @@ async function scanVerseChain(
       })
     })
 
-    // Leverage-claimed flag: no public getter (claimFlags is private) — one log scan per
-    // user per chain answers it for every verse; a provider-range failure leaves the flags
-    // unknown (scanOk=false → slots null, never a fabricated pending figure).
-    const leverageClaimedByVerse = new Map<string, boolean>()
-    let leverageClaimScanOk = false
-    try {
-      const resolvedChain = getClientChainConfig(chainId)
-      const deploymentBlock =
-        resolvedChain.status === 'ok' && resolvedChain.config.contracts.status === 'deployed'
-          ? BigInt(resolvedChain.config.contracts.deploymentBlock)
-          : 0n
-      const claimLogs = (await client.getLogs({
-        address: polend,
-        event: CLAIM_LEVERAGED_YT_EVENT[0],
-        args: { user: account },
-        fromBlock: deploymentBlock,
-        toBlock: 'latest',
-      } as never)) as unknown as Array<{ args: { verseId?: bigint } }>
-      claimLogs.forEach((log) => {
-        if (log.args.verseId != null) leverageClaimedByVerse.set(log.args.verseId.toString(), true)
+    // Leverage-claimed flag: no public getter (claimFlags is private) — only locked scopes with
+    // interestPaid > 0n need a ClaimLeveragedYT check; confirmed claims are one-shot and memoized,
+    // and live scans walk bounded block chunks newest-first with early stop. A provider failure
+    // leaves unresolved verses unknown (scanOk=false → slots null, never a fabricated pending figure).
+    const leverageCandidateIds = lockedScopes
+      .filter(({ id }) => {
+        const interestPaid = legsByVerse.get(id)?.interestPaid
+        return interestPaid != null && interestPaid > 0n
       })
-      leverageClaimScanOk = true
-    } catch {
-      // range/limit failure: slots stay null
-    }
+      .map(({ id }) => id)
+    const resolvedChain = getClientChainConfig(chainId)
+    const deploymentBlock =
+      resolvedChain.status === 'ok' && resolvedChain.config.contracts.status === 'deployed'
+        ? BigInt(resolvedChain.config.contracts.deploymentBlock)
+        : 0n
+    const { claimed: leverageClaimedByVerse, scanOk: leverageClaimScanOk } =
+      await scanLeveragedYtClaims({
+        chainId,
+        account,
+        polend,
+        deploymentBlock,
+        candidateVerseIds: leverageCandidateIds,
+        client,
+      })
 
     // Round 6 — pricing + memecoin balance, slot-keyed. PT rides the PT/uAsset pool market
     // price (YT = POL market − PT market, floor 0). Each verse is priced from its own
@@ -1534,7 +1530,7 @@ async function scanVerseChain(
         totalLeveragedYT: legs.totalLeveragedYT,
         totalLeveragedInterest: legs.totalLeveragedInterest,
         interestPaid: legs.interestPaid,
-        claimed: leverageClaimScanOk ? leverageClaimedByVerse.has(id) : null,
+        claimed: leverageClaimedByVerse.has(id) ? true : leverageClaimScanOk ? false : null,
         claimableState: legs.claimableState,
       })
       const shares = lpSharesByVerse.get(id) ?? { std: null, lev: null }
@@ -2150,7 +2146,19 @@ function AccountParticipations({
           locale={locale}
           open
           intent={claimIntent}
-          onSuccess={() => setReadNonce((nonce) => nonce + 1)}
+          onSuccess={() => {
+            if (
+              address != null &&
+              (claimIntent.kind === 'leveraged-yt' ||
+                claimIntent.subkinds?.includes('leveraged-yt') === true)
+            ) {
+              const claimedVerseId = parseVerseIdParam(claimIntent.verseId)
+              if (claimedVerseId != null) {
+                rememberLeveragedYtClaimed(claimIntent.chainId, address, claimedVerseId)
+              }
+            }
+            setReadNonce((nonce) => nonce + 1)
+          }}
           onDismiss={() => setClaimIntent(null)}
         />
       )}
