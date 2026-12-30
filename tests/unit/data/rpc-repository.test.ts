@@ -739,6 +739,21 @@ describe('getInterestRefundClaimed (the only on-chain record of a claimed intere
     });
   });
 
+  it('caches a confirmed true claim without re-scanning logs', async () => {
+    const { repo, port } = setup();
+    const p = port(11155111);
+    p.enqueueLogs('ClaimRefund', [{ blockNumber: 10, args: {} }]);
+    p.enqueueLogs('CreditRefunded', []);
+    await expect(repo.getInterestRefundClaimed(11155111, 9001n, ACCOUNT)).resolves.toEqual({
+      status: 'ok',
+      data: true,
+    });
+    await expect(
+      repo.getInterestRefundClaimed(11155111, 9001n, ACCOUNT.toLowerCase()),
+    ).resolves.toEqual({ status: 'ok', data: true });
+    expect(p.logSpecs).toHaveLength(2);
+  });
+
   it('a provider log-range cap degrades to rpc-error (the caller leaves the leg out)', async () => {
     const { repo, port } = setup();
     port(11155111); // no queued logs → the stub throws on getLogs

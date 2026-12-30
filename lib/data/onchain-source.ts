@@ -150,6 +150,8 @@ type ConfigEntry = {
   lastFailedAt: number | null;
 };
 const configCache = new LruMap<string, ConfigEntry>(CONFIG_CACHE_LIMIT);
+const VERSE_TIMESTAMP_TTL_MS = 24 * 60 * 60 * 1000;
+const verseTimestampCache = new Map<string, { value: number; expiresAt: number }>();
 
 /** Post-write invalidation: drop every verse-scoped config-cache group for one verse across
  *  every chain — `verse-fin|trade|split|gov|vault|stage|lockedat-<chain>-<id>` (runtime
@@ -183,6 +185,9 @@ export function invalidateVerseConfig(verseId: string): void {
   // the in-memory drop is its whole invalidation.
   for (const key of configCache.keys()) {
     if (/^verse-split-yt-\d+-/.test(key) && key.endsWith(`-${id}`)) configCache.delete(key);
+  }
+  for (const key of verseTimestampCache.keys()) {
+    if (key.endsWith(`:${id}`)) verseTimestampCache.delete(key);
   }
 }
 
@@ -3025,11 +3030,13 @@ async function readStakingApr(
  *  stage does), the subgraph log as fallback — an unreachable RPC must not take the timestamp
  *  down with it. Null = never locked on the queried chain, or both sources failed. */
 export async function getVerseLockedAt(chainId: number, verseId: bigint): Promise<number | null> {
-  return cachedConfig(`verse-lockedat-${chainId}-${verseId}`, async () => {
-    const fromChain = await rpc().getVerseLockedAt(chainId, verseId);
-    if (fromChain.status === 'ok') return fromChain.data;
-    return graph().getVerseLockedAt(chainId, verseId);
-  });
+  return cachedVerseTimestamp('locked', chainId, verseId, () =>
+    cachedConfig(`verse-lockedat-${chainId}-${verseId}`, async () => {
+      const fromChain = await rpc().getVerseLockedAt(chainId, verseId);
+      if (fromChain.status === 'ok') return fromChain.data;
+      return graph().getVerseLockedAt(chainId, verseId);
+    }),
+  );
 }
 
 /** Verse unlock (Unlocked) timestamp — the start of the 24-hour liquidity protection window.
@@ -3038,11 +3045,29 @@ export async function getVerseLockedAt(chainId: number, verseId: bigint): Promis
  *  the verse to Unlocked, which neither the struct's scheduled unlockTime nor any storage slot
  *  records (genesis.md:59). Null = never unlocked on the queried chain, or both sources failed. */
 export async function getVerseUnlockedAt(chainId: number, verseId: bigint): Promise<number | null> {
-  return cachedConfig(`verse-unlockedat-${chainId}-${verseId}`, async () => {
-    const fromChain = await rpc().getVerseUnlockedAt(chainId, verseId);
-    if (fromChain.status === 'ok') return fromChain.data;
-    return graph().getVerseUnlockedAt(chainId, verseId);
-  });
+  return cachedVerseTimestamp('unlocked', chainId, verseId, () =>
+    cachedConfig(`verse-unlockedat-${chainId}-${verseId}`, async () => {
+      const fromChain = await rpc().getVerseUnlockedAt(chainId, verseId);
+      if (fromChain.status === 'ok') return fromChain.data;
+      return graph().getVerseUnlockedAt(chainId, verseId);
+    }),
+  );
+}
+
+async function cachedVerseTimestamp(
+  kind: 'locked' | 'unlocked',
+  chainId: number,
+  verseId: bigint,
+  read: () => Promise<number | null>,
+): Promise<number | null> {
+  const key = `${kind}:${chainId}:${verseId}`;
+  const cached = verseTimestampCache.get(key);
+  if (cached && cached.expiresAt > Date.now()) return cached.value;
+  const value = await read();
+  if (value != null) {
+    verseTimestampCache.set(key, { value, expiresAt: Date.now() + VERSE_TIMESTAMP_TTL_MS });
+  }
+  return value;
 }
 
 /** Pre-entity fallback: settlement age + the share price at each window cutoff, read off the
