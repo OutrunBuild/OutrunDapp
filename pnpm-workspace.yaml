@@ -16,6 +16,10 @@ overrides:
   yaml@>=2 <2.8.3: 2.8.4
   # walletconnect pins es-toolkit 1.44.0 / 1.45.1 exactly; patched line is >=1.53.1 (GHSA-mc5p-3gj7-h877)
   es-toolkit@>=1 <1.53.1: 1.54.0
+  # react-device-detect (via @privy-io/react-auth) resolves ua-parser-js 1.0.41; patched line is >=1.0.42 (GHSA-xmcr-vgrj-vxj8)
+  ua-parser-js@>=1 <1.0.42: 1.0.42
+  # @sentry/bundler-plugins -> glob resolves minimatch 11.0.10; patched line is >=11.0.25 (GHSA-p9q2-3w37-w9wr)
+  minimatch@>=11 <11.0.25: 11.0.25
 allowBuilds:
   '@reown/appkit': false
 minimumReleaseAgeExclude:
