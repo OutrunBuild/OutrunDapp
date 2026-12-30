@@ -149,6 +149,98 @@ describe('sanitizeViolations', () => {
     });
     expect(report.body.sample).toBe('');
   });
+
+  it('drops browser-extension noise in blockedURL or sourceFile regardless of case or whitespace', () => {
+    const extensionUrls = [
+      'chrome-extension://nkbihfbeogaeaoehlefnkodbefgpgknn/inpage.js',
+      '  CHROME-EXTENSION://acmacodkjbdgmoleebolmdjonilkdbch/scripts/inpage.js  ',
+      'moz-extension://12345678-1234-1234-1234-1234567890ab/content.js',
+      'SAFARI-EXTENSION://com.wallet.extension/inject.js',
+      'safari-web-extension://abcdef01-2345-6789-abcd-ef0123456789/inpage.js',
+      'ms-browser-extension://wallet-id/inpage.js',
+      'webkit-masked-url://hidden/',
+    ];
+
+    const blockedBatch = sanitizeViolations({
+      kind: 'reporting-api',
+      items: extensionUrls.map((blockedURL) => ({
+        type: 'csp-violation',
+        body: {
+          documentURL: DOCUMENT,
+          blockedURL,
+          sourceFile: 'https://app.example.com/zh/portfolio',
+          effectiveDirective: 'script-src',
+        },
+      })),
+    });
+    expect(blockedBatch).toEqual([]);
+
+    const sourceBatch = sanitizeViolations({
+      kind: 'legacy',
+      items: extensionUrls.map((sourceFile) => ({
+        'document-uri': DOCUMENT,
+        'blocked-uri': 'inline',
+        'source-file': sourceFile,
+        'effective-directive': 'script-src',
+      })),
+    });
+    expect(sourceBatch).toEqual([]);
+  });
+
+  it('keeps genuine web violations alongside dropped extension noise', () => {
+    const genuineBlockedUrls = [
+      'https://cdn.example.com/x.js',
+      'http://insecure.example.com/y.js',
+      'inline',
+      'eval',
+      'data:text/javascript,alert(1)',
+      'blob:https://app.example.com/1234',
+      'https://app.example.com/chrome-extension:not-a-scheme',
+    ];
+
+    const reports = sanitizeViolations(
+      {
+        kind: 'reporting-api',
+        items: [
+          {
+            type: 'csp-violation',
+            body: {
+              documentURL: DOCUMENT,
+              blockedURL: 'chrome-extension://nkbihfbeogaeaoehlefnkodbefgpgknn/inpage.js',
+            },
+          },
+          ...genuineBlockedUrls.map((blockedURL) => ({
+            type: 'csp-violation',
+            body: {
+              documentURL: DOCUMENT,
+              blockedURL,
+              sourceFile: 'https://app.example.com/_next/static/app.js',
+            },
+          })),
+          {
+            type: 'csp-violation',
+            body: {
+              documentURL: DOCUMENT,
+              blockedURL: 'inline',
+              sourceFile: 'moz-extension://uuid/content.js',
+            },
+          },
+        ],
+      },
+      'https://app.example.com',
+    );
+
+    expect(reports).toHaveLength(genuineBlockedUrls.length);
+    expect(reports.map((entry) => entry.body.blockedURL)).toEqual([
+      'https://cdn.example.com/x.js',
+      'http://insecure.example.com/y.js',
+      'inline',
+      'eval',
+      'data:',
+      'blob:',
+      'https://app.example.com/chrome-extension:not-a-scheme',
+    ]);
+  });
 });
 
 describe('serverDsn', () => {
