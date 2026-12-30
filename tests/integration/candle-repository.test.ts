@@ -8,7 +8,7 @@
 import { Pool } from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
-import { getVerseCandles } from '../../lib/data/candle-repository';
+import { clearCandleCache, getVerseCandles } from '../../lib/data/candle-repository';
 
 const DATABASE_URL_TEST = process.env.DATABASE_URL_TEST ?? '';
 
@@ -75,6 +75,7 @@ describe.skipIf(!DATABASE_URL_TEST)('candle-repository (real Postgres)', () => {
   });
 
   beforeEach(async () => {
+    clearCandleCache();
     await adminPool.query('TRUNCATE verse_candle_1m, verse_candle_1h, candle_sync_state');
   });
 
