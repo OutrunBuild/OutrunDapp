@@ -71,6 +71,19 @@ export type VerseSummaryView = {
   participantCount: number;
 };
 
+/** Lean chain-wide identity used by the portfolio ledger scans; no totals, metadata, or
+ *  per-chain coin addresses beyond the raise asset. */
+export type VerseHeadView = {
+  chainId: number;
+  verseId: bigint;
+  name: string;
+  symbol: string;
+  stage: VerseSummaryView['stage'];
+  uAsset: string;
+  endTime: bigint;
+  unlockTime: bigint;
+};
+
 /** Display fields one discovery card needs from Graph. Batched by `verseId_in` so a DB-ranked
  *  page hydrates with one request per chain instead of one point read per id. */
 export type VerseCardView = {
@@ -187,6 +200,12 @@ const VERSE_AGGREGATE_QUERY = `query VerseAggregates {
   ${META_FRAGMENT}
 }`;
 
+const VERSE_SCAN_HEADS_QUERY = `query VerseScanHeads {
+  verses(first: 1000, orderBy: verseId) {
+    verseId name symbol stage uAsset endTime unlockTime
+  }
+}`;
+
 /** Null-totals rows only (hasStoredTotals: null is "unknown", never "zero raised") — a state
  * only a schema-validating endpoint can produce (mid-redeploy window); an old deployment
  * fails validation on the totals fields outright and the chain degrades to unavailable, same
@@ -205,6 +224,16 @@ type VersePageRow = VerseRow & {
   totalLeveragedDebt?: string | null;
   totalPreorderFunds?: string | null;
   participantCount?: number | null;
+};
+
+type VerseHeadRow = {
+  verseId: string;
+  name: string;
+  symbol: string;
+  stage: string;
+  uAsset: string;
+  endTime: string;
+  unlockTime: string;
 };
 
 type VersePageData = {
@@ -394,6 +423,7 @@ export type VerseListOrder = {
 
 export interface GraphOnchainRepository {
   getVerseSummaries(chainId: number): Promise<DataResult<VerseSummaryView[]>>;
+  getVerseHeads(chainId: number): Promise<DataResult<VerseHeadView[]>>;
   getVerseDetail(chainId: number, verseId: bigint): Promise<DataResult<VerseSummaryView | null>>;
   getVersePage(
     chainId: number,
@@ -514,6 +544,7 @@ export const LIST_DOC_PREFIXES: readonly string[] = [
   // No argument list: a document that takes no variables has no `(` after its name, so the
   // prefix must stop at the name (an entry with `(` never matches the cache key).
   'query VerseAggregates',
+  'query VerseScanHeads',
   'query VersePageRows(',
   'query VerseRaisedSums(',
   'query VerseParticipationLegs(',
@@ -773,6 +804,27 @@ class GraphRepository implements GraphOnchainRepository {
     const sums = await this.loadLegSums(chainId, verses);
     if (sums.status !== 'ok') return sums;
     return ok(verses.map((verse) => toSummaryView(chainId, verse, sums.data.get(verse.verseId))));
+  }
+
+  async getVerseHeads(chainId: number): Promise<DataResult<VerseHeadView[]>> {
+    const r = await this.querySilently<{ verses: VerseHeadRow[] }>(
+      chainId,
+      VERSE_SCAN_HEADS_QUERY,
+      {},
+    );
+    if (r.status !== 'ok') return r;
+    return ok(
+      r.data.verses.map((verse) => ({
+        chainId,
+        verseId: BigInt(verse.verseId),
+        name: verse.name,
+        symbol: verse.symbol,
+        stage: verse.stage as VerseHeadView['stage'],
+        uAsset: verse.uAsset,
+        endTime: BigInt(verse.endTime),
+        unlockTime: BigInt(verse.unlockTime),
+      })),
+    );
   }
 
   async getVerseDetail(

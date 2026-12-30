@@ -1,7 +1,6 @@
 import {
   getAssetUsdPrice,
   getCdpPositions,
-  getChainVerses,
   getChains,
   getConnectedAccount,
   getPsmPair,
@@ -12,6 +11,7 @@ import {
   getUsrSavings,
   getVaultRows,
   getParticipationRows,
+  getPortfolioVerseHeads,
   getVerse,
   getWalletAssets,
   type Locale,
@@ -26,7 +26,6 @@ import { portfolioConnectedView } from './portfolio-connected-view'
 import type { ProtectionExitContext } from './protection-exit-dialog'
 import { protectionExitKey } from './protection-exit-key'
 import type { AssetRowView } from './assets-zone'
-import { verseScanHeads } from './verse-scan-heads'
 
 /**
  * /portfolio, four sections: (1) to-do (only overdue items with consequences,
@@ -77,7 +76,7 @@ export async function PortfolioPage({ locale }: { locale: Locale }) {
     vaultRows,
     cdpPositions,
     participationRows,
-    chainVerses,
+    verseHeads,
   ] = await Promise.all([
     getDisplayAccount(),
     getPortfolioSignals(),
@@ -95,7 +94,7 @@ export async function PortfolioPage({ locale }: { locale: Locale }) {
     getVaultRows(),
     getCdpPositions(),
     getParticipationRows(),
-    getChainVerses(),
+    getPortfolioVerseHeads(),
   ])
   const chains = allChains
     .filter((chain) => chain.env === 'testnet')
@@ -153,8 +152,7 @@ export async function PortfolioPage({ locale }: { locale: Locale }) {
   // stage (genesis/locked/unlocked), and the ledger probe walks the same heads for the vault
   // clusters and refund legs of settled verses (stage on the head is a subgraph hint — the
   // probe re-reads the struct before trusting it). One head per (verse, chain) row — user
-  // ledgers are chain-local, so each row scans on its own chain (verseScanHeads).
-  const verseHeads = verseScanHeads(chainVerses)
+  // ledgers are chain-local, so each row scans on its own chain.
   const hasZoneData =
     actions.length > 0 ||
     assets.length > 0 ||

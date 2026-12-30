@@ -231,6 +231,27 @@ describe('① silent degrade: index lag never changes the payload', () => {
     const serialized = JSON.stringify(r, (_k, v) => (typeof v === 'bigint' ? v.toString() : v));
     expect(serialized).not.toMatch(/lag|degrad|stale|sync|pending|outofdate/i);
   });
+
+  it('getVerseHeads selects only portfolio scan fields and skips aggregate totals', async () => {
+    const { repo, port } = setup();
+    const r = await repo.getVerseHeads(421614);
+    expect(r.status).toBe('ok');
+    if (r.status !== 'ok') return;
+    expect(r.data).toEqual([
+      {
+        chainId: 421614,
+        verseId: 1n,
+        name: 'Moon',
+        symbol: 'MOON',
+        stage: 'genesis',
+        uAsset: '0xuusd',
+        endTime: 1770000000n,
+        unlockTime: 1801536000n,
+      },
+    ]);
+    expect(port.requests[0]!.document).toContain('query VerseScanHeads');
+    expect(port.requests[0]!.document).not.toContain('totalGenesisFunds');
+  });
 });
 
 describe('② RPC-authoritative fields never come from the graph', () => {

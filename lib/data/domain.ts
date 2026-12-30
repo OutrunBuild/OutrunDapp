@@ -6,6 +6,23 @@ import type { StakingApr } from './staking-apr';
 import type { SourceRecord } from './view-models';
 import type { VerseStage } from './types';
 
+/** Minimal chain-scoped verse identity needed by the portfolio ledger scans. The server maps
+ *  the lean subgraph query straight to this shape; personal ledgers are chain-local, so each
+ *  head keeps the row's own execution chain. */
+export type VerseHead = {
+  id: string;
+  symbol: string;
+  name: string;
+  stage: VerseStage;
+  raiseAsset: string | null;
+  endsAt: string | null;
+  /** Genesis deadline + 365d fixed lockup = projected unlock date for locked rows */
+  unlockAt: string | null;
+  unlockedAt: string | null;
+  /** The chain this row's local user ledgers live on — the scans read a verse ON this chain */
+  execChain: number;
+};
+
 export type { StakingApr, StakingAprValue, StakingAprWindow } from './staking-apr';
 export {
   NATIVE_USD_FEED_CHAIN,

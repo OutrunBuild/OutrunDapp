@@ -50,9 +50,21 @@ vi.mock('@/lib/data/site-data', async (importOriginal) => {
       reads.calls.push(`getAssetUsdPrice:${symbol}`);
       return symbol === 'UUSD' ? 1 : symbol === 'UETH' ? 2500 : null;
     },
-    getChainVerses: async () => {
-      reads.calls.push('getChainVerses');
-      return [verse];
+    getPortfolioVerseHeads: async () => {
+      reads.calls.push('getPortfolioVerseHeads');
+      return [
+        {
+          id: verse.id,
+          symbol: verse.symbol,
+          name: verse.name,
+          stage: verse.stage,
+          raiseAsset: verse.raiseAsset,
+          endsAt: verse.endsAt,
+          unlockAt: verse.unlockTimeAt,
+          unlockedAt: verse.unlockedAt,
+          execChain: 11155111,
+        },
+      ];
     },
     getConnectedAccount: personal('getConnectedAccount', null),
     getPortfolioActions: personal('getPortfolioActions', []),
@@ -103,7 +115,7 @@ describe('loadPortfolioConnectedView', () => {
       'getAssetUsdPrice:UETH',
       'getAssetUsdPrice:UUSD',
       'getAssetUsdPrice:UBNB',
-      'getChainVerses',
+      'getPortfolioVerseHeads',
       'getChainConfig:11155111',
     ]);
     expect(reads.personal).toEqual([]);
@@ -122,7 +134,7 @@ describe('loadPortfolioConnectedView', () => {
 
   it('renders the zone deck even when no verse heads exist yet', async () => {
     const siteData = await import('@/lib/data/site-data');
-    const spy = vi.spyOn(siteData, 'getChainVerses').mockResolvedValueOnce([]);
+    const spy = vi.spyOn(siteData, 'getPortfolioVerseHeads').mockResolvedValueOnce([]);
     const tree = await loadPortfolioConnectedView('en');
     expect(findAll(tree, PortfolioZoneTabs)).toHaveLength(1);
     spy.mockRestore();

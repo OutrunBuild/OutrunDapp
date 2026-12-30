@@ -10,24 +10,23 @@ import type { ReactNode } from 'react'
 
 import {
   getAssetUsdPrice,
-  getChainVerses,
   getChains,
+  getPortfolioVerseHeads,
   type Locale,
 } from '@/lib/data/site-data'
 
 import { portfolioConnectedView } from './portfolio-connected-view'
-import { verseScanHeads } from './verse-scan-heads'
 
 export async function loadPortfolioConnectedView(locale: Locale): Promise<ReactNode> {
   if (locale !== 'en' && locale !== 'zh') return null
-  const [allChains, usdPrices, chainVerses] = await Promise.all([
+  const [allChains, usdPrices, verseHeads] = await Promise.all([
     getChains(),
     Promise.all([
       getAssetUsdPrice('UETH'),
       getAssetUsdPrice('UUSD'),
       getAssetUsdPrice('UBNB'),
     ]).then(([UETH, UUSD, UBNB]) => ({ UETH, UUSD, UBNB })),
-    getChainVerses(),
+    getPortfolioVerseHeads(),
   ])
   const chains = allChains
     .filter((chain) => chain.env === 'testnet')
@@ -45,7 +44,7 @@ export async function loadPortfolioConnectedView(locale: Locale): Promise<ReactN
     participationRows: [],
     protectionExits: {},
     hasZoneData: false,
-    verseHeads: verseScanHeads(chainVerses),
+    verseHeads,
     uAssetBalances: {},
     walletUsd: 0,
     savingsUsd: 0,
