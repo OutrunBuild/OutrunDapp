@@ -22,7 +22,7 @@
 | 黄昏区（截止后、推进触发前） | 链上阶段仍为 Genesis、参与仍合法且**计入达标判定**（合约只查 stage 不查 endTime——MemeverseLaunchImpl.sol:159-183）；UI 承载=EndGenesisButton 可用性（`end-genesis-button.tsx`：截止一过任何人可触发——达标→锁定、未达标→退款，Fast 且门槛达标可提前触发；gated 态附展示型剩余时间 tick）；参与面板保持可用（仍在创世阶段即产品逻辑，不禁止参与） |
 | 判定面板（threshold-panel） | 双门槛进度条：普通资金与杠杆利息**独立**判断（预购与债务本金不计入，lifecycle.md:35-49）；最低成功额度；**Fast Genesis 状态行**（fastGenesis 创世 verse 专属）：未达标=「任一门槛达标即可提前结束创世，无需等到截止时间」；达标=青色 `verse.fastGenesisReachedLine`（单键整句，标点归 locale 字典；未达标=`verse.fastGenesisNote`，state-machines:33-35/lifecycle.md:52-54） |
 | 当前操作卡（action-panel） | 当前阶段开放的操作集（创世期：参与+预购；退款态：退款领取——按 source.memeverse.state-machines 状态机门控，**读链判定不前端硬编码**）；`data-stage` 阶段色 |
-| 参与面板 | **完整规范见 [asset-flows.md](asset-flows.md) §0**（普通创世默认+杠杆切换+预购分配器；直接参与/质押参与）——本页为 surface.genesis-stake/surface.psm 挂载节点 |
+| 参与面板 | **完整规范见 [asset-flows.md](asset-flows.md#0-共享组件参与面板surfacegenesis-stakesurfacepsm-的载体挂-surfaceverse-详情页) §0**（普通创世默认+杠杆切换+预购分配器；直接参与/质押参与）——本页为 surface.genesis-stake/surface.psm 挂载节点 |
 | 统计面板（stats-panel，仅创世态挂载——locked/unlocked 的指标面由交易台承载） | 全链筹集（omniRaised 跨链合计）/参与地址（omni 合计）/预计市值（`marketCapUsd`：Σ 各落地链按自身阶段贡献（uAsset 计）后 × 当前 uAsset 美元价——创世链=((normal+杠杆本金)×7/10+preorder)，杠杆本金=POLend `getTotalLeveragedDebt`（利息×1e18÷利率），不是杠杆利息、已部署链=本链代币供应×本链主池价、退款链=0（链上定义为 0 而非 null）；任一链缺价或缺供应时该链贡献缺失→合计其余可读链（部分和）；全部链不可读、或 uAsset 美元价读不到时不渲染该槽；与发现卡共用同一推导，`MC:` 标签为 Explore 卡头格式）/你的参与（零参与=未参与文案）；截止时间只落推进钮倒计时（分钟级，<72h 黄/<24h 红） |
 | 触发费分发 | **permissionless 入口**（锁定期起）：任何人触发手续费分发、获执行奖励（主池 uAsset 费 0.25% 当前默认——lifecycle.md:75/playbooks.md:102）；显示可触发状态+预估奖励+手续费提示 |
 | 触发阶段推进 | **permissionless 入口**：阶段推进需链上交易触发、不随时间自动发生（lifecycle.md:51/state-machines:69）——显示当前可推进阶段+触发按钮（手续费由触发者承担；到点未触发则后续操作阻塞，此入口即出口） |
