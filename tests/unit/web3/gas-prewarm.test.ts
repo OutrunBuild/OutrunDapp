@@ -39,6 +39,7 @@ import {
   prewarmGasQuote,
   readGasPrewarm,
   GAS_PREWARM_TTL_MS,
+  GAS_REFRESH_MS,
   useGasQuote,
   type GasPrewarmInput,
   type GasQuote,
@@ -322,6 +323,7 @@ describe('the confirm window opens with the prewarmed fee already in place', () 
   it('is ready on the first committed render and never re-measures the limit', async () => {
     await prewarmGasQuote(input());
     expect(rpc.estimateCalls).toBe(1);
+    rpc.methods = [];
 
     const committed: boolean[] = [];
     let latest: GasQuote | null = null;
@@ -338,9 +340,43 @@ describe('the confirm window opens with the prewarmed fee already in place', () 
 
     expect(committed[0]).toBe(true);
     expect(latest!.options).toHaveLength(3);
-    // The window only refreshed the fee market; the limit came from the prewarm.
+    // Fresh prewarm hit: 0 immediate duplicate RPCs on dialog open.
+    expect(rpc.methods).toEqual([]);
     expect(rpc.estimateCalls).toBe(1);
     view.unmount();
+  });
+
+  it('skips immediate load on prewarm hit and refreshes fee market after GAS_REFRESH_MS', async () => {
+    vi.useFakeTimers();
+    try {
+      await prewarmGasQuote(input());
+      expect(rpc.estimateCalls).toBe(1);
+      rpc.methods = [];
+
+      const view = render(
+        createElement(Harness, {
+          onCommit: () => {},
+          onQuote: () => {},
+        }),
+      );
+
+      // No immediate duplicate fee-market reads right after a fresh prewarm.
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(GAS_REFRESH_MS - 1);
+      });
+      expect(rpc.methods).toEqual([]);
+      expect(rpc.estimateCalls).toBe(1);
+
+      // Once GAS_REFRESH_MS elapses, refresh fee market only (limit remains cached).
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1);
+      });
+      expect(rpc.methods).toEqual(['eth_gasPrice', 'eth_feeHistory']);
+      expect(rpc.estimateCalls).toBe(1);
+      view.unmount();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

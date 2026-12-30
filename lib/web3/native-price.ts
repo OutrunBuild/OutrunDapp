@@ -12,6 +12,26 @@ const aggregatorAbi = parseAbi([
 
 /** Chainlink testnet heartbeats vary; anything older than a day is not a price. */
 export const MAX_PRICE_AGE_SEC = 24 * 60 * 60;
+/** Reuse validated Chainlink USD reads within this window across callers. */
+export const NATIVE_PRICE_TTL_MS = 30_000;
+
+const decimalsCache = new Map<string, number>();
+const priceCache = new Map<string, { value: number; expiresAt: number }>();
+const inFlightReads = new Map<string, Promise<number | null>>();
+let cacheGeneration = 0;
+
+function feedCacheKey(client: PublicClient, feed: Hex): string {
+  const chainId = client.chain?.id ?? 'unknown';
+  return `${chainId}:${feed.toLowerCase()}`;
+}
+
+/** Clear module-level Chainlink price/decimals caches (test helper). */
+export function resetNativePriceCacheForTest(): void {
+  cacheGeneration += 1;
+  decimalsCache.clear();
+  priceCache.clear();
+  inFlightReads.clear();
+}
 
 /** Pure validation/normalization half (unit-tested without a client). */
 export function chainlinkAnswerToUsd(input: {
@@ -30,18 +50,54 @@ export function chainlinkAnswerToUsd(input: {
 }
 
 export async function readNativeUsdPrice(client: PublicClient, feed: Hex): Promise<number | null> {
-  try {
-    const [round, decimals] = await Promise.all([
-      client.readContract({ address: feed, abi: aggregatorAbi, functionName: 'latestRoundData' }),
-      client.readContract({ address: feed, abi: aggregatorAbi, functionName: 'decimals' }),
-    ]);
-    return chainlinkAnswerToUsd({
-      answer: round[1],
-      decimals,
-      updatedAt: Number(round[3]),
-      now: Math.floor(Date.now() / 1000),
-    });
-  } catch {
-    return null;
+  const key = feedCacheKey(client, feed);
+  const cachedPrice = priceCache.get(key);
+  if (cachedPrice != null) {
+    if (Date.now() < cachedPrice.expiresAt) return cachedPrice.value;
+    priceCache.delete(key);
   }
+  const existing = inFlightReads.get(key);
+  if (existing != null) return existing;
+
+  const generation = cacheGeneration;
+  const flightRef: { current: Promise<number | null> | null } = { current: null };
+  const promise = (async (): Promise<number | null> => {
+    try {
+      const cachedDecimals = decimalsCache.get(key);
+      const [round, decimals] = await Promise.all([
+        client.readContract({ address: feed, abi: aggregatorAbi, functionName: 'latestRoundData' }),
+        cachedDecimals !== undefined
+          ? Promise.resolve(cachedDecimals)
+          : client.readContract({ address: feed, abi: aggregatorAbi, functionName: 'decimals' }),
+      ]);
+      if (
+        cachedDecimals === undefined &&
+        generation === cacheGeneration &&
+        Number.isInteger(decimals) &&
+        decimals >= 0 &&
+        decimals <= 18
+      ) {
+        decimalsCache.set(key, decimals);
+      }
+      const usd = chainlinkAnswerToUsd({
+        answer: round[1],
+        decimals,
+        updatedAt: Number(round[3]),
+        now: Math.floor(Date.now() / 1000),
+      });
+      if (usd != null && generation === cacheGeneration) {
+        priceCache.set(key, { value: usd, expiresAt: Date.now() + NATIVE_PRICE_TTL_MS });
+      }
+      return usd;
+    } catch {
+      return null;
+    } finally {
+      if (inFlightReads.get(key) === flightRef.current) {
+        inFlightReads.delete(key);
+      }
+    }
+  })();
+  flightRef.current = promise;
+  inFlightReads.set(key, promise);
+  return promise;
 }

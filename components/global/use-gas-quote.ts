@@ -16,7 +16,7 @@ import { getCopy } from './copy'
 import { useWalletList } from './use-privy-wallet'
 
 /** Fee-market refresh cadence while a review window is open (ms). */
-const GAS_REFRESH_MS = 20_000
+export const GAS_REFRESH_MS = 20_000
 
 /** Base-fee headroom per tier (EIP-1559: +12.5%/block, so 1.1/1.25/1.6 covers 1/2/4
  *  consecutive full blocks). */
@@ -90,21 +90,35 @@ async function measureGasLimit(input: {
     // Plain EOA send: the node sees the exact call the wallet will sign. A 1.2× buffer
     // matches the session path's headroom; no intrinsic floor is applied because there is
     // no authorization to fund.
-    const estimate = await reader.estimateGas({
+    // Run eth_estimateGas and eth_getCode in parallel; keep eth_estimateGas errors primary
+    // and capture eth_getCode rejections so they cannot mask an estimate failure or leak.
+    const estimatePromise = reader.estimateGas({
       account: input.eoa,
       to: input.direct.to,
       data: input.direct.data,
       value: input.direct.value ?? 0n,
     })
+    const codePromise = (async () => {
+      try {
+        const code = (await input.provider.request({
+          method: 'eth_getCode',
+          params: [input.eoa, 'latest'],
+        })) as string
+        return { ok: true as const, code }
+      } catch (error: unknown) {
+        return { ok: false as const, error }
+      }
+    })()
+    const estimate = await estimatePromise
+    const codeResult = await codePromise
+    if (!codeResult.ok) throw codeResult.error
     const padded = (estimate * 120n) / 100n
     // A delegated account executes the write through the Kernel's code (see
     // DIRECT_DELEGATED_GAS_MARGIN): detect the standing from the chain, not from wallet
     // state, and price what the send will actually run.
-    const code = (await input.provider.request({
-      method: 'eth_getCode',
-      params: [input.eoa, 'latest'],
-    })) as string
-    if (parseDelegationAddress(code) !== null) return padded + DIRECT_DELEGATED_GAS_MARGIN
+    if (parseDelegationAddress(codeResult.code) !== null) {
+      return padded + DIRECT_DELEGATED_GAS_MARGIN
+    }
     return padded
   }
   if (!input.kernel) throw new Error('outrun: session gas quote needs a kernel')
@@ -147,13 +161,17 @@ export function gasPrewarmKey(
 
 /** The measured fee for `key`, or null once it is older than the prewarm window. */
 export function readGasPrewarm(key: string): GasFees | null {
+  return readGasPrewarmEntry(key)?.fees ?? null
+}
+
+function readGasPrewarmEntry(key: string): { at: number; fees: GasFees } | null {
   const warm = gasPrewarms.get(key)
   if (!warm) return null
   if (performance.now() - warm.at > GAS_PREWARM_TTL_MS) {
     gasPrewarms.delete(key)
     return null
   }
-  return warm.fees
+  return warm
 }
 
 /**
@@ -493,6 +511,9 @@ export function useGasQuote({
   // The USD reference moves far slower than the fee market and only annotates the row:
   // read it once per window too.
   const usdCache = useRef<{ token: unknown; price: number } | null>(null)
+  // Prewarm seed metadata for the current window so the polling effect can skip an
+  // immediate duplicate fee-market fetch right after a fresh prewarm hit.
+  const seededPrewarm = useRef<{ token: unknown; key: string; at: number } | null>(null)
   // One preview signature per window (chain/account keyed): repeated ticks must not keep
   // prompting the signer, and a rejected preview is dropped so the next tick retries.
   const authCache = useRef<{
@@ -512,20 +533,29 @@ export function useGasQuote({
       : null
   if (active && seedToken?.token !== resetToken) {
     setSeedToken({ token: resetToken })
-    const warm = prewarmKey != null ? readGasPrewarm(prewarmKey) : null
-    if (warm != null) {
+    const warmEntry = prewarmKey != null ? readGasPrewarmEntry(prewarmKey) : null
+    if (warmEntry != null) {
+      const warm = warmEntry.fees
+      const seededUsd = nativeUsdPrice !== undefined ? nativeUsdPrice : warm.usd
       // The limit is cached per window exactly as a measured one would be: the poll below
       // only refreshes the fee market.
       limitCache.current = { token: resetToken, limit: warm.limit }
-      if (warm.usd != null) usdCache.current = { token: resetToken, price: warm.usd }
+      if (seededUsd != null) usdCache.current = { token: resetToken, price: seededUsd }
+      seededPrewarm.current = { token: resetToken, key: prewarmKey!, at: warmEntry.at }
       setGasLimit(warm.limit)
       setTiers(warm.tiers)
       setBaseFee(warm.nextBase)
       setPriority(warm.priority)
-      setUsdPrice(warm.usd)
+      setUsdPrice(seededUsd)
       setFailed(false)
       setFailureKind(null)
+      const average = warm.tiers[1]
+      if (average) {
+        setBaseGwei(formatGwei(average.maxFee - average.tip))
+        setTipGwei(formatGwei(average.tip))
+      }
     } else {
+      seededPrewarm.current = null
       // A miss starts cold: the previous window's limit/fee must never mark this window ready
       // or be published as its gas override.
       setGasLimit(null)
@@ -543,6 +573,7 @@ export function useGasQuote({
   useEffect(() => {
     if (!active) {
       wasActive.current = false
+      seededPrewarm.current = null
       return
     }
     if (!wasActive.current || resetToken !== lastToken.current) {
@@ -566,10 +597,11 @@ export function useGasQuote({
     if (!callData) return
     let cancelled = false
     const alive = () => !cancelled
+    const warmKey = gasPrewarmKey({ chainId, eoa, kernel, data: callData, direct: direct ?? null })
 
-    const load = async () => {
+    const load = async (): Promise<boolean> => {
       const chain = getClientChainConfig(chainId)
-      if (chain.status !== 'ok') return
+      if (chain.status !== 'ok') return false
       try {
         const reader = createPublicClient({
           chain: chain.config.viemChain,
@@ -621,7 +653,6 @@ export function useGasQuote({
         }
         // A prewarm building this exact write may still be in flight: consume its limit
         // instead of running the same measurement a second time.
-        const warmKey = gasPrewarmKey({ chainId, eoa, kernel, data: callData, direct: direct ?? null })
         const limitPromise =
           cachedLimit != null
             ? Promise.resolve(cachedLimit)
@@ -638,7 +669,7 @@ export function useGasQuote({
           limitPromise,
           readFeeMarket(provider, chain.config, usdPromise),
         ])
-        if (!alive()) return
+        if (!alive()) return false
         const { nextBase, floor, p10, p50, p90, usd } = market
         limitCache.current = { token: resetToken, limit }
         setFailed(false)
@@ -658,6 +689,7 @@ export function useGasQuote({
           setBaseGwei(formatGwei(average.maxFee - average.tip))
           setTipGwei(formatGwei(average.tip))
         }
+        return true
       } catch (error) {
         // Keep the last good quote; the send path prices itself when there is none.
         // A window that never produced a limit is a hard failure: the node rejected the
@@ -670,19 +702,92 @@ export function useGasQuote({
           setFailed(true)
           setFailureKind(classifyWriteError(error))
         }
+        return false
       }
     }
 
-    void load()
-    // Live fee market while the review window is open; the effect tears down (and the
-    // interval with it) when the dialog closes. Hidden tabs skip the tick.
-    const id = window.setInterval(() => {
-      if (document.visibilityState === 'visible') void load()
-    }, GAS_REFRESH_MS)
+    const seeded = seededPrewarm.current
+    const seededFresh =
+      seeded != null &&
+      seeded.token === resetToken &&
+      seeded.key === warmKey &&
+      performance.now() - seeded.at <= GAS_REFRESH_MS
+    let inFlight = false
+    let timer: ReturnType<typeof setTimeout> | undefined
+    let lastFreshAt: number | null = seededFresh ? seeded.at : null
+
+    const clearTimer = (): void => {
+      if (timer !== undefined) {
+        clearTimeout(timer)
+        timer = undefined
+      }
+    }
+
+    const schedule = (delayMs = GAS_REFRESH_MS): void => {
+      if (cancelled || inFlight || timer !== undefined) return
+      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return
+      timer = setTimeout(() => {
+        timer = undefined
+        void run()
+      }, Math.max(0, delayMs))
+    }
+
+    const run = async (): Promise<void> => {
+      if (cancelled || inFlight) return
+      if (
+        lastFreshAt !== null &&
+        typeof document !== 'undefined' &&
+        document.visibilityState !== 'visible'
+      ) {
+        return
+      }
+      clearTimer()
+      inFlight = true
+      try {
+        const ok = await load()
+        if (!cancelled && ok) lastFreshAt = performance.now()
+      } finally {
+        inFlight = false
+        schedule(GAS_REFRESH_MS)
+      }
+    }
+
+    const onVisibilityChange = (): void => {
+      if (cancelled || typeof document === 'undefined') return
+      if (document.visibilityState !== 'visible') {
+        clearTimer()
+        return
+      }
+      if (inFlight) return
+      if (lastFreshAt === null) {
+        void run()
+        return
+      }
+      const elapsed = performance.now() - lastFreshAt
+      if (elapsed >= GAS_REFRESH_MS) {
+        void run()
+      } else {
+        schedule(GAS_REFRESH_MS - elapsed)
+      }
+    }
+
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', onVisibilityChange)
+    }
+    // Fresh prewarm hits wait one full cadence before refreshing; cold starts load at once.
+    // Ticks are completion-paced so slow wallet RPCs never overlap.
+    if (seededFresh) {
+      schedule(GAS_REFRESH_MS)
+    } else {
+      void run()
+    }
 
     return () => {
       cancelled = true
-      window.clearInterval(id)
+      clearTimer()
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', onVisibilityChange)
+      }
     }
   }, [
     active,
