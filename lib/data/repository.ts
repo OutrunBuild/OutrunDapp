@@ -498,21 +498,28 @@ class RpcOnchainRepository implements OnchainRepository {
     if (c.status !== 'ok') return c;
     const { port } = c.data;
     if (tokens.length === 0) return ok([]);
+    const metadataOnly = address.toLowerCase() === '0x0000000000000000000000000000000000000000';
     return this.guard(async () => {
       const raw = await port.multicall(
-        tokens.flatMap((token) => [
-          spec(token, erc20ReadAbi, 'balanceOf', [address]),
-          spec(token, erc20ReadAbi, 'symbol'),
-          spec(token, erc20ReadAbi, 'decimals'),
-        ]),
+        tokens.flatMap((token) =>
+          metadataOnly
+            ? [spec(token, erc20ReadAbi, 'symbol'), spec(token, erc20ReadAbi, 'decimals')]
+            : [
+                spec(token, erc20ReadAbi, 'balanceOf', [address]),
+                spec(token, erc20ReadAbi, 'symbol'),
+                spec(token, erc20ReadAbi, 'decimals'),
+              ],
+        ),
       );
       const out: TokenBalanceView[] = [];
+      const stride = metadataOnly ? 2 : 3;
       for (let i = 0; i < tokens.length; i++) {
+        const symbolIndex = metadataOnly ? i * 2 : i * 3 + 1;
         out.push({
           address: tokens[i]!,
-          symbol: raw[i * 3 + 1] as string,
-          decimals: raw[i * 3 + 2] as number,
-          balance: raw[i * 3] as bigint,
+          symbol: raw[symbolIndex] as string,
+          decimals: raw[symbolIndex + 1] as number,
+          balance: metadataOnly ? 0n : (raw[i * stride] as bigint),
         });
       }
       return out;

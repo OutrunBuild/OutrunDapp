@@ -152,6 +152,8 @@ type ConfigEntry = {
 const configCache = new LruMap<string, ConfigEntry>(CONFIG_CACHE_LIMIT);
 const VERSE_TIMESTAMP_TTL_MS = 24 * 60 * 60 * 1000;
 const verseTimestampCache = new Map<string, { value: number; expiresAt: number }>();
+const VERSE_PT_TTL_MS = 24 * 60 * 60 * 1000;
+const versePtCache = new Map<string, { value: string; expiresAt: number }>();
 
 /** Post-write invalidation: drop every verse-scoped config-cache group for one verse across
  *  every chain — `verse-fin|trade|split|gov|vault|stage|lockedat-<chain>-<id>` (runtime
@@ -189,6 +191,23 @@ export function invalidateVerseConfig(verseId: string): void {
   for (const key of verseTimestampCache.keys()) {
     if (key.endsWith(`:${id}`)) verseTimestampCache.delete(key);
   }
+  for (const key of versePtCache.keys()) {
+    if (key.endsWith(`:${id}`)) versePtCache.delete(key);
+  }
+}
+
+async function cachedVersePtAddress(
+  chainId: number,
+  splitter: string,
+  verseId: bigint,
+): Promise<string | null> {
+  const key = `${chainId}:${splitter.toLowerCase()}:${verseId}`;
+  const cached = versePtCache.get(key);
+  if (cached && cached.expiresAt > Date.now()) return cached.value;
+  const pt = unwrap(await rpc().getVersePtAddress(chainId, splitter, verseId));
+  if (!pt || pt === ZERO_ADDRESS) return null;
+  versePtCache.set(key, { value: pt, expiresAt: Date.now() + VERSE_PT_TTL_MS });
+  return pt;
 }
 
 // Seed namespace carries a schema version: a 0n leg means an honestly empty pool, never a
@@ -2586,8 +2605,8 @@ async function readVersePoolComposition(
   const hook = contracts.MemeverseUniswapHook;
   const splitter = contracts.POLSplitter;
   if (!router || !hook || !splitter || !view.memecoin || !view.pol) return null;
-  const pt = unwrap(await rpc().getVersePtAddress(chainId, splitter, view.verseId));
-  if (!pt || pt === ZERO_ADDRESS) return null;
+  const pt = await cachedVersePtAddress(chainId, splitter, view.verseId);
+  if (!pt) return null;
   const tokens: Record<VerseTokenKind, Hex> = {
     memecoin: view.memecoin as Hex,
     pol: view.pol as Hex,
@@ -3437,8 +3456,7 @@ async function readPendingProtocolFees(
   if (!router || !launcher || !splitter || !hook || !view.memecoin || !view.pol || !view.uAsset) {
     return null;
   }
-  const ptRaw = unwrap(await rpc().getVersePtAddress(chainId, splitter, view.verseId));
-  const pt = ptRaw && ptRaw !== ZERO_ADDRESS ? (ptRaw as Hex) : null;
+  const pt = (await cachedVersePtAddress(chainId, splitter, view.verseId)) as Hex | null;
   const tokens = {
     memecoin: view.memecoin as Hex,
     pol: view.pol as Hex,
