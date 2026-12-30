@@ -12,6 +12,7 @@ import {
   type ReactNode,
 } from 'react'
 import { ChevronDown, Globe, ImagePlus, Info, WalletCards } from 'lucide-react'
+import dynamic from 'next/dynamic'
 
 import { Button } from '@/components/ui/button'
 import {
@@ -46,7 +47,7 @@ import { DiscordIcon, TelegramIcon, XIcon } from '../global/brand-icons'
 import { getCopy } from '../global/copy'
 import { CtaBusyLabel, ctaBusyProps } from '../global/action-dialogs'
 import { RegistrationSpreadDialog } from './registration-spread-dialog'
-import { LogoCropDialog, type LogoCropSource } from './logo-crop-dialog'
+import type { LogoCropSource } from './logo-crop-dialog'
 import { useAccountCenter } from '../global/use-account-center'
 import { usePageChain } from '../global/page-chain-provider'
 import { useEnsureExecutionChain } from '../global/use-execution-chain'
@@ -85,6 +86,11 @@ import {
   type RegistrationQuoteShape,
 } from '@/lib/web3/registration-message'
 import { createPublicClient, custom, type Chain, type Hex } from 'viem'
+
+const LogoCropDialog = dynamic(
+  () => import('./logo-crop-dialog').then((mod) => mod.LogoCropDialog),
+  { ssr: false },
+)
 
 // Registration param scope = durationDays/name/symbol/uri/desc/uAsset/
 // omnichainIds; initial pricing / minimum success amount are not registration params;
