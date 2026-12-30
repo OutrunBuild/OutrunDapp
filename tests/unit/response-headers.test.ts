@@ -17,6 +17,11 @@ function headerOf(key: string): string | undefined {
   return rule?.headers.find((header) => header.key.toLowerCase() === key.toLowerCase())?.value;
 }
 
+function headerFor(source: string, key: string): string | undefined {
+  const rule = rules?.find((entry) => entry.source === source);
+  return rule?.headers.find((header) => header.key.toLowerCase() === key.toLowerCase())?.value;
+}
+
 describe('static response headers', () => {
   it('applies one rule to every path', () => {
     expect(rules?.[0]?.source).toBe('/(.*)');
@@ -51,5 +56,30 @@ describe('static response headers', () => {
       rule.headers.filter((header) => header.key.toLowerCase() === 'cross-origin-opener-policy'),
     );
     expect(coopHeaders).toHaveLength(1);
+  });
+
+  it('sets Cache-Control headers for static public asset folders', () => {
+    const expected = 'public, max-age=86400, stale-while-revalidate=604800';
+    for (const source of [
+      '/brand/:path*',
+      '/tokens/:path*',
+      '/chains/:path*',
+      '/nav/:path*',
+      '/login/:path*',
+    ]) {
+      expect(headerFor(source, 'Cache-Control')).toBe(expected);
+    }
+  });
+
+  it('preserves font Cache-Control headers and manifest override ordering', () => {
+    expect(headerFor('/fonts/:path*', 'Cache-Control')).toBe('public, max-age=31536000, immutable');
+    expect(headerFor('/fonts/noto-sc-subset-chars.json', 'Cache-Control')).toBe(
+      'public, max-age=0, must-revalidate',
+    );
+    const fontIndex = rules?.findIndex((entry) => entry.source === '/fonts/:path*') ?? -1;
+    const manifestIndex =
+      rules?.findIndex((entry) => entry.source === '/fonts/noto-sc-subset-chars.json') ?? -1;
+    expect(fontIndex).toBeGreaterThan(-1);
+    expect(manifestIndex).toBeGreaterThan(fontIndex);
   });
 });
