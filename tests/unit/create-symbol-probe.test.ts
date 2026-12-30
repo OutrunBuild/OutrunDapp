@@ -8,6 +8,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { StrictMode, createElement } from 'react';
+import ts from 'typescript';
 import { toHex } from 'viem';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
@@ -159,6 +160,9 @@ const DEBOUNCE_MS = 400;
 async function settle(ms = 0) {
   await act(async () => {
     await vi.advanceTimersByTimeAsync(ms);
+  });
+  await act(async () => {
+    await vi.dynamicImportSettled();
   });
 }
 
@@ -1028,5 +1032,36 @@ describe('logo crop pipeline (input floors, dialog handoff)', () => {
     for (const url of createdLogoUrls) {
       expect(url === renderedSrc || revokedLogoUrls.includes(url), `leaked ${url}`).toBe(true);
     }
+  });
+
+  it('keeps LogoCropDialog and react-easy-crop out of static value imports in create-form.tsx', () => {
+    const sourcePath = path.resolve(
+      path.dirname(fileURLToPath(import.meta.url)),
+      '../../components/create/create-form.tsx',
+    );
+    const sourceText = readFileSync(sourcePath, 'utf8');
+    const sourceFile = ts.createSourceFile('create-form.tsx', sourceText, ts.ScriptTarget.Latest);
+    const staticValueImports: string[] = [];
+
+    ts.forEachChild(sourceFile, (node) => {
+      if (!ts.isImportDeclaration(node) || !ts.isStringLiteral(node.moduleSpecifier)) return;
+      const clause = node.importClause;
+      if (clause?.isTypeOnly) return;
+      const bindings = clause?.namedBindings;
+      if (
+        bindings &&
+        ts.isNamedImports(bindings) &&
+        bindings.elements.length > 0 &&
+        bindings.elements.every((el) => el.isTypeOnly) &&
+        !clause?.name
+      ) {
+        return;
+      }
+      staticValueImports.push(node.moduleSpecifier.text);
+    });
+
+    expect(staticValueImports).not.toContain('./logo-crop-dialog');
+    expect(staticValueImports).not.toContain('react-easy-crop');
+    expect(sourceText).toMatch(/dynamic\(\s*\(\)\s*=>\s*import\(['"]\.\/logo-crop-dialog['"]\)/);
   });
 });

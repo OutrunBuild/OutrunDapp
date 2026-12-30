@@ -125,9 +125,14 @@ async function fillForm(container: HTMLElement, symbol: string): Promise<void> {
       files: [new File([new Uint8Array([1, 2, 3])], 'logo.png', { type: 'image/png' })],
     },
   });
-  await settle();
-  if (H.cropper == null) throw new Error('crop station did not open');
-  H.cropper.onCropComplete({}, { x: 0, y: 0, width: 512, height: 512 });
+  const cropper = await waitFor(
+    () => {
+      if (H.cropper == null) throw new Error('crop station did not open');
+      return H.cropper;
+    },
+    { timeout: 3_000 },
+  );
+  cropper.onCropComplete({}, { x: 0, y: 0, width: 512, height: 512 });
   await settle();
   const confirm = screen.getByRole('button', { name: 'Confirm' }) as HTMLButtonElement;
   if (confirm.disabled) throw new Error('crop confirm not enabled');
