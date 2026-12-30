@@ -24,7 +24,6 @@ const VERSE_CONFIG_KEYS = [
   'verse-stage-11155111-9001',
   'verse-lockedat-11155111-9001',
 ];
-const VERSE_DISK_KEYS = VERSE_CONFIG_KEYS.filter((key) => key !== 'verse-meme-supply-9001');
 
 const MEMECOIN = getAddress('0x0a0aa00000000000000000000000000000000001');
 const POL = getAddress('0x0a0aa00000000000000000000000000000000002');
@@ -238,37 +237,30 @@ describe('invalidateVerseConfig', () => {
     await warmAll(adapter);
     expect(readCount()).toEqual(warm);
 
-    seedMock.deleteSeed.mockClear();
+    seedMock.deleteSeedsMatching.mockClear();
     adapter.invalidateVerseConfig('9001');
 
     // Exactly this verse's eight keys left the cache (and the seed disk); nothing else did.
-    const dropped = seedMock.deleteSeed.mock.calls.map((call) => call[1]).sort();
-    expect(dropped).toEqual([...VERSE_CONFIG_KEYS].sort());
+    expect(seedMock.deleteSeedsMatching).toHaveBeenCalledTimes(1);
+    const predicates = seedMock.deleteSeedsMatching.mock.calls.map(
+      (call) => call[1] as (key: string) => boolean,
+    );
+    const diskMatch = (key: string) => predicates.some((matches) => matches(key));
+    for (const key of VERSE_CONFIG_KEYS) {
+      expect(diskMatch(key)).toBe(true);
+    }
+    expect(diskMatch('verse-fin-11155111-9002')).toBe(false);
+    expect(diskMatch('threshold-x')).toBe(false);
 
-    // Namespace pin across all four seed mounts: the v2 files carry the post-bump encoding —
+    // Namespace pin across all three seed mounts: the v2 files carry the post-bump encoding —
     // a silent revert to the v1 namespace (whose files hold pre-bump 0n legs that v2 reads as
     // honest zeros) would otherwise pass every assertion in this file
     const seedNamespaces = new Set([
       ...(seedMock.readSeed.mock.calls as unknown[][]).map((call) => call[0]),
       ...seedMock.writeSeed.mock.calls.map((call) => call[0]),
-      ...seedMock.deleteSeed.mock.calls.map((call) => call[0]),
       ...seedMock.deleteSeedsMatching.mock.calls.map((call) => call[0]),
     ]);
     expect([...seedNamespaces]).toEqual(['adapter-config-v2']);
-
-    // The disk pass enumerates the seed namespace with the same predicate, so keys the
-    // process never materialized (restart leftovers) drop by the same rule
-    expect(seedMock.deleteSeedsMatching).toHaveBeenCalledTimes(2);
-    const diskMatch = seedMock.deleteSeedsMatching.mock.calls[0]![1] as (key: string) => boolean;
-    for (const key of VERSE_DISK_KEYS) {
-      expect(diskMatch(key)).toBe(true);
-    }
-    expect(diskMatch('verse-fin-11155111-9002')).toBe(false);
-    expect(diskMatch('threshold-x')).toBe(false);
-    const supplyMatch = seedMock.deleteSeedsMatching.mock.calls[1]![1] as (key: string) => boolean;
-    expect(supplyMatch('verse-meme-supply-9001')).toBe(true);
-    expect(supplyMatch('verse-meme-supply-9002')).toBe(false);
-    expect(supplyMatch('verse-fin-11155111-9001')).toBe(false);
 
     await warmAll(adapter);
     const after = readCount();
@@ -289,19 +281,28 @@ describe('invalidateVerseConfig', () => {
 
     // An id nothing was warmed under drops nothing (guards the match from over-reaching)
     await warmAll(adapter);
-    seedMock.deleteSeed.mockClear();
+    seedMock.deleteSeedsMatching.mockClear();
     adapter.invalidateVerseConfig('9002');
-    expect(seedMock.deleteSeed).not.toHaveBeenCalled();
+    expect(seedMock.deleteSeedsMatching).toHaveBeenCalledTimes(1);
+    const unmatched = seedMock.deleteSeedsMatching.mock.calls[0]![1] as (key: string) => boolean;
+    for (const key of expected) {
+      expect(unmatched(key)).toBe(false);
+    }
 
     // Each surface spelling a hand-typed URL can carry must fold to the canonical decimal
     // the keys hold (loadVerse's own id convention) — proven per spelling on a freshly
     // warmed cache, so a folding regression cannot hide behind an already-emptied cache
     for (const spelling of ['9001', 'verse-9001', '09001', 'VERSE-09001']) {
       await warmAll(adapter);
-      seedMock.deleteSeed.mockClear();
+      seedMock.deleteSeedsMatching.mockClear();
       adapter.invalidateVerseConfig(spelling);
-      const dropped = seedMock.deleteSeed.mock.calls.map((call) => call[1]).sort();
-      expect(dropped).toEqual(expected);
+      expect(seedMock.deleteSeedsMatching).toHaveBeenCalledTimes(1);
+      const predicates = seedMock.deleteSeedsMatching.mock.calls.map(
+        (call) => call[1] as (key: string) => boolean,
+      );
+      for (const key of expected) {
+        expect(predicates.some((matches) => matches(key))).toBe(true);
+      }
     }
   });
 
@@ -387,15 +388,10 @@ describe('loadVerse stage overlay (RPC head truth over the subgraph entity)', ()
     await adapter.getVerse('9005');
     await adapter.getVerseTrade('9005');
 
+    const read = (seedMock.readSeed.mock.calls as unknown[][]).map((call) => String(call[1]));
+    expect(read.filter((key) => key.startsWith('verse-'))).toEqual([]);
     const persisted = seedMock.writeSeed.mock.calls.map((call) => String(call[1]));
     expect(persisted.filter((key) => key.startsWith('verse-'))).toEqual([]);
-    // The cold read must carry the config tier's 2× age window; dropping the third arg
-    // would make a restart serve an arbitrarily old seed again.
-    expect(seedMock.readSeed).toHaveBeenCalledWith(
-      'adapter-config-v2',
-      expect.stringContaining('verse-fin-'),
-      60_000,
-    );
   });
 
   it('never persists the per-verse pending-fee seed', async () => {
@@ -410,12 +406,8 @@ describe('loadVerse stage overlay (RPC head truth over the subgraph entity)', ()
     // `value != null` guard would suppress the write regardless of the key predicate.
     expect(fees).not.toBeNull();
 
-    // Reaching the config cache with the verse-prefixed key is what proves the guard ran.
-    expect(seedMock.readSeed).toHaveBeenCalledWith(
-      'adapter-config-v2',
-      expect.stringContaining('verse-pending-protocol-fees-'),
-      60_000,
-    );
+    const read = (seedMock.readSeed.mock.calls as unknown[][]).map((call) => String(call[1]));
+    expect(read.filter((key) => key.includes('pending-protocol-fees'))).toEqual([]);
     const persisted = seedMock.writeSeed.mock.calls.map((call) => String(call[1]));
     expect(persisted.filter((key) => key.includes('pending-protocol-fees'))).toEqual([]);
   });

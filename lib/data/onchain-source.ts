@@ -52,7 +52,7 @@ import type {
   VerseListFilter,
   VerseSummaryView,
 } from '@/lib/data/graph/graph-repository';
-import { readSeed, writeSeed, deleteSeed, deleteSeedsMatching } from '@/lib/data/persisted-swr';
+import { readSeed, writeSeed, deleteSeedsMatching } from '@/lib/data/persisted-swr';
 import { cachedSwr } from '@/lib/data/swr-cache';
 import { uAssetSymbolEntries } from '@/lib/data/uasset-symbol';
 import { canonicalViewOf } from '@/lib/data/canonical-view';
@@ -175,13 +175,13 @@ export function invalidateVerseConfig(verseId: string): void {
   // spelling is matched too so seeds from both forms are swept.
   dropConfigKeys(
     (key) =>
-      (/^verse-(fin|trade|split|gov|vault|stage|lockedat|unlockedat|pending-protocol-fees)-\d+-/.test(
+      key === `verse-meme-supply-${id}` ||
+      ((/^verse-(fin|trade|split|gov|vault|stage|lockedat|unlockedat|pending-protocol-fees)-\d+-/.test(
         key,
       ) ||
         /^pending-protocol-fees-\d+-/.test(key)) &&
-      key.endsWith(`-${id}`),
+        key.endsWith(`-${id}`)),
   );
-  dropConfigKeys((key) => key === `verse-meme-supply-${id}`);
   // The YT redemption preview has its own cache group so a null preview is retried instead of
   // cached with the splitter info; it is per-verse and never persisted (verse- prefix), so
   // the in-memory drop is its whole invalidation.
@@ -220,11 +220,6 @@ function dropConfigKeys(matches: (key: string) => boolean): void {
   for (const key of configCache.keys()) {
     if (!matches(key)) continue;
     configCache.delete(key);
-    // Keep this process's disk entry in lockstep with the Map delete; the sweep below also
-    // covers restart leftovers the Map never materialized. The config namespace is bounded
-    // (chain-level keys; per-verse pending fees are not persisted), so the per-key
-    // rewrite is not the unbounded path this fix addresses.
-    deleteSeed(CONFIG_SEED_NS, key);
   }
   // Seeds survive restarts, so the seed file holds matching keys this process's Map never
   // materialized (nothing read here since the last boot). Run the same predicate over the
@@ -265,6 +260,7 @@ export function cachedConfig<T>(key: string, run: () => Promise<T | null>): Prom
     now: () => Date.now(),
     create: () => ({ at: 0, value: undefined, inflight: null, lastFailedAt: null }),
     loadSeed: (entry) => {
+      if (!isPersistableConfigKey(key)) return;
       // cold process (fresh boot or restart): seed the last ok value from disk (null seeds are skipped —
       // a degraded read must not stick across restarts)
       const seed = readSeed<T | null>(CONFIG_SEED_NS, key, CONFIG_TTL_MS * 2);
