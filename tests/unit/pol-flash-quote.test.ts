@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Hex } from 'viem';
 
 import { MAX_SQRT_PRICE_X96, MIN_SQRT_PRICE_X96 } from '../../lib/web3/session-actions';
+import { readPoolKey } from '../../lib/web3/execution-reads';
 
 const state = vi.hoisted(() => ({
   quotes: [] as Array<{ input: bigint; output: bigint }>,
@@ -66,6 +67,7 @@ describe('readFlashQuote', () => {
   beforeEach(() => {
     state.quotes.length = 0;
     state.calls.length = 0;
+    vi.mocked(readPoolKey).mockClear();
   });
 
   it('POL buy prices the flash leg with the PT-order limit', async () => {
@@ -197,5 +199,32 @@ describe('readFlashQuote', () => {
     expect(state.calls.length).toBe(firstCalls * 2);
     expect(quote?.uAssetMax).toBe(202n);
     expect(state.calls.at(-1)).toMatchObject({ amountSpecified: -202n });
+  });
+
+  it('reuses the pair pool keys across repeated quotes on the same reader', async () => {
+    const reader = {} as never;
+    state.quotes.push(
+      { input: 1000n, output: 900n },
+      { input: 200n, output: 100n },
+      { input: 201n, output: 101n },
+      { input: 1000n, output: 900n },
+      { input: 200n, output: 100n },
+      { input: 201n, output: 101n },
+    );
+    const input = {
+      ...base,
+      reader,
+      mode: 'buy' as const,
+      asset: 'uasset' as const,
+      ytAmount: 1000n,
+      tokens: tokens(
+        '0x0000000000000000000000000000000000000003' as Hex,
+        '0x0000000000000000000000000000000000000002' as Hex,
+        '0x0000000000000000000000000000000000000001' as Hex,
+      ),
+    };
+    await readFlashQuote(input);
+    await readFlashQuote(input);
+    expect(vi.mocked(readPoolKey)).toHaveBeenCalledTimes(2);
   });
 });
