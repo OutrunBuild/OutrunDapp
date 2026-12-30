@@ -149,4 +149,74 @@ describe('CSP collector route', () => {
     );
     expect(response.status).toBe(204);
   });
+
+  it('drops extension-originated violations without forwarding to Sentry', async () => {
+    process.env.SENTRY_DSN = 'https://key123@o1.ingest.sentry.io/7';
+    process.env.APP_ORIGIN = 'https://outrun.example.com';
+    const forward = vi.fn(async () => new Response(null, { status: 200 }));
+    vi.stubGlobal('fetch', forward);
+
+    const response = await POST(
+      request(
+        JSON.stringify([
+          {
+            type: 'csp-violation',
+            body: {
+              documentURL: 'https://outrun.example.com/portfolio',
+              blockedURL: 'chrome-extension://nkbihfbeogaeaoehlefnkodbefgpgknn/inpage.js',
+            },
+          },
+          {
+            type: 'csp-violation',
+            body: {
+              documentURL: 'https://outrun.example.com/portfolio',
+              blockedURL: 'inline',
+              sourceFile: 'SAFARI-WEB-EXTENSION://uuid/inject.js',
+            },
+          },
+        ]),
+        'application/reports+json',
+      ),
+    );
+
+    expect(response.status).toBe(204);
+    expect(forward).not.toHaveBeenCalled();
+  });
+
+  it('forwards only genuine site violations from a mixed Reporting API batch', async () => {
+    process.env.SENTRY_DSN = 'https://key123@o1.ingest.sentry.io/7';
+    process.env.APP_ORIGIN = 'https://outrun.example.com';
+    const forward = vi.fn(async () => new Response(null, { status: 200 }));
+    vi.stubGlobal('fetch', forward);
+
+    const response = await POST(
+      request(
+        JSON.stringify([
+          {
+            type: 'csp-violation',
+            body: {
+              documentURL: 'https://outrun.example.com/portfolio',
+              blockedURL: 'moz-extension://uuid/content.js',
+            },
+          },
+          {
+            type: 'csp-violation',
+            body: {
+              documentURL: 'https://outrun.example.com/portfolio',
+              blockedURL: 'https://untrusted.example/widget.js',
+              sourceFile: 'https://outrun.example.com/_next/static/app.js',
+            },
+          },
+        ]),
+        'application/reports+json',
+      ),
+    );
+
+    expect(response.status).toBe(204);
+    expect(forward).toHaveBeenCalledTimes(1);
+    const [, init] = forward.mock.calls[0] as unknown as [string, RequestInit];
+    const forwarded = JSON.parse(String(init.body)) as Array<{ body: { blockedURL: string } }>;
+    expect(forwarded).toHaveLength(1);
+    expect(forwarded[0]?.body.blockedURL).toBe('https://untrusted.example/widget.js');
+  });
 });

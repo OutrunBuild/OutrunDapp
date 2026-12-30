@@ -66,6 +66,8 @@ export function parseCspBody(body: unknown): CspReportBody | undefined {
  */
 const OPAQUE_SCHEME = /^(data|javascript|blob|filesystem|about):/i;
 const ENCODED_QUERY = /%3[fF]/;
+const EXTENSION_SCHEME =
+  /^(chrome-extension|moz-extension|safari-extension|safari-web-extension|ms-browser-extension|webkit-masked-url):/i;
 
 export function stripUrl(value: unknown): string {
   if (typeof value !== 'string') return '';
@@ -101,11 +103,12 @@ function field(item: Record<string, unknown>, reportingKey: string, legacyKey: s
 }
 
 /**
- * Keeps only reports about this site when a trustworthy origin is known: the collector is an
- * unauthenticated public POST, so a report naming someone else's document is not evidence of
- * anything here. `origin` is undefined when the deployment cannot tell us its public origin (see
- * `publicOrigin`); then nothing is filtered, because dropping real reports silently is worse than
- * accepting forged ones — a monitoring channel that looks alive but is empty hides real outages.
+ * Keeps only actionable reports: violations triggered by browser extensions (`blockedURL` or
+ * `sourceFile` under an extension scheme) are always dropped, and when a trustworthy public origin
+ * is known, reports naming another site's document are dropped too. `origin` is undefined when the
+ * deployment cannot tell us its public origin (see `publicOrigin`); then cross-origin documents are
+ * not filtered, because dropping real reports silently is worse than accepting forged ones — a
+ * monitoring channel that looks alive but is empty hides real outages.
  */
 export function sanitizeViolations(
   { kind, items }: CspReportBody,
@@ -115,7 +118,10 @@ export function sanitizeViolations(
     const candidate = kind === 'reporting-api' && isRecord(item.body) ? item.body : item;
     const documentURL = stripUrl(field(candidate, 'documentURL', 'document-uri'));
     if (origin && !sameOrigin(documentURL, origin)) return [];
-    return [toViolation(candidate, documentURL)];
+    const blockedURL = stripUrl(field(candidate, 'blockedURL', 'blocked-uri'));
+    const sourceFile = stripUrl(field(candidate, 'sourceFile', 'source-file'));
+    if (isExtensionUrl(blockedURL) || isExtensionUrl(sourceFile)) return [];
+    return [toViolation(candidate, documentURL, blockedURL, sourceFile)];
   });
 }
 
@@ -145,20 +151,29 @@ function sameOrigin(url: string, origin: string): boolean {
   }
 }
 
-function toViolation(body: Record<string, unknown>, documentURL: string): ForwardedViolation {
+function isExtensionUrl(url: string): boolean {
+  return EXTENSION_SCHEME.test(url.trim());
+}
+
+function toViolation(
+  body: Record<string, unknown>,
+  documentURL: string,
+  blockedURL: string,
+  sourceFile: string,
+): ForwardedViolation {
   return {
     age: 0,
     type: 'csp-violation',
     url: documentURL,
     body: {
-      blockedURL: stripUrl(field(body, 'blockedURL', 'blocked-uri')),
+      blockedURL,
       disposition: text(field(body, 'disposition', 'disposition'), 32),
       documentURL,
       effectiveDirective: text(field(body, 'effectiveDirective', 'effective-directive')),
       lineNumber: integer(field(body, 'lineNumber', 'line-number')),
       columnNumber: integer(field(body, 'columnNumber', 'column-number')),
       sample: sample(field(body, 'sample', 'script-sample')),
-      sourceFile: stripUrl(field(body, 'sourceFile', 'source-file')),
+      sourceFile,
       statusCode: integer(field(body, 'statusCode', 'status-code')),
       violatedDirective: text(field(body, 'violatedDirective', 'violated-directive')),
     },
