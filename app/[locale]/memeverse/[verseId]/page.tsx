@@ -2,9 +2,9 @@ import type { Metadata } from 'next';
 import { redirect } from 'next/navigation';
 
 import { narrowVerseQuery, verseHref } from '@/components/global/routes';
-import { getVerseTitle } from '@/components/verse/verse-metadata';
 import { VersePage } from '@/components/verse/verse-page';
 import { getDisplayLocale } from '@/lib/locale';
+import { readVerseTitle } from '@/lib/data/verse-reads';
 
 export async function generateMetadata({
   params,
@@ -12,7 +12,7 @@ export async function generateMetadata({
   params: Promise<{ locale: string; verseId: string }>;
 }): Promise<Metadata> {
   const { verseId } = await params;
-  const title = await getVerseTitle(verseId);
+  const title = await readVerseTitle(verseId);
   // Unknown id keeps the root default: the page body owns the notFound() surface
   if (!title) return {};
 

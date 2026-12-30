@@ -9,8 +9,7 @@
 // via scripts/write-design-artifact-manifest.mjs.
 // Usage: node scripts/check-design-freeze.mjs [--manifest <file>] [--self-test]
 import { createHash } from 'node:crypto';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { collectTreeFiles } from './design-freeze-trees.mjs';

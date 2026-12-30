@@ -2,25 +2,27 @@
 // files, must fire on the obvious task wording, and must stay silent when nothing matches
 // (a hook that prints "no skill" on every turn is pure context cost).
 import { describe, expect, it } from 'vitest';
-import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import {
+  cpSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const repo = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
-const route = (args: string[], input?: string) =>
+const route = (args: string[], input?: string, env?: Record<string, string>) =>
   execFileSync(process.execPath, [join(repo, 'scripts', 'skill-route.mjs'), ...args], {
     cwd: repo,
     encoding: 'utf8',
     input,
-    stdio: ['pipe', 'pipe', 'pipe'],
-  });
-const routeInEnv = (args: string[], env: Record<string, string>, input?: string) =>
-  execFileSync(process.execPath, [join(repo, 'scripts', 'skill-route.mjs'), ...args], {
-    cwd: repo,
-    encoding: 'utf8',
-    input,
-    env: { ...process.env, ...env },
+    ...(env ? { env: { ...process.env, ...env } } : {}),
     stdio: ['pipe', 'pipe', 'pipe'],
   });
 
@@ -93,20 +95,16 @@ describe('skill-route', () => {
   });
 
   it('zcode hosts get strict JSON with additionalContext; claude hosts keep plain text', () => {
-    const zcode = routeInEnv(
-      ['--hook'],
-      { ZCODE_PROJECT_DIR: repo },
-      JSON.stringify({ prompt: '调整交叉链状态弹窗的截图' }),
-    );
+    const zcode = route(['--hook'], JSON.stringify({ prompt: '调整交叉链状态弹窗的截图' }), {
+      ZCODE_PROJECT_DIR: repo,
+    });
     const payload = JSON.parse(zcode);
     expect(payload.additionalContext).toContain('<skill-routing>');
     expect(payload.additionalContext).toContain('agent-browser');
 
-    const silent = routeInEnv(
-      ['--hook'],
-      { ZCODE_PROJECT_DIR: repo },
-      JSON.stringify({ prompt: '修一下 APR 计算' }),
-    );
+    const silent = route(['--hook'], JSON.stringify({ prompt: '修一下 APR 计算' }), {
+      ZCODE_PROJECT_DIR: repo,
+    });
     expect(silent.trim()).toBe('');
   });
 
@@ -121,11 +119,71 @@ describe('skill-route', () => {
     const zcode = route(['--hook'], JSON.stringify({ hookEventName: 'SessionStart' }));
     expect(zcode).toContain('<skill-routing>');
   });
+
+  it('--link clears a dangling host-surface link whose skill left the registry', () => {
+    // --doctor treats any dangling link as a hard failure; --link is the advertised repair.
+    const sandbox = mkdtempSync(join(tmpdir(), 'skill-route-link-'));
+    try {
+      mkdirSync(join(sandbox, 'scripts/agent-text'), { recursive: true });
+      mkdirSync(join(sandbox, '.claude/skills'), { recursive: true });
+      cpSync(join(repo, 'scripts/skill-route.mjs'), join(sandbox, 'scripts/skill-route.mjs'));
+      cpSync(join(repo, 'AGENTS.md'), join(sandbox, 'AGENTS.md'));
+      cpSync(
+        join(repo, 'scripts/agent-text/skills.json'),
+        join(sandbox, 'scripts/agent-text/skills.json'),
+      );
+      cpSync(
+        join(repo, 'scripts/agent-text/registry.json'),
+        join(sandbox, 'scripts/agent-text/registry.json'),
+      );
+      const registry = JSON.parse(
+        readFileSync(join(sandbox, 'scripts/agent-text/registry.json'), 'utf8'),
+      ) as { skills: string[] };
+      const validSkill = registry.skills[0]!;
+      mkdirSync(join(sandbox, '.agents/skills', validSkill), { recursive: true });
+      writeFileSync(join(sandbox, '.agents/skills', validSkill, 'SKILL.md'), '# valid\n');
+      symlinkSync(
+        `../../.agents/skills/${validSkill}`,
+        join(sandbox, '.claude/skills', validSkill),
+        'dir',
+      );
+      symlinkSync(
+        '../../.agents/skills/retired-skill',
+        join(sandbox, '.claude/skills/retired-skill'),
+        'dir',
+      );
+      const run = (args: string[]) =>
+        spawnSync(process.execPath, [join(sandbox, 'scripts/skill-route.mjs'), ...args], {
+          cwd: sandbox,
+          encoding: 'utf8',
+          timeout: 30_000,
+        });
+
+      const before = run(['--doctor']);
+      expect(before.status, `fixture should start with a dangling link: ${before.stdout}`).toBe(1);
+      expect(before.stdout).toContain('BROKEN');
+
+      const link = run(['--link']);
+      expect(link.status, link.stderr).toBe(0);
+
+      const after = run(['--doctor']);
+      expect(
+        after.status,
+        `--doctor still reports a dangling link after --link: stdout=${JSON.stringify(after.stdout)} linkOutput=${JSON.stringify(link.stdout)}`,
+      ).toBe(0);
+      expect(after.stdout).not.toContain('BROKEN');
+      expect(readFileSync(join(sandbox, '.claude/skills', validSkill, 'SKILL.md'), 'utf8')).toBe(
+        '# valid\n',
+      );
+    } finally {
+      rmSync(sandbox, { recursive: true, force: true });
+    }
+  });
 });
 
 describe('skill-route benchmark', () => {
-  // Each case spawns the router once; 29 spawns do not fit the 5s default under a fully
-  // parallel suite, and the assertion is about routing, not about latency.
+  // Each case spawns the router once; the full bench does not fit the 5s default under a
+  // fully parallel suite, and the assertion is about routing, not about latency.
   it('routes every seeded task description and stays quiet on ordinary code work', () => {
     const output = execFileSync(
       process.execPath,
@@ -138,4 +196,19 @@ describe('skill-route benchmark', () => {
     );
     expect(output).toMatch(/cases \d+\/\d+ \(100\.0%\)/);
   }, 30_000);
+
+  it('audit report prints the live bench case count instead of a hardcoded number', () => {
+    const bench = JSON.parse(
+      readFileSync(join(repo, 'scripts/agent-text/skill-route-bench.json'), 'utf8'),
+    ) as { cases: unknown[] };
+    const result = spawnSync(process.execPath, [join(repo, 'scripts/audit-agent-text.mjs')], {
+      cwd: repo,
+      encoding: 'utf8',
+      timeout: 60_000,
+    });
+    expect(result.status, result.stderr).toBe(0);
+    const match = result.stdout.match(/skill:route:bench[^（\n]*（(\d+)\s*例/);
+    expect(match, result.stdout).not.toBeNull();
+    expect(Number(match![1])).toBe(bench.cases.length);
+  });
 });

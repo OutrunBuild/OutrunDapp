@@ -5,7 +5,7 @@
 // something is still registering the row keeps the status dialog: unlanded icons and the
 // label open it, landed icons switch instead. All-live falls back to a plain label.
 import { createElement } from 'react';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { ChainInfo, Locale } from '@/lib/data/site-data';
@@ -15,13 +15,14 @@ const pageChain = vi.hoisted(() => ({
   setPageChain: vi.fn(),
 }));
 
+const readSpread = vi.hoisted(() => vi.fn());
+
 vi.mock('@/components/global/page-chain-provider', () => ({
   usePageChain: () => pageChain,
 }));
 
 vi.mock('@/lib/data/registration-spread', () => ({
-  readRegistrationSpread: (_verseId: string, chainIds: number[]) =>
-    Promise.resolve(chainIds.map((chainId) => ({ chainId, registered: false }))),
+  readRegistrationSpread: (...args: [string, number[]]) => readSpread(...args),
 }));
 
 import { VerseChainsRow } from '../../components/verse/verse-chains-row';
@@ -55,11 +56,18 @@ function renderRow(
   );
 }
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
 
 beforeEach(() => {
   pageChain.pageChainId = 11155111;
   pageChain.setPageChain.mockClear();
+  readSpread.mockReset();
+  readSpread.mockImplementation(async (_verseId: string, chainIds: number[]) =>
+    chainIds.map((chainId) => ({ chainId, registered: false })),
+  );
 });
 
 const ALL_LIVE = [
@@ -159,5 +167,63 @@ describe('VerseChainsRow', () => {
 
     expect(pageChain.setPageChain).not.toHaveBeenCalled();
     expect(screen.getByText('Chain Deployment')).toBeTruthy();
+  });
+});
+
+describe('VerseChainsRow registration poll', () => {
+  it('keeps polling after a rejected read instead of freezing in the registering state', async () => {
+    vi.useFakeTimers();
+    // Sentinel so the failure is observed as an assertion, not as a test-runner crash.
+    const rejections: unknown[] = [];
+    const onRejection = (reason: unknown) => rejections.push(reason);
+    process.on('unhandledRejection', onRejection);
+    try {
+      readSpread
+        .mockRejectedValueOnce(new Error('server action transport failed'))
+        .mockResolvedValue([
+          { chainId: 11155111, registered: true },
+          { chainId: 84532, registered: false },
+        ]);
+
+      renderRow([
+        { chainId: 11155111, registered: true },
+        { chainId: 84532, registered: false },
+      ]);
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5_000);
+      });
+      expect(readSpread).toHaveBeenCalledTimes(1);
+
+      // The next 5s window must issue the next poll; a transient failure cannot end polling.
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5_000);
+      });
+      expect(readSpread).toHaveBeenCalledTimes(2);
+      expect(rejections).toEqual([]);
+    } finally {
+      process.off('unhandledRejection', onRejection);
+    }
+  });
+
+  it('stops polling once every chain has landed', async () => {
+    vi.useFakeTimers();
+    readSpread.mockResolvedValue(ALL_LIVE);
+
+    renderRow([
+      { chainId: 11155111, registered: true },
+      { chainId: 84532, registered: false },
+    ]);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5_000);
+    });
+    expect(readSpread).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(15_000);
+    });
+    expect(readSpread).toHaveBeenCalledTimes(1);
+    expect(screen.getByText('Spoke chains').tagName).toBe('SPAN');
   });
 });

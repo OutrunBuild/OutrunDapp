@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useId, useRef, useState } from 'react'
+import { useId, useState } from 'react'
 import { useParams } from 'next/navigation'
 import { ArrowLeftRight, ArrowUpDown } from 'lucide-react'
 import { formatUnits, type Hex } from 'viem'
@@ -35,7 +35,12 @@ import { useActiveEip1193Provider } from '@/lib/web3/active-provider'
 import { specMatches, useWritePrewarm } from '../global/write-prewarm'
 import { useEnsureExecutionChain } from '../global/use-execution-chain'
 import { fmtTokenAmount, fmtTokenAmountExact, fmtUsd } from '../global/amount-format'
-import { getSlippageIssue, slippageToNumber } from '../global/slippage-input'
+import {
+  deadlineSeconds,
+  getSlippageIssue,
+  isDeadlineValid,
+  slippageToNumber,
+} from '../global/slippage-input'
 import { SwapSettings } from '../global/swap-settings'
 import { FieldError } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
@@ -58,6 +63,7 @@ import {
   type SwapQuoteValue,
 } from './swap-live-quote'
 import { useVerseBalances } from './trade-balances'
+import { useSettleTick } from './verse-safe-a-settle-tick'
 
 /** One formatted swap leg — the amount is 6-dp display tier, the symbol rides the ticker face;
  *  an `echo` stream lets the receipt's real Transfers replace the quoted amount */
@@ -202,14 +208,7 @@ export function SwapPanel({
   // Wallet-provider balance probe: fills the supply-side Balance rows the SSR
   // leaves slotted — accountless server payload, personal values client-side only. Without a
   // connected wallet the probe returns null and the SSR samples stay. Re-reads when a swap confirms here.
-  const [settleTick, setSettleTick] = useState(0)
-  const prevDisplayRef = useRef<string | null>(null)
-  useEffect(() => {
-    if (tx.display === 'confirmed' && prevDisplayRef.current !== 'confirmed') {
-      setSettleTick((tick) => tick + 1)
-    }
-    prevDisplayRef.current = tx.display
-  }, [tx.display])
+  const [settleTick] = useSettleTick(tx.display)
   const walletBalances = useVerseBalances({
     verseId,
     uAssetSymbol: uAssetSymbol ?? undefined,
@@ -314,6 +313,9 @@ export function SwapPanel({
   // error on an amount that is already invalid at its decimals.
   const amountGate = evaluateAmountBalance(amount, sellBalance, sellExact)
   const overBalance = valid && amountGate.overBalance
+  // A reserve selection keeps the pool leg on memecoin↔uAsset and bridges the difference
+  // through the PSM; the quote layer needs to know which side it is pricing.
+  const stableIsReserve = stableOptions.slice(1).some((token) => token.id === stableSide.id)
   // Hard protocol ceiling: past int128 the router refuses to quote or execute at all
   // (AmountNotRepresentable), so the card states it instead of spending a doomed round trip.
   // Measured on the POOL leg (a reserve buy spends the PSM's 18-dec face), never the card leg.
@@ -322,7 +324,7 @@ export function SwapPanel({
     exceedsSwapLimit({
       amount,
       direction,
-      stableIsReserve: stableOptions.slice(1).some((token) => token.id === stableSide.id),
+      stableIsReserve,
       exactDecimals: sellExact?.decimals ?? null,
       reserveDecimals: sellReserveDecimals,
     })
@@ -337,6 +339,7 @@ export function SwapPanel({
   // min received/max slippage rows fall back to slots
   const slippage = slippageToNumber(slippageText)
   const slippageIssue = getSlippageIssue(slippage)
+  const deadlineValid = isDeadlineValid(deadlineText)
   const slippageBps = Math.round(slippage * 100)
   // Onchain execution. Every listed pair is routable: uAsset↔meme directly, a reserve↔meme
   // through the PSM in the same batch. Everything resolves through the wallet provider: verse
@@ -346,7 +349,6 @@ export function SwapPanel({
   const pairExecutable = !stableSide.unavailable && !memeSide.unavailable
   // A reserve selection keeps the pool leg on memecoin↔uAsset and bridges the difference
   // through the PSM; the quote layer needs to know which side it is pricing.
-  const stableIsReserve = stableOptions.slice(1).some((token) => token.id === stableSide.id)
   const stableToken = stableIsReserve
     ? ({ kind: 'reserve', address: stableSide.id as Hex } as const)
     : ({ kind: 'uasset' } as const)
@@ -366,6 +368,7 @@ export function SwapPanel({
       !amountGate.blocked &&
       !aboveSwapLimit &&
       slippageIssue == null &&
+      deadlineValid &&
       !arming &&
       !resolving &&
       !confirm.preparing &&
@@ -404,16 +407,14 @@ export function SwapPanel({
   const liveUsable = executionReady && liveQuote != null && liveQuote.amount === amount
   const quotePending = executionReady && valid && !aboveSwapLimit && !liveUsable && !live.failed
   const quoteUnavailable = executionReady && valid && !liveUsable && live.failed
-  const liveOutDisplay = liveUsable && liveQuote ? cardOutOf(liveQuote) : null
-  const displayOut = liveOutDisplay
+  const liveOutDisplay = liveUsable ? cardOutOf(liveQuote) : null
   // The buy side floors on the CARD's output token; a reserve leg's output decimals differ
   // from the pool leg's, so the quote carries both.
-  const cardOutDecimals = liveQuote?.cardDecimalsOut ?? liveQuote?.decimalsOut ?? 18
+  const cardOutDecimals = liveQuote?.cardDecimalsOut ?? 18
   const liveMinReceived =
     liveUsable && liveQuote && slippageIssue == null
       ? `${fmtTokenAmount(toDisplay(minOutOf(liveQuote.out, slippageBps), cardOutDecimals), locale)} ${buyToken.symbol}`
       : null
-  const minReceivedText = slippageIssue == null ? liveMinReceived : null
   // Impact measures the executable quote against the pool spot captured in the SAME quote
   // pass — never against the page-load reference conversion, whose drift since page load
   // would masquerade as impact. The reference is the spot × input (per-unit spot × total in
@@ -461,7 +462,7 @@ export function SwapPanel({
    */
   async function prepareSwap(quoted?: SwapQuoteValue): Promise<SwapPrepared | null> {
     const eoa = center.address as Hex | null
-    if (!eoa || verseId == null) return null
+    if (!eoa || verseId == null || !deadlineValid) return null
     const chainId = execChain
     // Static halves (session, pool key, decimals, PT address) come from the shared caches
     // the live quote layer warmed; the click adds only the allowance read beside a
@@ -491,9 +492,7 @@ export function SwapPanel({
       readAllowances(ctx.reader, eoa, swapApprovalLegs(ctx)),
     ])
     const minOut = minOutOf(quote.out, slippageBps)
-    const deadlineSecs = BigInt(
-      Math.floor(Date.now() / 1000) + (Number(deadlineText) || 10) * 60,
-    )
+    const deadlineSecs = deadlineSeconds(deadlineText)
     const hookData = ctx.referrerHint ? encodeReferralHookData(ctx.referrerHint) : undefined
     const plan = buildSwapPlan({
       ctx,
@@ -571,7 +570,7 @@ export function SwapPanel({
   }
 
   async function startSwap(resolvePrepared?: () => Promise<SwapPrepared | null>): Promise<void> {
-    if (!executionReady || !valid || amountGate.blocked || aboveSwapLimit || slippageIssue != null || resolving) return
+    if (!executionReady || !valid || amountGate.blocked || aboveSwapLimit || slippageIssue != null || !deadlineValid || resolving) return
     const eoa = center.address as Hex | null
     if (!eoa || verseId == null) return
     const chainId = execChain
@@ -659,9 +658,9 @@ export function SwapPanel({
       ? null
       : fmtUsd(parsed * sellEchoPrice * uAssetUsd, locale)
   const buyUsd =
-    uAssetUsd == null || displayOut == null || buyEchoPrice == null
+    uAssetUsd == null || liveOutDisplay == null || buyEchoPrice == null
       ? null
-      : fmtUsd(displayOut * buyEchoPrice * uAssetUsd, locale)
+      : fmtUsd(liveOutDisplay * buyEchoPrice * uAssetUsd, locale)
   // Rate row: the executable quote's own price (received ÷ input — fee and impact included,
   // recomputed as quotes move); the reference pair prices only the no-quote states. Either
   // side unknown → '--' slot. The input-side token sits on the left by default (1 sell ≈ N
@@ -687,7 +686,9 @@ export function SwapPanel({
         ? { label: copy.swapBalanceUnavailable, disabled: true }
         : slippageIssue != null
           ? { label: copy.swapInvalidSlippage, disabled: true }
-          : realMode && !pairExecutable
+          : !deadlineValid
+            ? { label: copy.deadlineWholeMinutes, disabled: true }
+            : realMode && !pairExecutable
             ? { label: copy.swapPairUnavailable, disabled: true }
             : resolving || arming
               ? { label: copy.swapAction, disabled: true, busy: true }
@@ -826,7 +827,7 @@ export function SwapPanel({
           >
             {/* Empty input keeps the card's resting 0.00; any typed amount without a usable
                 quote is an unknown output ('--'), never a linear estimate. */}
-            {displayOut != null ? fmtTokenAmount(displayOut, locale) : amount.trim() === '' ? '0.00' : '--'}
+            {liveOutDisplay != null ? fmtTokenAmount(liveOutDisplay, locale) : amount.trim() === '' ? '0.00' : '--'}
             {quotePending ? <span className="swap-panel__pending-spinner" aria-hidden="true" /> : null}
           </output>
           <SwapTokenSelectDialog
@@ -878,7 +879,7 @@ export function SwapPanel({
         </div>
         <div>
           <dt>{copy.minReceived}</dt>
-          <dd data-numeric>{minReceivedText ?? '--'}</dd>
+          <dd data-numeric>{liveMinReceived ?? '--'}</dd>
         </div>
         <div>
           <dt>{copy.swapFee}</dt>

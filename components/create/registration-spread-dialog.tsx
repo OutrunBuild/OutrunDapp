@@ -76,27 +76,37 @@ export function RegistrationSpreadDialog({
     }
     let cancelled = false
     let timer: ReturnType<typeof setTimeout> | null = null
+    setStalled(false)
 
     const tick = async () => {
-      let current = verseIdRef.current
-      if (current == null) {
-        const record = await readHubSymbolRegistration(symbol)
-        if (cancelled) return
-        if (record != null && Number(record.endTime) > startedAt) {
-          current = record.uniqueId
-          verseIdRef.current = current
-          setVerseId(current)
+      let complete = false
+      try {
+        let current = verseIdRef.current
+        if (current == null) {
+          const record = await readHubSymbolRegistration(symbol)
+          if (cancelled) return
+          if (record != null && Number(record.endTime) > startedAt) {
+            current = record.uniqueId
+            verseIdRef.current = current
+            setVerseId(current)
+          }
         }
+        if (current != null) {
+          const next = await readRegistrationSpread(current, pollChainIds)
+          if (cancelled) return
+          setSpread(next)
+          complete = next.length > 0 && next.every((entry) => entry.registered)
+        }
+      } catch {
+        // A rejected read is not completion: keep the last spread and retry on the next tick.
       }
-      if (current != null) {
-        const next = await readRegistrationSpread(current, pollChainIds)
-        if (cancelled) return
-        setSpread(next)
+      if (cancelled) return
+      if (complete) {
+        setStalled(false)
+        return
       }
-      if (!cancelled) {
-        if (Date.now() - startedAt * 1000 > STALLED_AFTER_MS) setStalled(true)
-        timer = setTimeout(() => void tick(), POLL_MS)
-      }
+      if (Date.now() - startedAt * 1000 > STALLED_AFTER_MS) setStalled(true)
+      timer = setTimeout(() => void tick(), POLL_MS)
     }
     void tick()
     return () => {
@@ -190,7 +200,7 @@ export function RegistrationSpreadDialog({
               </li>
             ))}
           </ul>
-          {stalled ? (
+          {stalled && !allRegistered ? (
             <div className="registration-spread__stalled-row">
               <p className="registration-spread__stalled">
                 {copy.create.registrationSpreadStalled}

@@ -102,6 +102,9 @@ export function AmountField({
   onValue,
   tokenSymbol,
   ariaLabel,
+  showDisabledMax = false,
+  numericBalance = false,
+  footer,
 }: {
   locale: Locale
   label: string
@@ -120,6 +123,14 @@ export function AmountField({
   onValue: (next: string) => void
   tokenSymbol: string
   ariaLabel: string
+  /** Keep the Max button rendered when it has nothing to fill, natively disabled instead of
+   * hidden (verse dialogs' contract: disabled Max at zero/unknown balance). */
+  showDisabledMax?: boolean
+  /** Wrap a known balance text in `<span data-numeric>` (the numeric typography marker);
+   * the '--' unknown slot stays plain text. */
+  numericBalance?: boolean
+  /** Optional line rendered after the input row inside the field (e.g. USD conversion). */
+  footer?: ReactNode
 }) {
   // Insufficient balance: balance is known and input > balance. The predicate lives in
   // amount-input so the CTA gate/label and this aria flag cannot drift; the readable
@@ -140,11 +151,19 @@ export function AmountField({
         <span className="swap-panel__balance">
           {/* Token symbol is already shown on the right of the input; the balance row does
               not repeat it */}
-          {`${balanceLabel}: ${balanceText}`}
-          {maxEnabled ? (
+          {numericBalance && balanceText !== '--' ? (
+            <>
+              {`${balanceLabel}: `}
+              <span data-numeric>{balanceText}</span>
+            </>
+          ) : (
+            `${balanceLabel}: ${balanceText}`
+          )}
+          {showDisabledMax || maxEnabled ? (
             <button
               type="button"
               className="swap-panel__max"
+              disabled={showDisabledMax ? !maxEnabled : undefined}
               onClick={() => {
                 if (exactBalance != null) {
                   // Cap at base units: toBaseUnits floors, so the clamp can't round the
@@ -182,6 +201,7 @@ export function AmountField({
           <strong>{tokenSymbol}</strong>
         </div>
       </div>
+      {footer}
     </div>
   )
 }
@@ -205,13 +225,22 @@ export function DetailRows({ rows }: { rows: Array<[string, React.ReactNode]> })
  *  tech — a button that only says "preparing" does not tell which action is busy.
  *  `DialogCta` draws it for `busy`; a host that rolls its own action button spreads
  *  `ctaBusyProps` over the button and renders this inside. */
-export function CtaBusyLabel({ locale, action }: { locale: Locale; action: string }) {
+export function CtaBusyLabel({
+  locale,
+  action,
+  status,
+}: {
+  locale: Locale
+  action: string
+  /** Status copy override; defaults to the shared preparing line. */
+  status?: string
+}) {
   return (
     <>
       <span className="swap-panel__pending-spinner swap-panel__cta-busy" aria-hidden="true" />
       <span className="sr-only">{action}</span>
       <span role="status" aria-live="polite">
-        {getCopy(locale).common.preparing}
+        {status ?? getCopy(locale).common.preparing}
       </span>
     </>
   )

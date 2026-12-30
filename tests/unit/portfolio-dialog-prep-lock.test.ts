@@ -22,11 +22,7 @@ import type { Abi, AbiFunction } from 'viem';
 import { setActiveEip1193Provider } from '../../lib/web3/active-provider';
 import { erc20ReadAbi, stakingPositionAbi } from '../../lib/web3/abis';
 import { getCopy } from '../../components/global/copy';
-import {
-  CdpRedeemDialog,
-  cdpRedeemShape,
-  UsrSavingsDialog,
-} from '../../components/portfolio/portfolio-dialogs';
+import { CdpRedeemDialog, UsrSavingsDialog } from '../../components/portfolio/portfolio-dialogs';
 
 const H = vi.hoisted(() => ({
   request: vi.fn(async (_spec: unknown) => undefined),
@@ -118,6 +114,7 @@ describe('CDP redeem: the form locks while the spec is being prepared', () => {
       name: 'positions',
       result: [CLICK.EOA, 10n ** 18n, 500n * 10n ** 6n, 1n * 10n ** 6n, 0n],
     },
+    { abi: stakingPositionAbi, name: 'positionDebt', result: 501n * 10n ** 6n },
     { abi: erc20ReadAbi, name: 'decimals', result: 6 },
     { abi: stakingPositionAbi, name: 'SY', result: CLICK.UASSET },
     {
@@ -162,17 +159,7 @@ describe('CDP redeem: the form locks while the spec is being prepared', () => {
       review: { inputs: string };
     };
     // The spec is the click-time amount: 1 uAsset of a 501 uAsset standing pro-rates to this SY.
-    expect(spec.quoteId).toBe(
-      `cdp-redeem:7:${
-        cdpRedeemShape({
-          amount: '1',
-          syStaked: 10n ** 18n,
-          principalDebt: 500n * 10n ** 6n,
-          accruedInterest: 1n * 10n ** 6n,
-          decimals: 6,
-        }).syRedeemed
-      }`,
-    );
+    expect(spec.quoteId).toBe('cdp-redeem:7:1996007984031937');
     expect(spec.review.inputs).toBe('100 UETH');
   });
 });

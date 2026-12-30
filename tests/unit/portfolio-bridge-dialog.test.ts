@@ -12,11 +12,8 @@ import type { Locale } from '@/lib/data/site-data';
 import { erc20ReadAbi, uAssetOftAbi } from '../../lib/web3/abis';
 import { oftExecutorReceiveOptions } from '../../lib/web3/session-actions';
 import { getCopy } from '../../components/global/copy';
-import {
-  BridgeDialog,
-  bridgeExecutionReady,
-  bridgeOftKey,
-} from '../../components/portfolio/portfolio-dialogs';
+import { BridgeDialog, bridgeExecutionReady } from '../../components/portfolio/portfolio-dialogs';
+import { oftContractKey } from '../../lib/web3/lz-retry';
 import { getClientChainConfig } from '../../lib/web3/chains';
 import { RECEIPT_LOGS, SRC_TX_HASH } from '../support/bridge-transfer-fixture';
 
@@ -356,10 +353,10 @@ async function sendOneRow(options: {
   return lastQuoteAddress();
 }
 
-describe('bridgeOftKey', () => {
+describe('oftContractKey', () => {
   it('resolves the contract family from the row kind', () => {
-    expect(bridgeOftKey('uasset', 'UETH')).toBe('UAsset.UETH');
-    expect(bridgeOftKey('credit', 'UETH')).toBe('GenesisCredit.UETH');
+    expect(oftContractKey('uasset', 'UETH')).toBe('UAsset.UETH');
+    expect(oftContractKey('credit', 'UETH')).toBe('GenesisCredit.UETH');
   });
 });
 
@@ -581,11 +578,16 @@ describe('BridgeDialog click path', () => {
     // second alignment.
     await waitFor(() => expect(bridgeState.ensureCalls).toHaveLength(1));
     fireEvent.click(send);
-    // The busy skin is synchronous; the alignment call itself lands on the handler's own tick,
-    // which a loaded machine can push past the assertion. The gate keeps it unanswered either way.
-    await waitFor(() => expect(bridgeState.ensureCalls).toHaveLength(1));
+    // Let a regression-scheduled second handler run on its own tick before asserting the guard
+    // held: the busy skin is synchronous, and the gate keeps the first alignment unanswered.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(bridgeState.ensureCalls).toHaveLength(1);
     release();
     await waitFor(() => expect(bridgeState.tx.executeSession).toHaveBeenCalledTimes(1));
+    // Settle once more so any delayed second submission would surface before the exact counts.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(bridgeState.ensureCalls).toHaveLength(1);
+    expect(bridgeState.tx.executeSession).toHaveBeenCalledTimes(1);
   });
 
   it('reuses the decimals the fee preview just read instead of asking the wallet again', async () => {

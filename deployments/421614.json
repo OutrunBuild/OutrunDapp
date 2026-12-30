@@ -47,7 +47,7 @@
     "MockOutrunSUSDSSY": "0x81646730E6D3E5c22E2e5CBc28c28078aD8915b1",
     "UniswapV4PoolManager": "0xFB3e0C6F74eB1a21CC1Da29aeC80D2Dfe6C9a317"
   },
-  "deploymentBlock": 342076962,
+  "deploymentBlock": 342076954,
   "abiVersion": "v1-rc8",
   "implementationCodehashes": {
     "0x9F798011669B6909aBc50f03167E8A4E43103D86": "0x3d2b4d926e1d549bd59a83363667e5c4fbd88b030beaf587142b8a191d9beb02",

@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useId, useRef, useState } from 'react'
+import { useId, useState } from 'react'
 
 import type { Locale, PolPosition, Verse } from '@/lib/data/site-data'
 
@@ -11,8 +11,7 @@ import { useAccountCenter } from '../global/use-account-center'
 import { useEnsureExecutionChain } from '../global/use-execution-chain'
 import { useTxCenter, useClearOnConfirmed, type WriteSpec } from '../global/use-tx-center'
 import { useTxConfirm, TxConfirmDialog, type ConfirmReview } from '../global/tx-confirm-dialog'
-import { TxProgressDialog } from '../global/tx-progress-dialog'
-import { TxSuccessDialog, type TxSuccessRow } from '../global/tx-success-dialog'
+import type { TxSuccessRow } from '../global/tx-success-dialog'
 import { useTxSuccessGate } from '../global/use-tx-success'
 import {
   readAllowances,
@@ -34,13 +33,16 @@ import { parseVerseIdParam } from '../global/routes'
 import { useVerseExecChain } from './view-exec-chain'
 import { formatUnits, type Hex } from 'viem'
 import { toBaseUnits } from '@/lib/web3/base-units'
-import { AMOUNT_MAX_CHARS, amountToInputString, sanitizeAmount, trimFractionZeros, typedAmountPositive } from '../global/amount-input'
+import { AMOUNT_MAX_CHARS, sanitizeAmount, trimFractionZeros, typedAmountPositive } from '../global/amount-input'
 import { fmtTokenAmountExact } from '../global/amount-format'
 import { formatAmount } from '../global/signal-ui'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogTrigger } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { FieldError } from '@/components/ui/field'
+import { useSettleTick } from './verse-safe-a-settle-tick'
+import { isExecutionReady } from './verse-safe-a-execution-ready'
+import { TxFeedbackDialogs } from './verse-safe-a-tx-feedback-dialogs'
 
 /**
  * Redeem PT/YT action dialog (in the unlocked state the PT/YT card's action bar shows the
@@ -64,8 +66,7 @@ import { FieldError } from '@/components/ui/field'
  * Wallet clickable; connected=Redeem PT / Redeem YT runs prepare → Type-4 /
  * wallet_sendCalls).
  * Max disabled at zero (same as the Split/Merge dialog): when the burn
- * token balance is ≤0 Max is disabled — amountToInputString(0) filling an empty string reads
- * as a dead button.
+ * token balance is ≤0 (or unread) Max is disabled — an empty fill reads as a dead button.
  */
 export function PolRedeemPtYtDialog({
   locale,
@@ -114,14 +115,7 @@ export function PolRedeemPtYtDialog({
   useClearOnConfirmed(tx.display, () => setAmount(''))
 
   // Wallet-provider PT/YT balances; re-reads when a redeem confirms here.
-  const [settleTick, setSettleTick] = useState(0)
-  const prevDisplayRef = useRef<string | null>(null)
-  useEffect(() => {
-    if (tx.display === 'confirmed' && prevDisplayRef.current !== 'confirmed') {
-      setSettleTick((tick) => tick + 1)
-    }
-    prevDisplayRef.current = tx.display
-  }, [tx.display])
+  const [settleTick] = useSettleTick(tx.display)
   const live = useVerseBalances({
     verseId,
     chainId: verse.chainId,
@@ -133,10 +127,9 @@ export function PolRedeemPtYtDialog({
   const clean = (raw: string) => setAmount(sanitizeAmount(raw))
 
   const parsed = Number(amount)
-  const balance = mode === 'pt' ? (live?.pt ?? null) : (live?.yt ?? null)
-  // Exact wallet read wins over the float alias whenever the probe landed (float64 can
-  // round a real balance upward — a Max prefill re-parsed from it would trip the gate);
-  // absent PT/YT legs read as the zero exact balance (same fail-closed as the float 0)
+  // Exact wallet read wins whenever the probe landed (float64 can round a real balance
+  // upward — a Max prefill re-parsed from it would trip the gate); absent PT/YT legs read as
+  // the zero exact balance (same fail-closed as the float 0)
   const exactBalance =
     mode === 'pt' ? (live?.exact.pt ?? null) : (live?.exact.yt ?? null)
   const valid = typedAmountPositive(amount, exactBalance)
@@ -152,20 +145,15 @@ export function PolRedeemPtYtDialog({
     ytMemeOut != null && price != null && uAssetUsd != null ? ytMemeOut * price * uAssetUsd : null
 
   const tokenSymbol = mode === 'pt' ? ptSymbol : ytSymbol
-  // A null balance (accountless slot) never triggers the over error row — the chain enforces
-  // real holdings at execution. The submit gate is separately fail-closed: both reads missing
-  // on the mode leg (probe not landed/failed, no sample) leaves the amount unverifiable, and
-  // the early-exit/CTA below stay closed — submitting would only revert on-chain for gas.
+  // A missing exact balance (probe not landed/failed) never triggers the over error row — the
+  // chain enforces real holdings at execution — but the submit gate stays fail-closed: the
+  // early-exit/CTA below stay closed — submitting would only revert on-chain for gas.
   const overBalance =
-    exactBalance != null
-      ? Number.isFinite(parsed) && toBaseUnits(amount, exactBalance.decimals) > exactBalance.base
-      : balance != null && parsed > balance
-  const balanceUnknown = exactBalance == null && balance == null
-  const executionReady =
-    center.source === 'real' &&
-    connected &&
-    center.address != null &&
-    verseId != null
+    exactBalance != null &&
+    Number.isFinite(parsed) &&
+    toBaseUnits(amount, exactBalance.decimals) > exactBalance.base
+  const balanceUnknown = exactBalance == null
+  const executionReady = isExecutionReady(center, verseId)
 
   async function startRedeemReview(): Promise<void> {
     if (!executionReady || !valid || overBalance || balanceUnknown || resolving) return
@@ -405,26 +393,17 @@ export function PolRedeemPtYtDialog({
                 {copy.balance}:{' '}
                 {exactBalance != null ? (
                   <span data-numeric>{fmtTokenAmountExact(exactBalance.base, exactBalance.decimals, locale)}</span>
-                ) : balance != null ? (
-                  <span data-numeric>{formatAmount(balance, locale)}</span>
                 ) : (
                   '--'
                 )}
                 <button
                   type="button"
                   className="swap-panel__max"
-                  disabled={
-                    exactBalance != null
-                      ? exactBalance.base === 0n
-                      : balance == null || balance <= 0
-                  }
-                  onClick={() =>
-                    clean(
-                      exactBalance != null
-                        ? trimFractionZeros(formatUnits(exactBalance.base, exactBalance.decimals))
-                        : amountToInputString(balance ?? 0),
-                    )
-                  }
+                  disabled={exactBalance == null || exactBalance.base === 0n}
+                  onClick={() => {
+                    if (exactBalance == null) return
+                    clean(trimFractionZeros(formatUnits(exactBalance.base, exactBalance.decimals)))
+                  }}
                 >
                   {copy.max}
                 </button>
@@ -492,7 +471,7 @@ export function PolRedeemPtYtDialog({
                 </div>
               </div>
               {ytMemeUsd != null ? (
-                <span className="swap-panel__field-usd">≈ ${ytMemeUsd}</span>
+                <span className="swap-panel__field-usd">≈ ${formatAmount(ytMemeUsd, locale)}</span>
               ) : null}
               <div className="swap-panel__field-row">
                 <output
@@ -539,31 +518,18 @@ export function PolRedeemPtYtDialog({
       />
       {/* Feedback pair: progress = its own button-less dialog
           (second-to-last), confirmed yields to the generic receipt dialog (last). */}
-      <TxProgressDialog
+      <TxFeedbackDialogs
         locale={locale}
-        title={mode === 'pt' ? copy.redeemPt : copy.redeemYt}
-        state={tx.display}
-        txHash={tx.context.txHash}
-        txChainId={tx.context.chainId}
-        errorKind={tx.context.errorKind}
-        submitted={tx.context.submitted}
-        open={tx.active && !successOpen}
-        onDismiss={tx.reset}
-      />
-      <TxSuccessDialog
-        locale={locale}
-        title={copy.redeemPtYtDoneTitle}
-        lead={copy.redeemPtYtDoneLead}
-        accent={copy.redeemPtYtDoneAccent}
+        progressTitle={mode === 'pt' ? copy.redeemPt : copy.redeemYt}
+        successTitle={copy.redeemPtYtDoneTitle}
+        successLead={copy.redeemPtYtDoneLead}
+        successAccent={copy.redeemPtYtDoneAccent}
         rows={redeemRows}
-        txHash={receipt?.hash}
-        txChainId={receipt?.chainId}
-        receiptLogs={receipt?.logs ?? null}
-        open={successOpen}
-        onOpenChange={(next) => {
-          setSuccessOpen(next)
-          if (!next) confirm.reset()
-        }}
+        tx={tx}
+        confirm={confirm}
+        successOpen={successOpen}
+        setSuccessOpen={setSuccessOpen}
+        receipt={receipt}
       />
     </>
   )

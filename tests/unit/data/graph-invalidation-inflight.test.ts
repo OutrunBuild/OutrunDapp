@@ -4,29 +4,11 @@
 // are memory-only now, so the seed write is observed on a persistable chain-level document.
 // The seed store is mocked so the detached-settle write is observable per key.
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { makeGraphRepo, seedMock } from '../../support/graph-test-harness';
 import { buildGraphRepository } from '../../../lib/data/graph/graph-repository';
 import type { GraphPort, GraphResponse } from '../../../lib/data/graph/graph-port';
-import { resolveOutrunChain } from '../../../lib/web3/chains';
 
-const seedMock = vi.hoisted(() => ({
-  readSeed: vi.fn(() => null),
-  writeSeed: vi.fn(),
-  deleteSeed: vi.fn(),
-  deleteSeedsMatching: vi.fn(),
-}));
 vi.mock('../../../lib/data/persisted-swr', () => seedMock);
-
-const ENV = {
-  ALCHEMY_KEY_ARB_SEPOLIA: 'k',
-  INFURA_KEY_ARB_SEPOLIA: 'k',
-  ALCHEMY_KEY_BASE_SEPOLIA: 'k',
-  INFURA_KEY_BASE_SEPOLIA: 'k',
-  ALCHEMY_KEY_BSC_TESTNET: 'k',
-  INFURA_KEY_BSC_TESTNET: 'k',
-  SUBGRAPH_ENDPOINT_ARB_SEPOLIA: 'https://api.thegraph.com/deployments/id/arb',
-  SUBGRAPH_ENDPOINT_BASE_SEPOLIA: 'https://api.thegraph.com/deployments/id/base',
-  SUBGRAPH_ENDPOINT_BSC_TESTNET: 'https://api.thegraph.com/deployments/id/bnb',
-};
 
 // Stored totals present, so the detail read is a single round trip (no VerseParticipationLegs follow-up).
 const DETAIL_DATA = {
@@ -78,13 +60,7 @@ class DeferredPort implements GraphPort {
 }
 
 const make = (port: GraphPort) =>
-  buildGraphRepository(
-    port,
-    (chainId) => resolveOutrunChain(chainId, ENV),
-    60_000,
-    () => 0,
-    'test-graph-inflight',
-  );
+  makeGraphRepo(buildGraphRepository, port, { namespace: 'test-graph-inflight' });
 
 beforeEach(() => {
   seedMock.readSeed.mockClear();

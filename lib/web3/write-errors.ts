@@ -8,6 +8,7 @@
 import type { Hex } from 'viem';
 
 import { decodeNestedRevert, type RevertKind } from './kernel';
+import { walkErrorChain, type ErrorLike } from './error-chain';
 import type { TxErrorKind } from './tx-center';
 
 export type WriteErrorKind = TxErrorKind | RevertKind;
@@ -32,18 +33,8 @@ const NETWORK_ERROR_NAMES = new Set([
 // package copies, so match it before the text heuristics.
 const CHAIN_MISMATCH_ERROR_NAMES = new Set(['ChainMismatchError']);
 
-type ErrorLike = Record<string, unknown>;
-
 function chainOf(error: unknown): ErrorLike[] {
-  const chain: ErrorLike[] = [];
-  let current: unknown = error;
-  for (let depth = 0; depth < MAX_CAUSE_DEPTH; depth += 1) {
-    if (typeof current !== 'object' || current === null) break;
-    const entry = current as ErrorLike;
-    chain.push(entry);
-    current = entry.cause;
-  }
-  return chain;
+  return walkErrorChain(error, MAX_CAUSE_DEPTH);
 }
 
 function textOf(chain: ErrorLike[]): string {

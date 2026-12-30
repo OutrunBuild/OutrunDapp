@@ -15,6 +15,7 @@ import { formatAmount } from '../global/signal-ui'
 import { useAccountCenter } from '../global/use-account-center'
 import { useBrowserReader } from '../global/wallet-provider-reader'
 import { useVerseLive } from './genesis-live'
+import { useFocusRefresh } from './verse-safe-b-focus-refresh'
 
 /** 「你的参与」 stat value: equivalent genesis funds summed across the verse's LANDED chains
  *  (genesis settles per chain — normal funds + leveraged interest converted at the on-chain
@@ -70,17 +71,7 @@ export function MyParticipationStat({
   // Focus re-read: a participation confirmed elsewhere in this tab bumps the on-chain ledgers
   // without remounting this stat. The live layer's writeNonce refreshes the page-chain leg
   // the moment a write confirms; focus/visibility re-reads both legs.
-  useEffect(() => {
-    const onFocus = () => {
-      if (document.visibilityState === 'visible') setReadNonce((nonce) => nonce + 1)
-    }
-    document.addEventListener('visibilitychange', onFocus)
-    window.addEventListener('focus', onFocus)
-    return () => {
-      document.removeEventListener('visibilitychange', onFocus)
-      window.removeEventListener('focus', onFocus)
-    }
-  }, [])
+  useFocusRefresh(() => setReadNonce((nonce) => nonce + 1))
 
   // Account/chain moves are the sanctioned reset point: both legs describe the previous
   // identity/scope.
@@ -157,7 +148,7 @@ export function MyParticipationStat({
   const body =
     amount != null && amount > 0
       ? `${formatAmount(amount, locale)}${raiseAsset ? ` ${raiseAsset}` : ''}`
-      : real && connected && amount == null
+      : amount == null
         ? '--'
         : copy.verse.notParticipating
 

@@ -45,20 +45,14 @@ export type FlashQuote = {
   asset: FlashAsset;
   /** Identity of the inputs this quote was built from; display/click must match it or it is stale. */
   input: { ytAmount: bigint; slippageBps: number };
-  /** Flash leg: buy = y (PT in), sell = q (POL in). */
-  flashInput: bigint;
-  /** Flash leg: buy = R (POL out), sell = y (PT out). */
-  flashOutput: bigint;
   /** Flash leg base value: buy C, sell O (both modes). */
   polCost?: bigint;
   polOut?: bigint;
   /** Signed bound on the flash leg: POL mode slipUp(C) / slipDown(O); uAsset mode C_max / P_req. */
   maxPolIn?: bigint;
   minPolOut?: bigint;
-  /** uAsset mode: pre-slippage user-side amount and the single slipped bound. */
-  uAssetIn?: bigint;
+  /** uAsset mode: the single slipped bound on the user-side amount. */
   uAssetMax?: bigint;
-  uAssetOut?: bigint;
   uAssetMin?: bigint;
   /** Both auxiliary legs charge the same static base rate. */
   feeBps: bigint;
@@ -106,8 +100,6 @@ export function assembleFlashQuote(input: {
     if (asset === 'pol') {
       return {
         ...base,
-        flashInput: ytAmount,
-        flashOutput,
         polCost: cost,
         maxPolIn: slipUp(cost, slippageBps),
       };
@@ -120,11 +112,8 @@ export function assembleFlashQuote(input: {
     if (uAssetMax === 0n || cMax === 0n) return null;
     return {
       ...base,
-      flashInput: ytAmount,
-      flashOutput,
       polCost: cost,
       maxPolIn: cMax,
-      uAssetIn: wrapperBase,
       uAssetMax,
       wrapperZeroForOne: input.wrapperZeroForOne,
     };
@@ -137,8 +126,6 @@ export function assembleFlashQuote(input: {
   if (asset === 'pol') {
     return {
       ...base,
-      flashInput,
-      flashOutput: ytAmount,
       polOut,
       minPolOut: slipDown(polOut, slippageBps),
     };
@@ -151,11 +138,8 @@ export function assembleFlashQuote(input: {
   if (uAssetMin === 0n || pReq === 0n) return null;
   return {
     ...base,
-    flashInput,
-    flashOutput: ytAmount,
     polOut,
     minPolOut: pReq,
-    uAssetOut: wrapperBase,
     uAssetMin,
     wrapperZeroForOne: input.wrapperZeroForOne,
   };
@@ -227,6 +211,37 @@ export type FlashRouteInput =
   | (FlashRouteBase & { asset: 'pol' })
   | (FlashRouteBase & { asset: 'uasset'; uAsset: Hex; wrapperKey: PoolKey });
 
+/** Wrapper-leg swap call (POL ↔ uAsset) shared by the buy and sell branches. */
+function wrapperSwapCall(
+  input: Extract<FlashRouteInput, { asset: 'uasset' }>,
+  wrapperZeroForOne: boolean,
+  amountSpecified: bigint,
+  amountOutMinimum: bigint,
+  amountInMaximum: bigint,
+): BatchExecution {
+  return {
+    target: input.router,
+    value: 0n,
+    callData: encodeFunctionData({
+      abi: swapRouterAbi,
+      functionName: 'swap',
+      args: [
+        input.wrapperKey,
+        {
+          zeroForOne: wrapperZeroForOne,
+          amountSpecified,
+          sqrtPriceLimitX96: limitForDirection(wrapperZeroForOne),
+        },
+        input.account,
+        input.deadline,
+        amountOutMinimum,
+        amountInMaximum,
+        '0x',
+      ],
+    }),
+  };
+}
+
 /**
  * Batch parts for one flash swap. The five segments feed `buildSessionWrite` verbatim:
  * approvals → begin → sessionActions → action → postSessionActions → end → postActions.
@@ -238,6 +253,13 @@ export function buildFlashRouteCalls(input: FlashRouteInput): FlashRouteBatch {
   const { quote } = input;
   const ytAmount = quote.input.ytAmount;
   const flashLimit = limitForDirection(quote.flashZeroForOne);
+  const flashOpts = {
+    verseId: input.verseId,
+    sqrtPriceLimitX96: flashLimit,
+    recipient: input.account,
+    deadline: input.deadline,
+    ...(input.referrer ? { referrer: input.referrer } : {}),
+  };
 
   if (input.asset === 'pol') {
     if (quote.mode === 'buy') {
@@ -249,13 +271,9 @@ export function buildFlashRouteCalls(input: FlashRouteInput): FlashRouteBatch {
         approvals: [approvalCall(input.pol, input.flashRouter, maxPolIn)],
         sessionActions: [],
         action: flashPolToYtCall(input.flashRouter, {
-          verseId: input.verseId,
+          ...flashOpts,
           exactYTOut: ytAmount,
           maxPOLIn: maxPolIn,
-          sqrtPriceLimitX96: flashLimit,
-          recipient: input.account,
-          deadline: input.deadline,
-          ...(input.referrer ? { referrer: input.referrer } : {}),
         }),
         postSessionActions: [],
         postActions: [approvalCall(input.pol, input.flashRouter, 0n)],
@@ -269,13 +287,9 @@ export function buildFlashRouteCalls(input: FlashRouteInput): FlashRouteBatch {
       approvals: [approvalCall(input.yt, input.flashRouter, ytAmount)],
       sessionActions: [],
       action: flashYtToPolCall(input.flashRouter, {
-        verseId: input.verseId,
+        ...flashOpts,
         exactYTIn: ytAmount,
         minPOLOut: minPolOut,
-        sqrtPriceLimitX96: flashLimit,
-        recipient: input.account,
-        deadline: input.deadline,
-        ...(input.referrer ? { referrer: input.referrer } : {}),
       }),
       postSessionActions: [],
       postActions: [approvalCall(input.yt, input.flashRouter, 0n)],
@@ -287,29 +301,14 @@ export function buildFlashRouteCalls(input: FlashRouteInput): FlashRouteBatch {
     if (wrapperZeroForOne == null || uAssetMax == null || maxPolIn == null || polCost == null) {
       throw new Error('outrun: malformed flash quote (uAsset buy)');
     }
-    const wrapperLimit = limitForDirection(wrapperZeroForOne);
-    const wrapper: BatchExecution = {
-      target: input.router,
-      value: 0n,
-      callData: encodeFunctionData({
-        abi: swapRouterAbi,
-        functionName: 'swap',
-        args: [
-          input.wrapperKey,
-          {
-            zeroForOne: wrapperZeroForOne,
-            amountSpecified: -uAssetMax,
-            sqrtPriceLimitX96: wrapperLimit,
-          },
-          input.account,
-          input.deadline,
-          // Intermediate hop floor is the base requirement, never the slipped cap.
-          polCost,
-          0n,
-          '0x',
-        ],
-      }),
-    };
+    const wrapper = wrapperSwapCall(
+      input,
+      wrapperZeroForOne,
+      -uAssetMax,
+      // Intermediate hop floor is the base requirement, never the slipped cap.
+      polCost,
+      0n,
+    );
     return {
       approvals: [
         approvalCall(input.uAsset, input.router, uAssetMax),
@@ -317,13 +316,9 @@ export function buildFlashRouteCalls(input: FlashRouteInput): FlashRouteBatch {
       ],
       sessionActions: [wrapper],
       action: flashPolToYtCall(input.flashRouter, {
-        verseId: input.verseId,
+        ...flashOpts,
         exactYTOut: ytAmount,
         maxPOLIn: maxPolIn,
-        sqrtPriceLimitX96: flashLimit,
-        recipient: input.account,
-        deadline: input.deadline,
-        ...(input.referrer ? { referrer: input.referrer } : {}),
       }),
       postSessionActions: [],
       postActions: [
@@ -337,29 +332,14 @@ export function buildFlashRouteCalls(input: FlashRouteInput): FlashRouteBatch {
   if (wrapperZeroForOne == null || uAssetMin == null || pReq == null) {
     throw new Error('outrun: malformed flash quote (uAsset sell)');
   }
-  const wrapperLimit = limitForDirection(wrapperZeroForOne);
-  const wrapper: BatchExecution = {
-    target: input.router,
-    value: 0n,
-    callData: encodeFunctionData({
-      abi: swapRouterAbi,
-      functionName: 'swap',
-      args: [
-        input.wrapperKey,
-        {
-          zeroForOne: wrapperZeroForOne,
-          amountSpecified: uAssetMin,
-          sqrtPriceLimitX96: wrapperLimit,
-        },
-        input.account,
-        input.deadline,
-        uAssetMin,
-        // exact-out pulls the whole amountInMaximum up front, so it must equal the flash floor.
-        pReq,
-        '0x',
-      ],
-    }),
-  };
+  const wrapper = wrapperSwapCall(
+    input,
+    wrapperZeroForOne,
+    uAssetMin,
+    uAssetMin,
+    // exact-out pulls the whole amountInMaximum up front, so it must equal the flash floor.
+    pReq,
+  );
   return {
     approvals: [
       approvalCall(input.yt, input.flashRouter, ytAmount),
@@ -367,13 +347,9 @@ export function buildFlashRouteCalls(input: FlashRouteInput): FlashRouteBatch {
     ],
     sessionActions: [],
     action: flashYtToPolCall(input.flashRouter, {
-      verseId: input.verseId,
+      ...flashOpts,
       exactYTIn: ytAmount,
       minPOLOut: pReq,
-      sqrtPriceLimitX96: flashLimit,
-      recipient: input.account,
-      deadline: input.deadline,
-      ...(input.referrer ? { referrer: input.referrer } : {}),
     }),
     postSessionActions: [wrapper],
     postActions: [

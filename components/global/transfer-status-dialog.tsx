@@ -48,7 +48,7 @@ export function inFlightTransfers(transfers: readonly BridgeTransferView[]): Bri
 }
 
 /** Arrivals shown before the user asks for the full history; the journal keeps 24h. */
-export const RECENT_ARRIVED_PREVIEW = 5
+const RECENT_ARRIVED_PREVIEW = 5
 
 /** Landed transfers, newest arrival first. The journal's cap (`TRANSFER_JOURNAL_CAP`, 20
  *  records) bounds the full list. */

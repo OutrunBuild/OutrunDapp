@@ -186,6 +186,33 @@ describe('parseCallsStatus', () => {
     expect(parseCallsStatus(null).status).toBe('pending');
     expect(parseCallsStatus({}).status).toBe('pending');
   });
+
+  it('drops malformed receipt entries instead of throwing', () => {
+    expect(parseCallsStatus({ status: 100, receipts: [null] })).toEqual({
+      status: 'pending',
+      statusCode: 100,
+      receipts: [],
+    });
+    expect(parseCallsStatus({ status: 200, receipts: [null] }).status).toBe('success');
+    expect(
+      parseCallsStatus({
+        status: 500,
+        receipts: [null, 'nope', [1], { transactionHash: '0xaaa', status: '0x0' }],
+      }),
+    ).toEqual({
+      status: 'failure',
+      statusCode: 500,
+      receipts: [{ transactionHash: '0xaaa', status: '0x0' }],
+    });
+  });
+
+  it('keeps a terminal status when a malformed receipt is dropped', () => {
+    expect(parseCallsStatus({ status: 200, receipts: [null, { status: '0x1' }] })).toEqual({
+      status: 'success',
+      statusCode: 200,
+      receipts: [{ status: '0x1' }],
+    });
+  });
 });
 
 describe('pollCallsStatus', () => {
@@ -271,7 +298,7 @@ describe('pollCallsStatus', () => {
     expect(malformed).toHaveBeenCalledTimes(1);
   });
 
-  it('matches unknown-bundle phrasings without matching malformed ids', async () => {
+  it('matches unknown-bundle phrasings', async () => {
     const request = vi
       .fn()
       .mockRejectedValueOnce(new Error('Unknown bundle'))
@@ -281,15 +308,20 @@ describe('pollCallsStatus', () => {
       statusCode: 5730,
     });
     expect(request).toHaveBeenCalledTimes(2);
-    const malformed = vi
+  });
+
+  it('never rejects on malformed receipt entries and settles on the terminal status', async () => {
+    const request = vi
       .fn()
-      .mockRejectedValueOnce(new Error('invalid bundle id format'))
-      .mockResolvedValueOnce({ status: 200 });
-    const result = await pollCallsStatus(malformed, '0xbatch', {
-      intervalMs: 1,
-      deadlineMs: 5,
+      .mockResolvedValueOnce({ status: 100, receipts: [null] })
+      .mockResolvedValueOnce({ status: 200, receipts: [null, { status: '0x1' }] });
+    const result = await pollCallsStatus(request, '0xbatch', { intervalMs: 0 });
+    expect(result).toEqual({
+      status: 'success',
+      statusCode: 200,
+      receipts: [{ status: '0x1' }],
     });
-    expect(result.status === 'success' || result.status === 'timeout').toBe(true);
+    expect(request).toHaveBeenCalledTimes(2);
   });
 
   it('returns timeout when the deadline passes while still pending', async () => {

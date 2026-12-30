@@ -18,7 +18,7 @@
 | 状态文案淡入 | `reg-status-fade` 160ms `--ease-out` | 注册进度弹窗状态行 `.registration-spread__status-text` |
 | 进度条充填 | `ax-meter-fill` 0.7s `--ease-out` | 经济体卡进度轨 `.economy-progress__track > span` |
 | 下拉弹出 | `animate-in`/`animate-out` 100ms（fade + zoom + 定向 slide） | Select 弹层 |
-| 状态循环 | `tx-spin`/`ui-spin` 0.9s/0.8s、`ui-pulse` 1.2s、`cc-status-move`/`cc-status-trail` 2.8s、`cc-button-spark` 1.2s、`fee-wire-flow` 3.2s、`dao-dots-flow` 1.2s | spinner、钱包恢复态占位条、跨链在途路线、结算费确认的接线、DAO 明细入口——只在对应状态在场时循环 |
+| 状态循环 | `tx-spin` 0.8–0.9s、`ui-pulse` 1.2s、`cc-status-move`/`cc-status-trail` 2.8s、`cc-button-spark` 1.2s、`fee-wire-flow` 3.2s、`dao-dots-flow` 1.2s | spinner、钱包恢复态占位条、跨链在途路线、结算费确认的接线、DAO 明细入口——只在对应状态在场时循环 |
 | hover 过渡 | ≤120ms（背景/边框/下划线） | 行、按钮、链接 |
 | focus 环 | 无动效（即时） | 全站 |
 

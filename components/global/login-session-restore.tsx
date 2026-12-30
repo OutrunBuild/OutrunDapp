@@ -12,6 +12,7 @@ import {
 import { useSetActiveWallet } from '@privy-io/wagmi';
 
 import { rememberLastLogin } from '@/lib/web3/login-identity';
+import { lastLoginProviderForUser } from './last-login-provider';
 import { forgetWalletLink, readWalletLink } from '@/lib/web3/session-hint';
 import { isDisconnecting } from '@/lib/web3/disconnect-guard';
 
@@ -135,9 +136,7 @@ export function LoginSessionRestore() {
           if (cancelled) return;
           // A social session now owns the wallet; drop any injected restore marker.
           forgetWalletLink();
-          if (user.google) rememberLastLogin('google');
-          else if (user.twitter) rememberLastLogin('x');
-          else rememberLastLogin('metamask');
+          rememberLastLogin(lastLoginProviderForUser(user));
         })
         .catch(() => undefined);
     };

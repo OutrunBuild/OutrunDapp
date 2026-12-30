@@ -15,6 +15,7 @@ import { redirect } from 'next/navigation'
 
 import { OutrunShell } from '../global/app-shell'
 import { getCopy } from '../global/copy'
+import { PageIntro } from '../global/page-intro'
 import { localePath } from '../global/routes'
 import { DiscoveryBrowser } from './discovery-browser'
 import {
@@ -92,53 +93,42 @@ export async function DiscoveryPage({ locale, searchParams }: DiscoveryPageProps
     chainValue && chainIds.includes(Number(chainValue))
       ? Number(chainValue)
       : (chainOptions.find((option) => option.available)?.chainId ?? chainIds[0] ?? 0)
-  const page: DiscoveryPageData =
-    chainId === 0
-      ? {
-          verses: [],
-          nextCursor: null,
-          source: 'none',
-          hasMore: false,
-          effectiveSort: sort,
-          derivedSortsDisabled: false,
-          truncated: false,
-        }
-      : query
-        ? await getChainVersePage(
-            chainId,
-            pageFilter,
-            DISCOVERY_PAGE_SIZE,
-            (searchPage - 1) * DISCOVERY_PAGE_SIZE,
-            sort,
-            order,
-          ).then((result) => ({
-            verses: result.rows,
-            nextCursor: null,
-            source: chainPageSource(result),
-            hasMore: result.hasMore && searchPage < SEARCH_MAX_PAGES,
-            effectiveSort: sort,
-            derivedSortsDisabled: false,
-            // The cap notice reads the raw fact; hasMore stays capped so the scroll stops here
-            truncated: result.hasMore,
-          }))
-        : await getRankedVerseRows({
-            chainId,
-            stage,
-            mode,
-            query: '',
-            sort,
-            order,
-            cursor,
-            limit: DISCOVERY_PAGE_SIZE,
-          }).then((result) => ({
-            verses: result.rows,
-            nextCursor: result.nextCursor,
-            source: result.source,
-            hasMore: result.nextCursor != null,
-            effectiveSort: result.effectiveSort ?? sort,
-            derivedSortsDisabled: Boolean(result.derivedSortsDisabled),
-            truncated: false,
-          }))
+  const page: DiscoveryPageData = query
+    ? await getChainVersePage(
+        chainId,
+        pageFilter,
+        DISCOVERY_PAGE_SIZE,
+        (searchPage - 1) * DISCOVERY_PAGE_SIZE,
+        sort,
+        order,
+      ).then((result) => ({
+        verses: result.rows,
+        nextCursor: null,
+        source: chainPageSource(result),
+        hasMore: result.hasMore && searchPage < SEARCH_MAX_PAGES,
+        effectiveSort: sort,
+        derivedSortsDisabled: false,
+        // The cap notice reads the raw fact; hasMore stays capped so the scroll stops here
+        truncated: result.hasMore,
+      }))
+    : await getRankedVerseRows({
+        chainId,
+        stage,
+        mode,
+        query: '',
+        sort,
+        order,
+        cursor,
+        limit: DISCOVERY_PAGE_SIZE,
+      }).then((result) => ({
+        verses: result.rows,
+        nextCursor: result.nextCursor,
+        source: result.source,
+        hasMore: result.nextCursor != null,
+        effectiveSort: result.effectiveSort ?? sort,
+        derivedSortsDisabled: Boolean(result.derivedSortsDisabled),
+        truncated: false,
+      }))
 
   if (!query && page.effectiveSort !== sort) {
     redirect(
@@ -165,25 +155,13 @@ export async function DiscoveryPage({ locale, searchParams }: DiscoveryPageProps
       current="discover"
       accountAddress={displayAccount.address}
     >
-      <header className="discovery-intro">
-        <div>
-          <h1 className="ax-fault-title">
-            {copy.discovery.title}
-            <span
-              className="ax-fault-title__chroma"
-              data-dup={copy.discovery.title}
-              aria-hidden="true"
-            />
-            <span
-              className="ax-fault-title__rip"
-              data-dup={copy.discovery.title}
-              aria-hidden="true"
-            />
-          </h1>
-          <p>{copy.discovery.sub}</p>
-        </div>
-        <SourceRef value="docs/page-briefs/memeverse-discovery.md#2" />
-      </header>
+      <PageIntro
+        className="discovery-intro"
+        title={copy.discovery.title}
+        dup={copy.discovery.title}
+        sub={copy.discovery.sub}
+        aside={<SourceRef value="docs/page-briefs/memeverse-discovery.md#2" />}
+      />
       <DiscoveryBrowser
         key={discoveryBrowserKey({
           stage,

@@ -107,6 +107,28 @@ function laneReads(): number {
   ).length;
 }
 
+function installGatedRead(): (value: bigint) => void {
+  let release!: (value: bigint) => void;
+  const gate = new Promise<bigint>((resolve) => {
+    release = resolve;
+  });
+  readContract.mockImplementation(async (args: { functionName: string }) => {
+    if (args.functionName === 'endpoint') return ENDPOINT;
+    if (args.functionName === 'lazyInboundNonce') return gate;
+    if (args.functionName === 'inboundPayloadHash') return EMPTY;
+    throw new Error(`unexpected browser read: ${args.functionName}`);
+  });
+  return release;
+}
+
+const arrive = async () => {
+  lane.next = 9n;
+  lane.slot = EMPTY;
+  recordBridgeTransfer(bridgeRecord());
+  ensureBridgeTransferPolling(ACCOUNT);
+  await vi.advanceTimersByTimeAsync(10_000);
+};
+
 function setVisibility(state: 'visible' | 'hidden'): void {
   Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => state });
   document.dispatchEvent(new Event('visibilitychange'));
@@ -171,11 +193,7 @@ describe('bridge transfer store', () => {
     expect(laneReads()).toBe(0);
   });
   it('flips to arrived and notifies the write signal once when the payload-hash slot is empty', async () => {
-    lane.next = 9n;
-    lane.slot = EMPTY;
-    recordBridgeTransfer(bridgeRecord());
-    ensureBridgeTransferPolling(ACCOUNT);
-    await vi.advanceTimersByTimeAsync(10_000);
+    await arrive();
     expect(getBridgeTransfers(ACCOUNT)[0]!.phase).toBe('arrived');
     expect(notifyVerseWrite).toHaveBeenCalledTimes(1);
     // Reads ride the destination chain's browser client.
@@ -239,16 +257,7 @@ describe('bridge transfer store', () => {
     expect(laneReads()).toBe(1);
   });
   it('does not start a second round while one is awaiting a read', async () => {
-    let release!: (value: bigint) => void;
-    const gate = new Promise<bigint>((resolve) => {
-      release = resolve;
-    });
-    readContract.mockImplementation(async (args: { functionName: string }) => {
-      if (args.functionName === 'endpoint') return ENDPOINT;
-      if (args.functionName === 'lazyInboundNonce') return gate;
-      if (args.functionName === 'inboundPayloadHash') return EMPTY;
-      throw new Error(`unexpected browser read: ${args.functionName}`);
-    });
+    const release = installGatedRead();
     recordBridgeTransfer(bridgeRecord());
     ensureBridgeTransferPolling(ACCOUNT);
     const stop = subscribeBridgeTransfers(() => undefined);
@@ -262,16 +271,7 @@ describe('bridge transfer store', () => {
     stop();
   });
   it('does not re-arm polling after the last unsubscribe ends a round', async () => {
-    let release!: (value: bigint) => void;
-    const gate = new Promise<bigint>((resolve) => {
-      release = resolve;
-    });
-    readContract.mockImplementation(async (args: { functionName: string }) => {
-      if (args.functionName === 'endpoint') return ENDPOINT;
-      if (args.functionName === 'lazyInboundNonce') return gate;
-      if (args.functionName === 'inboundPayloadHash') return EMPTY;
-      throw new Error(`unexpected browser read: ${args.functionName}`);
-    });
+    const release = installGatedRead();
     recordBridgeTransfer(bridgeRecord());
     ensureBridgeTransferPolling(ACCOUNT);
     const stop = subscribeBridgeTransfers(() => undefined);
@@ -328,11 +328,11 @@ describe('bridge transfer store', () => {
       [HASH_C, 'transit'],
     ]);
   });
-  it('falls back to memory when Storage throws', () => {
+  it('falls back to memory when Storage throws', async () => {
     vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
       throw new DOMException('QuotaExceededError');
     });
-    expect(() => recordBridgeTransfer(bridgeRecord())).not.toThrow();
+    await expect(recordBridgeTransfer(bridgeRecord())).resolves.toHaveLength(1);
     expect(getBridgeTransfers(ACCOUNT)).toHaveLength(1);
   });
   it('prunes retired records on load', () => {
@@ -373,11 +373,7 @@ describe('bridge transfer store', () => {
     expect(getBridgeTransfers(ACCOUNT)).toEqual([]);
   });
   it('keeps an arrived record for history and retires it twenty-four hours after arrival', async () => {
-    lane.next = 9n;
-    lane.slot = EMPTY;
-    recordBridgeTransfer(bridgeRecord());
-    ensureBridgeTransferPolling(ACCOUNT);
-    await vi.advanceTimersByTimeAsync(10_000);
+    await arrive();
     expect(getBridgeTransfers(ACCOUNT)[0]!.phase).toBe('arrived');
     vi.setSystemTime(NOW + 10_000 + ARRIVED_RETIRE_MS - 1_000);
     setVisibility('hidden');
@@ -551,14 +547,6 @@ describe('live presence', () => {
 });
 
 describe('arrival notices', () => {
-  const arrive = async () => {
-    lane.next = 9n;
-    lane.slot = EMPTY;
-    recordBridgeTransfer(bridgeRecord());
-    ensureBridgeTransferPolling(ACCOUNT);
-    await vi.advanceTimersByTimeAsync(10_000);
-  };
-
   it('announces an arrival nobody is watching', async () => {
     await arrive();
     expect(getTransferArrivals()).toHaveLength(1);

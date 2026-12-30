@@ -18,7 +18,7 @@ import type { AirdropAccount, AirdropConfig, AirdropSolanaVoucher } from '@/lib/
 import {
   isAlertErrorCode, normalizeAirdropError, voucherFlowDataState, voucherFlowError,
   voucherFlowPendingTxHash, voucherFlowsReducer, type AirdropUiError, type VoucherClaimRecord,
-  type VoucherFlowEvent, type VoucherFlowsState,
+  type VoucherFlowEvent, type VoucherFlowState, type VoucherFlowsState,
 } from '@/lib/airdrop/ui-state'
 import type { Locale } from '@/lib/data/site-data'
 
@@ -26,6 +26,18 @@ import {
   IDLE_VOUCHER_STATE, VOUCHER_POLL_DELAYS, createUiError, errorDetail,
   missingWalletError, voucherPhaseText, type AirdropCopy,
 } from './airdrop-helpers'
+
+const VOUCHER_IN_FLIGHT_PHASES: ReadonlySet<VoucherFlowState['phase']> = new Set([
+  'signing',
+  'submitting',
+  'confirming',
+  'reporting',
+  'report_retryable',
+])
+
+function isVoucherPhaseInFlight(phase: VoucherFlowState['phase']): boolean {
+  return VOUCHER_IN_FLIGHT_PHASES.has(phase)
+}
 
 interface VoucherListCardProps {
   locale: Locale
@@ -198,37 +210,20 @@ export function VoucherListCard(props: VoucherListCardProps) {
       } catch (error) {
         if (stale()) return
         const normalized = normalizeAirdropError(error)
-        if (normalized.code === 'VOUCHER_ALREADY_USED') {
-          dispatchVoucherEvent(voucher.voucherId, {
-            type: 'USED_PENDING_SYNC',
-            error: normalized,
-          })
-          return
-        }
         if (normalized.code === 'ALREADY_CLAIMED') {
           dispatchVoucherEvent(voucher.voucherId, { type: 'SUCCEEDED' })
-          if (voucher.txHash !== null) {
-            setVoucherList((current) =>
-              current.map((item) =>
-                item.voucherId === voucher.voucherId
-                  ? { ...item, status: 'claimed', txHash: voucher.txHash }
-                  : item,
-              ),
-            )
-          }
+          setVoucherList((current) =>
+            current.map((item) =>
+              item.voucherId === voucher.voucherId
+                ? { ...item, status: 'claimed', txHash }
+                : item,
+            ),
+          )
           await loadAccount(claim.account)
           if (stale()) return
           return
         }
-        if (normalized.code === 'TX_PENDING') {
-          dispatchVoucherEvent(voucher.voucherId, { type: 'REPORT_PENDING', error: normalized })
-          return
-        }
-        if (normalized.code === 'TX_REVERTED') {
-          dispatchVoucherEvent(voucher.voucherId, { type: 'FAILED', claim, error: normalized })
-          return
-        }
-        dispatchVoucherEvent(voucher.voucherId, { type: 'REPORT_RETRYABLE', error: normalized })
+        dispatchVoucherEvent(voucher.voucherId, { type: 'FAILED', claim, error: normalized })
       }
     },
     [dispatchVoucherEvent, loadAccount, refreshSolanaAccount],
@@ -363,26 +358,24 @@ export function VoucherListCard(props: VoucherListCardProps) {
           await loadAccount(account.account)
           if (stale()) return
         }
-        if (normalized.code === 'VOUCHER_ALREADY_USED') {
-          dispatchVoucher({ type: 'USED_PENDING_SYNC', error: normalized })
-          return
-        }
         if (normalized.code === 'ALREADY_CLAIMED') {
-          dispatchVoucher({ type: 'SUCCEEDED' })
+          dispatchVoucher({ type: 'FAILED', claim, error: normalized })
+          // The backend already has this voucher claimed (whether we sent the tx or the
+          // authorization itself was rejected as claimed): reflect it on the row so the
+          // claim action does not stay available against a stale lookup.
+          setVoucherList((current) =>
+            current.map((item) =>
+              item.voucherId === voucher.voucherId
+                ? { ...item, status: 'claimed', txHash: claim.txHash ?? item.txHash }
+                : item,
+            ),
+          )
           await loadAccount(claim.txHash !== null ? claim.account : account.account)
           if (stale()) return
           return
         }
         if (claim.txHash !== null) {
-          if (normalized.code === 'TX_PENDING') {
-            dispatchVoucher({ type: 'REPORT_PENDING', error: normalized })
-            return
-          }
-          if (normalized.code === 'TX_REVERTED') {
-            dispatchVoucher({ type: 'FAILED', claim, error: normalized })
-            return
-          }
-          dispatchVoucher({ type: 'REPORT_RETRYABLE', error: normalized })
+          dispatchVoucher({ type: 'FAILED', claim, error: normalized })
           return
         }
         if (
@@ -496,16 +489,6 @@ export function VoucherListCard(props: VoucherListCardProps) {
           ) : null}
         </div>
       ) : null}
-      {voucherList.some((voucher) => voucher.status === 'unclaimed') &&
-      !connectedMatchesAccount ? (
-        <p
-          role="status"
-          data-state="state.data.error"
-          data-error-code={connectedAddress !== null ? 'ACCOUNT_MISMATCH' : 'MISSING_WALLET'}
-        >
-          {connectedAddress !== null ? copy.readOnlyMismatch : copy.connectEvmFirst}
-        </p>
-      ) : null}
       {vouchersLoaded && voucherList.length === 0 ? (
         <p data-state="state.data.empty">{copy.noVouchers}</p>
       ) : (
@@ -525,20 +508,10 @@ export function VoucherListCard(props: VoucherListCardProps) {
             const buttonDisabled =
               !connectedMatchesAccount ||
               !solanaWritesEnabled ||
-              [
-                'signing',
-                'submitting',
-                'confirming',
-                'reporting',
-                'report_retryable',
-                'used_pending_sync',
-                'succeeded',
-              ].some((activePhase) => activePhase === phase)
-            const showPending =
-              pendingTxHash !== null &&
-              ['confirming', 'report_retryable', 'reporting'].some(
-                (activePhase) => activePhase === phase,
-              )
+              isVoucherPhaseInFlight(phase) ||
+              phase === 'used_pending_sync' ||
+              phase === 'succeeded'
+            const showPending = pendingTxHash !== null
             return (
               <li
                 key={voucher.voucherId}
@@ -574,18 +547,12 @@ export function VoucherListCard(props: VoucherListCardProps) {
                   >
                     {phase === 'used_pending_sync' || phase === 'succeeded'
                       ? copy.voucherClaimed
-                      : [
-                            'signing',
-                            'submitting',
-                            'confirming',
-                            'reporting',
-                            'report_retryable',
-                          ].some((activePhase) => activePhase === phase)
+                      : isVoucherPhaseInFlight(phase)
                         ? copy.voucherClaiming
                         : copy.voucherClaim}
                   </Button>
                 ) : null}
-                {showPending && pendingTxHash !== null ? (
+                {showPending ? (
                   <div data-airdrop-voucher-pending>
                     <h4>{copy.pendingTitle}</h4>
                     <p>{copy.pendingBody}</p>

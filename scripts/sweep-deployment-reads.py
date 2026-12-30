@@ -42,8 +42,7 @@ REPOS = {
     "memeverse": WORKSPACE / "Memeverse",
     "outstake": WORKSPACE / "OutStake",
 }
-# NOTE: the deployed proxies use a domain-separated EIP-1967 variant slot (same constant as
-# gen-deployed-addresses.sh — NOT the standard 0x360894…369d9 implementation slot).
+# Standard EIP-1967 implementation slot (same constant as lib/gen-deployed-addresses.py and audit/facts.sh).
 EIP1967_IMPL_SLOT = "0x360894a13ba1a3210667c828492db98dca3e2076cc3735a920a3ca505d382bbc"
 
 # generator display name -> pin name
@@ -190,8 +189,12 @@ def eth_scan(key, action, params, retries=4):
         try:
             with urllib.request.urlopen(url, timeout=60) as r:
                 d = json.loads(r.read())
-            if d.get("status") == "1" or action == "getcontractcreation":
-                return d.get("result")
+            if d.get("status") == "1":
+                result = d.get("result")
+                if action == "getcontractcreation" and not isinstance(result, list):
+                    raise ValueError(
+                        f"getcontractcreation returned {type(result).__name__}, expected list")
+                return result
             time.sleep(2 + 2 * i)
         except Exception:
             time.sleep(2 + 2 * i)
@@ -199,17 +202,23 @@ def eth_scan(key, action, params, retries=4):
 
 
 def creation_info(key, cid, addrs):
-    """lowaddr -> {tx, block(decimal str)} via getcontractcreation, 5 addresses per call."""
+    """lowaddr -> {tx, block(hex str)} via getcontractcreation, 5 addresses per call."""
     info = {}
     lst = sorted(addrs)
     for i in range(0, len(lst), 5):
         batch = ",".join(lst[i:i + 5])
-        for r in eth_scan(key, "getcontractcreation",
-                          f"chainid={cid}&contractaddresses={batch}") or []:
-            if not isinstance(r, dict):
-                continue
+        result = eth_scan(key, "getcontractcreation",
+                          f"chainid={cid}&contractaddresses={batch}")
+        if not isinstance(result, list):
+            raise RuntimeError(
+                f"etherscan getcontractcreation returned {type(result).__name__} for chain {cid}")
+        for r in result:
+            if not isinstance(r, dict) or not r.get("contractAddress"):
+                raise RuntimeError(f"etherscan getcontractcreation returned malformed record: {r!r}")
+            block = r.get("blockNumber")
             info[r["contractAddress"].lower()] = {
-                "tx": r.get("txHash"), "block": r.get("blockNumber")}
+                "tx": r.get("txHash"),
+                "block": hex(int(block)) if block is not None else None}
     return info
 
 
@@ -235,13 +244,10 @@ def main():
         rpc = rpcs[cid]
         entries = {}   # display -> dict(address, implementation, tx, block)
 
-        def put(display, addr, implementation=None, info=None, require_code=True):
-            ch = codehash(rpc, addr) if require_code else None
+        def put(display, addr):
+            ch = codehash(rpc, addr)
             entries[display] = {
                 "address": addr,
-                **({"implementation": implementation} if implementation else {}),
-                **({"tx": info.get("tx")} if info and info.get("tx") else {}),
-                **({"block": info.get("block")} if info and info.get("block") else {}),
                 **({"codehash": ch} if ch else {}),
             }
 
@@ -256,7 +262,7 @@ def main():
                 if not display:
                     problems.append(f"{cid}: cannot name {title} (impl {iname})")
                     continue
-            put(display, addr, info=None)  # info merged after batch fetch below
+            put(display, addr)  # info merged after batch fetch below
 
         # 2. pins not covered by doc rows (dynamic template impls etc.)
         for display, pin in PIN_NAMES.items():
@@ -266,18 +272,18 @@ def main():
                 continue
             a = pins.get(pin)
             if a and not any(e["address"] == a for e in entries.values()):
-                put(display, a, info=None)
+                put(display, a)
         for display, pin in IMPL_PINS.items():
             a = pins.get(pin)
             if a and display not in entries:
-                put(display, a, info=None)
+                put(display, a)
 
         # 3. PT/YT cross-gen fallback
         rc4 = json.loads((ROOT / "contracts/abi/v1-rc4/manifest.json").read_text())
         for disp in ("PrincipalToken", "YieldToken"):
             if disp not in entries:
                 a = rc4["chains"][cid]["contracts"][disp]["address"].lower()
-                put(disp, a, info=None)
+                put(disp, a)
                 print(f"[note] {cid}: {disp} cross-gen fallback {a}")
 
         # 4. etherscan creation info for every address; impl slots for every proxy
@@ -286,9 +292,6 @@ def main():
         impl_addrs = {}
         for disp, e in entries.items():
             info = cinfo.get(e["address"], {})
-            # generator parses block as hex (parseInt(block, 16)); etherscan returns decimal
-            if info.get("block") is not None:
-                info["block"] = hex(int(info["block"]))
             e.update({k: v for k, v in info.items() if v})
             im = impl_of(rpc, e["address"])
             if im:

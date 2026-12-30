@@ -38,7 +38,6 @@ describe('DialogCta while the write is being prepared', () => {
     const button = screen.getByRole('button');
     // The visible face says "preparing"; the action rides along, visually hidden.
     expect(button.querySelector('.sr-only')!.textContent).toBe('Mint');
-    expect(button.querySelector('.sr-only')!.className).toContain('sr-only');
   });
 
   it('takes no click, yet does not switch itself off like an unusable form', () => {

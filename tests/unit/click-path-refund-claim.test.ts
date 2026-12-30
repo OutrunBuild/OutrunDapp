@@ -8,6 +8,7 @@ import {
   accountCenterMock,
   chainConfigMock,
   clickPathChain,
+  installClickPathHooks,
   snapshotAtRequest,
   txCenterMock,
   txConfirmMock,
@@ -15,7 +16,7 @@ import {
   verseRegistryRoute,
 } from '../support/click-path';
 import { act, renderHook } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { setActiveEip1193Provider } from '../../lib/web3/active-provider';
 import { erc20ReadAbi } from '../../lib/web3/abis';
@@ -58,16 +59,11 @@ async function claim(
   expect(H.request).toHaveBeenCalledTimes(1);
 }
 
-beforeEach(() => {
-  H.request.mockClear();
-  H.request.mockImplementation(async () => {
-    H.onRequest?.();
-  });
-});
-
-afterEach(() => {
-  setActiveEip1193Provider(null);
-  H.onRequest = null;
+installClickPathHooks(H, {
+  cleanup: false,
+  after: () => {
+    H.onRequest = null;
+  },
 });
 
 describe('useRefundClaim: click → confirm.request', () => {

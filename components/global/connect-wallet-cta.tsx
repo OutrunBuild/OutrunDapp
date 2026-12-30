@@ -38,7 +38,7 @@ export function ConnectWalletCta({
   const pending = useWalletSelectorPending(privyAvailability)
   const copy = getCopy(locale)
   const warmOnIntent = (): void => {
-    if (isWeb3Configured() && !connected) warmWalletIsland()
+    if (isWeb3Configured()) warmWalletIsland()
   }
   if (connected) return null
   return (

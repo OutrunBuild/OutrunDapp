@@ -2,6 +2,7 @@ import { getDisplayAccount, getFaucet, type Locale } from '@/lib/data/site-data'
 
 import { OutrunShell } from '../global/app-shell'
 import { getCopy } from '../global/copy'
+import { PageIntro } from '../global/page-intro'
 
 import { FaucetClaims } from './faucet-claims'
 
@@ -17,21 +18,15 @@ import { FaucetClaims } from './faucet-claims'
 export async function FaucetPage({ locale }: { locale: Locale }) {
   const copy = getCopy(locale).faucet
   const faucet = await getFaucet()
-  if (!faucet) return null
+  // getFaucet() is nullable by design (unwrap maps any RPC/config failure to null). Throw into
+  // the route error boundary (app/error.tsx -> RouteFallback: explanation + Retry) instead of
+  // returning null, which would blank /faucet with no shell or recovery surface.
+  if (!faucet) throw new Error('outrun: faucet data unavailable')
   const displayAccount = await getDisplayAccount()
 
   return (
     <OutrunShell locale={locale} current="faucet" accountAddress={displayAccount.address}>
-      <header className="page-intro">
-        <div>
-          <h1 className="ax-fault-title">
-            {copy.title}
-            <span className="ax-fault-title__chroma" data-dup={copy.title} aria-hidden="true" />
-            <span className="ax-fault-title__rip" data-dup={copy.title} aria-hidden="true" />
-          </h1>
-          <p>{copy.sub}</p>
-        </div>
-      </header>
+      <PageIntro title={copy.title} dup={copy.title} sub={copy.sub} />
 
       <FaucetClaims locale={locale} faucet={faucet} />
     </OutrunShell>

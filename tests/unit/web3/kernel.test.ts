@@ -1,14 +1,13 @@
 // Kernel encoder contract tests (architecture.md §6.3):
-// - only the default atomic batch mode is encodable (TRY_EXEC-class modes fail)
+// - encodeKernelExecute always encodes the default atomic batch mode
 // - execute(bytes32,bytes) encoding round-trips through the frozen Kernel ABI
 // - session order is approval? → begin → Router → end
 // - nested reverts decode to single-line headlines without interpolated values
 import { describe, expect, it } from 'vitest';
-import { decodeFunctionData, encodeErrorResult, type Hex } from 'viem';
+import { decodeErrorResult, decodeFunctionData, encodeErrorResult, type Hex } from 'viem';
 
 import { faucetAbi, kernelAbi } from '../../../lib/web3/abis';
 import {
-  assertDefaultExecMode,
   buildSessionBatch,
   CALLTYPE_BATCH,
   decodeNestedRevert,
@@ -31,20 +30,6 @@ describe('execution mode', () => {
     expect(EXECTYPE_DEFAULT).toBe('0x00');
     expect(EXEC_MODE_DEFAULT).toHaveLength(66);
     expect(EXEC_MODE_DEFAULT.startsWith('0x0100')).toBe(true);
-    expect(() => assertDefaultExecMode(EXEC_MODE_DEFAULT)).not.toThrow();
-  });
-
-  it('rejects any non-default mode (TRY_EXEC can never be produced)', () => {
-    expect(() =>
-      assertDefaultExecMode(
-        '0x0200000000000000000000000000000000000000000000000000000000000000' as Hex,
-      ),
-    ).toThrow('no TRY_EXEC');
-    expect(() =>
-      assertDefaultExecMode(
-        '0x0100000000000000000000000000000000000000000000000000000000000001' as Hex,
-      ),
-    ).toThrow('no TRY_EXEC');
   });
 });
 
@@ -144,6 +129,23 @@ describe('decodeNestedRevert', () => {
       args: [1n],
     });
     expect(decodeNestedRevert(panic)).toEqual({ kind: 'panic' });
+  });
+
+  it('viem decodes Error/Panic against the Kernel ABI without a standard-revert fallback', () => {
+    // The Kernel ABI declares neither Error nor Panic; viem's builtin matching is what
+    // routes them in decodeNestedRevert's kernel decode, so pin that assumption.
+    const reason = encodeErrorResult({
+      abi: [{ type: 'error', name: 'Error', inputs: [{ name: 'message', type: 'string' }] }],
+      errorName: 'Error',
+      args: ['nope'],
+    });
+    expect(decodeErrorResult({ abi: kernelAbi, data: reason }).errorName).toBe('Error');
+    const panic = encodeErrorResult({
+      abi: [{ type: 'error', name: 'Panic', inputs: [{ name: 'code', type: 'uint256' }] }],
+      errorName: 'Panic',
+      args: [1n],
+    });
+    expect(decodeErrorResult({ abi: kernelAbi, data: panic }).errorName).toBe('Panic');
   });
 
   it('maps Faucet ClaimTooSoon to the claim-too-soon class', () => {

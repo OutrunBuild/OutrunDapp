@@ -50,6 +50,16 @@ export function forgetLastLogin(): void {
   }
 }
 
+const googleIdentity = (google: NonNullable<NonNullable<OAuthUser>['google']>): LoginIdentity => ({
+  provider: 'google',
+  name: google.name ?? google.email,
+});
+
+const xIdentity = (twitter: NonNullable<NonNullable<OAuthUser>['twitter']>): LoginIdentity => ({
+  provider: 'x',
+  name: twitter.username ? `@${twitter.username}` : twitter.name,
+});
+
 export function resolveLoginIdentity(
   user: OAuthUser,
   address: string | null,
@@ -58,22 +68,10 @@ export function resolveLoginIdentity(
   if (!address) return null;
   // Last successful provider wins: a stored OAuth session plus an active MetaMask
   // connection must display the address, not the stale social name.
-  if (lastLogin === 'google' && user?.google) {
-    return { provider: 'google', name: user.google.name ?? user.google.email };
-  }
-  if (lastLogin === 'x' && user?.twitter) {
-    return {
-      provider: 'x',
-      name: user.twitter.username ? `@${user.twitter.username}` : user.twitter.name,
-    };
-  }
+  if (lastLogin === 'google' && user?.google) return googleIdentity(user.google);
+  if (lastLogin === 'x' && user?.twitter) return xIdentity(user.twitter);
   if (lastLogin === 'metamask') return { provider: 'metamask', name: null };
-  if (user?.google) return { provider: 'google', name: user.google.name ?? user.google.email };
-  if (user?.twitter) {
-    return {
-      provider: 'x',
-      name: user.twitter.username ? `@${user.twitter.username}` : user.twitter.name,
-    };
-  }
+  if (user?.google) return googleIdentity(user.google);
+  if (user?.twitter) return xIdentity(user.twitter);
   return { provider: 'metamask', name: null };
 }

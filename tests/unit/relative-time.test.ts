@@ -1,8 +1,8 @@
 // formatRelative branch-boundary unit tests.
 // Four minute-granularity branches (justNow/min/hour/day, copy keys copy.ts
 // referral.ago) + future timestamps render "just now" (negative minutes and
-// <1 minute both fall into the first branch; the Math.max(0,…) clamp does not
-// change output); minutes/hours/days all use Math.round integer reflow.
+// <1 minute both fall into the first branch); minutes/hours/days all use
+// Math.round integer reflow.
 import { describe, expect, it } from 'vitest';
 
 import { formatRelative } from '../../components/referral/relative-time';

@@ -167,7 +167,7 @@ const preview = `<!doctype html>
   .fig { display: grid; gap: 8px; justify-items: center; margin: 0; }
   .fig span { color: #8791a4; font-size: 12px; }
   .icon { display: inline-grid; }
-  .icon svg { display: block; inline-size: 100%; blockSize: auto; }
+  .icon svg { display: block; inline-size: 100%; block-size: auto; }
   .ladder { margin: 18px 0 34px; }
   .ladder b { color: #fcee0a; font-weight: 600; }
   .run { display: flex; gap: 26px; align-items: flex-end; margin-top: 10px; }

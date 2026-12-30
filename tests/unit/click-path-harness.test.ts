@@ -31,7 +31,11 @@ const read = (
     params: [
       {
         to: token,
-        data: '0xdd62ed3e' + EOA.slice(2).padStart(64, '0') + token.slice(2).padStart(64, '0'),
+        data: encodeFunctionData({
+          abi: erc20ReadAbi,
+          functionName: 'allowance',
+          args: [EOA, token],
+        }),
       },
     ],
   });

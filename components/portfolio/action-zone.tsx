@@ -32,7 +32,7 @@ import { FieldError } from '@/components/ui/field'
 import { getCopy } from '../global/copy'
 import { verseHref } from '../global/routes'
 import { RowChainMark, rowChainParam } from './row-chain'
-import { formatAmount, SectionHeading } from '../global/signal-ui'
+import { deadlineTone, formatAmount, SectionHeading } from '../global/signal-ui'
 import { useAccountCenter } from '../global/use-account-center'
 import { RefundClaimDialogs, useRefundClaim } from '../verse/refund-claim'
 import type { RefundHolding } from './live-balances'
@@ -83,15 +83,6 @@ function staticDuration(remainingMs: number, locale: Locale) {
   return getCopy(locale)
     .common.countdownDh.replace('{days}', String(days))
     .replace('{hours}', String(hours))
-}
-
-type Tone = 'danger' | 'warning' | 'normal'
-
-function deadlineTone(remainingMs: number | null): Tone {
-  if (remainingMs == null) return 'normal'
-  if (remainingMs < 24 * HOUR_MS) return 'danger'
-  if (remainingMs < 72 * HOUR_MS) return 'warning'
-  return 'normal'
 }
 
 export function ActionZone({

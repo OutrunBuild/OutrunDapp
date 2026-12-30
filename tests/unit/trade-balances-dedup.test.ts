@@ -220,6 +220,68 @@ describe('shared retry coordination', () => {
       vi.useRealTimers();
     }
   });
+
+  it('a stale shared success does not cancel the retry armed by a newer failed run', async () => {
+    vi.useFakeTimers();
+    const random = vi.spyOn(Math, 'random').mockReturnValue(0.5);
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const okArray = Array.from({ length: 6 }, (_, index) =>
+      index % 2 === 0 ? slotOk(10n ** 18n) : slotOk(18),
+    );
+    try {
+      let releaseP0!: (value: unknown) => void;
+      const p0 = new Promise((resolve) => {
+        releaseP0 = resolve;
+      });
+      let calls = 0;
+      rpc.multicall.mockImplementation(() => {
+        calls += 1;
+        if (calls === 1) return p0;
+        if (calls === 2) return Promise.reject(new Error('transient transport down'));
+        return Promise.resolve(okArray);
+      });
+
+      // Two same-scope consumers (the real VaultActions + VaultRateStat pairing): both join P0.
+      const a = renderHook(
+        (refreshKey: number) => useVerseBalances({ verseId: '72', chainId: 11155111, refreshKey }),
+        { initialProps: 0 },
+      );
+      const b = renderHook(() => useVerseBalances({ verseId: '72', chainId: 11155111 }));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      expect(rpc.multicall).toHaveBeenCalledTimes(1);
+
+      // A's local refresh starts P1 (replace=true) while P0 is still pending for B; P1 fails
+      // and arms the shared retry timer.
+      a.rerender(1);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      expect(rpc.multicall).toHaveBeenCalledTimes(2);
+      expect(a.result.current).toBeNull();
+
+      // P0 resolves for B; its stale success must not clear the backoff A armed.
+      await act(async () => {
+        releaseP0(okArray);
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      expect(b.result.current?.memecoin).toBe(1);
+
+      // The shared 2s backoff still fires and recovers A.
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(10_000);
+      });
+      expect(rpc.multicall.mock.calls.length).toBeGreaterThanOrEqual(3);
+      expect(a.result.current?.memecoin).toBe(1);
+      a.unmount();
+      b.unmount();
+    } finally {
+      random.mockRestore();
+      errors.mockRestore();
+      vi.useRealTimers();
+    }
+  });
 });
 
 describe('sharedVerseProbe', () => {

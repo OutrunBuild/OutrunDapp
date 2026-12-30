@@ -26,7 +26,6 @@ const localeTagOf = (locale: Locale) => (locale === 'zh' ? 'zh-CN' : 'en-US')
 
 export function fmtTiered(
   value: number,
-  locale: Locale,
   compactDigits: number,
   normal: (v: number) => string,
 ) {
@@ -49,7 +48,7 @@ export function fmtTiered(
 
 /** ≈$ and USD pricing: at most 2 decimal places in the normal case */
 export function fmtUsd(value: number, locale: Locale) {
-  return fmtTiered(value, locale, 2, (v) =>
+  return fmtTiered(value, 2, (v) =>
     numberFormat(localeTagOf(locale), { maximumFractionDigits: 2 }).format(v),
   )
 }
@@ -63,7 +62,7 @@ export function fmtTokenAmount(value: number, locale: Locale) {
   const localeTag = localeTagOf(locale)
   // NB: Intl ignores fraction-digit options once significant-digit options are set, so
   // the sub-1e4 tier is significant-digits only — do not add minimumFractionDigits here.
-  return fmtTiered(value, locale, 2, (v) =>
+  return fmtTiered(value, 2, (v) =>
     Math.abs(v) < 1e4
       ? numberFormat(localeTag, { maximumSignificantDigits: 6 }).format(v)
       : numberFormat(localeTag, {
@@ -107,14 +106,14 @@ export type PriceSegments =
  * significant digits, not decimal places.
  * Digits render identically in en/zh; no locale argument. */
 export function priceSegments(value: number): PriceSegments {
-  if (value >= 1 || value <= 0)
-    return {
-      kind: 'plain',
-      text: numberFormat('en-US', {
-        minimumFractionDigits: 2,
-        maximumFractionDigits: 2,
-      }).format(value),
-    }
+  const plainFiat = (v: number): PriceSegments => ({
+    kind: 'plain',
+    text: numberFormat('en-US', {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    }).format(v),
+  })
+  if (value >= 1 || value <= 0) return plainFiat(value)
   const prec = value.toPrecision(6)
   const exp = prec.lastIndexOf('e')
   let zeros: number
@@ -127,13 +126,7 @@ export function priceSegments(value: number): PriceSegments {
     if (!m)
       // Six significant digits rounded up to 1 (0.9999999→"1.00000"): fall back to the
       // fiat tier
-      return {
-        kind: 'plain',
-        text: numberFormat('en-US', {
-        minimumFractionDigits: 2,
-        maximumFractionDigits: 2,
-      }).format(value),
-      }
+      return plainFiat(value)
     zeros = m[1].length
     digits = m[2]
   }

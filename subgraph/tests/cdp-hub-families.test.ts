@@ -5,8 +5,7 @@
 // leg fires its handler and asserts the rows it must open or write.
 // Assertion style note: single-assert statements (AssemblyScript 0.19 crashes on compound
 // boolean expressions mixing loose null comparisons — the cdp suite's conservative shape).
-import { assert, newTypedMockEventWithParams, test } from 'matchstick-as/assembly/index';
-import { BigInt } from '@graphprotocol/graph-ts';
+import { assert, test } from 'matchstick-as/assembly/index';
 import {
   Redeem as RedeemAusdc,
   Stake as StakeAusdc,
@@ -33,7 +32,7 @@ import {
   handleCdpStakeSusds,
   handleCdpStakeUusd,
 } from '../src/outstake-eth';
-import { CHAIN_ID, begin } from './helpers';
+import { begin, fireTypedEvent } from './helpers';
 import {
   DAY0,
   SP,
@@ -48,23 +47,17 @@ import {
 
 test('hub ausdc family: the three legs write their rows', () => {
   begin();
-  const stake = newTypedMockEventWithParams<StakeAusdc>(stakeParams());
-  stake.address = SP;
-  stake.block.timestamp = DAY0;
-  stake.logIndex = BigInt.fromI32(1);
-  handleCdpStakeAusdc(stake);
+  const stake = fireTypedEvent<StakeAusdc>(stakeParams(), SP, DAY0, 1, handleCdpStakeAusdc);
   assertStakeLegs(stake);
-  const genesis = newTypedMockEventWithParams<StakeForGenesisAusdc>(genesisParams());
-  genesis.address = SP;
-  genesis.block.timestamp = DAY0;
-  genesis.logIndex = BigInt.fromI32(2);
-  handleCdpStakeForGenesisAusdc(genesis);
+  const genesis = fireTypedEvent<StakeForGenesisAusdc>(
+    genesisParams(),
+    SP,
+    DAY0,
+    2,
+    handleCdpStakeForGenesisAusdc,
+  );
   assertGenesisLegs(genesis);
-  const redeem = newTypedMockEventWithParams<RedeemAusdc>(redeemParams());
-  redeem.address = SP;
-  redeem.block.timestamp = DAY0;
-  redeem.logIndex = BigInt.fromI32(3);
-  handleCdpRedeemAusdc(redeem);
+  const redeem = fireTypedEvent<RedeemAusdc>(redeemParams(), SP, DAY0, 3, handleCdpRedeemAusdc);
   assertRedeemLegs(redeem);
   assert.entityCount('CdpPositionEvent', 3);
   assertPositionOpened();
@@ -73,23 +66,17 @@ test('hub ausdc family: the three legs write their rows', () => {
 
 test('hub susds family: the three legs write their rows', () => {
   begin();
-  const stake = newTypedMockEventWithParams<StakeSusds>(stakeParams());
-  stake.address = SP;
-  stake.block.timestamp = DAY0;
-  stake.logIndex = BigInt.fromI32(1);
-  handleCdpStakeSusds(stake);
+  const stake = fireTypedEvent<StakeSusds>(stakeParams(), SP, DAY0, 1, handleCdpStakeSusds);
   assertStakeLegs(stake);
-  const genesis = newTypedMockEventWithParams<StakeForGenesisSusds>(genesisParams());
-  genesis.address = SP;
-  genesis.block.timestamp = DAY0;
-  genesis.logIndex = BigInt.fromI32(2);
-  handleCdpStakeForGenesisSusds(genesis);
+  const genesis = fireTypedEvent<StakeForGenesisSusds>(
+    genesisParams(),
+    SP,
+    DAY0,
+    2,
+    handleCdpStakeForGenesisSusds,
+  );
   assertGenesisLegs(genesis);
-  const redeem = newTypedMockEventWithParams<RedeemSusds>(redeemParams());
-  redeem.address = SP;
-  redeem.block.timestamp = DAY0;
-  redeem.logIndex = BigInt.fromI32(3);
-  handleCdpRedeemSusds(redeem);
+  const redeem = fireTypedEvent<RedeemSusds>(redeemParams(), SP, DAY0, 3, handleCdpRedeemSusds);
   assertRedeemLegs(redeem);
   assert.entityCount('CdpPositionEvent', 3);
   assertPositionOpened();
@@ -98,23 +85,17 @@ test('hub susds family: the three legs write their rows', () => {
 
 test('hub uusd family: the three legs write their rows', () => {
   begin();
-  const stake = newTypedMockEventWithParams<StakeUusd>(stakeParams());
-  stake.address = SP;
-  stake.block.timestamp = DAY0;
-  stake.logIndex = BigInt.fromI32(1);
-  handleCdpStakeUusd(stake);
+  const stake = fireTypedEvent<StakeUusd>(stakeParams(), SP, DAY0, 1, handleCdpStakeUusd);
   assertStakeLegs(stake);
-  const genesis = newTypedMockEventWithParams<StakeForGenesisUusd>(genesisParams());
-  genesis.address = SP;
-  genesis.block.timestamp = DAY0;
-  genesis.logIndex = BigInt.fromI32(2);
-  handleCdpStakeForGenesisUusd(genesis);
+  const genesis = fireTypedEvent<StakeForGenesisUusd>(
+    genesisParams(),
+    SP,
+    DAY0,
+    2,
+    handleCdpStakeForGenesisUusd,
+  );
   assertGenesisLegs(genesis);
-  const redeem = newTypedMockEventWithParams<RedeemUusd>(redeemParams());
-  redeem.address = SP;
-  redeem.block.timestamp = DAY0;
-  redeem.logIndex = BigInt.fromI32(3);
-  handleCdpRedeemUusd(redeem);
+  const redeem = fireTypedEvent<RedeemUusd>(redeemParams(), SP, DAY0, 3, handleCdpRedeemUusd);
   assertRedeemLegs(redeem);
   assert.entityCount('CdpPositionEvent', 3);
   assertPositionOpened();

@@ -1,7 +1,6 @@
 #!/usr/bin/env node
 // Root runtime checker: exact Node from .node-version, pnpm 12.30.1 from package.json.
 //   --strict           assert the exact Node patch and pnpm pin
-//   --require-package  also assert package.json engines and packageManager
 // No project deps are installed by this script (see bootstrap-pnpm.mjs).
 //
 // pnpm 12 reads `packageManager` and switches itself to that pnpm version, so the
@@ -10,10 +9,10 @@
 // manages its own version (and records it in pnpm-lock.yaml packageManagerDependencies).
 import { readFileSync, existsSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
+import { readPinnedPnpm } from './pnpm-pin.mjs';
 
 const args = new Set(process.argv.slice(2));
 const strict = args.has('--strict');
-const requirePackage = args.has('--require-package');
 const problems = [];
 
 const nodeVersion = process.version.slice(1);
@@ -29,12 +28,7 @@ if (existsSync('.node-version')) {
   problems.push('.node-version missing');
 }
 
-const pinnedPnpm = (() => {
-  if (!existsSync('package.json')) return '12.30.1';
-  const pkg = JSON.parse(readFileSync('package.json', 'utf8'));
-  const manager = typeof pkg.packageManager === 'string' ? pkg.packageManager : '';
-  return manager.startsWith('pnpm@') ? manager.slice('pnpm@'.length) : '12.30.1';
-})();
+const pinnedPnpm = readPinnedPnpm();
 
 let pnpmV = null;
 try {
@@ -44,18 +38,6 @@ try {
   problems.push(
     `pnpm unavailable (install pnpm@${pinnedPnpm} globally: npm install -g pnpm@${pinnedPnpm})`,
   );
-}
-
-if (requirePackage) {
-  if (!existsSync('package.json')) problems.push('--require-package set but package.json missing');
-  else {
-    const pkg = JSON.parse(readFileSync('package.json', 'utf8'));
-    const e = pkg.engines || {};
-    if (e.node !== '26.x') problems.push(`engines.node ${e.node} != 26.x`);
-    if (e.pnpm !== '12.30.1') problems.push(`engines.pnpm ${e.pnpm} != 12.30.1`);
-    if (pkg.packageManager !== 'pnpm@12.30.1')
-      problems.push(`packageManager ${pkg.packageManager} != pnpm@12.30.1`);
-  }
 }
 
 console.log(

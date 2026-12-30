@@ -7,16 +7,18 @@
 
 import { getOnchainRepository } from '@/lib/data/repository';
 import { getGraphRepository, type VerseSummaryView } from '@/lib/data/graph/graph-repository';
-import { REGISTRATION_HUB_CHAIN_ID, TESTNET_CHAIN_IDS } from '@/lib/web3/chains';
+import { TESTNET_CHAIN_IDS } from '@/lib/web3/chains';
+import { isEvmAddress } from '@/lib/web3/evm-address';
 import { parseVerseIdParam, verseIdFromDetail } from '@/lib/web3/verse-id';
 import { getVerseLockedAt, getVerseUnlockedAt } from './onchain-source';
+import { canonicalViewOf } from '@/lib/data/canonical-view';
 
 function validChainId(value: number): boolean {
   return Number.isSafeInteger(value) && value > 0;
 }
 
 function validAccount(value: unknown): boolean {
-  return typeof value === 'string' && /^0x[0-9a-fA-F]{40}$/.test(value);
+  return isEvmAddress(value);
 }
 
 /** Lightweight title read for generateMetadata: the canonical copy's name without loadVerse's
@@ -41,9 +43,7 @@ export async function readVerseTitle(verseId: string): Promise<string | null> {
     }
   }
   if (landed.length === 0) return null;
-  const governanceChain = Number(landed[0]!.view.omnichainIds[0] ?? REGISTRATION_HUB_CHAIN_ID);
-  const canonical = landed.find((entry) => entry.chainId === governanceChain) ?? landed[0]!;
-  return canonical.view.name;
+  return canonicalViewOf(landed.map((entry) => entry.view)).name;
 }
 
 /** Per-chain equivalent genesis funds (uAsset 18-dec base units, string-serialized) for one

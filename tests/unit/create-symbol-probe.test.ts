@@ -7,7 +7,7 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createElement } from 'react';
+import { StrictMode, createElement } from 'react';
 import { toHex } from 'viem';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
@@ -184,14 +184,18 @@ const SPOKE_CHAINS: ChainInfo[] = [
     sourceRef: 'test',
   },
 ];
-// deployments/84532.json MemeverseRegistrarOmnichain — the real spoke table the venue branch reads.
-// Live-tested: delivery WITH the headroomed drop lands (Registration event on the hub),
-// delivery WITHOUT value reverts InsufficientLzFee — the drop must ride as the lzReceive msg.value.
-// Registrar/center follow deployments/*.json so fixtures never drift from the deployed addresses.
+// The declared spoke chain's deployment table carries MemeverseRegistrarOmnichain — the real
+// spoke table the venue branch reads. Live-tested: delivery WITH the headroomed drop lands
+// (Registration event on the hub), delivery WITHOUT value reverts InsufficientLzFee — the drop
+// must ride as the lzReceive msg.value. Registrar/center follow deployments/*.json so fixtures
+// never drift from the deployed addresses.
 const SPOKE_REGISTRAR = (
   JSON.parse(
     readFileSync(
-      path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../deployments/421614.json'),
+      path.resolve(
+        path.dirname(fileURLToPath(import.meta.url)),
+        `../../deployments/${SPOKE_CHAINS[0]!.chainId}.json`,
+      ),
       'utf8',
     ),
   ).contracts as Record<string, string>
@@ -267,11 +271,19 @@ let decodedLogoSize: { width: number; height: number } | null = { width: 512, he
 let logoEncodeOk = true;
 // Module-level so the rect-mapping assertion can inspect what the crop pipeline drew.
 const drawImageMock = vi.fn();
+let createdLogoUrls: string[] = [];
+let revokedLogoUrls: string[] = [];
 
 beforeAll(() => {
   // jsdom ships neither; the logo picker creates an object URL on every accepted file.
-  URL.createObjectURL = vi.fn(() => 'blob:test-logo');
-  URL.revokeObjectURL = vi.fn();
+  URL.createObjectURL = vi.fn(() => {
+    const url = `blob:test-logo-${createdLogoUrls.length + 1}`;
+    createdLogoUrls.push(url);
+    return url;
+  });
+  URL.revokeObjectURL = vi.fn((url: string) => {
+    revokedLogoUrls.push(url);
+  });
   vi.stubGlobal(
     'createImageBitmap',
     vi.fn(async () => {
@@ -295,6 +307,8 @@ beforeEach(() => {
   vi.useFakeTimers();
   decodedLogoSize = { width: 512, height: 512 };
   logoEncodeOk = true;
+  createdLogoUrls = [];
+  revokedLogoUrls = [];
   drawImageMock.mockClear();
   cropperState.latest = null;
   centerState.source = 'real';
@@ -546,6 +560,28 @@ describe('submit-time re-probe (fail-closed gate)', () => {
   });
 });
 
+describe('communities disclosure validation', () => {
+  it('reveals the collapsed Communities panel when Launch is blocked by an invalid link', async () => {
+    const { container } = renderForm();
+
+    await fillForm(container, 'MOON');
+    const trigger = () => screen.getByRole('button', { name: /Communities/ });
+    fireEvent.click(trigger());
+    fireEvent.change(screen.getByPlaceholderText('Website URL'), {
+      target: { value: 'http://x.com' },
+    });
+    fireEvent.click(trigger());
+
+    const launch = screen.getByRole<HTMLButtonElement>('button', { name: 'Launch' });
+    expect(launch.disabled).toBe(false);
+    fireEvent.click(launch);
+    await settle();
+
+    expect(screen.getByText('Fix the highlighted community link before launching.')).toBeTruthy();
+    expect(probeState.executeSession).not.toHaveBeenCalled();
+  });
+});
+
 describe('re-launch after a failed round (stale resolve verdict hygiene)', () => {
   // The launch foot renders the unavailable slot unconditionally, so a new launch must show only
   // the current round's verdict: handleSubmit's clear (create-form.tsx, setResolveFailed(null)
@@ -583,10 +619,6 @@ describe('re-launch after a failed round (stale resolve verdict hygiene)', () =>
 });
 
 describe('spoke-origin launch (governance chain without the hub)', () => {
-  // deployments/11155111.json carries only MemeverseRegistrarOmnichain, so the gov exec chain
-  // resolves to the spoke venue: the native-drop value comes from the server-side hub quote and
-  // the send targets registerAtCenter. The hub-side value rides with 1.1× headroom (underquoting
-  // sticks the packet; overage settles as center dust).
   it('composes the quote from the server value and sends registerAtCenter', async () => {
     pageChain.pageChainId = 84532;
     probeState.readSymbolAvailable.mockResolvedValue(true);
@@ -661,19 +693,40 @@ describe('spoke-origin launch (governance chain without the hub)', () => {
     expect(screen.getByText(/the request failed/i)).toBeTruthy();
     expect(probeState.executeSession).not.toHaveBeenCalled();
   });
+
+  it('hides the fee block when a spoke re-quote becomes unavailable', async () => {
+    pageChain.pageChainId = 84532;
+    const { container } = renderSpokeForm();
+
+    await settle(DEBOUNCE_MS);
+    expect(container.querySelector('.create-fee')).toBeTruthy();
+
+    hubState.fanOutFee = null;
+    fireEvent.change(screen.getByPlaceholderText('Enter token name…'), {
+      target: { value: 'Moon Verse' },
+    });
+    await settle(DEBOUNCE_MS);
+
+    expect(container.querySelector('.create-fee')).toBeNull();
+  });
 });
 
 describe('launch gate (disabled state mirrors the handler guard)', () => {
   it('keeps Launch disabled for a harness wallet (prototype baseline)', async () => {
     centerState.source = 'harness';
+    probeState.readSymbolAvailable.mockResolvedValue(true);
     const { container } = renderForm();
 
     await fillForm(container, 'MOON');
+    await settle(DEBOUNCE_MS);
 
     expect((screen.getByRole('button', { name: 'Launch' }) as HTMLButtonElement).disabled).toBe(
       true,
     );
+    fireEvent.submit(container.querySelector('#create-form') as HTMLFormElement);
+    await settle();
     expect(probeState.executeSession).not.toHaveBeenCalled();
+    expect(ensureState.ensure).not.toHaveBeenCalled();
   });
 
   it('arms Launch for a real connected wallet — the wallet chain no longer gates it', async () => {
@@ -686,7 +739,25 @@ describe('launch gate (disabled state mirrors the handler guard)', () => {
     );
     // The submit-time alignment is silent: the wallet follows the submit chain through
     // ensureExecutionChain, and no in-place switch CTA replaces the Launch button.
-    expect(screen.queryByRole('button', { name: 'Launch' })).not.toBeNull();
+    expect(screen.queryByRole('button', { name: /switch/i })).toBeNull();
+  });
+
+  it('shows the foot failure line when submission-time wallet alignment fails', async () => {
+    ensureState.ensure.mockResolvedValueOnce(false);
+    probeState.readSymbolAvailable.mockResolvedValue(true);
+    const { container } = renderForm();
+
+    await fillForm(container, 'MOON');
+    await settleEffects('MOON');
+
+    probeState.quoteRegistrationFanOut.mockClear();
+    fireEvent.click(screen.getByRole('button', { name: 'Launch' }));
+    await settle();
+
+    expect(ensureState.ensure).toHaveBeenCalledTimes(1);
+    expect(probeState.quoteRegistrationFanOut).not.toHaveBeenCalled();
+    expect(probeState.executeSession).not.toHaveBeenCalled();
+    expect(screen.getByText('The request failed. Retry here.')).toBeTruthy();
   });
 });
 
@@ -921,5 +992,41 @@ describe('logo crop pipeline (input floors, dialog handoff)', () => {
     await settle();
     expect(screen.queryByText('Adjust Image')).toBeNull();
     expect(container.querySelector('.create-logo__box img')).toBeNull();
+  });
+
+  it('mints exactly one output blob URL per accepted crop under StrictMode', async () => {
+    const { container } = render(
+      createElement(
+        StrictMode,
+        null,
+        createElement(CreateForm, {
+          locale: 'en' as Locale,
+          assets: ASSETS,
+          chains: CHAINS,
+          walletChains: CHAINS,
+          config: CONFIG,
+          occupiedSymbols: [],
+        }),
+      ),
+    );
+
+    pickLogo(container);
+    await settle();
+    expect(screen.getByText('Adjust Image')).toBeTruthy();
+    cropperState.latest!.onCropComplete({}, { x: 0, y: 0, width: 512, height: 512 });
+    await settle();
+    expect((screen.getByRole('button', { name: 'Confirm' }) as HTMLButtonElement).disabled).toBe(
+      false,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+    await settle();
+
+    // 1 URL for the crop station's source preview + 1 URL for the accepted crop output.
+    expect(createdLogoUrls).toHaveLength(2);
+    // The dropped URL must not leak: every created URL is either rendered or revoked.
+    const renderedSrc = container.querySelector('.create-logo__box img')?.getAttribute('src');
+    for (const url of createdLogoUrls) {
+      expect(url === renderedSrc || revokedLogoUrls.includes(url), `leaked ${url}`).toBe(true);
+    }
   });
 });

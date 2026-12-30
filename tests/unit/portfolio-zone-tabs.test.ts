@@ -37,24 +37,26 @@ const refundAction: PortfolioAction = {
 };
 const EMPTY_SIGNALS = { actionCount: 0, claimableVerses: 0 };
 
+function deckElement(ssrActions: PortfolioAction[] = []) {
+  return createElement(PortfolioZoneTabs, {
+    locale: 'en',
+    initialZone: ssrActions.length > 0 ? 'action' : 'money',
+    ssrActions,
+    ssrSignals: EMPTY_SIGNALS,
+    usdPrices: { UETH: null, UUSD: 1, UBNB: null },
+    verseHeads: [],
+    graphEndpoints: {},
+    children: {
+      action: 'ACTION-ZONE',
+      money: 'MONEY-ZONE',
+      positions: 'POSITIONS-ZONE',
+      participations: 'JOINED-ZONE',
+    },
+  });
+}
+
 function renderDeck(ssrActions: PortfolioAction[] = []) {
-  return render(
-    createElement(PortfolioZoneTabs, {
-      locale: 'en',
-      initialZone: ssrActions.length > 0 ? 'action' : 'money',
-      ssrActions,
-      ssrSignals: EMPTY_SIGNALS,
-      usdPrices: { UETH: null, UUSD: 1, UBNB: null },
-      verseHeads: [],
-      graphEndpoints: {},
-      children: {
-        action: 'ACTION-ZONE',
-        money: 'MONEY-ZONE',
-        positions: 'POSITIONS-ZONE',
-        participations: 'JOINED-ZONE',
-      },
-    }),
-  );
+  return render(deckElement(ssrActions));
 }
 
 const deckZone = () => document.querySelector('.pf-deck')?.getAttribute('data-zone');
@@ -123,23 +125,7 @@ describe('PortfolioZoneTabs to-do presence', () => {
     // A confirmed refund claim retires the row and the tab goes with it: the selected zone
     // must not stay on a tab that does not exist (≤54rem CSS would hide every zone).
     live.ledger = { landed: true, actions: [], signals: EMPTY_SIGNALS };
-    view.rerender(
-      createElement(PortfolioZoneTabs, {
-        locale: 'en',
-        initialZone: 'money',
-        ssrActions: [],
-        ssrSignals: EMPTY_SIGNALS,
-        usdPrices: { UETH: null, UUSD: 1, UBNB: null },
-        verseHeads: [],
-        graphEndpoints: {},
-        children: {
-          action: 'ACTION-ZONE',
-          money: 'MONEY-ZONE',
-          positions: 'POSITIONS-ZONE',
-          participations: 'JOINED-ZONE',
-        },
-      }),
-    );
+    view.rerender(deckElement([]));
     expect(screen.queryByText('To-do')).toBeNull();
     // … while the wrap — and with it the zone's receipt — is still on the page.
     expect(screen.getByText('ACTION-ZONE')).toBeTruthy();

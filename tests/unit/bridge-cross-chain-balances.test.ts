@@ -87,6 +87,7 @@ describe('useCrossChainBalancesFor', () => {
     mocks.pageChainId = 97;
     mocks.address = '0xAbC0000000000000000000000000000000000001';
     mocks.connected = true;
+    mocks.source = 'real';
     mocks.writeNonce = 0;
     mocks.readContract.mockImplementation(
       async ({ functionName, address }: { functionName: string; address: string }) => {
@@ -158,10 +159,35 @@ describe('useCrossChainBalancesFor', () => {
   });
 
   it('stays inert when disabled or without an account bridge', async () => {
-    const view = render(
+    const disabled = render(
       createElement(Harness, { symbol: 'UUSD', chainIds: [84532], enabled: false }),
     );
-    expect(view.getByTestId('state').textContent).toBe('{}');
+    expect(disabled.getByTestId('state').textContent).toBe('{}');
+    expect(mocks.readContract).not.toHaveBeenCalled();
+    cleanup();
+
+    // Enabled, but the account-bridge gate is closed: no connected wallet, no address, or a
+    // non-real source. The hook must stay empty without spending a contract read.
+    const expectInert = async () => {
+      const view = render(
+        createElement(Harness, { symbol: 'UUSD', chainIds: [84532], enabled: true }),
+      );
+      await act(async () => {});
+      expect(view.getByTestId('state').textContent).toBe('{}');
+      expect(mocks.readContract).not.toHaveBeenCalled();
+      cleanup();
+    };
+
+    mocks.connected = false;
+    await expectInert();
+
+    mocks.connected = true;
+    mocks.address = null;
+    await expectInert();
+
+    mocks.address = '0xAbC0000000000000000000000000000000000001';
+    mocks.source = 'none';
+    await expectInert();
   });
 
   it.each(['account', 'symbol', 'kind', 'chains', 'disabled'] as const)(

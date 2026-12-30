@@ -6,8 +6,6 @@ import type {
   VerseTrade,
 } from '@/lib/data/site-data'
 
-import { useId } from 'react'
-
 import { Info } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
@@ -16,6 +14,7 @@ import { CactusLogo } from './cactus-logo'
 import { PolBalanceLive, PtYtBalanceLive } from './pol-balance-live'
 import { CopyAddress } from '../global/copy-address'
 import { DaoDots, DaoFundDialog } from './dao-fund-dialog'
+import { FinalizeCycleButton } from './finalize-cycle-button'
 import { getCopy } from '../global/copy'
 import { PoolAddLiquidityDialog } from './pool-add-liquidity-dialog'
 import { PoolRemoveLiquidityDialog } from './pool-remove-liquidity-dialog'
@@ -77,22 +76,22 @@ export function LiquidityPanel({
 
   return (
     <div className="liquidity-panel">
-      <dl className="liquidity-panel__overview" data-numeric>
-        <div>
-          <dt>{copy.totalValueLocked}</dt>
+      {tvlTotal != null || hasVolume ? (
+        <dl className="liquidity-panel__overview" data-numeric>
           {tvlTotal != null ? (
-            <dd>{`$${formatMarketCap(tvlTotal)}`}</dd>
-          ) : (
-            <dd>--</dd>
-          )}
-        </div>
-        {hasVolume ? (
-          <div>
-            <dt>{copy.liquidityVolume}</dt>
-            <dd>{`$${formatMarketCap(volumeTotal)}`}</dd>
-          </div>
-        ) : null}
-      </dl>
+            <div>
+              <dt>{copy.totalValueLocked}</dt>
+              <dd>{`$${formatMarketCap(tvlTotal)}`}</dd>
+            </div>
+          ) : null}
+          {hasVolume ? (
+            <div>
+              <dt>{copy.liquidityVolume}</dt>
+              <dd>{`$${formatMarketCap(volumeTotal)}`}</dd>
+            </div>
+          ) : null}
+        </dl>
+      ) : null}
       <h3 className="panel-title">{copy.poolsTitle}</h3>
       <ul className="liquidity-panel__pools">
         {trade.pools.map((pool) => (
@@ -110,7 +109,6 @@ export function LiquidityPanel({
               viewChain={verse.chainId}
               pool={pool.pool}
               tvl={pool.tvl}
-              fallback={null}
             >
               <header className="pool-card__head">
                 <strong className="pool-card__pair" data-numeric>
@@ -304,7 +302,6 @@ export function PolPanel({
                 locale={locale}
                 verseId={verse.id}
                 viewChain={verse.chainId}
-                fallback={null}
                 market={market}
                 uAssetUsd={uAssetUsd}
               />
@@ -405,7 +402,7 @@ export function PolPanel({
             <div className="pol-card__actions">
               <div className="pol-card__btns">
                 {/* Mint opens a dialog (dual-token supply → POL,
-                    mechanism same as mintNote;
+                    mechanism same as the PolMintDialog header note;
                     the in-dialog CTA arms the real pipeline —
                     prepare → Type-4 / wallet_sendCalls) */}
                 <PolMintDialog
@@ -539,7 +536,6 @@ export function PolPanel({
                     verseId={verse.id}
                     viewChain={verse.chainId}
                     kind="pt"
-                    fallback={null}
                     symbol={ptSymbol}
                   />
                 </div>
@@ -641,7 +637,6 @@ export function PolPanel({
                     verseId={verse.id}
                     viewChain={verse.chainId}
                     kind="yt"
-                    fallback={null}
                     symbol={ytSymbol}
                   />
                 </div>
@@ -706,7 +701,6 @@ export function DaoPanel({
   governance: GovernanceState | null
 }) {
   const copy = getCopy(locale).verseDesk
-  const finalizeNoteId = useId()
   if (!governance) {
     return (
       <div className="dao-panel">
@@ -721,6 +715,33 @@ export function DaoPanel({
           label={copy.pendingDeploymentLabel}
           note={copy.pendingDeploymentNote}
         />
+      </div>
+    )
+  }
+
+  const treasuryRow = (
+    title: string,
+    totalUsd: number | null,
+    assets: GovernanceState['treasuryAssets'],
+  ) => {
+    if (totalUsd == null) return null
+    if (assets) {
+      return (
+        <DaoFundDialog locale={locale} title={title} totalUsd={totalUsd} assets={assets}>
+          <>
+            <dt>
+              {copy.treasury}
+              <DaoDots />
+            </dt>
+            <dd>${formatAmount(totalUsd, locale)}</dd>
+          </>
+        </DaoFundDialog>
+      )
+    }
+    return (
+      <div>
+        <dt>{copy.treasury}</dt>
+        <dd>{`$${formatAmount(totalUsd, locale)}`}</dd>
       </div>
     )
   }
@@ -814,25 +835,23 @@ export function DaoPanel({
               <div className="cycle-card__settle-copy">
                 <strong>{copy.settleOpen}</strong>
               </div>
-              <Button
-                variant="outline"
-                size="sm"
-                className="cycle-card__settle-trigger"
-                aria-describedby={finalizeNoteId}
-              >
-                {copy.finalize}
-                <Tooltip>
-                  <TooltipTrigger render={<span className="create-info" aria-hidden="true" />}>
-                    <Info aria-hidden="true" />
-                  </TooltipTrigger>
-                  <TooltipContent className="cycle-card__settle-tip">{copy.finalizeNote}</TooltipContent>
-                </Tooltip>
-              </Button>
-              {/* sr-only placed outside the button: inside, it would be merged into the button's
-                  accessible name; the explanation should be announced separately via describedby */}
-              <span id={finalizeNoteId} className="sr-only">
-                {copy.finalizeNote}
-              </span>
+              {governance.incentivizerAddress != null ? (
+                <FinalizeCycleButton
+                  locale={locale}
+                  verse={verse}
+                  incentivizerAddress={governance.incentivizerAddress}
+                  cycleEndsAt={governance.cycleEndsAt}
+                />
+              ) : (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="cycle-card__settle-trigger"
+                  disabled
+                >
+                  {copy.finalize}
+                </Button>
+              )}
             </div>
           ) : null}
           <dl className="cycle-card__stats" data-numeric>
@@ -853,27 +872,11 @@ export function DaoPanel({
                 </span>
               </dd>
             </div>
-            {governance.treasuryUAsset != null && governance.treasuryAssets ? (
-              <DaoFundDialog
-                locale={locale}
-                title={copy.treasuryDetailsTitle}
-                totalUsd={governance.treasuryUAsset}
-                assets={governance.treasuryAssets}
-              >
-                <>
-                  <dt>
-                    {copy.treasury}
-                    <DaoDots />
-                  </dt>
-                  <dd>${formatAmount(governance.treasuryUAsset, locale)}</dd>
-                </>
-              </DaoFundDialog>
-            ) : governance.treasuryUAsset != null ? (
-              <div>
-                <dt>{copy.treasury}</dt>
-                <dd>{`$${formatAmount(governance.treasuryUAsset, locale)}`}</dd>
-              </div>
-            ) : null}
+            {treasuryRow(
+              copy.treasuryDetailsTitle,
+              governance.treasuryUAsset,
+              governance.treasuryAssets,
+            )}
             {governance.rewardRatioBps != null ? (
               <div>
                 <dt>{copy.rewardRatio}</dt>
@@ -927,27 +930,11 @@ export function DaoPanel({
                 <dt>{copy.lastCycleChip}</dt>
                 <dd className="stat-meta">#{governance.lastCycle.number}</dd>
               </div>
-              {governance.lastCycle.treasuryUAsset != null && governance.lastCycle.treasuryAssets ? (
-                <DaoFundDialog
-                  locale={locale}
-                  title={copy.lastTreasuryDetailsTitle}
-                  totalUsd={governance.lastCycle.treasuryUAsset}
-                  assets={governance.lastCycle.treasuryAssets}
-                >
-                  <>
-                    <dt>
-                      {copy.treasury}
-                      <DaoDots />
-                    </dt>
-                    <dd>${formatAmount(governance.lastCycle.treasuryUAsset, locale)}</dd>
-                  </>
-                </DaoFundDialog>
-              ) : governance.lastCycle.treasuryUAsset != null ? (
-                <div>
-                  <dt>{copy.treasury}</dt>
-                  <dd>${formatAmount(governance.lastCycle.treasuryUAsset, locale)}</dd>
-                </div>
-              ) : null}
+              {treasuryRow(
+                copy.lastTreasuryDetailsTitle,
+                governance.lastCycle.treasuryUAsset,
+                governance.lastCycle.treasuryAssets,
+              )}
               {governance.lastCycle.remainingRewards != null ? (
                 <div>
                   <dt>{copy.remainingRewards}</dt>

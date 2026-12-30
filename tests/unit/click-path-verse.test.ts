@@ -10,6 +10,7 @@ import {
   clickPathChain,
   type ClickPathChain,
   type FakeRoute,
+  installClickPathHooks,
   silentComponentsMock,
   snapshotAtRequest,
   txCenterMock,
@@ -19,8 +20,8 @@ import {
 } from '../support/click-path';
 import { sampleVerse } from '../support/verse';
 import { createElement } from 'react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { decodeFunctionData, getAddress } from 'viem';
 
 import { setActiveEip1193Provider } from '../../lib/web3/active-provider';
@@ -78,18 +79,13 @@ vi.mock('../../components/verse/trade-balances', () => ({
   },
 }));
 
-beforeEach(() => {
-  H.request.mockClear();
-  H.verseId = '123';
-  H.request.mockImplementation(async () => {
-    H.onRequest?.();
-  });
-});
-
-afterEach(() => {
-  cleanup();
-  setActiveEip1193Provider(null);
-  H.onRequest = null;
+installClickPathHooks(H, {
+  before: () => {
+    H.verseId = '123';
+  },
+  after: () => {
+    H.onRequest = null;
+  },
 });
 
 describe('Redeem POL for LP: click → confirm.request', () => {
@@ -254,30 +250,7 @@ describe('Vault stake (same chain): click → confirm.request', () => {
     const snap = snapshotAtRequest(chain);
     H.onRequest = snap.onRequest;
 
-    const { container } = render(
-      createElement(VaultActions, {
-        locale: 'en',
-        symbol: 'SMPL',
-        shareSymbol: 'sSMPL',
-        assetsPerShare: 1,
-        claimableTotal: null,
-        myShares: null,
-        myMemecoin: null,
-        pendingRedeems: null,
-        governanceChain: CLICK.CHAIN,
-        governanceChainName: 'Arbitrum Sepolia',
-        viewChain: CLICK.CHAIN,
-        uAssetSymbol: 'UUSD',
-      } as never),
-    );
-    // A tab-mounted panel warms at its first interaction, not at mount.
-    fireEvent.pointerEnter(container.querySelector('.vault-actions') as Element);
-    fireEvent.change(screen.getByLabelText('Amount (SMPL)'), { target: { value: '1' } });
-    await chain.idle();
-    chain.reset();
-
-    fireEvent.click(screen.getByRole('button', { name: 'Stake SMPL' }));
-    await waitFor(() => expect(H.request).toHaveBeenCalledTimes(1));
+    await clickStake(chain, stakeCard());
 
     // probe · decimals ‖ allowance: the fee quote is cross-chain only.
     expect(snap.seen[0]).toMatchObject({ probes: 1, rounds: 2 });
@@ -291,10 +264,6 @@ function stakeCard(viewChain = CLICK.CHAIN, governanceChain = CLICK.CHAIN) {
     symbol: 'SMPL',
     shareSymbol: 'sSMPL',
     assetsPerShare: 1,
-    claimableTotal: null,
-    myShares: null,
-    myMemecoin: null,
-    pendingRedeems: null,
     governanceChain,
     governanceChainName: 'Arbitrum Sepolia',
     viewChain,

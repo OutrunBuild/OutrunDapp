@@ -11,9 +11,9 @@ import { getCopy } from '../global/copy'
 import { createLivePresence, LivePresenceContext } from '../global/live-presence'
 import { useAccountCenter } from '../global/use-account-center'
 import { loadPortfolioConnectedView } from './portfolio-connect-fallback'
+import { readAccountCookie, writeAccountCookie } from './account-cookie'
 import { PortfolioPageIntro } from './portfolio-page-intro'
 
-const ACCOUNT_COOKIE = 'outrun_account'
 /** Let the account-center effect write the cookie and start its router.refresh before this
  *  bridge inspects it — the normal connect path stays on that single refresh. */
 const COOKIE_SYNC_GRACE_MS = 250
@@ -26,27 +26,6 @@ type HandoffState =
   | { phase: 'pending' }
   | { phase: 'view'; node: ReactNode }
   | { phase: 'error' }
-
-function accountCookieMatches(address: string): boolean {
-  if (typeof document === 'undefined') return false
-  try {
-    const entry = document.cookie
-      .split(/;\s*/)
-      .find((part) => part.startsWith(`${ACCOUNT_COOKIE}=`))
-    return entry != null && entry.slice(ACCOUNT_COOKIE.length + 1) === address
-  } catch {
-    return false
-  }
-}
-
-function writeAccountCookie(address: string): boolean {
-  try {
-    document.cookie = `${ACCOUNT_COOKIE}=${address}; path=/; samesite=lax; secure`
-  } catch {
-    return false
-  }
-  return accountCookieMatches(address)
-}
 
 /**
  * Client bridge for the unconnected server shell of /portfolio.
@@ -151,7 +130,7 @@ function PortfolioConnectRecovery({
     const syncTimer = window.setTimeout(() => {
       if (cancelled) return
       cookieBlocked.current = false
-      if (address != null && !accountCookieMatches(address)) {
+      if (address != null && readAccountCookie() !== address) {
         if (!writeAccountCookie(address)) {
           cookieBlocked.current = true
           // The browser/session refuses the account cookie, so the server cookie gate can never

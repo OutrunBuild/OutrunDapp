@@ -8,7 +8,6 @@ import { describe, expect, it } from 'vitest';
 import { buildPacketLog } from '../../support/lz-packet-fixture';
 import {
   buildLzReceiveCalldata,
-  PACKET_SENT_TOPIC,
   parsePacketsFromReceiptLogs,
   type LzPacket,
 } from '../../../lib/web3/lz-packet';
@@ -59,21 +58,17 @@ function buildMessage() {
 describe('parsePacketsFromReceiptLogs', () => {
   it('decodes nonce, eids, sender, receiver and the committed payload hash', () => {
     const message = buildMessage();
-    const header =
-      '0x' +
-      '00' +
-      NONCE.toString(16).padStart(16, '0') +
-      SRC_EID.toString(16).padStart(8, '0') +
-      word(SENDER) +
-      DST_EID.toString(16).padStart(8, '0') +
-      word(RECEIVER);
-    const guid = word(String(NONCE)); // 32 bytes, like the real EndpointV2 guid
-    const payload = '0x' + header.slice(2) + guid.slice(2) + message.slice(2);
-    const data =
-      '0x' + word('0x20') + word(((payload.length - 2) / 2).toString(16)) + payload.slice(2);
+    const { log, guid, header } = buildPacketLog({
+      nonce: NONCE,
+      srcEid: SRC_EID,
+      dstEid: DST_EID,
+      sender: SENDER,
+      receiver: RECEIVER,
+      message,
+    });
 
     const packets = parsePacketsFromReceiptLogs([
-      { topics: [PACKET_SENT_TOPIC], data: data as Hex },
+      log,
       // unrelated log must be ignored
       { topics: ['0x9999'], data: '0x' },
     ]);
@@ -86,6 +81,8 @@ describe('parsePacketsFromReceiptLogs', () => {
     // viem toHex emits lowercase; compare case-insensitively against the padded source address
     expect(packet.sender.toLowerCase()).toBe(('0x' + word(SENDER).toLowerCase()) as Hex);
     expect(packet.receiver.toLowerCase()).toBe(RECEIVER.toLowerCase());
+    expect(packet.guid.toLowerCase()).toBe(guid.toLowerCase());
+    expect(packet.message).toBe(message);
     expect(packet.payloadHash).toBe(
       keccak256(('0x' + guid.slice(2) + message.slice(2)) as `0x${string}`),
     );

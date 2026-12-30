@@ -83,12 +83,16 @@ export function VerseChainsRow({
     let timer: ReturnType<typeof setTimeout> | null = null
     const chainIds = initialSpread.map((entry) => entry.chainId)
     const tick = async () => {
-      const next = await readRegistrationSpread(verseId, chainIds)
-      if (cancelled) return
-      setSpread(next)
-      if (next.some((entry) => !entry.registered)) {
-        timer = setTimeout(() => void tick(), POLL_MS)
+      try {
+        const next = await readRegistrationSpread(verseId, chainIds)
+        if (cancelled) return
+        setSpread(next)
+        if (!next.some((entry) => !entry.registered)) return
+      } catch {
+        // A rejected read (server-action transport failure) is not a landing: keep the previous
+        // spread and retry on the next tick instead of leaving the row frozen mid-registration.
       }
+      if (!cancelled) timer = setTimeout(() => void tick(), POLL_MS)
     }
     timer = setTimeout(() => void tick(), POLL_MS)
     return () => {
@@ -96,10 +100,6 @@ export function VerseChainsRow({
       if (timer != null) clearTimeout(timer)
     }
   }, [pending, verseId, initialSpread])
-
-  const openStatus = () => {
-    if (pending) setOpen(true)
-  }
 
   return (
     <>
@@ -128,7 +128,7 @@ export function VerseChainsRow({
               type="button"
               className="verse-identity__spoke-label"
               aria-haspopup="dialog"
-              onClick={openStatus}
+              onClick={() => setOpen(true)}
             >
               {copy.verse.spokeChains}
             </button>

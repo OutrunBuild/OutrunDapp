@@ -1,10 +1,12 @@
 import { z } from 'zod';
 
+import { EVM_ADDRESS_RE } from '@/lib/web3/evm-address';
+
 import { ACCOUNT_REASON_CODES, AIRDROP_STATUSES } from './error-codes';
 
 export * from './error-codes';
 
-const evmAddress = z.string().regex(/^0x[0-9a-fA-F]{40}$/, 'invalid EVM address');
+const evmAddress = z.string().regex(EVM_ADDRESS_RE, 'invalid EVM address');
 const bytes32Hex = z.string().regex(/^0x[0-9a-fA-F]{64}$/, 'invalid bytes32 hex');
 const signature65 = z.string().regex(/^0x[0-9a-fA-F]{130}$/, 'invalid 65-byte signature');
 const signature64 = z.string().regex(/^0x[0-9a-fA-F]{128}$/, 'invalid 64-byte signature');
@@ -14,7 +16,7 @@ const unixSeconds = z.number().int().nonnegative();
 const protocolChain = z.enum(['ethereum', 'bsc', 'base']);
 
 export const airdropClaimChainSchema = z.object({
-  key: z.enum(['ethereum', 'bsc', 'base']),
+  key: z.enum(['ethereum', 'base']),
   chainId: z.number().int().positive(),
   displayName: z.string().min(1),
   enabled: z.literal(true),
@@ -138,7 +140,7 @@ export const airdropAccountSchema = z
         message: 'claimable account must have null reasonCode',
       });
     }
-    if (!value.claimable && (value.reasonCode === null || value.reasonCode.length === 0)) {
+    if (!value.claimable && value.reasonCode === null) {
       ctx.addIssue({
         code: 'custom',
         path: ['reasonCode'],

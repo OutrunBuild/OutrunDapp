@@ -94,11 +94,6 @@ describe('parseVerseIdParam (uint256 precision)', () => {
     expect(BigInt(parseVerseIdParam(SMOKE_VERSE_ID) as string)).toBe(BigInt(SMOKE_VERSE_ID));
   });
 
-  it('Number coercion would destroy the id — the regression this parser guards against', () => {
-    expect(String(Number(SMOKE_VERSE_ID))).not.toBe(SMOKE_VERSE_ID);
-    expect(BigInt(Math.trunc(Number(SMOKE_VERSE_ID)))).not.toBe(BigInt(SMOKE_VERSE_ID));
-  });
-
   it('rejects verse-NNN, scientific, empty and non-string forms', () => {
     expect(parseVerseIdParam('verse-021')).toBeNull();
     expect(parseVerseIdParam('1e3')).toBeNull();

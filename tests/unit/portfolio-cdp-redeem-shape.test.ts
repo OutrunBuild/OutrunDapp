@@ -5,6 +5,8 @@
 // on-chain debt, so once alive it would have taken the WHOLE position for any entered amount.
 import { readFileSync } from 'node:fs';
 
+import { formatUnits } from 'viem';
+
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -161,6 +163,65 @@ describe('cdpRedeemShape', () => {
         decimals: 18,
       }).syRedeemed,
     ).toBe(1n);
+  });
+
+  it('the live positionDebt denominator includes pending interest (stored totalDebt omits it)', () => {
+    // 1000 principal + 0 settled accrued + 150 pending => live positionDebt 1150; a 500 entry
+    // pro-rates against 1150 (not 1000), so the pull stays within the typed amount.
+    const shape = cdpRedeemShape({
+      amount: '500',
+      syStaked: 1_000n * E18,
+      principalDebt: 1_000n * E18,
+      accruedInterest: 0n,
+      totalDebt: 1_150n * E18,
+      decimals: 18,
+    });
+    expect(shape.totalDebt).toBe(1_150n * E18);
+    expect(shape.syRedeemed).toBe(434_782_608_695_652_173_914n);
+    expect(shape.syRedeemed).toBeLessThan(1_000n * E18);
+  });
+
+  it('an entry equal to the live positionDebt resolves to the whole position through the pro-rata', () => {
+    expect(
+      cdpRedeemShape({
+        amount: '1150',
+        syStaked: 1_000n * E18,
+        principalDebt: 1_000n * E18,
+        accruedInterest: 0n,
+        totalDebt: 1_150n * E18,
+        decimals: 18,
+      }).syRedeemed,
+    ).toBe(1_000n * E18);
+  });
+
+  it('wei boundaries at decimals 18 and 6: below debt stays partial, equal/above is full, never > syStaked', () => {
+    for (const [decimals, syStaked, totalDebt] of [
+      [18, 60_000n * E18, 30_000n * E18],
+      [6, 60_000n * 10n ** 6n, 30_000n * 10n ** 6n],
+    ] as const) {
+      // one base unit below the debt stays a partial pro-rata (never burns the whole position)
+      const below = cdpRedeemShape({
+        amount: formatUnits(totalDebt - 1n, decimals),
+        syStaked,
+        principalDebt: totalDebt,
+        accruedInterest: 0n,
+        decimals,
+      });
+      expect(below.syRedeemed).toBeLessThan(syStaked);
+      expect(below.syRedeemed).toBeGreaterThan(0n);
+      // equal and one unit above classify full (the clamp keeps the burned SY at the standing)
+      for (const entered of [totalDebt, totalDebt + 1n]) {
+        const shape = cdpRedeemShape({
+          amount: formatUnits(entered, decimals),
+          syStaked,
+          principalDebt: totalDebt,
+          accruedInterest: 0n,
+          decimals,
+        });
+        expect(shape.syRedeemed).toBe(syStaked);
+        expect(shape.syRedeemed).toBeLessThanOrEqual(syStaked);
+      }
+    }
   });
 });
 

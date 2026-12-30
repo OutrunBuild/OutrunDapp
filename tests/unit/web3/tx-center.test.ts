@@ -32,6 +32,20 @@ const REVIEW: TxReview = {
 
 const run = (events: TxEvent[]): TxContext => events.reduce(reduceTx, INITIAL_TX_CONTEXT);
 
+// Canonical single-chain happy path: the 8-event sequence every "settled write" case starts
+// from, and its first five events (through simulation) for the post-simulation branches.
+const READY_EVENTS: TxEvent[] = [
+  { type: 'begin', review: REVIEW, chainId: REVIEW.chainId },
+  { type: 'preflight-ok' },
+  { type: 'authorization-requested' },
+  { type: 'authorization-signed' },
+  { type: 'simulation-ok' },
+  { type: 'tx-signed', hash: '0xabc' },
+  { type: 'receipt-pending' },
+  { type: 'receipt-success', hash: '0xabc' },
+];
+const READY_PREFIX = READY_EVENTS.slice(0, 5);
+
 describe('transaction state set', () => {
   it('is the §7 verbatim eleven', () => {
     expect([...TX_STATES]).toEqual([
@@ -52,16 +66,7 @@ describe('transaction state set', () => {
 
 describe('reduceTx', () => {
   it('walks the single-chain happy path on events only', () => {
-    const end = run([
-      { type: 'begin', review: REVIEW, chainId: REVIEW.chainId },
-      { type: 'preflight-ok' },
-      { type: 'authorization-requested' },
-      { type: 'authorization-signed' },
-      { type: 'simulation-ok' },
-      { type: 'tx-signed', hash: '0xabc' },
-      { type: 'receipt-pending' },
-      { type: 'receipt-success', hash: '0xabc' },
-    ]);
+    const end = run(READY_EVENTS);
     expect(end.state).toBe('Confirmed');
     expect(end.txHash).toBe('0xabc');
   });
@@ -69,28 +74,13 @@ describe('reduceTx', () => {
   it('carries the settled receipt logs into the context for the echo rows', () => {
     const logs = [{ address: '0xaaa', data: '0x01', topics: ['0xt'] }] as never;
     const end = run([
-      { type: 'begin', review: REVIEW, chainId: REVIEW.chainId },
-      { type: 'preflight-ok' },
-      { type: 'authorization-requested' },
-      { type: 'authorization-signed' },
-      { type: 'simulation-ok' },
-      { type: 'tx-signed', hash: '0xabc' },
-      { type: 'receipt-pending' },
+      ...READY_EVENTS.slice(0, -1),
       { type: 'receipt-success', hash: '0xabc', logs },
     ]);
     expect(end.receiptLogs).toBe(logs);
     // A receipt-success without logs (5792 fallback miss) clears them — never stale logs
     // from a previous flow.
-    const bare = run([
-      { type: 'begin', review: REVIEW, chainId: REVIEW.chainId },
-      { type: 'preflight-ok' },
-      { type: 'authorization-requested' },
-      { type: 'authorization-signed' },
-      { type: 'simulation-ok' },
-      { type: 'tx-signed', hash: '0xabc' },
-      { type: 'receipt-pending' },
-      { type: 'receipt-success', hash: '0xabc' },
-    ]);
+    const bare = run(READY_EVENTS);
     expect(bare.receiptLogs).toBeNull();
   });
 
@@ -125,11 +115,7 @@ describe('reduceTx', () => {
 
   it('keeps the broadcast hash when a wallet cancel lands after send', () => {
     const end = run([
-      { type: 'begin', review: REVIEW, chainId: REVIEW.chainId },
-      { type: 'preflight-ok' },
-      { type: 'authorization-requested' },
-      { type: 'authorization-signed' },
-      { type: 'simulation-ok' },
+      ...READY_PREFIX,
       { type: 'tx-signed', hash: '0xabc' },
       { type: 'receipt-pending' },
       { type: 'user-rejected' },
@@ -143,11 +129,7 @@ describe('reduceTx', () => {
 
   it('concludes the bridge dialog at the source receipt (arrival is a separate later event)', () => {
     const done = run([
-      { type: 'begin', review: REVIEW, chainId: REVIEW.chainId },
-      { type: 'preflight-ok' },
-      { type: 'authorization-requested' },
-      { type: 'authorization-signed' },
-      { type: 'simulation-ok' },
+      ...READY_PREFIX,
       { type: 'tx-signed', hash: '0xsrc' },
       { type: 'receipt-pending' },
       { type: 'source-confirmed', hash: '0xsrc' },
@@ -184,27 +166,14 @@ describe('reduceTx', () => {
 
   it('ignores meaningless events and freezes terminal states', () => {
     expect(run([{ type: 'tx-signed', hash: '0xabc' }]).state).toBe('Preparing…');
-    const done = run([
-      { type: 'begin', review: REVIEW, chainId: REVIEW.chainId },
-      { type: 'preflight-ok' },
-      { type: 'authorization-requested' },
-      { type: 'authorization-signed' },
-      { type: 'simulation-ok' },
-      { type: 'tx-signed', hash: '0xabc' },
-      { type: 'receipt-pending' },
-      { type: 'receipt-success', hash: '0xabc' },
-    ]);
+    const done = run(READY_EVENTS);
     expect(reduceTx(done, { type: 'user-rejected' }).state).toBe('Confirmed');
     expect(reduceTx(done, { type: 'scope-stale' }).state).toBe('Confirmed');
   });
 
   it('lands replacement with the replaced error kind and the substitute hash', () => {
     const replaced = run([
-      { type: 'begin', review: REVIEW, chainId: REVIEW.chainId },
-      { type: 'preflight-ok' },
-      { type: 'authorization-requested' },
-      { type: 'authorization-signed' },
-      { type: 'simulation-ok' },
+      ...READY_PREFIX,
       { type: 'tx-signed', hash: '0xabc' },
       { type: 'receipt-pending' },
       { type: 'tx-replaced', hash: '0xsub' },
@@ -227,11 +196,7 @@ describe('reduceTx', () => {
 
   it('keeps the broadcast hash on an on-chain revert (failure links its receipt)', () => {
     const end = run([
-      { type: 'begin', review: REVIEW, chainId: REVIEW.chainId },
-      { type: 'preflight-ok' },
-      { type: 'authorization-requested' },
-      { type: 'authorization-signed' },
-      { type: 'simulation-ok' },
+      ...READY_PREFIX,
       { type: 'tx-signed', hash: '0xabc' },
       { type: 'receipt-pending' },
       { type: 'tx-reverted', kind: 'unknown' },
@@ -277,16 +242,7 @@ describe('wallet capability failure', () => {
   });
 
   it('is ignored once the flow is terminal', () => {
-    const done = run([
-      { type: 'begin', review: REVIEW, chainId: REVIEW.chainId },
-      { type: 'preflight-ok' },
-      { type: 'authorization-requested' },
-      { type: 'authorization-signed' },
-      { type: 'simulation-ok' },
-      { type: 'tx-signed', hash: '0xabc' },
-      { type: 'receipt-pending' },
-      { type: 'receipt-success', hash: '0xabc' },
-    ]);
+    const done = run(READY_EVENTS);
     expect(reduceTx(done, { type: 'wallet-unsupported' }).state).toBe('Confirmed');
   });
 });

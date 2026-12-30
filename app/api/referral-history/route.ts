@@ -5,8 +5,8 @@ export const dynamic = 'force-dynamic';
 export async function GET(request: Request) {
   const params = new URL(request.url).searchParams;
   const address = params.get('address') ?? '';
-  const chainRaw = params.get('chain');
-  const chainId = chainRaw == null ? NaN : Number(chainRaw);
+  const chainRaw = params.get('chain')?.trim();
+  const chainId = chainRaw ? Number(chainRaw) : NaN;
   const result = await loadReferralHistory({ address, chainId });
   if (result.status === 'invalid') {
     return Response.json({ error: 'invalid_params' }, { status: 400 });

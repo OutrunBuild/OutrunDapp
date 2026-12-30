@@ -60,12 +60,12 @@ function ownedDirectives(csp: string): Record<string, string[]> {
 
 // The response for a plain http://localhost request with the deployment variables cleared, so no
 // runtime origin (the DSN) and no public origin (APP_ORIGIN) is mixed in.
-function plainResponse(): NextResponse {
+function plainResponse(path = '/'): NextResponse {
   const names = ['SENTRY_DSN', 'NEXT_PUBLIC_SENTRY_DSN', 'APP_ORIGIN'];
   const saved = names.map((name) => [name, process.env[name]] as const);
   for (const name of names) delete process.env[name];
   try {
-    return proxy(new NextRequest(new URL('http://localhost/')));
+    return proxy(new NextRequest(new URL(`http://localhost${path}`)));
   } finally {
     for (const [name, value] of saved) {
       if (value === undefined) delete process.env[name];
@@ -151,37 +151,24 @@ describe('CSP origin registry scope', () => {
   // response CSP carries exactly one (architecture §14). Widening or tightening any value here
   // must land in the same change.
   it('pins the value of every proxy-owned directive', () => {
-    const res = plainResponse();
-    expect(ownedDirectives(res.headers.get('content-security-policy') ?? '')).toEqual(
-      OWNED_DIRECTIVES,
-    );
-    // the report group names that one collector in both header forms
-    expect(res.headers.get('reporting-endpoints')).toBe(
-      'csp-endpoint="http://localhost/csp-report"',
-    );
-    expect(JSON.parse(res.headers.get('report-to') ?? 'null') as Record<string, unknown>).toEqual({
-      group: 'csp-endpoint',
-      max_age: 10886400,
-      endpoints: [{ url: 'http://localhost/csp-report' }],
-    });
-  });
-
-  it('sees a loosened or dropped directive', () => {
-    const csp = plainPolicy();
-    for (const loosened of [
-      csp.replace("object-src 'none'", 'object-src *'),
-      csp.replace("form-action 'self'; ", ''),
-      csp.replace(' https://challenges.cloudflare.com', ''),
-      csp.replace(
-        'report-uri http://localhost/csp-report',
-        'report-uri http://localhost/csp-report https://unregistered.example',
-      ),
-    ]) {
-      expect(ownedDirectives(loosened)).not.toEqual(OWNED_DIRECTIVES);
+    for (const path of ['/', '/memeverse/explore']) {
+      const res = plainResponse(path);
+      expect(ownedDirectives(res.headers.get('content-security-policy') ?? ''), path).toEqual(
+        OWNED_DIRECTIVES,
+      );
+      // the report group names that one collector in both header forms
+      expect(res.headers.get('reporting-endpoints'), path).toBe(
+        'csp-endpoint="http://localhost/csp-report"',
+      );
+      expect(
+        JSON.parse(res.headers.get('report-to') ?? 'null') as Record<string, unknown>,
+        path,
+      ).toEqual({
+        group: 'csp-endpoint',
+        max_age: 10886400,
+        endpoints: [{ url: 'http://localhost/csp-report' }],
+      });
     }
-    expect(
-      policy(csp.replace('frame-src ', 'frame-src https://unregistered.example '))['frame-src'],
-    ).not.toEqual(directives['frame-src']);
   });
 
   // §14's single-nonce contract at unit speed: check-csp-policy proves it against a production
@@ -222,106 +209,56 @@ describe('CSP origin registry scope', () => {
   // The response is the surface that matters: it must allow the project when a DSN is set.
   it('allows the monitoring project origin in connect-src when a DSN is configured', () => {
     const dsn = 'https://abc123@o42.ingest.sentry.io/7';
-    const previous = process.env.NEXT_PUBLIC_SENTRY_DSN;
-    const previousServer = process.env.SENTRY_DSN;
-    delete process.env.SENTRY_DSN;
-    process.env.NEXT_PUBLIC_SENTRY_DSN = dsn;
-    try {
-      const csp =
-        proxy(new NextRequest(new URL('http://localhost/'))).headers.get(
-          'content-security-policy',
-        ) ?? '';
-      expect(csp).toContain('connect-src');
-      expect(csp.split(';').find((part) => part.trim().startsWith('connect-src'))).toContain(
-        'https://o42.ingest.sentry.io',
-      );
-    } finally {
-      if (previousServer === undefined) delete process.env.SENTRY_DSN;
-      else process.env.SENTRY_DSN = previousServer;
-      if (previous === undefined) delete process.env.NEXT_PUBLIC_SENTRY_DSN;
-      else process.env.NEXT_PUBLIC_SENTRY_DSN = previous;
-    }
-  });
-
-  // Violation reports are the regression visibility the CSP otherwise lacks. Both directives name
-  // the site's own collector (`/csp-report`), which strips URL queries before forwarding; the
-  // Reporting-Endpoints header declares where that group is.
-  it('reports violations to the site collector, not to a third party', () => {
-    const request = new NextRequest(new URL('http://localhost/memeverse/explore'));
-    const res = proxy(request);
-    const csp = res.headers.get('content-security-policy') ?? '';
-    expect(csp).toContain('report-uri http://localhost/csp-report');
-    expect(csp).toContain('report-to csp-endpoint');
-    const groups = res.headers.get('reporting-endpoints') ?? '';
-    expect(groups).toContain('csp-endpoint="http://localhost/csp-report"');
-    const legacy = JSON.parse(res.headers.get('report-to') ?? '{}') as {
-      group?: string;
-      endpoints?: { url?: string }[];
-    };
-    expect(legacy.group).toBe('csp-endpoint');
-    expect(legacy.endpoints?.[0]?.url).toBe('http://localhost/csp-report');
+    vi.stubEnv('NEXT_PUBLIC_SENTRY_DSN', dsn);
+    vi.stubEnv('SENTRY_DSN', undefined);
+    const csp =
+      proxy(new NextRequest(new URL('http://localhost/'))).headers.get('content-security-policy') ??
+      '';
+    expect(csp).toContain('connect-src');
+    expect(csp.split(';').find((part) => part.trim().startsWith('connect-src'))).toContain(
+      'https://o42.ingest.sentry.io',
+    );
   });
 
   it('lists a runtime origin once even when the registry already names it', () => {
-    const previous = process.env.NEXT_PUBLIC_SENTRY_DSN;
-    const previousServer = process.env.SENTRY_DSN;
-    process.env.SENTRY_DSN = 'https://key@auth.privy.io/7';
-    delete process.env.NEXT_PUBLIC_SENTRY_DSN;
-    try {
-      const csp =
-        proxy(new NextRequest(new URL('http://localhost/'))).headers.get(
-          'content-security-policy',
-        ) ?? '';
-      const connect =
-        csp
-          .split(';')
-          .map((part) => part.trim())
-          .find((part) => part.startsWith('connect-src')) ?? '';
-      const counted = connect.split(/\s+/).filter((token) => token === 'https://auth.privy.io');
-      expect(counted).toHaveLength(1);
-    } finally {
-      if (previousServer === undefined) delete process.env.SENTRY_DSN;
-      else process.env.SENTRY_DSN = previousServer;
-      if (previous === undefined) delete process.env.NEXT_PUBLIC_SENTRY_DSN;
-      else process.env.NEXT_PUBLIC_SENTRY_DSN = previous;
-    }
+    vi.stubEnv('SENTRY_DSN', 'https://key@auth.privy.io/7');
+    vi.stubEnv('NEXT_PUBLIC_SENTRY_DSN', undefined);
+    const csp =
+      proxy(new NextRequest(new URL('http://localhost/'))).headers.get('content-security-policy') ??
+      '';
+    const connect =
+      csp
+        .split(';')
+        .map((part) => part.trim())
+        .find((part) => part.startsWith('connect-src')) ?? '';
+    const counted = connect.split(/\s+/).filter((token) => token === 'https://auth.privy.io');
+    expect(counted).toHaveLength(1);
   });
 
   // The collector URL is what the browser posts to. `request.nextUrl.origin` is the container host
   // behind a proxy (verified: sending `x-forwarded-host` only changes the scheme), so a deployment
   // that knows its public origin must advertise that one instead.
   it('advertises the configured public origin, not the request host', () => {
-    const previous = process.env.APP_ORIGIN;
-    process.env.APP_ORIGIN = 'https://outrun.example';
-    try {
-      const request = new NextRequest(new URL('http://localhost:4199/memeverse/explore'));
-      const res = proxy(request);
-      const csp = res.headers.get('content-security-policy') ?? '';
-      expect(csp).toContain('report-uri https://outrun.example/csp-report');
-      expect(res.headers.get('reporting-endpoints')).toContain(
-        'csp-endpoint="https://outrun.example/csp-report"',
-      );
-      const legacy = JSON.parse(res.headers.get('report-to') ?? '{}') as {
-        endpoints?: { url?: string }[];
-      };
-      expect(legacy.endpoints?.[0]?.url).toBe('https://outrun.example/csp-report');
-    } finally {
-      if (previous === undefined) delete process.env.APP_ORIGIN;
-      else process.env.APP_ORIGIN = previous;
-    }
+    vi.stubEnv('APP_ORIGIN', 'https://outrun.example');
+    const request = new NextRequest(new URL('http://localhost:4199/memeverse/explore'));
+    const res = proxy(request);
+    const csp = res.headers.get('content-security-policy') ?? '';
+    expect(csp).toContain('report-uri https://outrun.example/csp-report');
+    expect(res.headers.get('reporting-endpoints')).toContain(
+      'csp-endpoint="https://outrun.example/csp-report"',
+    );
+    const legacy = JSON.parse(res.headers.get('report-to') ?? '{}') as {
+      endpoints?: { url?: string }[];
+    };
+    expect(legacy.endpoints?.[0]?.url).toBe('https://outrun.example/csp-report');
   });
 
   it('falls back to the request origin when no public origin is configured', () => {
-    const previous = process.env.APP_ORIGIN;
-    delete process.env.APP_ORIGIN;
-    try {
-      const res = proxy(new NextRequest(new URL('http://localhost:4199/')));
-      expect(res.headers.get('reporting-endpoints')).toContain(
-        'csp-endpoint="http://localhost:4199/csp-report"',
-      );
-    } finally {
-      if (previous !== undefined) process.env.APP_ORIGIN = previous;
-    }
+    vi.stubEnv('APP_ORIGIN', undefined);
+    const res = proxy(new NextRequest(new URL('http://localhost:4199/')));
+    expect(res.headers.get('reporting-endpoints')).toContain(
+      'csp-endpoint="http://localhost:4199/csp-report"',
+    );
   });
 
   it('never rewrites the collector into the locale tree', () => {

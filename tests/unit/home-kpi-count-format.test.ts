@@ -3,28 +3,22 @@
 // API because HomePage/OutrunShell suspend (same harness as user-data-gate.test.ts), so the
 // assertion pins the user-visible DOM instead of a source substring. The two sibling slots
 // (verse detail metrics row, discovery economy card) share the same formatter choice; the
-// detail page is covered by its own render-level economy-card suite plus this source pin,
-// because VersePage awaits eight independent reads that would need the whole data layer mocked.
-import { readFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
-import { Writable } from 'node:stream';
-import { createElement, type ReactNode } from 'react';
-import { renderToPipeableStream } from 'react-dom/server';
+// detail page is pinned at render level by verse-page-fanout.test.ts and the discovery card
+// by its economy-card suite.
 import { describe, expect, it, vi } from 'vitest';
 
-const ROOT = join(dirname(new URL(import.meta.url).pathname), '..', '..');
+import {
+  chainSelectorMock,
+  localeMenuMock,
+  walletControlMock,
+} from '../support/header-widget-stubs';
+import { renderAsync } from '../support/render-async';
 
 // The three header widgets depend on App Router / wallet context; stub them to finish SSR in
 // a node environment (same stubs as user-data-gate.test.ts).
-vi.mock('@/components/global/chain-selector-dialog', () => ({
-  ChainSelectorDialog: () => createElement('div', { 'data-testid': 'chain-stub' }),
-}));
-vi.mock('@/components/global/wallet-control', () => ({
-  WalletControl: () => createElement('div', { 'data-testid': 'wallet-stub' }),
-}));
-vi.mock('@/components/global/locale-menu', () => ({
-  LocaleMenu: () => createElement('div', { 'data-testid': 'locale-stub' }),
-}));
+vi.mock('@/components/global/chain-selector-dialog', () => chainSelectorMock());
+vi.mock('@/components/global/wallet-control', () => walletControlMock());
+vi.mock('@/components/global/locale-menu', () => localeMenuMock());
 
 // Band values are driven per case; only participantCount varies between them.
 const metrics = vi.hoisted(() => ({
@@ -43,27 +37,6 @@ vi.mock('@/lib/data/site-data', async (importOriginal) => {
 });
 
 import { HomePage } from '../../components/home/home-page';
-
-function renderAsync(node: ReactNode): Promise<string> {
-  return new Promise<string>((resolve, reject) => {
-    let html = '';
-    const sink = new Writable({
-      write(chunk, _enc, cb) {
-        html += chunk;
-        cb();
-      },
-    });
-    const { pipe } = renderToPipeableStream(node, {
-      onAllReady() {
-        pipe(sink);
-        sink.end(() => resolve(html));
-      },
-      onError(e) {
-        reject(e instanceof Error ? e : new Error(String(e)));
-      },
-    });
-  });
-}
 
 function participantsCell(html: string, label: string): string {
   const start = html.indexOf(`<span>${label}</span>`);
@@ -91,11 +64,5 @@ describe('Home KPI band participant slot', () => {
     } finally {
       metrics.participantCount = 2;
     }
-  });
-
-  it('the detail metrics row formats its participant count with formatCount too', () => {
-    const source = readFileSync(join(ROOT, 'components/verse/verse-page.tsx'), 'utf8');
-    expect(source).toContain('formatCount(verse.omniParticipantCount)');
-    expect(source).not.toContain('formatAmount(verse.omniParticipantCount');
   });
 });

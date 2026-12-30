@@ -22,7 +22,9 @@ import {
   type PublicClient,
 } from 'viem';
 import type { ReactNode } from 'react';
+import { afterEach, beforeEach, type Mock } from 'vitest';
 
+import { setActiveEip1193Provider } from '@/lib/web3/active-provider';
 import { launcherAbi } from '@/lib/web3/abis';
 
 export type FakeRoute = {
@@ -168,6 +170,40 @@ export function clickPathChain(chainId: number, routes: FakeRoute[]) {
 }
 
 export type ClickPathChain = ReturnType<typeof clickPathChain>;
+
+/** The harness fields every click-path suite's request mock carries. */
+type ClickPathHarness = {
+  request: Mock;
+  onRequest: (() => void) | null;
+};
+
+/** Register the shared click-path lifecycle around a suite's hoisted H: each test re-arms the
+ *  confirm request mock (fire H.onRequest at request time) and tears down the mounted tree and
+ *  active provider. File-specific resets stay explicit in `before`/`after`. */
+export function installClickPathHooks(
+  H: ClickPathHarness,
+  {
+    cleanup: cleanupDom = true,
+    before,
+    after,
+  }: { cleanup?: boolean; before?: () => void; after?: () => void } = {},
+): void {
+  beforeEach(() => {
+    H.request.mockClear();
+    H.request.mockImplementation(async () => {
+      H.onRequest?.();
+    });
+    before?.();
+  });
+  afterEach(async () => {
+    if (cleanupDom) {
+      const { cleanup } = await import('@testing-library/react');
+      cleanup();
+    }
+    setActiveEip1193Provider(null);
+    after?.();
+  });
+}
 
 /** What the chain had seen the moment confirm.request was called (a receipt-only read may
  *  still be running after it — it must not be on the click path). */

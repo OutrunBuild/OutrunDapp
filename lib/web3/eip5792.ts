@@ -138,12 +138,6 @@ export function sendCallsId(response: unknown): string | null {
   return null;
 }
 
-/**
- * Parse a wallet_getCallsStatus response. EIP-5792 status is numeric:
- * 100s pending, 200s confirmed, 400/500/600 failure (viem normalizes the same way;
- * it also accepts the string 'CONFIRMED'/'PENDING' labels). Receipt statuses are
- * preserved so callers can reject a mixed/partial batch.
- */
 /** Validate one raw wallet-reported log into the receipt-log view shape (drop on doubt). */
 function toReceiptLogView(raw: unknown): ReceiptLogView | null {
   if (typeof raw !== 'object' || raw === null) return null;
@@ -160,32 +154,47 @@ function toReceiptLogView(raw: unknown): ReceiptLogView | null {
   };
 }
 
+/** Validate one raw wallet-reported receipt; non-object entries are dropped, not read. */
+function toCallsReceipt(raw: unknown): CallsReceipt | null {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return null;
+  const receipt = raw as Record<string, unknown>;
+  return {
+    ...(typeof receipt.transactionHash === 'string'
+      ? { transactionHash: receipt.transactionHash as Hex }
+      : {}),
+    ...(typeof receipt.status === 'string' && receipt.status.startsWith('0x')
+      ? { status: receipt.status as Hex }
+      : {}),
+    // Gas the failed transaction actually burnt: the replay probe uses it to tell
+    // an out-of-gas revert from a contract revert.
+    ...(typeof receipt.gasUsed === 'string' && receipt.gasUsed.startsWith('0x')
+      ? { gasUsed: receipt.gasUsed as Hex }
+      : {}),
+    // Event logs for the echo rows: pass through only well-formed entries.
+    ...(Array.isArray(receipt.logs)
+      ? {
+          logs: receipt.logs
+            .map(toReceiptLogView)
+            .filter((log): log is ReceiptLogView => log != null),
+        }
+      : {}),
+  };
+}
+
+/**
+ * Parse a wallet_getCallsStatus response. EIP-5792 status is numeric:
+ * 100s pending, 200s confirmed, 400/500/600 failure (viem normalizes the same way;
+ * it also accepts the string 'CONFIRMED'/'PENDING' labels). Receipt statuses are
+ * preserved so callers can reject a mixed/partial batch.
+ */
 export function parseCallsStatus(response: unknown): CallsStatusResult {
   if (typeof response !== 'object' || response === null) return { status: 'pending' };
   const record = response as Record<string, unknown>;
   const code = typeof record.statusCode === 'number' ? record.statusCode : record.status;
   const receipts = Array.isArray(record.receipts)
-    ? (record.receipts as Array<Record<string, unknown>>).map((receipt) => ({
-        ...(typeof receipt.transactionHash === 'string'
-          ? { transactionHash: receipt.transactionHash as Hex }
-          : {}),
-        ...(typeof receipt.status === 'string' && receipt.status.startsWith('0x')
-          ? { status: receipt.status as Hex }
-          : {}),
-        // Gas the failed transaction actually burnt: the replay probe uses it to tell
-        // an out-of-gas revert from a contract revert.
-        ...(typeof receipt.gasUsed === 'string' && receipt.gasUsed.startsWith('0x')
-          ? { gasUsed: receipt.gasUsed as Hex }
-          : {}),
-        // Event logs for the echo rows: pass through only well-formed entries.
-        ...(Array.isArray(receipt.logs)
-          ? {
-              logs: receipt.logs
-                .map(toReceiptLogView)
-                .filter((log): log is ReceiptLogView => log != null),
-            }
-          : {}),
-      }))
+    ? record.receipts
+        .map(toCallsReceipt)
+        .filter((receipt): receipt is CallsReceipt => receipt != null)
     : undefined;
   const base = { ...(receipts !== undefined ? { receipts } : {}) };
 

@@ -4,16 +4,12 @@
 // version and records it in pnpm-lock.yaml as packageManagerDependencies). The bootstrap
 // therefore only ensures the pinned pnpm is on PATH, then runs the frozen install.
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync } from 'node:fs';
+import { readPinnedPnpm } from './pnpm-pin.mjs';
 
 const run = (cmd, args, opts = {}) => execFileSync(cmd, args, { stdio: 'inherit', ...opts });
 
-const pinned = (() => {
-  if (!existsSync('package.json')) return '12.30.1';
-  const pkg = JSON.parse(readFileSync('package.json', 'utf8'));
-  const manager = typeof pkg.packageManager === 'string' ? pkg.packageManager : '';
-  return manager.startsWith('pnpm@') ? manager.slice('pnpm@'.length) : '12.30.1';
-})();
+const pinned = readPinnedPnpm();
 
 const readPnpm = () => {
   try {

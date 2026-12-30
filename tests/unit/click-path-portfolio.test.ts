@@ -7,6 +7,7 @@ import {
   accountCenterMock,
   chainConfigMock,
   clickPathChain,
+  installClickPathHooks,
   silentComponentsMock,
   snapshotAtRequest,
   txCenterMock,
@@ -17,8 +18,8 @@ import {
 } from '../support/click-path';
 import { sampleVerse } from '../support/verse';
 import { createElement } from 'react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { decodeFunctionData } from 'viem';
 
 import { setActiveEip1193Provider } from '../../lib/web3/active-provider';
@@ -60,17 +61,10 @@ vi.mock('@/lib/web3/chains', () =>
   }),
 );
 
-beforeEach(() => {
-  H.request.mockClear();
-  H.request.mockImplementation(async () => {
-    H.onRequest?.();
-  });
-});
-
-afterEach(() => {
-  cleanup();
-  setActiveEip1193Provider(null);
-  H.onRequest = null;
+installClickPathHooks(H, {
+  after: () => {
+    H.onRequest = null;
+  },
 });
 
 async function openAndFill(
@@ -91,6 +85,7 @@ describe('CDP redeem: click → confirm.request', () => {
       name: 'positions',
       result: [CLICK.EOA, 10n ** 18n, 500n * 10n ** 6n, 1n * 10n ** 6n, 0n],
     },
+    { abi: stakingPositionAbi, name: 'positionDebt', result: 501n * 10n ** 6n },
     { abi: erc20ReadAbi, name: 'decimals', result: 6 },
     { abi: stakingPositionAbi, name: 'SY', result: CLICK.UASSET },
     {
@@ -100,26 +95,24 @@ describe('CDP redeem: click → confirm.request', () => {
     },
     { abi: erc20ReadAbi, name: 'allowance', result: 0n },
   ];
+  const cdpRedeemDialog = () =>
+    createElement(CdpRedeemDialog, {
+      locale: 'en',
+      triggerLabel: 'Open repay',
+      uAssetSymbol: 'UETH',
+      collateralSymbol: 'sUSDC',
+      collateralAmount: 1_000,
+      debt: 100,
+      uAssetBalance: 1_000,
+      positionId: 7,
+      spAddress: CLICK.SP,
+      chainId: CLICK.CHAIN,
+    });
 
   it('costs one chain probe and two read rounds: the amount-independent reads run together', async () => {
     const chain = clickPathChain(CLICK.CHAIN, routes());
     setActiveEip1193Provider(chain.provider as never);
-    await openAndFill(
-      createElement(CdpRedeemDialog, {
-        locale: 'en',
-        triggerLabel: 'Open repay',
-        uAssetSymbol: 'UETH',
-        collateralSymbol: 'sUSDC',
-        collateralAmount: 1_000,
-        debt: 100,
-        uAssetBalance: 1_000,
-        positionId: 7,
-        spAddress: CLICK.SP,
-        chainId: CLICK.CHAIN,
-      }),
-      'Open repay',
-      '1',
-    );
+    await openAndFill(cdpRedeemDialog(), 'Open repay', '1');
     await chain.idle();
     chain.reset();
 
@@ -134,22 +127,7 @@ describe('CDP redeem: click → confirm.request', () => {
   it('approves the quoted pull plus the accrual margin, and revokes it in the same batch', async () => {
     const chain = clickPathChain(CLICK.CHAIN, routes());
     setActiveEip1193Provider(chain.provider as never);
-    await openAndFill(
-      createElement(CdpRedeemDialog, {
-        locale: 'en',
-        triggerLabel: 'Open repay',
-        uAssetSymbol: 'UETH',
-        collateralSymbol: 'sUSDC',
-        collateralAmount: 1_000,
-        debt: 100,
-        uAssetBalance: 1_000,
-        positionId: 7,
-        spAddress: CLICK.SP,
-        chainId: CLICK.CHAIN,
-      }),
-      'Open repay',
-      '1',
-    );
+    await openAndFill(cdpRedeemDialog(), 'Open repay', '1');
     await chain.idle();
     fireEvent.click(screen.getByRole('button', { name: 'Redeem' }));
     await waitFor(() => expect(H.request).toHaveBeenCalledTimes(1));
@@ -191,22 +169,7 @@ describe('CDP redeem: click → confirm.request', () => {
       { abi: erc20ReadAbi, name: 'allowance', result: enough },
     ]);
     setActiveEip1193Provider(chain.provider as never);
-    await openAndFill(
-      createElement(CdpRedeemDialog, {
-        locale: 'en',
-        triggerLabel: 'Open repay',
-        uAssetSymbol: 'UETH',
-        collateralSymbol: 'sUSDC',
-        collateralAmount: 1_000,
-        debt: 100,
-        uAssetBalance: 1_000,
-        positionId: 7,
-        spAddress: CLICK.SP,
-        chainId: CLICK.CHAIN,
-      }),
-      'Open repay',
-      '1',
-    );
+    await openAndFill(cdpRedeemDialog(), 'Open repay', '1');
     await chain.idle();
     fireEvent.click(screen.getByRole('button', { name: 'Redeem' }));
     await waitFor(() => expect(H.request).toHaveBeenCalledTimes(1));

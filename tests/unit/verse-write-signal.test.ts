@@ -8,13 +8,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Hex } from 'viem';
 
 import { splitterAbi } from '@/lib/web3/abis';
-import { readStaticCall, type VerseSession } from '@/lib/web3/execution-reads';
+import { readStaticCall } from '@/lib/web3/execution-reads';
 import {
   notifyVerseWrite,
   resetVerseWriteSignalForTests,
   subscribeVerseWrites,
 } from '@/components/global/verse-write-signal';
 import { getVerseSession } from '@/components/global/write-session';
+import { verseSessionFixture } from '../support/verse-session';
 
 // The receipt visibility probe: the mock flips between "the public RPC has not seen the
 // write" and "it can serve the receipt", which is the condition the signal polls.
@@ -236,27 +237,7 @@ const TOKEN = '0x2222222222222222222222222222222222222222' as Hex;
 const SPLITTER = '0x3333333333333333333333333333333333333333' as Hex;
 const ZERO = '0x0000000000000000000000000000000000000000' as Hex;
 
-function sessionOf(governance: Hex): VerseSession {
-  return {
-    client: {} as VerseSession['client'],
-    reader: { read: async () => 18n },
-    contracts: {},
-    verse: {
-      uAsset: TOKEN,
-      memecoin: TOKEN,
-      pol: TOKEN,
-      yieldVault: governance,
-      governor: governance,
-    },
-    kernel: TOKEN,
-    hook: TOKEN,
-    launcher: TOKEN,
-    eoa: EOA,
-    chain: {} as VerseSession['chain'],
-    chainId: CHAIN,
-    manifestVersion: 'test',
-  };
-}
+const sessionOf = (governance: Hex) => verseSessionFixture({ governance, chainId: CHAIN });
 
 const provider = {
   request: async ({ method }: { method: string }): Promise<unknown> => {

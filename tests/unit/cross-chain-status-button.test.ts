@@ -92,8 +92,6 @@ describe('CrossChainStatusButton', () => {
     // The file's four paths in its order. Not a coordinate of the heads drifts from the library,
     // and the straightened shafts keep its endpoints: (22, 7) → (2, 18) and (22, 18) → (2, 7).
     expect(ours).toEqual([SHAFTS[0], ICONOIR_SHUFFLE[1], SHAFTS[1], ICONOIR_SHUFFLE[3]]);
-    expect(SHAFTS[0]).toMatch(/^M22 7H.* 18H2$/);
-    expect(SHAFTS[1]).toMatch(/^M22 18H.* 7H2$/);
     expect(container.querySelector('img')).toBeNull(); // 图标里不出现任何链的标志
   });
   it('keeps every stroke solid and gives the motion to two sparks, one per shaft', () => {

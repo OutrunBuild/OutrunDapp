@@ -21,6 +21,7 @@ export const TREES = [
   'scripts/check-design-freeze.mjs',
   'scripts/check-runtime.mjs',
   'scripts/bootstrap-pnpm.mjs',
+  'scripts/pnpm-pin.mjs',
 ];
 
 const SKIP_FILES = new Set(['.DS_Store']);

@@ -1314,19 +1314,13 @@ describe('ranked repository', () => {
   it('recovers the three-legged db path once the unpriced asset is priced', async () => {
     let now = 1_000;
     let ubnbPriced = false;
-    const { repo, calls } = repository(
-      (call) =>
-        call.text.includes('SELECT 1 FROM verse_totals')
-          ? { rows: [metricsRow()] }
-          : { rows: [metricsRow()] },
-      {
-        sourceMode: 'db',
-        pageCacheTtlMs: 0,
-        now: () => now,
-        priceOf: async (symbol) =>
-          symbol === 'UBNB' ? (ubnbPriced ? 600 : null) : symbol === 'UETH' ? 3000 : 1,
-      },
-    );
+    const { repo, calls } = repository(() => ({ rows: [metricsRow()] }), {
+      sourceMode: 'db',
+      pageCacheTtlMs: 0,
+      now: () => now,
+      priceOf: async (symbol) =>
+        symbol === 'UBNB' ? (ubnbPriced ? 600 : null) : symbol === 'UETH' ? 3000 : 1,
+    });
 
     const degraded = await repo.getRankedVerseRows({ ...baseParams, sort: 'marketcap' });
     expect(degraded.source).toBe('live');
@@ -1485,7 +1479,6 @@ describe('getMetricTotals', () => {
 
     expect(await repo.getMetricTotals()).toEqual({
       deployedVerseCount: 5000,
-      source: 'db',
     });
     const count = calls.find((call) => call.text.includes('count(DISTINCT verse_id)'));
     expect(count?.text).toContain("stage IN ('locked', 'unlocked')");
@@ -1540,12 +1533,12 @@ describe('getMetricTotals', () => {
       { sourceMode: 'auto', now: () => now },
     );
 
-    expect(await repo.getMetricTotals()).toEqual({ deployedVerseCount: 5000, source: 'db' });
+    expect(await repo.getMetricTotals()).toEqual({ deployedVerseCount: 5000 });
     expect(calls).toHaveLength(3); // sync gate + heartbeat + aggregate
 
     now += 29_000; // inside both the 30 s gate cache and the 60 s aggregate cache
     count = 5001;
-    expect(await repo.getMetricTotals()).toEqual({ deployedVerseCount: 5000, source: 'db' });
+    expect(await repo.getMetricTotals()).toEqual({ deployedVerseCount: 5000 });
     expect(calls).toHaveLength(3);
   });
 
@@ -1565,7 +1558,7 @@ describe('getMetricTotals', () => {
     now += 61_000;
     count = 5001;
 
-    expect(await repo.getMetricTotals()).toEqual({ deployedVerseCount: 5001, source: 'db' });
+    expect(await repo.getMetricTotals()).toEqual({ deployedVerseCount: 5001 });
     expect(calls.filter((call) => call.text.includes('count(DISTINCT verse_id)'))).toHaveLength(2);
   });
 
@@ -1583,7 +1576,7 @@ describe('getMetricTotals', () => {
       { sourceMode: 'auto', now: () => now },
     );
 
-    expect(await repo.getMetricTotals()).toEqual({ deployedVerseCount: 5000, source: 'db' });
+    expect(await repo.getMetricTotals()).toEqual({ deployedVerseCount: 5000 });
 
     now += 30_000; // gate cache expires and observes the reset
     backfillDone = false;
@@ -1591,7 +1584,7 @@ describe('getMetricTotals', () => {
 
     backfillDone = true;
     now += 30_000;
-    expect(await repo.getMetricTotals()).toEqual({ deployedVerseCount: 5000, source: 'db' });
+    expect(await repo.getMetricTotals()).toEqual({ deployedVerseCount: 5000 });
     expect(calls.filter((call) => call.text.includes('count(DISTINCT verse_id)'))).toHaveLength(2);
   });
 
@@ -1608,7 +1601,7 @@ describe('getMetricTotals', () => {
       { sourceMode: 'auto', now: () => now },
     );
 
-    expect(await repo.getMetricTotals()).toEqual({ deployedVerseCount: 5000, source: 'db' });
+    expect(await repo.getMetricTotals()).toEqual({ deployedVerseCount: 5000 });
     now += 61_000;
     fail = true;
     expect(await repo.getMetricTotals()).toBeNull();
@@ -1636,7 +1629,7 @@ describe('getMetricTotals', () => {
 
     fail = false;
     now += 30_000;
-    expect(await repo.getMetricTotals()).toEqual({ deployedVerseCount: 5000, source: 'db' });
+    expect(await repo.getMetricTotals()).toEqual({ deployedVerseCount: 5000 });
   });
 
   it('an open ranked breaker does not block the home aggregate', async () => {
@@ -1653,7 +1646,7 @@ describe('getMetricTotals', () => {
     expect((await repo.getRankedVerseRows({ ...baseParams, sort: 'createtime' })).source).toBe(
       'live',
     );
-    expect(await repo.getMetricTotals()).toEqual({ deployedVerseCount: 5000, source: 'db' });
+    expect(await repo.getMetricTotals()).toEqual({ deployedVerseCount: 5000 });
   });
 });
 
@@ -2936,13 +2929,13 @@ describe('live pagination and failover', () => {
       })(),
     ]);
     expect(queryCount).toBe(1);
-    expect(a).toEqual({ deployedVerseCount: 10, source: 'db' });
-    expect(b).toEqual({ deployedVerseCount: 10, source: 'db' });
+    expect(a).toEqual({ deployedVerseCount: 10 });
+    expect(b).toEqual({ deployedVerseCount: 10 });
 
     repo.invalidatePages();
     const after = await repo.getMetricTotals();
     expect(queryCount).toBe(2);
-    expect(after).toEqual({ deployedVerseCount: 20, source: 'db' });
+    expect(after).toEqual({ deployedVerseCount: 20 });
   });
 
   it('ignores stale in-flight getMetricTotals failure after invalidatePages', async () => {
@@ -2965,13 +2958,13 @@ describe('live pagination and failover', () => {
     const stale = repo.getMetricTotals();
     repo.invalidatePages();
     const fresh = await repo.getMetricTotals();
-    expect(fresh).toEqual({ deployedVerseCount: 42, source: 'db' });
+    expect(fresh).toEqual({ deployedVerseCount: 42 });
 
     rejectFirst(new Error('stale timeout'));
     expect(await stale).toBeNull();
 
     const cached = await repo.getMetricTotals();
-    expect(cached).toEqual({ deployedVerseCount: 42, source: 'db' });
+    expect(cached).toEqual({ deployedVerseCount: 42 });
     expect(queryCount).toBe(2);
   });
 

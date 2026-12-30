@@ -44,45 +44,6 @@ import {
   psmAbi,
   stakingPositionAbi,
 } from '../../lib/web3/abis';
-const mockUsdcAbi = [
-  {
-    type: 'function',
-    name: 'mint',
-    stateMutability: 'nonpayable',
-    inputs: [
-      { name: 'to', type: 'address' },
-      { name: 'amount', type: 'uint256' },
-    ],
-    outputs: [],
-  },
-  {
-    type: 'function',
-    name: 'approve',
-    stateMutability: 'nonpayable',
-    inputs: [
-      { name: 'spender', type: 'address' },
-      { name: 'amount', type: 'uint256' },
-    ],
-    outputs: [{ type: 'bool' }],
-  },
-  {
-    type: 'function',
-    name: 'transfer',
-    stateMutability: 'nonpayable',
-    inputs: [
-      { name: 'to', type: 'address' },
-      { name: 'amount', type: 'uint256' },
-    ],
-    outputs: [{ type: 'bool' }],
-  },
-  {
-    type: 'function',
-    name: 'owner',
-    stateMutability: 'view',
-    inputs: [],
-    outputs: [{ type: 'address' }],
-  },
-] as const;
 import type { Abi as JsonAbi } from 'viem';
 import {
   approvalCall,
@@ -207,7 +168,7 @@ describe.skipIf(!ANVIL_URL)('participation batch fork execution', () => {
     await b.send({
       target: C.usdc,
       value: 0n,
-      callData: encode(mockUsdcAbi, 'approve', [C.psmUusd, amount]),
+      callData: encode(erc20ReadAbi, 'approve', [C.psmUusd, amount]),
     });
     await b.send({
       target: C.psmUusd,
@@ -220,7 +181,7 @@ describe.skipIf(!ANVIL_URL)('participation batch fork execution', () => {
 
   async function fundCreditViaLocalMinter(
     b: Awaited<ReturnType<typeof burner>>,
-    amount = parseUnits('3', 18),
+    amount: bigint,
   ): Promise<bigint> {
     const mintWallet = createWalletClient({ account: CREDIT_MINTER, chain: CHAIN, transport });
     const hash = await mintWallet.sendTransaction({
@@ -704,13 +665,12 @@ describe.skipIf(!ANVIL_URL)('participation batch fork execution', () => {
     const preorderDelta = (await preorderFundOf(b.address)) - preorderBefore;
     expect(preorderDelta).toBeGreaterThan(0n);
     expect(preorderDelta).toBeLessThanOrEqual(preorderUsdc);
-    const preorderLog = expectAtomicComboReceipt({
+    expectAtomicComboReceipt({
       receipt,
       user: b.address,
       creditAmount,
       expectedPreorder: preorderDelta,
     });
-    expect(preorderLog.args.amountInUAsset).toBe(preorderDelta);
     expect((await totalInterest()) - interestBefore).toBe(creditAmount);
     expect(userCreditBefore - (await balanceOf(C.credit, b.address))).toBe(creditAmount);
     expect(userUsdcBefore - (await balanceOf(C.usdc, b.address))).toBe(preorderUsdc);

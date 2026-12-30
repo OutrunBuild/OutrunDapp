@@ -57,7 +57,6 @@ export interface EnforceRateLimitOptions {
 
 export async function enforceAirdropRateLimit(
   request: Request,
-  _scope: string,
   options: EnforceRateLimitOptions = {},
 ): Promise<void> {
   const callerKey = resolveAirdropCallerKey(request);

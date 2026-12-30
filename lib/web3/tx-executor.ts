@@ -15,12 +15,13 @@ import {
   type WaitForTransactionReceiptReturnType,
 } from 'viem';
 
-import type { AccountEvent } from './account';
+import { detectCodeCapability, type AccountEvent } from './account';
 import { getBrowserReadClient } from './browser-rpc';
 import {
   executionToCall,
   pollCallsStatus,
   sendCallsId,
+  type CallsReceipt,
   type CallsStatusResult,
   sendCallsParams,
   supportsAtomicCalls,
@@ -37,7 +38,6 @@ import type { TxErrorKind, TxEvent, TxReview } from './tx-center';
 import {
   needsReprepare,
   prepareType4,
-  sendPrepared,
   type AuthorizationRequest,
   type PrepareInput,
   type PrepareScope,
@@ -238,6 +238,14 @@ export function forgetAtomicCalls(
  */
 const SESSION_LOCK_WAIT_MS = 60_000;
 
+/** Dev-only diagnostics for nullable absence reads: log outside production, resolve null. */
+const devCatchNull =
+  (label: string) =>
+  (error: unknown): null => {
+    if (process.env.NODE_ENV !== 'production') console.error(label, error);
+    return null;
+  };
+
 /** What the resolved receipt actually settles once replacement detection is applied. */
 type Settlement =
   | { kind: 'cancelled' }
@@ -422,6 +430,56 @@ function watchSettlement(
 }
 
 /**
+ * Shared settlement tail for the direct and session pipelines: emit the signed/pending states,
+ * await the receipt, and map the settlement to the tx state machine. `onSettled` runs on the
+ * success path (before receipt-success) only when the run is not stale.
+ */
+async function settleAndDispatch(
+  deps: ExecDeps,
+  reader: Parameters<typeof watchSettlement>[0],
+  hash: Hex,
+  onSettled?: (hash: Hex) => void,
+): Promise<WriteOutcome> {
+  const { provider, dispatch } = deps;
+  dispatch({ type: 'tx-signed', hash });
+  dispatch({ type: 'receipt-pending' });
+  const settlement = await awaitSettlement((onReplaced) =>
+    watchSettlement(
+      reader,
+      { request: (args) => provider.request(args) },
+      deps.chain.id,
+      hash,
+      onReplaced,
+    ),
+  );
+  if (settlement === null) return 'pending';
+  const stale = deps.isStale();
+  if (settlement.kind === 'cancelled') {
+    // Wallet "Cancel" is a same-nonce self-send: its success receipt is not this write.
+    if (!stale) dispatch({ type: 'user-rejected' });
+    return 'cancelled';
+  }
+  if (settlement.kind === 'replaced') {
+    // A different transaction took the nonce: this write never executed.
+    if (!stale) dispatch({ type: 'tx-replaced', hash: settlement.hash });
+    return 'failed';
+  }
+  if (settlement.kind === 'reverted') {
+    if (!stale) dispatch({ type: 'tx-reverted', kind: 'reverted' });
+    return 'failed';
+  }
+  if (!stale) onSettled?.(settlement.hash);
+  if (!stale) {
+    dispatch({
+      type: 'receipt-success',
+      hash: settlement.hash,
+      logs: settlement.logs,
+    });
+  }
+  return 'confirmed';
+}
+
+/**
  * Direct EOA write (§7/§14 simple-call exception): sign and broadcast the exact fields
  * with no site-side simulation or review — the wallet's own pre-flight is the failure
  * surface. Faucet claims use this.
@@ -514,41 +572,7 @@ export async function runDirect(
     dispatch({ type: 'tx-reverted', kind: classifyWriteError(error) });
     return 'failed';
   }
-  dispatch({ type: 'tx-signed', hash });
-  dispatch({ type: 'receipt-pending' });
-  const settlement = await awaitSettlement((onReplaced) =>
-    watchSettlement(
-      reader,
-      { request: (args) => provider.request(args) },
-      deps.chain.id,
-      hash,
-      onReplaced,
-    ),
-  );
-  if (settlement === null) return 'pending';
-  const stale = deps.isStale();
-  if (settlement.kind === 'cancelled') {
-    // Wallet "Cancel" is a same-nonce self-send: its success receipt is not this write.
-    if (!stale) dispatch({ type: 'user-rejected' });
-    return 'cancelled';
-  }
-  if (settlement.kind === 'replaced') {
-    // A different transaction took the nonce: this write never executed.
-    if (!stale) dispatch({ type: 'tx-replaced', hash: settlement.hash });
-    return 'failed';
-  }
-  if (settlement.kind === 'reverted') {
-    if (!stale) dispatch({ type: 'tx-reverted', kind: 'reverted' });
-    return 'failed';
-  }
-  if (!stale) {
-    dispatch({
-      type: 'receipt-success',
-      hash: settlement.hash,
-      logs: settlement.logs,
-    });
-  }
-  return 'confirmed';
+  return settleAndDispatch(deps, reader, hash);
 }
 
 /** Kernel session batch (embedded wallet only; the caller guarantees the wallet kind). */
@@ -568,18 +592,8 @@ export async function runSession(spec: WriteSpec, deps: ExecDeps): Promise<Write
     transport: custom({ request: provider.request }),
   });
   const [balance, gasPrice] = await Promise.all([
-    reader.getBalance({ address: eoa }).catch((error) => {
-      if (process.env.NODE_ENV !== 'production') {
-        console.error('[tx] balance read failed', error);
-      }
-      return null;
-    }),
-    reader.getGasPrice().catch((error) => {
-      if (process.env.NODE_ENV !== 'production') {
-        console.error('[tx] gas price read failed', error);
-      }
-      return null;
-    }),
+    reader.getBalance({ address: eoa }).catch(devCatchNull('[tx] balance read failed')),
+    reader.getGasPrice().catch(devCatchNull('[tx] gas price read failed')),
   ]);
   if (balance == null || gasPrice == null) {
     // Pre-send reads must not reject into the fire-and-forget call sites: the machine is
@@ -709,24 +723,9 @@ export async function runSession(spec: WriteSpec, deps: ExecDeps): Promise<Write
         // is worse than failing while nothing is broadcast, and the await must not reject
         // past the executor.
         const [freshNonce, freshCode, freshChainId] = await Promise.all([
-          ports.getPendingNonce(eoa).catch((error) => {
-            if (process.env.NODE_ENV !== 'production') {
-              console.error('[tx] freshness read failed', error);
-            }
-            return null;
-          }),
-          ports.getCode(eoa).catch((error) => {
-            if (process.env.NODE_ENV !== 'production') {
-              console.error('[tx] freshness read failed', error);
-            }
-            return null;
-          }),
-          ports.getChainId().catch((error) => {
-            if (process.env.NODE_ENV !== 'production') {
-              console.error('[tx] freshness read failed', error);
-            }
-            return null;
-          }),
+          ports.getPendingNonce(eoa).catch(devCatchNull('[tx] freshness read failed')),
+          ports.getCode(eoa).catch(devCatchNull('[tx] freshness read failed')),
+          ports.getChainId().catch(devCatchNull('[tx] freshness read failed')),
         ]);
         if (freshNonce == null || freshCode == null || freshChainId == null) {
           if (deps.isStale()) return { sent: false as const, outcome: 'failed' as const };
@@ -748,7 +747,7 @@ export async function runSession(spec: WriteSpec, deps: ExecDeps): Promise<Write
 
         // Shared nonce floor: the freshness re-read observes mined state, not the mempool,
         // so under RPC lag it can hand back a nonce this origin already consumed (in this
-        // tab or another one). A hash returned from a prior sendPrepared means the node
+        // tab or another one). A hash returned from a prior send means the node
         // accepted that transaction — fail closed with retry guidance instead of
         // broadcasting into the same nonce. The floor is read and written under the lock;
         // resolveSessionFloor clears one whose transaction the node no longer knows after
@@ -770,7 +769,9 @@ export async function runSession(spec: WriteSpec, deps: ExecDeps): Promise<Write
         }
 
         try {
-          const hash = await sendPrepared(ports, prepared);
+          // Broadcast the simulated preparation: object identity means the same object
+          // prepared above is signed and sent, with scope freshness re-checked before here.
+          const hash = await ports.sendType4(prepared);
           floorStore.write(floorKey, {
             nonce: prepared.scope.nonce + 1,
             hash,
@@ -809,45 +810,14 @@ export async function runSession(spec: WriteSpec, deps: ExecDeps): Promise<Write
   }
   if (!broadcast.value.sent) return broadcast.value.outcome;
   const hash = broadcast.value.hash;
-  dispatch({ type: 'tx-signed', hash });
-  dispatch({ type: 'receipt-pending' });
-  const settlement = await awaitSettlement((onReplaced) =>
-    watchSettlement(
-      reader,
-      { request: (args) => provider.request(args) },
-      deps.chain.id,
-      hash,
-      onReplaced,
-    ),
-  );
-  if (settlement === null) return 'pending';
-  const stale = deps.isStale();
-  if (settlement.kind === 'cancelled') {
-    if (!stale) dispatch({ type: 'user-rejected' });
-    return 'cancelled';
-  }
-  if (settlement.kind === 'replaced') {
-    if (!stale) dispatch({ type: 'tx-replaced', hash: settlement.hash });
-    return 'failed';
-  }
-  if (settlement.kind === 'reverted') {
-    if (!stale) dispatch({ type: 'tx-reverted', kind: 'reverted' });
-    return 'failed';
-  }
-  if (spec.crossChain && !stale) {
-    // Source leg: recorded so the receipt link points at the only hash that exists on
-    // chain; the destination arrival is a separate later event nothing on the frontend
-    // waits for (LayerZero's official DVNs auto-deliver; lz-arrival.ts observes arrival).
-    dispatch({ type: 'source-confirmed', hash: settlement.hash });
-  }
-  if (!stale) {
-    dispatch({
-      type: 'receipt-success',
-      hash: settlement.hash,
-      logs: settlement.logs,
-    });
-  }
-  return 'confirmed';
+  return settleAndDispatch(deps, reader, hash, (confirmedHash) => {
+    if (spec.crossChain) {
+      // Source leg: recorded so the receipt link points at the only hash that exists on
+      // chain; the destination arrival is a separate later event nothing on the frontend
+      // waits for (LayerZero's official DVNs auto-deliver; lz-arrival.ts observes arrival).
+      dispatch({ type: 'source-confirmed', hash: confirmedHash });
+    }
+  });
 }
 
 /**
@@ -856,45 +826,105 @@ export async function runSession(spec: WriteSpec, deps: ExecDeps): Promise<Write
  * eth_call: a replay that reverts returns the contract's own revert data, which
  * decodes to the exact error class. When the replay executes uncapped but still fails
  * at the gas the reverted transaction actually burnt, the batch ran out of gas.
+ *
+ * Only a Kernel-delegated account executes the Kernel batch ABI at the EOA address.
+ * Other smart accounts cannot be replayed faithfully; a plain EOA (the non-atomic
+ * bridge) replays each call against its own target.
  */
 async function explainBatchFailure(
   deps: ExecDeps,
   request: (args: { method: string; params?: unknown }) => Promise<unknown>,
   calls: readonly BatchExecution[],
+  kernel: Hex | undefined,
   failedGasUsed?: bigint,
 ): Promise<RevertKind | TxErrorKind> {
-  const data = encodeKernelExecute(calls);
-  const replay = (gas?: bigint) =>
+  const decodeReplayError = (error: unknown): RevertKind | TxErrorKind => {
+    const revertData = extractRevertData(error);
+    return revertData ? decodeNestedRevert(revertData).kind : 'reverted';
+  };
+  let code: string | null = null;
+  try {
+    const raw = await request({ method: 'eth_getCode', params: [deps.eoa, 'latest'] });
+    code = typeof raw === 'string' ? raw : null;
+  } catch {
+    code = null;
+  }
+  const capability = detectCodeCapability(code, kernel ?? '');
+  if (capability === 'kernel-delegated') {
+    const data = encodeKernelExecute(calls);
+    const replay = (gas?: bigint) =>
+      request({
+        method: 'eth_call',
+        params: [
+          { from: deps.eoa, to: deps.eoa, data, ...(gas != null ? { gas: numberToHex(gas) } : {}) },
+          'latest',
+        ],
+      });
+    let replayFailure: unknown = null;
+    try {
+      await replay();
+    } catch (error) {
+      replayFailure = error;
+    }
+    if (replayFailure != null) return decodeReplayError(replayFailure);
+    if (failedGasUsed != null) {
+      try {
+        await replay(failedGasUsed);
+      } catch {
+        return 'out-of-gas';
+      }
+    }
+    return 'reverted';
+  }
+  if (capability !== 'plain-eoa') return 'reverted';
+  // Plain EOA: calldata at the EOA address executes empty code and says nothing about
+  // the calls, so replay each call against its own target from the same sender.
+  const replayCall = (call: BatchExecution, gas?: bigint) =>
     request({
       method: 'eth_call',
       params: [
-        { from: deps.eoa, to: deps.eoa, data, ...(gas != null ? { gas: numberToHex(gas) } : {}) },
+        {
+          from: deps.eoa,
+          to: call.target,
+          data: call.callData,
+          value: numberToHex(call.value),
+          ...(gas != null ? { gas: numberToHex(gas) } : {}),
+        },
         'latest',
       ],
     });
   let replayFailure: unknown = null;
-  try {
-    await replay();
-  } catch (error) {
-    replayFailure = error;
-  }
-  if (replayFailure != null) {
-    const revertData = extractRevertData(replayFailure);
-    return revertData ? decodeNestedRevert(revertData).kind : 'reverted';
-  }
-  if (failedGasUsed != null) {
+  const replayed: BatchExecution[] = [];
+  for (const call of calls) {
     try {
-      await replay(failedGasUsed);
-    } catch {
-      return 'out-of-gas';
+      await replayCall(call);
+      replayed.push(call);
+    } catch (error) {
+      replayFailure = error;
+      break;
+    }
+  }
+  if (replayFailure != null) return decodeReplayError(replayFailure);
+  if (failedGasUsed != null) {
+    for (const call of replayed) {
+      try {
+        await replayCall(call, failedGasUsed);
+      } catch {
+        return 'out-of-gas';
+      }
     }
   }
   return 'reverted';
 }
 
+/** The receipt that stands for the failure: the reverted leg, else the first receipt. */
+function failedReceiptOf(status: CallsStatusResult): CallsReceipt | undefined {
+  return status.receipts?.find((receipt) => receipt.status === '0x0') ?? status.receipts?.[0];
+}
+
 /** Gas the wallet says the reverted transaction burnt, when it reports one. */
-function receiptGasUsedOf(status: CallsStatusResult): bigint | undefined {
-  const raw = status.receipts?.[0]?.gasUsed;
+function receiptGasUsedOf(receipt: CallsReceipt | undefined): bigint | undefined {
+  const raw = receipt?.gasUsed;
   if (raw == null) return undefined;
   try {
     return BigInt(raw);
@@ -955,11 +985,18 @@ export async function runCalls(spec: WriteSpec, deps: ExecDeps): Promise<WriteOu
     // The batch landed and reverted on-chain (wallet 400/500 + reverted receipt): this
     // is the batch's own revert class, not a wallet-side infrastructure failure. The
     // receipt hash replaces the bundle id — the failure dialog links the real revert.
-    const hash = status.receipts?.[0]?.transactionHash ?? null;
+    const failed = failedReceiptOf(status);
+    const hash = failed?.transactionHash ?? null;
     if (!stale) {
       dispatch({
         type: 'tx-reverted',
-        kind: await explainBatchFailure(deps, request, calls, receiptGasUsedOf(status)),
+        kind: await explainBatchFailure(
+          deps,
+          request,
+          calls,
+          spec.kernel,
+          receiptGasUsedOf(failed),
+        ),
         hash,
       });
     }
@@ -970,14 +1007,18 @@ export async function runCalls(spec: WriteSpec, deps: ExecDeps): Promise<WriteOu
     // the wallet is the authority; a reverted leg is a failure).
     const reverted = status.receipts?.some((receipt) => receipt.status === '0x0');
     if (reverted) {
-      const hash =
-        status.receipts?.find((receipt) => receipt.status === '0x0')?.transactionHash ??
-        status.receipts?.[0]?.transactionHash ??
-        null;
+      const failed = failedReceiptOf(status);
+      const hash = failed?.transactionHash ?? null;
       if (!stale) {
         dispatch({
           type: 'tx-reverted',
-          kind: await explainBatchFailure(deps, request, calls, receiptGasUsedOf(status)),
+          kind: await explainBatchFailure(
+            deps,
+            request,
+            calls,
+            spec.kernel,
+            receiptGasUsedOf(failed),
+          ),
           hash,
         });
       }

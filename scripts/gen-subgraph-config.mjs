@@ -451,9 +451,7 @@ for (const net of NETWORKS) {
             ? `UsrVault${suffix}`
             : prefix === 'OutrunStakingPosition.'
               ? `StakingPosition${suffix}`
-              : prefix === 'GenesisCredit.'
-                ? `GenesisCredit${suffix}`
-                : `UAsset${suffix}`;
+              : `UAsset${suffix}`;
       // one handler per family instance (codegen event types are per-source nominal classes)
       const scopedHandlers = handlers.map(([event, handler]) => [event, `${handler}${suffix}`]);
       // fail-closed: every scoped handler must be exported by its mapping file — a manifest

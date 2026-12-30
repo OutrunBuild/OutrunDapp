@@ -36,7 +36,12 @@ export function usePoolMintQuote({
   chainId: number | null
   enabled: boolean
 }) {
-  const [quote, setQuote] = useState<PoolMintQuote | null>(null)
+  // Keyed by the read scope: a chain/verse switch must not expose the previous pool's quote
+  // while the new read is in flight.
+  const scopeKey = `${chainId}:${verseId}`
+  const [quoteState, setQuoteState] = useState<{ key: string; quote: PoolMintQuote | null } | null>(
+    null,
+  )
   const staticRef = useRef<{
     key: string
     reader: Awaited<ReturnType<typeof resolveBrowserVerseSession>>['reader']
@@ -88,14 +93,16 @@ export function usePoolMintQuote({
   useEffect(() => {
     if (!enabled) return
     let cancelled = false
+    const key = scopeKey
     const load = async (): Promise<void> => {
       const id = ++seq.current
       try {
         const next = await read()
         if (cancelled || id !== seq.current) return
-        setQuote(next)
+        setQuoteState({ key, quote: next })
       } catch {
-        // A failed poll keeps the last quote; the dialog has no error face for it.
+        // A failed poll clears the quote: the dialog falls back to the page price.
+        if (!cancelled && id === seq.current) setQuoteState({ key, quote: null })
       }
     }
     const stop = startLivePolling({ intervalMs: REFRESH_MS, task: load })
@@ -103,7 +110,8 @@ export function usePoolMintQuote({
       cancelled = true
       stop()
     }
-  }, [enabled, read])
+  }, [enabled, read, scopeKey])
 
+  const quote = quoteState != null && quoteState.key === scopeKey ? quoteState.quote : null
   return { quote }
 }

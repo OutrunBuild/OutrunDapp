@@ -30,7 +30,7 @@ export const TYPES = [
   'deployments',
 ];
 
-const SUBJECT = /^([a-z]+)\(([a-z0-9-]+)\): (\S.*)$/;
+const SUBJECT = /^([a-z][a-z0-9]*)\(([a-z0-9-]+)\): (\S.*)$/;
 const EXEMPT = /^(Merge |Revert "|fixup! |squash! |amend! )/;
 
 export function check(message) {

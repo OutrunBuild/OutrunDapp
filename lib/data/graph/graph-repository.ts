@@ -16,16 +16,26 @@ import type { DataResult } from '../repository';
 import { createHttpGraphPort, type GraphPort } from './graph-port';
 import { readSeed, writeSeed, deleteSeedsMatching } from '../persisted-swr';
 import { LruMap } from '../lru-map';
+import { cachedSwr, type SwrEntryBase } from '../swr-cache';
 
 const unavailable = <T>(
   reason: 'rpc-error' | 'not-configured' | 'undeployed',
   detail: string,
 ): DataResult<T> => ({ status: 'unavailable', reason, detail });
 const ok = <T>(data: T): DataResult<T> => ({ status: 'ok', data });
+type UnavailableData = Extract<DataResult<unknown>, { status: 'unavailable' }>;
 
 /** Deterministic numeric-string id ordering (same set → same query cache key across sort orders). */
 const numericIdCompare = (a: string, b: string): number =>
   a.length - b.length || (a < b ? -1 : a > b ? 1 : 0);
+
+/** Dedupe + numeric sort of verse ids for `verseId_in` query variables; `digitsOnly` rejects
+ *  non-decimal ids before the query. */
+function normalizeVerseIds(ids: readonly (string | bigint)[], digitsOnly = false): string[] {
+  const normalized = ids.map(String);
+  const candidates = digitsOnly ? normalized.filter((id) => /^\d+$/.test(id)) : normalized;
+  return [...new Set(candidates)].sort(numericIdCompare);
+}
 
 // ---------------------------------------------------------------------------
 // Graph ViewModels — aggregate/history domain ONLY (see the RPC-authoritative note above)
@@ -103,7 +113,6 @@ export type VerseRaisedSums = {
 /** One mapping-maintained `Vault` row: raw window samples for the realized staking APR. Rates
  *  are raw 1e18-base BigInt strings — the annualization formula lives in the front end. */
 export type VaultAprStateView = {
-  vault: string;
   deployedAtSec: number;
   lastRate: string;
   lastRateAtSec: number;
@@ -345,16 +354,9 @@ function sumPageRows(
   return out;
 }
 
-type CacheEntry = {
-  /** when the settled value landed (0 = nothing fresh yet); TTL window starts here */
-  at: number;
+type CacheEntry = SwrEntryBase & {
   /** last ok value — past TTL it serves immediately while a refresh runs */
-  settled: DataResult<never> | null;
-  /** in-flight fetch; null when idle. Non-null also dedups concurrent readers */
-  inflight: Promise<DataResult<never>> | null;
-  /** last failed attempt: while it is recent, a warm entry serves immediately instead of
-   *  making every render wait out the bounded stale window during an outage */
-  lastFailedAt: number | null;
+  settled: DataResult<unknown> | null;
 };
 
 export type VerseListFilter = {
@@ -665,27 +667,29 @@ class GraphRepository implements GraphOnchainRepository {
     // O(whole namespace) per write and their key space grows with browsing).
     const persistNs = this.persistNs;
     const persist = persistNs != null && isPersistableDocument(document);
-    let created = this.cache.get(key);
-    if (created === undefined) {
-      created = { at: 0, settled: null, inflight: null, lastFailedAt: null };
+    return cachedSwr<CacheEntry, DataResult<unknown>>({
+      cache: this.cache,
+      key,
+      ttlMs: this.ttlMs,
+      staleWaitMaxMs: STALE_WAIT_MAX_MS,
+      now: this.now,
+      create: () => ({ at: 0, settled: null, inflight: null, lastFailedAt: null }),
       // cold process: seed from the disk seed store so the first hit serves the last ok
       // value instantly (stale) instead of paying the network round trip. The seed's settle
       // time rides into `at` — its age decides whether that shortcut is still allowed below.
-      if (persist) {
-        const seed = readSeed<DataResult<never>>(persistNs!, key, this.ttlMs * 2, this.now);
-        if (seed?.value && seed.value.status === 'ok') {
-          created.settled = seed.value;
-          created.at = seed.at;
-        }
-      }
-      this.cache.set(key, created);
-    }
-    const entry = created;
-    const fresh = entry.at !== 0 && this.now() - entry.at < this.ttlMs;
-
-    if (!fresh && entry.inflight === null) {
-      const refreshing = run()
-        .catch((e: unknown) => {
+      loadSeed: persist
+        ? (entry) => {
+            const seed = readSeed<DataResult<never>>(persistNs!, key, this.ttlMs * 2, this.now);
+            if (seed?.value && seed.value.status === 'ok') {
+              entry.settled = seed.value;
+              entry.at = seed.at;
+            }
+          }
+        : undefined,
+      hasValue: (entry) => entry.settled !== null,
+      valueOf: (entry) => entry.settled as DataResult<unknown>,
+      run: () =>
+        run().catch((e: unknown) => {
           // §13: the fold to unavailable below is the only surface a transport failure gets,
           // and a warm entry (settled non-null) never shows it to callers — this record is
           // the failure's only retrievable trace.
@@ -694,61 +698,49 @@ class GraphRepository implements GraphOnchainRepository {
             `[graph] query failed class=${graphFailureClass(detail)} query=${graphQueryName(document)} endpoint=${endpointHost(endpoint)} detail=${detail}`,
           );
           return unavailable<T>('rpc-error', detail);
-        })
-        .then((value: DataResult<T>) => {
-          // A post-write invalidation detaches this entry (Map delete + seed sweep); a detached
-          // settle must not re-publish pre-write data into the disk seed.
-          if (this.cache.get(key) !== entry) return value;
-          entry.inflight = null;
-          if (value.status === 'ok') {
-            entry.at = this.now();
-            entry.lastFailedAt = null;
-            entry.settled = value as DataResult<never>;
-            if (persist) {
-              writeSeed(persistNs!, key, entry.at, value, {
-                maxAgeMs: this.ttlMs * 2,
-                maxEntries: PERSIST_SEED_MAX_ENTRIES,
-                keep: isPersistableSeedKey,
-              });
-            }
-          } else {
-            entry.at = 0;
-            entry.lastFailedAt = this.now();
+        }),
+      onValue: (entry, value) => {
+        entry.inflight = null;
+        if (value.status === 'ok') {
+          entry.at = this.now();
+          entry.lastFailedAt = null;
+          entry.settled = value;
+          if (persist) {
+            writeSeed(persistNs!, key, entry.at, value, {
+              maxAgeMs: this.ttlMs * 2,
+              maxEntries: PERSIST_SEED_MAX_ENTRIES,
+              keep: isPersistableSeedKey,
+            });
           }
-          return value;
-        });
-      entry.inflight = refreshing as Promise<DataResult<never>>;
-      if (entry.settled === null) return refreshing; // cold key: the first fetch blocks
-    }
+        } else {
+          entry.at = 0;
+          entry.lastFailedAt = this.now();
+        }
+      },
+      // A failed refresh must not blank a page that already has data; a hanging source must not
+      // turn every render into a 15 s block: wait up to STALE_WAIT_MAX_MS for the refresh, then
+      // fall back to the last ok value.
+      preferRefreshed: (value, settled) => (value.status === 'ok' ? value : settled),
+    }) as Promise<DataResult<T>>;
+  }
 
-    if (!fresh && entry.settled !== null) {
-      // Stale-while-revalidate is bounded: the last ok value returns without blocking only
-      // while it is at most two TTL windows old. Past that (an idle dev server, a seed from
-      // another process hours old) the request waits for the refresh instead — serving the
-      // pre-idle figures once leaves the fresh value invisible until the next navigation,
-      // which reads as "the page shows nothing" right after a write.
-      const age = this.now() - entry.at;
-      const failedRecently =
-        entry.lastFailedAt != null && this.now() - entry.lastFailedAt < this.ttlMs;
-      const staleOk = entry.at !== 0 && age <= this.ttlMs * 2;
-      if (staleOk || failedRecently || entry.inflight === null)
-        return Promise.resolve(entry.settled) as Promise<DataResult<T>>;
-      // A failed refresh must not blank a page that already has data, and a hanging source must
-      // not turn every render into a 15 s block: wait up to STALE_WAIT_MAX_MS for the refresh,
-      // then fall back to the last ok value.
-      const settled = entry.settled;
-      const wait = entry.inflight.then((value) =>
-        value.status === 'ok' ? value : (settled as DataResult<never>),
-      ) as Promise<DataResult<T>>;
-      return new Promise<DataResult<T>>((resolve) => {
-        const timer = setTimeout(() => resolve(settled as DataResult<T>), STALE_WAIT_MAX_MS);
-        void wait.then((value) => {
-          clearTimeout(timer);
-          resolve(value);
-        });
-      });
-    }
-    return (entry.inflight ?? entry.settled) as Promise<DataResult<T>>;
+  /** Pre-totals fallback shared by every verse reader: null stored totals mean the endpoint
+   *  serves an older schema, so the missing rows' participation legs are summed. */
+  private async loadLegSums(
+    chainId: number,
+    verses: VersePageRow[],
+  ): Promise<
+    DataResult<Map<string, { raised: VerseSummaryView['raised']; participantCount: number }>>
+  > {
+    const missing = verses.filter((verse) => !hasStoredTotals(verse));
+    if (missing.length === 0) return ok(new Map());
+    const legs = await this.querySilently<Omit<VersePageData, 'verses'>>(
+      chainId,
+      PARTICIPATION_LEGS_QUERY,
+      { ids: missing.map((verse) => verse.verseId) },
+    );
+    if (legs.status !== 'ok') return legs;
+    return ok(sumPageRows(missing, { verses: missing, ...legs.data }));
   }
 
   /**
@@ -778,18 +770,9 @@ class GraphRepository implements GraphOnchainRepository {
     );
     if (r.status !== 'ok') return r;
     const verses = r.data.verses;
-    const missing = verses.filter((verse) => !hasStoredTotals(verse));
-    let sums = new Map<string, { raised: VerseSummaryView['raised']; participantCount: number }>();
-    if (missing.length > 0) {
-      const legs = await this.querySilently<Omit<VersePageData, 'verses'>>(
-        chainId,
-        PARTICIPATION_LEGS_QUERY,
-        { ids: missing.map((verse) => verse.verseId) },
-      );
-      if (legs.status !== 'ok') return legs;
-      sums = sumPageRows(missing, { verses: missing, ...legs.data });
-    }
-    return ok(verses.map((verse) => toSummaryView(chainId, verse, sums.get(verse.verseId))));
+    const sums = await this.loadLegSums(chainId, verses);
+    if (sums.status !== 'ok') return sums;
+    return ok(verses.map((verse) => toSummaryView(chainId, verse, sums.data.get(verse.verseId))));
   }
 
   async getVerseDetail(
@@ -814,14 +797,9 @@ class GraphRepository implements GraphOnchainRepository {
     const verse = r.data.verses[0];
     if (!verse) return ok(null);
     if (hasStoredTotals(verse)) return ok(toSummaryView(chainId, verse));
-    const legs = await this.querySilently<Omit<VersePageData, 'verses'>>(
-      chainId,
-      PARTICIPATION_LEGS_QUERY,
-      { ids: [verse.verseId] },
-    );
-    if (legs.status !== 'ok') return legs;
-    const sums = sumPageRows([verse], { verses: [verse], ...legs.data });
-    return ok(toSummaryView(chainId, verse, sums.get(verse.verseId)));
+    const sums = await this.loadLegSums(chainId, [verse]);
+    if (sums.status !== 'ok') return sums;
+    return ok(toSummaryView(chainId, verse, sums.data.get(verse.verseId)));
   }
 
   async getVersePage(
@@ -935,19 +913,9 @@ class GraphRepository implements GraphOnchainRepository {
     const hasMore = window.length > size;
     const page = hasMore ? window.slice(0, size) : window;
     if (page.length === 0) return ok({ chainId, verses: [], hasMore: false });
-    const missing = page.filter((verse) => !hasStoredTotals(verse));
-    let sums = new Map<string, { raised: VerseSummaryView['raised']; participantCount: number }>();
-    if (missing.length > 0) {
-      const ids = missing.map((verse) => verse.verseId);
-      const legs = await this.querySilently<Omit<VersePageData, 'verses'>>(
-        chainId,
-        PARTICIPATION_LEGS_QUERY,
-        { ids },
-      );
-      if (legs.status !== 'ok') return legs;
-      sums = sumPageRows(missing, { verses: missing, ...legs.data });
-    }
-    const verses = page.map((verse) => toSummaryView(chainId, verse, sums.get(verse.verseId)));
+    const sums = await this.loadLegSums(chainId, page);
+    if (sums.status !== 'ok') return sums;
+    const verses = page.map((verse) => toSummaryView(chainId, verse, sums.data.get(verse.verseId)));
     return ok({ chainId, verses, hasMore });
   }
 
@@ -972,25 +940,16 @@ class GraphRepository implements GraphOnchainRepository {
     );
     if (rows.status !== 'ok') return rows;
     const list = rows.data.verses;
-    const missing = list.filter((verse) => !hasStoredTotals(verse));
-    let sums = new Map<string, { raised: VerseSummaryView['raised']; participantCount: number }>();
-    if (missing.length > 0) {
-      const legs = await this.querySilently<Omit<VersePageData, 'verses'>>(
-        chainId,
-        PARTICIPATION_LEGS_QUERY,
-        { ids: missing.map((verse) => verse.verseId) },
-      );
-      if (legs.status !== 'ok') return legs;
-      sums = sumPageRows(missing, { verses: missing, ...legs.data });
-    }
-    return ok(list.map((verse) => toSummaryView(chainId, verse, sums.get(verse.verseId))));
+    const sums = await this.loadLegSums(chainId, list);
+    if (sums.status !== 'ok') return sums;
+    return ok(list.map((verse) => toSummaryView(chainId, verse, sums.data.get(verse.verseId))));
   }
 
   async getVerseCards(
     chainId: number,
     verseIds: readonly string[],
   ): Promise<DataResult<VerseCardView[]>> {
-    const ids = [...new Set(verseIds.filter((id) => /^\d+$/.test(id)))].sort(numericIdCompare);
+    const ids = normalizeVerseIds(verseIds, true);
     if (ids.length === 0) return ok([]);
     // One verseId_in read: a DB-ranked page hydrates its whole card set without point reads.
     const r = await this.querySilently<{ verses: VerseCardRow[] }>(
@@ -1039,7 +998,7 @@ class GraphRepository implements GraphOnchainRepository {
         uAssets: new Map(),
       });
     }
-    const ids = [...new Set(verseIds.map(String))].sort(numericIdCompare);
+    const ids = normalizeVerseIds(verseIds);
     // Stored totals + presence in one round trip. The participation legs are a separate,
     // conditional read: only rows whose totals are null (a pre-totals endpoint) need them, and
     // pulling up to 3×1000 participation rows for every sibling on every page is pure payload
@@ -1133,7 +1092,7 @@ class GraphRepository implements GraphOnchainRepository {
     verseIds: readonly bigint[],
   ): Promise<DataResult<Map<string, string | null>>> {
     if (verseIds.length === 0) return ok(new Map());
-    const ids = [...new Set(verseIds.map(String))].sort(numericIdCompare);
+    const ids = normalizeVerseIds(verseIds);
     const r = await this.querySilently<{
       verses: Array<{ verseId: string; memecoin: string | null }>;
     }>(
@@ -1153,7 +1112,7 @@ class GraphRepository implements GraphOnchainRepository {
     verseIds: readonly bigint[],
   ): Promise<DataResult<Map<string, { token0: string; token1: string; sqrtPriceX96: bigint }>>> {
     if (verseIds.length === 0) return ok(new Map());
-    const ids = [...new Set(verseIds.map(String))].sort(numericIdCompare);
+    const ids = normalizeVerseIds(verseIds);
     // `Pool.verseId` is set only on the main (memecoin/uAsset) pool, so this stays one row per
     // verse; `lastSqrtPriceX96` rides the same row (no swap-history aggregation).
     const r = await this.querySilently<{
@@ -1192,7 +1151,7 @@ class GraphRepository implements GraphOnchainRepository {
     sinceSec: number,
   ): Promise<DataResult<Map<string, bigint>>> {
     if (verseIds.length === 0) return ok(new Map());
-    const ids = [...new Set(verseIds.map(String))].sort(numericIdCompare);
+    const ids = normalizeVerseIds(verseIds);
     const BATCH_SIZE = 200;
     const CONCURRENCY = 4;
     const batches: string[][] = [];
@@ -1302,22 +1261,34 @@ class GraphRepository implements GraphOnchainRepository {
     // edge, same aligned-hour semantics as the volume rollup
     const sinceHour = Math.floor(sinceSec / 3600) * 3600;
     const poolIds = [...pairByPoolId.keys()];
-    const buckets = await this.queryLpFeeBuckets(chainId, poolIds, sinceHour, pairByPoolId, out);
-    if (buckets.status === 'ok') return ok(out);
+    const buckets = await this.queryLpFeeBuckets(chainId, poolIds, sinceHour, pairByPoolId);
+    if (buckets.status === 'ok') return ok(buckets.data);
+    if (buckets.failedPage > 0) {
+      // Page 0 answered, so the bucket entity exists and the window was only partially read
+      // — return unavailable rather than a partial sum or a mixed bucket+raw total.
+      return buckets.failure;
+    }
     // Pre-rollup deployments reject the bucket entity (unknown field) — fall back to the
     // raw windowed event pagination so the APR keeps working until the subgraph upgrade
     // lands; the fallback self-retires the moment the rollup answers
     return this.queryLpFeeEvents(chainId, poolIds, sinceSec, pairByPoolId, out);
   }
 
-  /** Rollup-bucket leg of getPoolLpFeesSince; folds rows into `out` in place */
+  /** Rollup-bucket leg of getPoolLpFeesSince; accumulates into a local map and returns it
+   *  only after the full pagination completes (never mutates a caller-owned map). */
   private async queryLpFeeBuckets(
     chainId: number,
     poolIds: string[],
     sinceHour: number,
     pairByPoolId: Map<string, string>,
-    out: Map<string, Map<string, bigint>>,
-  ): Promise<DataResult<unknown>> {
+  ): Promise<
+    | { status: 'ok'; data: Map<string, Map<string, bigint>> }
+    | { status: 'unavailable'; failure: UnavailableData; failedPage: number }
+  > {
+    const sums = new Map<string, Map<string, bigint>>();
+    for (const pair of pairByPoolId.values()) {
+      if (!sums.has(pair)) sums.set(pair, new Map());
+    }
     for (let page = 0; page < 25; page++) {
       const r = await this.querySilently<{
         poolFeeHourDatas: Array<{ poolId: string; currency: string; amountLp: string }>;
@@ -1335,17 +1306,17 @@ class GraphRepository implements GraphOnchainRepository {
         }`,
         { ids: poolIds, since: String(sinceHour), skip: page * 1000 },
       );
-      if (r.status !== 'ok') return r;
+      if (r.status !== 'ok') return { status: 'unavailable', failure: r, failedPage: page };
       for (const bucket of r.data.poolFeeHourDatas ?? []) {
         const pair = pairByPoolId.get(bucket.poolId);
         if (pair == null) continue;
-        const fees = out.get(pair)!;
+        const fees = sums.get(pair)!;
         const currency = bucket.currency.toLowerCase();
         fees.set(currency, (fees.get(currency) ?? 0n) + BigInt(bucket.amountLp));
       }
       if ((r.data.poolFeeHourDatas ?? []).length < 1000) break;
     }
-    return ok<unknown>(null);
+    return { status: 'ok', data: sums };
   }
 
   /** Raw-event fallback leg of getPoolLpFeesSince (pre-rollup deployments); folds rows
@@ -1426,18 +1397,11 @@ class GraphRepository implements GraphOnchainRepository {
     );
     if (r.status !== 'ok') return r;
     const verses = r.data.verses;
-    const missing = verses.filter((verse) => !hasStoredTotals(verse));
-    let sums = new Map<string, { raised: VerseSummaryView['raised']; participantCount: number }>();
-    if (missing.length > 0) {
-      const legs = await this.querySilently<Omit<VersePageData, 'verses'>>(
-        chainId,
-        PARTICIPATION_LEGS_QUERY,
-        { ids: missing.map((verse) => verse.verseId) },
-      );
-      if (legs.status !== 'ok') return legs;
-      sums = sumPageRows(missing, { verses: missing, ...legs.data });
-    }
-    const views = verses.map((verse) => toSummaryView(chainId, verse, sums.get(verse.verseId)));
+    const sums = await this.loadLegSums(chainId, verses);
+    if (sums.status !== 'ok') return sums;
+    const views = verses.map((verse) =>
+      toSummaryView(chainId, verse, sums.data.get(verse.verseId)),
+    );
     return ok({
       verseCount: views.length,
       deployedVerseCount: views.filter((v) => v.stage === 'locked' || v.stage === 'unlocked')
@@ -1570,7 +1534,7 @@ class GraphRepository implements GraphOnchainRepository {
   }
 
   /**
-   * Batched read of the mapping-maintained `Vault` rows, keyed by vault address (lowercase).
+   * Batched read of the mapping-maintained `Vault` rows, keyed by `${chainId}-{vault}` ids.
    * Every row carries the window start prices resolved at that vault's latest accrual, so the
    * list path never touches the unbounded activity log.
    */
@@ -1590,7 +1554,6 @@ class GraphRepository implements GraphOnchainRepository {
         this.querySilently<{
           vaults: Array<{
             id: string;
-            verseId: string;
             deployedAt: string;
             lastRate: string;
             lastRateAt: string;
@@ -1619,7 +1582,6 @@ class GraphRepository implements GraphOnchainRepository {
         if (!Number.isFinite(deployedAtSec) || deployedAtSec <= 0) continue;
         if (!Number.isFinite(lastRateAtSec) || lastRateAtSec < deployedAtSec) continue;
         out.set(row.id, {
-          vault: row.id,
           deployedAtSec,
           lastRate: row.lastRate,
           lastRateAtSec,

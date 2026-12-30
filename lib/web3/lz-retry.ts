@@ -5,28 +5,28 @@
 // packet the source chain emitted, so a retry rebuilds that packet from the source receipt instead
 // of trusting anything stored locally. Nothing here signs, relays or needs a privileged key — the
 // user's own wallet pays the destination gas.
-import { padHex, type Hex } from 'viem';
+import type { Hex } from 'viem';
 
-import { parsePacketsFromReceiptLogs, type LzPacket } from './lz-packet';
+import { findPacketsByLane, type LzPacket } from './lz-packet';
 
-/** Deployment-table key of the OFT contract that carries a token family on a chain. */
+/** Deployment-table key of the OFT contract that carries a token family on a chain.
+ *  Credit rows move GenesisCredit tokens, so they must read and send on the GenesisCredit
+ *  contract, not the uAsset one. */
 export function oftContractKey(kind: 'uasset' | 'credit', assetSymbol: string): string {
   return `${kind === 'credit' ? 'GenesisCredit' : 'UAsset'}.${assetSymbol}`;
 }
 
-/** The packet a stored transfer was sent with, matched the way the record was built. */
+/** The packet a stored transfer was sent with, matched the way the record was built.
+ *  A record carrying a nonce must match it exactly (a mismatch means the record does not
+ *  belong to this receipt); `nonce: null` is the only legacy fallback and takes the first
+ *  packet on the lane for records that predate the nonce field. */
 export function findRetryPacket(
   logs: readonly { topics: readonly unknown[]; data: Hex }[] | null,
   match: { sender: Hex; dstEid: number; nonce: number | null },
 ): LzPacket | null {
-  // The packet carries the OApp as bytes32; the record holds the 20-byte address.
-  const sender = padHex(match.sender, { size: 32 }).toLowerCase();
-  const candidates = parsePacketsFromReceiptLogs(logs ?? []).filter(
-    (packet) => packet.dstEid === match.dstEid && packet.sender.toLowerCase() === sender,
-  );
+  const candidates = findPacketsByLane(logs, match);
   if (match.nonce != null) {
-    const exact = candidates.find((packet) => packet.nonce === match.nonce);
-    if (exact) return exact;
+    return candidates.find((packet) => packet.nonce === match.nonce) ?? null;
   }
   return candidates[0] ?? null;
 }

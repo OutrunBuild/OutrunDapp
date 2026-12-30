@@ -9,6 +9,7 @@ import {
   accountCenterMock,
   chainConfigMock,
   clickPathChain,
+  installClickPathHooks,
   silentComponentsMock,
   snapshotAtRequest,
   txCenterMock,
@@ -18,8 +19,8 @@ import {
 } from '../support/click-path';
 import { sampleVerse } from '../support/verse';
 import { createElement, type ReactElement } from 'react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
 import { setActiveEip1193Provider } from '../../lib/web3/active-provider';
 import { erc20ReadAbi, swapRouterAbi } from '../../lib/web3/abis';
@@ -74,17 +75,10 @@ vi.mock('@/components/verse/pool-remove-quote', () => ({
   usePoolRemoveQuote: () => ({ quote: null }),
 }));
 
-beforeEach(() => {
-  H.request.mockClear();
-  H.request.mockImplementation(async () => {
-    H.onRequest?.();
-  });
-});
-
-afterEach(() => {
-  cleanup();
-  setActiveEip1193Provider(null);
-  H.onRequest = null;
+installClickPathHooks(H, {
+  after: () => {
+    H.onRequest = null;
+  },
 });
 
 const E = 10n ** 18n;

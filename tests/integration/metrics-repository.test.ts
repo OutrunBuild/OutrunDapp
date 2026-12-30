@@ -778,7 +778,6 @@ describe.skipIf(!DATABASE_URL_TEST)('metrics repository (real Postgres)', () => 
 
     expect(await makeRepository().getMetricTotals()).toEqual({
       deployedVerseCount: 5000,
-      source: 'db',
     });
   });
 

@@ -5,6 +5,7 @@
 import { encodeAbiParameters, encodeEventTopics, type Hex } from 'viem';
 
 import { erc20ReadAbi } from '../../lib/web3/abis';
+import type { BridgeTransferView } from '../../components/global/cross-chain-transfers';
 import {
   buildBridgeTransferRecord,
   type BridgeTransferDraft,
@@ -14,13 +15,13 @@ import type { ReceiptLogView } from '../../lib/web3/transfer-receipt';
 import { buildPacketLog } from './lz-packet-fixture';
 
 // Anvil account 0, lowercase (the well-known dev key's address).
-export const ACCOUNT = '0xf39fd6e51aad88f6f4ce6aab8827279cffb92266';
-export const SRC_TX_HASH = `0x1234${'00'.repeat(27)}abcd` as Hex;
+export const ACCOUNT = '0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266';
+export const SRC_TX_HASH = `0x1234${'00'.repeat(28)}abcd` as Hex;
 export const SRC_CHAIN_ID = 421614;
 export const DST_CHAIN_ID = 84532;
 export const SRC_EID = 40231;
 export const DST_EID = 40245;
-export const UASSET_UETH = '0x111644088892a3475920f34197413df4e5330571';
+export const UASSET_UETH = '0x63fe838ec38aae56006748356b6406f7fc2811a2';
 export const NOW = 1_800_000_000_000;
 export const AMOUNT_LD = 10n ** 18n;
 
@@ -72,4 +73,21 @@ export function bridgeDraft(over: Partial<BridgeTransferDraft> = {}): BridgeTran
 
 export function bridgeRecord(over: Partial<BridgeTransferDraft> = {}): BridgeTransferRecord {
   return buildBridgeTransferRecord(bridgeDraft(over));
+}
+
+export function transferView(
+  phase: BridgeTransferView['phase'] = 'transit',
+  over: Partial<BridgeTransferDraft> = {},
+): BridgeTransferView {
+  return { ...bridgeRecord(over), phase, sentAgoMs: 65_000 } as BridgeTransferView;
+}
+
+export function arrivedView(): BridgeTransferView {
+  return {
+    ...bridgeRecord(),
+    state: 'arrived',
+    arrivedAt: NOW,
+    phase: 'arrived',
+    sentAgoMs: 1_000,
+  };
 }

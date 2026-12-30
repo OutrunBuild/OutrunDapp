@@ -25,7 +25,7 @@ import {
   handleUAssetOftReceivedUeth,
   handleUAssetOftSentUeth,
 } from '../src/crosschain';
-import { CHAIN_ID, begin } from './helpers';
+import { CHAIN_ID, begin, scopedTestId } from './helpers';
 
 const UASSET = Address.fromString('0x0000000000000000000000000000000000000001');
 const INTEROP = Address.fromString('0x00000000000000000000000000000000000000c2');
@@ -33,7 +33,9 @@ const STAKER = Address.fromString('0x00000000000000000000000000000000000000c3');
 const ACCOUNT = Address.fromString('0x70997970c51812dc3a010235711629d1188c9218');
 const RECEIVER = Address.fromString('0x3c44cdddb6a900fa2b585dd299e03d12fa4293bc');
 const MEMECOIN = Address.fromString('0x0000000000000000000000000000000000000002');
-const GUID = Bytes.fromHexString('0x1111111111111111111111111111111111111111111111111111111111111111');
+const GUID = Bytes.fromHexString(
+  '0x1111111111111111111111111111111111111111111111111111111111111111',
+);
 const DST_EID = BigInt.fromI32(40232);
 const SRC_EID = BigInt.fromI32(40145);
 /** DAY0 — aligned boundaries like the other suites */
@@ -42,19 +44,6 @@ const SENT = BigInt.fromString('1000000000000000000');
 const RECEIVED = BigInt.fromString('990000000000000000');
 const AMOUNT = BigInt.fromString('950000000000000000');
 const REMAINDER = BigInt.fromString('10000000000000000');
-
-/** {chainId}-lz-{kind}-{txHash}-{logIndex}: the message row id. */
-function messageId(kind: string, event: ethereum.Event): string {
-  return (
-    CHAIN_ID +
-    '-lz-' +
-    kind +
-    '-' +
-    event.transaction.hash.toHexString() +
-    '-' +
-    event.logIndex.toString()
-  );
-}
 
 function oftSent(): UAssetOftSentUeth {
   const event = newTypedMockEventWithParams<UAssetOftSentUeth>([
@@ -141,7 +130,7 @@ function composeRejected(): ComposeRejected {
 test('a uAsset OFT send records the guid, the destination endpoint and both amounts', () => {
   begin();
   const event = oftSent();
-  const id = messageId('oft-sent', event);
+  const id = scopedTestId('lz-oft-sent', event);
   assert.fieldEquals('LayerZeroMessage', id, 'kind', 'oft-sent');
   assert.fieldEquals('LayerZeroMessage', id, 'guid', GUID.toHexString());
   assert.fieldEquals('LayerZeroMessage', id, 'dstEid', DST_EID.toString());
@@ -155,7 +144,7 @@ test('a uAsset OFT send records the guid, the destination endpoint and both amou
 test('a uAsset OFT receive records the source endpoint and the received amount only', () => {
   begin();
   const event = oftReceived();
-  const id = messageId('oft-received', event);
+  const id = scopedTestId('lz-oft-received', event);
   assert.fieldEquals('LayerZeroMessage', id, 'kind', 'oft-received');
   assert.fieldEquals('LayerZeroMessage', id, 'srcEid', SRC_EID.toString());
   assert.fieldEquals('LayerZeroMessage', id, 'account', ACCOUNT.toHexString());
@@ -169,7 +158,7 @@ test('a uAsset OFT receive records the source endpoint and the received amount o
 test('an interoperation staking entry records the memecoin, the sender and the amounts', () => {
   begin();
   const event = interoperationStaking();
-  const id = messageId('interoperation', event);
+  const id = scopedTestId('lz-interoperation', event);
   assert.fieldEquals('LayerZeroMessage', id, 'kind', 'interoperation');
   assert.fieldEquals('LayerZeroMessage', id, 'token', MEMECOIN.toHexString());
   assert.fieldEquals('LayerZeroMessage', id, 'account', ACCOUNT.toHexString());
@@ -182,18 +171,43 @@ test('a processed or settled staking compose credits the receiver', () => {
   begin();
   const processed = stakingProcessed();
   const settled = composeSettled();
-  assert.fieldEquals('LayerZeroMessage', messageId('staking-processed', processed), 'kind', 'staking-processed');
-  assert.fieldEquals('LayerZeroMessage', messageId('staking-processed', processed), 'account', RECEIVER.toHexString());
-  assert.fieldEquals('LayerZeroMessage', messageId('staking-processed', processed), 'amount', AMOUNT.toString());
-  assert.fieldEquals('LayerZeroMessage', messageId('compose-settled', settled), 'kind', 'compose-settled');
-  assert.fieldEquals('LayerZeroMessage', messageId('compose-settled', settled), 'account', RECEIVER.toHexString());
+  assert.fieldEquals(
+    'LayerZeroMessage',
+    scopedTestId('lz-staking-processed', processed),
+    'kind',
+    'staking-processed',
+  );
+  assert.fieldEquals(
+    'LayerZeroMessage',
+    scopedTestId('lz-staking-processed', processed),
+    'account',
+    RECEIVER.toHexString(),
+  );
+  assert.fieldEquals(
+    'LayerZeroMessage',
+    scopedTestId('lz-staking-processed', processed),
+    'amount',
+    AMOUNT.toString(),
+  );
+  assert.fieldEquals(
+    'LayerZeroMessage',
+    scopedTestId('lz-compose-settled', settled),
+    'kind',
+    'compose-settled',
+  );
+  assert.fieldEquals(
+    'LayerZeroMessage',
+    scopedTestId('lz-compose-settled', settled),
+    'account',
+    RECEIVER.toHexString(),
+  );
   assert.entityCount('LayerZeroMessage', 2);
 });
 
 test('a rejected compose records the token and amount with no account', () => {
   begin();
   const event = composeRejected();
-  const id = messageId('compose-rejected', event);
+  const id = scopedTestId('lz-compose-rejected', event);
   assert.fieldEquals('LayerZeroMessage', id, 'kind', 'compose-rejected');
   assert.fieldEquals('LayerZeroMessage', id, 'token', MEMECOIN.toHexString());
   assert.fieldEquals('LayerZeroMessage', id, 'amount', AMOUNT.toString());

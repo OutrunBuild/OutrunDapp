@@ -17,6 +17,8 @@ import { useTxSuccessGate } from '../global/use-tx-success'
 import { RedeemCountdown } from './redeem-countdown'
 import { useVerseBalances } from './trade-balances'
 import { watchVaultPlacement } from './vault-placement'
+import { isExecutionReady } from './verse-safe-a-execution-ready'
+import { useSettleTick } from './verse-safe-a-settle-tick'
 import {
   readAllowances,
   readMemecoinStakingFee,
@@ -46,7 +48,7 @@ import {
   WAD,
 } from '@/lib/web3/base-units'
 import { formatAmount, formatDay, formatMarketCap } from '../global/signal-ui'
-import { AMOUNT_MAX_CHARS, amountToInputString, sanitizeAmount, trimFractionZeros } from '../global/amount-input'
+import { AMOUNT_MAX_CHARS, amountToInputString, evaluateAmountBalance, sanitizeAmount, trimFractionZeros } from '../global/amount-input'
 import { fmtTokenAmount, fmtTokenAmountExact } from '../global/amount-format'
 import { Button } from '@/components/ui/button'
 import { FieldError } from '@/components/ui/field'
@@ -90,10 +92,6 @@ export function VaultActions({
   symbol,
   shareSymbol,
   assetsPerShare,
-  claimableTotal,
-  myShares,
-  myMemecoin,
-  pendingRedeems,
   governanceChain,
   governanceChainName,
   viewChain,
@@ -105,21 +103,6 @@ export function VaultActions({
   /** Share symbol = s + Memecoin symbol */
   shareSymbol: string
   assetsPerShare: number
-  /** Matured withdrawable total; null=accountless (wallet probe overrides when connected) */
-  claimableTotal: number | null
-  /** Account shares (source of Redeem's Balance/Max); null=accountless (probe overrides) */
-  myShares: number | null
-  /** SSR fallback for Stake's Balance/Max (the live read is the PAGE chain's memecoin, since
-   *  cross-chain staking sends the token from the page chain); null=slot state */
-  myMemecoin: number | null
-  /** Two-step async redemption entries (including the ready split and the remainingMs countdown start; the display layer filters by tab); null=accountless (probe-owned) */
-  pendingRedeems: Array<{
-    lockedAssets: number
-    requestedAt: string
-    maturesAt: string
-    ready: boolean
-    remainingMs: number
-  }> | null
   /** Governance chain chainId (the chain hosting the vault) */
   governanceChain: number
   governanceChainName: string
@@ -169,8 +152,8 @@ export function VaultActions({
 
   // Wallet-provider account probe: fills the vault's account half — shares,
   // redeem queue, plus the page-chain memecoin balance behind Stake. Re-reads when a
-  // vault write confirms here. Unconnected renders keep the SSR samples (probe returns null).
-  const [settleTick, setSettleTick] = useState(0)
+  // vault write confirms here. Unconnected renders keep the unknown slot (probe returns null).
+  const [settleTick, setSettleTick] = useSettleTick(tx.display)
   const [placementTick, setPlacementTick] = useState(0)
   const governanceWalletChain = executionChainId(governanceChain)
   const pageWalletChain = executionChainId(viewChain)
@@ -183,13 +166,6 @@ export function VaultActions({
       active.clear()
     }
   }, [center.address, connected, verseId, pageWalletChain, governanceWalletChain])
-  const prevDisplayRef = useRef<string | null>(null)
-  useEffect(() => {
-    if (tx.display === 'confirmed' && prevDisplayRef.current !== 'confirmed') {
-      setSettleTick((tick) => tick + 1)
-    }
-    prevDisplayRef.current = tx.display
-  }, [tx.display])
   const { chainId: sourceChain, receiptLogs, crossChain } = tx.context
   const sourceHash = crossChain?.sourceHash
   const sourceLeg = vaultRows[0]?.echo
@@ -265,10 +241,10 @@ export function VaultActions({
     refreshKey: settleTick,
   })
   const stakeSource = stakeChain != null ? pageLive : live
-  const mySharesLive = live?.vault?.shares ?? myShares
-  const claimableLive = live?.vault?.claimableTotal ?? claimableTotal
-  const pendingLive = live?.vault?.pending ?? pendingRedeems
-  const myMemecoinLive = stakeSource?.memecoin ?? myMemecoin
+  const mySharesLive = live?.vault?.shares ?? null
+  const claimableLive = live?.vault?.claimableTotal ?? null
+  const pendingLive = live?.vault?.pending ?? null
+  const myMemecoinLive = stakeSource?.memecoin ?? null
   // Exact wallet reads win over the float aliases whenever the probe landed: float64 can
   // represent a real balance only approximately, and a Max prefill re-parsed from a rounded
   // float can exceed the true balance — tripping the insufficient-balance gate on the very
@@ -297,18 +273,14 @@ export function VaultActions({
   const stakeDelegateBlocked = crossStake
     ? !delegateSelf || delegateAddress !== ''
     : !delegateSelf && !isAddress(delegateAddress, { strict: false })
-  const executionReady =
-    center.source === 'real' &&
-    connected &&
-    center.address != null &&
-    verseId != null
+  const executionReady = isExecutionReady(center, verseId)
 
   async function startVaultReview(
     kind: 'stake' | 'redeem' | 'withdraw',
   ): Promise<void> {
     if (!executionReady || resolving) return
-    if (kind === 'stake' && (!stakeValid || stakeOver || stakeDelegateBlocked)) return
-    if (kind === 'redeem' && (!redeemValid || redeemOver)) return
+    if (kind === 'stake' && (!stakeValid || stakeGate.blocked || stakeDelegateBlocked)) return
+    if (kind === 'redeem' && (!redeemValid || redeemGate.blocked)) return
     if (kind === 'withdraw' && (claimableLive == null || claimableLive <= 0)) return
     const cross = kind === 'stake' && crossStake
     setDoneKind(cross ? 'stakeCross' : kind)
@@ -317,9 +289,23 @@ export function VaultActions({
     const stakeDisplay = formatAmount(Number(stakeAmount), locale)
     const redeemDisplay = formatAmount(Number(redeemAmount), locale)
     const withdrawDisplay = claimableLive != null ? formatAmount(claimableLive, locale) : '—'
-    const vaultRows = (
-      streams: null | { eoa: Hex; meme: Hex; memeDecimals: number; vault: Hex; vaultDecimals: number },
-    ): TxSuccessRow[] =>
+    type VaultEchoStreams = {
+      eoa: Hex
+      meme: Hex
+      memeDecimals: number
+      vault: Hex
+      vaultDecimals: number
+    }
+    const echoOf = (
+      streams: VaultEchoStreams | null,
+      token: Hex | undefined,
+      side: 'in' | 'out',
+      decimals: number | undefined,
+    ): Pick<TxSuccessRow, 'echo'> =>
+      streams && token != null && decimals != null
+        ? { echo: { eoa: streams.eoa, token, side, decimals } }
+        : {}
+    const vaultRows = (streams: VaultEchoStreams | null): TxSuccessRow[] =>
       cross
         ? [
             {
@@ -328,16 +314,7 @@ export function VaultActions({
               label: getCopy(locale).common.txSent,
               value: stakeDisplay,
               symbol,
-              ...(streams
-                ? {
-                    echo: {
-                      eoa: streams.eoa,
-                      token: streams.meme,
-                      side: 'out' as const,
-                      decimals: streams.memeDecimals,
-                    },
-                  }
-                : {}),
+              ...echoOf(streams, streams?.meme, 'out', streams?.memeDecimals),
             },
           ]
         : kind === 'stake'
@@ -346,16 +323,7 @@ export function VaultActions({
                 label: getCopy(locale).common.txYouStaked,
                 value: stakeDisplay,
                 symbol,
-                ...(streams
-                  ? {
-                      echo: {
-                        eoa: streams.eoa,
-                        token: streams.meme,
-                        side: 'out' as const,
-                        decimals: streams.memeDecimals,
-                      },
-                    }
-                  : {}),
+                ...echoOf(streams, streams?.meme, 'out', streams?.memeDecimals),
               },
             ]
           : kind === 'redeem'
@@ -364,16 +332,7 @@ export function VaultActions({
                   label: getCopy(locale).common.txYouRedeemed,
                   value: redeemDisplay,
                   symbol: shareSymbol,
-                  ...(streams
-                    ? {
-                        echo: {
-                          eoa: streams.eoa,
-                          token: streams.vault,
-                          side: 'out' as const,
-                          decimals: streams.vaultDecimals,
-                        },
-                      }
-                    : {}),
+                  ...echoOf(streams, streams?.vault, 'out', streams?.vaultDecimals),
                 },
               ]
             : [
@@ -381,16 +340,7 @@ export function VaultActions({
                   label: getCopy(locale).common.txYouWithdrew,
                   value: withdrawDisplay,
                   symbol,
-                  ...(streams
-                    ? {
-                        echo: {
-                          eoa: streams.eoa,
-                          token: streams.meme,
-                          side: 'in' as const,
-                          decimals: streams.memeDecimals,
-                        },
-                      }
-                    : {}),
+                  ...echoOf(streams, streams?.meme, 'in', streams?.memeDecimals),
                 },
               ]
     setVaultRows(vaultRows(null))
@@ -572,14 +522,10 @@ export function VaultActions({
       : redeemOut != null
         ? fmtTokenAmount(redeemOut, locale)
         : '0.00'
-  const stakeOver =
-    stakeExact != null
-      ? stakeValid && toBaseUnits(stakeAmount, stakeExact.decimals) > stakeExact.base
-      : myMemecoinLive != null && stakeParsed > myMemecoinLive
-  const redeemOver =
-    redeemExact != null
-      ? redeemValid && toBaseUnits(redeemAmount, redeemExact.decimals) > redeemExact.base
-      : mySharesLive != null && redeemParsed > mySharesLive
+  const stakeGate = evaluateAmountBalance(stakeAmount, myMemecoinLive, stakeExact)
+  const redeemGate = evaluateAmountBalance(redeemAmount, mySharesLive, redeemExact)
+  const stakeOver = stakeGate.overBalance
+  const redeemOver = redeemGate.overBalance
   const delegateInvalid =
     !delegateSelf && delegateAddress !== '' && !isAddress(delegateAddress, { strict: false })
   // Cross-chain fee row: a live quote for the current send shape, debounced like the bridge /
@@ -922,7 +868,7 @@ export function VaultActions({
           <Button
             className="swap-panel__cta"
             {...ctaBusyProps(vaultBusy)}
-            disabled={!vaultBusy && (!stakeValid || stakeOver || stakeDelegateBlocked || !executionReady || tx.running || confirm.open)}
+            disabled={!vaultBusy && (!stakeValid || stakeGate.blocked || stakeDelegateBlocked || !executionReady || tx.running || confirm.open)}
             onClick={() => {
               if (!vaultBusy) void startVaultReview('stake')
             }}
@@ -1026,7 +972,7 @@ export function VaultActions({
                 variant="outline"
                 className="swap-panel__cta"
                 {...ctaBusyProps(vaultBusy)}
-                disabled={!vaultBusy && (!redeemValid || redeemOver || !executionReady || tx.running || confirm.open)}
+                disabled={!vaultBusy && (!redeemValid || redeemGate.blocked || !executionReady || tx.running || confirm.open)}
                 onClick={() => {
                   if (!vaultBusy) void startVaultReview('redeem')
                 }}

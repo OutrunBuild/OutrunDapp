@@ -7,6 +7,8 @@
 import { Children, isValidElement, type ReactNode } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 
+import { getCopy } from '../../components/global/copy';
+import { findAll } from '../support/rsc-elements';
 import { sampleVerse } from '../support/verse';
 
 const reads = vi.hoisted(() => ({
@@ -160,6 +162,45 @@ describe('req.verse.tab-fallback', () => {
     const props = findTabProps(page);
     expect(props?.initialTab).toBe(expected === 'liquidity' ? undefined : expected);
     expect(Object.keys(props?.children ?? {})).toEqual([expected]);
+  });
+});
+
+describe('VersePage stats panel participant count', () => {
+  const childrenOfNode = (node: ReactNode): ReactNode =>
+    isValidElement(node) ? (node.props as { children?: ReactNode }).children : null;
+
+  function participantDetail(page: ReactNode, label: string): ReactNode {
+    const stats = findAll(page, 'dl').find((node) => node.props.className === 'verse-stats');
+    expect(stats, 'stats panel not rendered').toBeDefined();
+    for (const row of Children.toArray(stats!.props.children as ReactNode)) {
+      const [dt, dd] = Children.toArray(childrenOfNode(row));
+      if (childrenOfNode(dt) === label && isValidElement(dd)) {
+        return childrenOfNode(dd);
+      }
+    }
+    throw new Error(`participant row ${label} not rendered`);
+  }
+
+  it.each(['en', 'zh'] as const)(
+    'formats a single-digit participant count as a bare integer (%s)',
+    async (locale) => {
+      reset(
+        sampleVerse({ id: '1', stage: 'genesis', omniParticipantCount: 2, raiseAsset: 'UUSD' }),
+      );
+      const page = await VersePage({ locale, verseId: '1' });
+      const value = participantDetail(page, getCopy(locale).verse.participantsLabel);
+      expect(value).toBe('2');
+      expect(value).not.toBe('2.00');
+    },
+  );
+
+  it('degrades to the unavailable copy when the omni participant count is unknown', async () => {
+    reset(
+      sampleVerse({ id: '1', stage: 'genesis', omniParticipantCount: null, raiseAsset: 'UUSD' }),
+    );
+    const page = await VersePage({ locale: 'en', verseId: '1' });
+    const copy = getCopy('en');
+    expect(participantDetail(page, copy.verse.participantsLabel)).toBe(copy.verse.unavailable);
   });
 });
 

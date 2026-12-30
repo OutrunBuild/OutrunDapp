@@ -1,11 +1,9 @@
 // Discovery card links carry the filter chain into the detail page (?chain=), so the
 // verse opens on the chain the list was filtered by; no viewChain = param-less canonical.
-import { createElement } from 'react';
 import { describe, expect, it } from 'vitest';
-import { renderToString } from 'react-dom/server';
 
-import { EconomyCard } from '../../components/discovery/economy-card';
 import type { ChainInfo } from '@/lib/data/site-data';
+import { economyCardHtml } from '../support/economy-card';
 import { sampleVerse } from '../support/verse';
 
 const chains: ChainInfo[] = [
@@ -20,15 +18,7 @@ const chains: ChainInfo[] = [
 ];
 
 function renderCard(viewChain?: string): string {
-  return renderToString(
-    createElement(EconomyCard, {
-      locale: 'en',
-      verse: sampleVerse(),
-      chains,
-      ...(viewChain != null ? { viewChain } : {}),
-      onOpen: () => undefined,
-    }),
-  );
+  return economyCardHtml(sampleVerse(), { chains, viewChain });
 }
 
 describe('EconomyCard link chain param', () => {

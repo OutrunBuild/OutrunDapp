@@ -4,6 +4,10 @@ import { randomUUID } from 'node:crypto';
 
 import { z } from 'zod';
 
+import { serverDsn } from '../monitoring/csp-report';
+import { scrubText } from '../monitoring/sanitize-event';
+import { isEvmAddress } from '@/lib/web3/evm-address';
+
 import {
   airdropAccountSchema,
   airdropAccountVouchersRequestSchema,
@@ -40,7 +44,7 @@ import {
   type VoucherClaimResponse,
 } from './types';
 
-export const UPSTREAM_TIMEOUT_MS = 15_000;
+const UPSTREAM_TIMEOUT_MS = 15_000;
 const CONFIG_CACHE_TTL_MS = 5_000;
 
 type ServerErrorCode = AirdropErrorCode | 'INTERNAL_ERROR';
@@ -67,16 +71,33 @@ export class AirdropServerError extends Error {
   }
 }
 
-export interface ServerEnv {
+interface ServerEnv {
   baseUrl: string;
   token: string;
   appDomain: string;
   environment: 'testnet';
 }
 
-export interface AirdropProxyContext {
+interface AirdropProxyContext {
   requestId?: string;
   clientIp?: string;
+}
+
+function configMismatch(message: string, requestId?: string): AirdropServerError {
+  return new AirdropServerError('CONFIG_MISMATCH', 503, message, requestId);
+}
+
+function parseRequest<S extends z.ZodType>(
+  schema: S,
+  rawBody: unknown,
+  message: string,
+  ctx?: AirdropProxyContext,
+): { success: true; data: z.infer<S> } {
+  const parsed = schema.safeParse(rawBody);
+  if (!parsed.success) {
+    throw new AirdropServerError('INVALID_REQUEST', 400, message, ctx?.requestId);
+  }
+  return { success: true, data: parsed.data };
 }
 
 export function loadAirdropServerEnv(): ServerEnv {
@@ -85,34 +106,23 @@ export function loadAirdropServerEnv(): ServerEnv {
   const appDomain = process.env.CLAIM_APP_DOMAIN?.trim() ?? '';
   const environmentRaw = process.env.CLAIM_ENVIRONMENT?.trim() || 'testnet';
   if (baseUrl.length === 0 || token.length === 0 || appDomain.length === 0) {
-    throw new AirdropServerError(
-      'CONFIG_MISMATCH',
-      503,
-      'Claim service is not configured',
-      randomUUID(),
-    );
+    throw configMismatch('Claim service is not configured');
   }
   if (environmentRaw !== 'testnet') {
-    throw new AirdropServerError('CONFIG_MISMATCH', 503, 'Claim service environment is invalid');
+    throw configMismatch('Claim service environment is invalid');
   }
   let parsed: URL;
   try {
     parsed = new URL(baseUrl);
   } catch {
-    throw new AirdropServerError('CONFIG_MISMATCH', 503, 'Claim service URL is invalid');
+    throw configMismatch('Claim service URL is invalid');
   }
   if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-    throw new AirdropServerError('CONFIG_MISMATCH', 503, 'Claim service URL is invalid');
+    throw configMismatch('Claim service URL is invalid');
   }
-  const loopback = ['localhost', '127.0.0.1', '::1', '[::1]'].includes(
-    parsed.hostname.toLowerCase(),
-  );
+  const loopback = ['localhost', '127.0.0.1', '[::1]'].includes(parsed.hostname.toLowerCase());
   if (process.env.NODE_ENV === 'production' && parsed.protocol !== 'https:' && !loopback) {
-    throw new AirdropServerError(
-      'CONFIG_MISMATCH',
-      503,
-      'Claim service URL must use HTTPS in production',
-    );
+    throw configMismatch('Claim service URL must use HTTPS in production');
   }
   return {
     baseUrl: baseUrl.replace(/\/+$/, ''),
@@ -173,6 +183,7 @@ async function upstreamRequest<T>(
           'RPC_UNAVAILABLE',
           503,
           'Claim service returned an invalid pending response',
+          reqId,
         );
       }
       throw new AirdropServerError(
@@ -201,12 +212,7 @@ async function upstreamRequest<T>(
   }
   const parsed = schema.safeParse(parsedJson);
   if (!parsed.success) {
-    throw new AirdropServerError(
-      'CONFIG_MISMATCH',
-      503,
-      'Claim service response failed validation',
-      reqId,
-    );
+    throw configMismatch('Claim service response failed validation', reqId);
   }
   return parsed.data;
 }
@@ -225,12 +231,7 @@ async function fetchAirdropConfigFromUpstream(
       environment: env.environment,
     });
   } catch {
-    throw new AirdropServerError(
-      'CONFIG_MISMATCH',
-      503,
-      'Claim service config mismatch',
-      ctx?.requestId,
-    );
+    throw configMismatch('Claim service config mismatch', ctx?.requestId);
   }
 }
 
@@ -277,10 +278,10 @@ async function getCachedAirdropConfig(): Promise<AirdropConfig> {
   return promise;
 }
 
-export function validateContext(body: { appDomain: string; environment: string }): ServerEnv {
+function validateContext(body: { appDomain: string; environment: string }): ServerEnv {
   const env = loadAirdropServerEnv();
   if (body.appDomain !== env.appDomain || body.environment !== env.environment) {
-    throw new AirdropServerError('CONFIG_MISMATCH', 503, 'Claim request context mismatch');
+    throw configMismatch('Claim request context mismatch');
   }
   return env;
 }
@@ -289,7 +290,7 @@ export async function getAirdropAccount(
   rawAddress: string,
   ctx?: AirdropProxyContext,
 ): Promise<AirdropAccount> {
-  if (!/^0x[0-9a-fA-F]{40}$/.test(rawAddress)) {
+  if (!isEvmAddress(rawAddress)) {
     throw new AirdropServerError('INVALID_REQUEST', 400, 'Invalid EVM address', ctx?.requestId);
   }
   const env = loadAirdropServerEnv();
@@ -300,22 +301,12 @@ export async function getAirdropAccount(
     { method: 'GET', ctx },
   );
   if (account.account.toLowerCase() !== rawAddress.toLowerCase()) {
-    throw new AirdropServerError(
-      'CONFIG_MISMATCH',
-      503,
-      'Claim service account mismatch',
-      ctx?.requestId,
-    );
+    throw configMismatch('Claim service account mismatch', ctx?.requestId);
   }
   const config = await getCachedAirdropConfig();
   const enabledChainIds = new Set(config.claimChains.map((chain) => chain.chainId));
   if (account.defaultTargetChainId !== null && !enabledChainIds.has(account.defaultTargetChainId)) {
-    throw new AirdropServerError(
-      'CONFIG_MISMATCH',
-      503,
-      'Claim service target chain mismatch',
-      ctx?.requestId,
-    );
+    throw configMismatch('Claim service target chain mismatch', ctx?.requestId);
   }
   return account;
 }
@@ -324,15 +315,12 @@ export async function getAirdropAccountVouchers(
   rawBody: unknown,
   ctx?: AirdropProxyContext,
 ): Promise<AirdropAccountVouchersResponse> {
-  const parsedRequest = airdropAccountVouchersRequestSchema.safeParse(rawBody);
-  if (!parsedRequest.success) {
-    throw new AirdropServerError(
-      'INVALID_REQUEST',
-      400,
-      'Invalid account vouchers lookup request',
-      ctx?.requestId,
-    );
-  }
+  const parsedRequest = parseRequest(
+    airdropAccountVouchersRequestSchema,
+    rawBody,
+    'Invalid account vouchers lookup request',
+    ctx,
+  );
   const env = validateContext(parsedRequest.data);
   const response = await upstreamRequest(
     env,
@@ -341,23 +329,13 @@ export async function getAirdropAccountVouchers(
     { method: 'POST', body: parsedRequest.data, ctx },
   );
   if (response.account.toLowerCase() !== parsedRequest.data.account.toLowerCase()) {
-    throw new AirdropServerError(
-      'CONFIG_MISMATCH',
-      503,
-      'Claim service account voucher mismatch',
-      ctx?.requestId,
-    );
+    throw configMismatch('Claim service account voucher mismatch', ctx?.requestId);
   }
   const config = await getCachedAirdropConfig();
   if (config.solana.enabled && config.solana.claimChainId !== null) {
     for (const voucher of response.solanaVouchers) {
       if (voucher.claimChainId !== config.solana.claimChainId) {
-        throw new AirdropServerError(
-          'CONFIG_MISMATCH',
-          503,
-          'Claim service voucher chain mismatch',
-          ctx?.requestId,
-        );
+        throw configMismatch('Claim service voucher chain mismatch', ctx?.requestId);
       }
     }
   }
@@ -379,12 +357,7 @@ export async function getAirdropSolanaAccount(
     { method: 'GET', ctx },
   );
   if (account.solanaAddress !== rawAddress) {
-    throw new AirdropServerError(
-      'CONFIG_MISMATCH',
-      503,
-      'Claim service Solana account mismatch',
-      ctx?.requestId,
-    );
+    throw configMismatch('Claim service Solana account mismatch', ctx?.requestId);
   }
   return account;
 }
@@ -393,15 +366,12 @@ export async function lookupAirdropSolanaBinding(
   rawBody: unknown,
   ctx?: AirdropProxyContext,
 ): Promise<AirdropSolanaLookupResponse> {
-  const parsedRequest = airdropSolanaLookupRequestSchema.safeParse(rawBody);
-  if (!parsedRequest.success) {
-    throw new AirdropServerError(
-      'INVALID_REQUEST',
-      400,
-      'Invalid Solana binding lookup request',
-      ctx?.requestId,
-    );
-  }
+  const parsedRequest = parseRequest(
+    airdropSolanaLookupRequestSchema,
+    rawBody,
+    'Invalid Solana binding lookup request',
+    ctx,
+  );
   const env = validateContext(parsedRequest.data);
   const response = await upstreamRequest(
     env,
@@ -410,12 +380,7 @@ export async function lookupAirdropSolanaBinding(
     { method: 'POST', body: parsedRequest.data, ctx },
   );
   if (response.solanaAddress !== parsedRequest.data.solanaAddress) {
-    throw new AirdropServerError(
-      'CONFIG_MISMATCH',
-      503,
-      'Claim service Solana lookup mismatch',
-      ctx?.requestId,
-    );
+    throw configMismatch('Claim service Solana lookup mismatch', ctx?.requestId);
   }
   const config = await getCachedAirdropConfig();
   if (
@@ -424,12 +389,7 @@ export async function lookupAirdropSolanaBinding(
     ((response.binding !== null && response.binding.claimChainId !== config.solana.claimChainId) ||
       (response.voucher !== null && response.voucher.claimChainId !== config.solana.claimChainId))
   ) {
-    throw new AirdropServerError(
-      'CONFIG_MISMATCH',
-      503,
-      'Claim service Solana chain mismatch',
-      ctx?.requestId,
-    );
+    throw configMismatch('Claim service Solana chain mismatch', ctx?.requestId);
   }
   return response;
 }
@@ -438,15 +398,12 @@ export async function authorizeAirdropMerkle(
   rawBody: unknown,
   ctx?: AirdropProxyContext,
 ): Promise<MerkleAuthorizationResponse> {
-  const parsedRequest = merkleAuthorizationRequestSchema.safeParse(rawBody);
-  if (!parsedRequest.success) {
-    throw new AirdropServerError(
-      'INVALID_REQUEST',
-      400,
-      'Invalid merkle authorization request',
-      ctx?.requestId,
-    );
-  }
+  const parsedRequest = parseRequest(
+    merkleAuthorizationRequestSchema,
+    rawBody,
+    'Invalid merkle authorization request',
+    ctx,
+  );
   const env = validateContext(parsedRequest.data);
   const config = await getCachedAirdropConfig();
   if (!config.claimChains.some((chain) => chain.chainId === parsedRequest.data.targetChainId)) {
@@ -470,12 +427,7 @@ export async function authorizeAirdropMerkle(
       deadline: parsedRequest.data.deadline,
     });
   } catch {
-    throw new AirdropServerError(
-      'CONFIG_MISMATCH',
-      503,
-      'Merkle authorization mismatch',
-      ctx?.requestId,
-    );
+    throw configMismatch('Merkle authorization mismatch', ctx?.requestId);
   }
 }
 
@@ -483,15 +435,12 @@ export async function reportMerkleClaim(
   rawBody: unknown,
   ctx?: AirdropProxyContext,
 ): Promise<MerkleClaimResponse> {
-  const parsedRequest = merkleClaimRequestSchema.safeParse(rawBody);
-  if (!parsedRequest.success) {
-    throw new AirdropServerError(
-      'INVALID_REQUEST',
-      400,
-      'Invalid merkle claim request',
-      ctx?.requestId,
-    );
-  }
+  const parsedRequest = parseRequest(
+    merkleClaimRequestSchema,
+    rawBody,
+    'Invalid merkle claim request',
+    ctx,
+  );
   const env = loadAirdropServerEnv();
   const response = await upstreamRequest(
     env,
@@ -504,12 +453,7 @@ export async function reportMerkleClaim(
     response.chainId !== parsedRequest.data.chainId ||
     response.txHash.toLowerCase() !== parsedRequest.data.txHash.toLowerCase()
   ) {
-    throw new AirdropServerError(
-      'CONFIG_MISMATCH',
-      503,
-      'Merkle claim response mismatch',
-      ctx?.requestId,
-    );
+    throw configMismatch('Merkle claim response mismatch', ctx?.requestId);
   }
   return response;
 }
@@ -518,15 +462,12 @@ export async function bindAirdropSolana(
   rawBody: unknown,
   ctx?: AirdropProxyContext,
 ): Promise<SolanaBindingResponse> {
-  const parsedRequest = solanaBindingRequestSchema.safeParse(rawBody);
-  if (!parsedRequest.success) {
-    throw new AirdropServerError(
-      'INVALID_REQUEST',
-      400,
-      'Invalid Solana binding request',
-      ctx?.requestId,
-    );
-  }
+  const parsedRequest = parseRequest(
+    solanaBindingRequestSchema,
+    rawBody,
+    'Invalid Solana binding request',
+    ctx,
+  );
   const env = validateContext(parsedRequest.data);
   const config = await getCachedAirdropConfig();
   if (parsedRequest.data.targetChainId !== config.solana.claimChainId) {
@@ -550,12 +491,7 @@ export async function bindAirdropSolana(
     binding.claimChainId !== config.solana.claimChainId ||
     binding.poolId !== config.solana.poolId
   ) {
-    throw new AirdropServerError(
-      'CONFIG_MISMATCH',
-      503,
-      'Solana binding response mismatch',
-      ctx?.requestId,
-    );
+    throw configMismatch('Solana binding response mismatch', ctx?.requestId);
   }
   return response;
 }
@@ -564,15 +500,12 @@ export async function authorizeAirdropVoucher(
   rawBody: unknown,
   ctx?: AirdropProxyContext,
 ): Promise<VoucherAuthorizationResponse> {
-  const parsedRequest = voucherAuthorizationRequestSchema.safeParse(rawBody);
-  if (!parsedRequest.success) {
-    throw new AirdropServerError(
-      'INVALID_REQUEST',
-      400,
-      'Invalid voucher authorization request',
-      ctx?.requestId,
-    );
-  }
+  const parsedRequest = parseRequest(
+    voucherAuthorizationRequestSchema,
+    rawBody,
+    'Invalid voucher authorization request',
+    ctx,
+  );
   const env = validateContext(parsedRequest.data);
   const config = await getCachedAirdropConfig();
   if (parsedRequest.data.targetChainId !== config.solana.claimChainId) {
@@ -596,12 +529,7 @@ export async function authorizeAirdropVoucher(
       deadline: parsedRequest.data.deadline,
     });
   } catch {
-    throw new AirdropServerError(
-      'CONFIG_MISMATCH',
-      503,
-      'Voucher authorization mismatch',
-      ctx?.requestId,
-    );
+    throw configMismatch('Voucher authorization mismatch', ctx?.requestId);
   }
 }
 
@@ -609,15 +537,12 @@ export async function reportVoucherClaim(
   rawBody: unknown,
   ctx?: AirdropProxyContext,
 ): Promise<VoucherClaimResponse> {
-  const parsedRequest = voucherClaimRequestSchema.safeParse(rawBody);
-  if (!parsedRequest.success) {
-    throw new AirdropServerError(
-      'INVALID_REQUEST',
-      400,
-      'Invalid voucher claim request',
-      ctx?.requestId,
-    );
-  }
+  const parsedRequest = parseRequest(
+    voucherClaimRequestSchema,
+    rawBody,
+    'Invalid voucher claim request',
+    ctx,
+  );
   const env = loadAirdropServerEnv();
   const response = await upstreamRequest(
     env,
@@ -632,14 +557,22 @@ export async function reportVoucherClaim(
     response.chainId !== parsedRequest.data.chainId ||
     response.txHash.toLowerCase() !== parsedRequest.data.txHash.toLowerCase()
   ) {
-    throw new AirdropServerError(
-      'CONFIG_MISMATCH',
-      503,
-      'Voucher claim response mismatch',
-      ctx?.requestId,
-    );
+    throw configMismatch('Voucher claim response mismatch', ctx?.requestId);
   }
   return response;
+}
+
+function reportUnexpectedProxyError(error: unknown, requestId: string): void {
+  const message = error instanceof Error ? error.message : String(error);
+  console.error(
+    `[airdrop] requestId=${requestId} unexpected claim proxy error: ${scrubText(message)}`,
+  );
+  if (!serverDsn()) return;
+  void import('@sentry/nextjs')
+    .then((Sentry) => {
+      Sentry.captureException(error);
+    })
+    .catch(() => undefined);
 }
 
 export function airdropErrorResponse(
@@ -666,6 +599,7 @@ export function airdropErrorResponse(
     };
   }
   const requestId = fallbackRequestId ?? randomUUID();
+  reportUnexpectedProxyError(error, requestId);
   return {
     status: 500,
     requestId,

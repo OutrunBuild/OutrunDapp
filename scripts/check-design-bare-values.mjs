@@ -59,17 +59,23 @@ const PATTERNS = [
 ];
 
 // Allowlist: bare values that no token can stand in for (every entry must carry a reason; new
-// entries need PR justification)
+// entries need PR justification). An entry matches per token, not per line: the line must be the
+// exact declaration named by `line` and the matched token must equal `token`, so an unrelated bare
+// value sharing the line still fails.
 const ALLOWLIST = [
   {
     file: 'app/layout.tsx',
-    re: /themeColor:\s*'#0A0A10'/,
+    kind: 'hex',
+    token: '#0A0A10',
+    line: /^\s*themeColor:\s*'#0A0A10',?\s*$/,
     reason:
       'themeColor of the Next viewport meta -- required mirror of the brand anchor --site-black (meta cannot read CSS variables)',
   },
   {
     file: 'app/globals.css',
-    re: /^\s*-?(?:webkit-)?mask-image:\s*linear-gradient\(90deg,\s*transparent,\s*#000 10%,\s*#000 90%,\s*transparent\);\s*$/,
+    kind: 'hex',
+    token: '#000',
+    line: /^\s*-?(?:webkit-)?mask-image:\s*linear-gradient\(90deg,\s*transparent,\s*#000 10%,\s*#000 90%,\s*transparent\);\s*$/,
     reason:
       'edge mask of the fee-flow wire -- a mask reads alpha only, so the stop carries no palette color, and no token stands for an opaque stop',
   },
@@ -77,23 +83,38 @@ const ALLOWLIST = [
 
 const violations = [];
 
+function isAllowed(rel, kind, line, token) {
+  return ALLOWLIST.some(
+    (a) =>
+      rel === a.file &&
+      kind === a.kind &&
+      token.toLowerCase() === a.token.toLowerCase() &&
+      a.line.test(line),
+  );
+}
+
 function scanSource(rel, raw) {
   const content = stripCommentsDeletingBlocks(raw);
   const lines = content.split('\n');
   for (const { kind, re, detail } of PATTERNS) {
     for (let i = 0; i < lines.length; i++) {
+      const line = lines[i];
       re.lastIndex = 0;
-      const m = re.exec(lines[i]);
-      if (!m) continue;
-      const allow = ALLOWLIST.find((a) => rel === a.file && a.re.test(`${lines[i]}`));
-      if (allow) continue;
-      violations.push({
-        file: rel,
-        line: i + 1,
-        kind,
-        detail,
-        snippet: lines[i].trim().slice(0, 90),
-      });
+      let m;
+      while ((m = re.exec(line)) !== null) {
+        if (m[0].length === 0) {
+          re.lastIndex += 1; // zero-length match guard: always advance
+          continue;
+        }
+        if (isAllowed(rel, kind, line, m[0])) continue;
+        violations.push({
+          file: rel,
+          line: i + 1,
+          kind,
+          detail,
+          snippet: line.trim().slice(0, 90),
+        });
+      }
     }
   }
 }
@@ -202,15 +223,28 @@ export function Canary({ ok }: { ok: boolean }) {
 }
 `,
     );
-    // the exemption is per file, and only the exact token source path is skipped
+    // the viewport themeColor allowlist is scoped to the exact declaration and token: the matching
+    // line stays clean, while the same snippet beside another bare value on one line is reported
+    // in full, and a same-line pair of palette classes reports both hits
     writeFileSync(
-      join(tmp, 'app', 'other.css'),
-      `.wire {
+      join(tmp, 'app', 'layout.tsx'),
+      `export const viewport = {
+  themeColor: '#0A0A10',
+};
+export const Sneaky = { themeColor: '#0A0A10', background: '#abc' };
+export const Bad = () => <div className="bg-red-500 bg-red-700" />;
+`,
+    );
+    // the exemption is per file, and only the exact token source path is skipped; the mask line in
+    // another file (even in the token source's directory) is not exempt
+    writeFileSync(
+      join(tmp, 'components', 'design-system', 'other.css'),
+      `.a { color: #abc; }
+.wire {
   mask-image: linear-gradient(90deg, transparent, #000 10%, #000 90%, transparent);
 }
 `,
     );
-    writeFileSync(join(tmp, 'components', 'design-system', 'other.css'), '.a { color: #abc; }\n');
     writeFileSync(join(tmp, 'components', 'tokens.css'), '.a { color: #abc; }\n');
     writeFileSync(join(tmp, TOKEN_SOURCE), '--brand: #FCEE0A;\n');
     violations.length = 0;
@@ -218,10 +252,12 @@ export function Canary({ ok }: { ok: boolean }) {
 
     // every hit as file:line kind. hex: the #00F0FF in style (the data-url fragment /#frag is not
     // 3-8 hex at a word boundary), the same after a url() on one stylesheet line, and every bare hex
-    // outside the two exempt mask lines; palette x2: bg-blue-500 + bg-red-500 -- the second sits
-    // AFTER the https:// URL, so a scanner that truncates lines at URLs fails here; comments were
-    // already stripped. One exact list, so an escaped canary, a false hit, a scanned token source
-    // and an over-wide or over-narrow exemption or skip each change it.
+    // outside the two exempt mask lines (each match is its own violation, so a line with two
+    // lookalike stops or a lookalike beside another hex reports all of them); palette x2 in the
+    // canary: bg-blue-500 + bg-red-500 -- the second sits AFTER the https:// URL, so a scanner that
+    // truncates lines at URLs fails here, plus both palette classes on the layout canary's Bad line;
+    // comments were already stripped. One exact list, so an escaped canary, a false hit, a scanned
+    // token source and an over-wide or over-narrow exemption or skip each change it.
     const expect = [
       'components/canary.tsx:8 hex',
       'components/canary.tsx:7 palette',
@@ -232,12 +268,26 @@ export function Canary({ ok }: { ok: boolean }) {
       'app/canary.css:5 transition-all',
       'app/globals.css:4 hex',
       'app/globals.css:7 hex',
+      'app/globals.css:7 hex',
+      'app/globals.css:10 hex',
       'app/globals.css:10 hex',
       'app/globals.css:13 hex',
+      'app/globals.css:13 hex',
+      'app/globals.css:13 hex',
+      'app/globals.css:13 hex',
+      'app/globals.css:16 hex',
+      'app/globals.css:16 hex',
       'app/globals.css:16 hex',
       'app/globals.css:19 hex',
-      'app/other.css:2 hex',
+      'app/globals.css:19 hex',
+      'app/globals.css:19 hex',
+      'app/layout.tsx:4 hex',
+      'app/layout.tsx:4 hex',
+      'app/layout.tsx:5 palette',
+      'app/layout.tsx:5 palette',
       'components/design-system/other.css:1 hex',
+      'components/design-system/other.css:3 hex',
+      'components/design-system/other.css:3 hex',
       'components/tokens.css:1 hex',
     ];
     // six files scanned: the token source is visited but skipped

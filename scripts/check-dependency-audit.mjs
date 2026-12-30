@@ -191,7 +191,7 @@ const SEVERITY_RANK = { info: 0, low: 1, moderate: 2, high: 3, critical: 4 };
 function printReport(result, registryPath) {
   if (result.failures.length === 0) {
     console.log(
-      `dependency audit OK (production advisories: ${result.accepted.length}, accepted: ${result.accepted.length}, dev-only: ${result.development.length}, non-blocking)`,
+      `dependency audit OK (accepted: ${result.accepted.length}, dev-only: ${result.development.length}, non-blocking)`,
     );
   } else {
     console.error(`dependency audit FAIL (${result.failures.length})`);

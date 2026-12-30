@@ -5,7 +5,7 @@
 // amountIn/amountOut or feeIn/feeOut slot swap between same-typed fields cannot pass.
 // Assertion style note: single-assert statements (AssemblyScript 0.19 crashes on compound
 // boolean expressions mixing loose null comparisons — the cdp suite's conservative shape).
-import { assert, newTypedMockEventWithParams, test } from 'matchstick-as/assembly/index';
+import { assert, test } from 'matchstick-as/assembly/index';
 import { Address, BigInt, ethereum } from '@graphprotocol/graph-ts';
 import {
   SwapMintForUAsset as SwapMintUeth,
@@ -27,7 +27,7 @@ import {
   handlePsmRedeemUeth,
   handlePsmRedeemUusd,
 } from '../src/outstake';
-import { CHAIN_ID, begin } from './helpers';
+import { CHAIN_ID, begin, fireTypedEvent, scopedTestId } from './helpers';
 
 const PSM_UETH = Address.fromString('0x0000000000000000000000000000000000000041');
 const PSM_UUSD = Address.fromString('0x0000000000000000000000000000000000000042');
@@ -40,19 +40,6 @@ const AMOUNT_IN = BigInt.fromString('1000000000000000000');
 const AMOUNT_OUT = BigInt.fromString('990000000000000000');
 const FEE_IN = BigInt.fromString('10000000000000000');
 const FEE_OUT = BigInt.fromString('11000000000000000');
-
-/** {chainId}-psm-{kind}-{txHash}-{logIndex}: the swap row id. */
-function rowId(kind: string, event: ethereum.Event): string {
-  return (
-    CHAIN_ID +
-    '-psm-' +
-    kind +
-    '-' +
-    event.transaction.hash.toHexString() +
-    '-' +
-    event.logIndex.toString()
-  );
-}
 
 function mintParams(): ethereum.EventParam[] {
   return [
@@ -74,64 +61,10 @@ function redeemParams(): ethereum.EventParam[] {
   ];
 }
 
-function mintUeth(logIndex: i32): SwapMintUeth {
-  const event = newTypedMockEventWithParams<SwapMintUeth>(mintParams());
-  event.address = PSM_UETH;
-  event.block.timestamp = DAY0;
-  event.logIndex = BigInt.fromI32(logIndex);
-  handlePsmMintUeth(event);
-  return event;
-}
-
-function redeemUeth(logIndex: i32): SwapRedeemUeth {
-  const event = newTypedMockEventWithParams<SwapRedeemUeth>(redeemParams());
-  event.address = PSM_UETH;
-  event.block.timestamp = DAY0;
-  event.logIndex = BigInt.fromI32(logIndex);
-  handlePsmRedeemUeth(event);
-  return event;
-}
-
-function mintUusd(logIndex: i32): SwapMintUusd {
-  const event = newTypedMockEventWithParams<SwapMintUusd>(mintParams());
-  event.address = PSM_UUSD;
-  event.block.timestamp = DAY0;
-  event.logIndex = BigInt.fromI32(logIndex);
-  handlePsmMintUusd(event);
-  return event;
-}
-
-function redeemUusd(logIndex: i32): SwapRedeemUusd {
-  const event = newTypedMockEventWithParams<SwapRedeemUusd>(redeemParams());
-  event.address = PSM_UUSD;
-  event.block.timestamp = DAY0;
-  event.logIndex = BigInt.fromI32(logIndex);
-  handlePsmRedeemUusd(event);
-  return event;
-}
-
-function mintUbnb(logIndex: i32): SwapMintUbnb {
-  const event = newTypedMockEventWithParams<SwapMintUbnb>(mintParams());
-  event.address = PSM_UBNB;
-  event.block.timestamp = DAY0;
-  event.logIndex = BigInt.fromI32(logIndex);
-  handlePsmMintUbnb(event);
-  return event;
-}
-
-function redeemUbnb(logIndex: i32): SwapRedeemUbnb {
-  const event = newTypedMockEventWithParams<SwapRedeemUbnb>(redeemParams());
-  event.address = PSM_UBNB;
-  event.block.timestamp = DAY0;
-  event.logIndex = BigInt.fromI32(logIndex);
-  handlePsmRedeemUbnb(event);
-  return event;
-}
-
 test('a mint records the swap row with the mint kind and the fee-in leg', () => {
   begin();
-  const event = mintUeth(1);
-  const id = rowId('mint', event);
+  const event = fireTypedEvent<SwapMintUeth>(mintParams(), PSM_UETH, DAY0, 1, handlePsmMintUeth);
+  const id = scopedTestId('psm-mint', event);
   assert.fieldEquals('PsmSwap', id, 'kind', 'mint');
   assert.fieldEquals('PsmSwap', id, 'psm', PSM_UETH.toHexString());
   assert.fieldEquals('PsmSwap', id, 'reserveToken', RESERVE.toHexString());
@@ -146,8 +79,14 @@ test('a mint records the swap row with the mint kind and the fee-in leg', () => 
 
 test('a redeem records the swap row with the redeem kind and the fee-out leg', () => {
   begin();
-  const event = redeemUeth(1);
-  const id = rowId('redeem', event);
+  const event = fireTypedEvent<SwapRedeemUeth>(
+    redeemParams(),
+    PSM_UETH,
+    DAY0,
+    1,
+    handlePsmRedeemUeth,
+  );
+  const id = scopedTestId('psm-redeem', event);
   assert.fieldEquals('PsmSwap', id, 'kind', 'redeem');
   assert.fieldEquals('PsmSwap', id, 'psm', PSM_UETH.toHexString());
   assert.fieldEquals('PsmSwap', id, 'reserveToken', RESERVE.toHexString());
@@ -160,40 +99,78 @@ test('a redeem records the swap row with the redeem kind and the fee-out leg', (
 
 test('the three family sources write their own mint rows', () => {
   begin();
-  const ueth = mintUeth(1);
-  const uusd = mintUusd(2);
-  const ubnb = mintUbnb(3);
+  const ueth = fireTypedEvent<SwapMintUeth>(mintParams(), PSM_UETH, DAY0, 1, handlePsmMintUeth);
+  const uusd = fireTypedEvent<SwapMintUusd>(mintParams(), PSM_UUSD, DAY0, 2, handlePsmMintUusd);
+  const ubnb = fireTypedEvent<SwapMintUbnb>(mintParams(), PSM_UBNB, DAY0, 3, handlePsmMintUbnb);
   assert.entityCount('PsmSwap', 3);
-  assert.fieldEquals('PsmSwap', rowId('mint', ueth), 'psm', PSM_UETH.toHexString());
-  assert.fieldEquals('PsmSwap', rowId('mint', uusd), 'psm', PSM_UUSD.toHexString());
-  assert.fieldEquals('PsmSwap', rowId('mint', ubnb), 'psm', PSM_UBNB.toHexString());
+  assert.fieldEquals('PsmSwap', scopedTestId('psm-mint', ueth), 'psm', PSM_UETH.toHexString());
+  assert.fieldEquals('PsmSwap', scopedTestId('psm-mint', uusd), 'psm', PSM_UUSD.toHexString());
+  assert.fieldEquals('PsmSwap', scopedTestId('psm-mint', ubnb), 'psm', PSM_UBNB.toHexString());
   // family rows carry the same legs as the Ueth row so a per-handler argument swap cannot hide
-  assert.fieldEquals('PsmSwap', rowId('mint', uusd), 'reserveToken', RESERVE.toHexString());
-  assert.fieldEquals('PsmSwap', rowId('mint', uusd), 'to', RECIPIENT.toHexString());
-  assert.fieldEquals('PsmSwap', rowId('mint', uusd), 'amountIn', AMOUNT_IN.toString());
-  assert.fieldEquals('PsmSwap', rowId('mint', uusd), 'amountOut', AMOUNT_OUT.toString());
-  assert.fieldEquals('PsmSwap', rowId('mint', uusd), 'fee', FEE_IN.toString());
-  assert.fieldEquals('PsmSwap', rowId('mint', ubnb), 'reserveToken', RESERVE.toHexString());
-  assert.fieldEquals('PsmSwap', rowId('mint', ubnb), 'to', RECIPIENT.toHexString());
-  assert.fieldEquals('PsmSwap', rowId('mint', ubnb), 'amountIn', AMOUNT_IN.toString());
-  assert.fieldEquals('PsmSwap', rowId('mint', ubnb), 'amountOut', AMOUNT_OUT.toString());
-  assert.fieldEquals('PsmSwap', rowId('mint', ubnb), 'fee', FEE_IN.toString());
+  assert.fieldEquals(
+    'PsmSwap',
+    scopedTestId('psm-mint', uusd),
+    'reserveToken',
+    RESERVE.toHexString(),
+  );
+  assert.fieldEquals('PsmSwap', scopedTestId('psm-mint', uusd), 'to', RECIPIENT.toHexString());
+  assert.fieldEquals('PsmSwap', scopedTestId('psm-mint', uusd), 'amountIn', AMOUNT_IN.toString());
+  assert.fieldEquals('PsmSwap', scopedTestId('psm-mint', uusd), 'amountOut', AMOUNT_OUT.toString());
+  assert.fieldEquals('PsmSwap', scopedTestId('psm-mint', uusd), 'fee', FEE_IN.toString());
+  assert.fieldEquals(
+    'PsmSwap',
+    scopedTestId('psm-mint', ubnb),
+    'reserveToken',
+    RESERVE.toHexString(),
+  );
+  assert.fieldEquals('PsmSwap', scopedTestId('psm-mint', ubnb), 'to', RECIPIENT.toHexString());
+  assert.fieldEquals('PsmSwap', scopedTestId('psm-mint', ubnb), 'amountIn', AMOUNT_IN.toString());
+  assert.fieldEquals('PsmSwap', scopedTestId('psm-mint', ubnb), 'amountOut', AMOUNT_OUT.toString());
+  assert.fieldEquals('PsmSwap', scopedTestId('psm-mint', ubnb), 'fee', FEE_IN.toString());
 });
 
 test('the three family sources write their own redeem rows', () => {
   begin();
-  const ueth = redeemUeth(1);
-  const uusd = redeemUusd(2);
-  const ubnb = redeemUbnb(3);
+  const ueth = fireTypedEvent<SwapRedeemUeth>(
+    redeemParams(),
+    PSM_UETH,
+    DAY0,
+    1,
+    handlePsmRedeemUeth,
+  );
+  const uusd = fireTypedEvent<SwapRedeemUusd>(
+    redeemParams(),
+    PSM_UUSD,
+    DAY0,
+    2,
+    handlePsmRedeemUusd,
+  );
+  const ubnb = fireTypedEvent<SwapRedeemUbnb>(
+    redeemParams(),
+    PSM_UBNB,
+    DAY0,
+    3,
+    handlePsmRedeemUbnb,
+  );
   assert.entityCount('PsmSwap', 3);
-  assert.fieldEquals('PsmSwap', rowId('redeem', ueth), 'kind', 'redeem');
-  assert.fieldEquals('PsmSwap', rowId('redeem', uusd), 'kind', 'redeem');
-  assert.fieldEquals('PsmSwap', rowId('redeem', ubnb), 'kind', 'redeem');
+  assert.fieldEquals('PsmSwap', scopedTestId('psm-redeem', ueth), 'kind', 'redeem');
+  assert.fieldEquals('PsmSwap', scopedTestId('psm-redeem', uusd), 'kind', 'redeem');
+  assert.fieldEquals('PsmSwap', scopedTestId('psm-redeem', ubnb), 'kind', 'redeem');
   // family rows carry the redeem legs too — the fee leg must come from feeOut, not feeIn
-  assert.fieldEquals('PsmSwap', rowId('redeem', uusd), 'amountIn', AMOUNT_IN.toString());
-  assert.fieldEquals('PsmSwap', rowId('redeem', uusd), 'amountOut', AMOUNT_OUT.toString());
-  assert.fieldEquals('PsmSwap', rowId('redeem', uusd), 'fee', FEE_OUT.toString());
-  assert.fieldEquals('PsmSwap', rowId('redeem', ubnb), 'amountIn', AMOUNT_IN.toString());
-  assert.fieldEquals('PsmSwap', rowId('redeem', ubnb), 'amountOut', AMOUNT_OUT.toString());
-  assert.fieldEquals('PsmSwap', rowId('redeem', ubnb), 'fee', FEE_OUT.toString());
+  assert.fieldEquals('PsmSwap', scopedTestId('psm-redeem', uusd), 'amountIn', AMOUNT_IN.toString());
+  assert.fieldEquals(
+    'PsmSwap',
+    scopedTestId('psm-redeem', uusd),
+    'amountOut',
+    AMOUNT_OUT.toString(),
+  );
+  assert.fieldEquals('PsmSwap', scopedTestId('psm-redeem', uusd), 'fee', FEE_OUT.toString());
+  assert.fieldEquals('PsmSwap', scopedTestId('psm-redeem', ubnb), 'amountIn', AMOUNT_IN.toString());
+  assert.fieldEquals(
+    'PsmSwap',
+    scopedTestId('psm-redeem', ubnb),
+    'amountOut',
+    AMOUNT_OUT.toString(),
+  );
+  assert.fieldEquals('PsmSwap', scopedTestId('psm-redeem', ubnb), 'fee', FEE_OUT.toString());
 });

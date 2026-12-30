@@ -28,7 +28,6 @@ function publicDsn(): string | undefined {
 }
 
 function scheduleIdle(task: () => void): () => void {
-  if (typeof window === 'undefined') return () => undefined;
   if (typeof window.requestIdleCallback === 'function') {
     const id = window.requestIdleCallback(task, { timeout: INIT_IDLE_TIMEOUT_MS });
     return () => {

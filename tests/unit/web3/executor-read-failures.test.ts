@@ -31,6 +31,7 @@ const session = vi.hoisted(() => ({
     getPendingNonce: async () => 5,
     getChainId: async () => 97,
     getCode: async () => '0x' as Hex,
+    sendType4: async () => session.hash,
   },
 }));
 
@@ -41,13 +42,12 @@ vi.mock('../../../lib/web3/type4-pipeline', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../../lib/web3/type4-pipeline')>();
   return {
     ...actual,
-    // scope deliberately left empty. No case in this suite reaches sendPrepared, so the
+    // scope deliberately left empty. No case in this suite reaches the send stage, so the
     // shared nonce floor is only read (it resolves to null for these EOAs); the floor is
     // exercised in executor-session-lock.test.ts and session-lock.test.ts. If a send-path
     // case is ever added here, give scope a real nonce and advance getPendingNonce (or use
     // a unique EOA) as documented there.
     prepareType4: async () => ({ prepared: { scope: {} } }),
-    sendPrepared: async () => session.hash,
     needsReprepare: vi.fn(() => false),
   };
 });
@@ -164,59 +164,28 @@ describe('runSession × pre-send read failures', () => {
     expect(events).toEqual([{ type: 'tx-reverted', kind: 'network' }]);
   });
 
-  it('a rejected scope-freshness nonce read fails the flow before anything broadcasts', async () => {
-    resetPorts();
-    session.ports.getPendingNonce = async () => {
-      throw Object.assign(new Error('Request exceeds defined limit'), { code: -32005 });
-    };
-    const events: TxEvent[] = [];
-    const outcome = await runSession(sessionSpec(), depsFor(gateReadProvider(), events));
-    expect(outcome).toBe('failed');
-    // Full walk: the failure must come AFTER the gate and the simulation legs — a merged
-    // or hoisted read (failing at the gate instead of §16) would produce a shorter walk
-    // and must fail here.
-    expect(events).toEqual([
-      { type: 'preflight-ok' },
-      { type: 'authorization-requested' },
-      { type: 'authorization-signed' },
-      { type: 'simulation-ok' },
-      { type: 'tx-reverted', kind: 'network' },
-    ]);
-  });
-
-  it('a rejected scope-freshness code read fails the flow before anything broadcasts', async () => {
-    resetPorts();
-    session.ports.getCode = async () => {
-      throw Object.assign(new Error('Request exceeds defined limit'), { code: -32005 });
-    };
-    const events: TxEvent[] = [];
-    const outcome = await runSession(sessionSpec(), depsFor(gateReadProvider(), events));
-    expect(outcome).toBe('failed');
-    expect(events).toEqual([
-      { type: 'preflight-ok' },
-      { type: 'authorization-requested' },
-      { type: 'authorization-signed' },
-      { type: 'simulation-ok' },
-      { type: 'tx-reverted', kind: 'network' },
-    ]);
-  });
-
-  it('a rejected scope-freshness chain read fails the flow before anything broadcasts', async () => {
-    resetPorts();
-    session.ports.getChainId = async () => {
-      throw Object.assign(new Error('Request exceeds defined limit'), { code: -32005 });
-    };
-    const events: TxEvent[] = [];
-    const outcome = await runSession(sessionSpec(), depsFor(gateReadProvider(), events));
-    expect(outcome).toBe('failed');
-    expect(events).toEqual([
-      { type: 'preflight-ok' },
-      { type: 'authorization-requested' },
-      { type: 'authorization-signed' },
-      { type: 'simulation-ok' },
-      { type: 'tx-reverted', kind: 'network' },
-    ]);
-  });
+  it.each(['getPendingNonce', 'getCode', 'getChainId'] as const)(
+    'a rejected scope-freshness %s read fails the flow before anything broadcasts',
+    async (method) => {
+      resetPorts();
+      session.ports[method] = async () => {
+        throw Object.assign(new Error('Request exceeds defined limit'), { code: -32005 });
+      };
+      const events: TxEvent[] = [];
+      const outcome = await runSession(sessionSpec(), depsFor(gateReadProvider(), events));
+      expect(outcome).toBe('failed');
+      // Full walk: the failure must come AFTER the gate and the simulation legs — a merged
+      // or hoisted read (failing at the gate instead of §16) would produce a shorter walk
+      // and must fail here.
+      expect(events).toEqual([
+        { type: 'preflight-ok' },
+        { type: 'authorization-requested' },
+        { type: 'authorization-signed' },
+        { type: 'simulation-ok' },
+        { type: 'tx-reverted', kind: 'network' },
+      ]);
+    },
+  );
 
   it('a stale balance-gate failure writes nothing into the reset generation', async () => {
     const events: TxEvent[] = [];

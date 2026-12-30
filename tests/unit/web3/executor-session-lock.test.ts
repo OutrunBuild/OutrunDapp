@@ -277,7 +277,7 @@ describe('runSession × concurrent dialogs: the second flow re-prepares on the c
   it('a timed-out waiter never releases a successor and never poisons the queue', async () => {
     // The old promise-chain lock let a timed-out second flow resolve its own promise, which
     // released a third flow while the first was still preparing/broadcasting. This is the
-    // regression: A holds the lock in sendPrepared, B times out, C must wait for A.
+    // regression: A holds the lock in send, B times out, C must wait for A.
     const TIMEOUT_EOA = '0x3333333333333333333333333333333333333333' as Hex;
     portsState.timeline.length = 0;
     ledgerState.next = 7;
@@ -293,13 +293,13 @@ describe('runSession × concurrent dialogs: the second flow re-prepares on the c
     const eventsC: TxEvent[] = [];
     const a = runSession(sessionSpec('a'), depsFor(eventsA, TIMEOUT_EOA, 25));
     try {
-      await started; // A is inside sendPrepared and holds the lock.
+      await started; // A is inside send and holds the lock.
       const b = await runSession(sessionSpec('b'), depsFor(eventsB, TIMEOUT_EOA, 25));
       expect(b).toBe('failed');
       expect(eventsB).toContainEqual({ type: 'tx-reverted', kind: 'session-busy' });
       const c = runSession(sessionSpec('c'), depsFor(eventsC, TIMEOUT_EOA, 2_000));
       await new Promise((resolve) => setTimeout(resolve, 30));
-      // C must not have entered sendPrepared while A is still working.
+      // C must not have entered send while A is still working.
       expect(portsState.timeline.filter((line) => line.startsWith('send'))).toHaveLength(1);
       ledgerState.releaseFirstSend();
       const [outcomeA, outcomeC] = await Promise.all([a, c]);

@@ -36,6 +36,44 @@ const KINDS = Object.keys(KINDS_RECORD) as (TxErrorKind | RevertKind)[];
 // Durations are mechanism facts (the 24h faucet cooldown), not interpolated values.
 const KINDS_WITH_DURATION = new Set(['claim-too-soon']);
 
+// Every kind's dedicated copy entry, written out independently of tx-copy.ts's switch.
+function expectedTxErrorText(locale: 'en' | 'zh'): Record<TxErrorKind | RevertKind, string> {
+  const copy = getCopy(locale);
+  const errors = copy.wallet.errors;
+  return {
+    simulation: errors.simulation,
+    reverted: errors.reverted,
+    replaced: errors.replaced,
+    gas: errors.gas,
+    'out-of-gas': errors.outOfGas,
+    'wrong-network': copy.wallet.account.wrongNetworkBody,
+    'wallet-unsupported': copy.wallet.account.callsUnsupported,
+    'batch-reverted': errors.batch,
+    'kernel-error': errors.kernel,
+    'error-string': errors.reason,
+    panic: errors.panic,
+    'claim-too-soon': copy.faucet.claimedHint,
+    'psm-cap-exceeded': errors.psmCapExceeded,
+    'token-transfer-failed': errors.tokenTransferFailed,
+    'psm-dust': errors.psmDust,
+    'reserve-leg-unavailable': errors.reserveLegUnavailable,
+    'wallet-pending': errors.walletPending,
+    'session-busy': errors.sessionBusy,
+    network: errors.network,
+    unknown: errors.unknown,
+  };
+}
+
+// Kinds whose own line already names the recovery; every other classified quote failure is a
+// measured revert.
+const DIRECT_QUOTE_KINDS = new Set<TxErrorKind | RevertKind>([
+  'gas',
+  'network',
+  'wrong-network',
+  'wallet-pending',
+  'wallet-unsupported',
+]);
+
 describe('txErrorText', () => {
   it('covers every kind in both locales with single lines and no values', () => {
     for (const locale of ['en', 'zh'] as const) {
@@ -46,6 +84,15 @@ describe('txErrorText', () => {
         if (!KINDS_WITH_DURATION.has(kind)) {
           expect(line).not.toMatch(/[0-9]/);
         }
+      }
+    }
+  });
+
+  it('maps every kind to its dedicated copy entry in both locales', () => {
+    for (const locale of ['en', 'zh'] as const) {
+      const expected = expectedTxErrorText(locale);
+      for (const kind of KINDS) {
+        expect(txErrorText(locale, kind), `${locale}:${kind}`).toBe(expected[kind]);
       }
     }
   });
@@ -79,8 +126,25 @@ describe('gasQuoteFailureText', () => {
     expect(gasQuoteFailureText('en', 'reverted')).toBe(copy.verse.gasQuoteRevert);
   });
 
+  it('routes every kind to its direct line, revert copy, or the generic failure copy', () => {
+    for (const locale of ['en', 'zh'] as const) {
+      const copy = getCopy(locale);
+      expect(gasQuoteFailureText(locale, null)).toBe(copy.verse.gasQuoteFailed);
+      expect(gasQuoteFailureText(locale, 'unknown')).toBe(copy.verse.gasQuoteFailed);
+      for (const kind of KINDS) {
+        const expected =
+          kind === 'unknown'
+            ? copy.verse.gasQuoteFailed
+            : DIRECT_QUOTE_KINDS.has(kind)
+              ? txErrorText(locale, kind)
+              : copy.verse.gasQuoteRevert;
+        expect(gasQuoteFailureText(locale, kind), `${locale}:${kind}`).toBe(expected);
+      }
+    }
+  });
+
   it('localizes every branch', () => {
-    for (const kind of [null, 'unknown', 'gas', 'network', 'error-string'] as const) {
+    for (const kind of [null, ...KINDS] as const) {
       expect(gasQuoteFailureText('en', kind)).not.toBe(gasQuoteFailureText('zh', kind));
     }
   });

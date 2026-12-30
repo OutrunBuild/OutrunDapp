@@ -1,13 +1,33 @@
 // Same-machine SWR disk seed store: the graph repository's happy path already exercises a seed
 // round trip, but the store's own failure contract (corrupt file, missing directory, last write
 // wins, atomic rename) is only ever mocked elsewhere. These cases drive the real fs implementation.
-import { mkdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
+import {
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  utimesSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { deleteSeed, readSeed, writeSeed } from '../../../lib/data/persisted-swr';
+
+const fsSpy = vi.hoisted(() => ({ renames: [] as Array<[string, string]> }));
+vi.mock('node:fs', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:fs')>();
+  return {
+    ...actual,
+    renameSync: (from: string, to: string) => {
+      fsSpy.renames.push([from, to]);
+      actual.renameSync(from, to);
+    },
+  };
+});
 
 const DIR = join(tmpdir(), 'outrun-dapp-swr');
 let seq = 0;
@@ -53,13 +73,23 @@ describe('persisted-swr (same-machine disk seed store)', () => {
   });
 
   it('never leaves a half-written file behind (tmp + rename)', () => {
+    fsSpy.renames.length = 0;
     const ns = freshNamespace();
     writeSeed(ns, 'verse', 0, { v: 0 });
     for (let i = 1; i <= 20; i++) writeSeed(ns, 'verse', i, { v: i });
-    const parsed = JSON.parse(readFileSync(join(DIR, `${ns}.json`), 'utf8')) as {
+    const file = join(DIR, `${ns}.json`);
+    const parsed = JSON.parse(readFileSync(file, 'utf8')) as {
       verse: { at: number; value: { v: number } };
     };
     expect(parsed.verse).toEqual({ at: 20, value: { v: 20 } });
+    expect(fsSpy.renames).toHaveLength(21);
+    for (const [from, to] of fsSpy.renames) {
+      expect(from).toBe(`${file}.${process.pid}.tmp`);
+      expect(to).toBe(file);
+    }
+    expect(
+      readdirSync(DIR).filter((name) => name.startsWith(`${ns}.json.`) && name.endsWith('.tmp')),
+    ).toEqual([]);
   });
 
   it('drops a seed older than the caller max age instead of returning it', () => {

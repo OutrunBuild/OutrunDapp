@@ -5,29 +5,11 @@
 // deadline instead of converging in one or two polls.
 import { describe, expect, it, vi } from 'vitest';
 
+import { makeGraphRepo, seedMock } from '../../support/graph-test-harness';
 import { buildGraphRepository } from '../../../lib/data/graph/graph-repository';
 import type { GraphPort, GraphResponse } from '../../../lib/data/graph/graph-port';
-import { resolveOutrunChain } from '../../../lib/web3/chains';
 
-const seedMock = vi.hoisted(() => ({
-  readSeed: vi.fn(() => null),
-  writeSeed: vi.fn(),
-  deleteSeed: vi.fn(),
-  deleteSeedsMatching: vi.fn(),
-}));
 vi.mock('../../../lib/data/persisted-swr', () => seedMock);
-
-const ENV = {
-  ALCHEMY_KEY_ARB_SEPOLIA: 'k',
-  INFURA_KEY_ARB_SEPOLIA: 'k',
-  ALCHEMY_KEY_BASE_SEPOLIA: 'k',
-  INFURA_KEY_BASE_SEPOLIA: 'k',
-  ALCHEMY_KEY_BSC_TESTNET: 'k',
-  INFURA_KEY_BSC_TESTNET: 'k',
-  SUBGRAPH_ENDPOINT_ARB_SEPOLIA: 'https://api.thegraph.com/deployments/id/arb',
-  SUBGRAPH_ENDPOINT_BASE_SEPOLIA: 'https://api.thegraph.com/deployments/id/base',
-  SUBGRAPH_ENDPOINT_BSC_TESTNET: 'https://api.thegraph.com/deployments/id/bnb',
-};
 
 class RecordingPort implements GraphPort {
   endpoint: string | null = null;
@@ -43,14 +25,7 @@ class RecordingPort implements GraphPort {
   }
 }
 
-const make = (port: GraphPort) =>
-  buildGraphRepository(
-    port,
-    (chainId) => resolveOutrunChain(chainId, ENV),
-    60_000,
-    () => 0,
-    null,
-  );
+const make = (port: GraphPort) => makeGraphRepo(buildGraphRepository, port);
 
 describe('getIndexedBlock meta document', () => {
   it('sends a wrapped `query` document — the gateway rejects bare selection sets', async () => {

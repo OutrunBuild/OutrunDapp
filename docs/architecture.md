@@ -123,7 +123,7 @@ TypeScript 采用双编译器布局：package manager 以 `typescript7: npm:type
 
 Next.js 16 production build 必须在 `next.config.ts` 显式保持 `experimental.useTypeScriptCli: true`，让 `next build` 调用项目 `.bin/tsc`（`vendor/typescript-bridge` 的 bin，转发 `typescript7` 的 TS 7 CLI）；禁止设置 `useTypeScriptCli: false` 或 `typescript.ignoreBuildErrors: true`。因此 Next build 与独立 `pnpm exec tsc --noEmit` 使用同一个 TS 7 编译器，普通包名 `typescript` 的 TS 6 API 只供 typescript-eslint typed lint 使用。
 
-Node.js `26.15.1` 是本地、CI 与自托管 VPS 的精确 pin（Lithium LTS 线），这些环境都通过根目录 `.node-version` 使用该 patch。Vercel 项目选择平台支持的 `26.x`，构建证据必须记录实际 `process.version`，不得把平台自动滚动 patch 写成 `26.15.1`。Node 26 不再随 Node 分发 Corepack；工具链固定的是 pnpm 本身：所有环境用 npm `--ignore-scripts` 安装固定版本 `pnpm@12.30.1`，pnpm 12 读取 `packageManager` 自行切到该版本并把它记入 `pnpm-lock.yaml` 的 `packageManagerDependencies`（frozen install 会因 pnpm 版本不一致而拒绝）。`node scripts/bootstrap-pnpm.mjs` 提供无依赖的 bootstrap 与 `--check-only` 校验，可用于 Vercel Install Command、部署脚本或 CI；所有环境都必须执行 frozen install。本地/CI/自托管检查入口为 `node scripts/check-runtime.mjs --strict`。
+Node.js `26.15.1` 是本地、CI 与自托管 VPS 的精确 pin（Lithium LTS 线），这些环境都通过根目录 `.node-version` 使用该 patch。Vercel 项目选择平台支持的 `26.x`，构建证据必须记录实际 `process.version`，不得把平台自动滚动 patch 写成 `26.15.1`。Node 26 不再随 Node 分发 Corepack；工具链固定的是 pnpm 本身：所有环境用 npm `--ignore-scripts` 安装固定版本 `pnpm@12.30.1`，pnpm 12 读取 `packageManager` 自行切到该版本并把它记入 `pnpm-lock.yaml` 的 `packageManagerDependencies`（frozen install 会因 pnpm 版本不一致而拒绝）。`node scripts/bootstrap-pnpm.mjs` 提供无依赖的 bootstrap 与 `--check-only` 校验，可用于 Vercel Install Command、部署脚本或 CI；pnpm 版本统一由 `scripts/pnpm-pin.mjs` 从 `packageManager` fail-loud 解析（缺失/不可解析直接失败，不回落硬编码版本）；所有环境都必须执行 frozen install。本地/CI/自托管检查入口为 `node scripts/check-runtime.mjs --strict`。
 
 ## 4. 应用结构与状态边界
 
@@ -140,7 +140,7 @@ subgraph/            事件索引 schema、mapping 和 data source template
 tests/               unit、integration、e2e 和 visual
 ```
 
-仓库根目录的运行时控制文件为 `.node-version`、`pnpm-workspace.yaml`、`.prettierrc.json`、`.prettierignore`、`scripts/bootstrap-pnpm.mjs` 和 `scripts/check-runtime.mjs`；它们与 `package.json` 的 `engines`/`packageManager` 字段共同构成可执行的环境与安全策略契约，不属于业务模块目录。`pnpm-workspace.yaml` 必须包含当前根 package、subgraph 与双编译器桥包（`packages: ['.', 'subgraph', 'vendor/typescript-bridge']`）并将 `@typescript/old` override 固定为 `npm:typescript@6.0.3`；pnpm 12 的供应链策略内置最小发布龄（1440 分钟），安装时会把低于该龄的包写入 `minimumReleaseAgeExclude`；仍在发布龄内的条目必须保留，手工删除会让 frozen install 报 `ERR_PNPM_MINIMUM_RELEASE_AGE_VIOLATION`；已过龄条目在后续 `pnpm add/update/remove` 写入新 lockfile 时按 `minimumReleaseAgeExcludePrune` 清理，当前保留实际仍在校验期内的两项即可。
+仓库根目录的运行时控制文件为 `.node-version`、`pnpm-workspace.yaml`、`.prettierrc.json`、`.prettierignore`、`scripts/bootstrap-pnpm.mjs`、`scripts/check-runtime.mjs` 和 `scripts/pnpm-pin.mjs`；它们与 `package.json` 的 `engines`/`packageManager` 字段共同构成可执行的环境与安全策略契约，不属于业务模块目录。`pnpm-workspace.yaml` 必须包含当前根 package、subgraph 与双编译器桥包（`packages: ['.', 'subgraph', 'vendor/typescript-bridge']`）并将 `@typescript/old` override 固定为 `npm:typescript@6.0.3`；pnpm 12 的供应链策略内置最小发布龄（1440 分钟），安装时会把低于该龄的包写入 `minimumReleaseAgeExclude`；仍在发布龄内的条目必须保留，手工删除会让 frozen install 报 `ERR_PNPM_MINIMUM_RELEASE_AGE_VIOLATION`；已过龄条目在后续 `pnpm add/update/remove` 写入新 lockfile 时按 `minimumReleaseAgeExcludePrune` 清理，当前保留实际仍在校验期内的两项即可。
 
 状态所有权固定如下：
 

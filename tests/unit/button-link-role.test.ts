@@ -31,7 +31,6 @@ describe('Button link-rendered role', () => {
     const html = renderAnchor();
     expect(html.startsWith('<a ')).toBe(true);
     expect(html).toContain('data-slot="button"');
-    expect(html).not.toContain('button-plate');
   });
 
   it('keeps the button role for non-href render targets (whole-row hit layers)', () => {

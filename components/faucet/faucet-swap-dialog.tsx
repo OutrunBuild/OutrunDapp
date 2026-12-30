@@ -103,15 +103,10 @@ export function FaucetSwapDialog({ locale, swap }: { locale: Locale; swap: Fauce
   // (personal values never ride the SSR path — the server carries accountless
   // values only). In flight / failed → null → AmountField '--' (null-不渲染); disconnected → the
   // server-passed accountless value (0; the server path carries no account balances).
-  const [balances, setBalances] = useState<{ uAsset: number; reserve: number } | null>(null)
-  // Token decimals resolved with the balances read: the exact receive quote needs them.
-  const [tokenDecimals, setTokenDecimals] = useState<{ uAsset: number; reserve: number } | null>(
-    null,
-  )
   // Both PSM legs' contracts (read beside the balances; the receipt echo prices its rows)
   const [tokenAddresses, setTokenAddresses] = useState<{ uAsset: Hex; reserve: Hex } | null>(null)
-  // Exact wallet balances (raw base units + decimals): the gate/Max/balance display reads
-  // these — the float `balances` above is the fallback while the exact probe is unlanded.
+  // Exact wallet balances (raw base units + decimals): the single probe result the gate/Max/
+  // balance display, the exact quote and the receipt echo derive from.
   const [exactBalances, setExactBalances] = useState<{
     uAsset: { base: bigint; decimals: number }
     reserve: { base: bigint; decimals: number }
@@ -123,8 +118,18 @@ export function FaucetSwapDialog({ locale, swap }: { locale: Locale; swap: Fauce
   // Exact quote when the chain wads + decimals landed (Get = mint, Back = redeem); the SSR
   // `swap` wads feed the ratio math until then (and the displayed fee percent).
   const feeWad = mode === 'get' ? swap.feeInWad : swap.feeOutWad
-  const payDecimals = tokenDecimals == null ? null : mode === 'get' ? tokenDecimals.reserve : tokenDecimals.uAsset
-  const outDecimals = tokenDecimals == null ? null : mode === 'get' ? tokenDecimals.uAsset : tokenDecimals.reserve
+  const payDecimals =
+    exactBalances == null
+      ? null
+      : mode === 'get'
+        ? exactBalances.reserve.decimals
+        : exactBalances.uAsset.decimals
+  const outDecimals =
+    exactBalances == null
+      ? null
+      : mode === 'get'
+        ? exactBalances.uAsset.decimals
+        : exactBalances.reserve.decimals
   // Sub-unit typed amounts (they parse to 0n base units of the paying token) fail valid and
   // never arm the CTA — the verse trade dialogs' shared predicate; with the exact
   // probe unlanded the float half decides and execution re-checks against fresh decimals.
@@ -146,11 +151,11 @@ export function FaucetSwapDialog({ locale, swap }: { locale: Locale; swap: Fauce
     return formatBaseUnits(payout, outDecimals, locale)
   })()
   const feePercentText =
-    feeWad != null
-      ? formatWadPercent(BigInt(feeWad), locale)
-      : fee != null
-        ? formatPercent(fee * 100, locale)
-        : null
+    feeWad != null ? formatWadPercent(BigInt(feeWad), locale) : formatPercent(fee * 100, locale)
+  const rateText =
+    mode === 'get'
+      ? `1 ${swap.reserveSymbol} = 1 ${uAssetLabel}`
+      : `1 ${uAssetLabel} = 1 ${swap.reserveSymbol}`
 
   // Confirmed swap re-read key: bumped only on a confirmed write, so only the post-trade
   // refresh re-runs the balances effect — never a full reset, never on every render.
@@ -178,8 +183,6 @@ export function FaucetSwapDialog({ locale, swap }: { locale: Locale; swap: Fauce
         : `${pageChainId}:${center.address}`
     if (balanceScopeRef.current !== balanceScope) {
       balanceScopeRef.current = balanceScope
-      setBalances(null)
-      setTokenDecimals(null)
       setExactBalances(null)
     }
     if (!open || !liveBalances || pageChainId == null || center.address == null) return
@@ -203,7 +206,7 @@ export function FaucetSwapDialog({ locale, swap }: { locale: Locale; swap: Fauce
         readErc20Meta(reader, token),
       ])
       const base = BigInt(String(raw))
-      return { value: Number(formatUnits(base, decimals)), base, decimals }
+      return { base, decimals }
     }
     void (async () => {
       try {
@@ -227,9 +230,6 @@ export function FaucetSwapDialog({ locale, swap }: { locale: Locale; swap: Fauce
         if (cancelled) return
         // Balances land before the headroom read settles: a slow cap read must not hold the
         // balance gate hostage (the CTA would stay disabled on an unknown balance).
-        setBalances({ uAsset: myUAsset.value, reserve: myReserve.value })
-        setTokenDecimals({ uAsset: myUAsset.decimals, reserve: myReserve.decimals })
-        // The receipt echo needs both legs' contracts — read here already, just never stored.
         setTokenAddresses({ uAsset, reserve })
         setExactBalances({
           uAsset: { base: myUAsset.base, decimals: myUAsset.decimals },
@@ -247,13 +247,6 @@ export function FaucetSwapDialog({ locale, swap }: { locale: Locale; swap: Fauce
   }, [open, liveBalances, pageChainId, center.address, swap.uAssetSymbol, settledTick])
 
   const fallbackBalance = mode === 'get' ? swap.myReserve : swap.myUAsset
-  const balance = !liveBalances
-    ? fallbackBalance
-    : balances == null
-      ? null
-      : mode === 'get'
-        ? balances.reserve
-        : balances.uAsset
   const exactBalance = !liveBalances
     ? null
     : exactBalances == null
@@ -261,16 +254,29 @@ export function FaucetSwapDialog({ locale, swap }: { locale: Locale; swap: Fauce
       : mode === 'get'
         ? exactBalances.reserve
         : exactBalances.uAsset
+  const balance = !liveBalances
+    ? fallbackBalance
+    : exactBalance == null
+      ? null
+      : Number(formatUnits(exactBalance.base, exactBalance.decimals))
 
   // Submit gate: the same shared predicate as AmountField's error row (over-balance) plus
   // the unknown-balance block; the mint direction also refuses an amount whose fee-net
   // output exceeds the execution chain's remaining stockCap headroom.
   const amountGate = evaluateAmountBalance(amount, balance, exactBalance)
   const overMintCap = chainHeadroom != null && mintOutBase != null && mintOutBase > chainHeadroom
+  // One source of truth for the displayed cap: once the execution-chain probe lands it wins
+  // over the faucet config chain's SSR swap.headroom (the same number the mint gate uses).
+  const headroomText =
+    chainHeadroom != null
+      ? formatBaseUnits(chainHeadroom, 18, locale)
+      : swap.headroom == null
+        ? null
+        : formatAmount(swap.headroom, locale)
   const psmLabels = {
     paySymbol,
     outSymbol,
-    feeText: fee != null ? `${formatPercent(fee * 100, locale)}%` : '—',
+    feeText: `${formatPercent(fee * 100, locale)}%`,
   }
   // Layer 2: build this swap (and measure its fee) while the draft is still. The click on
   // the same draft reuses the product; anything else builds at click time as before.
@@ -292,9 +298,7 @@ export function FaucetSwapDialog({ locale, swap }: { locale: Locale; swap: Fauce
     chainId: pageChainId != null ? executionChainId(pageChainId) : null,
     provider: activeProvider,
     build: async () => {
-      const prepared = await psm.prepare(mode === 'get' ? 'mint' : 'redeem', amount, psmLabels, {
-        previewQuote: false,
-      })
+      const prepared = await psm.prepare(mode === 'get' ? 'mint' : 'redeem', amount, psmLabels)
       if (prepared != null) psm.confirm.prewarm(prepared.spec)
       return prepared
     },
@@ -320,12 +324,9 @@ export function FaucetSwapDialog({ locale, swap }: { locale: Locale; swap: Fauce
     rows: [
       {
         label: copy.rate,
-        value:
-          mode === 'get'
-            ? `1 ${swap.reserveSymbol} = 1 ${uAssetLabel}`
-            : `1 ${uAssetLabel} = 1 ${swap.reserveSymbol}`,
+        value: rateText,
       },
-      ...(feePercentText != null ? [{ label: copy.fee, value: `${feePercentText}%` }] : []),
+      { label: copy.fee, value: `${feePercentText}%` },
     ],
   }
 
@@ -377,24 +378,18 @@ export function FaucetSwapDialog({ locale, swap }: { locale: Locale; swap: Fauce
             [
               copy.rate,
               <span key="rate" data-numeric>
-                {mode === 'get'
-                  ? `1 ${swap.reserveSymbol} = 1 ${uAssetLabel}`
-                  : `1 ${uAssetLabel} = 1 ${swap.reserveSymbol}`}
+                {rateText}
               </span>,
             ],
             [
               copy.fee,
-              feePercentText == null ? (
-                '--'
-              ) : (
-                <span key="fee" data-numeric>
-                  {feePercentText}%
-                </span>
-              ),
+              <span key="fee" data-numeric>
+                {feePercentText}%
+              </span>,
             ],
             [
               copy.youReceive,
-              valid && fee != null ? (
+              valid ? (
                 <span key="receive" data-numeric>
                   {exactReceive ?? formatAmount(parsed * (1 - fee), locale)} {outSymbol}
                 </span>
@@ -408,11 +403,11 @@ export function FaucetSwapDialog({ locale, swap }: { locale: Locale; swap: Fauce
               ? ([
                   [
                     copy.headroom,
-                    swap.headroom == null ? (
+                    headroomText == null ? (
                       '--'
                     ) : (
                       <span key="headroom" data-numeric>
-                        {formatAmount(swap.headroom, locale)} {uAssetLabel}
+                        {headroomText} {uAssetLabel}
                       </span>
                     ),
                   ],
@@ -428,44 +423,26 @@ export function FaucetSwapDialog({ locale, swap }: { locale: Locale; swap: Fauce
             // Echo legs ride the click-time deal: the receipt's Transfers replace the quoted
             // pay/receive figures once it resolves (address + decimals already probed).
             const eoa = center.address as Hex | null
-            const payEcho =
-              eoa != null && tokenAddresses != null && tokenDecimals != null
-                ? mode === 'get'
-                  ? {
-                      eoa,
-                      token: tokenAddresses.reserve,
-                      side: 'out' as const,
-                      decimals: tokenDecimals.reserve,
-                    }
-                  : {
-                      eoa,
-                      token: tokenAddresses.uAsset,
-                      side: 'out' as const,
-                      decimals: tokenDecimals.uAsset,
-                    }
-                : undefined
-            const receiveEcho =
-              eoa != null && tokenAddresses != null && tokenDecimals != null
-                ? mode === 'get'
-                  ? {
-                      eoa,
-                      token: tokenAddresses.uAsset,
-                      side: 'in' as const,
-                      decimals: tokenDecimals.uAsset,
-                    }
-                  : {
-                      eoa,
-                      token: tokenAddresses.reserve,
-                      side: 'in' as const,
-                      decimals: tokenDecimals.reserve,
-                    }
-                : undefined
+            let payEcho: TxSuccessEcho | undefined
+            let receiveEcho: TxSuccessEcho | undefined
+            if (eoa != null && tokenAddresses != null && exactBalances != null) {
+              const payLeg =
+                mode === 'get'
+                  ? { token: tokenAddresses.reserve, decimals: exactBalances.reserve.decimals }
+                  : { token: tokenAddresses.uAsset, decimals: exactBalances.uAsset.decimals }
+              const receiveLeg =
+                mode === 'get'
+                  ? { token: tokenAddresses.uAsset, decimals: exactBalances.uAsset.decimals }
+                  : { token: tokenAddresses.reserve, decimals: exactBalances.reserve.decimals }
+              payEcho = { eoa, token: payLeg.token, side: 'out', decimals: payLeg.decimals }
+              receiveEcho = { eoa, token: receiveLeg.token, side: 'in', decimals: receiveLeg.decimals }
+            }
             setDeal({
               pay: formatAmount(parsed, locale),
               paySymbol,
               receive:
                 exactReceive ??
-                (valid ? formatAmount(parsed * (1 - (fee ?? 0)), locale) : amount),
+                (valid ? formatAmount(parsed * (1 - fee), locale) : amount),
               outSymbol,
               payEcho,
               receiveEcho,
@@ -484,7 +461,7 @@ export function FaucetSwapDialog({ locale, swap }: { locale: Locale; swap: Fauce
                   psmLabels,
                   // The host already derived the receive preview at click time, so the shared
                   // review keeps the click path read-free.
-                  { previewQuote: false, resolvePrepared: () => prewarm.resolve() },
+                  { resolvePrepared: () => prewarm.resolve() },
                 )
               } finally {
                 setArming(false)

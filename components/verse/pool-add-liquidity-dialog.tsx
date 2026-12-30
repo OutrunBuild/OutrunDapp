@@ -12,8 +12,7 @@ import { useEnsureExecutionChain } from '../global/use-execution-chain'
 import { ActionDialogShell, DialogCta } from '../global/action-dialogs'
 import { useTxCenter, useClearOnConfirmed, type WriteSpec } from '../global/use-tx-center'
 import { useTxConfirm, TxConfirmDialog, type ConfirmReview } from '../global/tx-confirm-dialog'
-import { TxProgressDialog } from '../global/tx-progress-dialog'
-import { TxSuccessDialog, type TxSuccessRow } from '../global/tx-success-dialog'
+import type { TxSuccessRow } from '../global/tx-success-dialog'
 import { useTxSuccessGate } from '../global/use-tx-success'
 import {
   readAllowances,
@@ -36,9 +35,14 @@ import { formatUnits, type Hex } from 'viem'
 import { toBaseUnits } from '@/lib/web3/base-units'
 import { SwapSettings } from '../global/swap-settings'
 import { formatAmount } from '../global/signal-ui'
-import { AMOUNT_MAX_CHARS, amountToInputString, derivedAmountToInputString, sanitizeAmount, trimFractionZeros, typedAmountPositive } from '../global/amount-input'
+import { AMOUNT_MAX_CHARS, amountToInputString, evaluateAmountBalance, sanitizeAmount, trimFractionZeros, typedAmountPositive } from '../global/amount-input'
 import { fmtTokenAmount, fmtTokenAmountExact, fmtUsd } from '../global/amount-format'
-import { getSlippageIssue, slippageToNumber } from '../global/slippage-input'
+import {
+  deadlineSeconds,
+  getSlippageIssue,
+  isDeadlineValid,
+  slippageToNumber,
+} from '../global/slippage-input'
 import { parseVerseIdParam } from '../global/routes'
 import { useVerseExecChain } from './view-exec-chain'
 import { usePoolLiveRatio } from './pool-live-ratio'
@@ -46,6 +50,86 @@ import { Button } from '@/components/ui/button'
 import { Dialog, DialogTrigger } from '@/components/ui/dialog'
 import { FieldError } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
+import { useSettleTick } from './verse-safe-a-settle-tick'
+import { isExecutionReady } from './verse-safe-a-execution-ready'
+import { linkedAmountInput } from './verse-safe-a-linked-amount'
+import { poolReferenceValues } from './verse-safe-a-pool-reference'
+import { TxFeedbackDialogs } from './verse-safe-a-tx-feedback-dialogs'
+
+function PoolSideField({
+  locale,
+  symbol,
+  balanceLabel,
+  maxLabel,
+  value,
+  exact,
+  balance,
+  ariaLabel,
+  over,
+  usd,
+  onChange,
+}: {
+  locale: Locale
+  symbol: string
+  balanceLabel: string
+  maxLabel: string
+  value: string
+  exact: { base: bigint; decimals: number } | null
+  balance: number | null
+  ariaLabel: string
+  over: boolean
+  usd: string | null
+  onChange: (raw: string) => void
+}) {
+  return (
+    <div className="swap-panel__field">
+      <div className="swap-panel__field-head">
+        <span>{symbol}</span>
+        <span className="swap-panel__balance">
+          {balanceLabel}:{' '}
+          {exact != null ? (
+            <span data-numeric>{fmtTokenAmountExact(exact.base, exact.decimals, locale)}</span>
+          ) : balance == null ? (
+            '--'
+          ) : (
+            <span data-numeric>{formatAmount(balance, locale)}</span>
+          )}
+          <button
+            type="button"
+            className="swap-panel__max"
+            disabled={exact != null ? exact.base === 0n : balance == null || balance <= 0}
+            onClick={() =>
+              onChange(
+                exact != null
+                  ? trimFractionZeros(formatUnits(exact.base, exact.decimals))
+                  : amountToInputString(balance ?? 0),
+              )
+            }
+          >
+            {maxLabel}
+          </button>
+        </span>
+      </div>
+      <div className="swap-panel__field-row">
+        <Input
+          className="numeric-input"
+          data-numeric
+          inputMode="decimal"
+          placeholder="0.00"
+          value={value}
+          maxLength={AMOUNT_MAX_CHARS}
+          onChange={(event) => onChange(sanitizeAmount(event.target.value))}
+          aria-label={ariaLabel}
+          aria-invalid={over || undefined}
+        />
+        <div className="swap-panel__token">
+          <strong>{symbol}</strong>
+        </div>
+      </div>
+      {usd != null ? <span className="swap-panel__field-usd">≈ ${usd}</span> : null}
+    </div>
+  )
+}
 
 /**
  * Add Liquidity dialog (the Liquidity pool card's Add button; functional structure same as the
@@ -139,6 +223,7 @@ export function PoolAddLiquidityDialog({
   // numeric derivation goes through slippageToNumber
   const [slippageText, setSlippageText] = useState('0.5')
   const [deadlineText, setDeadlineText] = useState('10')
+  const deadlineValid = isDeadlineValid(deadlineText)
   const [rateInverted, setRateInverted] = useState(false)
   // Which field the user typed last: the live ratio refresh re-derives the OTHER side only.
   const lastEdited = useRef<'base' | 'quote' | null>(null)
@@ -170,14 +255,7 @@ export function PoolAddLiquidityDialog({
   }, [successOpen, receipt, addSettlement])
 
   // Wallet-provider supply-side balances; re-reads when an add confirms here.
-  const [settleTick, setSettleTick] = useState(0)
-  const prevDisplayRef = useRef<string | null>(null)
-  useEffect(() => {
-    if (tx.display === 'confirmed' && prevDisplayRef.current !== 'confirmed') {
-      setSettleTick((tick) => tick + 1)
-    }
-    prevDisplayRef.current = tx.display
-  }, [tx.display])
+  const [settleTick] = useSettleTick(tx.display)
   const live = useVerseBalances({ verseId, chainId: viewChain, refreshKey: settleTick })
 
   // Supply-side balances: main pool=memecoin/uAsset, POL/uAsset=POL/uAsset, PT pools=PT/+ (uAsset or POL)
@@ -201,24 +279,9 @@ export function PoolAddLiquidityDialog({
         : (live?.exact.pt ?? null)
   const quoteExact =
     pool.pool === 'pt-pol' ? (live?.exact.pol ?? null) : (live?.exact.uAsset ?? null)
-  // POL/uAsset pool market price reference (shared by the POL side's ≈$ conversion and the PT/POL pool's quote side)
-  const polPrice = pol?.marketPricePerPol ?? null
-  // LP name = same pair scope as the pool card + LP suffix (the v4 position system has no ERC20
-  // LP naming source of truth;
-  // display-layer naming follows industry convention; each of the four pools gets its own name)
-  // An empty quote symbol (unresolved raise asset) renders the base side alone — no "X/ LP" wreckage
-  const lpSymbol = `${pool.quoteSymbol ? `${pool.baseSymbol}/${pool.quoteSymbol}` : pool.baseSymbol} LP`
-  // 1 base = ratio quote. The two PT pools use anchor-rate derived references (never
-  // non-linked/'--'): 1 PT = uAssetPerPol uAsset (fixed redemption rate);
-  // the PT/POL pool then converts via the POL/uAsset market price: 1 PT = uAssetPerPol÷marketPricePerPol POL
-  const ptAnchorRatio =
-    pol != null && pol.marketPricePerPol != null && pol.marketPricePerPol > 0
-      ? pool.pool === 'pt-uasset'
-        ? pol.uAssetPerPol
-        : pol.uAssetPerPol / pol.marketPricePerPol
-      : null
-  const ratio =
-    pool.pool === 'main' ? price : pool.pool === 'pol-uasset' ? polPrice : ptAnchorRatio
+  // Shared pool reference values: POL/uAsset market price, LP pair scope name, and the
+  // anchor-rate derived ratio (1 base = ratio quote).
+  const { polPrice, lpSymbol, ratio } = poolReferenceValues(pool, pol, price)
   // The reference ratio above is page data (SSR/indexer snapshot). The router settles at the
   // pool's CURRENT ratio, so the form reads it live while connected; the reference is the
   // fallback for disconnected builds and empty pools that cannot quote yet.
@@ -238,30 +301,26 @@ export function PoolAddLiquidityDialog({
     const base = Number(baseRef.current)
     const quote = Number(quoteRef.current)
     if (lastEdited.current === 'base' && Number.isFinite(base) && base > 0) {
-      setQuoteAmount(
-        derivedAmountToInputString(base * activeRatio, quoteExact?.decimals ?? 18),
-      )
+      setQuoteAmount(linkedAmountInput('multiply', base, activeRatio, quoteExact?.decimals ?? 18))
     } else if (lastEdited.current === 'quote' && Number.isFinite(quote) && quote > 0) {
-      setBaseAmount(
-        derivedAmountToInputString(quote / activeRatio, baseExact?.decimals ?? 18),
-      )
+      setBaseAmount(linkedAmountInput('divide', quote, activeRatio, baseExact?.decimals ?? 18))
     }
   }, [activeRatio, baseExact?.decimals, quoteExact?.decimals])
   const baseVal = Number(baseAmount)
   const quoteVal = Number(quoteAmount)
   const valid = typedAmountPositive(baseAmount, baseExact) && typedAmountPositive(quoteAmount, quoteExact)
-  const baseOver =
-    baseExact != null
-      ? Number.isFinite(baseVal) && toBaseUnits(baseAmount, baseExact.decimals) > baseExact.base
-      : baseBalance != null && baseVal > baseBalance
-  const quoteOver =
-    quoteExact != null
-      ? Number.isFinite(quoteVal) && toBaseUnits(quoteAmount, quoteExact.decimals) > quoteExact.base
-      : quoteBalance != null && quoteVal > quoteBalance
   // Both balance reads missing on a leg (probe not landed/failed and no reference): the amount
   // cannot be validated, so the CTA stays closed — submitting would only revert on-chain for gas.
-  const baseUnknown = baseExact == null && baseBalance == null
-  const quoteUnknown = quoteExact == null && quoteBalance == null
+  const { overBalance: baseOver, balanceUnknown: baseUnknown } = evaluateAmountBalance(
+    baseAmount,
+    baseBalance,
+    baseExact,
+  )
+  const { overBalance: quoteOver, balanceUnknown: quoteUnknown } = evaluateAmountBalance(
+    quoteAmount,
+    quoteBalance,
+    quoteExact,
+  )
   // The router settles only the ratio-matched part of each side and refunds the rest. The
   // displayed pair is the settled pair (the linked side already follows the live ratio; this
   // also covers a manually typed, over-supplied pair).
@@ -278,11 +337,7 @@ export function PoolAddLiquidityDialog({
       : null
   // Pool side → token resolution (main=[memecoin,uAsset], pol-uasset=[POL,uAsset],
   // pt-uasset=[PT,uAsset], pt-pol=[PT,POL]); PT via splitter view.
-  const executionReady =
-    center.source === 'real' &&
-    connected &&
-    center.address != null &&
-    verseId != null
+  const executionReady = isExecutionReady(center, verseId)
 
   type AddPrepared = {
     spec: WriteSpec
@@ -304,7 +359,7 @@ export function PoolAddLiquidityDialog({
     const provider = getActiveEip1193Provider()
     const eoa = center.address as Hex | null
     const chainId = execChain
-    if (!provider || !eoa || chainId == null || verseId == null) return null
+    if (!provider || !eoa || chainId == null || verseId == null || !deadlineValid) return null
     try {
       // The session static half was warmed when this dialog opened. One executable chain: a
       // provider answering another chain is refused (VerseChainError), never silently read —
@@ -338,7 +393,7 @@ export function PoolAddLiquidityDialog({
       const baseDesired = toBaseUnits(baseAmount, baseDecimals)
       const quoteDesired = toBaseUnits(quoteAmount, quoteDecimals)
       const slippageBps = Math.round(slippage * 100)
-      const deadlineSecs = BigInt(Math.floor(Date.now() / 1000) + (Number(deadlineText) || 10) * 60)
+      const deadlineSecs = deadlineSeconds(deadlineText)
       // Uniswap v4 currency order: currency0 < currency1.
       const sorted = baseToken.toLowerCase() < quoteToken.toLowerCase()
       const settlement: AddSettlement = {
@@ -458,7 +513,7 @@ export function PoolAddLiquidityDialog({
   async function startAddReview(
     resolvePrepared?: (caller?: PrewarmBuildCaller) => Promise<AddPrepared | null>,
   ): Promise<void> {
-    if (!executionReady || !valid || baseOver || quoteOver || baseUnknown || quoteUnknown || slippageIssue != null || resolving) return
+    if (!executionReady || !valid || baseOver || quoteOver || baseUnknown || quoteUnknown || slippageIssue != null || !deadlineValid || resolving) return
     // Click-time snapshot painted before the build: the settled pair and its receipt scope
     // replace it once a spec is ready.
     setSettled(null)
@@ -523,6 +578,7 @@ export function PoolAddLiquidityDialog({
       !baseUnknown &&
       !quoteUnknown &&
       slippageIssue == null &&
+      deadlineValid &&
       !arming &&
       !resolving &&
       !confirm.preparing &&
@@ -569,7 +625,9 @@ export function PoolAddLiquidityDialog({
     if (activeRatio == null || activeRatio <= 0) return
     const value = Number(raw)
     setQuoteAmount(
-      value > 0 ? derivedAmountToInputString(value * activeRatio, quoteExact?.decimals ?? 18) : '',
+      value > 0
+        ? linkedAmountInput('multiply', value, activeRatio, quoteExact?.decimals ?? 18)
+        : '',
     )
   }
   const onQuoteInput = (raw: string) => {
@@ -578,7 +636,9 @@ export function PoolAddLiquidityDialog({
     if (activeRatio == null || activeRatio <= 0) return
     const value = Number(raw)
     setBaseAmount(
-      value > 0 ? derivedAmountToInputString(value / activeRatio, baseExact?.decimals ?? 18) : '',
+      value > 0
+        ? linkedAmountInput('divide', value, activeRatio, baseExact?.decimals ?? 18)
+        : '',
     )
   }
 
@@ -658,98 +718,32 @@ export function PoolAddLiquidityDialog({
       >
 
           <span className="pol-mint__label">{copy.mintSupply}</span>
-          <div className="swap-panel__field">
-            <div className="swap-panel__field-head">
-              <span>{pool.baseSymbol}</span>
-                <span className="swap-panel__balance">
-                  {copy.balance}:{' '}
-                  {baseExact != null ? (
-                    <span data-numeric>{fmtTokenAmountExact(baseExact.base, baseExact.decimals, locale)}</span>
-                  ) : baseBalance == null ? (
-                    '--'
-                  ) : (
-                    <span data-numeric>{formatAmount(baseBalance, locale)}</span>
-                  )}
-                  <button
-                    type="button"
-                    className="swap-panel__max"
-                    disabled={baseExact != null ? baseExact.base === 0n : baseBalance == null || baseBalance <= 0}
-                    onClick={() =>
-                      onBaseInput(
-                        baseExact != null
-                          ? trimFractionZeros(formatUnits(baseExact.base, baseExact.decimals))
-                          : amountToInputString(baseBalance ?? 0),
-                      )
-                    }
-                  >
-                    {copy.max}
-                  </button>
-                </span>
-            </div>
-            <div className="swap-panel__field-row">
-              <Input
-                className="numeric-input"
-                data-numeric
-                inputMode="decimal"
-                placeholder="0.00"
-                value={baseAmount}
-                maxLength={AMOUNT_MAX_CHARS}
-                onChange={(event) => onBaseInput(sanitizeAmount(event.target.value))}
-                aria-label={`${copy.addLiquidityDialogTitle} ${pool.baseSymbol}`}
-                aria-invalid={baseOver || undefined}
-              />
-              <div className="swap-panel__token">
-                <strong>{pool.baseSymbol}</strong>
-              </div>
-            </div>
-            {baseUsd != null ? <span className="swap-panel__field-usd">≈ ${baseUsd}</span> : null}
-          </div>
-          <div className="swap-panel__field">
-            <div className="swap-panel__field-head">
-              <span>{pool.quoteSymbol}</span>
-              <span className="swap-panel__balance">
-                {copy.balance}:{' '}
-                {quoteExact != null ? (
-                  <span data-numeric>{fmtTokenAmountExact(quoteExact.base, quoteExact.decimals, locale)}</span>
-                ) : quoteBalance == null ? (
-                  '--'
-                ) : (
-                  <span data-numeric>{formatAmount(quoteBalance, locale)}</span>
-                )}
-                <button
-                  type="button"
-                  className="swap-panel__max"
-                  disabled={quoteExact != null ? quoteExact.base === 0n : quoteBalance == null || quoteBalance <= 0}
-                  onClick={() =>
-                    onQuoteInput(
-                      quoteExact != null
-                        ? trimFractionZeros(formatUnits(quoteExact.base, quoteExact.decimals))
-                        : amountToInputString(quoteBalance ?? 0),
-                    )
-                  }
-                >
-                  {copy.max}
-                </button>
-              </span>
-            </div>
-            <div className="swap-panel__field-row">
-              <Input
-                className="numeric-input"
-                data-numeric
-                inputMode="decimal"
-                placeholder="0.00"
-                value={quoteAmount}
-                maxLength={AMOUNT_MAX_CHARS}
-                onChange={(event) => onQuoteInput(sanitizeAmount(event.target.value))}
-                aria-label={`${copy.addLiquidityDialogTitle} ${pool.quoteSymbol}`}
-                aria-invalid={quoteOver || undefined}
-              />
-              <div className="swap-panel__token">
-                <strong>{pool.quoteSymbol}</strong>
-              </div>
-            </div>
-            {quoteUsd != null ? <span className="swap-panel__field-usd">≈ ${quoteUsd}</span> : null}
-          </div>
+          <PoolSideField
+            locale={locale}
+            symbol={pool.baseSymbol}
+            balanceLabel={copy.balance}
+            maxLabel={copy.max}
+            value={baseAmount}
+            exact={baseExact}
+            balance={baseBalance}
+            ariaLabel={`${copy.addLiquidityDialogTitle} ${pool.baseSymbol}`}
+            over={baseOver}
+            usd={baseUsd}
+            onChange={onBaseInput}
+          />
+          <PoolSideField
+            locale={locale}
+            symbol={pool.quoteSymbol}
+            balanceLabel={copy.balance}
+            maxLabel={copy.max}
+            value={quoteAmount}
+            exact={quoteExact}
+            balance={quoteBalance}
+            ariaLabel={`${copy.addLiquidityDialogTitle} ${pool.quoteSymbol}`}
+            over={quoteOver}
+            usd={quoteUsd}
+            onChange={onQuoteInput}
+          />
 
           <span className="pol-mint__arrow" aria-hidden="true">
             <ArrowDown size={16} />
@@ -831,7 +825,7 @@ export function PoolAddLiquidityDialog({
             label={baseOver || quoteOver ? common.insufficientBalanceCta : copy.addLiquidity}
             connectLabel={copy.swapCta}
             busy={arming || resolving || confirm.preparing}
-            disabled={!valid || baseOver || quoteOver || baseUnknown || quoteUnknown || slippageIssue != null || !executionReady || arming || resolving || tx.running || confirm.preparing || confirm.open}
+            disabled={!valid || baseOver || quoteOver || baseUnknown || quoteUnknown || slippageIssue != null || !deadlineValid || !executionReady || arming || resolving || tx.running || confirm.preparing || confirm.open}
           />
           {resolveFailed ? <FieldError>{common.degrade.errorBody}</FieldError> : null}
       </ActionDialogShell>
@@ -845,31 +839,18 @@ export function PoolAddLiquidityDialog({
       />
       {/* Feedback pair: progress = its own button-less dialog
           (second-to-last), confirmed yields to the generic receipt dialog (last). */}
-      <TxProgressDialog
+      <TxFeedbackDialogs
         locale={locale}
-        title={copy.addLiquidityDialogTitle}
-        state={tx.display}
-        txHash={tx.context.txHash}
-        txChainId={tx.context.chainId}
-        errorKind={tx.context.errorKind}
-        submitted={tx.context.submitted}
-        open={tx.active && !successOpen}
-        onDismiss={tx.reset}
-      />
-      <TxSuccessDialog
-        locale={locale}
-        title={copy.addLiquidityDoneTitle}
-        lead={copy.addLiquidityDoneLead}
-        accent={copy.addLiquidityDoneAccent}
+        progressTitle={copy.addLiquidityDialogTitle}
+        successTitle={copy.addLiquidityDoneTitle}
+        successLead={copy.addLiquidityDoneLead}
+        successAccent={copy.addLiquidityDoneAccent}
         rows={receiptRows}
-        txHash={receipt?.hash}
-        txChainId={receipt?.chainId}
-        receiptLogs={receipt?.logs ?? null}
-        open={successOpen}
-        onOpenChange={(next) => {
-          setSuccessOpen(next)
-          if (!next) confirm.reset()
-        }}
+        tx={tx}
+        confirm={confirm}
+        successOpen={successOpen}
+        setSuccessOpen={setSuccessOpen}
+        receipt={receipt}
       />
     </>
   )

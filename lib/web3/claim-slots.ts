@@ -13,9 +13,12 @@ export const LAUNCHER_BASE = (() => {
 
 /** Append-only struct offsets: executorRewardRate @ +9, preorderVestingDuration @ +11,
  * preorderStates mapping @ +18 (IMemeverseLauncherStorage.MemeverseLauncherStorage field order). */
-export const EXECUTOR_REWARD_RATE_OFFSET = 9n;
+const EXECUTOR_REWARD_RATE_OFFSET = 9n;
 export const PREORDER_VESTING_DURATION_OFFSET = 11n;
 export const PREORDER_STATES_OFFSET = 18n;
+/** PreorderState.totalFunds and .settledMemecoin sit at entry +0 and entry +1. */
+const PREORDER_TOTAL_FUNDS_OFFSET = 0n;
+const PREORDER_SETTLED_MEMECOIN_OFFSET = 1n;
 /** PreorderState.settlementTimestamp sits at entry + 2 (uint40, packed in the word's low bytes). */
 export const PREORDER_SETTLEMENT_TIMESTAMP_OFFSET = 2n;
 
@@ -33,6 +36,14 @@ export function preorderStateEntrySlot(verseId: bigint): bigint {
       encodePacked(['uint256', 'uint256'], [verseId, LAUNCHER_BASE + PREORDER_STATES_OFFSET]),
     ),
   );
+}
+
+export function preorderTotalFundsSlot(verseId: bigint): bigint {
+  return preorderStateEntrySlot(verseId) + PREORDER_TOTAL_FUNDS_OFFSET;
+}
+
+export function preorderSettledMemecoinSlot(verseId: bigint): bigint {
+  return preorderStateEntrySlot(verseId) + PREORDER_SETTLED_MEMECOIN_OFFSET;
 }
 
 export function preorderSettlementTimestampSlot(verseId: bigint): bigint {

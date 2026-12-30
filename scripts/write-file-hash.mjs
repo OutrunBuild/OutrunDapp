@@ -33,8 +33,8 @@ const line = `${digest}  ${input}\n`;
 
 if (existsSync(output)) {
   const prev = readFileSync(output, 'utf8').trim();
-  const prevHash = prev.split(/\s+/)[0] || '';
-  const prevPath = prev.split(/\s+/).slice(1).join(' ') || '';
+  const prevHash = prev.split(/\s+/)[0];
+  const prevPath = prev.split(/\s+/).slice(1).join(' ');
   if (prevPath === input && prevHash !== digest) {
     if (!replace) {
       console.error(

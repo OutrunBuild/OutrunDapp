@@ -14,6 +14,12 @@ import { fileURLToPath } from 'node:url';
 const REPO = join(dirname(fileURLToPath(import.meta.url)), '..');
 
 const registry = JSON.parse(readFileSync(join(REPO, 'scripts/agent-text/registry.json'), 'utf8'));
+const benchCases = JSON.parse(
+  readFileSync(join(REPO, 'scripts/agent-text/skill-route-bench.json'), 'utf8'),
+).cases;
+if (!Array.isArray(benchCases)) {
+  throw new Error('scripts/agent-text/skill-route-bench.json has no cases array');
+}
 
 const bytes = (abs) => {
   try {
@@ -115,7 +121,7 @@ ${dispositionTable}
 | 命令表与真实脚本漂移 | \`no-command-table\` + \`scripts/gates.mjs\` |
 | Skill 目录与登记不同步 | \`skills-registry\` |
 | 附加面里的断链（指向不存在的 SKILL.md） | \`pnpm skill:route:doctor\` |
-| 触发词表与真实说法脱节 | \`pnpm skill:route:bench\`（29 例，误命中比漏命中更贵） |
+| 触发词表与真实说法脱节 | \`pnpm skill:route:bench\`（${benchCases.length} 例，误命中比漏命中更贵） |
 | 新文档悄悄进入上下文 | \`corpus\` |
 | \`.gitignore\` 吃掉源码目录，Tailwind 不产出工具类 | \`gitignore-surface\` |
 | base-ui 误用 \`asChild\` | \`no-aschild\` |

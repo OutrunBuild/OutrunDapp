@@ -80,6 +80,7 @@ describe('AccountMenu (connected account dropdown)', () => {
       dialog.querySelectorAll('[data-testid="account-dialog-group"]'),
     ).map((el) => el.getAttribute('data-group'));
     expect(groupsNow).toEqual(['wallet', 'backup']);
+    expect(screen.getByText('Wallet')).toBeDefined();
     expect(dialog.querySelector('[data-group="backup"]')!.textContent).not.toContain('Backup');
     // Full address, no truncation, no box.
     expect(dialog.textContent).toContain('0x1234abcd5678');
@@ -87,19 +88,6 @@ describe('AccountMenu (connected account dropdown)', () => {
     const copyBtn = dialog.querySelector('.token-strip__copy');
     expect(copyBtn?.getAttribute('title')).toBe('0x1234abcd5678');
     expect(dialog.textContent).toContain('Export wallet');
-  });
-
-  it('account dialog groups wallet address and backup under section labels', async () => {
-    render(createElement(AccountMenu, { locale: 'en', display: 'Casey' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Casey' }));
-    fireEvent.click(await screen.findByRole('menuitem', { name: /Account/ }));
-    const dialog = await screen.findByRole('dialog');
-    // Group labels: wallet address group + backup group, wallet first.
-    const groups = Array.from(dialog.querySelectorAll('[data-testid="account-dialog-group"]')).map(
-      (el) => el.getAttribute('data-group'),
-    );
-    expect(groups).toEqual(['wallet', 'backup']);
-    expect(screen.getByText('Wallet')).toBeDefined();
   });
 
   it('menu lists actions left-aligned with no identity header', async () => {

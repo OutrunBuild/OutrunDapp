@@ -13,7 +13,7 @@ import {
 import type { Locale } from '@/lib/data/site-data'
 
 import { getCopy } from './copy'
-import { localePath } from './routes'
+import { localeFromPathname, localePath } from './routes'
 
 /** Returning-visitor preference (the proxy reads it to decide whether '/' 307-redirects
  *  to /zh); the language state itself still lives in the URL */
@@ -61,7 +61,7 @@ function LocaleMenuInner({ locale }: { locale: Locale }) {
         const rendered = document.querySelector('.outrun-site')?.getAttribute('lang')?.startsWith('zh')
           ? 'zh'
           : 'en'
-        const urlLocale = location.pathname === '/zh' || location.pathname.startsWith('/zh/') ? 'zh' : 'en'
+        const urlLocale = localeFromPathname(location.pathname)
         if (rendered !== urlLocale) router.refresh()
       }, 100)
     }

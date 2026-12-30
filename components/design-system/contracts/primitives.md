@@ -92,7 +92,7 @@
 
 | 组件 | 实现 | 契约 |
 |---|---|---|
-| PageIntro | `.page-intro`（h1 + p ≤66ch，底部黄 2px + 品红 1px 回声；到顶栏间距 4px+24px=28px，四个一级页统一） | 每页一次，唯一 h1 |
+| PageIntro | `components/global/page-intro.tsx`（`FaultTitle` + `PageIntro`；`.page-intro` h1 + p ≤66ch，底部黄 2px + 品红 1px 回声；到顶栏间距 4px+24px=28px，四个一级页统一） | 每页一次，唯一 h1；标题/dup 由页面传入，纯函数无客户端依赖 |
 | SectionHeading | `signal-ui.tsx` 导出，`header.section-heading.ax-echo-bar`（`__row` = h2 + aside；description `<p>` 在行下、贴底边框；签名线锚定边框不随描述下沉） | 每个 section 一个 h2，`aside` 放筛选/计数；`id?` 透传 h2 作为 `aria-labelledby` 目标（showcase 六区块由内容元素迁至 h2） |
 | Verse 头部 | `.verse-hero`/`.verse-identity`（verse-page 内联） | （多轮定稿）symbol 大图形（约 198px）绝对定位左侧，文本列 padding 让位：①名称行=ticker 在前（数据等宽 `--text-num-lg`+白主字形（`--color-text`）+大写字距+抖音式错版 text-shadow：青左上/品红右下（`--echo-duo` 自适应偏移，22px 档 ≈1.76px））+name 随后（`--text-lg` 无回声阴影，不抢戏）+徽章右推同行；②描述紧跟名称行（source.memeverse.registration ≤255 字节→68ch 约四行）；③底行两端=链信息（左，label 样式：`--text-sm`+大写+0.08em 字距，与描述正文分层；组间 `--space-5`/组内 `--space-2`；链徽章数据源：当前数据层=verse 注册真相 `omnichainIds`（首个=治理链，其余=spoke，无 spoke=整组不渲染），无 per-chain 字段时不渲染链徽章）+社交图标（右，同 flex 行天然同线）；社交=官方品牌图标（`brand-icons.tsx` simple-icons path：X/Discord/Telegram+lucide Globe），顺序 website→x→discord→telegram（repository SOCIAL_ORDER；样本 kind=x）；「Economy overview」标签删除；hero 顶部无 padding（主容器 24px 唯一留白）；底部签名线随阶段双线规律（`data-stage` 驱动 `--stage-color` 主线 + `--stage-next` 回声，与 economy-card 上边缘同律）；四项统计在右列 `.stats-panel` 新卡（Key metrics 2×2） |
 

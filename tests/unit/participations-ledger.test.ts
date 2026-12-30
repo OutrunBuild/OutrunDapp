@@ -149,6 +149,7 @@ describe('participationHoldings (settled-verse voucher row math)', () => {
   it('converts the trio at 18 decimals and derives the unclaimed pro-rata YT', () => {
     // 1 POL + 0.5 PT + 0.25 YT; claimable = 100 × 4 ÷ 8 = 50 YT
     expect(participationHoldings(full)).toEqual({
+      status: 'ok',
       pol: 1,
       pt: 0.5,
       yt: 0.25,
@@ -157,21 +158,32 @@ describe('participationHoldings (settled-verse voucher row math)', () => {
   });
 
   it('zeroes the claim once the one-shot flag reads claimed', () => {
-    expect(participationHoldings({ ...full, ytClaimed: true })?.claimableYt).toBe(0);
+    expect(participationHoldings({ ...full, ytClaimed: true })).toMatchObject({
+      status: 'ok',
+      claimableYt: 0,
+    });
   });
 
   it('leaves the claim slot null when the flag or the pro-rata base is unreadable', () => {
-    expect(participationHoldings({ ...full, ytClaimed: null })?.claimableYt).toBeNull();
-    expect(participationHoldings({ ...full, totalNormalFunds: 0n })?.claimableYt).toBeNull();
-    // a null userFund nulls the whole row — the pro-rata base is a required leg
-    expect(participationHoldings({ ...full, userFund: null })).toBeNull();
+    expect(participationHoldings({ ...full, ytClaimed: null })).toMatchObject({
+      status: 'ok',
+      claimableYt: null,
+    });
+    expect(participationHoldings({ ...full, totalNormalFunds: 0n })).toMatchObject({
+      status: 'ok',
+      claimableYt: null,
+    });
+    // a null userFund leaves the balance row unknown — the pro-rata base is a required leg
+    expect(participationHoldings({ ...full, userFund: null })).toEqual({ status: 'unknown' });
   });
 
-  it('nulls the whole row on any failed balance leg (never a partial row)', () => {
-    expect(participationHoldings({ ...full, ptBalance: null })).toBeNull();
-    expect(participationHoldings({ ...full, polBalance: null })).toBeNull();
-    expect(participationHoldings({ ...full, ytBalance: null })).toBeNull();
-    expect(participationHoldings({ ...full, totalNormalClaimableYT: null })).toBeNull();
+  it('reports unknown on any failed balance leg (never a partial row)', () => {
+    expect(participationHoldings({ ...full, ptBalance: null })).toEqual({ status: 'unknown' });
+    expect(participationHoldings({ ...full, polBalance: null })).toEqual({ status: 'unknown' });
+    expect(participationHoldings({ ...full, ytBalance: null })).toEqual({ status: 'unknown' });
+    expect(participationHoldings({ ...full, totalNormalClaimableYT: null })).toEqual({
+      status: 'unknown',
+    });
   });
 
   it('skips an all-zero row but keeps a zero-balance row that still owes the claim', () => {
@@ -184,8 +196,9 @@ describe('participationHoldings (settled-verse voucher row math)', () => {
       totalNormalClaimableYT: 100_000_000_000_000_000_000n,
       ytClaimed: false as const,
     };
-    expect(participationHoldings({ ...empty, ytClaimed: true })).toBeNull();
+    expect(participationHoldings({ ...empty, ytClaimed: true })).toEqual({ status: 'empty' });
     expect(participationHoldings(empty)).toEqual({
+      status: 'ok',
       pol: 0,
       pt: 0,
       yt: 0,

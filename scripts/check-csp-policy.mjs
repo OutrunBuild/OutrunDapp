@@ -117,7 +117,7 @@ async function proofDomMatches(url) {
   return { failures };
 }
 
-export async function runProofs(baseUrl, path = '/') {
+async function runProofs(baseUrl, path = '/') {
   const url = new URL(path, baseUrl).toString();
   const results = {
     separateNonces: await proofSeparateNonces(url),

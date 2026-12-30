@@ -7,7 +7,6 @@ import { Button } from '@/components/ui/button'
 import {
   getChains,
   getGovernanceState,
-  getParticipations,
   getParticipationOptions,
   getPolPosition,
   getDisplayAccount,
@@ -67,6 +66,17 @@ function socialHref(url: string): string | null {
   }
 }
 
+/** Fast Genesis threshold check: either of the two scopes met (preorder and debt principal do
+ *  not count toward the threshold). Unknown progress contributes no verdict. */
+function isThresholdMet(
+  verse: Pick<Verse, 'normalProgress' | 'leverageProgress'>,
+): boolean {
+  return (
+    (verse.normalProgress != null && verse.normalProgress >= 100) ||
+    (verse.leverageProgress != null && verse.leverageProgress >= 100)
+  )
+}
+
 function CurrentAction({
   verse,
   locale,
@@ -85,9 +95,7 @@ function CurrentAction({
   // The met verdict itself is chain-scoped (per-chain settlement), so the genesis lead
   // re-derives it client-side from the wallet-chain sources (genesis-verdict.tsx); this
   // server value is the canonical fallback. Unknown progress contributes no verdict.
-  const thresholdMet =
-    (verse.normalProgress != null && verse.normalProgress >= 100) ||
-    (verse.leverageProgress != null && verse.leverageProgress >= 100)
+  const thresholdMet = isThresholdMet(verse)
   // One clock read per render: the copy below and the advance CTA's hydration-safe start value
   // must come from the same instant, or the card can disagree with its own button.
   const now = Date.now()
@@ -318,8 +326,7 @@ export async function VersePage({
     )
   }
 
-  // Execution chain scopes the stake-source registry (SP instances differ per chain); the
-  // participations read is accountless-empty and ignores the id.
+  // Execution chain scopes the stake-source registry (SP instances differ per chain).
   // Independent reads start together: awaited one by one they serialize their cold-cache
   // network legs into the first screen (this RSC path blocks the route HTML until it returns).
   // Only the visible initial panel's data is read here; hidden trading-desk panels load on
@@ -327,7 +334,6 @@ export async function VersePage({
   const [
     participationOptions,
     swapReserves,
-    allParticipations,
     trade,
     stakingPrefetch,
     polPosition,
@@ -344,9 +350,6 @@ export async function VersePage({
     // locked/unlocked need only the PSM reserve pair behind the trade desk's swap panel. That
     // half is chain-agnostic, so this is the cheap read — never the whole options payload.
     hasTabs ? getSwapReserves(verse.raiseAsset) : null,
-    verse.stage === 'genesis' || verse.stage === 'refund'
-      ? getParticipations()
-      : Promise.resolve([]),
     getVerseTrade(verse.id, verseKeyChain, verse),
     hasTabs && initialTabKey === 'vault'
       ? getStaking(verse.id, verseKeyChain, verse)
@@ -374,35 +377,10 @@ export async function VersePage({
   if (!trade) notFound()
   // Fast Genesis threshold check: either of the two scopes met (preorder and debt principal do not count toward the threshold).
   // Unknown progress (unread threshold) contributes no verdict instead of comparing against 0.
-  const thresholdMet =
-    (verse.normalProgress != null && verse.normalProgress >= 100) ||
-    (verse.leverageProgress != null && verse.leverageProgress >= 100)
+  const thresholdMet = isThresholdMet(verse)
   // Refund is the settlement state: no participation workbench/pools/generic timeline rendered;
   // collapses to a single refund settlement panel
   const isRefund = verse.stage === 'refund'
-  const myRefundParticipations = isRefund
-    ? allParticipations.filter((participation) => participation.verseId === verse.id)
-    : []
-  // Genesis-funds basis in this Verse derived from the SSR participations rows: normal
-  // funds plus leveraged interest converted at the verse's snapshot rate (a rate-null snapshot
-  // counts the interest as itself), preorder excluded — same basis as the on-chain stat
-  // (readGenesisParticipation: normal + getUserLeveragedDebt). The accountless SSR path
-  // carries no participations (the read returns []), so the stats slot's client wallet read
-  // (my-participation-stat) is the real source.
-  const myParticipation = allParticipations
-    .filter(
-      (participation) =>
-        participation.verseId === verse.id && participation.owner === displayAccount.address,
-    )
-    .reduce((sum, participation) => {
-      if (participation.kind === 'preorder') return sum
-      if (participation.kind === 'leverage') {
-        return verse.leverageInterestRate
-          ? sum + participation.amount / verse.leverageInterestRate
-          : sum + participation.amount
-      }
-      return sum + participation.amount
-    }, 0)
   // Initial trading-desk panel only: hidden-panel data is loaded on demand by VerseTabs
   // through the tab-data route, not built or serialized here.
   const prefetched: VerseTabPrefetched = {
@@ -478,7 +456,7 @@ export async function VersePage({
             locale={locale}
             raiseAsset={verse.raiseAsset}
             viewChain={verse.chainId}
-            harness={myRefundParticipations.map(({ kind, amount }) => ({ kind, amount }))}
+            harness={[]}
           />
           <SourceRef value={verse.sourceRef} id={verse.id} />
         </section>
@@ -613,7 +591,7 @@ export async function VersePage({
                   governanceChain={verse.governanceChain}
                   viewChain={verse.chainId}
                   landedChains={verse.deployedChainIds}
-                  harness={myParticipation}
+                  harness={0}
                 />
               </div>
             </dl>

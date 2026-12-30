@@ -17,6 +17,7 @@ import {
   registrationInputsOk,
   websiteOk,
   withCommunityPrefix,
+  COMMUNITY_PREFIXES,
   DISCORD_INVITE_PATTERN,
   TELEGRAM_HANDLE_PATTERN,
   WEBSITE_MAX_BYTES,
@@ -62,7 +63,7 @@ describe('durationInRange (config window clamp)', () => {
     expect(durationInRange(Number('x'), CONFIG)).toBe(false); // NaN: not an integer
   });
 
-  it('leaves the field unjudged while the config is missing', () => {
+  it('returns false when the config is missing', () => {
     expect(durationInRange(2, null)).toBe(false);
   });
 });
@@ -94,6 +95,18 @@ describe('buildCommunities (wire-format join, fixed slot indices)', () => {
       'https://discord.gg/abc',
       '',
     ]);
+  });
+
+  it('collapses a bare prefix to an empty slot (focused-but-untouched tiles)', () => {
+    expect(
+      buildCommunities(
+        '',
+        COMMUNITY_PREFIXES.x,
+        COMMUNITY_PREFIXES.discord,
+        COMMUNITY_PREFIXES.telegram,
+      ),
+    ).toEqual(['', '', '', '']);
+    expect(buildCommunities('', ' @ ', ' https://discord.gg/ ', ' @ ')).toEqual(['', '', '', '']);
   });
 });
 

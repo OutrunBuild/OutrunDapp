@@ -51,6 +51,21 @@ function verse(overrides: Partial<ParticipationRow['verse']> = {}): Participatio
   };
 }
 
+type Entitlement = NonNullable<ParticipationRow['chains']>[number]['entitlements'];
+
+const blankEntitlements = (overrides: Partial<Entitlement> = {}): Entitlement => ({
+  feeUAsset: null,
+  feePt: null,
+  lpSharesValueUAsset: null,
+  lpFeesLegs: null,
+  lpFeesValueUAsset: null,
+  ownAuxLpValueUAsset: null,
+  leveragedPendingYt: null,
+  settlementResidualUAsset: null,
+  preorder: null,
+  ...overrides,
+});
+
 function renderZone(rows: ParticipationRow[]): string {
   return renderToString(
     createElement(ParticipationsZone, { locale: 'en', rows, candidates: [] }),
@@ -89,17 +104,13 @@ describe('ParticipationRow v2 (per-chain sections)', () => {
             holdings: { pol: 388.89, pt: 12.5, yt: 0, claimableYt: 0.5 },
             memecoinBalance: 1_000,
             valueUAsset: 500,
-            entitlements: {
+            entitlements: blankEntitlements({
               feeUAsset: 12.3,
               feePt: 0.4,
               lpSharesValueUAsset: 310.22,
               lpFeesLegs: [{ unit: 'UUSD', amount: 1.2 }],
               lpFeesValueUAsset: 1.2,
-              leveragedPendingYt: null,
-              settlementResidualUAsset: null,
-              ownAuxLpValueUAsset: null,
-              preorder: null,
-            },
+            }),
             prices: PRICES,
           },
         ],
@@ -136,17 +147,7 @@ describe('ParticipationRow v2 (per-chain sections)', () => {
             holdings: { pol: 0, pt: 0, yt: 0, claimableYt: 0.5 },
             memecoinBalance: 0,
             valueUAsset: 0.5,
-            entitlements: {
-              feeUAsset: null,
-              feePt: null,
-              lpSharesValueUAsset: null,
-              lpFeesLegs: null,
-              lpFeesValueUAsset: null,
-              leveragedPendingYt: null,
-              settlementResidualUAsset: null,
-              ownAuxLpValueUAsset: null,
-              preorder: null,
-            },
+            entitlements: blankEntitlements(),
             prices: PRICES,
           },
           {
@@ -156,17 +157,7 @@ describe('ParticipationRow v2 (per-chain sections)', () => {
             holdings: { pol: 0, pt: 0, yt: 0, claimableYt: null },
             memecoinBalance: 0,
             valueUAsset: 1.2,
-            entitlements: {
-              feeUAsset: null,
-              feePt: null,
-              lpSharesValueUAsset: null,
-              lpFeesLegs: null,
-              lpFeesValueUAsset: null,
-              leveragedPendingYt: 0.7,
-              settlementResidualUAsset: null,
-              ownAuxLpValueUAsset: null,
-              preorder: null,
-            },
+            entitlements: blankEntitlements({ leveragedPendingYt: 0.7 }),
             prices: PRICES,
           },
         ],
@@ -198,17 +189,13 @@ describe('ParticipationRow v2 (per-chain sections)', () => {
               holdings: { pol: 388.89, pt: 0, yt: 0, claimableYt: 0.5 },
               memecoinBalance: 1_000,
               valueUAsset: 500,
-              entitlements: {
+              entitlements: blankEntitlements({
                 feeUAsset: 12.3,
                 feePt: 0.4,
                 lpSharesValueUAsset: 310.22,
                 lpFeesLegs: [{ unit: 'UUSD', amount: 1.2 }],
                 lpFeesValueUAsset: 1.2,
-                ownAuxLpValueUAsset: null,
-                leveragedPendingYt: null,
-                settlementResidualUAsset: null,
-                preorder: null,
-              },
+              }),
               prices: PRICES,
             },
           ],
@@ -248,9 +235,12 @@ describe('ParticipationRow v2 (per-chain sections)', () => {
         if (beforeAt !== -1) expect(beforeAt).toBeLessThan(at);
       });
     });
-    // the compact row keeps a single Manage link — no claim CTA, no claim voice cell
+    // the compact row keeps a single Manage link — no claim CTA; claim markers stay on
+    // their own sub-line and the row carries its real compact-line anatomy
     expect(textOf(html)).not.toContain('Claim →');
-    expect(html).not.toContain('pf-participation-row__voice');
+    expect(html).toContain('pf-participation-row__line');
+    expect(html).toContain('pf-participation-row__total');
+    expect(html).toContain('pf-participations__claims');
   });
 
   it('an unpriced chain keeps the -- null slot with an SR-readable label', () => {
@@ -267,17 +257,7 @@ describe('ParticipationRow v2 (per-chain sections)', () => {
             holdings: { pol: 96.4, pt: 0, yt: 0, claimableYt: 0.25 },
             memecoinBalance: 0,
             valueUAsset: 410.2,
-            entitlements: {
-              feeUAsset: null,
-              feePt: null,
-              lpSharesValueUAsset: null,
-              lpFeesLegs: null,
-              lpFeesValueUAsset: null,
-              leveragedPendingYt: null,
-              settlementResidualUAsset: null,
-              ownAuxLpValueUAsset: null,
-              preorder: null,
-            },
+            entitlements: blankEntitlements(),
             prices: { ...PRICES, uAssetUsd: null },
           },
         ],
@@ -288,7 +268,7 @@ describe('ParticipationRow v2 (per-chain sections)', () => {
     expect(html).toContain('Total unavailable');
   });
 
-  it('no omnichain allocation bar renders — the chain switcher carries the cross-chain context', () => {
+  it('the chain switcher carries the cross-chain context', () => {
     const multi = renderRow([
       {
         verse: verse(),
@@ -302,17 +282,7 @@ describe('ParticipationRow v2 (per-chain sections)', () => {
             holdings: { pol: 100, pt: 0, yt: 0, claimableYt: null },
             memecoinBalance: 0,
             valueUAsset: 100,
-            entitlements: {
-              feeUAsset: null,
-              feePt: null,
-              lpSharesValueUAsset: null,
-              lpFeesLegs: null,
-              lpFeesValueUAsset: null,
-              leveragedPendingYt: null,
-              settlementResidualUAsset: null,
-              ownAuxLpValueUAsset: null,
-              preorder: null,
-            },
+            entitlements: blankEntitlements(),
             prices: PRICES,
           },
           {
@@ -322,24 +292,16 @@ describe('ParticipationRow v2 (per-chain sections)', () => {
             holdings: { pol: 0, pt: 0, yt: 0, claimableYt: null },
             memecoinBalance: 0,
             valueUAsset: 300,
-            entitlements: {
-              feeUAsset: null,
-              feePt: null,
-              lpSharesValueUAsset: null,
-              lpFeesLegs: null,
-              lpFeesValueUAsset: null,
-              leveragedPendingYt: null,
-              settlementResidualUAsset: null,
-              ownAuxLpValueUAsset: null,
-              preorder: null,
-            },
+            entitlements: blankEntitlements(),
             prices: PRICES,
           },
         ],
         totalUAsset: 400,
       },
     ]);
-    expect(multi).not.toContain('pf-participation-card__alloc');
+    expect(multi).toContain('pf-participation-card__chain-tabs');
+    expect(multi.split('pf-participation-card__chain-tab"').length - 1).toBe(2);
+    expect(multi).toContain('pf-participation-card__chain-total');
     const single = renderRow([
       {
         verse: verse(),
@@ -353,24 +315,14 @@ describe('ParticipationRow v2 (per-chain sections)', () => {
             holdings: { pol: 100, pt: 0, yt: 0, claimableYt: null },
             memecoinBalance: 0,
             valueUAsset: 100,
-            entitlements: {
-              feeUAsset: null,
-              feePt: null,
-              lpSharesValueUAsset: null,
-              lpFeesLegs: null,
-              lpFeesValueUAsset: null,
-              leveragedPendingYt: null,
-              settlementResidualUAsset: null,
-              ownAuxLpValueUAsset: null,
-              preorder: null,
-            },
+            entitlements: blankEntitlements(),
             prices: PRICES,
           },
         ],
         totalUAsset: 100,
       },
     ]);
-    expect(single).not.toContain('pf-participation-card__alloc');
+    expect(single).not.toContain('pf-participation-card__chain-tabs');
   });
 
   it('a legs-unreadable row keeps the genesis/unlocked -- anatomy', () => {
@@ -394,17 +346,9 @@ describe('ParticipationRow v2 (per-chain sections)', () => {
             holdings: { pol: 0, pt: 0, yt: 0, claimableYt: null },
             memecoinBalance: 0,
             valueUAsset: 0,
-            entitlements: {
-              feeUAsset: null,
-              feePt: null,
-              lpSharesValueUAsset: null,
-              lpFeesLegs: null,
-              lpFeesValueUAsset: null,
-              ownAuxLpValueUAsset: null,
-              leveragedPendingYt: null,
-              settlementResidualUAsset: null,
+            entitlements: blankEntitlements({
               preorder: { claimableMemecoin: 173466.83 },
-            },
+            }),
             prices: PRICES,
           },
         ],
@@ -434,17 +378,7 @@ describe('ParticipationRow v2 (per-chain sections)', () => {
             holdings: { pol: 0, pt: 0, yt: 0, claimableYt: null },
             memecoinBalance: 0,
             valueUAsset: 0,
-            entitlements: {
-              feeUAsset: null,
-              feePt: null,
-              lpSharesValueUAsset: null,
-              lpFeesLegs: null,
-              lpFeesValueUAsset: null,
-              leveragedPendingYt: null,
-              settlementResidualUAsset: null,
-              ownAuxLpValueUAsset: null,
-              preorder: { claimableMemecoin: 0 },
-            },
+            entitlements: blankEntitlements({ preorder: { claimableMemecoin: 0 } }),
             prices: PRICES,
           },
         ],
@@ -472,17 +406,13 @@ describe('ParticipationRow v2 (per-chain sections)', () => {
             holdings: { pol: 0, pt: 0, yt: 0, claimableYt: 1.9 },
             memecoinBalance: 0,
             valueUAsset: 0,
-            entitlements: {
+            entitlements: blankEntitlements({
               feeUAsset: 12.3,
-              feePt: null,
-              lpSharesValueUAsset: null,
               lpFeesLegs: [{ unit: 'UUSD', amount: 1.2 }],
               lpFeesValueUAsset: 1.2,
-              ownAuxLpValueUAsset: null,
               leveragedPendingYt: 0.7,
-              settlementResidualUAsset: null,
               preorder: { claimableMemecoin: 173466.83 },
-            },
+            }),
             prices: PRICES,
           },
         ],
@@ -535,17 +465,9 @@ describe('ParticipationRow v2 (per-chain sections)', () => {
             holdings: { pol: 0, pt: 0, yt: 0, claimableYt: 1.9 },
             memecoinBalance: 0,
             valueUAsset: 0,
-            entitlements: {
-              feeUAsset: null,
-              feePt: null,
-              lpSharesValueUAsset: null,
-              lpFeesLegs: null,
-              lpFeesValueUAsset: null,
-              ownAuxLpValueUAsset: null,
-              leveragedPendingYt: null,
-              settlementResidualUAsset: null,
+            entitlements: blankEntitlements({
               preorder: { claimableMemecoin: 173466.83 },
-            },
+            }),
             prices: PRICES,
           },
         ],
@@ -574,17 +496,7 @@ describe('ParticipationRow v2 (per-chain sections)', () => {
             holdings: { pol: 0, pt: 0, yt: 0, claimableYt: 1.9 },
             memecoinBalance: 0,
             valueUAsset: 0,
-            entitlements: {
-              feeUAsset: null,
-              feePt: null,
-              lpSharesValueUAsset: null,
-              lpFeesLegs: null,
-              lpFeesValueUAsset: null,
-              ownAuxLpValueUAsset: null,
-              leveragedPendingYt: null,
-              settlementResidualUAsset: null,
-              preorder: { claimableMemecoin: 0 },
-            },
+            entitlements: blankEntitlements({ preorder: { claimableMemecoin: 0 } }),
             prices: PRICES,
           },
         ],
@@ -608,17 +520,7 @@ describe('ParticipationRow v2 (per-chain sections)', () => {
             holdings: { pol: 0, pt: 0, yt: 0, claimableYt: null },
             memecoinBalance: 0,
             valueUAsset: 0,
-            entitlements: {
-              feeUAsset: null,
-              feePt: null,
-              lpSharesValueUAsset: null,
-              lpFeesLegs: null,
-              lpFeesValueUAsset: null,
-              leveragedPendingYt: null,
-              settlementResidualUAsset: null,
-              ownAuxLpValueUAsset: null,
-              preorder: { claimableMemecoin: 5 },
-            },
+            entitlements: blankEntitlements({ preorder: { claimableMemecoin: 5 } }),
             prices: PRICES,
           },
         ],

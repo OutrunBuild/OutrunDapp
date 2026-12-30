@@ -30,7 +30,7 @@ type ErrorFields = {
  *  `cause` must not find the key there either. Non-Error values pass through untouched.
  *  Assignments are guarded: a third-party error with a read-only field must surface as itself,
  *  never as a redaction-time TypeError. */
-export function redactProviderError<T>(error: T): T {
+function redactProviderError<T>(error: T): T {
   const seen = new Set<unknown>();
   let current: unknown = error;
   while (current instanceof Error && !seen.has(current)) {

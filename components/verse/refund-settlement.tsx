@@ -17,6 +17,11 @@ import { CtaBusyLabel, ctaBusyProps } from '../global/action-dialogs'
 import { parseVerseIdParam } from '../global/routes'
 import { formatAmount } from '../global/signal-ui'
 import { useAccountCenter } from '../global/use-account-center'
+import {
+  claimedRefundKinds,
+  refundLegsRemaining,
+  useRetiredRefundClaims,
+} from '../global/refund-claim-retirement'
 import { useBrowserReader } from '../global/wallet-provider-reader'
 import { RefundClaimDialogs, refundLegLabel, useRefundClaim, type RefundLeg } from './refund-claim'
 
@@ -51,42 +56,54 @@ export function RefundSettlement({
   const params = useParams()
   const verseId = parseVerseIdParam(params?.verseId)
   const claim = useRefundClaim(locale)
-  const [live, setLive] = useState<RefundLeg[] | null>(null)
+  // The live ledger is keyed by its full identity scope: an account/verse/chain switch must
+  // never render the prior identity's legs while the new read is in flight or failed.
+  const [live, setLive] = useState<{ scope: string; legs: RefundLeg[] } | null>(null)
   const [retry, setRetry] = useState(0)
-  // Legs this browser session already claimed: the claim retires them on the spot, a beat
-  // before the ledger re-read lands with the flipped flags.
-  const [claimedKinds, setClaimedKinds] = useState<ReadonlySet<RefundLeg['kind']>>(() => new Set())
+  const retired = useRetiredRefundClaims()
   const execChain = executionChainId(viewChain)
   const real = center.source === 'real'
-  const eligible = real && center.connected && center.address != null && verseId != null
+  const account = center.address
+  const scope =
+    real && center.connected && account != null && verseId != null
+      ? `${account.toLowerCase()}:${execChain}:${verseId}`
+      : null
+  const eligible = scope != null
   // The wallet silently follows the page chain; the submission aligns it before any signature.
   const providerReader = useBrowserReader(eligible ? execChain : null)
 
   useEffect(() => {
-    if (!eligible || verseId == null || providerReader == null) return
-    const account = center.address as Hex
+    if (scope == null || verseId == null || providerReader == null) {
+      setLive(null)
+      return
+    }
+    const addr = center.address as Hex
     const launcher = providerReader.addresses.MemeverseLauncher as Hex | undefined
     const polend = providerReader.addresses.POLend as Hex | undefined
-    if (!launcher || !polend) return
+    if (!launcher || !polend) {
+      setLive(null)
+      return
+    }
     let cancelled = false
+    setLive(null)
     void (async () => {
       try {
         const reader = providerReader.reader
         const { uAsset } = await readVerseAddresses(reader, launcher, BigInt(verseId))
         const [{ decimals }, ledger] = await Promise.all([
           readErc20Meta(reader, uAsset),
-          readGenesisLedger(reader, launcher, polend, BigInt(verseId), account),
+          readGenesisLedger(reader, launcher, polend, BigInt(verseId), addr),
         ])
         const asAmount = (value: bigint) => Number(formatUnits(value, decimals))
         const legs: RefundLeg[] = []
         if (ledger.normal > 0n && !ledger.normalRefunded) legs.push({ kind: 'normal', amount: asAmount(ledger.normal) })
         if (ledger.interest > 0n) {
           // Only a confirmed "not yet claimed" arms the interest leg (see the header note).
-          const claimed = await readInterestRefundClaimed({ chainId: execChain, verseId, account })
+          const claimed = await readInterestRefundClaimed({ chainId: execChain, verseId, account: addr })
           if (claimed === false) legs.push({ kind: 'leverage', amount: asAmount(ledger.interest) })
         }
         if (ledger.preorder > 0n && !ledger.preorderRefunded) legs.push({ kind: 'preorder', amount: asAmount(ledger.preorder) })
-        if (!cancelled) setLive(legs)
+        if (!cancelled) setLive({ scope, legs })
       } catch {
         // read failure keeps the '--' body until the next trigger
         if (!cancelled) setLive(null)
@@ -95,16 +112,19 @@ export function RefundSettlement({
     return () => {
       cancelled = true
     }
-  }, [eligible, center.address, providerReader, verseId, retry])
+  }, [scope, center.address, providerReader, verseId, retry])
 
-  const legs = (!real ? harness : live)?.filter((leg) => !claimedKinds.has(leg.kind)) ?? null
-  const unknown = real && center.connected && live == null
+  const liveLegs = live != null && scope != null && live.scope === scope ? live.legs : null
+  const baseLegs = !real ? harness : liveLegs
+  const claimed =
+    verseId != null ? claimedRefundKinds(account, execChain, verseId, retired) : null
+  const legs = baseLegs == null ? null : refundLegsRemaining(baseLegs, claimed)
+  const unknown = real && center.connected && liveLegs == null
 
-  // A confirmed claim-all retires exactly the legs that were batched (claim is one-shot per
-  // leg) and re-syncs the ledger read.
+  // A confirmed claim-all retires the batched kinds through the shared account-keyed registry
+  // (refund-claim's confirmed outcome) and re-syncs the ledger read.
   useEffect(() => {
     if (claim.tx.display !== 'confirmed' || claim.batchLegs.length === 0) return
-    setClaimedKinds((prev) => new Set([...prev, ...claim.batchLegs.map((leg) => leg.kind)]))
     setRetry((count) => count + 1)
   }, [claim.tx.display, claim.batchLegs])
 

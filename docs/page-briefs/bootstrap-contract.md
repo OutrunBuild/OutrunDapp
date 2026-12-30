@@ -10,7 +10,7 @@
 | `pnpm-workspace.yaml`（`packages: ['.', 'subgraph', 'vendor/typescript-bridge']`；override `@typescript/old: npm:typescript@6.0.3`；`allowBuilds` 构建脚本白名单） | 不得创建第二套 alias/override 规则 |
 | `pnpm-lock.yaml`（sha256 见 `docs/page-briefs/pnpm-lock.sha256`） | 依赖增量后必须重新运行 `rtk node scripts/write-file-hash.mjs --input pnpm-lock.yaml --output docs/page-briefs/pnpm-lock.sha256 --replace`（重出守卫拒绝不带 `--replace` 的覆盖，重出必须显式带上），再过 `rtk pnpm check:lock-hash`（记录与锁文件不一致即 FAIL） |
 | 双编译器断言 | `test "$(rtk pnpm exec tsc --version)" = "Version 7.1.2"`；`test "$(rtk node -p "require('typescript').version")" = "6.0.3"`；任何依赖变更后复跑两条断言 |
-| `.node-version`(26.15.1) / `.prettierrc.json` / `.prettierignore` / `scripts/check-runtime.mjs` / `scripts/bootstrap-pnpm.mjs`（部署/CI bootstrap，含 `--check-only` 模式） | 固定校验语义：Node 精确 patch、运行中的 pnpm 等于 `packageManager` 钉住值（全局 pnpm 由 npm `--ignore-scripts` 安装）；`check-runtime --strict` 每次变更门复跑 |
+| `.node-version`(26.15.1) / `.prettierrc.json` / `.prettierignore` / `scripts/check-runtime.mjs` / `scripts/bootstrap-pnpm.mjs` / `scripts/pnpm-pin.mjs`（部署/CI bootstrap，含 `--check-only` 模式；`pnpm-pin` 从 `packageManager` fail-loud 解析钉住版本） | 固定校验语义：Node 精确 patch、运行中的 pnpm 等于 `packageManager` 钉住值（全局 pnpm 由 npm `--ignore-scripts` 安装）；`check-runtime --strict` 每次变更门复跑 |
 
 ## 2. 锁定工具链（全部精确版本，禁 caret/range；下列为契约断言对象、非全集——全集以 architecture §3 与 package.json 为准）
 

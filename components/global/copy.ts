@@ -1,12 +1,4 @@
-import type { Locale, VerseStage } from '@/lib/data/site-data'
-
-export const locales: Locale[] = ['en', 'zh']
-
-export function isLocale(value: string): value is Locale {
-  return locales.includes(value as Locale)
-}
-
-const stageOrder: VerseStage[] = ['genesis', 'locked', 'unlocked', 'refund']
+import type { Locale } from '@/lib/data/site-data'
 
 const en = {
     common: {
@@ -22,11 +14,9 @@ const en = {
       faucet: 'Faucet',
       airdrop: 'Airdrop',
       switchChain: 'Switch chain',
-      live: 'Live data',
       connect: 'Login',
       connectShort: 'Login',
       degrade: {
-        errorTitle: 'Something Went Wrong',
         errorBody: 'The request failed. Retry here.',
 
       },
@@ -79,7 +69,6 @@ const en = {
         refund: 'Refund',
         normal: 'Normal operation',
       },
-      stageOrder,
       routeFallback: {
         notFoundTitle: 'Page Not Found',
         notFoundBody: 'The address may be mistyped, or the page has moved.',
@@ -107,8 +96,6 @@ const en = {
         disconnect: 'Disconnect',
         account: 'Account',
         accountTitle: 'Account',
-        accountEmail: 'Email',
-        accountAddress: 'Wallet address',
         usernameGroup: 'Username',
         walletGroup: 'Wallet',
         exportWallet: 'Export wallet',
@@ -341,14 +328,11 @@ const en = {
       orderAsc: 'Sort ascending',
       orderDesc: 'Sort descending',
       backToTop: 'Back to top',
-      name: 'Community economy',
       progress: 'Success thresholds',
-      stage: 'Lifecycle stage',
       genesisEndtime: 'Genesis Deadline',
       omniRaised: 'Omni Raised',
       marketCap: 'Market Cap',
       marketCapShort: 'MC:',
-      price: 'Current price',
       volume24h: 'Volume (24h)',
       stakingApr: 'Staking APR (7D)',
       participants: 'Participants',
@@ -508,6 +492,7 @@ const en = {
         cdpBadge: 'Staked position',
         cdpCollateral: 'Collateral',
         cdpBorrowed: 'Minted',
+        positionId: 'Position',
         colChain: 'Chain',
         colSource: 'Source',
         owed: 'Minted',
@@ -572,7 +557,6 @@ const en = {
         groupDisplay: 'Position info',
         auxLpShare: 'Aux-pool LP share',
         estSettlementResidual: 'Est. settlement residual',
-        lpPositionBlock: 'LP positions',
         mainPoolLp: 'Primary-pool LP',
         ownAuxLp: 'Own aux-pool LP',
         hintOwnAuxLp: 'Aux liquidity you added yourself — removable anytime',
@@ -581,10 +565,8 @@ const en = {
         hintFees: 'Standard share of auxiliary-pool swap fees, claimable anytime',
         hintPreorder: 'Memecoin your preorder bought, unlocking linearly — claim as it unlocks',
         hintAuxLpShare: 'Aux-pool LP shares — one-time claim at unlock',
-        hintLeveragedYt: 'YT pro rata to the interest you paid',
         hintSettlementResidual: 'Estimated surplus after debt repayment, pro rata to interest',
         hintMainPoolLp: 'POL is the receipt for primary-pool liquidity — burn it at unlock to withdraw the underlying assets',
-        hintLpFees: 'Unclaimed maker fees on your own LP positions',
         holdingsLabel: 'Holdings',
         totalValueLabel: 'Total position value',
         groupTotal: 'Total',
@@ -593,7 +575,6 @@ const en = {
         collapseEntitlements: 'Hide entitlements',
         totalUnavailable: 'Total unavailable — no USD price for this asset',
         manage: 'Manage',
-        claim: 'Claim →',
         claimTile: 'Claim',
         claimDialogTitle: 'Claim Rewards',
         claimDoneTitle: 'Claimed',
@@ -885,7 +866,6 @@ const en = {
         '@OutrunBuild 🍻🍻🍻 Spent a week in {symbol} Community and my contact list suddenly gained three co-founders — your turn? 👇 #Outrun #Memeverse #DAO #Memecoin #SmartMoney 🍻🍻🍻',
         '@OutrunBuild 🌱🌱🌱 Real growth isn’t a solo mission — evolve wildly together in {symbol} Community. Boarding gate 👇 #Outrun #Memeverse #DAO #Memecoin #SmartMoney 🌱🌱🌱',
       ],
-      unlockedAt: 'Unlocked at',
       successTitle: 'Either Threshold Can Move Genesis Forward',
       successBody: 'Standard funds and leverage interest are checked independently.',
       fastGenesis: 'Fast',
@@ -1022,17 +1002,14 @@ const en = {
       distributionNote: 'Available from the locked stage.',
       noParticipation: 'No wallet participation is loaded. Connect a wallet to read eligibility.',
     },
-    // Four-tab trading desk
+    // Five-tab trading desk
     verseDesk: {
       // —— Token stats bar ——
-      price: 'Price',
-      change24h: '24h',
       marketCap: 'MC',
       liquidity: 'Liq',
       volume24h: 'Vol',
       holders: 'Holders',
       totalSupply: 'TS',
-      contract: 'CA',
       // —— Candlestick chart ——
       granularity: 'Candle size',
       syncing: 'Syncing — history unavailable in this snapshot',
@@ -1091,7 +1068,6 @@ const en = {
         'Nominal value: the fixed uAsset redemption ratio locked in at Genesis — settlement redeems at this ratio, not 1:1. A reference anchor, not the market price.',
       ytNominalTip:
         'Nominal value: the current estimate of the settlement residual — the community token and uAsset you would claim pro rata once the recovered assets cover the PT principal. A reference anchor, not the market price.',
-      deadline: 'Deadline',
       swapCta: 'Connect Wallet',
       swapAction: 'Swap',
       // —— Swap CTA state machine (contextual labels; the button itself explains why it
@@ -1210,8 +1186,6 @@ const en = {
       ptTip: 'The principal half of a POL split: anchored to {asset} at a fixed ratio, redeemed at that ratio after settlement.',
       ytTip: 'The yield half of a POL split: after settlement, claims a pro-rata share of the {asset} residual plus all recovered memecoin.',
       mintPol: 'Mint',
-      mintNote:
-        'Add uAsset + memecoin to the primary pool and mint POL 1:1 — open from the locked stage.',
       // —— Mint POL dialog (dual-token supply dialog; this site's aesthetic) ——
       mintDialogTitle: 'Mint POL',
       mintDoneTitle: 'Mint Success',
@@ -1234,7 +1208,6 @@ const en = {
       splitPol: 'Split',
       mergePol: 'Merge',
       splitNote: '1 POL = 1 PT + 1 YT. Splitting and merging are lock-up only.',
-      mergeNote: 'Burn equal PT + YT back into POL at 1:1 — lock-up only.',
       // —— Split/Merge action dialogs (the tokenization terminal's two buttons open
       // dialogs; reuses youReceive/balance/max/swapRate/swapCta) ——
       splitDialogTitle: 'Split POL',
@@ -1340,14 +1313,9 @@ const en = {
       finalizeNote: 'End the current cycle and start the next cycle.',
       // Protocol fee settle row (redeemAndDistributeFees — anyone may trigger; the caller
       // pockets the executor reward)
-      daoFeePending: 'Pending pool fees',
       daoFeeNote:
         'Settling distributes the fees to the treasury, yield vault, and genesis participants. The settler earns an execution reward.',
       daoFeeSettle: 'Settle fees',
-      daoFeeDialogTitle: 'Settle Pool Fees',
-      daoFeeDoneTitle: 'Pool Fees Settled',
-      daoFeeDoneLead: 'Fees distributed to the treasury, yield vault, and participants.',
-      daoFeeDoneAccent: 'Settled',
       // Settlement window banner title (the settle button appears
       // only while the cycle has ended and is unsettled;
       // finalizeNote stays in the ⊙ bubble after the button — the banner carries no body
@@ -1406,7 +1374,6 @@ const en = {
       linksError: 'Fix the highlighted community link before launching.',
       optionalTag: 'Optional',
       websitePlaceholder: 'Website URL',
-      linkWebsite: 'Website',
       linkX: 'X',
       linkDiscord: 'Discord',
       linkTelegram: 'Telegram',
@@ -1426,8 +1393,6 @@ const en = {
       fastLabel: 'Fast Genesis',
       fastNote: 'Genesis can end early once a threshold is met.',
             quoteTitle: 'Omni Deploy Fee',
-            quoteTotal: 'Total',
-            quotePaidNote: 'LayerZero network fee',
             quoteFeeInfoTitle: 'Where This Fee Goes',
             quoteFeeInfoBody:
               "Quoted on-chain at send time and paid in the source chain’s native coin. It carries your registration to every chain you selected and covers the gas to execute it there. Outrun receives none of it.",
@@ -1445,7 +1410,6 @@ const en = {
       registrationSpreadView: 'View verse',
       registrationSpreadStalled:
         'Cross-chain sync is taking longer than usual. You can check back on the verse page later.',
-      successViewVerse: 'View Verse',
       revise: 'Revise',
       rowIdentity: 'Identity',
       rowChains: 'Governance / omnichains',
@@ -1482,11 +1446,9 @@ const zh: typeof en = {
       faucet: '水龙头',
       airdrop: '空投领取',
       switchChain: '切换链',
-      live: '实时数据',
       connect: '登录',
       connectShort: '登录',
       degrade: {
-        errorTitle: '出了点问题',
         errorBody: '请求失败，可在此重试。',
 
       },
@@ -1534,7 +1496,6 @@ const zh: typeof en = {
         refund: '退款',
         normal: '常态运行',
       },
-      stageOrder,
       routeFallback: {
         notFoundTitle: '页面不存在',
         notFoundBody: '地址可能有误，或者页面已经移动。',
@@ -1561,8 +1522,6 @@ const zh: typeof en = {
         disconnect: '断开连接',
         account: '账户',
         accountTitle: '账户',
-        accountEmail: '邮箱',
-        accountAddress: '钱包地址',
         usernameGroup: '用户名',
         walletGroup: '钱包',
         exportWallet: '导出钱包',
@@ -1785,14 +1744,11 @@ const zh: typeof en = {
       orderAsc: '升序排列',
       orderDesc: '降序排列',
       backToTop: '回到顶部',
-      name: '社区经济体',
       progress: '成功门槛',
-      stage: '生命周期阶段',
       genesisEndtime: '创世截止',
       omniRaised: '全链筹集',
       marketCap: '市值',
       marketCapShort: 'MC:',
-      price: '当前价格',
       volume24h: '24h 交易量',
       stakingApr: '质押年化 (7日)',
       participants: '参与人数',
@@ -1944,6 +1900,7 @@ const zh: typeof en = {
         cdpBadge: '质押仓位',
         cdpCollateral: '抵押',
         cdpBorrowed: '铸造',
+        positionId: '仓位',
         colChain: '链',
         colSource: '来源',
         owed: '铸造',
@@ -2008,7 +1965,6 @@ const zh: typeof en = {
         groupDisplay: '持仓信息',
         auxLpShare: '辅助池 LP 份额',
         estSettlementResidual: '预估结算残值',
-        lpPositionBlock: 'LP 仓位',
         mainPoolLp: '主池 LP',
         ownAuxLp: '自持辅助池 LP',
         hintOwnAuxLp: '你自己添加的辅助池流动性，可随时移除',
@@ -2017,10 +1973,8 @@ const zh: typeof en = {
         hintFees: '辅助池手续费的标准侧分成，随时可领',
         hintPreorder: '预购购得的 Memecoin 线性解锁，解锁部分随时可领',
         hintAuxLpShare: '解锁后一次性领取的三池 LP 份额',
-        hintLeveragedYt: '杠杆创世按利息占比发放的收益凭证',
         hintSettlementResidual: '结算还债后盈余的预估值，按利息占比',
         hintMainPoolLp: 'POL 是主池流动性的所有权凭证，解锁后销毁可取回底层资产',
-        hintLpFees: '你自己 LP 仓位的未领手续费',
         holdingsLabel: '持仓',
         totalValueLabel: '总持仓价值',
         groupTotal: '合计',
@@ -2029,7 +1983,6 @@ const zh: typeof en = {
         collapseEntitlements: '收起权益明细',
         totalUnavailable: '暂无美元报价，总值不可折算',
         manage: '管理',
-        claim: '去领取',
         claimTile: '领取',
         claimDialogTitle: '领取奖励',
         claimDoneTitle: '已领取',
@@ -2316,7 +2269,6 @@ const zh: typeof en = {
         '@OutrunBuild 🍻 在 {symbol} 社区待了一周，通讯录里多了三位共创伙伴——下一个是你吗 👇 #Outrun #Memeverse',
         '@OutrunBuild 🌱 真正的增长从来不是单打独斗，{symbol} 社区的登机口正开着 👇 #Outrun #Memeverse #DAO',
       ],
-      unlockedAt: '实际解锁时间',
       successTitle: '任一门槛独立达标，即可推进创世',
       successBody: '普通资金与杠杆利息分别判断。',
       fastGenesis: '快速创世',
@@ -2443,17 +2395,14 @@ const zh: typeof en = {
       distributionNote: '锁定期起开放。',
       noParticipation: '当前未载入钱包参与记录，连接钱包后读取资格。',
     },
-    // Four-tab trading desk (terminology aligned with the product glossary:
+    // Five-tab trading desk (terminology aligned with the product glossary:
     // POL/PT/YT/shares/delegation/cycle)
     verseDesk: {
-      price: '现价',
-      change24h: '24h',
       marketCap: '市值',
       liquidity: '流动性',
       volume24h: '24h成交量',
       holders: '持有人',
       totalSupply: '总供应',
-      contract: 'CA',
       granularity: '蜡烛粒度',
       syncing: '同步中 · 本快照暂无该粒度历史',
       ohlc: { open: '开', high: '高', low: '低', close: '收' },
@@ -2506,7 +2455,6 @@ const zh: typeof en = {
         '名义价值：创世锁定时登记的固定 uAsset 兑付比率，结算按此比率赎回，非 1:1。参考锚点，非市场价格。',
       ytNominalTip:
         '名义价值：结算残值的当前估算——结算回收资产扣除 PT 本金后，按 YT 份额分到的社区代币与 uAsset。参考锚点，非市场价格。',
-      deadline: '截止时间',
       swapCta: '连接钱包',
       swapAction: '兑换',
       swapEnterAmount: '输入数量',
@@ -2612,7 +2560,6 @@ const zh: typeof en = {
       ptTip: 'POL 拆分的本金半边：按固定比例锚定 {asset}，结算后按比例赎回。',
       ytTip: 'POL 拆分的收益半边：结算后按份额领取 {asset} 残值与全部回收 memecoin。',
       mintPol: '铸造',
-      mintNote: '付 uAsset + memecoin 加主池流动性，1:1 铸 POL —— 锁定期起开放。',
       // —— Mint POL dialog (dual-token supply dialog; this site's aesthetic) ——
       mintDialogTitle: '铸造 POL',
       mintDoneTitle: '铸造成功',
@@ -2635,7 +2582,6 @@ const zh: typeof en = {
       splitPol: '拆分',
       mergePol: '合并',
       splitNote: '1 POL = 1 PT + 1 YT。拆分与合并仅锁定期开放。',
-      mergeNote: '等额销毁 PT 与 YT，按 1:1 合回 POL —— 仅锁定期开放。',
       // —— Split/Merge action dialogs (the tokenization terminal's two buttons open
       // dialogs; reuses youReceive/balance/max/swapRate/swapCta) ——
       splitDialogTitle: '拆分 POL',
@@ -2733,13 +2679,8 @@ const zh: typeof en = {
       finalize: '触发结算',
       finalizeNote: '结束当前周期并开启下一个周期。',
       // 协议费用结算行（redeemAndDistributeFees——任何人可触发，触发者获执行激励）
-      daoFeePending: '待结算池费',
       daoFeeNote: '结算后费用分配至国库、收益库与创世参与者，结算者获执行激励。',
       daoFeeSettle: '结算费用',
-      daoFeeDialogTitle: '结算池费',
-      daoFeeDoneTitle: '池费已结算',
-      daoFeeDoneLead: '费用已分配至国库、收益库与参与者。',
-      daoFeeDoneAccent: '已结算',
       // Settlement window banner title (the note stays in the ⊙
       // bubble after the button)
       settleOpen: '结算窗口已开启',
@@ -2795,7 +2736,6 @@ const zh: typeof en = {
       linksError: '请修正标红的社区链接后再发布。',
       optionalTag: '选填',
       websitePlaceholder: '网站链接',
-      linkWebsite: '网站',
       linkX: 'X',
       linkDiscord: 'Discord',
       linkTelegram: 'Telegram',
@@ -2815,8 +2755,6 @@ const zh: typeof en = {
       fastLabel: '快速创世',
       fastNote: '任一门槛达标即可提前结束创世。',
             quoteTitle: 'Omni 部署费',
-            quoteTotal: '合计',
-            quotePaidNote: 'LayerZero 网络费用',
             quoteFeeInfoTitle: '这笔费用的去向',
             quoteFeeInfoBody:
               '发送时链上报价，按源链原生币一次支付，用于把注册请求传送到所选的每一条链，并支付目标链上执行注册的 gas 费。Outrun 不从中收取任何部分。',
@@ -2833,7 +2771,6 @@ const zh: typeof en = {
       registrationSpreadGovernance: '治理链',
       registrationSpreadView: '查看详情',
       registrationSpreadStalled: '跨链同步比平时更久。你可以稍后在 Verse 页查看。',
-      successViewVerse: '查看 Verse',
       revise: '返回修改',
       rowIdentity: '身份信息',
       rowChains: '治理链 / 全链部署',

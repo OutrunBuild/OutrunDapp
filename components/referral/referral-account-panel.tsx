@@ -29,7 +29,7 @@ import { CtaBusyLabel, ctaBusyProps } from '../global/action-dialogs'
 import { getCopy } from '../global/copy'
 import { usePageChain } from '../global/page-chain-provider'
 import { formatAmount, formatHex } from '../global/signal-ui'
-import { TokenIconMark, hasTokenIcon } from '../global/token-icons'
+import { TokenGlyph } from '../global/token-icons'
 import { TxConfirmDialog, useTxConfirm, type ConfirmReview } from '../global/tx-confirm-dialog'
 import { txErrorText } from '../global/tx-copy'
 import { TxProgressDialog } from '../global/tx-progress-dialog'
@@ -40,6 +40,7 @@ import { useTxCenter, type WriteSpec } from '../global/use-tx-center'
 import { useTxSuccessGate } from '../global/use-tx-success'
 import { FriendsPanel, TransactionsPanel } from './referral-history-panels'
 import { ReferralHistory } from './referral-history-tabs'
+import { isLiveReferralAccount } from './referral-account-predicate'
 import { ReferralLinkPanel } from './referral-link-panel'
 
 type PendingCurrencyRow = {
@@ -88,7 +89,7 @@ function tierPresets(tier: ReferralTier): number[] {
 
 export function ReferralAccountPanel({ locale }: { locale: Locale }) {
   const center = useAccountCenter()
-  if (center.source !== 'real' || !center.connected || !center.address) return null
+  if (!isLiveReferralAccount(center)) return null
   return <ReferralAccountLive locale={locale} address={center.address as Hex} />
 }
 
@@ -114,31 +115,29 @@ function ReferralAccountLive({ locale, address }: { locale: Locale; address: Hex
   const busy = resolving || confirm.preparing
 
   useEffect(() => {
-    if (pageChainId == null) {
+    const resetProbe = () => {
       setLive(null)
       setProbeFailed(false)
       setDraftDiscountBps(null)
       probeRef.current = null
+    }
+    if (pageChainId == null) {
+      resetProbe()
       return
     }
     const chainId = executionChainId(pageChainId)
     const eoa = address
     const resolved = getClientChainConfig(chainId)
     if (resolved.status !== 'ok' || resolved.config.contracts.status !== 'deployed') {
-      setLive(null)
-      setProbeFailed(false)
-      setDraftDiscountBps(null)
-      probeRef.current = null
+      resetProbe()
       return
     }
     const contracts = resolved.config.contracts.addresses
+    const abiVersion = resolved.config.contracts.abiVersion
     const registry = contracts.MemeverseReferralRegistry as Hex | undefined
     const client = getBrowserReadClient(chainId)
     if (!registry || !client) {
-      setLive(null)
-      setProbeFailed(false)
-      setDraftDiscountBps(null)
-      probeRef.current = null
+      resetProbe()
       return
     }
     const currencies = Object.entries(contracts)
@@ -287,10 +286,7 @@ function ReferralAccountLive({ locale, address }: { locale: Locale; address: Hex
           chainId,
           chainName: resolved.config.viemChain.name,
           registry,
-          abiVersion:
-            resolved.config.contracts.status === 'deployed'
-              ? resolved.config.contracts.abiVersion
-              : 'v1-rc8',
+          abiVersion,
           tier,
           storedDiscountBps,
           effectiveActive,
@@ -309,10 +305,8 @@ function ReferralAccountLive({ locale, address }: { locale: Locale; address: Hex
       }
     }
 
+    resetProbe()
     probeRef.current = read
-    setLive(null)
-    setProbeFailed(false)
-    setDraftDiscountBps(null)
     void read()
     return () => {
       cancelled = true
@@ -322,7 +316,7 @@ function ReferralAccountLive({ locale, address }: { locale: Locale; address: Hex
 
   const liveChainId = live?.chainId ?? null
   useEffect(() => {
-    if (liveChainId == null || typeof fetch !== 'function') {
+    if (liveChainId == null) {
       setHistory(null)
       return
     }
@@ -354,13 +348,6 @@ function ReferralAccountLive({ locale, address }: { locale: Locale; address: Hex
     () => (live ? referralSplitBps(live.tier, live.storedDiscountBps) : null),
     [live],
   )
-  const draftSplit = useMemo(
-    () =>
-      live
-        ? referralSplitBps(live.tier, draftDiscountBps ?? currentSplit?.discountBps ?? 0)
-        : null,
-    [live, draftDiscountBps, currentSplit],
-  )
 
   if (!live) {
     if (!probeFailed) return null
@@ -376,11 +363,15 @@ function ReferralAccountLive({ locale, address }: { locale: Locale; address: Hex
     )
   }
 
+  const draftSplit = referralSplitBps(
+    live.tier,
+    draftDiscountBps ?? currentSplit?.discountBps ?? 0,
+  )
   const terms = referralTierTerms(live.tier)
   const presets = tierPresets(live.tier)
   const claimableRows = live.pending.filter((row) => row.amount > 0n)
   const splitChanged =
-    draftSplit != null && currentSplit != null && draftSplit.discountBps !== currentSplit.discountBps
+    currentSplit != null && draftSplit.discountBps !== currentSplit.discountBps
   const remainingToNext =
     terms.nextTierMinActive != null
       ? Math.max(0, terms.nextTierMinActive - live.effectiveActive)
@@ -446,7 +437,7 @@ function ReferralAccountLive({ locale, address }: { locale: Locale; address: Hex
   }
 
   function handleSaveSplit() {
-    if (!live || !draftSplit || !splitChanged || busy) return
+    if (!live || !splitChanged || busy) return
     const call = referralSetDiscountBpsCall(live.registry, draftSplit.discountBps)
     void submitDirect(
       'setReferrerDiscountBps',
@@ -505,13 +496,13 @@ function ReferralAccountLive({ locale, address }: { locale: Locale; address: Hex
           ]
         : []
 
-  const draftLp = draftSplit ? draftSplit.lpBps / 100 : 65
-  const draftTreasury = draftSplit ? draftSplit.treasuryBps / 100 : 30
-  const draftYou = draftSplit ? draftSplit.rebateBps / 100 : 5
-  const draftFriend = draftSplit ? draftSplit.discountBps / 100 : 0
-  const draftSplitAria = `${copy.split.lp} ${draftLp}% · ${copy.split.protocol} ${draftTreasury}% · ${copy.split.you} ${formatBpsPercent(draftSplit?.rebateBps ?? 500)} · ${copy.split.friend} ${formatBpsPercent(draftSplit?.discountBps ?? 0)}`
+  const draftLp = draftSplit.lpBps / 100
+  const draftTreasury = draftSplit.treasuryBps / 100
+  const draftYou = draftSplit.rebateBps / 100
+  const draftFriend = draftSplit.discountBps / 100
+  const draftSplitAria = `${copy.split.lp} ${draftLp}% · ${copy.split.protocol} ${draftTreasury}% · ${copy.split.you} ${formatBpsPercent(draftSplit.rebateBps)} · ${copy.split.friend} ${formatBpsPercent(draftSplit.discountBps)}`
   const sliderSpan = Math.max(1, terms.maxDiscountBps - terms.discountFloorBps)
-  const sliderValue = draftSplit?.discountBps ?? terms.discountFloorBps
+  const sliderValue = draftSplit.discountBps
   const sliderPct = Math.min(
     100,
     Math.max(0, ((sliderValue - terms.discountFloorBps) / sliderSpan) * 100),
@@ -564,7 +555,7 @@ function ReferralAccountLive({ locale, address }: { locale: Locale; address: Hex
             <span className="ref-stats__label">{copy.stats.active}</span>
             <strong className="ref-stats__value">{live.effectiveActive}</strong>
             <span className="ref-stats__sub">
-              {remainingToNext != null && terms.nextTierMinActive != null
+              {remainingToNext != null
                 ? copy.activeGoal
                     .replace('{n}', String(remainingToNext))
                     .replace('{tier}', String(live.tier + 1))
@@ -623,11 +614,11 @@ function ReferralAccountLive({ locale, address }: { locale: Locale; address: Hex
             <div className="ref-split-slider__head">
               <span className="ref-split-slider__friend">
                 {copy.splitConfigFriend}{' '}
-                <strong data-numeric>{formatBpsPercent(draftSplit?.discountBps ?? 0)}</strong>
+                <strong data-numeric>{formatBpsPercent(draftSplit.discountBps)}</strong>
               </span>
               <span className="ref-split-slider__you">
                 {copy.splitConfigYou}{' '}
-                <strong data-numeric>{formatBpsPercent(draftSplit?.rebateBps ?? 0)}</strong>
+                <strong data-numeric>{formatBpsPercent(draftSplit.rebateBps)}</strong>
               </span>
             </div>
             <input
@@ -639,7 +630,7 @@ function ReferralAccountLive({ locale, address }: { locale: Locale; address: Hex
               value={sliderValue}
               disabled={busy}
               aria-label={copy.splitSliderLabel}
-              aria-valuetext={`${copy.splitConfigFriend} ${formatBpsPercent(sliderValue)}, ${copy.splitConfigYou} ${formatBpsPercent(draftSplit?.rebateBps ?? 0)}`}
+              aria-valuetext={`${copy.splitConfigFriend} ${formatBpsPercent(sliderValue)}, ${copy.splitConfigYou} ${formatBpsPercent(draftSplit.rebateBps)}`}
               style={{ '--split-pct': `${sliderPct}%` } as CSSProperties}
               onChange={(event) => setDraftDiscountBps(Number(event.target.value))}
             />
@@ -655,16 +646,15 @@ function ReferralAccountLive({ locale, address }: { locale: Locale; address: Hex
                 variant="outline"
                 size="xs"
                 aria-label={copy.splitConfigStepDown}
-                disabled={busy || (draftSplit?.discountBps ?? 0) <= terms.discountFloorBps}
+                disabled={busy || draftSplit.discountBps <= terms.discountFloorBps}
                 onClick={() => {
-                  if (!draftSplit) return
                   setDraftDiscountBps(Math.max(terms.discountFloorBps, draftSplit.discountBps - STEP_BPS))
                 }}
               >
                 −
               </Button>
               {presets.map((bps) => {
-                const selected = draftSplit?.discountBps === bps
+                const selected = draftSplit.discountBps === bps
                 return (
                   <Button
                     key={bps}
@@ -682,9 +672,8 @@ function ReferralAccountLive({ locale, address }: { locale: Locale; address: Hex
                 variant="outline"
                 size="xs"
                 aria-label={copy.splitConfigStepUp}
-                disabled={busy || (draftSplit?.discountBps ?? 0) >= terms.maxDiscountBps}
+                disabled={busy || draftSplit.discountBps >= terms.maxDiscountBps}
                 onClick={() => {
-                  if (!draftSplit) return
                   setDraftDiscountBps(Math.min(terms.maxDiscountBps, draftSplit.discountBps + STEP_BPS))
                 }}
               >
@@ -735,12 +724,12 @@ function ReferralAccountLive({ locale, address }: { locale: Locale; address: Hex
               <span>
                 <i className="ref-split__dot ref-split__dot--you" aria-hidden="true" />
                 {copy.split.you}{' '}
-                <span data-numeric>{formatBpsPercent(draftSplit?.rebateBps ?? 0)}</span>
+                <span data-numeric>{formatBpsPercent(draftSplit.rebateBps)}</span>
               </span>
               <span>
                 <i className="ref-split__dot ref-split__dot--friend" aria-hidden="true" />
                 {copy.split.friend}{' '}
-                <span data-numeric>{formatBpsPercent(draftSplit?.discountBps ?? 0)}</span>
+                <span data-numeric>{formatBpsPercent(draftSplit.discountBps)}</span>
               </span>
             </p>
           </div>
@@ -770,13 +759,7 @@ function ReferralAccountLive({ locale, address }: { locale: Locale; address: Hex
                 busy && lastAction?.kind === 'claim' && lastAction.symbol === row.symbol
               return (
                 <div className="pf-claim-row" key={`${live.chainId}-${row.currency}`}>
-                  {hasTokenIcon(row.symbol) ? (
-                    <TokenIconMark symbol={row.symbol} size={28} aria-hidden="true" />
-                  ) : (
-                    <span className="token-select__badge" aria-hidden="true">
-                      {row.symbol.slice(0, 2)}
-                    </span>
-                  )}
+                  <TokenGlyph symbol={row.symbol} size={28} />
                   <div className="pf-claim-row__id">
                     <strong>{row.symbol}</strong>
                     <span>{live.chainName}</span>

@@ -34,23 +34,17 @@ export function useVerseSessionPrefetch(input: VerseSessionPrefetchInput | null)
   const verseId = input?.verseId ?? null
   const warmed = useRef<{ key: string; request: unknown } | null>(null)
   const lastFailure = useRef<{ key: string; at: number } | null>(null)
-  const latest = useRef(input)
-  // The ref is written in an effect, never during render; declared first so it has settled
-  // before the warm-up effect below reads it.
-  useEffect(() => {
-    latest.current = input
-  })
 
   // No dependency list on purpose: a failed warm-up is retried by a later render (below).
   useEffect(() => {
-    if (!provider || chainKey == null || !eoa || verseId == null) return
+    if (!input || !provider || chainKey == null || !eoa || verseId == null) return
     const request = provider.request
     const key = `${chainKey}:${verseId}:${eoa.toLowerCase()}`
     if (warmed.current?.key === key && warmed.current.request === request) return
     const failure = lastFailure.current
     if (failure?.key === key && performance.now() - failure.at < WARM_RETRY_MS) return
     warmed.current = { key, request }
-    void warmVerseSession(latest.current!).catch(() => {
+    void warmVerseSession(input).catch(() => {
       // A failure is not pinned: the wallet may have just landed on the chain, or the node
       // hiccuped. The next render after the backoff window tries again.
       if (warmed.current?.key === key && warmed.current.request === request) warmed.current = null

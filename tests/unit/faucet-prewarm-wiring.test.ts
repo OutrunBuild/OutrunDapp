@@ -86,7 +86,6 @@ beforeEach(() => {
     const options = args[3] as { resolvePrepared?: () => Promise<unknown> } | undefined;
     H.resolved = await options?.resolvePrepared?.();
   });
-  H.start.mockClear();
   H.prepare.mockClear();
   H.resolve.mockClear();
   H.prewarmSpec.mockClear();
@@ -124,7 +123,6 @@ describe('faucet swap click → prewarmed spec', () => {
         '10',
         expect.objectContaining({ paySymbol: 'USDC', outSymbol: 'UUSD' }),
         expect.objectContaining({
-          previewQuote: false,
           resolvePrepared: expect.any(Function),
         }),
       ),

@@ -199,13 +199,18 @@ function pathOnly(value: string): string {
 
 /**
  * Turns a stack-frame filename into something that locates the code without carrying the build
- * machine's layout. Frames arrive in four shapes, and the rule is the same for all of them: report
- * the path from the first segment this repository or its build output claims, and report the file
- * name alone when nothing does — a path segment is not a reliable indicator of who owns it, so a
- * path from a deploy root or another checkout must not keep its directory names.
+ * machine's layout. The privacy rule comes first: a path from a deploy root or another checkout
+ * must not keep its directory names, and every segment before the repository root — a home
+ * directory, a user name, a deploy directory, a drive letter — is dropped by construction.
  *
- * This runs in the browser too, where `process.cwd()` is a polyfill returning `/`; nothing here may
- * depend on it.
+ * Server frames from the running checkout are stripped against `process.cwd()` first. When that
+ * fast path is unavailable (browser polyfill, another machine's stack), the path is cut at a
+ * build-output root (`.next`, `node_modules`, `vendor`) or at the last source root segment.
+ * The trade-off is deliberate: a repo-relative path that itself nests a root-named directory
+ * (e.g. `app/docs/`) loses its leading prefix rather than risking a machine directory leak.
+ *
+ * This runs in the browser too, where `process.cwd()` is a polyfill returning `/`; the checkout
+ * fast path is skipped there and the segment fallback handles the frame.
  */
 const REPO_ROOTS = new Set([
   'app',
@@ -221,8 +226,21 @@ const REPO_ROOTS = new Set([
   '.next',
   'node_modules',
 ]);
+const BUILD_OUTPUT_ROOTS = new Set(['.next', 'node_modules', 'vendor']);
 const SITE_ASSET = /^\/?(?:_next|fonts|app:\/\/_next)\//;
 const SYNTHETIC = /^<[^>]*>$/;
+
+function checkoutRoot(): string | undefined {
+  if (typeof process === 'undefined' || typeof process.cwd !== 'function') return undefined;
+  try {
+    const cwd = process.cwd();
+    if (typeof cwd !== 'string') return undefined;
+    const normalized = cwd.replace(/\\/g, '/').replace(/\/+$/, '');
+    return normalized.length > 1 ? normalized : undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 function fromRoot(input: string): string {
   // Windows frames arrive backslash-separated; normalise before any segment logic so one rule
@@ -236,12 +254,38 @@ function fromRoot(input: string): string {
   if (SITE_ASSET.test(path)) return path.replace(/^\/?app:\/\//, '').replace(/^\//, '');
   // A webpack module path is already relative to the build root.
   const relative = path.replace(/^webpack:\/\/[^/]*\/\.\//, '');
-  // Whitelist, not a machine-prefix blacklist: keep the path from the first segment this repository
-  // owns, and otherwise report the file name alone. Every segment before the first known root —
-  // a home directory, a user name, a deploy directory, a drive letter — is dropped by construction,
-  // so a prefix list never has to anticipate every layout a machine can produce.
+  const cwd = checkoutRoot();
+  if (cwd !== undefined && (relative === cwd || relative.startsWith(`${cwd}/`))) {
+    if (relative === cwd) return '';
+    const rest = relative.slice(cwd.length + 1);
+    // Only trust cwd as the checkout root when the remainder actually starts at a tracked
+    // repo root; an ancestor cwd (monorepo parent) must fall through to the segment rule so
+    // the checkout directory name is not leaked.
+    if (REPO_ROOTS.has(rest.split('/')[0]!)) return rest;
+  }
   const segments = relative.split('/').filter(Boolean);
-  const rootAt = segments.findIndex((segment) => REPO_ROOTS.has(segment));
+  // Build-output roots win over any ancestor or nested source directory: `.next/server/app/...`
+  // and `node_modules/.../node_modules/...` keep their leading build-output prefix. A build-root
+  // name directly under `/` or a home directory followed by a real source root is an ancestor,
+  // not build output (`/home/vendor/checkout/lib/x.ts`), so it falls through to the source root.
+  const buildAt = segments.findIndex((segment, index) => {
+    if (!BUILD_OUTPUT_ROOTS.has(segment)) return false;
+    if (index <= 1) {
+      const hasSourceRootAfter = segments.slice(index + 1).some((later) => REPO_ROOTS.has(later));
+      if (hasSourceRootAfter) return false;
+    }
+    return true;
+  });
+  if (buildAt !== -1) return segments.slice(buildAt).join('/');
+  // For source roots, the last match wins so an ancestor named `app` or `lib` cannot outrank the
+  // checkout's own root. When nothing matches, report the file name alone.
+  let rootAt = -1;
+  for (let index = segments.length - 1; index >= 0; index -= 1) {
+    if (REPO_ROOTS.has(segments[index]!)) {
+      rootAt = index;
+      break;
+    }
+  }
   return rootAt === -1 ? (segments.at(-1) ?? '') : segments.slice(rootAt).join('/');
 }
 
@@ -345,7 +389,7 @@ function sanitizedException(value: UnknownRecord): SanitizedException | undefine
   if (module) out.module = module;
   if (mechanism) out.mechanism = mechanism;
   if (frames.length > 0) out.stacktrace = { frames };
-  return type || message || mechanism || frames.length > 0 ? out : undefined;
+  return type || message || module || mechanism || frames.length > 0 ? out : undefined;
 }
 
 function sanitizedPairs(

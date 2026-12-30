@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
 
+import { airdropAccountFixture } from '../support/airdrop-fixtures';
 import { AirdropClientError } from '../../lib/airdrop/client';
 import { AirdropEvmError } from '../../lib/airdrop/evm';
 import {
@@ -46,26 +47,11 @@ const VOUCHER: VoucherClaimRecord = {
 };
 
 function accountFixture(overrides: Partial<AirdropAccount> = {}): AirdropAccount {
-  return {
-    environment: 'testnet',
-    campaignId: '1',
-    snapshotUtc: '2026-12-27T00:00:00.000Z',
+  return airdropAccountFixture({
     account: ACCOUNT,
-    eligible: true,
-    claimable: true,
-    reasonCode: null,
-    allocation: {
-      amountUsd: '10',
-      amountWei: '1000',
-      tier: 'T4',
-      primaryChain: 'ethereum',
-      protocols: [],
-    },
-    defaultTargetChainId: 11155111,
-    lock: null,
-    claimed: { status: 'unclaimed', chainId: null, txHash: null },
-    ...overrides,
-  };
+    amountWei: '1000',
+    overrides: overrides as Record<string, unknown>,
+  }) as unknown as AirdropAccount;
 }
 
 describe('normalizeAirdropError', () => {

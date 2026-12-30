@@ -26,7 +26,7 @@ import {
   handleYTFlashSwapPOLForYT,
   handleYTFlashSwapYTForPOL,
 } from '../src/swap';
-import { CHAIN_ID, begin } from './helpers';
+import { begin, scopedTestId } from './helpers';
 
 const HOOK = Address.fromString('0x0000000000000000000000000000000000000061');
 const YT_ROUTER = Address.fromString('0x0000000000000000000000000000000000000062');
@@ -36,7 +36,9 @@ const CURRENCY0 = Address.fromString('0x0000000000000000000000000000000000000065
 const CURRENCY1 = Address.fromString('0x0000000000000000000000000000000000000066');
 const TREASURY = Address.fromString('0x0000000000000000000000000000000000000067');
 const REFERRER = Address.fromString('0x0000000000000000000000000000000000000068');
-const POOL_ID = Bytes.fromHexString('0x3333333333333333333333333333333333333333333333333333333333333333');
+const POOL_ID = Bytes.fromHexString(
+  '0x3333333333333333333333333333333333333333333333333333333333333333',
+);
 /** DAY0 — aligned boundaries like the other suites */
 const DAY0 = BigInt.fromString('1704067200');
 // distinct values so a slot swap between same-typed legs cannot pass
@@ -49,51 +51,6 @@ const VERSE_ID = BigInt.fromI32(42);
 const EXACT_YT = BigInt.fromI32(500);
 const POL_USED = BigInt.fromI32(60);
 const POL_OUT = BigInt.fromI32(55);
-
-/** {chainId}-{poolId}-liq-{kind}-{txHash}-{logIndex}: the liquidity row id. */
-function liqRowId(kind: string, event: ethereum.Event): string {
-  return (
-    CHAIN_ID +
-    '-' +
-    POOL_ID.toHexString() +
-    '-liq-' +
-    kind +
-    '-' +
-    event.transaction.hash.toHexString() +
-    '-' +
-    event.logIndex.toString()
-  );
-}
-
-/** {chainId}-{poolId}-fee-{kind}-{txHash}-{logIndex}: the pool-fee row id. */
-function feeRowId(kind: string, event: ethereum.Event): string {
-  return (
-    CHAIN_ID +
-    '-' +
-    POOL_ID.toHexString() +
-    '-fee-' +
-    kind +
-    '-' +
-    event.transaction.hash.toHexString() +
-    '-' +
-    event.logIndex.toString()
-  );
-}
-
-/** {chainId}-{verseId}-ytflash-{direction}-{txHash}-{logIndex}: the flash-swap row id. */
-function ytRowId(direction: string, event: ethereum.Event): string {
-  return (
-    CHAIN_ID +
-    '-' +
-    VERSE_ID.toString() +
-    '-ytflash-' +
-    direction +
-    '-' +
-    event.transaction.hash.toHexString() +
-    '-' +
-    event.logIndex.toString()
-  );
-}
 
 test('a liquidity add records the provider, the receiver and both amounts', () => {
   begin();
@@ -108,7 +65,7 @@ test('a liquidity add records the provider, the receiver and both amounts', () =
   event.address = HOOK;
   event.block.timestamp = DAY0;
   handleLiquidityAdded(event);
-  const id = liqRowId('add', event);
+  const id = scopedTestId(POOL_ID.toHexString() + '-liq-add', event);
   assert.fieldEquals('PoolLiquidity', id, 'kind', 'add');
   assert.fieldEquals('PoolLiquidity', id, 'poolId', POOL_ID.toHexString());
   assert.fieldEquals('PoolLiquidity', id, 'provider', PROVIDER.toHexString());
@@ -131,7 +88,7 @@ test('a liquidity remove keeps no receiver', () => {
   event.address = HOOK;
   event.block.timestamp = DAY0;
   handleLiquidityRemoved(event);
-  const id = liqRowId('remove', event);
+  const id = scopedTestId(POOL_ID.toHexString() + '-liq-remove', event);
   assert.fieldEquals('PoolLiquidity', id, 'kind', 'remove');
   assert.fieldEquals('PoolLiquidity', id, 'provider', PROVIDER.toHexString());
   const row = PoolLiquidity.load(id);
@@ -153,8 +110,11 @@ test('a fee claim lands one row per currency under distinct scopes', () => {
   event.address = HOOK;
   event.block.timestamp = DAY0;
   handleFeesClaimed(event);
-  const first = feeRowId('claimed', event);
-  const second = feeRowId('claimed-' + CURRENCY1.toHexString(), event);
+  const first = scopedTestId(POOL_ID.toHexString() + '-fee-claimed', event);
+  const second = scopedTestId(
+    POOL_ID.toHexString() + '-fee-claimed-' + CURRENCY1.toHexString(),
+    event,
+  );
   assert.fieldEquals('PoolFee', first, 'currency', CURRENCY0.toHexString());
   assert.fieldEquals('PoolFee', first, 'amount', FEE0.toString());
   assert.fieldEquals('PoolFee', first, 'pairedCurrency', CURRENCY1.toHexString());
@@ -177,7 +137,7 @@ test('a protocol fee collect names the treasury', () => {
   event.address = HOOK;
   event.block.timestamp = DAY0;
   handleProtocolFeeCollected(event);
-  const id = feeRowId('protocol', event);
+  const id = scopedTestId(POOL_ID.toHexString() + '-fee-protocol', event);
   assert.fieldEquals('PoolFee', id, 'kind', 'protocol');
   assert.fieldEquals('PoolFee', id, 'currency', CURRENCY0.toHexString());
   assert.fieldEquals('PoolFee', id, 'treasury', TREASURY.toHexString());
@@ -198,7 +158,7 @@ test('the pol-for-yt flash swap records the exact YT out and the POL in', () => 
   event.address = YT_ROUTER;
   event.block.timestamp = DAY0;
   handleYTFlashSwapPOLForYT(event);
-  const id = ytRowId('pol-for-yt', event);
+  const id = scopedTestId(VERSE_ID.toString() + '-ytflash-pol-for-yt', event);
   assert.fieldEquals('YTFlashSwap', id, 'direction', 'pol-for-yt');
   assert.fieldEquals('YTFlashSwap', id, 'verseId', VERSE_ID.toString());
   assert.fieldEquals('YTFlashSwap', id, 'payer', PROVIDER.toHexString());
@@ -222,7 +182,7 @@ test('the yt-for-pol flash swap records the exact YT in and the POL out', () => 
   event.address = YT_ROUTER;
   event.block.timestamp = DAY0;
   handleYTFlashSwapYTForPOL(event);
-  const id = ytRowId('yt-for-pol', event);
+  const id = scopedTestId(VERSE_ID.toString() + '-ytflash-yt-for-pol', event);
   assert.fieldEquals('YTFlashSwap', id, 'direction', 'yt-for-pol');
   assert.fieldEquals('YTFlashSwap', id, 'exactYT', EXACT_YT.toString());
   assert.fieldEquals('YTFlashSwap', id, 'polAmount', POL_OUT.toString());

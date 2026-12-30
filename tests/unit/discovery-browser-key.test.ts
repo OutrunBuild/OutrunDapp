@@ -23,7 +23,9 @@ describe('discoveryBrowserKey', () => {
     type HasNoPage = 'page' extends keyof KeyInput ? false : true;
     const noPage: HasNoPage = true;
     expect(noPage).toBe(true);
-    expect(discoveryBrowserKey(base)).toBe(discoveryBrowserKey({ ...base }));
+    expect(discoveryBrowserKey(base)).toBe('genesis-createtime-desc-1-all-');
+    const withPage = { ...base, page: 2 };
+    expect(discoveryBrowserKey(withPage)).toBe(discoveryBrowserKey(base));
   });
 
   it('changes on every filter axis (query, stage, chain, mode, sort, order)', () => {

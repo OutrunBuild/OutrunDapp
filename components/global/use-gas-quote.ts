@@ -71,7 +71,7 @@ export type GasPrewarmInput = {
  * margin), a session batch prices the self-call with the 7702 preview attached when the
  * account is not delegated yet.
  */
-export async function measureGasLimit(input: {
+async function measureGasLimit(input: {
   provider: Eip1193ProviderLike
   chain: Chain
   eoa: Hex
@@ -131,10 +131,6 @@ const MAX_GAS_PREWARMS = 8
 
 const gasPrewarms = new Map<string, { at: number; fees: GasFees }>()
 const gasPrewarmFlights = new Map<string, Promise<void>>()
-/** Accounts whose first prewarm discovered a missing delegation: prewarming them means a
- *  silent signature plus a bisection of eth_calls, so later prewarms stay quiet until the
- *  next send clears this. */
-const delegationSuspected = new Set<string>()
 /** Accounts whose prewarm is running: a second one would repeat the silent preview signature. */
 const delegationChecking = new Set<string>()
 let gasPrewarmGeneration = 0
@@ -169,7 +165,7 @@ export function readGasPrewarm(key: string): GasFees | null {
 export function prewarmGasQuote(input: GasPrewarmInput): Promise<void> {
   const key = gasPrewarmKey(input)
   const account = `${input.chainId}:${input.eoa.toLowerCase()}`
-  if (delegationSuspected.has(account) || delegationChecking.has(account)) return Promise.resolve()
+  if (delegationChecking.has(account)) return Promise.resolve()
   const warm = gasPrewarms.get(key)
   if (warm && performance.now() - warm.at <= GAS_PREWARM_TTL_MS) return Promise.resolve()
   const flight = gasPrewarmFlights.get(key)
@@ -180,13 +176,8 @@ export function prewarmGasQuote(input: GasPrewarmInput): Promise<void> {
   // cycle that a direct reference would create.
   const flightRef: { current: Promise<void> | null } = { current: null }
   const promise = (async () => {
-    let undelegated = false
     const readPreview = input.previewAuthorization
-      ? async () => {
-          const preview = await input.previewAuthorization!(input.kernel as Hex, input.chainId)
-          if (preview != null) undelegated = true
-          return preview
-        }
+      ? () => input.previewAuthorization!(input.kernel as Hex, input.chainId)
       : undefined
     try {
       const chain = getClientChainConfig(input.chainId)
@@ -235,7 +226,6 @@ export function prewarmGasQuote(input: GasPrewarmInput): Promise<void> {
       // Best-effort: the open window measures again and reports its own failure.
     } finally {
       delegationChecking.delete(account)
-      if (undelegated) delegationSuspected.add(account)
       if (gasPrewarmFlights.get(key) === flightRef.current) gasPrewarmFlights.delete(key)
     }
   })()
@@ -249,7 +239,6 @@ export function invalidateGasPrewarms(): void {
   gasPrewarmGeneration += 1
   gasPrewarms.clear()
   gasPrewarmFlights.clear()
-  delegationSuspected.clear()
   delegationChecking.clear()
 }
 
@@ -534,6 +523,16 @@ export function useGasQuote({
       setBaseFee(warm.nextBase)
       setPriority(warm.priority)
       setUsdPrice(warm.usd)
+      setFailed(false)
+      setFailureKind(null)
+    } else {
+      // A miss starts cold: the previous window's limit/fee must never mark this window ready
+      // or be published as its gas override.
+      setGasLimit(null)
+      setTiers(null)
+      setBaseFee(null)
+      setPriority(null)
+      setUsdPrice(null)
       setFailed(false)
       setFailureKind(null)
     }
@@ -823,7 +822,8 @@ function sameTiers(a: GasTier[], b: GasTier[]): boolean {
     (tier, index) =>
       tier.key === b[index]!.key &&
       tier.maxFee === b[index]!.maxFee &&
-      tier.tip === b[index]!.tip,
+      tier.tip === b[index]!.tip &&
+      tier.fee === b[index]!.fee,
   )
 }
 

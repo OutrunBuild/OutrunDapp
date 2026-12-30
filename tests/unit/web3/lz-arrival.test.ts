@@ -6,7 +6,7 @@
 // alone is empty for every nonce that was never sent. Both reads agreeing is what arrival means.
 // Checked against the live testnets: a delivered nonce's slot and the next never-sent
 // nonce's slot are both empty — reading either one alone misjudges one of the two.
-import { toFunctionSelector, type PublicClient } from 'viem';
+import { toFunctionSelector } from 'viem';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -124,10 +124,6 @@ describe('endpoint reads', () => {
     ]);
   });
 });
-
-// Type-level check: LaneClient must stay assignable to what a viem PublicClient offers.
-export type _LaneClientIsPublicClientSubset =
-  LaneClient extends Pick<PublicClient, 'readContract'> ? true : never;
 
 describe('readDeliveredTxHashes', () => {
   const SENDER =

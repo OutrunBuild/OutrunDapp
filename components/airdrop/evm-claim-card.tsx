@@ -95,16 +95,14 @@ export function EvmClaimCard({
     if (identityChanged) {
       const preferred =
         account.defaultTargetChainId !== null &&
-        (config === null ||
-          config.claimChains.some((chain) => chain.chainId === account.defaultTargetChainId))
+        config.claimChains.some((chain) => chain.chainId === account.defaultTargetChainId)
           ? account.defaultTargetChainId
-          : (config?.claimChains[0]?.chainId ?? account.defaultTargetChainId)
+          : (config.claimChains[0]?.chainId ?? account.defaultTargetChainId)
       setSelectedChainId(preferred)
       setConfirmedChainId(null)
       return
     }
     setSelectedChainId((current) => {
-      if (config === null) return current
       if (current !== null && config.claimChains.some((chain) => chain.chainId === current)) {
         return current
       }
@@ -141,9 +139,7 @@ export function EvmClaimCard({
   const merkleBusy = [
     'signing', 'submitting', 'confirming', 'reporting', 'report_retryable', 'succeeded',
   ].some((phase) => phase === merklePhase)
-  const showMerklePending =
-    merklePendingTxHash !== null &&
-    ['confirming', 'report_retryable', 'reporting'].some((phase) => phase === merklePhase)
+  const showMerklePending = merklePendingTxHash !== null
 
   const verifyAndReportMerkle = useCallback(
     async (evmProvider: AirdropEip1193Provider, claim: MerkleClaimRecord, epoch: number) => {
@@ -188,7 +184,7 @@ export function EvmClaimCard({
   )
 
   const handleMerkleClaim = useCallback(async () => {
-    if (config === null || account === null || account.allocation === null || selectedChain === null) {
+    if (account === null || account.allocation === null || selectedChain === null) {
       return
     }
     const epoch = merkleEpochRef.current
@@ -290,7 +286,7 @@ export function EvmClaimCard({
         normalized.code === 'SIGNER_UNAVAILABLE' ||
         authorizationFailed
       ) {
-        if (!stale()) await loadAccount(account.account)
+        await loadAccount(account.account)
         if (stale()) return
       }
       if (

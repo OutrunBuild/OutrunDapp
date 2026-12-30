@@ -3,9 +3,9 @@
 // desk's swap reserves come from); a desk that fetched them again ran the reads twice per
 // render, and its reserves read landed after the page fan-out settled — several serial PSM /
 // stake-source rounds blocking the first screen.
-import { isValidElement, type ReactElement, type ReactNode } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 
+import { findAll } from '../support/rsc-elements';
 import { sampleVerse } from '../support/verse';
 
 const data = vi.hoisted(() => ({
@@ -19,15 +19,6 @@ vi.mock('@/components/verse/swap-panel', () => ({ SwapPanel: () => null }));
 
 import { VerseTradeDesk } from '@/components/verse/verse-trade-desk';
 import { SwapPanel } from '@/components/verse/swap-panel';
-
-type El = ReactElement<Record<string, unknown>>;
-
-/** Every element of `type` in a server component's output, depth-first. */
-function findAll(node: ReactNode, type: unknown): El[] {
-  if (Array.isArray(node)) return node.flatMap((child) => findAll(child, type));
-  if (!isValidElement<Record<string, unknown>>(node)) return [];
-  return node.type === type ? [node] : findAll(node.props.children as ReactNode, type);
-}
 
 const verse = sampleVerse({ chainId: 421614, stage: 'unlocked', raiseAsset: 'UUSD' });
 

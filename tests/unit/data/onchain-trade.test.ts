@@ -3,19 +3,20 @@
 // through its own pool's price, USD scale = uAsset USD sample (UUSD par 1). Zero-LP pools and
 // failed reads degrade to slotted values, never fabricated ones.
 import { describe, expect, it, vi, beforeEach } from 'vitest';
-import { readFileSync } from 'node:fs';
-import { join, dirname } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { getAddress } from 'viem';
+import {
+  graphVerseView,
+  loadDeployment,
+  ok,
+  provisionDataEnv,
+  unavailable,
+} from '../../support/data-fixtures';
 
-const repo = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
-const deployment = JSON.parse(readFileSync(join(repo, 'deployments/11155111.json'), 'utf8'));
+const deployment = loadDeployment(11155111);
 
 // Chain resolution fails closed without RPC env placeholders — the composition path reads the
 // deployment table directly, so provision dummy values before the adapter import.
-process.env.ALCHEMY_KEY_ETHEREUM_SEPOLIA ??= 'test-key';
-process.env.INFURA_KEY_ETHEREUM_SEPOLIA ??= 'test-key';
-process.env.SUBGRAPH_ENDPOINT_ETHEREUM_SEPOLIA ??= 'http://subgraph.test';
+provisionDataEnv();
 
 const MEMECOIN = getAddress('0x0a0aa00000000000000000000000000000000001');
 const POL = getAddress('0x0a0aa00000000000000000000000000000000002');
@@ -26,34 +27,20 @@ const UUSD = deployment.contracts['UAsset.UUSD'];
 // whole composition to the empty trade shape, testing the wrong degrade path.
 const UNKNOWN_UASSET = getAddress('0x0000000000000000000000000000000000000777');
 const HOOK = deployment.contracts.MemeverseUniswapHook;
-const ROUTER = deployment.contracts.MemeverseSwapRouter;
-const SPLITTER = deployment.contracts.POLSplitter;
 const E = 10n ** 18n;
-const ok = <T>(data: T) => ({ status: 'ok' as const, data });
-const unavailable = { status: 'unavailable' as const, reason: 'rpc-error', detail: 'test' };
 
 function view(verseId: bigint, uAsset: string = UUSD) {
-  return {
-    chainId: 11155111,
+  return graphVerseView({
     verseId,
     name: 'Osmosis Kitty',
     symbol: 'OSMK',
-    stage: 'locked' as const,
-    flashGenesis: false,
+    stage: 'locked',
     uAsset,
     memecoin: MEMECOIN,
     pol: POL,
-    yieldVault: null,
-    governor: null,
-    incentivizer: null,
-    endTime: 1800000000n,
-    unlockTime: 1800000000n,
     omnichainIds: [11155111n],
-    communities: [],
-    registeredAt: 1790000000n,
-    raised: { genesis: 0n, leveraged: 0n, preorder: 0n },
     participantCount: 0,
-  };
+  });
 }
 
 const graphMock = vi.hoisted(() => ({
@@ -332,6 +319,10 @@ describe('getVerseTrade onchain composition', () => {
   });
 
   it('genesis verses carry no pools (memecoin deploys at settlement)', async () => {
+    // Wire a successful composition first: if the genesis early-return were removed, the
+    // trade would now resolve four populated pools and trigger composition RPC reads instead
+    // of silently passing through the failure-catch degrade.
+    await wireComposition(9004n);
     const genesis = { ...view(9004n), stage: 'genesis' as const };
     graphMock.getVerseDetail.mockImplementation((chainId: number) =>
       Promise.resolve(chainId === 11155111 ? ok(genesis) : ok(null)),
@@ -342,6 +333,10 @@ describe('getVerseTrade onchain composition', () => {
     const trade = await adapter.getVerseTrade('9004');
     expect(trade!.pools).toEqual([]);
     expect(trade!.tokenStats.liquidity).toBeNull();
+    expect(rpcMock.getVersePtAddress).not.toHaveBeenCalled();
+    expect(rpcMock.getPoolReserveAmounts).not.toHaveBeenCalled();
+    expect(rpcMock.getTokenBalances).not.toHaveBeenCalled();
+    expect(rpcMock.getTokenTotalSupply).not.toHaveBeenCalled();
   });
 
   it('a missing USD sample nulls the $ slots (tvl/liquidity/marketCap) — never a ×1 stand-in', async () => {
@@ -488,6 +483,10 @@ describe('getPolPosition onchain', () => {
   });
 
   it('genesis verses have no POL position', async () => {
+    // Positive split/composition wiring proves the genesis guard returns before any read —
+    // removing it would otherwise surface a valid position (or hide behind the catch).
+    await wireComposition(9104n);
+    wireSplit(9104n);
     const genesis = { ...view(9104n), stage: 'genesis' as const };
     graphMock.getVerseDetail.mockImplementation((chainId: number) =>
       Promise.resolve(chainId === 11155111 ? ok(genesis) : ok(null)),
@@ -496,6 +495,10 @@ describe('getPolPosition onchain', () => {
     rpcMock.getVerseRuntime.mockResolvedValue(unavailable);
     const adapter = await import('../../../lib/data/onchain-source');
     expect(await adapter.getPolPosition('9104')).toBeNull();
+    expect(rpcMock.getVerseSplitInfo).not.toHaveBeenCalled();
+    expect(rpcMock.getPreviewRedeemYtUAsset).not.toHaveBeenCalled();
+    expect(rpcMock.getVersePtAddress).not.toHaveBeenCalled();
+    expect(rpcMock.getPoolReserveAmounts).not.toHaveBeenCalled();
   });
 });
 
@@ -637,18 +640,27 @@ describe('getStaking onchain', () => {
     expect(staking!.apr.windows).toEqual([]);
   });
 
-  it('a failed vault read collapses to null; genesis has no vault at all', async () => {
+  it('a failed vault read collapses to null; a genesis verse never reads its vault', async () => {
     wireVault(9202n, { fails: true });
     const adapter = await import('../../../lib/data/onchain-source');
     expect(await adapter.getStaking('9202')).toBeNull();
+    // Fresh id (not 9203, whose successful vault is cached above) with a real vault address
+    // and a succeeding getVaultState: only the genesis early-return yields null.
+    wireVault(9210n);
+    rpcMock.getVaultState.mockClear();
+    graphMock.getVerseLockedAt.mockClear();
     graphMock.getVerseDetail.mockImplementation((chainId: number) =>
       Promise.resolve(
-        chainId === 11155111 ? ok({ ...view(9203n), stage: 'genesis' as const }) : ok(null),
+        chainId === 11155111
+          ? ok({ ...view(9210n), stage: 'genesis' as const, yieldVault: VAULT })
+          : ok(null),
       ),
     );
     rpcMock.getVerseFinancials.mockResolvedValue(unavailable);
     rpcMock.getVerseRuntime.mockResolvedValue(unavailable);
-    expect(await adapter.getStaking('9203')).toBeNull();
+    expect(await adapter.getStaking('9210')).toBeNull();
+    expect(rpcMock.getVaultState).not.toHaveBeenCalled();
+    expect(graphMock.getVerseLockedAt).not.toHaveBeenCalled();
   });
 
   it('a Verse row without a vault address (unsettled or spoke-chain copy) has no staking', async () => {
@@ -865,8 +877,3 @@ describe('getGovernanceState onchain', () => {
     expect(gov!.proposalCount).toBeNull();
   });
 });
-
-// ROUTER/SPLITTER constants are part of the mocked repo's expected call surface; referenced to
-// keep them load-bearing for future assertions.
-void ROUTER;
-void SPLITTER;

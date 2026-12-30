@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useId, useRef, useState } from 'react'
+import { useId, useRef, useState } from 'react'
 import { ArrowDown } from 'lucide-react'
 
 import type { Locale, Verse } from '@/lib/data/site-data'
@@ -12,12 +12,7 @@ import { useEnsureExecutionChain } from '../global/use-execution-chain'
 import { ActionDialogShell, DialogCta } from '../global/action-dialogs'
 import { useTxCenter, useClearOnConfirmed, type WriteSpec } from '../global/use-tx-center'
 import { useTxConfirm, TxConfirmDialog, type ConfirmReview } from '../global/tx-confirm-dialog'
-import { TxProgressDialog } from '../global/tx-progress-dialog'
-import {
-  TxSuccessDialog,
-  type TxSuccessEcho,
-  type TxSuccessRow,
-} from '../global/tx-success-dialog'
+import type { TxSuccessEcho, TxSuccessRow } from '../global/tx-success-dialog'
 import type { TransferSide } from '@/lib/web3/transfer-receipt'
 import { useTxSuccessGate } from '../global/use-tx-success'
 import { getVerseSession } from '../global/write-session'
@@ -30,7 +25,7 @@ import {
   isQuoteCurrent,
   type FlashAsset,
   type FlashLeg,
-  type FlashLegs,
+  type FlashMode,
   type FlashQuote,
 } from '@/lib/web3/flash-route'
 import { useFlashQuote } from './pol-flash-quote'
@@ -49,6 +44,23 @@ import { Dialog, DialogTrigger } from '@/components/ui/dialog'
 import { FieldError } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
+import { useSettleTick } from './verse-safe-a-settle-tick'
+import { isExecutionReady } from './verse-safe-a-execution-ready'
+import { TxFeedbackDialogs } from './verse-safe-a-tx-feedback-dialogs'
+
+/** Slipped bound for the selected mode/side: buy caps the paid asset, sell floors the received. */
+const boundFor = (
+  quote: FlashQuote,
+  mode: FlashMode,
+  asset: FlashAsset,
+): bigint | undefined =>
+  mode === 'buy'
+    ? asset === 'pol'
+      ? quote.maxPolIn
+      : quote.uAssetMax
+    : asset === 'pol'
+      ? quote.minPolOut
+      : quote.uAssetMin
 
 /**
  * Flash Swap action dialog: YT's dedicated tool, living on the Tokenization page's YT well.
@@ -121,20 +133,12 @@ export function PolFlashSwapDialog({
   // The click-time snapshot: the confirm window and the receipt both render from it, so the
   // numbers the user approves are the numbers the batch carries.
   const [pendingView, setPendingView] = useState<{
-    legs: FlashLegs
     review: ConfirmReview
     rows: TxSuccessRow[]
   } | null>(null)
 
   // Wallet-provider YT/uAsset/POL balances; re-reads when a flash swap confirms.
-  const [settleTick, setSettleTick] = useState(0)
-  const prevDisplayRef = useRef<string | null>(null)
-  useEffect(() => {
-    if (tx.display === 'confirmed' && prevDisplayRef.current !== 'confirmed') {
-      setSettleTick((tick) => tick + 1)
-    }
-    prevDisplayRef.current = tx.display
-  }, [tx.display])
+  const [settleTick] = useSettleTick(tx.display)
   const live = useVerseBalances({
     verseId,
     uAssetSymbol: verse.raiseAsset ?? undefined,
@@ -181,11 +185,7 @@ export function PolFlashSwapDialog({
   const slippageIssue = getSlippageIssue(slippage)
   const slippageBps = slippageIssue == null ? Math.round(slippage * 100) : 0
 
-  const executionReady =
-    center.source === 'real' &&
-    connected &&
-    center.address != null &&
-    verseId != null
+  const executionReady = isExecutionReady(center, verseId)
 
   const flash = useFlashQuote({
     verseId,
@@ -243,9 +243,7 @@ export function PolFlashSwapDialog({
     quote == null
       ? null
       : mode === 'buy'
-        ? asset === 'pol'
-          ? quote.maxPolIn
-          : quote.uAssetMax
+        ? boundFor(quote, mode, asset)
         : ytBase
   const payExact = mode === 'sell' ? ytExact : asset === 'pol' ? polExact : uAssetExact
   const overBalance = payLimit != null && payExact != null && payLimit > payExact.base
@@ -281,16 +279,7 @@ export function PolFlashSwapDialog({
         ? receiveNumber / payNumber
         : null
 
-  const boundAmount =
-    quote == null
-      ? null
-      : mode === 'buy'
-        ? asset === 'pol'
-          ? quote.maxPolIn
-          : quote.uAssetMax
-        : asset === 'pol'
-          ? quote.minPolOut
-          : quote.uAssetMin
+  const boundAmount = quote == null ? null : boundFor(quote, mode, asset)
   const boundText =
     boundAmount == null || decimals == null
       ? '--'
@@ -321,46 +310,28 @@ export function PolFlashSwapDialog({
       : null
 
   const buildView = (fresh: FlashQuote): {
-    legs: FlashLegs
     review: ConfirmReview
     rows: TxSuccessRow[]
   } => {
     const freshLegs = flashLegs({ mode: fresh.mode, asset: fresh.asset, quote: fresh })
-    const fmt = (leg: FlashLeg) => {
-      const d =
-        leg.symbol === 'yt'
-          ? (decimals?.yt ?? 0)
-          : leg.symbol === 'uasset'
-            ? (decimals?.uAsset ?? 0)
-            : (decimals?.pol ?? 0)
-      return fmtTokenAmountExact(leg.amount, d, locale)
-    }
-    const freshBound =
-      fresh.mode === 'buy'
-        ? fresh.asset === 'pol'
-          ? fresh.maxPolIn
-          : fresh.uAssetMax
-        : fresh.asset === 'pol'
-          ? fresh.minPolOut
-          : fresh.uAssetMin
+    const freshBound = boundFor(fresh, fresh.mode, fresh.asset)
     const boundSymbol = fresh.asset === 'pol' ? polSymbol : uAssetSymbol
     const boundDecimals =
       fresh.asset === 'pol' ? (decimals?.pol ?? 0) : (decimals?.uAsset ?? 0)
     return {
-      legs: freshLegs,
       review: {
         kind: 'exchange',
         input: [
           {
             label: common.txYouPaid,
-            amount: fmt(freshLegs.pay),
+            amount: formatLeg(freshLegs.pay),
             symbol: symbolOf(freshLegs.pay.symbol),
           },
         ],
         output: [
           {
             label: common.txReceived,
-            amount: fmt(freshLegs.receive),
+            amount: formatLeg(freshLegs.receive),
             symbol: symbolOf(freshLegs.receive.symbol),
           },
         ],
@@ -378,7 +349,7 @@ export function PolFlashSwapDialog({
       rows: [
         {
           label: common.txYouPaid,
-          value: fmt(freshLegs.pay),
+          value: formatLeg(freshLegs.pay),
           symbol: symbolOf(freshLegs.pay.symbol),
           // Buying YT with uAsset runs a wrapper refund path (a POL residue returns) — the
           // pay stream is not a clean one-way transfer, so that leg keeps its quote.
@@ -389,7 +360,7 @@ export function PolFlashSwapDialog({
         },
         {
           label: common.txReceived,
-          value: fmt(freshLegs.receive),
+          value: formatLeg(freshLegs.receive),
           symbol: symbolOf(freshLegs.receive.symbol),
           echo: echoLegOf(freshLegs.receive, 'in') ?? undefined,
         },
@@ -445,7 +416,7 @@ export function PolFlashSwapDialog({
       }
       // Balance gate against the SUBMITTED bound, not the rendered one.
       if (fresh.mode === 'buy') {
-        const bound = fresh.asset === 'pol' ? fresh.maxPolIn : fresh.uAssetMax
+        const bound = boundFor(fresh, 'buy', fresh.asset)
         const balance = fresh.asset === 'pol' ? polExact : uAssetExact
         if (bound != null && balance != null && bound > balance.base) {
           setResolveFailed(true)
@@ -504,8 +475,10 @@ export function PolFlashSwapDialog({
           inputs: `${fmtTokenAmountExact(fresh.input.ytAmount, decimals?.yt ?? 0, locale)} ${ytSymbol}`,
           minOutput:
             fresh.mode === 'buy'
-              ? `${fresh.input.ytAmount} ${ytSymbol}`
-              : `${fresh.minPolOut ?? 0n} ${polSymbol}`,
+              ? `${fmtTokenAmountExact(fresh.input.ytAmount, decimals?.yt ?? 0, locale)} ${ytSymbol}`
+              : fresh.asset === 'pol'
+                ? `${fmtTokenAmountExact(fresh.minPolOut ?? 0n, decimals?.pol ?? 0, locale)} ${polSymbol}`
+                : `${fmtTokenAmountExact(fresh.uAssetMin ?? 0n, decimals?.uAsset ?? 0, locale)} ${uAssetSymbol}`,
           fee: '—',
           gasPayer: account,
           authorizationChange: '—',
@@ -781,31 +754,18 @@ export function PolFlashSwapDialog({
       />
       {/* Feedback pair (dialog stacking discipline): progress = its own button-less dialog
           (second-to-last), confirmed yields to the generic receipt dialog (last). */}
-      <TxProgressDialog
+      <TxFeedbackDialogs
         locale={locale}
-        title={copy.flashSwap}
-        state={tx.display}
-        txHash={tx.context.txHash}
-        txChainId={tx.context.chainId}
-        errorKind={tx.context.errorKind}
-        submitted={tx.context.submitted}
-        open={tx.active && !successOpen}
-        onDismiss={tx.reset}
-      />
-      <TxSuccessDialog
-        locale={locale}
-        title={copy.flashSwapDoneTitle}
-        lead={copy.flashSwapDoneLead}
-        accent={copy.flashSwapDoneAccent}
+        progressTitle={copy.flashSwap}
+        successTitle={copy.flashSwapDoneTitle}
+        successLead={copy.flashSwapDoneLead}
+        successAccent={copy.flashSwapDoneAccent}
         rows={pendingView?.rows ?? []}
-        txHash={receipt?.hash}
-        txChainId={receipt?.chainId}
-        receiptLogs={receipt?.logs ?? null}
-        open={successOpen}
-        onOpenChange={(next) => {
-          setSuccessOpen(next)
-          if (!next) confirm.reset()
-        }}
+        tx={tx}
+        confirm={confirm}
+        successOpen={successOpen}
+        setSuccessOpen={setSuccessOpen}
+        receipt={receipt}
       />
     </>
   )

@@ -65,7 +65,11 @@ beforeEach(() => {
 });
 
 describe('DiscoveryPage ranked list axis', () => {
-  it('passes the cursor through verbatim and returns the same window for the same cursor', async () => {
+  it('passes the cursor through verbatim and relays each fresh window', async () => {
+    const verseB = sampleVerse({ id: '43', symbol: 'OMNI', stage: 'locked' });
+    dataMock.getRankedVerseRows
+      .mockResolvedValueOnce({ rows: [verse], nextCursor: 'CURSOR-NEXT', source: 'db' })
+      .mockResolvedValueOnce({ rows: [verseB], nextCursor: 'CURSOR-LATER', source: 'live' });
     const params = { stage: 'locked', sort: 'marketcap', chain: String(CHAIN), cursor: 'CURSOR-1' };
     const first = await renderPage(params);
     const second = await renderPage(params);
@@ -80,11 +84,22 @@ describe('DiscoveryPage ranked list axis', () => {
         cursor: 'CURSOR-1',
       }),
     );
-    expect(calls[1]![0]).toEqual(calls[0]![0]);
-    expect(first.verses).toEqual(second.verses);
+    expect(calls[1]![0]).toEqual(
+      expect.objectContaining({
+        chainId: CHAIN,
+        stage: 'locked',
+        sort: 'marketcap',
+        cursor: 'CURSOR-1',
+      }),
+    );
+    expect(first.verses).toEqual([verse]);
+    expect(second.verses).toEqual([verseB]);
     expect(first.initialCursor).toBe('CURSOR-1');
+    expect(second.initialCursor).toBe('CURSOR-1');
     expect(first.nextCursor).toBe('CURSOR-NEXT');
+    expect(second.nextCursor).toBe('CURSOR-LATER');
     expect(first.source).toBe('db');
+    expect(second.source).toBe('live');
   });
 
   it('treats an old ?page= link without a cursor as the first ranked page', async () => {

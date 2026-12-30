@@ -12,6 +12,9 @@
 // the hash is no longer known — a permanent floor would deadlock every later write.
 import type { Hex } from 'viem';
 
+import { safeLocalStorage } from './browser-storage';
+import { walkErrorChain } from './error-chain';
+
 /** Same key the executor uses for the session lock and floor (lower-case EOA). */
 export function sessionKey(chainId: number, eoa: Hex): string {
   return `${chainId}:${eoa.toLowerCase()}`;
@@ -201,14 +204,6 @@ export async function withSessionLock<T>(
   }
 }
 
-function safeLocalStorage(): Storage | null {
-  try {
-    return (globalThis as { localStorage?: Storage }).localStorage ?? null;
-  } catch {
-    return null;
-  }
-}
-
 function parseFloor(raw: string | null): SessionFloor | null {
   if (raw == null) return null;
   try {
@@ -323,10 +318,8 @@ export async function resolveSessionFloor(
 }
 
 function isTransactionNotFound(error: unknown): boolean {
-  let current: unknown = error;
-  for (let depth = 0; depth < 6 && current != null && typeof current === 'object'; depth += 1) {
-    if ((current as { name?: unknown }).name === 'TransactionNotFoundError') return true;
-    current = (current as { cause?: unknown }).cause;
+  for (const entry of walkErrorChain(error, 6)) {
+    if (entry.name === 'TransactionNotFoundError') return true;
   }
   return false;
 }

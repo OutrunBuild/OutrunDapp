@@ -182,11 +182,7 @@ async function convergeStageOnlyWrite(
     // keep serving the old tab on its own.
     deps.invalidateLists(input.chainId);
     let recomputed = false;
-    try {
-      recomputed = await deps.recompute(input.chainId, input.verseId);
-    } catch {
-      recomputed = false;
-    }
+    recomputed = await deps.recompute(input.chainId, input.verseId);
     // Reads that landed while the worker was writing pinned the pre-recompute row: drop the
     // ranked pages once the row exists (same reason as the inline tail).
     if (recomputed) deps.invalidateRanked();

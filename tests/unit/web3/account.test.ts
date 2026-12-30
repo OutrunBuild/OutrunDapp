@@ -9,7 +9,6 @@ import { describe, expect, it } from 'vitest';
 import {
   ACCOUNT_STATES,
   advanceAccount,
-  CONNECTION_TRIGGER_POLICY,
   detectCodeCapability,
   parseDelegationAddress,
   resolveWriteCapability,
@@ -108,17 +107,6 @@ describe('advanceAccount', () => {
     expect(advanceAccount('Kernel delegated', { type: 'authorization-signed' })).toBe(
       'Kernel delegated',
     );
-  });
-});
-
-describe('connection trigger policy', () => {
-  it('forbids auto popups and auto signatures; session restore only', () => {
-    expect(CONNECTION_TRIGGER_POLICY).toEqual({
-      userActionOnly: true,
-      restoreSessionOnly: true,
-      noAutoPopup: true,
-      noAutoSign: true,
-    });
   });
 });
 

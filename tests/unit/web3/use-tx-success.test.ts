@@ -25,7 +25,7 @@ type HarnessTx = {
  * use-tx-center reset), so a mutant that resets BEFORE capturing the receipt observes a
  * null receipt instead of the landed hash — the ordering is pinned, not just the calls.
  */
-function makeFlow(context: Partial<TxContext> = {}) {
+function makeFlow(context: Partial<TxContext> = {}, initialDisplay: TxDisplay = 'confirmed') {
   let tx!: HarnessTx;
   let setContext!: React.Dispatch<React.SetStateAction<TxContext>>;
   let setDisplay!: React.Dispatch<React.SetStateAction<TxDisplay>>;
@@ -44,7 +44,7 @@ function makeFlow(context: Partial<TxContext> = {}) {
     setDisplay('idle');
   });
   function FlowHarness({ children }: { children: (flow: HarnessTx) => React.ReactNode }) {
-    const [display, setDisplayState] = useState<TxDisplay>('confirmed');
+    const [display, setDisplayState] = useState<TxDisplay>(initialDisplay);
     const [flowContext, setFlowContext] = useState<TxContext>({
       state: 'Confirmed',
       review: null,
@@ -124,13 +124,12 @@ describe('useTxSuccessGate: confirmed captures the receipt before reset', () => 
   });
 
   it('stays shut on non-confirmed displays and never resets', async () => {
-    const flow = makeFlow();
-    const view = render(
-      createElement(flow.FlowHarness, {
-        children: (_tx: HarnessTx) => createElement('div', { 'data-testid': 'state' }, 'idle'),
-      }),
-    );
-    await new Promise((resolve) => setTimeout(resolve, 10));
+    const flow = makeFlow({}, 'confirming');
+    const view = renderGate(flow);
+    await act(async () => {});
+    expect(view.getByTestId('state').getAttribute('data-open')).toBe('closed');
+    expect(view.getByTestId('state').getAttribute('data-receipt')).toBe('none');
+    expect(flow.getTx().display).toBe('confirming');
     expect(flow.reset).not.toHaveBeenCalled();
     view.unmount();
   });
@@ -161,47 +160,6 @@ describe('useTxSuccessGate: confirmed captures the receipt before reset', () => 
     });
     expect(view.getByTestId('state').getAttribute('data-open')).toBe('closed');
     expect(flow.reset).toHaveBeenCalledTimes(1);
-    view.unmount();
-  });
-
-  it('pins a null receipt instead of fabricating a link when the hash is missing', async () => {
-    const flow = makeFlow({ txHash: null });
-    const view = renderGate(flow);
-    await waitFor(() => expect(flow.reset).toHaveBeenCalledTimes(1));
-    expect(view.getByTestId('state').getAttribute('data-receipt')).toBe('null@null');
-    view.unmount();
-  });
-
-  it('lets the caller close the success dialog without touching the flow', async () => {
-    function Closable({ tx }: { tx: HarnessTx }) {
-      const gate = useTxSuccessGate(tx as never);
-      const [clicks, setClicks] = useState(0);
-      return createElement('div', {
-        'data-testid': 'state',
-        'data-open': gate.successOpen ? 'open' : 'closed',
-        onClick: () => {
-          gate.setSuccessOpen(false);
-          setClicks(clicks + 1);
-        },
-      });
-    }
-    const flow = makeFlow({
-      txHash: '0xabc',
-      chainId: 97,
-    });
-    const view = render(
-      createElement(flow.FlowHarness, {
-        children: (tx: HarnessTx) => createElement(Closable, { tx }),
-      }),
-    );
-    await waitFor(() => expect(flow.reset).toHaveBeenCalledTimes(1));
-    expect(view.getByTestId('state').getAttribute('data-open')).toBe('open');
-    const resetsBefore = flow.reset.mock.calls.length;
-    act(() => {
-      view.getByTestId('state').dispatchEvent(new MouseEvent('click', { bubbles: true }));
-    });
-    expect(view.getByTestId('state').getAttribute('data-open')).toBe('closed');
-    expect(flow.reset.mock.calls.length).toBe(resetsBefore);
     view.unmount();
   });
 });

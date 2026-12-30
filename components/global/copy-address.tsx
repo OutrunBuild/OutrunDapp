@@ -12,26 +12,22 @@ import type { Locale } from '@/lib/data/site-data'
 export function CopyAddress({
   locale,
   value,
-  head,
-  tail,
   full = false,
 }: {
   locale: Locale
   value: string
-  head?: number
-  tail?: number
   full?: boolean
 }) {
   const copy = getCopy(locale).common
   const { copied, copy: copyToClipboard } = useCopy()
-  const text = full ? value : formatHex(value, head, tail)
+  const text = full ? value : formatHex(value)
   return (
     <button
       type="button"
       className="token-strip__copy"
       onClick={() => copyToClipboard(value)}
       title={value}
-      aria-label={copy.copyAddress}
+      aria-label={`${copy.copyAddress} ${text}`}
     >
       <span data-numeric>{text}</span>
       {copied ? <Check size={16} aria-hidden="true" /> : <Copy size={16} aria-hidden="true" />}

@@ -13,8 +13,6 @@ import { CopyAddress } from './copy-address'
 import { getCopy } from './copy'
 
 /**
- * Account dialog (grouped): identity header (name + email/handle) + Wallet
- * group (address + copy) + Backup group (export note + button, embedded only).
  * The export entry renders only when an embedded wallet is present — MetaMask
  * (or any injected) logins have nothing to export and the SDK call would
  * throw. Export opens Privy's own iframe modal; the app never touches the

@@ -11,6 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Eip1193ProviderLike } from '../../lib/web3/active-provider';
 import {
   invalidateWritePrewarms,
+  readWritePrewarm,
   useWritePrewarm,
   WRITE_PREWARM_DEBOUNCE_MS,
   WRITE_PREWARM_TTL_MS,
@@ -39,6 +40,7 @@ function Harness({
   api,
   account = ACCOUNT_A,
   maxAgeMs,
+  providerOverride,
 }: {
   enabled: boolean;
   draftKey: string;
@@ -46,6 +48,7 @@ function Harness({
   api: { current: Api | null };
   account?: string;
   maxAgeMs?: number;
+  providerOverride?: Eip1193ProviderLike;
 }): null {
   const prewarm = useWritePrewarm({
     enabled,
@@ -53,7 +56,7 @@ function Harness({
     account,
     ...(maxAgeMs != null ? { maxAgeMs } : {}),
     chainId: CHAIN,
-    provider,
+    provider: providerOverride ?? provider,
     build,
   });
   api.current = prewarm;
@@ -129,13 +132,21 @@ describe('useWritePrewarm', () => {
 
   it('rebuilds at click time once the product is older than the window', async () => {
     const build = vi.fn(async () => ({ draft: 'a' }));
-    render(createElement(Harness, { enabled: true, draftKey: 'draft-a', build, api }));
+    const view = render(createElement(Harness, { enabled: true, draftKey: 'draft-a', build, api }));
     await settle(WRITE_PREWARM_DEBOUNCE_MS);
+    expect(build).toHaveBeenCalledTimes(1);
+    // Unmount stops the automatic expiry timer; the module-level product survives the close,
+    // so only the click-time TTL guard can trigger the rebuild below.
+    view.unmount();
     await settle(WRITE_PREWARM_TTL_MS + 1);
+    api = { current: null };
+    render(createElement(Harness, { enabled: true, draftKey: 'draft-a', build, api }));
 
+    let resolved: { draft: string } | null = null;
     await act(async () => {
-      await api.current!.resolve();
+      resolved = await api.current!.resolve();
     });
+    expect(resolved).toEqual({ draft: 'a' });
     expect(build).toHaveBeenCalledTimes(2);
   });
 
@@ -199,6 +210,50 @@ describe('useWritePrewarm', () => {
     expect(build).toHaveBeenCalledTimes(2);
   });
 
+  it('rebuilds as soon as the host re-enables after the TTL elapsed while disabled', async () => {
+    const build = vi.fn(async () => ({ draft: 'a' }));
+    const view = render(createElement(Harness, { enabled: true, draftKey: 'draft-a', build, api }));
+    await settle(WRITE_PREWARM_DEBOUNCE_MS);
+    expect(build).toHaveBeenCalledTimes(1);
+
+    // Disarm while the draft is invalid / a write is in flight; the TTL passes and a send
+    // invalidates the cached product.
+    view.rerender(createElement(Harness, { enabled: false, draftKey: 'draft-a', build, api }));
+    await settle(WRITE_PREWARM_TTL_MS + 1);
+    invalidateWritePrewarms();
+
+    // Returning to the same draft does not stay cold: the expired attempt rebuilds at once.
+    view.rerender(createElement(Harness, { enabled: true, draftKey: 'draft-a', build, api }));
+    await settle(10);
+    expect(build).toHaveBeenCalledTimes(2);
+
+    let resolved: { draft: string } | null = null;
+    await act(async () => {
+      resolved = await api.current!.resolve();
+    });
+    expect(resolved).toEqual({ draft: 'a' });
+    expect(build).toHaveBeenCalledTimes(2);
+  });
+
+  it('re-arms the expiry timer when re-enabled after disable + invalidation within the TTL', async () => {
+    const build = vi.fn(async () => ({ draft: 'a' }));
+    const view = render(createElement(Harness, { enabled: true, draftKey: 'draft-a', build, api }));
+    await settle(WRITE_PREWARM_DEBOUNCE_MS);
+    expect(build).toHaveBeenCalledTimes(1);
+
+    // Cancel a staged write: disarm, invalidate, re-arm before the TTL.
+    view.rerender(createElement(Harness, { enabled: false, draftKey: 'draft-a', build, api }));
+    invalidateWritePrewarms();
+    view.rerender(createElement(Harness, { enabled: true, draftKey: 'draft-a', build, api }));
+    await settle(10);
+    // The product is gone, so the click path would build; the background self-heal waits
+    // for the remaining TTL instead of rebuilding immediately.
+    expect(build).toHaveBeenCalledTimes(1);
+
+    await settle(WRITE_PREWARM_TTL_MS);
+    expect(build).toHaveBeenCalledTimes(2);
+  });
+
   it('retries a failed build after the backoff without waiting for a state change', async () => {
     const build = vi
       .fn()
@@ -252,17 +307,151 @@ describe('useWritePrewarm', () => {
     expect(resolved).toEqual({ draft: 'a' });
   });
 
-  it('a host freshness limit rebuilds ahead of the general window', async () => {
+  it('a host freshness limit rebuilds on its own timer even without a click', async () => {
     const build = vi.fn(async () => ({ draft: 'a' }));
     render(
       createElement(Harness, { enabled: true, draftKey: 'draft-a', build, api, maxAgeMs: 500 }),
     );
     await settle(WRITE_PREWARM_DEBOUNCE_MS);
-    await settle(600);
+    expect(build).toHaveBeenCalledTimes(1);
+    // Built at t=400ms; maxAgeMs=500 schedules the automatic rebuild at t=900ms.
+    await settle(501);
+    expect(build).toHaveBeenCalledTimes(2);
+  });
+
+  it('a click past the host freshness limit rebuilds even though the product is younger than the TTL', async () => {
+    const build = vi.fn(async () => ({ draft: 'a' }));
+    const view = render(
+      createElement(Harness, { enabled: true, draftKey: 'draft-a', build, api, maxAgeMs: 500 }),
+    );
+    await settle(WRITE_PREWARM_DEBOUNCE_MS); // t=400ms: build #1
+    expect(build).toHaveBeenCalledTimes(1);
+    // Unmount stops the automatic expiry timer; the module-level product survives the close.
+    view.unmount();
+    await settle(600); // t=1000ms: product age 600ms > maxAgeMs, far below the 10s TTL
+    api = { current: null };
+    render(
+      createElement(Harness, { enabled: true, draftKey: 'draft-a', build, api, maxAgeMs: 500 }),
+    );
+    // Click before the remounted hook's debounce: the click-time guard must rebuild.
+    let resolved: { draft: string } | null = null;
     await act(async () => {
-      await api.current!.resolve();
+      resolved = await api.current!.resolve();
     });
     expect(build).toHaveBeenCalledTimes(2);
+    expect(resolved).toEqual({ draft: 'a' });
+  });
+
+  it('readWritePrewarm rejects a product past maxAgeMs while the default TTL still accepts it', async () => {
+    const build = vi.fn(async () => ({ draft: 'a' }));
+    const view = render(
+      createElement(Harness, { enabled: true, draftKey: 'draft-a', build, api, maxAgeMs: 500 }),
+    );
+    await settle(WRITE_PREWARM_DEBOUNCE_MS); // product at t=400ms
+    view.unmount();
+    await settle(101); // t=501ms: age 101ms <= 500ms
+    expect(readWritePrewarm(CHAIN, ACCOUNT_A, 'draft-a', 500)).toEqual({ draft: 'a' });
+    await settle(400); // t=901ms: age 501ms > 500ms, still << 10s TTL
+    expect(readWritePrewarm(CHAIN, ACCOUNT_A, 'draft-a')).toEqual({ draft: 'a' });
+    expect(readWritePrewarm(CHAIN, ACCOUNT_A, 'draft-a', 500)).toBeNull();
+  });
+
+  it('a superseded draft switch during the chain probe never starts the new draft build early', async () => {
+    let firstProbe = true;
+    let release!: (value: string) => void;
+    const gate = new Promise<string>((resolve) => {
+      release = resolve;
+    });
+    const gatedProvider = {
+      request: async ({ method }: { method: string }) => {
+        if (method !== 'eth_chainId') throw new Error(`unexpected ${method}`);
+        if (firstProbe) {
+          firstProbe = false;
+          return gate;
+        }
+        return `0x${CHAIN.toString(16)}`;
+      },
+    } as unknown as Eip1193ProviderLike;
+    const buildA = vi.fn(async () => ({ draft: 'a' }));
+    const buildB = vi.fn(async () => ({ draft: 'b' }));
+    const view = render(
+      createElement(Harness, {
+        enabled: true,
+        draftKey: 'draft-a',
+        build: buildA,
+        api,
+        providerOverride: gatedProvider,
+      }),
+    );
+    await settle(WRITE_PREWARM_DEBOUNCE_MS);
+    expect(buildA).not.toHaveBeenCalled();
+
+    view.rerender(
+      createElement(Harness, {
+        enabled: true,
+        draftKey: 'draft-b',
+        build: buildB,
+        api,
+        providerOverride: gatedProvider,
+      }),
+    );
+    await act(async () => {
+      release(`0x${CHAIN.toString(16)}`);
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(buildB).not.toHaveBeenCalled();
+    await settle(WRITE_PREWARM_DEBOUNCE_MS);
+    expect(buildB).toHaveBeenCalledTimes(1);
+  });
+
+  it('unmounting during the chain probe starts no build', async () => {
+    let release!: (value: string) => void;
+    const gate = new Promise<string>((resolve) => {
+      release = resolve;
+    });
+    const gatedProvider = {
+      request: async () => gate,
+    } as unknown as Eip1193ProviderLike;
+    const build = vi.fn(async () => ({ draft: 'a' }));
+    const view = render(
+      createElement(Harness, {
+        enabled: true,
+        draftKey: 'draft-a',
+        build,
+        api,
+        providerOverride: gatedProvider,
+      }),
+    );
+    await settle(WRITE_PREWARM_DEBOUNCE_MS);
+    view.unmount();
+    await act(async () => {
+      release(`0x${CHAIN.toString(16)}`);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(build).not.toHaveBeenCalled();
+  });
+
+  it('a stale build rejection does not schedule a retry bump', async () => {
+    let rejectBuild!: (error: Error) => void;
+    const buildGate = new Promise<{ draft: string }>((_, reject) => {
+      rejectBuild = reject;
+    });
+    const build = vi.fn(() => buildGate);
+    render(createElement(Harness, { enabled: true, draftKey: 'draft-a', build, api }));
+    await settle(WRITE_PREWARM_DEBOUNCE_MS);
+    expect(build).toHaveBeenCalledTimes(1);
+    // Invalidation supersedes the run without unmounting (disposed stays false, alive flips false).
+    invalidateWritePrewarms();
+    await act(async () => {
+      rejectBuild(new Error('node down'));
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    await settle(2_000 + WRITE_PREWARM_DEBOUNCE_MS);
+    expect(build).toHaveBeenCalledTimes(1);
   });
   it('a failed build is not cached: the click tries again', async () => {
     const build = vi

@@ -1,12 +1,13 @@
 // signal-ui formatting pure-function unit tests. Pins the display standards:
 // compact amounts always show two decimals (min=max=2), formatHex truncates to
-// head-6 + tail-4, formatMarketCap uses fixed B/M/K abbreviations and does not
+// head-6 + tail-4, formatMarketCap uses fixed B/M/K/T abbreviations and does not
 // convert per locale, formatCount keeps counts integral below the K tier,
 // formatStamp/formatDay render in UTC+8 (sample timestamps are fixed UTC,
 // display converts to UTC+8).
 import { describe, expect, it } from 'vitest';
 
 import {
+  deadlineTone,
   formatAmount,
   formatCompactAmount,
   formatCount,
@@ -56,7 +57,7 @@ describe('formatHex: address/hash truncation', () => {
   });
 });
 
-describe('formatMarketCap: fixed B/M/K abbreviations + two decimals', () => {
+describe('formatMarketCap: fixed B/M/K/T abbreviations + two decimals', () => {
   it('not locale-converted to CJK units', () => {
     expect(formatMarketCap(1_234_567_890)).toBe('1.23 B');
     expect(formatMarketCap(45_000_000)).toBe('45.00 M');
@@ -74,6 +75,12 @@ describe('formatMarketCap: fixed B/M/K abbreviations + two decimals', () => {
     expect(formatMarketCap(999_999)).toBe('1.00 M');
     expect(formatMarketCap(999_999_999)).toBe('1.00 B');
   });
+
+  it('promotes beyond B to the T tier instead of printing 1000.00 B', () => {
+    expect(formatMarketCap(999_999_999_999)).toBe('1.00 T');
+    expect(formatMarketCap(1_000_000_000_000)).toBe('1.00 T');
+    expect(formatMarketCap(2_300_000_000_000)).toBe('2.30 T');
+  });
 });
 
 describe('formatCompactAmount: three-decimal tiers with the same carry promotion', () => {
@@ -86,6 +93,11 @@ describe('formatCompactAmount: three-decimal tiers with the same carry promotion
     expect(formatCompactAmount(999_999.4, 'en')).toBe('999.999 K');
     expect(formatCompactAmount(999_999.6, 'en')).toBe('1.000 M');
   });
+
+  it('promotes beyond B to the T tier as well', () => {
+    expect(formatCompactAmount(999_999_999_999, 'en')).toBe('1.000 T');
+    expect(formatCompactAmount(1_000_000_000_000, 'en')).toBe('1.000 T');
+  });
 });
 
 describe('formatCount: participant-style counts stay integral below the unit tier', () => {
@@ -95,7 +107,7 @@ describe('formatCount: participant-style counts stay integral below the unit tie
     expect(formatCount(999)).toBe('999');
   });
 
-  it('at tier delegates to formatMarketCap and keeps the K/M/B unit language', () => {
+  it('at tier delegates to formatMarketCap and keeps the K/M/B/T unit language', () => {
     expect(formatCount(1_000)).toBe('1.00 K');
     expect(formatCount(2_004)).toBe('2.00 K');
   });
@@ -133,5 +145,20 @@ describe('formatCountdown: genesis deadline spans', () => {
     expect(formatCountdown(45 * 60_000, 'en')).toBe('45m');
     expect(formatCountdown(10_000, 'en')).toBe('1m');
     expect(formatCountdown(-1_000, 'en')).toBe('0m');
+  });
+});
+
+describe('deadlineTone: shared urgency bands', () => {
+  it('null and far deadlines are normal', () => {
+    expect(deadlineTone(null)).toBe('normal');
+    expect(deadlineTone(72 * 3_600_000)).toBe('normal');
+    expect(deadlineTone(-1_000)).toBe('danger');
+  });
+
+  it('under 72h is warning and under 24h is danger', () => {
+    expect(deadlineTone(72 * 3_600_000 - 1)).toBe('warning');
+    expect(deadlineTone(24 * 3_600_000)).toBe('warning');
+    expect(deadlineTone(24 * 3_600_000 - 1)).toBe('danger');
+    expect(deadlineTone(0)).toBe('danger');
   });
 });

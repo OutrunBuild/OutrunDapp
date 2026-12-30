@@ -1,28 +1,30 @@
 // @vitest-environment jsdom
 // Click-path budget for a faucet claim (docs/engineering/performance.md · 点击链路 RPC 预算).
 // Claimability is probed over the browser RPC while the rows render; the claim itself is a
-// direct call the deployment table already describes, with no review panel.
+// direct call the deployment table already describes (external wallets skip the site dialog,
+// embedded wallets confirm through TxConfirmDialog).
 import {
   CLICK,
   accountCenterMock,
   browserReadClient,
   chainConfigMock,
   clickPathChain,
+  installClickPathHooks,
   silentComponentsMock,
   snapshotAtRequest,
   txCenterMock,
   txConfirmMock,
   txSuccessGateMock,
 } from '../support/click-path';
+import { faucetFixture } from '../support/faucet';
 import { createElement } from 'react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { PublicClient } from 'viem';
 
 import { setActiveEip1193Provider } from '../../lib/web3/active-provider';
 import { erc20ReadAbi } from '../../lib/web3/abis';
 import { FaucetClaims } from '../../components/faucet/faucet-claims';
-import type { Faucet } from '@/lib/data/site-data';
 
 const H = vi.hoisted(() => ({
   request: vi.fn(async (_spec: unknown) => undefined),
@@ -55,39 +57,13 @@ vi.mock('@/lib/web3/browser-rpc', () => ({
   browserReadChainIds: () => [CLICK.CHAIN],
 }));
 
-const FAUCET: Faucet = {
-  chainId: CLICK.CHAIN,
-  chainName: 'Arbitrum Sepolia',
-  tokens: [
-    { symbol: 'USDC', name: 'Mock USDC', dailyLimit: 1_000_000, cooldownRemainingMs: null },
-    { symbol: 'sUSDS', name: 'Mock sUSDS', dailyLimit: 1_000_000, cooldownRemainingMs: null },
-    { symbol: 'aUSDC', name: 'Mock aUSDC', dailyLimit: 1_000_000, cooldownRemainingMs: null },
-  ],
-  swap: {
-    uAssetSymbol: 'UUSD',
-    reserveSymbol: 'USDC',
-    feeIn: 0.001,
-    feeOut: 0.001,
-    feeInWad: '1000000000000000',
-    feeOutWad: '1000000000000000',
-    headroom: 999,
-    myUAsset: 50,
-    myReserve: 120,
+const FAUCET = faucetFixture({ chainId: CLICK.CHAIN, chainName: 'Arbitrum Sepolia' });
+
+installClickPathHooks(H, {
+  after: () => {
+    H.onRequest = null;
+    H.browserClient = null;
   },
-};
-
-beforeEach(() => {
-  H.request.mockClear();
-  H.request.mockImplementation(async () => {
-    H.onRequest?.();
-  });
-});
-
-afterEach(() => {
-  cleanup();
-  setActiveEip1193Provider(null);
-  H.onRequest = null;
-  H.browserClient = null;
 });
 
 describe('FaucetClaims: click → confirm.request', () => {

@@ -70,6 +70,31 @@ const AGGREGATE_DATA = {
   ],
 };
 
+// Pre-totals verse row (all aggregate totals null): the scoped-legs fallback path.
+const preTotalsVerseRow = () => ({
+  verseId: '1',
+  name: 'Moon',
+  symbol: 'MOON',
+  stage: 'genesis',
+  flashGenesis: false,
+  uAsset: '0xuusd',
+  memecoin: null,
+  pol: null,
+  yieldVault: null,
+  governor: null,
+  incentivizer: null,
+  endTime: '1770000000',
+  unlockTime: '1801536000',
+  omnichainIds: ['40231'],
+  communities: [],
+  registeredAtTimestamp: '1768000000',
+  totalGenesisFunds: null,
+  totalLeveragedInterest: null,
+  totalLeveragedDebt: null,
+  totalPreorderFunds: null,
+  participantCount: null,
+});
+
 const HISTORY_DATA = {
   genesisParticipations: [
     {
@@ -110,6 +135,8 @@ class StubGraphPort implements GraphPort {
   failNext = false;
   /** every request the repository issued (cache misses only) */
   requests: Array<{ document: string; variables: Record<string, unknown> }> = [];
+  /** meta.block.number served for each recorded request */
+  servedMetaBlocks: number[] = [];
   /** stored genesis total the aggregate query answers with (tests move it to model a write) */
   genesis = AGGREGATE_DATA.verses[0]!.totalGenesisFunds;
   async query<T>(
@@ -119,6 +146,7 @@ class StubGraphPort implements GraphPort {
   ): Promise<GraphResponse<T>> {
     this.calls += 1;
     this.requests.push({ document, variables: variables ?? {} });
+    this.servedMetaBlocks.push(this.metaBlock);
     if (this.failNext) {
       this.failNext = false;
       throw new Error('graph endpoint HTTP 502');
@@ -184,7 +212,14 @@ describe('① silent degrade: index lag never changes the payload', () => {
     const fresh = setup();
     const freshResult = await fresh.repo.getVerseSummaries(421614);
     const stale = setup();
+    stale.port.metaBlock = fresh.port.metaBlock - 500;
     const staleResult = await stale.repo.getVerseSummaries(421614);
+    // Both stubs really served different meta block numbers; otherwise this compares two
+    // identical defaults and proves nothing about index lag.
+    expect(fresh.port.servedMetaBlocks.length).toBeGreaterThan(0);
+    expect(stale.port.servedMetaBlocks.length).toBeGreaterThan(0);
+    expect(new Set(fresh.port.servedMetaBlocks)).toEqual(new Set([1_000]));
+    expect(new Set(stale.port.servedMetaBlocks)).toEqual(new Set([500]));
     expect(freshResult).toEqual(staleResult);
     expect(freshResult.status).toBe('ok');
   });
@@ -306,10 +341,10 @@ describe('mapping correctness (interface-mocked port)', () => {
     // Detail must agree with the summaries row for the same verse; on a totals-bearing
     // endpoint both reads serve stored values, so divergence here is view-mapping drift.
     const detail = await repo.getVerseDetail(421614, 1n);
-    expect(detail.status).toBe('ok');
-    if (detail.status === 'ok' && detail.data) {
-      expect(detail.data.participantCount).toBe(verse.participantCount);
-    }
+    expect(detail).toMatchObject({
+      status: 'ok',
+      data: { participantCount: verse.participantCount },
+    });
   });
 
   it('detail lookup finds by numeric verseId or returns null', async () => {
@@ -344,31 +379,7 @@ describe('mapping correctness (interface-mocked port)', () => {
         if (!document.includes('Legs')) {
           return {
             data: {
-              verses: [
-                {
-                  verseId: '1',
-                  name: 'Moon',
-                  symbol: 'MOON',
-                  stage: 'genesis',
-                  flashGenesis: false,
-                  uAsset: '0xuusd',
-                  memecoin: null,
-                  pol: null,
-                  yieldVault: null,
-                  governor: null,
-                  incentivizer: null,
-                  endTime: '1770000000',
-                  unlockTime: '1801536000',
-                  omnichainIds: ['40231'],
-                  communities: [],
-                  registeredAtTimestamp: '1768000000',
-                  totalGenesisFunds: null,
-                  totalLeveragedInterest: null,
-                  totalLeveragedDebt: null,
-                  totalPreorderFunds: null,
-                  participantCount: null,
-                },
-              ],
+              verses: [preTotalsVerseRow()],
             } as unknown as T,
             meta: { block: { number: 1_000, hasIndexingErrors: false } },
           };
@@ -950,28 +961,7 @@ describe('post-write refresh support (invalidateVerse / getIndexedBlock)', () =>
 
   it('invalidateVerse drops the pre-totals VerseParticipationLegs entry too (next read refetches legs)', async () => {
     const calls: Array<{ document: string; variables?: Record<string, unknown> }> = [];
-    const nullTotalsRow = {
-      verseId: '1',
-      name: 'Moon',
-      symbol: 'MOON',
-      stage: 'genesis',
-      flashGenesis: false,
-      uAsset: '0xuusd',
-      memecoin: null,
-      pol: null,
-      yieldVault: null,
-      governor: null,
-      incentivizer: null,
-      endTime: '1770000000',
-      unlockTime: '1801536000',
-      omnichainIds: ['40231'],
-      communities: [],
-      registeredAtTimestamp: '1768000000',
-      totalGenesisFunds: null,
-      totalLeveragedInterest: null,
-      totalPreorderFunds: null,
-      participantCount: null,
-    };
+    const nullTotalsRow = preTotalsVerseRow();
     const port: GraphPort = {
       async query<T>(_endpoint: string, document: string, variables?: Record<string, unknown>) {
         void variables;

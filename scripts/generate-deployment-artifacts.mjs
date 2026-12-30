@@ -8,15 +8,11 @@
 // Regen procedure: rerun the frozen-worktree export, the chain sweeps, then this script —
 // do not hand-edit the artifacts.
 
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, readdirSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import {
-  CURRENT_ABI_VERSION,
-  chainConfigSchema,
-  manifestSchema,
-  toChecksumAddress,
-} from './deployment-schema.mjs';
+import { getAddress } from 'viem';
+import { CURRENT_ABI_VERSION, chainConfigSchema, manifestSchema } from './deployment-schema.mjs';
 
 const REPO = fileURLToPath(new URL('.', import.meta.url)) + '../';
 const full = JSON.parse(readFileSync('/tmp/outrun-deploy-full.json', 'utf8'));
@@ -27,7 +23,7 @@ const COMMITS = {
   kernel: 'cd697c7e21715d015e0643af22310a99aa17433b',
 };
 const KERNEL = {
-  implementation: toChecksumAddress('0xd6cedde84be40893d153be9d467cd6ad37875b28'),
+  implementation: getAddress('0xd6cedde84be40893d153be9d467cd6ad37875b28'),
   // Measured on the public RPC of each deployed chain.
   codehash: {
     11155111: '0x1cacd781072bcb657a6306afd074049f35d0a9d7f50eccda9b12bdd00c636995',
@@ -90,11 +86,11 @@ const FEATURES = [
 // Chainlink native/USD aggregators (onchain-observed; absent chain -> the USD rows hide).
 // BNB family has no feed in this chain set (no BSC testnet), so UBNB's USD line is hidden.
 const NATIVE_USD_FEED = {
-  11155111: toChecksumAddress('0x694aa1769357215de4fac081bf1f309adc325306'), // ETH/USD
-  421614: toChecksumAddress('0xd30e2101a97dcbaebcbc04f14c3f624e67a35165'), // ETH/USD (mock)
+  11155111: getAddress('0x694aa1769357215de4fac081bf1f309adc325306'), // ETH/USD
+  421614: getAddress('0xd30e2101a97dcbaebcbc04f14c3f624e67a35165'), // ETH/USD (mock)
 };
 
-const PERMIT2 = toChecksumAddress('0x000000000022d473030f116ddee9f6b43ac78ba3');
+const PERMIT2 = getAddress('0x000000000022d473030f116ddee9f6b43ac78ba3');
 // Bytecode differs per chain (independently deployed instances); measured
 // via public RPCs, same sweep as the other codehashes.
 const PERMIT2_CODEHASH = {
@@ -103,23 +99,43 @@ const PERMIT2_CODEHASH = {
   421614: '0x055d90ff6146107f315c7c306b841138ec59c541a8e4e04df787c38ce400a1e4',
 };
 const POOL_MANAGER = {
-  11155111: toChecksumAddress('0xe03a1074c86cfedd5c142c4f04f1a1536e203543'), // official
-  84532: toChecksumAddress('0x05e73354cfdd6745c338b50bcfdfa3aa6fa03408'), // official
-  421614: toChecksumAddress('0xfb3e0c6f74eb1a21cc1da29aec80d2dfe6c9a317'), // official
+  11155111: getAddress('0xe03a1074c86cfedd5c142c4f04f1a1536e203543'), // official
+  84532: getAddress('0x05e73354cfdd6745c338b50bcfdfa3aa6fa03408'), // official
+  421614: getAddress('0xfb3e0c6f74eb1a21cc1da29aec80d2dfe6c9a317'), // official
 };
 
-// ABI-file sha256 lines: "sha256 <hash>  <path>"
+// ABI-file sha256 lines: "sha256 <hash>  <path>". export-abi's legacy non-sha notices are
+// skipped explicitly; any other malformed line, duplicate basename, empty file or set that
+// disagrees with the release directory fails closed instead of silently shrinking `abis`.
 const abis = {};
+const abiPaths = new Map();
 for (const line of readFileSync('/tmp/outrun-abi-sha256.txt', 'utf8').split('\n')) {
+  if (!line.trim()) continue;
+  if (/^(?:shared name across repos|flat name collision fallback):/.test(line)) continue;
   const m = line.match(/^sha256 ([0-9a-f]{64})\s+(\S+)$/);
-  if (m) {
-    const name = m[2]
-      .split('/')
-      .pop()
-      .replace(/\.json$/, '');
-    abis[name] = m[1];
-  }
+  if (!m) throw new Error(`malformed ABI sha line: ${line}`);
+  const path = m[2];
+  const name = path
+    .split('/')
+    .pop()
+    ?.replace(/\.json$/, '');
+  if (!name) throw new Error(`malformed ABI sha line (no file name): ${line}`);
+  if (abiPaths.has(name))
+    throw new Error(`duplicate ABI sha name "${name}": ${abiPaths.get(name)} and ${path}`);
+  abiPaths.set(name, path);
+  abis[name] = m[1];
 }
+if (abiPaths.size === 0) throw new Error('ABI sha file has no sha256 entries');
+const expectedAbis = readdirSync(join(REPO, 'contracts', 'abi', CURRENT_ABI_VERSION))
+  .filter((file) => file.endsWith('.json') && file !== 'manifest.json')
+  .map((file) => file.replace(/\.json$/, ''))
+  .sort();
+const missingAbis = expectedAbis.filter((name) => !abiPaths.has(name));
+const unexpectedAbis = [...abiPaths.keys()].filter((name) => !expectedAbis.includes(name)).sort();
+if (missingAbis.length || unexpectedAbis.length)
+  throw new Error(
+    `ABI sha set does not match contracts/abi/${CURRENT_ABI_VERSION}: missing [${missingAbis.join(', ')}] unexpected [${unexpectedAbis.join(', ')}]`,
+  );
 
 function row(chain, displayName) {
   const hit = full[String(chain)].find((e) => e.name === displayName);
@@ -129,9 +145,9 @@ function row(chain, displayName) {
 function deployedEntry({ abi, row, status = 'deployed', note }) {
   return {
     abi,
-    address: toChecksumAddress(row.address),
+    address: getAddress(row.address),
     status,
-    ...(row.implementation ? { implementation: toChecksumAddress(row.implementation) } : {}),
+    ...(row.implementation ? { implementation: getAddress(row.implementation) } : {}),
     ...(row.block != null ? { deploymentBlock: parseInt(row.block, 16) } : {}),
     ...(row.codehash ? { runtimeCodehash: row.codehash } : {}),
     ...(note ? { note } : {}),
@@ -145,7 +161,7 @@ function dynamicEntry({ abi, row, note }) {
     abi,
     address: null,
     status: 'dynamic',
-    implementation: toChecksumAddress(row.address),
+    implementation: getAddress(row.address),
     ...(row.tx ? { deploymentTx: row.tx } : {}),
     ...(row.block != null ? { deploymentBlock: parseInt(row.block, 16) } : {}),
     ...(row.codehash ? { runtimeCodehash: row.codehash } : {}),
@@ -161,8 +177,8 @@ function instancesEntry({ abi, instances, note }) {
       Object.entries(instances).map(([k, r]) => [
         k,
         {
-          address: toChecksumAddress(r.address),
-          ...(r.implementation ? { implementation: toChecksumAddress(r.implementation) } : {}),
+          address: getAddress(r.address),
+          ...(r.implementation ? { implementation: getAddress(r.implementation) } : {}),
           ...(r.block != null ? { deploymentBlock: parseInt(r.block, 16) } : {}),
           ...(r.codehash ? { runtimeCodehash: r.codehash } : {}),
         },
@@ -170,6 +186,13 @@ function instancesEntry({ abi, instances, note }) {
     ),
     ...(note ? { note } : {}),
   };
+}
+function instanceRows(chain, prefix) {
+  return Object.fromEntries(
+    full[String(chain)]
+      .filter((e) => e.name.startsWith(`${prefix} (`) && !e.name.endsWith('(impl)'))
+      .map((e) => [e.name.slice(e.name.indexOf('(') + 1, -1), e]),
+  );
 }
 
 // Per-chain contract maps. Keys = canonical manifest names.
@@ -264,27 +287,15 @@ function manifestContracts(chain) {
     OutrunRouter: deployedEntry({ abi: 'OutrunRouter', row: row(chain, 'OutrunRouter') }),
     OutrunStakingPosition: instancesEntry({
       abi: 'OutrunStakingPositionUpgradeable',
-      instances: Object.fromEntries(
-        full[String(chain)]
-          .filter((e) => e.name.startsWith('OutrunStakingPosition (') && !e.name.endsWith('(impl)'))
-          .map((e) => [e.name.slice(e.name.indexOf('(') + 1, -1), e]),
-      ),
+      instances: instanceRows(chain, 'OutrunStakingPosition'),
     }),
     OutrunPSM: instancesEntry({
       abi: 'OutrunPSMUpgradeable',
-      instances: Object.fromEntries(
-        full[String(chain)]
-          .filter((e) => e.name.startsWith('OutrunPSM (') && !e.name.endsWith('(impl)'))
-          .map((e) => [e.name.slice(e.name.indexOf('(') + 1, -1), e]),
-      ),
+      instances: instanceRows(chain, 'OutrunPSM'),
     }),
     OutrunUSRVault: instancesEntry({
       abi: 'OutrunUSRVaultUpgradeable',
-      instances: Object.fromEntries(
-        full[String(chain)]
-          .filter((e) => e.name.startsWith('OutrunUSRVault (') && !e.name.endsWith('(impl)'))
-          .map((e) => [e.name.slice(e.name.indexOf('(') + 1, -1), e]),
-      ),
+      instances: instanceRows(chain, 'OutrunUSRVault'),
     }),
     UAsset: instancesEntry({
       abi: 'OutrunUniversalAssetsUpgradeable',
@@ -381,6 +392,9 @@ const manifest = {
 };
 manifestSchema.parse(manifest);
 
+// Build and schema-validate every artifact before the first write: a late collectImpl or schema
+// failure must not leave earlier deployments/*.json overwritten against a stale manifest.
+const pendingWrites = [];
 for (const { id, env, explorer, layerZeroEid, safeBlockLag, alchemyHost, infuraHost } of CHAINS) {
   const contracts = {};
   const mc = manifest.chains[String(id)].contracts;
@@ -406,11 +420,10 @@ for (const { id, env, explorer, layerZeroEid, safeBlockLag, alchemyHost, infuraH
   const collectImpl = (label, impl) => {
     const r = rowByAddress.get(impl.toLowerCase());
     if (!r?.codehash) throw new Error(`implementation row without codehash: ${label} ${impl}`);
-    implementationCodehashes[toChecksumAddress(impl)] = r.codehash;
+    implementationCodehashes[getAddress(impl)] = r.codehash;
   };
   for (const [name, entry] of Object.entries(mc)) {
     if (entry.implementation) collectImpl(name, entry.implementation);
-    if (entry.status === 'dynamic' && entry.address) collectImpl(name, entry.address);
     for (const [inst, detail] of Object.entries(entry.instances ?? {})) {
       if (detail.implementation) collectImpl(`${name}.${inst}`, detail.implementation);
     }
@@ -444,13 +457,23 @@ for (const { id, env, explorer, layerZeroEid, safeBlockLag, alchemyHost, infuraH
     features: FEATURES,
   };
   chainConfigSchema.parse(config);
-  writeFileSync(join(REPO, 'deployments', `${id}.json`), JSON.stringify(config, null, 2) + '\n');
+  pendingWrites.push([
+    join(REPO, 'deployments', `${id}.json`),
+    JSON.stringify(config, null, 2) + '\n',
+  ]);
 }
-
-writeFileSync(
+pendingWrites.push([
   join(REPO, `contracts/abi/${CURRENT_ABI_VERSION}/manifest.json`),
   JSON.stringify(manifest, null, 2) + '\n',
-);
+]);
+
+// Write each file through a sibling temp file so a failed write cannot leave a truncated
+// artifact behind; all validation has already passed before the first rename.
+for (const [target, content] of pendingWrites) {
+  const tmp = `${target}.tmp`;
+  writeFileSync(tmp, content);
+  renameSync(tmp, target);
+}
 console.log(
   `wrote contracts/abi/${CURRENT_ABI_VERSION}/manifest.json + deployments/{11155111,84532,421614}.json (schema-validated)`,
 );

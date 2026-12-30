@@ -30,7 +30,7 @@ export function WalletControl({ locale, address }: { locale: Locale; address: st
   const showConnected = connected && configured
   const showRestoring = configured && !showConnected && (sessionRestoring || pending)
   const warmOnIntent = (): void => {
-    if (configured && !showConnected) warmWalletIsland()
+    if (configured) warmWalletIsland()
   }
 
   return (

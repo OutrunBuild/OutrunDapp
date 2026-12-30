@@ -2,25 +2,17 @@
 // the row total keeps counting it — without the row printing anything about the transfer.
 import { describe, expect, it } from 'vitest';
 
-import type { BridgeTransferView } from '@/components/global/cross-chain-transfers';
-import type { BridgeTransferDraft } from '@/lib/web3/cross-chain-transfer-journal';
 import type { AssetRowView } from '@/components/portfolio/assets-zone';
 import { inTransitUsd, withInTransit } from '@/components/portfolio/in-transit-total';
-import { bridgeRecord, DST_CHAIN_ID, NOW, SRC_TX_HASH } from '../support/bridge-transfer-fixture';
+import {
+  arrivedView as arrived,
+  DST_CHAIN_ID,
+  SRC_TX_HASH,
+  transferView as view,
+} from '../support/bridge-transfer-fixture';
 
 const HASH_B = `0x${'ab'.repeat(32)}` as const;
 const PRICES = { UETH: 1 };
-const view = (
-  phase: BridgeTransferView['phase'] = 'transit',
-  over: Partial<BridgeTransferDraft> = {},
-) => ({ ...bridgeRecord(over), phase, sentAgoMs: 65_000 }) as BridgeTransferView;
-const arrived = (): BridgeTransferView => ({
-  ...bridgeRecord(),
-  state: 'arrived',
-  arrivedAt: NOW,
-  phase: 'arrived',
-  sentAgoMs: 1_000,
-});
 const rowOf = (
   symbol: string,
   amount: number,

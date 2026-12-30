@@ -24,8 +24,6 @@ const TX_ORDER = ['signing', 'confirming', 'confirmed'] as const
 /**
  * Transaction-signing status strip with three steps:
  * awaiting signature → confirming on-chain → confirmed.
- * The prototype has no wallet: signature/on-chain progress is simulated by the caller
- * on timers; no hash/gas, key-facts row omitted.
  * aria: transaction state is critical information; the container is assertive.
  */
 export function TxStatus({

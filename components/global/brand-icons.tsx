@@ -1,7 +1,6 @@
 import type { SVGProps } from 'react'
 
-// Brand icons: official simple-icons paths (cdn.simpleicons.org, injected
-// programmatically, zero hand-copying)
+// Brand icons: official simple-icons paths (cdn.simpleicons.org)
 type BrandIconProps = SVGProps<SVGSVGElement>
 
 function BaseIcon({ path, ...props }: BrandIconProps & { path: string }) {

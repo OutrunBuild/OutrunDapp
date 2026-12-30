@@ -4,11 +4,13 @@
 // real resolveOutrunChain with stubbed ENV, so the deployment-JSON key conventions (Faucet/
 // OutrunPSM.UUSD/UAsset.* /Mock* token names) are exercised against real data.
 import { describe, expect, it } from 'vitest';
+import { isAddress } from 'viem';
 import { buildRpcRepository } from '../../../lib/data/repository';
 import { REGISTRATION_HUB_CHAIN_ID, resolveOutrunChain } from '../../../lib/web3/chains';
 import type {
   ContractCallSpec,
   ContractLogSpec,
+  MulticallSettledResult,
   ReceiptView,
   RpcPort,
 } from '../../../lib/web3/rpc-port';
@@ -63,6 +65,14 @@ class StubPort implements RpcPort {
   multicall(specs: readonly ContractCallSpec[]) {
     return Promise.all(specs.map((s) => this.call(s)));
   }
+  async multicallSettled(specs: readonly ContractCallSpec[]): Promise<MulticallSettledResult[]> {
+    const settled = await Promise.allSettled(specs.map((s) => this.call(s)));
+    return settled.map((entry) =>
+      entry.status === 'fulfilled'
+        ? { status: 'fulfilled' as const, value: entry.value }
+        : { status: 'rejected' as const, reason: entry.reason },
+    );
+  }
   async probe(s: ContractCallSpec) {
     this.received.push(s);
     const v = this.next(s.functionName);
@@ -100,6 +110,10 @@ class StubPort implements RpcPort {
 
 const USER = '0x1111111111111111111111111111111111111111';
 const LIMIT = 1_000_000n * 10n ** 18n;
+const LOG = (blockNumber: number, currentStage: number) => ({
+  blockNumber,
+  args: { verseId: 9001n, currentStage },
+});
 
 const setup = () => {
   const ports = new Map<number, StubPort>();
@@ -188,8 +202,13 @@ describe('surface.faucet faucet status', () => {
     expect(r.data.tokens).toHaveLength(2);
     expect(r.data.tokens[0]).toMatchObject({ symbol: 'USDC', dailyLimit: LIMIT, claimable: true });
     expect(r.data.tokens[1]).toMatchObject({ symbol: 'aUSDC', claimable: false });
+    const cfg = resolveOutrunChain(11155111, RPC_ENV);
+    if (cfg.status !== 'ok' || cfg.config.contracts.status !== 'deployed') {
+      throw new Error('deployment missing');
+    }
+    const expectedPsm = cfg.config.contracts.addresses['OutrunPSM.UUSD'];
     expect(r.data.swap).toEqual({
-      psm: r.data.swap.psm,
+      psm: expectedPsm,
       uAsset: '0xuusd',
       reserve: '0xusdc',
       tinWad: 1_000_000_000_000_000n,
@@ -241,11 +260,38 @@ describe('surface.referral referral snapshot', () => {
     expect(r.data.discountPercent).toBe(4);
     expect(r.data.currentEpochActive).toBe(18);
     expect(r.data.previousEpochActive).toBe(12);
-    expect(r.data.pending).toHaveLength(3);
-    expect(r.data.pending.every((row) => row.amount >= 1n && row.amount <= 3n)).toBe(true);
-    expect(r.data.pending.every((row) => row.activityThreshold > 0n)).toBe(true);
-    const pendingSpec = p.received.find((s) => s.functionName === 'pendingRebate')!;
-    expect(pendingSpec.args).toEqual([USER, expect.any(String)]);
+    const cfg = resolveOutrunChain(11155111, RPC_ENV);
+    if (cfg.status !== 'ok' || cfg.config.contracts.status !== 'deployed') {
+      throw new Error('deployment missing');
+    }
+    const assets = cfg.config.contracts.addresses;
+    expect(r.data.pending).toEqual([
+      {
+        currency: assets['UAsset.UETH'],
+        symbol: 'UETH',
+        amount: 1n,
+        activityThreshold: 35n * 10n ** 18n,
+      },
+      {
+        currency: assets['UAsset.UUSD'],
+        symbol: 'UUSD',
+        amount: 2n,
+        activityThreshold: 2n * 10n ** 16n,
+      },
+      {
+        currency: assets['UAsset.UBNB'],
+        symbol: 'UBNB',
+        amount: 3n,
+        activityThreshold: 5n * 10n ** 16n,
+      },
+    ]);
+    expect(p.received.filter((s) => s.functionName === 'pendingRebate').map((s) => s.args)).toEqual(
+      [
+        [USER, assets['UAsset.UETH']],
+        [USER, assets['UAsset.UUSD']],
+        [USER, assets['UAsset.UBNB']],
+      ],
+    );
   });
 });
 
@@ -305,6 +351,23 @@ describe('surface.verse verse entitlements and runtime', () => {
     });
   });
 
+  it.each([4, 9, Number.NaN])(
+    'getVerseRuntime degrades an out-of-range stage ordinal (%s) instead of fabricating locked',
+    async (ordinal) => {
+      const { repo, port } = setup();
+      const p = port(11155111);
+      p.enqueue('getStageByVerseId', ordinal);
+      p.enqueue('paused', false);
+      p.enqueue('remainingGenesisCapacity', 900n);
+      p.enqueue('previewPreorderCapacity', 90n);
+      p.enqueue('getUAssetByVerseId', '0xuusd');
+      await expect(repo.getVerseRuntime(11155111, 21n)).resolves.toMatchObject({
+        status: 'unavailable',
+        reason: 'rpc-error',
+      });
+    },
+  );
+
   it('quotes a swap through the hook lens', async () => {
     const { repo, port } = setup();
     const p = port(11155111);
@@ -350,10 +413,14 @@ describe('surface.verse verse financials (preorder ratio / min success / leverag
     p.enqueue('fundMetaDatas', [1000000n * 10n ** 18n, 1000n]);
     p.enqueue('getLeveragedDebtInfo', {
       totalLeveragedInterest: 0n,
+      totalRealLeveragedInterest: 0n,
+      totalCreditInterest: 0n,
       totalLeveragedDebt: 0n,
       interestRate: 2n * 10n ** 17n,
       debtCap: 2000000n * 10n ** 18n,
       remainingAdditionalInterest: 0n,
+      creditDebtCap: 0n,
+      remainingAdditionalCreditInterest: 0n,
     });
     const r = await repo.getVerseFinancials(11155111, 21n, '0xuusd');
     expect(r).toEqual({
@@ -389,6 +456,7 @@ describe('PSM reads (rates & capacity)', () => {
       tinWad: 1_000_000_000_000_000n,
       toutWad: 1_000_000_000_000_000n,
       stockCap: 100n,
+      netMinted: 1n,
     });
   });
 });
@@ -493,8 +561,12 @@ describe('getStakeSources (family binding + preview degradation)', () => {
   const SY_UETH = '0x00000000000000000000000000000000000000c4';
   const SY_UUSD = '0x00000000000000000000000000000000000000c5';
   const TOKEN_B = '0x00000000000000000000000000000000000000d2';
-  const TOKEN_C = '4c1111111111111111111111111111111111111111';
+  const TOKEN_C = '0x4c11111111111111111111111111111111111111';
   const TOKEN_D = '0x00000000000000000000000000000000000000d3';
+
+  it('uses canonical 20-byte EVM address fixtures', () => {
+    expect([TOKEN_B, TOKEN_C, TOKEN_D].every((token) => isAddress(token))).toBe(true);
+  });
 
   it('keeps only the requested family and nulls a failed preview leg', async () => {
     const { repo, port } = setup();
@@ -579,11 +651,6 @@ describe('getVerseStage (launcher head truth)', () => {
 });
 
 describe('getVerseLockedAt (ChangeStage event log)', () => {
-  const LOG = (blockNumber: number, currentStage: number) => ({
-    blockNumber,
-    args: { verseId: 9001n, currentStage },
-  });
-
   it('returns the header timestamp of the last Locked emission', async () => {
     const { repo, port } = setup();
     const p = port(11155111);
@@ -618,11 +685,6 @@ describe('getVerseLockedAt (ChangeStage event log)', () => {
 });
 
 describe('getVerseUnlockedAt (the protection window opens at the Unlocked transition)', () => {
-  const LOG = (blockNumber: number, currentStage: number) => ({
-    blockNumber,
-    args: { verseId: 9001n, currentStage },
-  });
-
   it('reads the header timestamp of the Unlocked emission, not the earlier Locked one', async () => {
     const { repo, port } = setup();
     const p = port(11155111);
@@ -650,7 +712,6 @@ describe('getInterestRefundClaimed (the only on-chain record of a claimed intere
 
   it('a hit on either event = already claimed, both filtered to the verse AND the user', async () => {
     const { repo, port } = setup();
-    port(11155111);
     const p = port(11155111);
     p.enqueueLogs('ClaimRefund', []);
     p.enqueueLogs('CreditRefunded', [{ blockNumber: 10, args: {} }]);

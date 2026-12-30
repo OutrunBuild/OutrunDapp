@@ -25,6 +25,14 @@ function freshStamp(raw: string | null, now: number): boolean {
   return Math.abs(now - parsed) <= MAX_AGE_MS;
 }
 
+function clearStoredFlag(): void {
+  try {
+    window.sessionStorage.removeItem(FLAG);
+  } catch {
+    // Storage unavailable: nothing persisted, nothing to clear.
+  }
+}
+
 export function isDisconnecting(): boolean {
   // In-flight in this page: no timeout, regardless of the stored stamp's age.
   if (memoryActive) return true;
@@ -36,11 +44,7 @@ export function isDisconnecting(): boolean {
   }
   if (raw === null) return false;
   if (freshStamp(raw, Date.now())) return true;
-  try {
-    window.sessionStorage.removeItem(FLAG);
-  } catch {
-    // Storage unavailable: nothing to clean.
-  }
+  clearStoredFlag();
   return false;
 }
 
@@ -58,19 +62,11 @@ export function beginDisconnect(): void {
  * login (OAuth) reloads the document, so the return can link again while the
  * current page keeps blocking any bounce-back from the old session. */
 export function releaseDisconnectStorage(): void {
-  try {
-    window.sessionStorage.removeItem(FLAG);
-  } catch {
-    // Storage unavailable: nothing persisted, nothing to clear.
-  }
+  clearStoredFlag();
 }
 
 /** Clear the intentional-disconnect window (leave() settle, success only). */
 export function endDisconnect(): void {
   memoryActive = false;
-  try {
-    window.sessionStorage.removeItem(FLAG);
-  } catch {
-    // Storage unavailable: nothing persisted, nothing to clear.
-  }
+  clearStoredFlag();
 }

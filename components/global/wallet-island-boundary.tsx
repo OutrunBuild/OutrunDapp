@@ -13,18 +13,14 @@ import { hasClientSessionHint } from '@/lib/web3/session-hint';
 import { preloadWalletIsland, useWalletIslandComponent } from './wallet-island-loader';
 
 function afterFirstPaint(run: () => void): () => void {
-  if (typeof window.requestAnimationFrame === 'function') {
-    let second = 0;
-    const first = window.requestAnimationFrame(() => {
-      second = window.requestAnimationFrame(run);
-    });
-    return () => {
-      window.cancelAnimationFrame(first);
-      if (second) window.cancelAnimationFrame(second);
-    };
-  }
-  const timer = window.setTimeout(run, 0);
-  return () => window.clearTimeout(timer);
+  let second = 0;
+  const first = window.requestAnimationFrame(() => {
+    second = window.requestAnimationFrame(run);
+  });
+  return () => {
+    window.cancelAnimationFrame(first);
+    if (second) window.cancelAnimationFrame(second);
+  };
 }
 
 export function WalletIslandBoundary({

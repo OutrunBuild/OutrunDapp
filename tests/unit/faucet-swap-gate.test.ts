@@ -3,6 +3,7 @@
 // evaluateAmountBalance predicate) and a mint whose fee-net uAsset output exceeds the
 // EXECUTION chain's stockCap headroom (read from the wallet chain's PSM, never borrowed from
 // the faucet config chain's SSR number).
+import { psmSwapMock } from '../support/faucet';
 import { createElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
@@ -66,45 +67,11 @@ vi.mock('viem', async (importOriginal) => {
 });
 
 vi.mock('@/components/global/use-psm-swap', () => ({
-  usePsmSwap: () => ({
-    center: {
-      source: 'real',
-      connected: true,
-      address: EOA,
-      chainId: 11155111,
-      chainSupported: true,
-    },
-    connected: true,
-    toggle: () => undefined,
-    tx: state.tx,
-    executionReady: true,
-    start: state.start,
-    resolving: false,
-    resolveFailed: false,
-    walletUnsupported: false,
-    executionFailed: false,
-    confirm: {
-      open: false,
-      preparing: false,
-      pendingSpec: null,
-      running: false,
-      invalid: false,
-      gasEditing: false,
-      gasQuote: {
-        ready: false,
-        settled: false,
-        wallet: null,
-        invalid: false,
-        rowValue: '—',
-        rowUsd: null,
-      },
-      enterGas: () => undefined,
-      leaveGas: () => undefined,
-      request: async () => undefined,
-      execute: async () => undefined,
-      reset: () => undefined,
-    },
-  }),
+  usePsmSwap: () =>
+    psmSwapMock({
+      tx: state.tx,
+      start: state.start,
+    }),
 }));
 
 vi.mock('@/components/global/use-account-center', () => ({
@@ -210,5 +177,22 @@ describe('FaucetSwapDialog mint cap gate', () => {
     fireEvent.change(input, { target: { value: '0.0000001' } });
     await waitFor(() => expect(state.reserveReads).toBeGreaterThan(0));
     await waitFor(() => expect(cta()?.disabled).toBe(true));
+  });
+
+  it('shows the live execution-chain headroom instead of the config-chain SSR value', async () => {
+    const { input, cta } = openDialog();
+
+    fireEvent.change(input, { target: { value: '1' } });
+    await waitFor(() => expect(cta()?.disabled).toBe(false));
+
+    // The execution-chain read lands at 1,000 UUSD while the SSR swap.headroom is the
+    // display-only 999: the row must render the landed number, the same source as the gate.
+    await waitFor(() => {
+      const dd =
+        screen.getByText('Mint capacity left').parentElement?.querySelector('dd')?.textContent ??
+        '';
+      expect(dd).toContain('1,000');
+      expect(dd).not.toContain('999');
+    });
   });
 });

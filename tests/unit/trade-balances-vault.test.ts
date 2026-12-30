@@ -66,6 +66,8 @@ describe('sharedVerseProbe vault branch', () => {
               return slot([ZERO, ZERO]);
             case 'reserveToken':
               return slot(ZERO);
+            case 'lpToken':
+              return slot(ZERO);
             case 'claimableRedeemRequest':
               return slot(0n);
             case 'REDEEM_DELAY':
@@ -80,7 +82,7 @@ describe('sharedVerseProbe vault branch', () => {
             case 'totalSupply':
               return slot(10n ** 18n);
             default:
-              return slot(ZERO);
+              throw new Error(`unexpected multicall read: ${call.functionName}`);
           }
         });
       },
@@ -91,7 +93,12 @@ describe('sharedVerseProbe vault branch', () => {
       account: ACCOUNT,
       verseId: '42',
     });
-    expect(balances.vault).not.toBeNull();
+    expect(balances.vault).toEqual({
+      shares: 1,
+      assetsPerShare: 1,
+      claimableTotal: 0,
+      pending: [],
+    });
     expect(calls.some((call) => call.functionName === 'delegates')).toBe(false);
   });
 });

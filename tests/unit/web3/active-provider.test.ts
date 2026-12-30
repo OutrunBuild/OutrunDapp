@@ -1,6 +1,5 @@
 // Privy + wagmi assembly contract tests:
 // - app id resolves only from NEXT_PUBLIC_PRIVY_APP_ID (blank counts as missing)
-// - the six wagmi chains are exactly the §5 chain set
 // - transports carry no URLs: without an active wallet provider every chain fails closed;
 //   with one, calls delegate to it (server keys never enter the client path)
 import { describe, expect, it } from 'vitest';

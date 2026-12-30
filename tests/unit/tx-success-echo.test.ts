@@ -22,9 +22,10 @@ describe('mergeEchoRows', () => {
   });
 
   it('replaces the value of an echoed row whose stream the receipt resolved', () => {
-    const rows = [echoedRow('1.5')];
-    const merged = mergeEchoRows(rows, [1_500_000_000_000_000_000n], 'en');
-    expect(merged[0]?.value).toBe('1.5');
+    const rows = [echoedRow('≈ 1.5')];
+    const merged = mergeEchoRows(rows, [2_345_000_000_000_000_000n], 'en');
+    expect(merged[0]?.value).toBe('2.345');
+    expect(merged[0]?.value).not.toBe(rows[0]?.value);
     expect(merged[0]?.symbol).toBe('MEME');
   });
 

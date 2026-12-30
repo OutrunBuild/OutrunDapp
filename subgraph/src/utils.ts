@@ -1,6 +1,7 @@
 // Shared mapping helpers. Every entity primary key embeds the chainId ("{chainId}-…"); the chain
 // comes from dataSource.network() (graph-node exposes no numeric chainId for studio networks).
-import { BigInt, dataSource, ethereum } from '@graphprotocol/graph-ts';
+import { BigInt, Bytes, dataSource, ethereum } from '@graphprotocol/graph-ts';
+import { ProtocolStats, Verse, VerseParticipant } from '../generated/schema';
 
 export function chainId(): string {
   const network = dataSource.network();
@@ -29,6 +30,50 @@ export function scopedId(scope: string, event: ethereum.Event): string {
     '-' +
     event.logIndex.toString()
   );
+}
+
+/** Chain-wide totals row (see ProtocolStats in schema.graphql): one row per chain, updated by
+ * every handler that changes a counted quantity. Home metrics read this row alone. */
+export function stats(): ProtocolStats {
+  const id = chainId() + '-protocol';
+  let row = ProtocolStats.load(id);
+  if (row === null) {
+    row = new ProtocolStats(id);
+    row.chainId = chainIdInt();
+    row.verseCount = 0;
+    row.deployedVerseCount = 0;
+    row.participantCount = 0;
+    row.participationTotal = BigInt.fromI32(0);
+    row.save();
+  }
+  return row;
+}
+
+/** Add `amount` to the chain-wide participation total and register the distinct participant
+ * (idempotent: the same address counts once no matter how many legs it uses). Callers update
+ * their verse-specific running totals first; this saves the verse as well. */
+export function accumulateParticipation(
+  verse: Verse,
+  verseId: BigInt,
+  account: Bytes,
+  amount: BigInt,
+): void {
+  const markerId = chainId() + '-' + verseId.toString() + '-' + account.toHexString();
+  if (VerseParticipant.load(markerId) === null) {
+    const marker = new VerseParticipant(markerId);
+    marker.chainId = chainIdInt();
+    marker.verseId = verseId;
+    marker.account = account;
+    marker.save();
+    verse.participantCount = verse.participantCount + 1;
+    const aggregate = stats();
+    aggregate.participantCount = aggregate.participantCount + 1;
+    aggregate.save();
+  }
+  const aggregate = stats();
+  aggregate.participationTotal = aggregate.participationTotal.plus(amount);
+  aggregate.save();
+  verse.save();
 }
 
 /**

@@ -23,7 +23,48 @@
 /** A usable ERC-20 lane token: address-shaped and not the zero address (v4 treats the zero
  *  address as the native currency — getHookPoolKey reverts on it, so the lane is skipped). */
 function usableToken(value: unknown): value is Hex {
-  return typeof value === 'string' && /^0x[0-9a-fA-F]{40}$/.test(value) && BigInt(value) !== 0n
+  return isEvmAddress(value) && BigInt(value) !== 0n
+}
+
+/** Ordered four-pool LP lane list over the verse tokens, keeping only usable distinct pairs. */
+function usableLanePairs(
+  memecoin: unknown,
+  uAsset: unknown,
+  pol: unknown,
+  pt: unknown,
+): Array<[Hex, Hex]> {
+  const pairs: Array<[Hex, Hex]> = []
+  const add = (a: unknown, b: unknown) => {
+    if (usableToken(a) && usableToken(b) && a.toLowerCase() !== b.toLowerCase()) pairs.push([a, b])
+  }
+  add(memecoin, uAsset)
+  add(pol, uAsset)
+  add(pt, uAsset)
+  add(pt, pol)
+  return pairs
+}
+
+/** Shared §29 review anchor for the claim/settle direct writes. */
+function claimReview(
+  chainId: number,
+  account: string,
+  targetContract: string,
+  functionName: string,
+  verseIdParam: string,
+): TxReview {
+  return {
+    chainId,
+    account,
+    targetContract,
+    functionName,
+    inputs: `verse ${verseIdParam}`,
+    minOutput: '—',
+    fee: '—',
+    gasPayer: account,
+    authorizationChange: '—',
+    estimatedGas: '—',
+    nativeBalance: '—',
+  }
 }
 import {
   createContext,
@@ -39,6 +80,7 @@ import { formatUnits, toHex, type Hex } from 'viem'
 import type { Locale } from '@/lib/data/site-data'
 import { erc20ReadAbi, launcherAbi, splitterAbi, swapRouterAbi } from '@/lib/web3/abis'
 import { encodeKernelExecute } from '@/lib/web3/kernel'
+import { isEvmAddress } from '@/lib/web3/evm-address'
 import {
   getClientChainConfig,
   executionChainId,
@@ -57,6 +99,7 @@ import { Button } from '@/components/ui/button'
 import { FieldError } from '@/components/ui/field'
 import { readStaticCall, readVerseAddresses } from '@/lib/web3/execution-reads'
 import { readVerseLockedAt } from '@/lib/data/verse-reads'
+import type { TxReview } from '@/lib/web3/tx-center'
 import { getCopy } from '../global/copy'
 import { CtaBusyLabel, ctaBusyProps } from '../global/action-dialogs'
 import { formatCompactAmount, formatAmount } from '../global/signal-ui'
@@ -67,6 +110,7 @@ import { useBrowserReader } from '../global/wallet-provider-reader'
 import { getTokenDecimals, getVerseSession } from '../global/write-session'
 import { useVerseSessionPrefetchOnInteract } from '../global/use-verse-session-prefetch'
 import { useTxCenter, type WriteSpec } from '../global/use-tx-center'
+import { useFocusRefresh } from './verse-safe-b-focus-refresh'
 import { useTxConfirm, TxConfirmDialog, type ConfirmReview } from '../global/tx-confirm-dialog'
 import { TxProgressDialog } from '../global/tx-progress-dialog'
 import { TxSuccessDialog, type TxSuccessRow } from '../global/tx-success-dialog'
@@ -156,18 +200,8 @@ export function ClaimCenterProvider({
   const refresh = useCallback(() => setReadNonce((nonce) => nonce + 1), [])
 
   // Focus re-read: a stalled or failed testnet RPC read recovers without a manual reload
-  // (MyParticipationStat family — visibility/focus bumps the read nonce).
-  useEffect(() => {
-    const onFocus = () => {
-      if (document.visibilityState === 'visible') setReadNonce((nonce) => nonce + 1)
-    }
-    document.addEventListener('visibilitychange', onFocus)
-    window.addEventListener('focus', onFocus)
-    return () => {
-      document.removeEventListener('visibilitychange', onFocus)
-      window.removeEventListener('focus', onFocus)
-    }
-  }, [])
+  // (shared visibility/focus hook bumps the read nonce).
+  useFocusRefresh(refresh)
 
   // A cancelled read must never prevent a replacement (StrictMode or reconnecting the
   // same wallet). The chain reader is memoized; the effect dependencies own deduplication.
@@ -235,8 +269,8 @@ export function ClaimCenterProvider({
         // token (PT exists only after the first POL split) skips its lanes; a nonexistent
         // pool previews (0, 0) (the hook lens returns zeros for an uncreated poolId).
         const lpLanes: Array<{ preview: number; key: number; a: Hex; b: Hex }> = []
-        const lpLanePair = (a: Hex | null | undefined, b: Hex | null | undefined) => {
-          if (router != null && usableToken(a) && usableToken(b) && a.toLowerCase() !== b.toLowerCase()) {
+        if (router != null) {
+          for (const [a, b] of usableLanePairs(memecoin, uAsset, pol, pt)) {
             lpLanes.push({ preview: batch.length, key: batch.length + 1, a, b })
             batch.push(
               { address: router, abi: swapRouterAbi, functionName: 'previewClaimableFees', args: [a, b, account] },
@@ -244,10 +278,6 @@ export function ClaimCenterProvider({
             )
           }
         }
-        lpLanePair(memecoin, uAsset)
-        lpLanePair(pol, uAsset)
-        lpLanePair(pt, uAsset)
-        lpLanePair(pt, pol)
         // Lane tokens beyond the base pair carry their own decimals (same environment
         // discipline as slots 0/1: a failed decimals slot degrades that token's leg, never
         // mis-scales it).
@@ -422,13 +452,20 @@ export function ClaimCenterProvider({
             const raw = lpTotals.get(token.toLowerCase()) ?? 0n
             return raw > 0n && decimals != null ? asAmount(raw, decimals) : undefined
           }
+          const memeRaw = lpTotals.get(memecoin.toLowerCase()) ?? 0n
+          const uAssetRaw = lpTotals.get(uAsset.toLowerCase()) ?? 0n
           const polLeg = usableToken(pol) ? lpLeg(pol, lpDecimals.get(pol.toLowerCase())) : undefined
           const ptLeg = pt != null ? lpLeg(pt, lpDecimals.get(pt.toLowerCase())) : undefined
-          e.lp = {
-            meme: asAmount(lpTotals.get(memecoin.toLowerCase()) ?? 0n, memeDec),
-            uAsset: asAmount(lpTotals.get(uAsset.toLowerCase()) ?? 0n, uAssetDec),
-            ...(polLeg != null ? { pol: polLeg } : {}),
-            ...(ptLeg != null ? { pt: ptLeg } : {}),
+          // A pending leg whose decimals failed cannot be represented; if that leaves no
+          // representable leg, keep e.lp unset so the empty proof below still sees the
+          // unprovable read and returns null (failed state) instead of landing empty.
+          if (memeRaw > 0n || uAssetRaw > 0n || polLeg != null || ptLeg != null) {
+            e.lp = {
+              meme: asAmount(memeRaw, memeDec),
+              uAsset: asAmount(uAssetRaw, uAssetDec),
+              ...(polLeg != null ? { pol: polLeg } : {}),
+              ...(ptLeg != null ? { pt: ptLeg } : {}),
+            }
           }
         }
         // Every card came back empty — split a provably zero wallet from a broken read.
@@ -584,7 +621,14 @@ export function FeeSettleConfirmBody({
   const flows = destinations
     ? [
         flow('meme-vault', destinations.vaultMeme, memecoinSymbol, copy.feeSettleDestVault),
-        flow('uasset-treasury', destinations.treasuryUAsset, uAssetSymbol, copy.feeSettleDestTreasury),
+        flow(
+          'uasset-treasury',
+          destinations.treasuryUAsset,
+          uAssetSymbol,
+          destinations.splitUnknown === true
+            ? copy.feeSettleDestTreasuryParticipants
+            : copy.feeSettleDestTreasury,
+        ),
         flow(
           'uasset-participants',
           destinations.participantsUAsset,
@@ -592,7 +636,14 @@ export function FeeSettleConfirmBody({
           copy.feeSettleDestParticipants,
           copy.feeSettleDestParticipantsTip,
         ),
-        flow('pt-treasury', destinations.treasuryPt, ptSymbol, copy.feeSettleDestTreasury),
+        flow(
+          'pt-treasury',
+          destinations.treasuryPt,
+          ptSymbol,
+          destinations.splitUnknown === true
+            ? copy.feeSettleDestTreasuryParticipants
+            : copy.feeSettleDestTreasury,
+        ),
         flow(
           'pt-participants',
           destinations.participantsPt,
@@ -669,12 +720,12 @@ const nativeSymbol = 'ETH';
 /** Split a formatted amount into figure / fraction / magnitude tier so the ledger can
  *  treat the parts typographically without breaking the number up: digits and decimals
  *  keep one size (it must read as a single figure), the dot gets its own span to close the
- *  monospace cell around it, and the K/M/B only gains unit tracking. Formatting itself
+ *  monospace cell around it, and the K/M/B/T only gains unit tracking. Formatting itself
  *  stays with formatCompactAmount; this only slices its output (both locales' separators
  *  are "." / ","). */
 function amountParts(value: number, locale: Locale): { int: string; frac: string | null; tier: string | null } {
   const text = formatCompactAmount(value, locale)
-  const match = /^([\d,]+)(?:\.(\d+))?([KMB])?$/.exec(text)
+  const match = /^([\d,]+)(?:\.(\d+))?(?:\u2009)?([KMBT])?$/.exec(text)
   if (!match) return { int: text, frac: null, tier: null }
   return { int: match[1] ?? text, frac: match[2] ?? null, tier: match[3] ?? null }
 }
@@ -883,16 +934,7 @@ export function ClaimCenterPanel({
         if (entitlements?.fees != null) legs.push(claimNormalFeesCall(launcher, vid))
         const router = session.contracts.MemeverseSwapRouter as Hex | undefined
         const { uAsset, memecoin, pol } = session.verse
-        const pairs: Array<[Hex, Hex]> = []
-        const lanePair = (a: unknown, b: unknown) => {
-          if (usableToken(a) && usableToken(b) && a.toLowerCase() !== b.toLowerCase()) {
-            pairs.push([a, b])
-          }
-        }
-        lanePair(memecoin, uAsset)
-        lanePair(pol, uAsset)
-        lanePair(ptRaw, uAsset)
-        lanePair(ptRaw, pol)
+        const pairs = usableLanePairs(memecoin, uAsset, pol, ptRaw)
         // Keys + previews in one batch (preview takes owner as an arg, so aggregate3
         // cannot skew it — only msg.sender-scoped reads must stay outside multicall).
         const decoded =
@@ -935,19 +977,7 @@ export function ClaimCenterPanel({
         const chainId = session.chainId
         const quoteId = `claim:lp:${chainId}:${verseIdParam}:${Date.now()}`
         // The review object is a state-machine anchor only (never rendered — §29).
-        const review = {
-          chainId,
-          account: eoa,
-          targetContract: session.hook,
-          functionName: 'claimFeesCore',
-          inputs: `verse ${verseIdParam}`,
-          minOutput: '—',
-          fee: '—',
-          gasPayer: eoa,
-          authorizationChange: '—',
-          estimatedGas: '—',
-          nativeBalance: '—',
-        }
+        const review = claimReview(chainId, eoa, session.hook, 'claimFeesCore', verseIdParam)
         if (legs.length === 1) {
           // Same §29 direct write as the other claim kinds (no session guards — the legs
           // are hook calls, not Router actions).
@@ -987,19 +1017,7 @@ export function ClaimCenterPanel({
       }
       // The review object is a state-machine anchor only (never rendered — §29).
       const spec: WriteSpec = {
-        review: {
-          chainId,
-          account: eoa,
-          targetContract: target,
-          functionName,
-          inputs: `verse ${verseIdParam}`,
-          minOutput: '—',
-          fee: '—',
-          gasPayer: eoa,
-          authorizationChange: '—',
-          estimatedGas: '—',
-          nativeBalance: '—',
-        },
+        review: claimReview(chainId, eoa, target, functionName, verseIdParam),
         expectedChainId: chainId,
         batchCallData: callData,
         direct: { to: target, data: callData },
@@ -1107,19 +1125,7 @@ export function ClaimCenterPanel({
       // only the ✓ and the hash.
       setClaimRows([])
       const spec: WriteSpec = {
-        review: {
-          chainId,
-          account: eoa,
-          targetContract: launcher,
-          functionName: 'redeemAndDistributeFees',
-          inputs: `verse ${verseIdParam}`,
-          minOutput: '—',
-          fee: '—',
-          gasPayer: eoa,
-          authorizationChange: '—',
-          estimatedGas: '—',
-          nativeBalance: '—',
-        },
+        review: claimReview(chainId, eoa, launcher, 'redeemAndDistributeFees', verseIdParam),
         expectedChainId: chainId,
         batchCallData: callData,
         direct: { to: target, data: callData, value },
@@ -1252,15 +1258,13 @@ export function ClaimCenterPanel({
                     <p className="claim-card__amount" data-numeric>
                       {formatCompactAmount(row.total, locale)}{' '}
                       <span className="claim-card__unit ax-ticker">
-                        {entitlements?.memecoinSymbol ?? ''}
+                        {row.main.symbol}
                       </span>
                     </p>
-                    {entitlements ? (
-                      legUsdRow(
-                        { amount: row.total, symbol: entitlements.memecoinSymbol },
-                        false,
-                      )
-                    ) : null}
+                    {legUsdRow(
+                      { amount: row.total, symbol: row.main.symbol },
+                      false,
+                    )}
                   </div>
                 ) : null}
               </div>

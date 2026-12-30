@@ -30,7 +30,7 @@ function ledger(chainId: number, overrides: Partial<PortfolioLedger> = {}): Port
   };
 }
 
-const protectionOn = (chainId: number, verseId: string, remainingMs: number): PortfolioAction => ({
+const protectionOn = (verseId: string, remainingMs: number): PortfolioAction => ({
   kind: 'protection',
   verse: { id: verseId, symbol: 'RGAS3', name: 'Remote Gas Verify', raiseAsset: 'UUSD' },
   deadline: new Date(Date.parse('2026-01-10T00:00:00Z') + remainingMs).toISOString(),
@@ -38,7 +38,7 @@ const protectionOn = (chainId: number, verseId: string, remainingMs: number): Po
   amount: 30_000,
 });
 
-const refundOn = (chainId: number, verseId: string, amount: number): RefundHolding => ({
+const refundOn = (verseId: string, amount: number): RefundHolding => ({
   chainId: null,
   verse: { id: verseId, symbol: 'RGAS3', name: 'Remote Gas Verify' },
   raiseAsset: 'UUSD',
@@ -61,11 +61,11 @@ describe('mergeChainLedgers', () => {
     const merged = mergeChainLedgers([
       // Passed in descending order on purpose: the merge owns the ordering.
       ledger(421614, {
-        actions: [protectionOn(421614, '7', 9 * 3_600_000)],
-        refunds: [refundOn(421614, '7', 11_000)],
+        actions: [protectionOn('7', 9 * 3_600_000)],
+        refunds: [refundOn('7', 11_000)],
       }),
       ledger(84532, {
-        actions: [protectionOn(84532, '9', 2 * 3_600_000)],
+        actions: [protectionOn('9', 2 * 3_600_000)],
         signals: { actionCount: 1, claimableVerses: 1, claimableVerseIds: ['9'] },
         vaultRows: [vaultRow],
       }),

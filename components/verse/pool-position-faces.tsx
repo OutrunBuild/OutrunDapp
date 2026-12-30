@@ -37,12 +37,11 @@ const PoolPositionContext = createContext<PoolPositionState | null>(null)
 function readPosition(input: {
   locale: Locale
   live: VerseBalances | null
-  fallback: number | null
   pool: PoolKind
   tvl: number | null
 }): { positioned: boolean; estUsd: string | null; sharePct: string | null; lpCompact: string | null } {
-  const { locale, live, fallback, pool, tvl } = input
-  const lp = live?.lp[pool] ?? fallback
+  const { locale, live, pool, tvl } = input
+  const lp = live?.lp[pool] ?? null
   if (lp == null || lp <= 0) return { positioned: false, estUsd: null, sharePct: null, lpCompact: null }
   const supply = live?.lpSupply[pool] ?? null
   const share = supply != null && supply > 0 ? lp / supply : null
@@ -63,7 +62,6 @@ export function PoolPositionProvider({
   viewChain,
   pool,
   tvl,
-  fallback,
   children,
 }: {
   locale: Locale
@@ -75,8 +73,6 @@ export function PoolPositionProvider({
   pool: PoolKind
   /** The card's server TVL (may be null) — feeds the ≈$ valuation */
   tvl: number | null
-  /** SSR slot value (null server-side; parity with the dialogs' fallback) */
-  fallback: number | null
   children: ReactNode
 }) {
   const live = useVerseBalances({ verseId, chainId: viewChain })
@@ -85,8 +81,8 @@ export function PoolPositionProvider({
   // pool face is one tap and persists for the card's lifetime
   const [face, setFace] = useState<'pool' | 'mine'>('mine')
   const value = useMemo<PoolPositionState>(
-    () => ({ locale, ...readPosition({ locale, live, fallback, pool, tvl }), face, setFace }),
-    [locale, live, fallback, pool, tvl, face],
+    () => ({ locale, ...readPosition({ locale, live, pool, tvl }), face, setFace }),
+    [locale, live, pool, tvl, face],
   )
   return <PoolPositionContext.Provider value={value}>{children}</PoolPositionContext.Provider>
 }

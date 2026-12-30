@@ -53,6 +53,9 @@ import {
   type RefundClaimRetirements,
 } from '../global/refund-claim-retirement'
 import { fetchOpenCdpPositions } from './cdp-position-hints'
+import { cachedJsonKey } from './cached-json-key'
+import { chunkedMulticall } from './chunked-multicall'
+import { tupleArray, tupleOrNull } from './tuple-array'
 import { browserReaderFor, type WalletProviderReader } from '../global/wallet-provider-reader'
 import type { VerseHead } from './verse-scan-heads'
 import {
@@ -261,23 +264,10 @@ export type UsdPriceTable = Record<string, number | null>
 
 type ChainMeta = { chainId: number; chainName: string }
 
-/** One multicall round; an empty list resolves without a round trip. Lists longer than
- *  MULTICALL_CHUNK are chunked into sequential eth_calls — parallel request bursts are what trip
- *  public-RPC rate limits (same rationale as the verse probe). */
+/** One multicall round over the provider reader; lists longer than MULTICALL_CHUNK are
+ *  chunked into sequential sub-rounds. */
 async function batchOf(client: WalletProviderReader['client'], list: ProbeCall[]): Promise<ProbeSlot[]> {
-  if (list.length === 0) return []
-  const runChunk = async (chunk: ProbeCall[]): Promise<ProbeSlot[]> =>
-    (await client.multicall({
-      // Heterogeneous contracts: shapes are structurally valid, results consume per-index
-      contracts: chunk as unknown as Parameters<typeof client.multicall>[0]['contracts'],
-      allowFailure: true,
-    })) as unknown as ProbeSlot[]
-  if (list.length <= MULTICALL_CHUNK) return runChunk(list)
-  const out: ProbeSlot[] = []
-  for (let i = 0; i < list.length; i += MULTICALL_CHUNK) {
-    out.push(...(await runChunk(list.slice(i, i + MULTICALL_CHUNK))))
-  }
-  return out
+  return (await chunkedMulticall(client, list, MULTICALL_CHUNK)) as ProbeSlot[]
 }
 
 function slotValue(slots: ProbeSlot[], index: number): unknown {
@@ -300,14 +290,6 @@ function asNumber(value: unknown): number | null {
 
 function asString(value: unknown): string | null {
   return typeof value === 'string' ? value : null
-}
-
-/** ABI tuple decode: viem emits positional arrays or name-keyed objects depending on the
- *  output shape — Object.values restores positional order for the object form. */
-function asTupleOrValues(value: unknown): readonly unknown[] | null {
-  if (Array.isArray(value)) return value
-  if (value !== null && typeof value === 'object') return Object.values(value)
-  return null
 }
 
 /** positions(id) tuple: [owner, syStaked, principalDebt, accruedInterest, lastRate] */
@@ -507,7 +489,7 @@ type MemeverseView = {
 }
 
 function asMemeverseView(value: unknown): MemeverseView {
-  const tuple = Array.isArray(value) ? value : value !== null && typeof value === 'object' ? Object.values(value) : []
+  const tuple = tupleArray(value)
   const stage = asNumber(tuple[5])
   return {
     uAsset: asAddress(tuple[4]),
@@ -938,8 +920,8 @@ async function probePortfolioLedger(
     if (verseResolved.some((slot) => slot.status === 'failure')) incomplete = true
     for (const { verse, base } of verseSlots) {
       const view = asMemeverseView(slotValue(verseResolved, base))
-      const genesisTuple = asTupleOrValues(slotValue(verseResolved, base + 1))
-      const preorderTuple = asTupleOrValues(slotValue(verseResolved, base + 2))
+      const genesisTuple = tupleOrNull(slotValue(verseResolved, base + 1))
+      const preorderTuple = tupleOrNull(slotValue(verseResolved, base + 2))
       verseLegs.push({
         verse,
         view,
@@ -996,14 +978,14 @@ async function probePortfolioLedger(
       const redeemDelayMs = redeemDelayRaw != null ? Number(redeemDelayRaw) * 1000 : REDEEM_DELAY_FALLBACK_MS
       const queue: Array<{ lockedAssets: bigint; requestTimeMs: number } | null> = []
       for (let i = 0; i < VAULT_QUEUE_DEPTH; i += 1) {
-        const tuple = asTupleOrValues(slotValue(settledResolved, slots.queue[i]))
+        const tuple = tupleOrNull(slotValue(settledResolved, slots.queue[i]))
         const lockedAssets = tuple != null ? asBigint(tuple[0]) : null
         const requestTime = tuple != null ? asBigint(tuple[1]) : null
         queue.push(lockedAssets != null && lockedAssets > 0n && requestTime != null
           ? { lockedAssets, requestTimeMs: Number(requestTime) * 1000 }
           : null)
       }
-      const claimableTuple = asTupleOrValues(slotValue(settledResolved, slots.claimableReward))
+      const claimableTuple = tupleOrNull(slotValue(settledResolved, slots.claimableReward))
       const claimTokens = Array.isArray(claimableTuple?.[0]) ? (claimableTuple[0] as unknown[]) : []
       const claimAmounts = Array.isArray(claimableTuple?.[1]) ? (claimableTuple[1] as unknown[]) : []
       if (claimAmounts.some((value) => (asBigint(value) ?? 0n) > 0n) && claimTokens.length > 0) {
@@ -1015,17 +997,19 @@ async function probePortfolioLedger(
         queue.some((entry) => entry != null)
       if (!hasHoldings || shareSymbol == null || shareDecimals == null) return
       const { waitingBase } = splitRedeemQueue(queue, redeemDelayMs, Date.now())
-      vaultRows.push({
-        verse: { id: leg.verse.id, symbol: leg.verse.symbol, name: leg.verse.name },
-        shareSymbol,
-        myShares: Number(formatUnits(shares ?? 0n, shareDecimals)),
-        apr7d: null,
-        waitingTotal: Number(formatUnits(waitingBase, memecoinDecimals)),
-        // readyTotal lands from the dependent convert round below; a failed conversion keeps 0
-        // (unknown-yet-claimable shows as waiting-free shares, never a fabricated claim)
-        readyTotal: 0,
-        readyUsd: null,
-      })
+      // readyTotal lands from the dependent convert round below; a failed conversion keeps 0
+      // (unknown-yet-claimable shows as waiting-free shares, never a fabricated claim)
+      vaultRows.push(
+        vaultRowFromLegs({
+          verse: leg.verse,
+          shareSymbol,
+          mySharesBase: shares ?? 0n,
+          shareDecimals,
+          waitingBase,
+          readyAssetsBase: 0n,
+          assetDecimals: memecoinDecimals,
+        }),
+      )
     })
     // Dependent round: convert each claimable share balance through the vault's own preview —
     // only a SUCCESSFUL conversion arms the vault-ready to-do (an unreadable amount must not
@@ -1204,8 +1188,6 @@ function sharedLedgerProbe(
   account: Hex,
   usdPrices: UsdPriceTable,
   verses: VerseHead[],
-  pricesKey: string,
-  versesKey: string,
   writeNonce: number,
   subgraphEndpoint: string | null,
 ): Promise<PortfolioLedger> {
@@ -1316,8 +1298,6 @@ function startLedgerScope(
   account: Hex,
   usdPrices: UsdPriceTable,
   verseHeads: VerseHead[],
-  pricesKey: string,
-  versesKey: string,
   writeNonce: number,
   graphEndpoints: Record<number, string | null>,
 ): void {
@@ -1345,8 +1325,6 @@ function startLedgerScope(
       account,
       usdPrices,
       verseHeads,
-      pricesKey,
-      versesKey,
       writeNonce,
       graphEndpoints[chainId] ?? null,
     ).then(settle, (error) => {
@@ -1606,8 +1584,6 @@ export function useAllChainLedger(
       account as Hex,
       pricesRef.current,
       versesRef.current,
-      pricesKey,
-      versesKey,
       writeNonce,
       endpointsRef.current,
     )
@@ -1643,15 +1619,6 @@ export function useAllChainLedger(
   }, [presence, state, attempt])
 
   return { ...merged, refunds, signals, byChain: ledgers }
-}
-
-const ledgerJsonKeyCache = new WeakMap<object, string>()
-function cachedJsonKey(value: object): string {
-  const hit = ledgerJsonKeyCache.get(value)
-  if (hit !== undefined) return hit
-  const key = JSON.stringify(value)
-  ledgerJsonKeyCache.set(value, key)
-  return key
 }
 
 const PortfolioLedgerContext = createContext<AllChainLedger | null>(null)

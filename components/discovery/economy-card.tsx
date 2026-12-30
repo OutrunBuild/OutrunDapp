@@ -17,6 +17,7 @@ import {
   FastBadge,
   StageBadge,
 } from '../global/signal-ui'
+import { ProgressTrack } from './progress-track'
 
 type EconomyCardProps = {
   locale: Locale
@@ -29,10 +30,6 @@ type EconomyCardProps = {
   /** Clicking anywhere on the card opens the detail; router.push stays single-sourced in
    *  DiscoveryBrowser */
   onOpen: () => void
-}
-
-function boundedProgress(value: number) {
-  return Math.min(Math.max(value, 0), 100)
 }
 
 /** Keep the visible truncation and full identity in one accessible name (WCAG 2.5.3). */
@@ -100,22 +97,13 @@ export function EconomyCard({ locale, verse, chains, viewChain, onOpen }: Econom
                       )}
                     </div>
                     {signal.value == null ? null : (
-                      /* aria-valuenow is clamped to [0,100] per spec; the overflowing true value is
-                         announced via aria-valuetext (same semantics as the visual number) */
-                      <span
+                      <ProgressTrack
+                        label={signal.label}
+                        value={signal.value}
+                        locale={locale}
                         className="economy-progress__track"
-                        role="progressbar"
-                        aria-label={signal.label}
-                        aria-valuemin={0}
-                        aria-valuemax={100}
-                        aria-valuenow={Math.round(boundedProgress(signal.value))}
-                        aria-valuetext={`${formatPercent(signal.value, locale)}%`}
-                      >
-                        <span
-                          data-reached={signal.value >= 100 ? 'true' : undefined}
-                          style={{ inlineSize: `${boundedProgress(signal.value)}%` }}
-                        />
-                      </span>
+                        reached
+                      />
                     )}
                   </div>
                 </Fragment>
@@ -133,17 +121,12 @@ export function EconomyCard({ locale, verse, chains, viewChain, onOpen }: Econom
                 )}
               </div>
               {verse.preorderProgress == null ? null : (
-                <span
+                <ProgressTrack
+                  label={copy.discovery.preorderCapacity}
+                  value={verse.preorderProgress}
+                  locale={locale}
                   className="economy-progress__track"
-                  role="progressbar"
-                  aria-label={copy.discovery.preorderCapacity}
-                  aria-valuemin={0}
-                  aria-valuemax={100}
-                  aria-valuenow={Math.round(boundedProgress(verse.preorderProgress))}
-                  aria-valuetext={`${formatPercent(verse.preorderProgress, locale)}%`}
-                >
-                  <span style={{ inlineSize: `${boundedProgress(verse.preorderProgress)}%` }} />
-                </span>
+                />
               )}
             </div>
           </div>

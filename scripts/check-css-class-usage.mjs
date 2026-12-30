@@ -17,7 +17,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { exit } from 'node:process';
 import postcss from 'postcss';
-import { walkPrunedFiles } from './source-walk.mjs';
+import { loadProductSource } from './source-walk.mjs';
 
 const STYLESHEET = 'app/globals.css';
 const ALLOWLIST = 'tests/support/css-class-allowlist.json';
@@ -50,13 +50,7 @@ const problems = [];
 const css = read(STYLESHEET);
 if (css === null) problems.push(`cannot read ${STYLESHEET}`);
 
-let files = [];
-try {
-  files = SOURCE_ROOTS.flatMap((root) => walkPrunedFiles(root, (name) => SOURCE_EXT.test(name)));
-} catch (error) {
-  problems.push(`cannot read product source: ${error.message}`);
-}
-if (files.length === 0) problems.push(`no product source found under ${SOURCE_ROOTS.join(', ')}`);
+const files = loadProductSource(SOURCE_ROOTS, (name) => SOURCE_EXT.test(name), problems);
 const sourceTokens = new Set();
 for (const file of files) {
   for (const token of readFileSync(file, 'utf8').match(IDENTIFIER) ?? []) sourceTokens.add(token);

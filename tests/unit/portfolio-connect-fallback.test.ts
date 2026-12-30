@@ -3,8 +3,10 @@
 // inputs (chains, public USD prices, chain verses, subgraph endpoints) and returns the same
 // connected view composition; personal getters stay unread — personal data comes from the
 // account-keyed client probes.
-import { createElement, isValidElement, type ReactElement, type ReactNode } from 'react';
+import { createElement } from 'react';
 import { describe, expect, it, vi } from 'vitest';
+
+import { findAll } from '../support/rsc-elements';
 
 const reads = vi.hoisted(() => ({
   calls: [] as string[],
@@ -89,15 +91,6 @@ vi.mock('next/link', () => ({
 import { loadPortfolioConnectedView } from '../../components/portfolio/portfolio-connect-fallback';
 import { UserDataGate } from '../../components/global/user-data-gate';
 import { PortfolioZoneTabs } from '../../components/portfolio/portfolio-zone-tabs';
-
-type El = ReactElement<Record<string, unknown>>;
-
-function findAll(node: ReactNode, type: unknown): El[] {
-  if (Array.isArray(node)) return node.flatMap((child) => findAll(child, type));
-  if (!isValidElement<Record<string, unknown>>(node)) return [];
-  const children = node.props.children as ReactNode;
-  return node.type === type ? [node] : findAll(children, type);
-}
 
 describe('loadPortfolioConnectedView', () => {
   it('reads only public inputs and returns the connected composition with verse heads', async () => {

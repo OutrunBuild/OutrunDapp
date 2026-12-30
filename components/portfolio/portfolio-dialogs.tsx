@@ -22,7 +22,7 @@ import { usePsmSwap } from '../global/use-psm-swap'
 import { useWritePrewarm, specMatches } from '../global/write-prewarm'
 import { useTxCenter, useClearOnConfirmed, type WriteSpec } from '../global/use-tx-center'
 import { TxProgressDialog } from '../global/tx-progress-dialog'
-import { TxSuccessDialog, type TxSuccessRow } from '../global/tx-success-dialog'
+import type { TxSuccessRow } from '../global/tx-success-dialog'
 import { useRecordBridgeTransfer } from '../global/cross-chain-transfers'
 import type { BridgeTransferDraft } from '@/lib/web3/cross-chain-transfer-journal'
 import { TxConfirmDialog, useTxConfirm, type ConfirmReview } from '../global/tx-confirm-dialog'
@@ -48,12 +48,15 @@ import {
   usrRedeemCall,
 } from '@/lib/web3/session-actions'
 import { oftContractKey } from '@/lib/web3/lz-retry'
-import { createPublicClient, custom, formatUnits, padHex, type Hex } from 'viem'
-import { estimateBaseUnitsCeil, formatBaseUnits, toBaseUnits } from '@/lib/web3/base-units'
+import { formatUnits, padHex, type Abi, type Hex } from 'viem'
+import { formatBaseUnits, toBaseUnits } from '@/lib/web3/base-units'
 import { ChainLogoMark } from '../global/chain-icons'
 import { formatAmount, formatPercent } from '../global/signal-ui'
 import { ActionDialogShell, AmountField, DetailRows, DialogCta } from '../global/action-dialogs'
 import { useCrossChainBalancesFor } from './cross-chain-balances'
+import { readerFromClient, readerFromProvider } from './provider-reader'
+import { tupleArray } from './tuple-array'
+import { TxFeedbackDialogs } from './tx-feedback-dialogs'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogTrigger } from '@/components/ui/dialog'
 import { Sheet, SheetClose, SheetContent, SheetTrigger, SheetTitle } from '@/components/ui/sheet'
@@ -124,12 +127,6 @@ export function bridgeExecutionReady(center: {
   return center.source === 'real' && center.connected && center.address != null
 }
 
-/** Deployment-table key of the OFT contract a row bridges with: credit rows move GenesisCredit
- * tokens, so they must read and send on the GenesisCredit contract, not the uAsset one. */
-export function bridgeOftKey(kind: 'uasset' | 'credit', assetSymbol: string): string {
-  return oftContractKey(kind, assetSymbol)
-}
-
 /** The exact send shape a journal handoff needs: a confirmed receipt alone cannot tell the
  * journal which OFT, chains and amount the user actually chose. */
 type BridgeSendShape = {
@@ -139,6 +136,36 @@ type BridgeSendShape = {
   srcChainId: number
   dstChainId: number
   dstEid: number
+}
+
+function bridgeSendParam(dstEid: number, to: Hex, amountLD: bigint) {
+  return {
+    dstEid,
+    to,
+    amountLD,
+    minAmountLD: amountLD,
+    extraOptions: oftExecutorReceiveOptions(),
+    composeMsg: '0x' as Hex,
+    oftCmd: '0x' as Hex,
+  }
+}
+
+async function quoteBridgeSend(
+  reader: ContractReader,
+  uAsset: Hex,
+  oftAbi: Abi,
+  sendParam: ReturnType<typeof bridgeSendParam>,
+): Promise<bigint> {
+  // quoteSend returns the MessagingFee struct (a single named tuple) — viem decodes
+  // it to { nativeFee, lzTokenFee }; a positional destructure reads undefined off
+  // the struct object.
+  const { nativeFee } = (await reader.read({
+    address: uAsset,
+    abi: oftAbi,
+    functionName: 'quoteSend',
+    args: [sendParam, false],
+  })) as unknown as { nativeFee: bigint }
+  return nativeFee
 }
 
 export function BridgeDialog({
@@ -246,7 +273,7 @@ export function BridgeDialog({
             return
           }
           const uAsset = resolvedSrc.config.contracts.addresses[
-            bridgeOftKey(kind, assetSymbol)
+            oftContractKey(kind, assetSymbol)
           ] as Hex | undefined
           const oftAbi = kind === 'credit' ? genesisCreditAbi : uAssetOftAbi
           const dst = getClientChainConfig(executionChainId(toChain))
@@ -264,9 +291,7 @@ export function BridgeDialog({
             if (!cancelled) setBridgeFee(null)
             return
           }
-          const reader: ContractReader = {
-            read: (readParams) => client.readContract(readParams) as Promise<unknown>,
-          }
+          const reader = readerFromClient(client)
           const { decimals } = await readErc20Meta(reader, uAsset)
           if (!cancelled) decimalsSeen.current = { chainId: srcChainId, token: uAsset, decimals }
           const amountLD = toBaseUnits(amount, decimals)
@@ -274,24 +299,12 @@ export function BridgeDialog({
             if (!cancelled) setBridgeFee(null)
             return
           }
-          const sendParam = {
-            dstEid: dst.config.layerZeroEid,
-            to: padHex(center.address as Hex, { size: 32 }),
+          const sendParam = bridgeSendParam(
+            dst.config.layerZeroEid,
+            padHex(center.address as Hex, { size: 32 }),
             amountLD,
-            minAmountLD: amountLD,
-            extraOptions: oftExecutorReceiveOptions(),
-            composeMsg: '0x' as Hex,
-            oftCmd: '0x' as Hex,
-          }
-          // quoteSend returns the MessagingFee struct (a single named tuple) — viem decodes
-          // it to { nativeFee, lzTokenFee }; a positional destructure reads undefined off
-          // the struct object.
-          const { nativeFee } = (await reader.read({
-            address: uAsset,
-            abi: oftAbi,
-            functionName: 'quoteSend',
-            args: [sendParam, false],
-          })) as unknown as { nativeFee: bigint }
+          )
+          const nativeFee = await quoteBridgeSend(reader, uAsset, oftAbi, sendParam)
           if (!cancelled) {
             setBridgeFee(
               nativeFee > 0n
@@ -360,7 +373,7 @@ export function BridgeDialog({
     const resolved = getClientChainConfig(chainId)
     if (resolved.status !== 'ok' || resolved.config.contracts.status !== 'deployed') return null
     const contracts = resolved.config.contracts.addresses
-    const uAsset = contracts[bridgeOftKey(kind, assetSymbol)] as Hex | undefined
+    const uAsset = contracts[oftContractKey(kind, assetSymbol)] as Hex | undefined
     const oftAbi = kind === 'credit' ? genesisCreditAbi : uAssetOftAbi
     const hook = contracts.MemeverseUniswapHook as Hex | undefined
     const kernel = resolved.config.kernel7702Implementation as Hex
@@ -368,13 +381,7 @@ export function BridgeDialog({
     if (!uAsset || !hook || dst.status !== 'ok' || dst.config.contracts.status !== 'deployed') {
       return null
     }
-    const client = createPublicClient({
-      chain: resolved.config.viemChain,
-      transport: custom({ request: provider.request }),
-    })
-    const reader: ContractReader = {
-      read: (readParams) => client.readContract(readParams) as Promise<unknown>,
-    }
+    const reader = readerFromProvider(resolved.config.viemChain, provider)
     // Decimals are a static fact the fee preview read for this very token moments ago; a
     // second read here only held the review card back by another round trip.
     const decimals =
@@ -384,22 +391,9 @@ export function BridgeDialog({
     const amountLD = toBaseUnits(amount, decimals)
     if (amountLD === 0n) throw new Error('typed amount below one base unit')
     const toBytes32 = padHex(eoa, { size: 32 })
-    const sendParam = {
-      dstEid: dst.config.layerZeroEid,
-      to: toBytes32,
-      amountLD,
-      minAmountLD: amountLD,
-      extraOptions: oftExecutorReceiveOptions(),
-      composeMsg: '0x' as Hex,
-      oftCmd: '0x' as Hex,
-    }
+    const sendParam = bridgeSendParam(dst.config.layerZeroEid, toBytes32, amountLD)
     // OFT approvalRequired() is false (token() = address(this)): no approval leg.
-    const { nativeFee } = (await reader.read({
-      address: uAsset,
-      abi: oftAbi,
-      functionName: 'quoteSend',
-      args: [sendParam, false],
-    })) as unknown as { nativeFee: bigint }
+    const nativeFee = await quoteBridgeSend(reader, uAsset, oftAbi, sendParam)
     const sentShape: BridgeSendShape = {
       oft: uAsset,
       amountLD,
@@ -847,9 +841,7 @@ export function MintDialog({
     chainId,
     provider: activeProvider,
     build: async () => {
-      const prepared = await psm.prepare(mode === 'mint' ? 'mint' : 'redeem', amount, prewarmLabels, {
-        previewQuote: false,
-      })
+      const prepared = await psm.prepare(mode, amount, prewarmLabels)
       if (prepared != null) psm.confirm.prewarm(prepared.spec)
       return prepared
     },
@@ -1070,14 +1062,11 @@ export function MintDialog({
                 // Resolved after psm.start aligned the wallet: a cold build must read the
                 // chain the send executes on.
                 await psm.start(
-                  mode === 'mint' ? 'mint' : 'redeem',
+                  mode,
                   amount,
                   prewarmLabels,
                   {
                     onResolvedPair: (pair) => setMintRows(mintRowsWith(pair)),
-                    // The card already shows the receive figure it computes itself: a second
-                    // quote pair on the click only delayed the review card by two round trips.
-                    previewQuote: false,
                     resolvePrepared: () => prewarm.resolve(),
                   },
                 )
@@ -1096,40 +1085,21 @@ export function MintDialog({
         ) : null}
       </ActionDialogShell>
       </Dialog>
-      <TxConfirmDialog
+      <TxFeedbackDialogs
         locale={locale}
         confirm={psm.confirm}
         title={flowTitle}
         confirmLabel={flowVerb}
         review={confirmReview}
-      />
-      {/* Feedback pair: progress = its own button-less dialog
-          (second-to-last), confirmed yields to the generic receipt dialog (last). */}
-      <TxProgressDialog
-        locale={locale}
-        title={flowTitle}
-        state={tx.display}
-        txHash={tx.context.txHash}
-        txChainId={tx.context.chainId}
-        errorKind={tx.context.errorKind}
-        submitted={tx.context.submitted}
-        open={tx.active && !successOpen}
-        onDismiss={tx.reset}
-      />
-      <TxSuccessDialog
-        locale={locale}
-        title={mode === 'mint' ? copy.mintDoneTitle : copy.redeemDoneTitle}
-        lead={mode === 'mint' ? copy.mintDoneLead : copy.redeemDoneLead}
-        accent={copy.mintDoneAccent}
+        tx={tx}
+        successOpen={successOpen}
+        setSuccessOpen={setSuccessOpen}
+        receipt={receipt}
+        successTitle={mode === 'mint' ? copy.mintDoneTitle : copy.redeemDoneTitle}
+        successLead={mode === 'mint' ? copy.mintDoneLead : copy.redeemDoneLead}
+        successAccent={copy.mintDoneAccent}
         rows={mintRows}
-        txHash={receipt?.hash}
-        txChainId={receipt?.chainId}
-        receiptLogs={receipt?.logs ?? null}
-        open={successOpen}
-        onOpenChange={(next) => {
-          setSuccessOpen(next)
-          if (!next) psm.confirm.reset()
-        }}
+        onSuccessClose={() => psm.confirm.reset()}
       />
     </>
   )
@@ -1154,9 +1124,7 @@ export function cdpStandingOf(value: unknown): {
   principalDebt: bigint;
   accruedInterest: bigint;
 } {
-  const tuple = (
-    Array.isArray(value) ? value : value !== null && typeof value === 'object' ? Object.values(value) : []
-  ) as readonly unknown[];
+  const tuple = tupleArray(value);
   return {
     syStaked: BigInt(String(tuple[1] ?? 0n)),
     principalDebt: BigInt(String(tuple[2] ?? 0n)),
@@ -1172,17 +1140,18 @@ export function cdpRedeemShape(input: {
   syStaked: bigint;
   principalDebt: bigint;
   accruedInterest: bigint;
+  /** Live `positionDebt` view (principal + settled + pending interest); omitted = stored sum. */
+  totalDebt?: bigint;
   decimals: number;
 }): { syRedeemed: bigint; totalDebt: bigint } {
-  const totalDebt = input.principalDebt + input.accruedInterest;
-  // Full-repay classification ceils the display estimate of the ENTERED amount: only when even
-  // the rounded-UP entry fits the on-chain standing is the partial leg certainly ≤ totalDebt.
-  const full = estimateBaseUnitsCeil(Number(input.amount), input.decimals) > totalDebt;
-  // The repayment numerator parses the raw input string (never its float re-stringified).
-  const syRedeemed = full
-    ? input.syStaked
-    : (toBaseUnits(input.amount, input.decimals) * input.syStaked + totalDebt - 1n) / totalDebt;
-  return { syRedeemed, totalDebt };
+  const totalDebt = input.totalDebt ?? input.principalDebt + input.accruedInterest;
+  // Classification and pro-rata both run on the exact base units of the raw input string
+  // (never its float64 re-stringified value): an entry at or past the live standing takes the
+  // whole position, and the partial leg is clamped to the standing.
+  const entered = toBaseUnits(input.amount, input.decimals);
+  if (entered >= totalDebt) return { syRedeemed: input.syStaked, totalDebt };
+  const proRata = (entered * input.syStaked + totalDebt - 1n) / totalDebt;
+  return { syRedeemed: proRata > input.syStaked ? input.syStaked : proRata, totalDebt };
 }
 
 /** Cumulative-rate unit of the staking position's interest math (RAY in the contract). */
@@ -1336,22 +1305,22 @@ export function CdpRedeemDialog({
         setResolveFailed(true)
         return
       }
-      const client = createPublicClient({
-        chain: resolved.config.viemChain,
-        transport: custom({ request: provider.request }),
-      })
-      const reader: ContractReader = {
-        read: (readParams) => client.readContract(readParams) as Promise<unknown>,
-      }
+      const reader = readerFromProvider(resolved.config.viemChain, provider)
       // Click-path budget (performance.md · 点击链路 RPC 预算): every amount-independent read
       // goes in ONE parallel round — the position, the uAsset decimals (chain+token cache),
       // the SY address (deployment constant) and the allowance. Only previewRedeem depends on
       // the entered amount, so it is the single second round.
-      const [positionValue, decimals, sy, allowances] = await Promise.all([
+      const [positionValue, positionDebtValue, decimals, sy, allowances] = await Promise.all([
         reader.read({
           address: spAddress,
           abi: stakingPositionAbi,
           functionName: 'positions',
+          args: [BigInt(positionId)],
+        }),
+        reader.read({
+          address: spAddress,
+          abi: stakingPositionAbi,
+          functionName: 'positionDebt',
           args: [BigInt(positionId)],
         }),
         getTokenDecimals(reader, chainId, uAsset),
@@ -1363,7 +1332,12 @@ export function CdpRedeemDialog({
         readAllowances(reader, eoa, [{ token: uAsset, spender: spAddress }]),
       ]);
       const position = cdpStandingOf(positionValue)
-      const totalDebt = position.principalDebt + position.accruedInterest
+      // The live view includes pending interest (accrued separately from positions()'s stored
+      // accruedInterest); it is the denominator previewRedeem/redeem split against.
+      const totalDebt =
+        positionDebtValue == null
+          ? position.principalDebt + position.accruedInterest
+          : BigInt(String(positionDebtValue))
       if (totalDebt <= 0n) throw new Error('outrun: empty position')
       // Echo stream resolvable now: the same click-time display re-sets with the uAsset
       // address so the receipt's real Transfer replaces the quote on the success dialog.
@@ -1381,6 +1355,7 @@ export function CdpRedeemDialog({
         syStaked: position.syStaked,
         principalDebt: position.principalDebt,
         accruedInterest: position.accruedInterest,
+        totalDebt,
         decimals,
       })
       // tokenOut = SY direct (no oracle, no slippage leg); minTokenOut = exact passes §4.
@@ -1470,7 +1445,7 @@ export function CdpRedeemDialog({
         label: copy.cdpCollateral,
         value: `${formatAmount(collateralAmount, locale)} ${collateralSymbol}`,
       },
-      ...(positionId != null ? [{ label: 'Position', value: `#${positionId}` }] : []),
+      ...(positionId != null ? [{ label: copy.positionId, value: `#${positionId}` }] : []),
     ],
   }
 
@@ -1532,40 +1507,21 @@ export function CdpRedeemDialog({
         ) : null}
       </ActionDialogShell>
       </Dialog>
-      <TxConfirmDialog
+      <TxFeedbackDialogs
         locale={locale}
         confirm={confirm}
         title={`${copy.cdpRedeem} · ${uAssetSymbol}`}
         confirmLabel={copy.cdpRedeem}
         review={confirmReview}
-      />
-      {/* Feedback pair: progress = its own button-less dialog
-          (second-to-last), confirmed yields to the generic receipt dialog (last). */}
-      <TxProgressDialog
-        locale={locale}
-        title={`${copy.cdpRedeem} · ${uAssetSymbol}`}
-        state={tx.display}
-        txHash={tx.context.txHash}
-        txChainId={tx.context.chainId}
-        errorKind={tx.context.errorKind}
-        submitted={tx.context.submitted}
-        open={tx.active && !successOpen}
-        onDismiss={tx.reset}
-      />
-      <TxSuccessDialog
-        locale={locale}
-        title={copy.cdpRedeemDoneTitle}
-        lead={copy.cdpRedeemDoneLead}
-        accent={copy.cdpRedeemDoneAccent}
+        tx={tx}
+        successOpen={successOpen}
+        setSuccessOpen={setSuccessOpen}
+        receipt={receipt}
+        successTitle={copy.cdpRedeemDoneTitle}
+        successLead={copy.cdpRedeemDoneLead}
+        successAccent={copy.cdpRedeemDoneAccent}
         rows={redeemRows}
-        txHash={receipt?.hash}
-        txChainId={receipt?.chainId}
-        receiptLogs={receipt?.logs ?? null}
-        open={successOpen}
-        onOpenChange={(next) => {
-          setSuccessOpen(next)
-          if (!next) confirm.reset()
-        }}
+        onSuccessClose={() => confirm.reset()}
       />
     </>
   )
@@ -1616,11 +1572,10 @@ export function UsrSavingsDialog({
   const [resolveFailed, setResolveFailed] = useState(false)
   useClearOnConfirmed(tx.display, () => setAmount(''))
   const parsed = Number(amount)
-  const valid = Number.isFinite(parsed) && parsed > 0
   // The balance the typed amount is spent from (deposit pays uAsset, withdraw pays shares);
   // its over-balance rides the CTA (unified swap-panel convention) instead of a field row.
   const payBalance = mode === 'deposit' ? uAssetBalance : vault.myShares
-  const { overBalance } = amountGate(amount, payBalance)
+  const { valid, overBalance } = amountGate(amount, payBalance)
   const index = vault.myShares > 0 ? vault.myAssets / vault.myShares : 1
   const vaultKey = `OutrunUSRVault.${vault.uAssetSymbol}`
   const executionReady =
@@ -1722,13 +1677,7 @@ export function UsrSavingsDialog({
         setResolveFailed(true)
         return
       }
-      const client = createPublicClient({
-        chain: resolved.config.viemChain,
-        transport: custom({ request: provider.request }),
-      })
-      const reader: ContractReader = {
-        read: (readParams) => client.readContract(readParams) as Promise<unknown>,
-      }
+      const reader = readerFromProvider(resolved.config.viemChain, provider)
       // Click-path budget: both decimals ride the chain+token cache (read once per chain), and
       // the allowance — deposit only, it never depends on the amount — joins the same round.
       const [uAssetDecimals, shareDecimals, allowance] = await Promise.all([
@@ -1888,40 +1837,21 @@ export function UsrSavingsDialog({
         ) : null}
       </ActionDialogShell>
       </Dialog>
-      <TxConfirmDialog
+      <TxFeedbackDialogs
         locale={locale}
         confirm={confirm}
         title={`${copy.badge} · ${vault.uAssetSymbol}`}
         confirmLabel={mode === 'deposit' ? copy.depositCta : copy.withdrawCta}
         review={confirmReview}
-      />
-      {/* Feedback pair: progress = its own button-less dialog
-          (second-to-last), confirmed yields to the generic receipt dialog (last). */}
-      <TxProgressDialog
-        locale={locale}
-        title={`${copy.badge} · ${vault.uAssetSymbol}`}
-        state={tx.display}
-        txHash={tx.context.txHash}
-        txChainId={tx.context.chainId}
-        errorKind={tx.context.errorKind}
-        submitted={tx.context.submitted}
-        open={tx.active && !successOpen}
-        onDismiss={tx.reset}
-      />
-      <TxSuccessDialog
-        locale={locale}
-        title={mode === 'deposit' ? copy.depositDoneTitle : copy.withdrawDoneTitle}
-        lead={mode === 'deposit' ? copy.depositDoneLead : copy.withdrawDoneLead}
-        accent={copy.savingsDoneAccent}
+        tx={tx}
+        successOpen={successOpen}
+        setSuccessOpen={setSuccessOpen}
+        receipt={receipt}
+        successTitle={mode === 'deposit' ? copy.depositDoneTitle : copy.withdrawDoneTitle}
+        successLead={mode === 'deposit' ? copy.depositDoneLead : copy.withdrawDoneLead}
+        successAccent={copy.savingsDoneAccent}
         rows={savingsRows}
-        txHash={receipt?.hash}
-        txChainId={receipt?.chainId}
-        receiptLogs={receipt?.logs ?? null}
-        open={successOpen}
-        onOpenChange={(next) => {
-          setSuccessOpen(next)
-          if (!next) confirm.reset()
-        }}
+        onSuccessClose={() => confirm.reset()}
       />
     </>
   )

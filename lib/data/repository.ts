@@ -19,7 +19,12 @@ import {
 import { getPublicClient } from '../web3/public-client';
 import { redactRpcSecrets } from '../web3/redact';
 import { createViemRpcPort } from '../web3/viem-rpc-port';
-import type { ContractCallSpec, ReceiptView, RpcPort } from '../web3/rpc-port';
+import type {
+  ContractCallSpec,
+  MulticallSettledResult,
+  ReceiptView,
+  RpcPort,
+} from '../web3/rpc-port';
 import {
   erc20ReadAbi,
   faucetAbi,
@@ -379,6 +384,14 @@ type PortResolver = (chainId: number) => RpcPort | null;
 type ConfigResolver = (chainId: number) => ResolvedChain;
 
 const STAGE_NAMES = ['genesis', 'refund', 'locked', 'unlocked'] as const;
+
+/** Launcher Stage enum ordinal → stage name; out-of-range values are decode-shape drift, not a
+ *  stage (uint8 decoding does not enforce Solidity enum bounds). */
+function stageFromOrdinal(raw: unknown): VerseStage | null {
+  if (typeof raw !== 'number' || !Number.isInteger(raw)) return null;
+  return STAGE_NAMES[raw] ?? null;
+}
+
 const FIXED_LOCKUP_DAYS = 365;
 /** Faucet-served mock tokens (deployment contract key convention); SY mocks are not served */
 const FAUCET_TOKEN_KEY_RE = /^Mock(USDC|SUSDS|AUSDC)$/;
@@ -393,6 +406,49 @@ function asTupleArray(value: unknown): readonly unknown[] {
 
 function contractAddress(config: OutrunChainConfig, name: string): string | undefined {
   return config.contracts.status === 'deployed' ? config.contracts.addresses[name] : undefined;
+}
+
+/** Merge a settled multicall batch into a lowercased-key Map. Each key owns `stride` results;
+ *  a row is kept only when every result in its group is fulfilled, the first rejection in flat
+ *  call order is remembered, and that rejection is thrown only when the Map ends up empty. */
+function mergeSettledResults<T>(
+  settled: readonly MulticallSettledResult[],
+  keys: readonly string[],
+  stride: number,
+  combine: (values: readonly unknown[]) => T,
+): Map<string, T> {
+  const out = new Map<string, T>();
+  let firstRejection: unknown = null;
+  for (let i = 0; i < keys.length; i++) {
+    const values: unknown[] = [];
+    let fulfilled = true;
+    for (let j = 0; j < stride; j++) {
+      const result = settled[i * stride + j];
+      if (result?.status === 'fulfilled') {
+        values.push(result.value);
+      } else {
+        fulfilled = false;
+        if (firstRejection == null && result?.status === 'rejected') {
+          firstRejection = result.reason;
+        }
+      }
+    }
+    if (fulfilled) out.set(keys[i]!.toLowerCase(), combine(values));
+  }
+  if (out.size === 0 && firstRejection != null) throw firstRejection;
+  return out;
+}
+
+/** The six sequential PSM state reads; tuple order is positional at both call sites. */
+function psmStateSpecs(psm: string): ContractCallSpec[] {
+  return [
+    spec(psm, psmAbi, 'tin'),
+    spec(psm, psmAbi, 'tout'),
+    spec(psm, psmAbi, 'stockCap'),
+    spec(psm, psmAbi, 'netUAssetMinted'),
+    spec(psm, psmAbi, 'uAsset'),
+    spec(psm, psmAbi, 'reserveToken'),
+  ];
 }
 
 class RpcOnchainRepository implements OnchainRepository {
@@ -474,39 +530,11 @@ class RpcOnchainRepository implements OnchainRepository {
         spec(token, erc20ReadAbi, 'decimals'),
         spec(token, erc20ReadAbi, 'totalSupply'),
       ]);
-      if (port.multicallSettled) {
-        const settled = await port.multicallSettled(specs);
-        const out = new Map<string, { decimals: number; totalSupply: bigint }>();
-        let firstRejection: unknown = null;
-        for (let i = 0; i < tokens.length; i++) {
-          const decRes = settled[i * 2];
-          const supplyRes = settled[i * 2 + 1];
-          if (decRes?.status === 'fulfilled' && supplyRes?.status === 'fulfilled') {
-            out.set(tokens[i]!.toLowerCase(), {
-              decimals: decRes.value as number,
-              totalSupply: supplyRes.value as bigint,
-            });
-          } else if (firstRejection == null) {
-            firstRejection =
-              decRes?.status === 'rejected'
-                ? decRes.reason
-                : supplyRes?.status === 'rejected'
-                  ? supplyRes.reason
-                  : null;
-          }
-        }
-        if (out.size === 0 && firstRejection != null) throw firstRejection;
-        return out;
-      }
-      const raw = await port.multicall(specs);
-      const out = new Map<string, { decimals: number; totalSupply: bigint }>();
-      for (let i = 0; i < tokens.length; i++) {
-        out.set(tokens[i]!.toLowerCase(), {
-          decimals: raw[i * 2] as number,
-          totalSupply: raw[i * 2 + 1] as bigint,
-        });
-      }
-      return out;
+      const settled = await port.multicallSettled(specs);
+      return mergeSettledResults(settled, tokens, 2, ([decimals, totalSupply]) => ({
+        decimals: decimals as number,
+        totalSupply: totalSupply as bigint,
+      }));
     });
   }
 
@@ -521,23 +549,8 @@ class RpcOnchainRepository implements OnchainRepository {
     if (owners.length === 0) return ok(new Map());
     return this.guard(async () => {
       const specs = owners.map((owner) => spec(token, erc20ReadAbi, 'balanceOf', [owner]));
-      if (port.multicallSettled) {
-        const settled = await port.multicallSettled(specs);
-        const out = new Map<string, bigint>();
-        let firstRejection: unknown = null;
-        for (let i = 0; i < owners.length; i++) {
-          const res = settled[i];
-          if (res?.status === 'fulfilled') {
-            out.set(owners[i]!.toLowerCase(), res.value as bigint);
-          } else if (firstRejection == null && res?.status === 'rejected') {
-            firstRejection = res.reason;
-          }
-        }
-        if (out.size === 0 && firstRejection != null) throw firstRejection;
-        return out;
-      }
-      const raw = await port.multicall(specs);
-      return new Map(owners.map((owner, i) => [owner.toLowerCase(), raw[i] as bigint]));
+      const settled = await port.multicallSettled(specs);
+      return mergeSettledResults(settled, owners, 1, ([balance]) => balance as bigint);
     });
   }
 
@@ -603,14 +616,14 @@ class RpcOnchainRepository implements OnchainRepository {
         claimable: probes ? probes[i]!.ok : null,
       }));
 
-      const psmState = (await port.multicall([
-        spec(psm.data, psmAbi, 'tin'),
-        spec(psm.data, psmAbi, 'tout'),
-        spec(psm.data, psmAbi, 'stockCap'),
-        spec(psm.data, psmAbi, 'netUAssetMinted'),
-        spec(psm.data, psmAbi, 'uAsset'),
-        spec(psm.data, psmAbi, 'reserveToken'),
-      ])) as [bigint, bigint, bigint, bigint, string, string];
+      const psmState = (await port.multicall(psmStateSpecs(psm.data))) as [
+        bigint,
+        bigint,
+        bigint,
+        bigint,
+        string,
+        string,
+      ];
       const [tinWad, toutWad, stockCap, netMinted, uAsset, reserve] = psmState;
       const balances = account
         ? await port.multicall([
@@ -757,10 +770,7 @@ class RpcOnchainRepository implements OnchainRepository {
     );
     if (raw.status !== 'ok') return raw;
     const [genesis, leveragedDebt] = raw.data as [unknown, unknown];
-    // userGenesisData is a named tuple: viem may decode positionally or by field names
-    const genesisFund = Array.isArray(genesis)
-      ? BigInt(String(genesis[0]))
-      : BigInt(String((genesis as { genesisFund?: unknown }).genesisFund ?? 0n));
+    const genesisFund = BigInt(String(asTupleArray(genesis)[0]));
     return ok(genesisFund + BigInt(String(leveragedDebt)));
   }
 
@@ -787,8 +797,12 @@ class RpcOnchainRepository implements OnchainRepository {
       bigint,
       string,
     ];
+    const stage = stageFromOrdinal(stageRaw);
+    if (stage == null) {
+      return unavailable('rpc-error', `unknown stage ordinal ${String(stageRaw)}`);
+    }
     return ok({
-      stage: STAGE_NAMES[stageRaw] ?? 'locked',
+      stage,
       paused,
       remainingGenesisCapacity: genesisCapacity,
       remainingPreorderCapacity: preorderCapacity,
@@ -805,7 +819,7 @@ class RpcOnchainRepository implements OnchainRepository {
       c.data.port.call(spec(launcher.data, launcherAbi, 'getStageByVerseId', [verseId])),
     );
     if (raw.status !== 'ok') return raw;
-    const stage = STAGE_NAMES[raw.data as number];
+    const stage = stageFromOrdinal(raw.data);
     // An out-of-range ordinal is a decode-shape drift, not a stage — degrade, never guess
     return stage
       ? ok(stage)
@@ -909,9 +923,10 @@ class RpcOnchainRepository implements OnchainRepository {
     // getLauncherParameters/getLeveragedDebtInfo return single named structs -> objects keyed
     // by component name; fundMetaDatas returns two unnamed outputs -> positional array.
     // LauncherParameters = {executorRewardRate, preorderCapRatio, preorderVestingDuration,
-    // oftReceiveGasLimit, yieldDispatcherGasLimit}; LeveragedDebtInfo = {totalInterest,
-    // totalDebt, interestRate, debtCap, remainingAdditionalInterest}; FundMetaData =
-    // [minTotalFund, fundBasedAmount]
+    // oftReceiveGasLimit, yieldDispatcherGasLimit}; LeveragedDebtInfo = {
+    // totalLeveragedInterest, totalRealLeveragedInterest, totalCreditInterest, totalLeveragedDebt,
+    // interestRate, debtCap, remainingAdditionalInterest, creditDebtCap,
+    // remainingAdditionalCreditInterest }; FundMetaData = [minTotalFund, fundBasedAmount]
     const [params, fundMeta, debtInfo] = raw.data as [
       { preorderCapRatio: bigint },
       [bigint, bigint],
@@ -929,16 +944,7 @@ class RpcOnchainRepository implements OnchainRepository {
     const c = this.chain(chainId);
     if (c.status !== 'ok') return c;
     const { port } = c.data;
-    const raw = await this.guard(() =>
-      port.multicall([
-        spec(psm, psmAbi, 'tin'),
-        spec(psm, psmAbi, 'tout'),
-        spec(psm, psmAbi, 'stockCap'),
-        spec(psm, psmAbi, 'netUAssetMinted'),
-        spec(psm, psmAbi, 'uAsset'),
-        spec(psm, psmAbi, 'reserveToken'),
-      ]),
-    );
+    const raw = await this.guard(() => port.multicall(psmStateSpecs(psm)));
     if (raw.status !== 'ok') return raw;
     const [tinWad, toutWad, stockCap, netMinted, uAsset, reserve] = raw.data as [
       bigint,

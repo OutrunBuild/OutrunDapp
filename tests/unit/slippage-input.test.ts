@@ -2,11 +2,11 @@
 import { describe, expect, it } from 'vitest';
 import {
   DEADLINE_PRESETS,
-  SLIPPAGE_MAX,
-  SLIPPAGE_MIN,
   SLIPPAGE_PRESETS,
+  deadlineSeconds,
   deadlineToNumber,
   getSlippageIssue,
+  isDeadlineValid,
   isWholeMinutes,
   slippageErrorCopyKey,
   slippageToNumber,
@@ -14,10 +14,10 @@ import {
 
 describe('getSlippageIssue', () => {
   it('in-range values (boundaries included) pass: 0.01 / 0.5 / 1 / 50 -> null', () => {
-    expect(getSlippageIssue(SLIPPAGE_MIN)).toBeNull();
+    expect(getSlippageIssue(0.01)).toBeNull();
     expect(getSlippageIssue(0.5)).toBeNull();
     expect(getSlippageIssue(1)).toBeNull();
-    expect(getSlippageIssue(SLIPPAGE_MAX)).toBeNull();
+    expect(getSlippageIssue(50)).toBeNull();
   });
 
   it('below the lower bound reports below-min: 0 (zero tolerance must fall back) and 0.001', () => {
@@ -71,5 +71,25 @@ describe('slippageToNumber / deadlineToNumber (controlled string input)', () => 
     expect(slippageToNumber('.')).toBe(0);
     expect(deadlineToNumber('')).toBe(1);
     expect(deadlineToNumber('.')).toBe(1);
+  });
+});
+
+describe('isDeadlineValid / deadlineSeconds (shared deadline derivation)', () => {
+  it('whole minutes and the empty/0 fallback are valid; fractional input is not', () => {
+    expect(isDeadlineValid('10')).toBe(true);
+    expect(isDeadlineValid('')).toBe(true);
+    expect(isDeadlineValid('0')).toBe(true);
+    for (const preset of DEADLINE_PRESETS) expect(isDeadlineValid(String(preset))).toBe(true);
+    expect(isDeadlineValid('1.5')).toBe(false);
+    expect(isDeadlineValid('1.01')).toBe(false);
+    expect(isDeadlineValid('1.234')).toBe(false);
+  });
+
+  it('derives epoch seconds through deadlineToNumber (empty/0 -> 1 minute) and stays integer', () => {
+    const nowMs = 1_700_000_000_400;
+    expect(deadlineSeconds('', nowMs)).toBe(1_700_000_000n + 60n);
+    expect(deadlineSeconds('0', nowMs)).toBe(1_700_000_000n + 60n);
+    expect(deadlineSeconds('10', nowMs)).toBe(1_700_000_000n + 600n);
+    expect(deadlineSeconds('1', nowMs)).toBe(1_700_000_000n + 60n);
   });
 });

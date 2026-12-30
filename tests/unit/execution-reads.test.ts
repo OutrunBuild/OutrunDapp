@@ -1,6 +1,8 @@
 // Execution-read resolution tests: tuple-index access against stub readers (no chain).
 import { describe, expect, it } from 'vitest';
-import type { Hex } from 'viem';
+import { decodeFunctionResult, encodeFunctionResult, type Hex } from 'viem';
+
+import { launcherAbi, polendAbi } from '../../lib/web3/abis';
 
 import {
   deriveVersePreorderUsed,
@@ -171,7 +173,7 @@ describe('readPoolKey', () => {
 
 describe('readSwapQuote', () => {
   it('returns fee and user amounts by index', async () => {
-    const reader = stubReader({ quoteSwap: [30n, 1000n, 990n, 5n, 3n, true] });
+    const reader = stubReader({ quoteSwap: [30n, 1000n, 990n, 5n, 3n, true, 0n, 0n] });
     const key = {
       currency0: TOKEN_A,
       currency1: TOKEN_B,
@@ -323,7 +325,20 @@ describe('readAllowances (click-path read)', () => {
 });
 
 describe('readVerseAggregates (post-write probe)', () => {
-  it('decodes the named-struct debt info and the two launcher reads by position', async () => {
+  // v1-rc8 POLend.LeveragedDebtInfo (9 components, in ABI order)
+  const DEBT = {
+    totalLeveragedInterest: 10n ** 17n,
+    totalRealLeveragedInterest: 2n * 10n ** 16n,
+    totalCreditInterest: 3n * 10n ** 16n,
+    totalLeveragedDebt: 2n * 10n ** 18n,
+    interestRate: 5n * 10n ** 16n,
+    debtCap: 90n * 10n ** 18n,
+    remainingAdditionalInterest: 89n * 10n ** 18n,
+    creditDebtCap: 40n * 10n ** 18n,
+    remainingAdditionalCreditInterest: 39n * 10n ** 18n,
+  };
+
+  it('decodes the named-struct debt info by field name and the launcher reads by position', async () => {
     const reader = stubReader({
       totalNormalFunds: 3n * 10n ** 18n,
       previewPreorderCapacity: 10n ** 17n,
@@ -333,13 +348,7 @@ describe('readVerseAggregates (post-write probe)', () => {
         preorderCapRatio: 2_500n,
         preorderVestingDuration: 0n,
       },
-      getLeveragedDebtInfo: {
-        totalLeveragedInterest: 10n ** 17n,
-        totalLeveragedDebt: 2n * 10n ** 18n,
-        interestRate: 5n * 10n ** 16n,
-        debtCap: 90n * 10n ** 18n,
-        remainingAdditionalInterest: 89n * 10n ** 18n,
-      },
+      getLeveragedDebtInfo: DEBT,
     });
     await expect(readVerseAggregates(reader, ROUTER, TOKEN_A, 21n)).resolves.toEqual({
       normalBase: 3n * 10n ** 18n,
@@ -352,21 +361,72 @@ describe('readVerseAggregates (post-write probe)', () => {
     });
   });
 
-  it('also accepts the positional-array decode shape', async () => {
+  it('also accepts the positional-array decode shape with the rc8 indices', async () => {
     const reader = stubReader({
       totalNormalFunds: 0n,
       previewPreorderCapacity: 0n,
       getLauncherParameters: [0n, 0n, 0n, 0n, 0n],
-      getLeveragedDebtInfo: [0n, 0n, 0n, 0n, 0n],
+      getLeveragedDebtInfo: [1n, 2n, 3n, 4n, 5n, 6n, 7n, 8n, 9n],
     });
     await expect(readVerseAggregates(reader, ROUTER, TOKEN_A, 21n)).resolves.toEqual({
       normalBase: 0n,
-      interestBase: 0n,
-      debtBase: 0n,
-      interestRateBase: 0n,
-      debtCapBase: 0n,
+      interestBase: 1n,
+      debtBase: 4n,
+      interestRateBase: 5n,
+      debtCapBase: 6n,
       remainingPreorderBase: 0n,
       preorderCapRatioBps: 0n,
+    });
+  });
+
+  it('reads each field from the production rc8 ABI round-trip decode', async () => {
+    const WAD = 10n ** 18n;
+    const DEBT = {
+      totalLeveragedInterest: 1n * 10n ** 17n,
+      totalRealLeveragedInterest: 2n * 10n ** 16n,
+      totalCreditInterest: 3n * 10n ** 16n,
+      totalLeveragedDebt: 2n * WAD,
+      interestRate: 5n * 10n ** 16n,
+      debtCap: 90n * WAD,
+      remainingAdditionalInterest: 89n * WAD,
+      creditDebtCap: 40n * WAD,
+      remainingAdditionalCreditInterest: 39n * WAD,
+    };
+    const PARAMS = {
+      executorRewardRate: 0n,
+      preorderCapRatio: 2_500n,
+      preorderVestingDuration: 0n,
+      oftReceiveGasLimit: 0n,
+      yieldDispatcherGasLimit: 0n,
+    };
+    const roundTrip = (abi: typeof polendAbi, functionName: string, result: object): unknown => {
+      const data = encodeFunctionResult({ abi, functionName, result: result as never });
+      return decodeFunctionResult({ abi, functionName, data } as never);
+    };
+    const reader: ContractReader = {
+      read: async ({ functionName }) => {
+        switch (functionName) {
+          case 'totalNormalFunds':
+            return 3n * WAD;
+          case 'previewPreorderCapacity':
+            return 1n * 10n ** 17n;
+          case 'getLeveragedDebtInfo':
+            return roundTrip(polendAbi, functionName, DEBT);
+          case 'getLauncherParameters':
+            return roundTrip(launcherAbi, functionName, PARAMS);
+          default:
+            throw new Error(`unexpected read ${functionName}`);
+        }
+      },
+    };
+    await expect(readVerseAggregates(reader, TOKEN_A, TOKEN_B, 21n)).resolves.toEqual({
+      normalBase: 3n * WAD,
+      interestBase: DEBT.totalLeveragedInterest,
+      debtBase: DEBT.totalLeveragedDebt,
+      interestRateBase: DEBT.interestRate,
+      debtCapBase: DEBT.debtCap,
+      remainingPreorderBase: 1n * 10n ** 17n,
+      preorderCapRatioBps: 2_500n,
     });
   });
 });
@@ -433,7 +493,9 @@ describe('quoteRegistrationFanOut', () => {
     const call = seen as unknown as { functionName: string; args?: readonly unknown[] };
     expect(call.functionName).toBe('quoteSend');
     expect(call.args?.[0]).toEqual([97, 421614]);
-    expect(String(call.args?.[1]).startsWith('0x')).toBe(true);
+    const message = String(call.args?.[1]);
+    expect(message).toMatch(/^0x[0-9a-f]+$/i);
+    expect(message.length).toBeGreaterThan(2);
   });
 
   it('a failed quote degrades to null instead of a fabricated 0', async () => {

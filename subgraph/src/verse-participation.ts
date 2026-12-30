@@ -21,33 +21,14 @@ import {
   ParticipationClaim,
   ParticipationRefund,
   PreorderParticipation,
-  ProtocolStats,
   Verse,
-  VerseParticipant,
   VerseStageChange,
 } from '../generated/schema';
 import { Memecoin as MemecoinTemplate } from '../generated/templates';
-import { chainId, chainIdInt, scopedId, stageName } from './utils';
+import { accumulateParticipation, chainId, chainIdInt, scopedId, stageName, stats } from './utils';
 
 function zero(): BigInt {
   return BigInt.fromI32(0);
-}
-
-/** Chain-wide totals row (see ProtocolStats in schema.graphql): one row per chain, updated by
- * every handler that changes a counted quantity. Home metrics read this row alone. */
-function stats(): ProtocolStats {
-  const id = chainId() + '-protocol';
-  let row = ProtocolStats.load(id);
-  if (row === null) {
-    row = new ProtocolStats(id);
-    row.chainId = chainIdInt();
-    row.verseCount = 0;
-    row.deployedVerseCount = 0;
-    row.participantCount = 0;
-    row.participationTotal = zero();
-    row.save();
-  }
-  return row;
 }
 
 function countDeployed(stage: string): boolean {
@@ -70,24 +51,12 @@ export function accumulateFunds(
   verse.totalGenesisFunds = verse.totalGenesisFunds.plus(genesisAmount);
   verse.totalLeveragedInterest = verse.totalLeveragedInterest.plus(leveragedAmount);
   verse.totalPreorderFunds = verse.totalPreorderFunds.plus(preorderAmount);
-  const markerId = chainId() + '-' + verseId.toString() + '-' + account.toHexString();
-  if (VerseParticipant.load(markerId) === null) {
-    const marker = new VerseParticipant(markerId);
-    marker.chainId = chainIdInt();
-    marker.verseId = verseId;
-    marker.account = account;
-    marker.save();
-    verse.participantCount = verse.participantCount + 1;
-    const aggregate = stats();
-    aggregate.participantCount = aggregate.participantCount + 1;
-    aggregate.save();
-  }
-  const aggregate = stats();
-  aggregate.participationTotal = aggregate.participationTotal.plus(
+  accumulateParticipation(
+    verse,
+    verseId,
+    account,
     genesisAmount.plus(leveragedAmount).plus(preorderAmount),
   );
-  aggregate.save();
-  verse.save();
 }
 
 export function handleRegisterMemeverse(event: RegisterMemeverse): void {
@@ -123,8 +92,12 @@ export function handleRegisterMemeverse(event: RegisterMemeverse): void {
 
   // Main-pool identification index: the pool mapping matches currency0/1 against this
   // address to tag the memecoin/uAsset pool with its verse.
-  if (event.params.verse.memecoin.notEqual(Bytes.fromHexString('0x0000000000000000000000000000000000000000'))) {
-    const index = new MemecoinVerse(event.params.verse.memecoin.toHexString());
+  const memecoin = event.params.verse.memecoin;
+  const hasMemecoin = memecoin.notEqual(
+    Bytes.fromHexString('0x0000000000000000000000000000000000000000'),
+  );
+  if (hasMemecoin) {
+    const index = new MemecoinVerse(memecoin.toHexString());
     index.chainId = chainIdInt();
     index.verseId = event.params.verseId;
     index.save();
@@ -138,10 +111,9 @@ export function handleRegisterMemeverse(event: RegisterMemeverse): void {
   // Memecoin deploys at registration, so its template attaches here. The governance contracts
   // (vault/governor/incentivizer) deploy at SETTLEMENT — the tuple carries registration zeros —
   // their templates attach in governance-deploy.ts on the deployer's real-address events.
-  // Guard the zero address: the tuple can carry it before deployment, and a template data source
-  // on 0x0 would index transfers of the zero address.
-  if (event.params.verse.memecoin.notEqual(Bytes.fromHexString('0x0000000000000000000000000000000000000000'))) {
-    MemecoinTemplate.create(event.params.verse.memecoin);
+  // Defensive zero guard: a template data source on 0x0 would index transfers of that address.
+  if (hasMemecoin) {
+    MemecoinTemplate.create(memecoin);
   }
 }
 
@@ -201,7 +173,9 @@ export function handleGenesis(event: Genesis): void {
 }
 
 export function handlePreorder(event: Preorder): void {
-  const e = new PreorderParticipation(scopedId(event.params.verseId.toString() + '-preorder', event));
+  const e = new PreorderParticipation(
+    scopedId(event.params.verseId.toString() + '-preorder', event),
+  );
   e.chainId = chainIdInt();
   e.verseId = event.params.verseId;
   e.caller = event.params.caller;
@@ -233,7 +207,9 @@ export function handleRefund(event: Refund): void {
 }
 
 export function handleRefundPreorder(event: RefundPreorder): void {
-  const e = new ParticipationRefund(scopedId(event.params.verseId.toString() + '-refund-preorder', event));
+  const e = new ParticipationRefund(
+    scopedId(event.params.verseId.toString() + '-refund-preorder', event),
+  );
   e.chainId = chainIdInt();
   e.verseId = event.params.verseId;
   e.kind = 'preorder';
@@ -245,7 +221,9 @@ export function handleRefundPreorder(event: RefundPreorder): void {
 }
 
 export function handleClaimNormalFees(event: ClaimNormalFees): void {
-  const e = new ParticipationClaim(scopedId(event.params.verseId.toString() + '-claim-fees', event));
+  const e = new ParticipationClaim(
+    scopedId(event.params.verseId.toString() + '-claim-fees', event),
+  );
   e.chainId = chainIdInt();
   e.verseId = event.params.verseId;
   e.kind = 'normal-fees';
@@ -270,7 +248,9 @@ export function handleClaimNormalYT(event: ClaimNormalYT): void {
 }
 
 export function handleClaimPreorderMemecoin(event: ClaimPreorderMemecoin): void {
-  const e = new ParticipationClaim(scopedId(event.params.verseId.toString() + '-claim-preorder', event));
+  const e = new ParticipationClaim(
+    scopedId(event.params.verseId.toString() + '-claim-preorder', event),
+  );
   e.chainId = chainIdInt();
   e.verseId = event.params.verseId;
   e.kind = 'preorder-memecoin';

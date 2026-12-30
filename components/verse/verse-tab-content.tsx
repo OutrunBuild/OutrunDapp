@@ -13,13 +13,10 @@ import {
   type Verse,
   type VerseTrade,
 } from '@/lib/data/site-data'
+import type { VerseTabData } from '@/lib/data/verse-tab-load'
 import type { VerseTabKey } from './verse-tabs'
 
-import { ClaimCenterPanel } from './claim-center'
-import { claimUnitUsd } from './claim-prices'
-import { claimEntitlements } from './claim-rows'
-import { DaoPanel, LiquidityPanel, PolPanel } from './verse-tab-panels'
-import { VaultPanel } from './verse-vault-panel'
+import { buildVerseTabPanelView } from './verse-tab-view'
 
 export type VerseTabBase = {
   locale: Locale
@@ -42,7 +39,7 @@ export type VerseTabPrefetched = {
 
 /** Build one locked/unlocked trading-desk panel from already-known base data. Shared by the
  *  initial server render and the on-demand tab action so both paths render the same props and
- *  the same null/degrade semantics. */
+ *  the same null/degrade semantics; the panel switch itself lives in the neutral view builder. */
 export async function buildVerseTabPanel(
   tab: VerseTabKey,
   base: VerseTabBase,
@@ -59,79 +56,37 @@ export async function buildVerseTabPanel(
       : 'uAssetUsd' in prefetched
         ? (prefetched.uAssetUsd ?? null)
         : await getAssetUsdPrice(verse.raiseAsset)
+  const staking =
+    tab === 'vault'
+      ? 'staking' in prefetched
+        ? (prefetched.staking ?? null)
+        : await getStaking(verse.id, verse.chainId, verse)
+      : null
+  const governance =
+    tab === 'dao'
+      ? 'governance' in prefetched
+        ? (prefetched.governance ?? null)
+        : await getGovernanceState(verse.id, verse.chainId, verse)
+      : null
+  const pendingProtocolFees =
+    tab === 'claim'
+      ? 'pendingProtocolFees' in prefetched
+        ? (prefetched.pendingProtocolFees ?? null)
+        : await getPendingProtocolFees(verse.id, verse.chainId, verse)
+      : null
 
-  switch (tab) {
-    case 'liquidity':
-      return (
-        <LiquidityPanel
-          locale={locale}
-          verse={verse}
-          trade={trade}
-          pol={polPosition}
-          uAssetUsd={uAssetUsd}
-        />
-      )
-    case 'pol':
-      return (
-        <PolPanel
-          locale={locale}
-          verse={verse}
-          pol={polPosition}
-          price={trade.tokenStats.price}
-          uAssetUsd={uAssetUsd}
-        />
-      )
-    case 'vault': {
-      const staking =
-        'staking' in prefetched
-          ? (prefetched.staking ?? null)
-          : await getStaking(verse.id, verse.chainId, verse)
-      return (
-        <VaultPanel
-          locale={locale}
-          verse={verse}
-          staking={staking}
-          myMemecoin={null}
-          initialView={initialView}
-          price={trade.tokenStats.price}
-          uAssetUsd={uAssetUsd}
-        />
-      )
-    }
-    case 'dao': {
-      const governance =
-        'governance' in prefetched
-          ? (prefetched.governance ?? null)
-          : await getGovernanceState(verse.id, verse.chainId, verse)
-      return <DaoPanel locale={locale} verse={verse} governance={governance} />
-    }
-    case 'claim': {
-      const pendingFees =
-        'pendingProtocolFees' in prefetched
-          ? (prefetched.pendingProtocolFees ?? null)
-          : await getPendingProtocolFees(verse.id, verse.chainId, verse)
-      const prices = claimUnitUsd({
-        uAssetUsd,
-        memecoinPriceUAsset: trade.tokenStats.price,
-        pol: polPosition,
-        unlocked: verse.stage === 'unlocked',
-      })
-      return (
-        <ClaimCenterPanel
-          locale={locale}
-          verseIdParam={verseIdParam}
-          governanceChain={verse.governanceChain}
-          viewChain={verse.chainId}
-          deployedChainIds={verse.deployedChainIds}
-          harness={claimEntitlements(polPosition != null, verse.symbol, verse.raiseAsset)}
-          prices={prices}
-          pendingFees={pendingFees}
-          memecoinSymbol={verse.symbol}
-          uAssetSymbol={verse.raiseAsset}
-        />
-      )
-    }
-    default:
-      return null
+  const data: VerseTabData = {
+    tab,
+    locale,
+    verseIdParam,
+    verse,
+    trade,
+    polPosition,
+    staking,
+    governance,
+    pendingProtocolFees,
+    uAssetUsd,
+    initialView,
   }
+  return buildVerseTabPanelView(data)
 }

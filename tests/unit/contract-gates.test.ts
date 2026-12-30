@@ -4,7 +4,17 @@
 import { describe, expect, it } from 'vitest';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  copyFileSync,
+  cpSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
@@ -39,6 +49,51 @@ const runCapture = (cwd: string, script: string, args: string[]) => {
   try {
     const stdout = execFileSync(process.execPath, [join(repo, 'scripts', script), ...args], {
       cwd,
+      encoding: 'utf8',
+      stdio: ['pipe', 'pipe', 'pipe'],
+    });
+    return { status: 0, stdout, stderr: '' };
+  } catch (error) {
+    const failed = error as { status?: number; stdout?: unknown; stderr?: unknown };
+    return {
+      status: failed.status ?? -1,
+      stdout: String(failed.stdout ?? ''),
+      stderr: String(failed.stderr ?? ''),
+    };
+  }
+};
+// throwaway tree for check-abi-manifest: the artifact files the gate reads (manifest, ABIs,
+// deployments, subgraph manifests/src/abis) are copied so each case can mutate one input
+// without touching the real repo; node_modules is symlinked for viem/zod resolution.
+const subgraphFreshnessFixture = () => {
+  const root = mkdtempSync(join(tmpdir(), 'subgraph-fresh-'));
+  mkdirSync(join(root, 'scripts'), { recursive: true });
+  for (const file of [
+    'check-abi-manifest.mjs',
+    'deployment-schema.mjs',
+    'gen-subgraph-config.mjs',
+    'check-subgraph-network-mapping.mjs',
+  ])
+    copyFileSync(join(repo, 'scripts', file), join(root, 'scripts', file));
+  symlinkSync(join(repo, 'node_modules'), join(root, 'node_modules'), 'dir');
+  cpSync(join(repo, 'deployments'), join(root, 'deployments'), { recursive: true });
+  mkdirSync(join(root, 'contracts', 'abi'), { recursive: true });
+  cpSync(join(repo, 'contracts', 'abi', 'v1-rc8'), join(root, 'contracts', 'abi', 'v1-rc8'), {
+    recursive: true,
+  });
+  mkdirSync(join(root, 'subgraph'), { recursive: true });
+  cpSync(join(repo, 'subgraph', 'src'), join(root, 'subgraph', 'src'), { recursive: true });
+  cpSync(join(repo, 'subgraph', 'abis'), join(root, 'subgraph', 'abis'), { recursive: true });
+  for (const file of readdirSync(join(repo, 'subgraph')).filter(
+    (f) => f === 'subgraph.yaml' || /^subgraph\..+\.yaml$/.test(f),
+  ))
+    copyFileSync(join(repo, 'subgraph', file), join(root, 'subgraph', file));
+  return root;
+};
+const runScriptFrom = (root: string, script: string) => {
+  try {
+    const stdout = execFileSync(process.execPath, [join(root, 'scripts', script)], {
+      cwd: root,
       encoding: 'utf8',
       stdio: ['pipe', 'pipe', 'pipe'],
     });
@@ -326,7 +381,7 @@ describe('contract gates (design bare values / contrast / design docs / architec
       { encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'] },
     );
     expect(selfTest).not.toContain('FAIL');
-    expect(selfTest.match(/^PASS /gm)?.length).toBe(43);
+    expect(selfTest.match(/^PASS /gm)?.length).toBe(45);
   });
   // The gate reads every source file in the repo (about two seconds on its own) and a
   // full-suite run roughly doubles that, inside the five-second default
@@ -437,7 +492,35 @@ describe('contract gates (design bare values / contrast / design docs / architec
     // Component-level hardcoded Chinese is invisible to the font-subset corpus
     // (copy.ts + samples) → an uncovered glyph falls back to system fonts with
     // every other gate green → this gate owns the dictionary contract
-    expect(run('check-cjk-copy.mjs')).toContain('0 hits');
+    const output = run('check-cjk-copy.mjs');
+    expect(output).toContain('0 hits');
+    // The scanned-file floor keeps a broken walk from passing vacuously.
+    const scanned = /across (\d+) scanned files?/.exec(output);
+    expect(scanned).not.toBeNull();
+    expect(Number(scanned?.[1])).toBeGreaterThanOrEqual(100);
+  });
+  it('check-cjk-copy: anchors its scan root to the script and fails closed on zero files', () => {
+    const emptyCwd = mkdtempSync(join(tmpdir(), 'cjk-copy-cwd-'));
+    const emptyTree = mkdtempSync(join(tmpdir(), 'cjk-copy-empty-tree-'));
+    try {
+      // Running the absolute script from an unrelated cwd still scans the repo tree.
+      const fromElsewhere = runCapture(emptyCwd, 'check-cjk-copy.mjs', []);
+      expect(fromElsewhere.status, fromElsewhere.stdout + fromElsewhere.stderr).toBe(0);
+      const scanned = /across (\d+) scanned files?/.exec(fromElsewhere.stdout);
+      expect(Number(scanned?.[1])).toBeGreaterThanOrEqual(100);
+
+      // A tree with none of the product directories must report zero files, not a green 0 hits.
+      mkdirSync(join(emptyTree, 'scripts'), { recursive: true });
+      for (const file of ['check-cjk-copy.mjs', 'source-walk.mjs', 'strip-comments.mjs'])
+        copyFileSync(join(repo, 'scripts', file), join(emptyTree, 'scripts', file));
+      const zero = runScriptFrom(emptyTree, 'check-cjk-copy.mjs');
+      expect(zero.status, zero.stdout + zero.stderr).toBe(1);
+      expect(zero.stderr).toContain('0 files scanned');
+      expect(zero.stdout).not.toContain('0 hits');
+    } finally {
+      rmSync(emptyCwd, { recursive: true, force: true });
+      rmSync(emptyTree, { recursive: true, force: true });
+    }
   });
   it('check-copy-punctuation: no semicolons or straight apostrophes in user-visible copy', () => {
     // copy-and-i18n.md §2 bans semicolons in en and zh copy and the straight apostrophe in
@@ -1050,6 +1133,92 @@ describe('contract gates (design bare values / contrast / design docs / architec
       expect(stderr).not.toContain('components/global/account-menu.tsx:');
     } finally {
       rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('check-abi-manifest subgraph freshness', () => {
+  it('passes when subgraph manifests match a fresh gen-subgraph-config.mjs run', () => {
+    const root = subgraphFreshnessFixture();
+    try {
+      const gate = runScriptFrom(root, 'check-abi-manifest.mjs');
+      expect(gate.status, gate.stdout + gate.stderr).toBe(0);
+      expect(gate.stdout).toContain('abi/manifest integrity OK');
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+  it('fails when a manifest startBlock, address or the matchstick copy drifts from deployments', () => {
+    const root = subgraphFreshnessFixture();
+    try {
+      const basePath = join(root, 'subgraph', 'subgraph.base-sepolia.yaml');
+      const base = readFileSync(basePath, 'utf8');
+      writeFileSync(basePath, base.replace(/startBlock: \d+/, 'startBlock: 1'));
+      let gate = runScriptFrom(root, 'check-abi-manifest.mjs');
+      expect(gate.status).toBe(1);
+      expect(gate.stderr).toContain(
+        'subgraph/subgraph.base-sepolia.yaml is stale relative to deployments/*.json',
+      );
+
+      writeFileSync(
+        basePath,
+        base.replace(
+          /address: "0x[0-9a-fA-F]{40}"/,
+          'address: "0x0000000000000000000000000000000000000000"',
+        ),
+      );
+      gate = runScriptFrom(root, 'check-abi-manifest.mjs');
+      expect(gate.status).toBe(1);
+      expect(gate.stderr).toContain(
+        'subgraph/subgraph.base-sepolia.yaml is stale relative to deployments/*.json',
+      );
+
+      writeFileSync(basePath, base);
+      const primaryPath = join(root, 'subgraph', 'subgraph.yaml');
+      writeFileSync(
+        primaryPath,
+        readFileSync(primaryPath, 'utf8').replace(/startBlock: \d+/, 'startBlock: 1'),
+      );
+      gate = runScriptFrom(root, 'check-abi-manifest.mjs');
+      expect(gate.status).toBe(1);
+      expect(gate.stderr).toContain(
+        'subgraph/subgraph.yaml is stale relative to deployments/*.json',
+      );
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+  it('fails when deployments move on without regenerating the manifests', () => {
+    const root = subgraphFreshnessFixture();
+    try {
+      const deploymentPath = join(root, 'deployments', '84532.json');
+      const config = JSON.parse(readFileSync(deploymentPath, 'utf8')) as {
+        deploymentBlock: number;
+      };
+      config.deploymentBlock -= 1;
+      writeFileSync(deploymentPath, JSON.stringify(config, null, 2) + '\n');
+      const gate = runScriptFrom(root, 'check-abi-manifest.mjs');
+      expect(gate.status).toBe(1);
+      expect(gate.stderr).toContain(
+        'subgraph/subgraph.base-sepolia.yaml is stale relative to deployments/*.json',
+      );
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+  it('fails when deployments exist but every subgraph manifest is missing', () => {
+    const root = subgraphFreshnessFixture();
+    try {
+      for (const file of readdirSync(join(root, 'subgraph'))) {
+        if (file === 'subgraph.yaml' || /^subgraph\..+\.yaml$/.test(file)) {
+          rmSync(join(root, 'subgraph', file));
+        }
+      }
+      const gate = runScriptFrom(root, 'check-abi-manifest.mjs');
+      expect(gate.status).toBe(1);
+      expect(gate.stderr).toContain('subgraph manifests missing');
+    } finally {
+      rmSync(root, { recursive: true, force: true });
     }
   });
 });

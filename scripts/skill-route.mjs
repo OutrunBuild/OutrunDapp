@@ -102,10 +102,13 @@ if (args.includes('--link')) {
     mkdirSync(abs, { recursive: true });
     for (const name of readdirSync(abs)) {
       if (existsSync(join(abs, name))) continue;
-      if (!REGISTRY.skills.includes(name)) continue;
+      // A dangling link is a hard failure for --doctor whichever skill it names (a skill
+      // removed from the registry leaves one behind), so always unlink it first; only
+      // registered skills get a fresh link back.
       unlinkSync(join(abs, name));
-      symlinkSync(`../../.agents/skills/${name}`, join(abs, name), 'dir');
       repaired += 1;
+      if (!REGISTRY.skills.includes(name)) continue;
+      symlinkSync(`../../.agents/skills/${name}`, join(abs, name), 'dir');
     }
     if (!all) continue;
     for (const name of REGISTRY.skills) {

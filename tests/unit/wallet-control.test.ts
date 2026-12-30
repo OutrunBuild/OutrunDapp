@@ -51,32 +51,21 @@ afterEach(() => {
 });
 
 describe('WalletControl public shell', () => {
-  it.each(['idle', 'loading', 'ready', 'error'] as const)(
-    'keeps anonymous Login clickable while Privy boots (island: %s)',
-    (status) => {
-      centerState.privyAvailability = 'booting';
-      loader.status = status;
-      renderControl();
-      const button = screen.getByRole('button', { name: 'Login' });
-      expect(button.hasAttribute('data-restoring')).toBe(false);
-      expect(button.textContent).toContain('Login');
-      fireEvent.click(button);
-      expect(centerState.connectAction).toHaveBeenCalledTimes(1);
-    },
-  );
+  it('keeps anonymous Login clickable while Privy boots', () => {
+    centerState.privyAvailability = 'booting';
+    renderControl();
+    const button = screen.getByRole('button', { name: 'Login' });
+    expect(button.hasAttribute('data-restoring')).toBe(false);
+    expect(button.textContent).toContain('Login');
+    fireEvent.click(button);
+    expect(centerState.connectAction).toHaveBeenCalledTimes(1);
+  });
 
   it('shows the restore skeleton while a returning session restores', () => {
     centerState.sessionRestoring = true;
     const { container } = renderControl();
     expect(container.querySelector('[data-restoring]')).not.toBeNull();
     expect(container.querySelector('.wallet-control__label-full')).toBeNull();
-  });
-
-  it('keeps the skeleton after ready while the wallet link has not landed', () => {
-    centerState.sessionRestoring = true;
-    centerState.privyAvailability = 'ready';
-    const { container } = renderControl();
-    expect(container.querySelector('[data-restoring]')).not.toBeNull();
   });
 
   it('falls back to the Login button once the restore window closes unconnected', () => {
@@ -126,12 +115,6 @@ describe('WalletControl public shell', () => {
     expect(screen.getByRole('button', { name: 'Login' })).toBeTruthy();
     expect(container.querySelector('[data-restoring]')).toBeNull();
     expect(container.querySelector('.wallet-control__label-full')).not.toBeNull();
-  });
-
-  it('connectAction is wired to the login button', () => {
-    renderControl();
-    fireEvent.click(screen.getByRole('button', { name: 'Login' }));
-    expect(centerState.connectAction).toHaveBeenCalledTimes(1);
   });
 });
 

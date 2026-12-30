@@ -5,6 +5,7 @@
 //  (3) shared constants come from the neutral type leaves, not from a data module
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import baseDeploy from '../../../deployments/84532.json';
+import { graphVerseView, ok, unavailable } from '../../support/graph-verse';
 const graphMock = vi.hoisted(() => ({
   getVerseSummaries: vi.fn(),
   getVersePage: vi.fn(),
@@ -34,11 +35,20 @@ const rpcMock = vi.hoisted(() => ({
 }));
 vi.mock('@/lib/data/repository', () => ({ getOnchainRepository: () => rpcMock }));
 
-const RPC_UNAVAILABLE = {
-  status: 'unavailable' as const,
-  reason: 'rpc-error' as const,
-  detail: 'test',
-};
+const RPC_UNAVAILABLE = unavailable;
+
+const RPC_ENV_KEYS = [
+  'ALCHEMY_KEY_ETHEREUM_SEPOLIA',
+  'INFURA_KEY_ETHEREUM_SEPOLIA',
+  'ALCHEMY_KEY_ARB_SEPOLIA',
+  'INFURA_KEY_ARB_SEPOLIA',
+  'ALCHEMY_KEY_BASE_SEPOLIA',
+  'INFURA_KEY_BASE_SEPOLIA',
+] as const;
+
+function stubRpcEnv() {
+  for (const key of RPC_ENV_KEYS) vi.stubEnv(key, 'test');
+}
 
 beforeEach(() => {
   for (const fn of Object.values(rpcMock)) fn.mockReset().mockResolvedValue(RPC_UNAVAILABLE);
@@ -110,8 +120,6 @@ describe('onchain adapter seam', () => {
 // sidecar fields for the fact row only.
 describe('getChainVerses chain-scoped rows', () => {
   const E = 10n ** 18n;
-  const okList = (data: unknown[]) => ({ status: 'ok' as const, data });
-  const unavailable = { status: 'unavailable' as const, reason: 'rpc-error', detail: 'test' };
 
   /** Raised legs for a view; the borrowed principal defaults to ten times the interest (a 10%
    *  rate) unless `leveragedDebt` is passed (null = the endpoint served none). */
@@ -127,32 +135,19 @@ describe('getChainVerses chain-scoped rows', () => {
     participantCount: number,
     endTime = 1800000000n,
   ) {
-    return {
+    return graphVerseView({
       chainId,
       verseId,
-      name: 'Omnichain Verse',
-      symbol: 'OCV',
-      stage: 'genesis' as const,
-      flashGenesis: false,
-      uAsset: '0x0000000000000000000000000000000000000uasset',
-      memecoin: null,
-      pol: null,
-      yieldVault: null,
-      governor: null,
-      incentivizer: null,
       endTime,
       unlockTime: endTime + 86_400n,
-      omnichainIds: [11155111n, 421614n, 84532n],
-      communities: [],
-      registeredAt: 1790000000n,
       raised: { leveragedDebt: raised.leveraged * 10n, ...raised },
       participantCount,
-    };
+    });
   }
 
   function perChain(lists: Record<number, unknown[] | null>) {
     graphMock.getVerseSummaries.mockImplementation((chainId: number) =>
-      Promise.resolve(lists[chainId] ? okList(lists[chainId]!) : unavailable),
+      Promise.resolve(lists[chainId] ? ok(lists[chainId]!) : unavailable),
     );
   }
 
@@ -227,30 +222,15 @@ describe('getChainVerses chain-scoped rows', () => {
 
 describe('getChainVersePage server page', () => {
   const E = 10n ** 18n;
-  const ok = (data: unknown) => ({ status: 'ok' as const, data });
 
   function summary(chainId: number, verseId: bigint, genesis: bigint, participants: number) {
-    return {
+    return graphVerseView({
       chainId,
       verseId,
-      name: 'Omnichain Verse',
-      symbol: 'OCV',
-      stage: 'genesis' as const,
-      flashGenesis: false,
-      uAsset: '0x0000000000000000000000000000000000000uasset',
-      memecoin: null,
-      pol: null,
-      yieldVault: null,
-      governor: null,
-      incentivizer: null,
-      endTime: 1800000000n,
-      unlockTime: 1800086400n,
       omnichainIds: [11155111n, 421614n],
-      communities: [],
-      registeredAt: 1790000000n,
       raised: { genesis, leveraged: 0n, leveragedDebt: 0n, preorder: 0n },
       participantCount: participants,
-    };
+    });
   }
 
   beforeEach(() => {
@@ -397,27 +377,13 @@ describe('getVerse wallet-chain rows + omni participant count', () => {
     },
     participantCount: number,
   ) {
-    return {
+    return graphVerseView({
       chainId,
       verseId: 77n,
-      name: 'Omnichain Verse',
-      symbol: 'OCV',
-      stage: 'genesis' as const,
-      flashGenesis: false,
-      uAsset: '0x0000000000000000000000000000000000000uasset',
-      memecoin: null,
-      pol: null,
-      yieldVault: null,
-      governor: null,
-      incentivizer: null,
-      endTime: 1800000000n,
-      unlockTime: 1800000000n + 86_400n,
       omnichainIds: [11155111n, 84532n, 421614n],
-      communities: [],
-      registeredAt: 1790000000n,
       raised: { leveragedDebt: raised.leveraged * 10n, ...raised },
       participantCount,
-    };
+    });
   }
 
   beforeEach(() => {
@@ -501,27 +467,14 @@ describe('getVerseReadState', () => {
     detail: 'timeout',
   };
   const absent = { status: 'ok' as const, data: null };
-  const copy = (chainId: number) => ({
-    chainId,
-    verseId: 77n,
-    name: 'Omnichain Verse',
-    symbol: 'OCV',
-    stage: 'genesis' as const,
-    flashGenesis: false,
-    uAsset: '0x0000000000000000000000000000000000000uasset',
-    memecoin: null,
-    pol: null,
-    yieldVault: null,
-    governor: null,
-    incentivizer: null,
-    endTime: 1800000000n,
-    unlockTime: 1800000000n + 86_400n,
-    omnichainIds: [11155111n, 84532n, 421614n],
-    communities: [],
-    registeredAt: 1790000000n,
-    raised: { genesis: 1n * E, leveraged: 0n, leveragedDebt: 0n, preorder: 0n },
-    participantCount: 2,
-  });
+  const copy = (chainId: number) =>
+    graphVerseView({
+      chainId,
+      verseId: 77n,
+      omnichainIds: [11155111n, 84532n, 421614n],
+      raised: { genesis: 1n * E, leveraged: 0n, leveragedDebt: 0n, preorder: 0n },
+      participantCount: 2,
+    });
 
   beforeEach(() => graphMock.getVerseDetail.mockReset());
 
@@ -583,16 +536,7 @@ describe('getVerse detail market cap', () => {
   // env values. Stub them so the registry resolves here without real endpoints (kept by the
   // RPC mock below — no network read happens).
   beforeEach(() => {
-    for (const key of [
-      'ALCHEMY_KEY_ETHEREUM_SEPOLIA',
-      'INFURA_KEY_ETHEREUM_SEPOLIA',
-      'ALCHEMY_KEY_ARB_SEPOLIA',
-      'INFURA_KEY_ARB_SEPOLIA',
-      'ALCHEMY_KEY_BASE_SEPOLIA',
-      'INFURA_KEY_BASE_SEPOLIA',
-    ]) {
-      vi.stubEnv(key, 'test');
-    }
+    stubRpcEnv();
   });
 
   type Stage = 'genesis' | 'locked' | 'unlocked' | 'refund';
@@ -608,25 +552,13 @@ describe('getVerse detail market cap', () => {
     preorder: bigint;
     memecoin: string | null;
   }) {
-    return {
+    return graphVerseView({
       chainId: input.chainId,
       verseId: input.verseId,
-      name: 'Omnichain Verse',
-      symbol: 'OCV',
-      description: null,
       stage: input.stage,
-      flashGenesis: false,
       uAsset: UUSD,
       memecoin: input.memecoin,
-      pol: null,
-      yieldVault: null,
-      governor: null,
-      incentivizer: null,
-      endTime: 1800000000n,
-      unlockTime: 1800086400n,
       omnichainIds: [11155111n, 84532n, 421614n],
-      communities: [],
-      registeredAt: 1790000000n,
       raised: {
         genesis: input.genesis,
         leveraged: input.leveraged,
@@ -636,7 +568,7 @@ describe('getVerse detail market cap', () => {
         preorder: input.preorder,
       },
       participantCount: 1,
-    };
+    });
   }
 
   function land(views: Array<ReturnType<typeof view>>) {
@@ -842,8 +774,6 @@ describe('getChainVersePage verse-wide card metrics', () => {
   const MEME = '0x00000000000000000000000000000000000000a1';
   const VERSE = 88n;
 
-  const ok = <T>(data: T) => ({ status: 'ok' as const, data });
-
   function chainView(
     chainId: number,
     stage: 'locked' | 'genesis',
@@ -855,25 +785,13 @@ describe('getChainVersePage verse-wide card metrics', () => {
       participantCount: number;
     },
   ) {
-    return {
+    return graphVerseView({
       chainId,
       verseId: VERSE,
-      name: 'Omnichain Verse',
-      symbol: 'OCV',
-      description: null,
       stage,
-      flashGenesis: false,
       uAsset: UUSD,
       memecoin: args.memecoin,
-      pol: null,
-      yieldVault: null,
-      governor: null,
-      incentivizer: null,
-      endTime: 1800000000n,
-      unlockTime: 1800086400n,
       omnichainIds: [11155111n, 84532n, 421614n],
-      communities: [],
-      registeredAt: 1790000000n,
       raised: {
         genesis: args.genesis,
         leveraged: args.leveraged,
@@ -882,7 +800,7 @@ describe('getChainVersePage verse-wide card metrics', () => {
         preorder: args.preorder,
       },
       participantCount: args.participantCount,
-    };
+    });
   }
 
   const lockedA = chainView(11155111, 'locked', {
@@ -900,17 +818,34 @@ describe('getChainVersePage verse-wide card metrics', () => {
     participantCount: 4,
   });
 
+  const emptySidecar = () => ({
+    sums: new Map(),
+    participants: new Map(),
+    stages: new Map(),
+    present: new Map(),
+  });
+
+  function sidecarMock({ landed = 421614, unavailable = false } = {}) {
+    graphMock.getRaisedSums.mockReset().mockImplementation((chainId: number) =>
+      Promise.resolve(
+        chainId === landed
+          ? unavailable
+            ? { status: 'unavailable' as const, reason: 'rpc-error' as const, detail: 'timeout' }
+            : ok({
+                sums: new Map([
+                  ['88', { genesis: 0n, leveraged: 0n, leveragedDebt: 0n, preorder: 0n }],
+                ]),
+                participants: new Map([['88', 1]]),
+                stages: new Map([['88', 'locked' as const]]),
+                present: new Map([['88', MEME]]),
+              })
+          : ok(emptySidecar()),
+      ),
+    );
+  }
+
   beforeEach(() => {
-    for (const key of [
-      'ALCHEMY_KEY_ETHEREUM_SEPOLIA',
-      'INFURA_KEY_ETHEREUM_SEPOLIA',
-      'ALCHEMY_KEY_ARB_SEPOLIA',
-      'INFURA_KEY_ARB_SEPOLIA',
-      'ALCHEMY_KEY_BASE_SEPOLIA',
-      'INFURA_KEY_BASE_SEPOLIA',
-    ]) {
-      vi.stubEnv(key, 'test');
-    }
+    stubRpcEnv();
     graphMock.getVersePage
       .mockReset()
       .mockResolvedValue(ok({ chainId: 11155111, verses: [lockedA], hasMore: false }));
@@ -1166,22 +1101,7 @@ describe('getChainVersePage verse-wide card metrics', () => {
     const adapter = await import('../../../lib/data/onchain-source');
     // The rank table's volume_uasset_24h is the all-chain sum; the live card must read every
     // landed chain, not just the viewed one.
-    graphMock.getRaisedSums.mockReset().mockImplementation((chainId: number) =>
-      Promise.resolve(
-        ok(
-          chainId === 421614
-            ? {
-                sums: new Map([
-                  ['88', { genesis: 0n, leveraged: 0n, leveragedDebt: 0n, preorder: 0n }],
-                ]),
-                participants: new Map([['88', 1]]),
-                stages: new Map([['88', 'locked' as const]]),
-                present: new Map([['88', MEME]]),
-              }
-            : { sums: new Map(), participants: new Map(), stages: new Map(), present: new Map() },
-        ),
-      ),
-    );
+    sidecarMock();
     graphMock.getVerseVolumes
       .mockReset()
       .mockImplementation((chainId: number) =>
@@ -1197,22 +1117,7 @@ describe('getChainVersePage verse-wide card metrics', () => {
 
   it('keeps the readable chains volume when a sibling volume read fails (partial sum)', async () => {
     const adapter = await import('../../../lib/data/onchain-source');
-    graphMock.getRaisedSums.mockReset().mockImplementation((chainId: number) =>
-      Promise.resolve(
-        ok(
-          chainId === 421614
-            ? {
-                sums: new Map([
-                  ['88', { genesis: 0n, leveraged: 0n, leveragedDebt: 0n, preorder: 0n }],
-                ]),
-                participants: new Map([['88', 1]]),
-                stages: new Map([['88', 'locked' as const]]),
-                present: new Map([['88', MEME]]),
-              }
-            : { sums: new Map(), participants: new Map(), stages: new Map(), present: new Map() },
-        ),
-      ),
-    );
+    sidecarMock();
     graphMock.getVerseVolumes.mockReset().mockImplementation((chainId: number) =>
       chainId === 11155111
         ? Promise.resolve(ok(new Map([['88', 100n * E]])))
@@ -1230,22 +1135,7 @@ describe('getChainVersePage verse-wide card metrics', () => {
 
   it('falls back to the readable sibling when the viewed chains volume read fails', async () => {
     const adapter = await import('../../../lib/data/onchain-source');
-    graphMock.getRaisedSums.mockReset().mockImplementation((chainId: number) =>
-      Promise.resolve(
-        ok(
-          chainId === 421614
-            ? {
-                sums: new Map([
-                  ['88', { genesis: 0n, leveraged: 0n, leveragedDebt: 0n, preorder: 0n }],
-                ]),
-                participants: new Map([['88', 1]]),
-                stages: new Map([['88', 'locked' as const]]),
-                present: new Map([['88', MEME]]),
-              }
-            : { sums: new Map(), participants: new Map(), stages: new Map(), present: new Map() },
-        ),
-      ),
-    );
+    sidecarMock();
     graphMock.getVerseVolumes.mockReset().mockImplementation((chainId: number) =>
       chainId === 11155111
         ? Promise.resolve({
@@ -1263,22 +1153,7 @@ describe('getChainVersePage verse-wide card metrics', () => {
 
   it('leaves the volume slot null when no landed chain read answers', async () => {
     const adapter = await import('../../../lib/data/onchain-source');
-    graphMock.getRaisedSums.mockReset().mockImplementation((chainId: number) =>
-      Promise.resolve(
-        ok(
-          chainId === 421614
-            ? {
-                sums: new Map([
-                  ['88', { genesis: 0n, leveraged: 0n, leveragedDebt: 0n, preorder: 0n }],
-                ]),
-                participants: new Map([['88', 1]]),
-                stages: new Map([['88', 'locked' as const]]),
-                present: new Map([['88', MEME]]),
-              }
-            : { sums: new Map(), participants: new Map(), stages: new Map(), present: new Map() },
-        ),
-      ),
-    );
+    sidecarMock();
     graphMock.getVerseVolumes.mockReset().mockResolvedValue({
       status: 'unavailable' as const,
       reason: 'rpc-error' as const,
@@ -1304,22 +1179,7 @@ describe('getChainVersePage verse-wide card metrics', () => {
 
   it('keeps the slot null when a sibling sidecar is unreadable, even with no buckets', async () => {
     const adapter = await import('../../../lib/data/onchain-source');
-    graphMock.getRaisedSums.mockReset().mockImplementation((chainId: number) =>
-      chainId === 421614
-        ? Promise.resolve({
-            status: 'unavailable' as const,
-            reason: 'rpc-error' as const,
-            detail: 'timeout',
-          })
-        : Promise.resolve(
-            ok({
-              sums: new Map(),
-              participants: new Map(),
-              stages: new Map(),
-              present: new Map(),
-            }),
-          ),
-    );
+    sidecarMock({ unavailable: true });
     // Both volume reads answer with no buckets; the unread sibling may still be landed with
     // volume, so the window is not known to be complete — null, never a fabricated zero.
     const page = await adapter.getChainVersePage(11155111, {}, 10, 0);
@@ -1434,28 +1294,16 @@ describe('governance-scoped getters on a non-governance view chain', () => {
   const VAULT = '0x00000000000000000000000000000000000000d1';
 
   function view(chainId: number) {
-    return {
+    return graphVerseView({
       chainId,
       verseId: 99n,
       name: 'Split Chain Verse',
       symbol: 'SCV',
-      description: null,
-      stage: 'locked' as const,
-      flashGenesis: false,
-      uAsset: '0x0000000000000000000000000000000000000uasset',
-      memecoin: null,
-      pol: null,
+      stage: 'locked',
       yieldVault: VAULT,
-      governor: null,
-      incentivizer: null,
-      endTime: 1800000000n,
-      unlockTime: 1800086400n,
       omnichainIds: [11155111n, 84532n],
-      communities: [],
-      registeredAt: 1790000000n,
-      raised: { genesis: 0n, leveraged: 0n, preorder: 0n },
       participantCount: 1,
-    };
+    });
   }
 
   it('loads the verse on the page chain once and reads staking on the governance chain', async () => {
@@ -1480,30 +1328,17 @@ describe('governance-scoped getters on a non-governance view chain', () => {
 describe('getChainVersePage live pagination performance and cap fallback', () => {
   const E = 10n ** 18n;
   const UUSD = baseDeploy.contracts['UAsset.UUSD'];
-  const ok = (data: unknown) => ({ status: 'ok' as const, data });
 
   function summary(verseId: bigint, participants: number, registeredAt = 1790000000n) {
-    return {
-      chainId: 11155111,
+    return graphVerseView({
       verseId,
       name: `Verse ${verseId}`,
       symbol: `V${verseId}`,
-      stage: 'genesis' as const,
-      flashGenesis: false,
-      uAsset: '0x0000000000000000000000000000000000000uasset',
-      memecoin: null,
-      pol: null,
-      yieldVault: null,
-      governor: null,
-      incentivizer: null,
-      endTime: 1800000000n,
-      unlockTime: 1800086400n,
       omnichainIds: [11155111n, 421614n],
-      communities: [],
       registeredAt,
       raised: { genesis: 1n * E, leveraged: 0n, leveragedDebt: 0n, preorder: 0n },
       participantCount: participants,
-    };
+    });
   }
 
   beforeEach(async () => {
@@ -1874,6 +1709,15 @@ describe('getChainVersePage live pagination performance and cap fallback', () =>
       { fallbackOnDerivedCap: true },
     );
 
+    expect(graphMock.getVerseList).toHaveBeenCalledTimes(1);
+
+    graphMock.getVerseList.mockClear();
+    await adapter.getChainVersePage(11155111, { query: ' foo ' }, 24, 0, 'size', 'desc', {
+      fallbackOnDerivedCap: true,
+    });
+    await adapter.getChainVersePage(11155111, { query: 'foo' }, 24, 0, 'size', 'desc', {
+      fallbackOnDerivedCap: true,
+    });
     expect(graphMock.getVerseList).toHaveBeenCalledTimes(1);
   });
 

@@ -3,7 +3,7 @@
 // wallet prompt — no retry entry anywhere, delivery rides official LayerZero DVNs) and the
 // jump CTA that unlocks on the first landed chain. Date.now is mocked (the poll's setTimeout
 // stays real, so waitFor keeps working).
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createElement } from 'react';
 
@@ -65,6 +65,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   vi.restoreAllMocks();
 });
 
@@ -104,5 +105,78 @@ describe('RegistrationSpreadDialog', () => {
     const cta = await screen.findByRole('link', { name: 'View verse' });
     expect(cta.tagName).toBe('A');
     expect(cta.getAttribute('href')).toBe('/memeverse/421075');
+  });
+
+  it('clears the stalled warning and stops polling once every chain goes live', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime((STARTED_AT + 200) * 1000); // 3+ min: stalled
+    mocks.readHubSymbolRegistration.mockResolvedValue({
+      uniqueId: '421075',
+      endTime: String(STARTED_AT + 100),
+      nonce: '1',
+    });
+    mocks.readRegistrationSpread
+      .mockResolvedValueOnce([
+        { chainId: 11155111, registered: true },
+        { chainId: 84532, registered: false },
+      ])
+      .mockResolvedValue([
+        { chainId: 11155111, registered: true },
+        { chainId: 84532, registered: true },
+      ]);
+
+    renderDialog();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(screen.getByText(/Cross-chain sync is taking longer than usual/)).toBeTruthy();
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(4_000);
+    });
+    expect(screen.getByText('All chains live')).toBeTruthy();
+    expect(screen.queryByText(/Cross-chain sync is taking longer than usual/)).toBeNull();
+    expect(mocks.readRegistrationSpread).toHaveBeenCalledTimes(2);
+
+    // Completion is the polling stop condition: no further reads while the dialog stays open.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(12_000);
+    });
+    expect(mocks.readRegistrationSpread).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps polling after a rejected read instead of halting the status dialog', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime((STARTED_AT + 60) * 1000);
+    mocks.readHubSymbolRegistration.mockResolvedValue({
+      uniqueId: '421075',
+      endTime: String(STARTED_AT + 100),
+      nonce: '1',
+    });
+    mocks.readRegistrationSpread
+      .mockRejectedValueOnce(new Error('server action transport failed'))
+      .mockResolvedValue([
+        { chainId: 11155111, registered: true },
+        { chainId: 84532, registered: false },
+      ]);
+    const rejections: unknown[] = [];
+    const onRejection = (reason: unknown) => rejections.push(reason);
+    process.on('unhandledRejection', onRejection);
+    try {
+      renderDialog();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      expect(mocks.readRegistrationSpread).toHaveBeenCalledTimes(1);
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(4_000);
+      });
+      expect(mocks.readRegistrationSpread).toHaveBeenCalledTimes(2);
+      expect(screen.getByText('Registering all chains…')).toBeTruthy();
+      expect(rejections).toEqual([]);
+    } finally {
+      process.off('unhandledRejection', onRejection);
+    }
   });
 });

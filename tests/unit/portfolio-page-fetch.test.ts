@@ -3,7 +3,7 @@
 // until the function returns (components/verse/verse-page.tsx states the same rule). Every data
 // getter here settles one macrotask after it is called, like a network read, and each settle
 // records which reads had been started by then.
-import { isValidElement, type ReactElement, type ReactNode } from 'react';
+import { type ReactElement, type ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { UserDataGate } from '@/components/global/user-data-gate';
@@ -12,6 +12,7 @@ import { PortfolioConnectHandoff } from '@/components/portfolio/portfolio-connec
 import { PortfolioZoneTabs } from '@/components/portfolio/portfolio-zone-tabs';
 import type { PolPosition, PortfolioAction, PsmPair, WalletAsset } from '@/lib/data/site-data';
 
+import { findAll } from '../support/rsc-elements';
 import { sampleVerse } from '../support/verse';
 
 const reads = vi.hoisted(() => ({
@@ -75,13 +76,6 @@ vi.mock('@/lib/data/site-data', async (importOriginal) => {
 type El = ReactElement<Record<string, unknown>>;
 
 const childrenOf = (node: El): ReactNode => node.props.children as ReactNode;
-
-/** Every element of `type` in a server component's output, depth-first. */
-function findAll(node: ReactNode, type: unknown): El[] {
-  if (Array.isArray(node)) return node.flatMap((child) => findAll(child, type));
-  if (!isValidElement<Record<string, unknown>>(node)) return [];
-  return node.type === type ? [node] : findAll(childrenOf(node), type);
-}
 
 type AssetRow = WalletAsset & { psm: PsmPair | null };
 type ExitContext = { pol: PolPosition; uAssetUsd: number | null };

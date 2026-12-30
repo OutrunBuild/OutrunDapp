@@ -396,6 +396,69 @@ export function SavingsZone({
   )
 }
 
+type VaultCopy = ReturnType<typeof getCopy>['portfolio']['vault']
+
+function VaultRedeemCell({
+  row,
+  locale,
+  copy,
+  emptyClassName,
+}: {
+  row: VaultRow
+  locale: Locale
+  copy: VaultCopy
+  emptyClassName?: string
+}) {
+  return row.readyTotal > 0 ? (
+    <span className="pf-claimable">
+      <span data-numeric className="pf-vault__pair">
+        {formatAmount(row.readyTotal, locale, true)}
+        <span className="ax-ticker">{row.verse.symbol}</span>
+      </span>
+      <small>{copy.ready}</small>
+    </span>
+  ) : row.waitingTotal > 0 ? (
+    <span className="pf-claimable" data-kind="waiting">
+      <span data-numeric className="pf-vault__pair">
+        {formatAmount(row.waitingTotal, locale, true)}
+        <span className="ax-ticker">{row.verse.symbol}</span>
+      </span>
+      <small>{copy.waiting}</small>
+    </span>
+  ) : (
+    <span className={emptyClassName} aria-hidden="true">--</span>
+  )
+}
+
+function VaultRowActions({
+  row,
+  locale,
+  copy,
+}: {
+  row: VaultRow
+  locale: Locale
+  copy: VaultCopy
+}) {
+  return (
+    <>
+      {row.readyTotal > 0 ? (
+        <Link
+          href={verseHref(locale, row.verse.id, 'vault', 'withdraw', rowChainParam(row.chainId))}
+          className="pf-table__link"
+        >
+          {copy.withdrawCta}
+        </Link>
+      ) : null}
+      <Link
+        href={verseHref(locale, row.verse.id, 'vault', undefined, rowChainParam(row.chainId))}
+        className="pf-table__link"
+      >
+        {copy.stakeCta}
+      </Link>
+    </>
+  )
+}
+
 export function VaultZone({ locale, vaultRows }: { locale: Locale; vaultRows: VaultRow[] }) {
   const copy = getCopy(locale).portfolio.vault
   if (vaultRows.length === 0) return null
@@ -465,42 +528,14 @@ export function VaultZone({ locale, vaultRows }: { locale: Locale; vaultRows: Va
                     {row.apr7d == null ? '--' : `${formatPercent(row.apr7d, locale)}%`}
                   </td>
                   <td data-numeric>
-                    {row.readyTotal > 0 ? (
-                      <span className="pf-claimable">
-                        <span data-numeric className="pf-vault__pair">
-                          {formatAmount(row.readyTotal, locale, true)}
-                          <span className="ax-ticker">{row.verse.symbol}</span>
-                        </span>
-                        <small>{copy.ready}</small>
-                      </span>
-                    ) : row.waitingTotal > 0 ? (
-                      <span className="pf-claimable" data-kind="waiting">
-                        <span data-numeric className="pf-vault__pair">
-                          {formatAmount(row.waitingTotal, locale, true)}
-                          <span className="ax-ticker">{row.verse.symbol}</span>
-                        </span>
-                        <small>{copy.waiting}</small>
-                      </span>
-                    ) : (
-                      <span aria-hidden="true">--</span>
-                    )}
+                    <VaultRedeemCell row={row} locale={locale} copy={copy} />
                   </td>
                   <td>
                     {/* Stake is permanent (deep-links the vault tab, where the Stake card is the
                         first screen); Withdraw appears only when mature redeems exist, deep-linking
                         the vault tab and landing directly on the Withdraw sub-tab */}
                     <div className="pf-vault__act">
-                      {row.readyTotal > 0 ? (
-                        <Link
-                          href={verseHref(locale, row.verse.id, 'vault', 'withdraw', rowChainParam(row.chainId))}
-                          className="pf-table__link"
-                        >
-                          {copy.withdrawCta}
-                        </Link>
-                      ) : null}
-                      <Link href={verseHref(locale, row.verse.id, 'vault', undefined, rowChainParam(row.chainId))} className="pf-table__link">
-                        {copy.stakeCta}
-                      </Link>
+                      <VaultRowActions row={row} locale={locale} copy={copy} />
                     </div>
                   </td>
                 </tr>
@@ -529,17 +564,7 @@ export function VaultZone({ locale, vaultRows }: { locale: Locale; vaultRows: Va
                   <strong className="ax-ticker">{row.verse.symbol}</strong>
                 </Link>
                 <span className="pf-mrow__act">
-                  {row.readyTotal > 0 ? (
-                    <Link
-                      href={verseHref(locale, row.verse.id, 'vault', 'withdraw', rowChainParam(row.chainId))}
-                      className="pf-table__link"
-                    >
-                      {copy.withdrawCta}
-                    </Link>
-                  ) : null}
-                  <Link href={verseHref(locale, row.verse.id, 'vault', undefined, rowChainParam(row.chainId))} className="pf-table__link">
-                    {copy.stakeCta}
-                  </Link>
+                  <VaultRowActions row={row} locale={locale} copy={copy} />
                 </span>
               </div>
               <dl className="pf-mrow__facts">
@@ -561,27 +586,12 @@ export function VaultZone({ locale, vaultRows }: { locale: Locale; vaultRows: Va
                 <div>
                   <dt>{copy.redeems}</dt>
                   <dd>
-                    {row.readyTotal > 0 ? (
-                      <span className="pf-claimable">
-                        <span data-numeric className="pf-vault__pair">
-                          {formatAmount(row.readyTotal, locale, true)}
-                          <span className="ax-ticker">{row.verse.symbol}</span>
-                        </span>
-                        <small>{copy.ready}</small>
-                      </span>
-                    ) : row.waitingTotal > 0 ? (
-                      <span className="pf-claimable" data-kind="waiting">
-                        <span data-numeric className="pf-vault__pair">
-                          {formatAmount(row.waitingTotal, locale, true)}
-                          <span className="ax-ticker">{row.verse.symbol}</span>
-                        </span>
-                        <small>{copy.waiting}</small>
-                      </span>
-                    ) : (
-                      <span className="pf-participation-row__none" aria-hidden="true">
-                        --
-                      </span>
-                    )}
+                    <VaultRedeemCell
+                      row={row}
+                      locale={locale}
+                      copy={copy}
+                      emptyClassName="pf-participation-row__none"
+                    />
                   </dd>
                 </div>
               </dl>

@@ -4,11 +4,12 @@
 // provider recovers falls back to the normal slot. (The failed re-probe over a landed
 // value lives in faucet-claims-reprobe.test.ts — since the re-probe moved to
 // onOutcome('confirmed'), that case needs the controlled confirm mock there.)
+import { faucetFixture, psmSwapMock } from '../support/faucet';
 import { createElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
-import type { Faucet, Locale } from '@/lib/data/site-data';
+import type { Locale } from '@/lib/data/site-data';
 import { FaucetClaims } from '../../components/faucet/faucet-claims';
 
 const EOA = '0x00000000000000000000000000000000000000cc';
@@ -66,45 +67,11 @@ vi.mock('@/components/global/use-tx-center', () => ({
 }));
 
 vi.mock('@/components/global/use-psm-swap', () => ({
-  usePsmSwap: () => ({
-    center: {
-      source: 'real',
-      connected: true,
-      address: EOA,
-      chainId: 11155111,
-      chainSupported: true,
-    },
-    connected: true,
-    toggle: () => undefined,
-    tx: state.tx,
-    executionReady: true,
-    start: vi.fn(),
-    resolving: false,
-    resolveFailed: false,
-    walletUnsupported: false,
-    executionFailed: false,
-    confirm: {
-      open: false,
-      preparing: false,
-      pendingSpec: null,
-      running: false,
-      invalid: false,
-      gasEditing: false,
-      gasQuote: {
-        ready: false,
-        settled: false,
-        wallet: null,
-        invalid: false,
-        rowValue: '—',
-        rowUsd: null,
-      },
-      enterGas: () => undefined,
-      leaveGas: () => undefined,
-      request: async () => undefined,
-      execute: async () => undefined,
-      reset: () => undefined,
-    },
-  }),
+  usePsmSwap: () =>
+    psmSwapMock({
+      tx: state.tx,
+      start: vi.fn(),
+    }),
 }));
 
 vi.mock('@/lib/web3/active-provider', () => ({
@@ -117,26 +84,7 @@ vi.mock('@/components/global/use-tx-success', () => ({
   useTxSuccessGate: () => ({ successOpen: false, setSuccessOpen: () => undefined, receipt: null }),
 }));
 
-const FAUCET: Faucet = {
-  chainId: 11155111,
-  chainName: 'Ethereum Sepolia',
-  tokens: [
-    { symbol: 'USDC', name: 'Mock USDC', dailyLimit: 1_000_000, cooldownRemainingMs: null },
-    { symbol: 'sUSDS', name: 'Mock sUSDS', dailyLimit: 1_000_000, cooldownRemainingMs: null },
-    { symbol: 'aUSDC', name: 'Mock aUSDC', dailyLimit: 1_000_000, cooldownRemainingMs: null },
-  ],
-  swap: {
-    uAssetSymbol: 'UUSD',
-    reserveSymbol: 'USDC',
-    feeIn: 0.001,
-    feeOut: 0.001,
-    feeInWad: '1000000000000000',
-    feeOutWad: '1000000000000000',
-    headroom: 999,
-    myUAsset: 50,
-    myReserve: 120,
-  },
-};
+const FAUCET = faucetFixture();
 
 function renderClaims() {
   render(createElement(FaucetClaims, { locale: 'en' as Locale, faucet: FAUCET }));

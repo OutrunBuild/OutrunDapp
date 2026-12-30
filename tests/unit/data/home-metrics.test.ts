@@ -240,7 +240,7 @@ describe('getHomeMetrics', () => {
   });
 
   it('uses the derived-index total for economies instead of the Graph 1000-row window', async () => {
-    metricsMock.getMetricTotals.mockResolvedValue({ deployedVerseCount: 5000, source: 'db' });
+    metricsMock.getMetricTotals.mockResolvedValue({ deployedVerseCount: 5000 });
     const metrics = await getHomeMetrics();
     expect(metrics.deployedVerseCount).toBe(5000);
     expect(graphMock.getDeployedVerseIds).not.toHaveBeenCalled();

@@ -11,7 +11,6 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 
 const state = vi.hoisted(() => ({
   claimAvailable: true,
-  lastBuild: null as { data: VerseTabData; options?: { accountMismatch?: boolean } } | null,
 }));
 
 vi.mock('../../components/verse/claim-center', () => ({
@@ -29,8 +28,7 @@ import {
 // The injected loader resolves panel data; the client builder mock surfaces the node each
 // fake loader produced, so these tests keep asserting VerseTabs' loading/cache contract.
 vi.mock('../../components/verse/verse-tab-client', () => ({
-  buildVerseTabPanelClient: (data: VerseTabData, options?: { accountMismatch?: boolean }) => {
-    state.lastBuild = { data, options };
+  buildVerseTabPanelClient: (data: VerseTabData) => {
     return (data as unknown as { __node?: ReactNode }).__node ?? null;
   },
 }));
@@ -57,7 +55,7 @@ window.ResizeObserver = ResizeObserverStub as unknown as typeof ResizeObserver;
 
 function setConnection(saveData: boolean): void {
   Object.defineProperty(window.navigator, 'connection', {
-    value: { saveData, effectiveType: saveData ? '4g' : '4g' },
+    value: { saveData, effectiveType: '4g' },
     configurable: true,
   });
 }
@@ -88,7 +86,6 @@ function StatefulPanel({ label }: { label: string }) {
 
 beforeEach(() => {
   state.claimAvailable = true;
-  state.lastBuild = null;
   setConnection(true); // disable background prefetch unless a test opts in
 });
 

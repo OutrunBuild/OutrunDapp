@@ -56,7 +56,6 @@ export const ACCOUNT_REASON_CODES = [
   'CAMPAIGN_ENDED',
   'NO_ACTIVE_CHAIN',
 ] as const;
-export type AccountReasonCode = (typeof ACCOUNT_REASON_CODES)[number];
 
 export function isAirdropErrorCode(value: string): value is AirdropErrorCode {
   return (AIRDROP_ERROR_CODES as readonly string[]).includes(value);

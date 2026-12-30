@@ -7,22 +7,20 @@ import { createElement } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render } from '@testing-library/react';
 
-vi.mock('next/link', () => ({
-  default: (props: Record<string, unknown>) => createElement('a', props),
-}));
-vi.mock('next/navigation', () => ({
-  usePathname: () => '/memeverse/explore',
-  useRouter: () => ({ replace: vi.fn(), prefetch: vi.fn(), push: vi.fn() }),
-}));
+import {
+  discoveryBrowserProps,
+  discoveryLinkMock,
+  discoveryNavigationMock,
+  installIntersectionObserverStub,
+} from '../support/discovery';
+import { sampleChains, sampleVerse } from '../support/verse';
 
-class StubObserver {
-  observe() {}
-  disconnect() {}
-}
-vi.stubGlobal('IntersectionObserver', StubObserver);
+vi.mock('next/link', () => discoveryLinkMock());
+vi.mock('next/navigation', () => discoveryNavigationMock());
+
+installIntersectionObserverStub();
 
 import { DiscoveryBrowser } from '../../components/discovery/discovery-browser';
-import { sampleChains, sampleVerse } from '../support/verse';
 
 afterEach(() => {
   cleanup();
@@ -33,26 +31,15 @@ type BrowserProps = Parameters<typeof DiscoveryBrowser>[0];
 const CHAIN_ID = sampleChains[0]!.chainId;
 
 function browserProps(overrides: Partial<BrowserProps> = {}): BrowserProps {
-  return {
-    locale: 'en',
-    verses: [sampleVerse({ id: '42', symbol: 'OMNI' })],
-    chains: sampleChains,
-    chainIds: [CHAIN_ID],
-    unavailableChainIds: [],
-    hasMore: false,
-    truncated: false,
-    initialPage: 1,
-    initialCursor: null,
-    nextCursor: null,
-    source: 'graph',
-    initialStage: 'genesis',
-    initialSort: 'createtime',
-    initialOrder: 'desc',
-    initialChain: String(CHAIN_ID),
-    initialMode: 'all',
-    initialQuery: 'doge',
-    ...overrides,
-  };
+  return discoveryBrowserProps(
+    {
+      verses: [sampleVerse({ id: '42', symbol: 'OMNI' })],
+      chainIds: [CHAIN_ID],
+      source: 'graph',
+      initialQuery: 'doge',
+    },
+    overrides,
+  );
 }
 
 function capNotice(container: HTMLElement) {

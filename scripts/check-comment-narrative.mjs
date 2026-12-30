@@ -37,11 +37,11 @@
 // Exit code: any FAIL = 1.
 
 import { existsSync, readFileSync } from 'node:fs';
-import { execFileSync } from 'node:child_process';
 import { join, dirname, extname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parse as parseCss } from 'postcss';
 import ts from 'typescript';
+import { listGitRepoFiles } from './repo-files.mjs';
 
 const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const EXEMPT_FILES = new Set([
@@ -67,12 +67,7 @@ const TEST_TITLE_RE = /\b(?:describe|it|test)(?:\.[A-Za-z]+)*\(\s*(['"`])([^'"`\
 // Tracked files plus untracked ones that are not ignored, so a comment is checked the moment its
 // file lands, before it is staged.
 function listRepoFiles() {
-  const out = execFileSync(
-    'git',
-    ['ls-files', '-z', '--cached', '--others', '--exclude-standard'],
-    { cwd: REPO_ROOT, encoding: 'utf8' },
-  );
-  return [...new Set(out.split('\0').filter(Boolean))].filter(
+  return listGitRepoFiles().filter(
     (f) =>
       SOURCE_EXTENSIONS.has(extname(f)) ||
       STYLE_EXTENSIONS.has(extname(f)) ||
@@ -317,9 +312,8 @@ function selfTest() {
     ],
     [
       'gate scripts are exempt (their comments name the words they forbid)',
-      [...EXEMPT_FILES].every(isExempt) &&
-        scanFile('scripts/check-design-docs.mjs', '// FAIL when a comment says user ruling\n')
-          .length === 0,
+      scanFile('scripts/check-design-docs.mjs', '// FAIL when a comment says user ruling\n')
+        .length === 0,
     ],
     [
       'every provenance word in one comment is reported',

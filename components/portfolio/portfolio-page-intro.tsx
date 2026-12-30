@@ -5,6 +5,7 @@ import Link from 'next/link'
 import type { Locale } from '@/lib/data/site-data'
 
 import { getCopy } from '../global/copy'
+import { PageIntro } from '../global/page-intro'
 import { localePath } from '../global/routes'
 
 /** Shared /portfolio page head: the title/sub block and the two header slots the connected
@@ -21,20 +22,11 @@ export function PortfolioPageIntro({
 }) {
   const copy = getCopy(locale).portfolio
   return (
-    <header className="page-intro">
-      <div>
-        <h1 className="ax-fault-title">
-          {copy.title}
-          <span className="ax-fault-title__chroma" data-dup={copy.title} aria-hidden="true" />
-          <span className="ax-fault-title__rip" data-dup={copy.title} aria-hidden="true" />
-        </h1>
-        <p>{copy.sub}</p>
-        <Link data-portfolio-airdrop-link href={localePath(locale, '/airdrop')}>
-          {copy.airdropCta}
-        </Link>
-        {signalStrip}
-      </div>
-      {hero}
-    </header>
+    <PageIntro title={copy.title} dup={copy.title} sub={copy.sub} aside={hero}>
+      <Link data-portfolio-airdrop-link href={localePath(locale, '/airdrop')}>
+        {copy.airdropCta}
+      </Link>
+      {signalStrip}
+    </PageIntro>
   )
 }

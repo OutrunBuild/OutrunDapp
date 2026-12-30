@@ -26,7 +26,7 @@ import {
   handleReferrerSplitUpdated,
   handleReferrerTierChanged,
 } from '../src/referral';
-import { CHAIN_ID, begin } from './helpers';
+import { CHAIN_ID, begin, scopedTestId } from './helpers';
 
 const REGISTRY = Address.fromString('0x00000000000000000000000000000000000000a9');
 const REFEREE = Address.fromString('0x15d34aaf54267db7d7c367839aaf71a00a2c6a65');
@@ -36,18 +36,6 @@ const UASSET = Address.fromString('0x0000000000000000000000000000000000000001');
 /** DAY0 — aligned boundaries like the other suites */
 const DAY0 = BigInt.fromString('1704067200');
 const AMOUNT = BigInt.fromString('500000000000000000');
-
-function scoped(prefix: string, event: ethereum.Event): string {
-  return (
-    CHAIN_ID +
-    '-' +
-    prefix +
-    '-' +
-    event.transaction.hash.toHexString() +
-    '-' +
-    event.logIndex.toString()
-  );
-}
 
 function accrue(logIndex: i32): ReferralRebateAccrued {
   const event = newTypedMockEventWithParams<ReferralRebateAccrued>([
@@ -79,7 +67,7 @@ function claim(): ReferralRebateClaimed {
 test('an accrued rebate is attributed to the referrer and referee with no recipient', () => {
   begin();
   const event = accrue(1);
-  const id = scoped('rebate-accrued', event);
+  const id = scopedTestId('rebate-accrued', event);
   assert.fieldEquals('ReferralRebate', id, 'kind', 'accrued');
   assert.fieldEquals('ReferralRebate', id, 'referrer', REFERRER.toHexString());
   assert.fieldEquals('ReferralRebate', id, 'referee', REFEREE.toHexString());
@@ -94,7 +82,7 @@ test('an accrued rebate is attributed to the referrer and referee with no recipi
 test('a claimed rebate names the recipient that received it', () => {
   begin();
   const event = claim();
-  const id = scoped('rebate-claimed', event);
+  const id = scopedTestId('rebate-claimed', event);
   assert.fieldEquals('ReferralRebate', id, 'kind', 'claimed');
   assert.fieldEquals('ReferralRebate', id, 'referrer', REFERRER.toHexString());
   assert.fieldEquals('ReferralRebate', id, 'recipient', RECIPIENT.toHexString());
@@ -151,7 +139,7 @@ test('discount, activity, tier change, and split update events are indexed', () 
   discount.block.timestamp = DAY0;
   discount.logIndex = BigInt.fromI32(10);
   handleRefereeDiscountApplied(discount);
-  assert.fieldEquals('ReferralDiscount', scoped('discount', discount), 'tier', '2');
+  assert.fieldEquals('ReferralDiscount', scopedTestId('discount', discount), 'tier', '2');
 
   const active = newTypedMockEventWithParams<RefereeActive>([
     new ethereum.EventParam('referee', ethereum.Value.fromAddress(REFEREE)),
@@ -178,7 +166,7 @@ test('discount, activity, tier change, and split update events are indexed', () 
   tier.block.timestamp = DAY0;
   tier.logIndex = BigInt.fromI32(11);
   handleReferrerTierChanged(tier);
-  assert.fieldEquals('ReferralTierChange', scoped('tier', tier), 'newTier', '2');
+  assert.fieldEquals('ReferralTierChange', scopedTestId('tier', tier), 'newTier', '2');
 
   const split = newTypedMockEventWithParams<ReferrerSplitUpdated>([
     new ethereum.EventParam('referrer', ethereum.Value.fromAddress(REFERRER)),
@@ -189,7 +177,7 @@ test('discount, activity, tier change, and split update events are indexed', () 
   split.block.timestamp = DAY0;
   split.logIndex = BigInt.fromI32(12);
   handleReferrerSplitUpdated(split);
-  assert.fieldEquals('ReferralSplitUpdate', scoped('split', split), 'newDiscountBps', '250');
+  assert.fieldEquals('ReferralSplitUpdate', scopedTestId('split', split), 'newDiscountBps', '250');
 });
 
 test('first trade without a referrer does not create a zero-address ReferralBinding', () => {

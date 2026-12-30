@@ -20,12 +20,13 @@ import {
   type SignedAuthorization as ViemSignedAuthorization,
 } from 'viem';
 
+import { walkErrorChain } from './error-chain';
 import { type SignedAuthorization, type Type4Ports, type UnsignedType4 } from './type4-pipeline';
 import { classifyWriteError } from './write-errors';
 
-export type Eip1193RequestFn = (args: { method: string; params?: unknown }) => Promise<unknown>;
+type Eip1193RequestFn = (args: { method: string; params?: unknown }) => Promise<unknown>;
 
-export type AuthorizationSigner = (
+type AuthorizationSigner = (
   req: { contractAddress: Hex; chainId: number; nonce: number; executor: 'self' },
   walletAddress: Hex,
 ) => Promise<SignedAuthorization>;
@@ -55,13 +56,11 @@ function authorizationListFor(
 
 /** Pull the deepest hex revert payload out of a call failure (viem nests it in cause). */
 export function extractRevertData(error: unknown): Hex | undefined {
-  let current: unknown = error;
-  for (let depth = 0; depth < 6 && current !== null && typeof current === 'object'; depth += 1) {
-    const data = (current as { data?: unknown }).data;
+  for (const entry of walkErrorChain(error, 6)) {
+    const data = entry.data;
     if (typeof data === 'string' && /^0x[0-9a-fA-F]*$/.test(data) && data.length >= 10) {
       return data as Hex;
     }
-    current = (current as { cause?: unknown }).cause;
   }
   return undefined;
 }
@@ -172,6 +171,15 @@ async function measureDelegatedGas(
   return high;
 }
 
+/** EIP-2028 calldata gas: 4 per zero byte, 16 per non-zero byte. */
+function calldataGas(data: Hex): bigint {
+  let gas = 0n;
+  for (let i = 2; i < data.length; i += 2) {
+    gas += data.slice(i, i + 2).toLowerCase() === '00' ? 4n : 16n;
+  }
+  return gas;
+}
+
 /**
  * Gas limit for a self-executed type-4 batch, shared by the send path and the in-app gas
  * preview so both quote the same number.
@@ -208,7 +216,7 @@ export async function resolveType4GasLimit(input: {
     ...(input.nonce != null ? { nonce: input.nonce } : {}),
   };
   const count = BigInt(input.authorizationCount ?? 0);
-  const intrinsic = 21_000n + 25_000n * count + 16n * BigInt((input.data.length - 2) / 2);
+  const intrinsic = 21_000n + 25_000n * count + calldataGas(input.data);
   const floor = intrinsic + 20_000n;
   let estimate: bigint | null = null;
   let estimateFailure: unknown = null;

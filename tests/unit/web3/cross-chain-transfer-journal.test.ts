@@ -383,10 +383,6 @@ describe('layerZeroScanTxUrl', () => {
   });
 });
 
-// Type-level guard: the record id is the source transaction hash, so a duplicate send can never
-// produce two records for one transfer.
-export type _RecordIdIsSrcHash = BridgeTransferRecord['id'] extends string ? true : never;
-
 describe('commitTransferJournal retirement', () => {
   it('drops expired records from disk instead of merging them back in', async () => {
     const seam = memoryStorage();

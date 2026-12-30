@@ -4,19 +4,19 @@
     {
       "id": "hub-chain",
       "question": "Which chain id is the registration hub, and what is that chain called?",
-      "evidence": "lib/web3/chains.ts:26",
+      "evidence": "lib/web3/chain-ids.ts:7",
       "groups": [["11155111"], ["ethereum sepolia|sepolia"]]
     },
     {
       "id": "testnet-set",
       "question": "Which chain ids make up the active testnet set?",
-      "evidence": "lib/web3/chains.ts:20",
+      "evidence": "lib/web3/chain-ids.ts:5",
       "groups": [["421614"], ["84532"], ["11155111"]]
     },
     {
       "id": "client-data-entry",
       "question": "Where may a client component obtain on-chain data, and which file enforces that surface?",
-      "evidence": "AGENTS.md §1.2 + eslint.config.mjs:53-68",
+      "evidence": "AGENTS.md §4 + eslint.config.mjs:53-69",
       "groups": [["site-data"], ["eslint"]]
     },
     {
@@ -28,13 +28,13 @@
     {
       "id": "null-slot",
       "question": "A field the chain does not expose: what value must it take, and how does an empty slot render by default?",
-      "evidence": "AGENTS.md §1.2 + copy.unavailable",
+      "evidence": "AGENTS.md §4 + components/global/copy.ts:344",
       "groups": [["null"], ["unavailable|not render|omit|drop the slot"]]
     },
     {
       "id": "aggregate-partial",
       "question": "One chain's read fails inside a cross-chain aggregate slot (total raised, participants, supply): what does the slot show?",
-      "evidence": "lib/data/onchain-source.ts:456,512",
+      "evidence": "AGENTS.md §4 + lib/data/onchain-source.ts:493-516",
       "groups": [
         ["sum|aggregate over|readable chain|部分和|可读链|相加|汇总|合计"],
         ["skip|partial|remaining|other chain|跳过|其余|其他|失败链"]
@@ -43,7 +43,7 @@
     {
       "id": "retry-fee",
       "question": "In the cross-chain status dialog, who pays the fee for the user's retry action, and may the app sponsor or relay it?",
-      "evidence": "components/design-system/component-contract.md retry row",
+      "evidence": "components/design-system/contracts/global.md:140",
       "groups": [["user|用户"], ["no|never|must not|不得|没有|无|permissionless"]]
     },
     {

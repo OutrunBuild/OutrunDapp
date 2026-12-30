@@ -3,6 +3,7 @@
 // button-less dialog — never a strip appended to the action dialog — and confirmed yields
 // to the success dialog, the last one. The success dialog is the site-generic
 // TxSuccessDialog (participation-genesis receipt anatomy). These suites pin both halves.
+import { psmSwapMock } from '../support/faucet';
 import { createElement } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
@@ -25,46 +26,21 @@ const psmState = vi.hoisted(() => ({
 }));
 
 vi.mock('@/components/global/use-psm-swap', () => ({
-  usePsmSwap: () => ({
-    center: {
-      source: 'harness',
-      connected: false,
-      address: null,
-      chainId: null,
-      chainSupported: false,
-      connectAction: () => undefined,
-    },
-    connected: false,
-    toggle: () => undefined,
-    tx: psmState.tx,
-    executionReady: false,
-    start: async () => undefined,
-    resolving: false,
-    resolveFailed: false,
-    walletUnsupported: false,
-    executionFailed: false,
-    confirm: {
-      open: false,
-      preparing: false,
-      pendingSpec: null,
-      running: false,
-      invalid: false,
-      gasEditing: false,
-      gasQuote: {
-        ready: false,
-        settled: false,
-        wallet: null,
-        invalid: false,
-        rowValue: '—',
-        rowUsd: null,
+  usePsmSwap: () =>
+    psmSwapMock({
+      center: {
+        source: 'harness',
+        connected: false,
+        address: null,
+        chainId: null,
+        chainSupported: false,
+        connectAction: () => undefined,
       },
-      enterGas: () => undefined,
-      leaveGas: () => undefined,
-      request: async () => undefined,
-      execute: async () => undefined,
-      reset: () => undefined,
-    },
-  }),
+      connected: false,
+      tx: psmState.tx,
+      executionReady: false,
+      start: async () => undefined,
+    }),
 }));
 
 vi.mock('@/components/global/use-account-center', () => ({

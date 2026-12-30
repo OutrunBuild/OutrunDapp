@@ -8,7 +8,7 @@ import { getCopy } from '../global/copy'
 
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 
-export type ReferralTabKey = 'transactions' | 'friends'
+type ReferralTabKey = 'transactions' | 'friends'
 
 /**
  * Referral history dual-tab container (industry-consensus tab pattern): reuses the .verse-tabs

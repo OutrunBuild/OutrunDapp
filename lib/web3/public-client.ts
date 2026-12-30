@@ -10,9 +10,6 @@ import { getChainConfig } from './chains';
 import { redactingTransport } from './redact';
 import { healthGatedTransport, shouldThrow } from './rpc-health';
 
-/** Re-export the transport wrapper for the tests that pin the redaction contract. */
-export { redactingTransport };
-
 const clients = new Map<number, PublicClient>();
 
 export function getPublicClient(chainId: number): PublicClient | null {

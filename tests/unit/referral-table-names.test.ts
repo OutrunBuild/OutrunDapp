@@ -9,7 +9,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, render, screen, within } from '@testing-library/react';
 
 import type { Referral } from '@/lib/data/site-data';
-import { FriendsPanel, TransactionsPanel } from '../../components/referral/referral-page';
+import { FriendsPanel, TransactionsPanel } from '../../components/referral/referral-history-panels';
 
 const NOW = Date.parse('2026-12-01T00:00:00.000Z');
 
@@ -19,7 +19,6 @@ const referral: Referral = {
   totalEarnedUsd: null,
   pendingUsd: null,
   friendsCount: 1,
-  earned: [],
   pending: [],
   transactions: [
     {

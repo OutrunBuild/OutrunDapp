@@ -23,7 +23,7 @@ import { changeStageCall } from '@/lib/web3/session-actions'
 
 import { getCopy } from '../global/copy'
 import { CtaBusyLabel, ctaBusyProps } from '../global/action-dialogs'
-import { formatCountdown } from '../global/signal-ui'
+import { deadlineTone, formatCountdown } from '../global/signal-ui'
 import { useAccountCenter } from '../global/use-account-center'
 import { useEnsureExecutionChain } from '../global/use-execution-chain'
 import { useTxCenter, type WriteSpec } from '../global/use-tx-center'
@@ -54,8 +54,8 @@ export function EndGenesisButton({
    *  `threshold`) and keeps this value when no chain-specific row applies */
   thresholdMet: boolean
   /** Min success threshold in uAsset units — the live verdict denominator over the
-   *  view-chain funds (meters' threshold is the same number); null = unread, so the server
-   *  verdict stands */
+   *  view-chain funds (meters' threshold is the same number); null = unread: a chain-scoped
+   *  verdict is false — the server thresholdMet stands only with no chain-specific source */
   threshold: number | null
   /** ISO timestamp; the non-Fast gate is wall clock against it. null = unrepresentable
    *  source timestamp (dirty row): no countdown, the on-chain gate still decides */
@@ -108,8 +108,8 @@ export function EndGenesisButton({
   // the deadline still surfaces. Urgency follows the shared <72h warning / <24h danger
   // bands; tone is data (the date is near), never glow.
   const remainingMs = canTrigger ? null : endsAtMs - now
-  const deadlineTone =
-    remainingMs == null ? null : remainingMs < 24 * 3_600_000 ? 'danger' : remainingMs < 72 * 3_600_000 ? 'warning' : null
+  const urgencyTone = deadlineTone(remainingMs)
+  const deadlineToneAttr = urgencyTone === 'normal' ? null : urgencyTone
   // Whenever the button is triggerable the outcome is determined (met→Locked, missed→
   // Refund), so the plain label — and the dialog title — name the stage being entered;
   // while gated the outcome is still open, so the hover title stays generic.
@@ -212,7 +212,7 @@ export function EndGenesisButton({
         <Button
           variant="outline"
           className="advance-countdown"
-          data-tone={deadlineTone ?? undefined}
+          data-tone={deadlineToneAttr ?? undefined}
           {...ctaBusyProps(advanceBusy)}
           disabled={!advanceBusy && (!canTrigger || tx.running || confirm.open)}
           // Busy keeps the button clickable (it stays lit), so the click is ignored here:
@@ -236,7 +236,7 @@ export function EndGenesisButton({
         <Button
           variant="outline"
           className="advance-countdown"
-          data-tone={deadlineTone ?? undefined}
+          data-tone={deadlineToneAttr ?? undefined}
           disabled={center.source !== 'real'}
           onClick={center.source === 'real' ? toggle : undefined}
           title={actionLabel}

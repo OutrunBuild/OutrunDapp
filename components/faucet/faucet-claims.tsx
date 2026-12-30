@@ -8,8 +8,10 @@
  * counted down every second by wall clock (same semantics as the vault RedeemCountdown: a
  * display-only tick, not an on-chain write), flips to Ready at 0; mechanism = once per 24h per token.
  * In-row Claim and the connected Batch Claim are real writes on onchain
- * builds: a connected tap goes straight to the wallet popup (`executeDirect`
- * direct EOA call — Faucet.claim / batchClaim; no review panel), and per-row claimability comes from lastClaimed storage-slot reads
+ * builds: a connected tap stages the claim; external wallets skip the site dialog and
+ * run the direct EOA call (`executeDirect` — Faucet.claim / batchClaim), while embedded
+ * wallets confirm through `TxConfirmDialog`; per-row claimability comes from lastClaimed
+ * storage-slot reads
  * (pure eth_getStorageAt, no wallet simulation); a claim re-reads only the rows it
  * touched, so untouched countdowns never flash or re-fetch.
  * Signed-out gate: the page keeps its normal anatomy — no
@@ -37,7 +39,7 @@ import { faucetBatchClaimCall, faucetClaimCall } from '@/lib/web3/session-action
 import { erc20ReadAbi } from '@/lib/web3/abis'
 import { keccak256, pad, toHex, type Hex } from 'viem'
 import { FieldError } from '@/components/ui/field'
-import { TokenIconMark, hasTokenIcon } from '../global/token-icons'
+import { TokenGlyph, TokenIconMark } from '../global/token-icons'
 import { Button } from '@/components/ui/button'
 
 import { FaucetSwapDialog } from './faucet-swap-dialog'
@@ -117,6 +119,9 @@ export function FaucetClaims({ locale, faucet }: { locale: Locale; faucet: Fauce
   // Installed by the probe effect below: re-reads the given symbols through the provider
   // captured for the current account/chain.
   const probeRef = useRef<((symbols: readonly string[]) => Promise<void>) | null>(null)
+  // Account+chain the probe effect currently serves; a pending claim's late outcome must
+  // not write an optimistic cooldown into a different account's rows.
+  const scopeRef = useRef<string | null>(null)
 
   // Faucet symbols → test-token deployment keys.
   const tokenKey = (symbol: string): string | null => {
@@ -134,34 +139,32 @@ export function FaucetClaims({ locale, faucet }: { locale: Locale; faucet: Fauce
   // connector.getProvider() registration re-reads instead of leaving rows unprobed.
   const activeProvider = useActiveEip1193Provider()
   useEffect(() => {
-    if (center.source !== 'real' || !connected || pageChainId == null || center.address == null) {
+    const resetProbe = () => {
       setReadyAt({})
       setProbeFailed(new Set())
       probeRef.current = null
+      scopeRef.current = null
+    }
+    if (center.source !== 'real' || !connected || pageChainId == null || center.address == null) {
+      resetProbe()
       return
     }
     const chainId = executionChainId(pageChainId)
     const eoa = center.address as Hex
     const resolved = getClientChainConfig(chainId)
     if (resolved.status !== 'ok' || resolved.config.contracts.status !== 'deployed') {
-      setReadyAt({})
-      setProbeFailed(new Set())
-      probeRef.current = null
+      resetProbe()
       return
     }
     const browserClient = getBrowserReadClient(chainId)
     if (!browserClient) {
-      setReadyAt({})
-      setProbeFailed(new Set())
-      probeRef.current = null
+      resetProbe()
       return
     }
     const contracts = resolved.config.contracts.addresses
     const faucetAddr = contracts.Faucet as Hex | undefined
     if (!faucetAddr) {
-      setReadyAt({})
-      setProbeFailed(new Set())
-      probeRef.current = null
+      resetProbe()
       return
     }
     let cancelled = false
@@ -224,12 +227,19 @@ export function FaucetClaims({ locale, faucet }: { locale: Locale; faucet: Fauce
       setReadyAt((prev) => {
         const next = { ...prev }
         for (const { symbol, ready, failed } of probed) {
-          if (!failed) next[symbol] = ready
+          if (failed) continue
+          const known = next[symbol]
+          // pages.md:62: lastClaimed only moves forward on-chain and the confirmed-claim
+          // optimistic deadline is its lower bound, so a lagging block returning 0/an old
+          // stamp merges monotonically and never regresses a known deadline back to Ready.
+          next[symbol] = typeof known === 'number' ? Math.max(known, ready ?? known) : ready
         }
         return next
       })
     }
     probeRef.current = read
+    const scope = `${eoa.toLowerCase()}:${chainId}`
+    scopeRef.current = scope
     // Full reset + full read: no stale clickable row survives an account/chain/provider change.
     setReadyAt({})
     setProbeFailed(new Set())
@@ -237,6 +247,7 @@ export function FaucetClaims({ locale, faucet }: { locale: Locale; faucet: Fauce
     return () => {
       cancelled = true
       probeRef.current = null
+      if (scopeRef.current === scope) scopeRef.current = null
     }
   }, [center.source, connected, pageChainId, center.address, faucet.tokens, activeProvider])
   const hasCooldown = faucet.tokens.some(
@@ -271,7 +282,7 @@ export function FaucetClaims({ locale, faucet }: { locale: Locale; faucet: Fauce
     const provider = activeProvider ?? getActiveEip1193Provider()
     const eoa = center.address as Hex | null
     const chainId = executionChainId(pageChainId)
-    if (!provider || !eoa || chainId == null) {
+    if (!provider || !eoa) {
       setResolveFailed(true)
       return
     }
@@ -330,8 +341,8 @@ export function FaucetClaims({ locale, faucet }: { locale: Locale; faucet: Fauce
           ),
         )
       })()
-      // No review panel (§29): faucet claims fire straight at the wallet popup.
-      // The review object below is a state-machine anchor only (never rendered).
+      // External wallets skip the site dialog and execute directly; embedded wallets confirm
+      // through TxConfirmDialog, which renders the review card below.
       const { target, callData } =
         tokens.length === 1
           ? faucetClaimCall(faucetAddr, tokens[0]!.addr)
@@ -365,9 +376,13 @@ export function FaucetClaims({ locale, faucet }: { locale: Locale; faucet: Fauce
       // so a finally-side probe would read pre-claim storage and the row would stay Ready
       // forever. onOutcome fires after the run settles on both wallet routes; only a
       // confirmed claim changed lastClaimed.
+      const claimScope = `${eoa.toLowerCase()}:${chainId}`
       await confirm.request(spec, {
         onOutcome: (outcome) => {
           if (outcome !== 'confirmed') return
+          // A late outcome after an account/chain switch belongs to the previous scope:
+          // touching the new rows would lock or re-read the wrong account.
+          if (scopeRef.current !== claimScope) return
           // Re-read ONLY the rows this attempt touched: untouched rows keep their countdown,
           // and the touched rows stay locked while their read is in flight (no double-tap).
           setRefreshing((prev) => {
@@ -382,8 +397,20 @@ export function FaucetClaims({ locale, faucet }: { locale: Locale; faucet: Fauce
               return next
             })
           const probe = probeRef.current
-          if (probe) void probe(symbols).catch(() => undefined).finally(releaseRefresh)
-          else releaseRefresh()
+          if (probe) {
+            // pages.md:62: the confirmed receipt writes an optimistic cooldown now+24h for
+            // the touched rows immediately, locking Claim before the lastClaimed re-read.
+            const optimisticReadyAt = Date.now() + FAUCET_COOLDOWN_S * 1000
+            setReadyAt((prev) => {
+              const next = { ...prev }
+              for (const symbol of symbols) {
+                const known = next[symbol]
+                next[symbol] = Math.max(typeof known === 'number' ? known : 0, optimisticReadyAt)
+              }
+              return next
+            })
+            void probe(symbols).catch(() => undefined).finally(releaseRefresh)
+          } else releaseRefresh()
         },
       })
     } catch {
@@ -420,13 +447,7 @@ export function FaucetClaims({ locale, faucet }: { locale: Locale; faucet: Fauce
           const liveMs = ready != null ? Math.max(0, ready - Date.now()) : undefined
           return (
             <div className="pf-claim-row" key={token.symbol}>
-              {hasTokenIcon(token.symbol) ? (
-                <TokenIconMark symbol={token.symbol} size={28} aria-hidden="true" />
-              ) : (
-                <span className="token-select__badge" aria-hidden="true">
-                  {token.symbol.slice(0, 2)}
-                </span>
-              )}
+              <TokenGlyph symbol={token.symbol} size={28} />
               <div className="pf-claim-row__id">
                 <strong>{token.symbol}</strong>
                 <span>{token.name}</span>

@@ -11,9 +11,9 @@
 // under a cross-tab Web Lock: merge-by-id alone cannot make two tabs' interleaved
 // load/setItem sequences atomic.
 import type { Hex } from 'viem';
-import { padHex } from 'viem';
 
-import { parsePacketsFromReceiptLogs, type LzPacket } from './lz-packet';
+import { safeLocalStorage } from './browser-storage';
+import { findPacketsByLane, type LzPacket } from './lz-packet';
 import { parseErc20TransferTotals, type ReceiptLogView } from './transfer-receipt';
 
 export type TransferTokenKind = 'uasset' | 'credit';
@@ -69,11 +69,7 @@ export function findBridgePacket(
   logs: readonly ReceiptLogView[] | null,
   match: { sender: Hex; dstEid: number },
 ): LzPacket | null {
-  const sender = padHex(match.sender, { size: 32 }).toLowerCase();
-  const packet = parsePacketsFromReceiptLogs(logs ?? []).find(
-    (candidate) => candidate.sender.toLowerCase() === sender && candidate.dstEid === match.dstEid,
-  );
-  return packet ?? null;
+  return findPacketsByLane(logs, match)[0] ?? null;
 }
 
 /** The send shape a dialog hands over at source-chain confirmation. */
@@ -246,16 +242,6 @@ export function parseTransferJournal(raw: string | null): BridgeTransferRecord[]
   return parsed.records
     .map(parseTransferRecord)
     .filter((record): record is BridgeTransferRecord => record !== null);
-}
-
-/** The browser's localStorage, or null when it is absent (SSR, privacy mode). */
-function safeLocalStorage(): Storage | null {
-  try {
-    return (globalThis as { localStorage?: Storage }).localStorage ?? null;
-  } catch {
-    // Privacy modes can throw on access itself.
-    return null;
-  }
 }
 
 export function loadTransferJournal(storage?: Pick<Storage, 'getItem'>): BridgeTransferRecord[] {

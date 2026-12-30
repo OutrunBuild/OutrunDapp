@@ -12,10 +12,10 @@ set -euo pipefail
 repo_root="$(git rev-parse --show-toplevel)"
 cd "$repo_root"
 
-# Push-range checks (reading the hook's stdin, ref lines). Integration reminder (AGENTS.md §9.3):
+# Push-range checks (reading the hook's stdin, ref lines). Integration reminder (AGENTS.md §9):
 # tests/integration is ANVIL_URL-gated and is not part of the gates below, so a push touching the
 # write-path surfaces or the lockfile names the mandatory run and asks for a confirmation before the
-# heavy gates spend their minutes. Dependency audit gate (AGENTS.md §7.2): a push touching the
+# heavy gates spend their minutes. Dependency audit gate (AGENTS.md §1): a push touching the
 # dependency surface runs scripts/check-dependency-audit.mjs first and aborts the push when it fails.
 bash scripts/push-range-checks.sh
 

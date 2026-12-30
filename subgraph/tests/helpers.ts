@@ -8,9 +8,15 @@ import {
   RedeemRequest,
   Withdraw,
 } from '../generated/templates/MemecoinYieldVault/MemecoinYieldVault';
-import { DeployYieldVault } from '../generated/ProxyDeployer/ProxyDeployer';
+import {
+  DeployGovernorAndIncentivizer,
+  DeployYieldVault,
+} from '../generated/ProxyDeployer/ProxyDeployer';
 import { Verse } from '../generated/schema';
-import { handleDeployYieldVault } from '../src/governance-deploy';
+import {
+  handleDeployGovernorAndIncentivizer,
+  handleDeployYieldVault,
+} from '../src/governance-deploy';
 import {
   handleVaultAccumulateYields,
   handleVaultDelegateChanged,
@@ -19,14 +25,24 @@ import {
   handleVaultWithdraw,
 } from '../src/tokens';
 import { Address, BigInt, Bytes, ethereum } from '@graphprotocol/graph-ts';
-import { clearStore, dataSourceMock, newTypedMockEventWithParams } from 'matchstick-as/assembly/index';
+import {
+  clearStore,
+  dataSourceMock,
+  newTypedMockEventWithParams,
+} from 'matchstick-as/assembly/index';
 import { chainIdInt } from '../src/utils';
 
 export const VEE_ID = BigInt.fromI32(9201);
 export const VEE2_ID = BigInt.fromI32(9202);
-export const VAULT = Address.fromBytes(Bytes.fromHexString('0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266'));
-export const VAULT2 = Address.fromBytes(Bytes.fromHexString('0x59b670e9fa9d0a427751af201d676719a970851b'));
-export const YIELD_SOURCE = Address.fromBytes(Bytes.fromHexString('0x3c44cdddb6a900fa2b585dd299e03d12fa4293bc'));
+export const VAULT = Address.fromBytes(
+  Bytes.fromHexString('0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266'),
+);
+export const VAULT2 = Address.fromBytes(
+  Bytes.fromHexString('0x59b670e9fa9d0a427751af201d676719a970851b'),
+);
+export const YIELD_SOURCE = Address.fromBytes(
+  Bytes.fromHexString('0x3c44cdddb6a900fa2b585dd299e03d12fa4293bc'),
+);
 /** DAY0 — aligned to both the hour and the day boundary */
 export const DAY0 = BigInt.fromString('1704067200');
 export const HOUR = BigInt.fromI32(3600);
@@ -49,10 +65,58 @@ export function vaultIdOf(vault: Address): string {
   return CHAIN_ID + '-' + vault.toHexString();
 }
 
+/** Test-side scoped-id oracle: {chainId}-{scope}-{txHash}-{logIndex}. Keeps the id format pinned
+ *  independently of production scopedId. */
+export function scopedTestId(scope: string, event: ethereum.Event): string {
+  return (
+    CHAIN_ID +
+    '-' +
+    scope +
+    '-' +
+    event.transaction.hash.toHexString() +
+    '-' +
+    event.logIndex.toString()
+  );
+}
+
 /** Store reset + network pin — every suite starts each test with it. */
 export function begin(): void {
   clearStore();
   dataSourceMock.setNetwork(NETWORK);
+}
+
+/** Builds a typed mock event, stamps address/timestamp/logIndex, fires `handler` and returns
+ *  the event for the suite's assertions. */
+export function fireTypedEvent<T>(
+  params: ethereum.EventParam[],
+  address: Address,
+  at: BigInt,
+  logIndex: i32,
+  handler: (event: T) => void,
+): T {
+  const event = newTypedMockEventWithParams<T>(params);
+  const e = changetype<ethereum.Event>(event);
+  e.address = address;
+  e.block.timestamp = at;
+  e.logIndex = BigInt.fromI32(logIndex);
+  handler(event);
+  return event;
+}
+
+const DEPLOYER = Address.fromString('0x00000000000000000000000000000000000000d3');
+const GOVERNOR = Address.fromString('0x00000000000000000000000000000000000000a1');
+const INCENTIVIZER = Address.fromString('0x00000000000000000000000000000000000000a2');
+
+/** Fires DeployGovernorAndIncentivizer for VEE_ID (the shared governance deployment fixture). */
+export function deployGovernance(): void {
+  const event = newTypedMockEventWithParams<DeployGovernorAndIncentivizer>([
+    new ethereum.EventParam('uniqueId', ethereum.Value.fromUnsignedBigInt(VEE_ID)),
+    new ethereum.EventParam('governor', ethereum.Value.fromAddress(GOVERNOR)),
+    new ethereum.EventParam('incentivizer', ethereum.Value.fromAddress(INCENTIVIZER)),
+  ]);
+  event.address = DEPLOYER;
+  event.block.timestamp = DAY0;
+  handleDeployGovernorAndIncentivizer(event);
 }
 
 export function seedVerse(verseId: BigInt): void {
@@ -61,7 +125,9 @@ export function seedVerse(verseId: BigInt): void {
   verse.verseId = verseId;
   verse.name = 'Test';
   verse.symbol = 'TST';
-  verse.uAsset = Address.fromBytes(Bytes.fromHexString('0x0000000000000000000000000000000000000001'));
+  verse.uAsset = Address.fromBytes(
+    Bytes.fromHexString('0x0000000000000000000000000000000000000001'),
+  );
   verse.stage = 'locked';
   verse.flashGenesis = false;
   verse.endTime = BigInt.fromI32(0);
@@ -81,30 +147,48 @@ export function seedVerse(verseId: BigInt): void {
   verse.save();
 }
 
+/** Builds a typed mock vault event with the suite's block-number rule (at / 2), stamps it, and
+ *  fires `handler`. */
+function stampAndFire<T>(
+  params: ethereum.EventParam[],
+  address: Address,
+  at: BigInt,
+  handler: (event: T) => void,
+): void {
+  const event = newTypedMockEventWithParams<T>(params);
+  const e = changetype<ethereum.Event>(event);
+  e.address = address;
+  e.block.timestamp = at;
+  e.block.number = at.div(BigInt.fromI32(2));
+  handler(event);
+}
+
 /** Fires DeployYieldVault for `verseId`; the handler creates the Vault hot row and instantiates
  *  the MemecoinYieldVault template (the accrual handler's datasource). */
 export function deployVault(verseId: BigInt, vault: Address, at: BigInt): void {
-  const event = newTypedMockEventWithParams<DeployYieldVault>([
-    new ethereum.EventParam('uniqueId', ethereum.Value.fromUnsignedBigInt(verseId)),
-    new ethereum.EventParam('yieldVault', ethereum.Value.fromAddress(vault)),
-  ]);
-  event.address = Address.fromBytes(Bytes.fromHexString('0x00000000000000000000000000000000000000d3'));
-  event.block.timestamp = at;
-  event.block.number = at.div(BigInt.fromI32(2));
-  handleDeployYieldVault(event);
+  stampAndFire<DeployYieldVault>(
+    [
+      new ethereum.EventParam('uniqueId', ethereum.Value.fromUnsignedBigInt(verseId)),
+      new ethereum.EventParam('yieldVault', ethereum.Value.fromAddress(vault)),
+    ],
+    Address.fromBytes(Bytes.fromHexString('0x00000000000000000000000000000000000000d3')),
+    at,
+    handleDeployYieldVault,
+  );
 }
 
 /** Fires AccumulateYields on `vault` (post-accrual `rate`, credited `amount`) at timestamp `at`. */
 export function accrue(vault: Address, rate: BigInt, amount: BigInt, at: BigInt): void {
-  const event = newTypedMockEventWithParams<AccumulateYields>([
-    new ethereum.EventParam('yieldSource', ethereum.Value.fromAddress(YIELD_SOURCE)),
-    new ethereum.EventParam('yield', ethereum.Value.fromUnsignedBigInt(amount)),
-    new ethereum.EventParam('exchangeRate', ethereum.Value.fromUnsignedBigInt(rate)),
-  ]);
-  event.address = vault;
-  event.block.timestamp = at;
-  event.block.number = at.div(BigInt.fromI32(2));
-  handleVaultAccumulateYields(event);
+  stampAndFire<AccumulateYields>(
+    [
+      new ethereum.EventParam('yieldSource', ethereum.Value.fromAddress(YIELD_SOURCE)),
+      new ethereum.EventParam('yield', ethereum.Value.fromUnsignedBigInt(amount)),
+      new ethereum.EventParam('exchangeRate', ethereum.Value.fromUnsignedBigInt(rate)),
+    ],
+    vault,
+    at,
+    handleVaultAccumulateYields,
+  );
 }
 
 /** Bucket id for an accrual at timestamp `at` on `vault` (hour scope). */
@@ -121,54 +205,58 @@ export function dayBucketId(vault: Address, at: BigInt): string {
 // is piecewise constant — deposits and redeem requests mint/burn at the current rate) ---
 
 export function depositEvent(vault: Address, assets: BigInt, shares: BigInt, at: BigInt): void {
-  const event = newTypedMockEventWithParams<Deposit>([
-    new ethereum.EventParam('sender', ethereum.Value.fromAddress(YIELD_SOURCE)),
-    new ethereum.EventParam('owner', ethereum.Value.fromAddress(YIELD_SOURCE)),
-    new ethereum.EventParam('assets', ethereum.Value.fromUnsignedBigInt(assets)),
-    new ethereum.EventParam('shares', ethereum.Value.fromUnsignedBigInt(shares)),
-  ]);
-  event.address = vault;
-  event.block.timestamp = at;
-  event.block.number = at.div(BigInt.fromI32(2));
-  handleVaultDeposit(event);
+  stampAndFire<Deposit>(
+    [
+      new ethereum.EventParam('sender', ethereum.Value.fromAddress(YIELD_SOURCE)),
+      new ethereum.EventParam('owner', ethereum.Value.fromAddress(YIELD_SOURCE)),
+      new ethereum.EventParam('assets', ethereum.Value.fromUnsignedBigInt(assets)),
+      new ethereum.EventParam('shares', ethereum.Value.fromUnsignedBigInt(shares)),
+    ],
+    vault,
+    at,
+    handleVaultDeposit,
+  );
 }
 
 export function withdrawEvent(vault: Address, assets: BigInt, shares: BigInt, at: BigInt): void {
-  const event = newTypedMockEventWithParams<Withdraw>([
-    new ethereum.EventParam('sender', ethereum.Value.fromAddress(YIELD_SOURCE)),
-    new ethereum.EventParam('receiver', ethereum.Value.fromAddress(YIELD_SOURCE)),
-    new ethereum.EventParam('owner', ethereum.Value.fromAddress(YIELD_SOURCE)),
-    new ethereum.EventParam('assets', ethereum.Value.fromUnsignedBigInt(assets)),
-    new ethereum.EventParam('shares', ethereum.Value.fromUnsignedBigInt(shares)),
-  ]);
-  event.address = vault;
-  event.block.timestamp = at;
-  event.block.number = at.div(BigInt.fromI32(2));
-  handleVaultWithdraw(event);
+  stampAndFire<Withdraw>(
+    [
+      new ethereum.EventParam('sender', ethereum.Value.fromAddress(YIELD_SOURCE)),
+      new ethereum.EventParam('receiver', ethereum.Value.fromAddress(YIELD_SOURCE)),
+      new ethereum.EventParam('owner', ethereum.Value.fromAddress(YIELD_SOURCE)),
+      new ethereum.EventParam('assets', ethereum.Value.fromUnsignedBigInt(assets)),
+      new ethereum.EventParam('shares', ethereum.Value.fromUnsignedBigInt(shares)),
+    ],
+    vault,
+    at,
+    handleVaultWithdraw,
+  );
 }
 
 export function redeemRequestEvent(vault: Address, lockedAssets: BigInt, at: BigInt): void {
-  const event = newTypedMockEventWithParams<RedeemRequest>([
-    new ethereum.EventParam('controller', ethereum.Value.fromAddress(YIELD_SOURCE)),
-    new ethereum.EventParam('owner', ethereum.Value.fromAddress(YIELD_SOURCE)),
-    new ethereum.EventParam('sender', ethereum.Value.fromAddress(YIELD_SOURCE)),
-    new ethereum.EventParam('shares', ethereum.Value.fromUnsignedBigInt(lockedAssets)),
-    new ethereum.EventParam('lockedAssets', ethereum.Value.fromUnsignedBigInt(lockedAssets)),
-  ]);
-  event.address = vault;
-  event.block.timestamp = at;
-  event.block.number = at.div(BigInt.fromI32(2));
-  handleVaultRedeemRequest(event);
+  stampAndFire<RedeemRequest>(
+    [
+      new ethereum.EventParam('controller', ethereum.Value.fromAddress(YIELD_SOURCE)),
+      new ethereum.EventParam('owner', ethereum.Value.fromAddress(YIELD_SOURCE)),
+      new ethereum.EventParam('sender', ethereum.Value.fromAddress(YIELD_SOURCE)),
+      new ethereum.EventParam('shares', ethereum.Value.fromUnsignedBigInt(lockedAssets)),
+      new ethereum.EventParam('lockedAssets', ethereum.Value.fromUnsignedBigInt(lockedAssets)),
+    ],
+    vault,
+    at,
+    handleVaultRedeemRequest,
+  );
 }
 
 export function delegateEvent(vault: Address, at: BigInt): void {
-  const event = newTypedMockEventWithParams<DelegateChanged>([
-    new ethereum.EventParam('delegator', ethereum.Value.fromAddress(YIELD_SOURCE)),
-    new ethereum.EventParam('fromDelegate', ethereum.Value.fromAddress(VAULT2)),
-    new ethereum.EventParam('toDelegate', ethereum.Value.fromAddress(VAULT)),
-  ]);
-  event.address = vault;
-  event.block.timestamp = at;
-  event.block.number = at.div(BigInt.fromI32(2));
-  handleVaultDelegateChanged(event);
+  stampAndFire<DelegateChanged>(
+    [
+      new ethereum.EventParam('delegator', ethereum.Value.fromAddress(YIELD_SOURCE)),
+      new ethereum.EventParam('fromDelegate', ethereum.Value.fromAddress(VAULT2)),
+      new ethereum.EventParam('toDelegate', ethereum.Value.fromAddress(VAULT)),
+    ],
+    vault,
+    at,
+    handleVaultDelegateChanged,
+  );
 }

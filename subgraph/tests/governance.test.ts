@@ -5,9 +5,13 @@
 // that reverse map are what is pinned here.
 // Assertion style note: single-assert statements (AssemblyScript 0.19 crashes on compound
 // boolean expressions mixing loose null comparisons — the cdp suite's conservative shape).
-import { assert, createMockedFunction, newTypedMockEventWithParams, test } from 'matchstick-as/assembly/index';
+import {
+  assert,
+  createMockedFunction,
+  newTypedMockEventWithParams,
+  test,
+} from 'matchstick-as/assembly/index';
 import { Address, BigInt, Bytes, ethereum } from '@graphprotocol/graph-ts';
-import { DeployGovernorAndIncentivizer } from '../generated/ProxyDeployer/ProxyDeployer';
 import {
   ProposalCanceled,
   ProposalCreated,
@@ -27,7 +31,6 @@ import {
   GovernanceRewardClaim,
   TreasuryActivity,
 } from '../generated/schema';
-import { handleDeployGovernorAndIncentivizer } from '../src/governance-deploy';
 import {
   handleCycleFinalized,
   handleCycleStarted,
@@ -39,9 +42,8 @@ import {
   handleTreasuryIncome,
   handleVoteCast,
 } from '../src/governance';
-import { CHAIN_ID, VEE_ID, begin, seedVerse } from './helpers';
+import { CHAIN_ID, VEE_ID, begin, deployGovernance, scopedTestId, seedVerse } from './helpers';
 
-const DEPLOYER = Address.fromString('0x00000000000000000000000000000000000000d3');
 const GOVERNOR = Address.fromString('0x00000000000000000000000000000000000000a1');
 const INCENTIVIZER = Address.fromString('0x00000000000000000000000000000000000000a2');
 const PROPOSER = Address.fromString('0x70997970c51812dc3a010235711629d1188c9218');
@@ -66,38 +68,20 @@ function cycleRowId(): string {
   return CHAIN_ID + '-' + INCENTIVIZER.toHexString() + '-' + CYCLE_ID.toString();
 }
 
-/** {chainId}-{scope}-{txHash}-{logIndex}: the id every event-scoped row is keyed by. */
-function scoped(scope: string, event: ethereum.Event): string {
-  return (
-    CHAIN_ID +
-    '-' +
-    scope +
-    '-' +
-    event.transaction.hash.toHexString() +
-    '-' +
-    event.logIndex.toString()
-  );
-}
-
-function deployGovernance(): void {
-  const event = newTypedMockEventWithParams<DeployGovernorAndIncentivizer>([
-    new ethereum.EventParam('uniqueId', ethereum.Value.fromUnsignedBigInt(VEE_ID)),
-    new ethereum.EventParam('governor', ethereum.Value.fromAddress(GOVERNOR)),
-    new ethereum.EventParam('incentivizer', ethereum.Value.fromAddress(INCENTIVIZER)),
-  ]);
-  event.address = DEPLOYER;
-  event.block.timestamp = DAY0;
-  handleDeployGovernorAndIncentivizer(event);
-}
-
 function proposalCreated(): void {
   const event = newTypedMockEventWithParams<ProposalCreated>([
     new ethereum.EventParam('proposalId', ethereum.Value.fromUnsignedBigInt(PROPOSAL_ID)),
     new ethereum.EventParam('proposer', ethereum.Value.fromAddress(PROPOSER)),
     new ethereum.EventParam('targets', ethereum.Value.fromAddressArray([GOVERNOR])),
     new ethereum.EventParam('values', ethereum.Value.fromUnsignedBigIntArray([BigInt.fromI32(0)])),
-    new ethereum.EventParam('signatures', ethereum.Value.fromStringArray(['transfer(address,uint256)'])),
-    new ethereum.EventParam('calldatas', ethereum.Value.fromBytesArray([Bytes.fromHexString('0x00')])),
+    new ethereum.EventParam(
+      'signatures',
+      ethereum.Value.fromStringArray(['transfer(address,uint256)']),
+    ),
+    new ethereum.EventParam(
+      'calldatas',
+      ethereum.Value.fromBytesArray([Bytes.fromHexString('0x00')]),
+    ),
     new ethereum.EventParam('voteStart', ethereum.Value.fromUnsignedBigInt(DAY0)),
     new ethereum.EventParam('voteEnd', ethereum.Value.fromUnsignedBigInt(DAY0.plus(HOUR))),
     new ethereum.EventParam('description', ethereum.Value.fromString('fund the treasury')),
@@ -165,7 +149,10 @@ function cycleStarted(): void {
 function cycleFinalized(): void {
   const event = newTypedMockEventWithParams<CycleFinalized>([
     new ethereum.EventParam('cycleId', ethereum.Value.fromUnsignedBigInt(CYCLE_ID)),
-    new ethereum.EventParam('endTime', ethereum.Value.fromUnsignedBigInt(DAY0.plus(HOUR.times(BigInt.fromI32(2))))),
+    new ethereum.EventParam(
+      'endTime',
+      ethereum.Value.fromUnsignedBigInt(DAY0.plus(HOUR.times(BigInt.fromI32(2)))),
+    ),
     new ethereum.EventParam('treasuryTokens', ethereum.Value.fromAddressArray([REWARD_TOKEN])),
     new ethereum.EventParam('balances', ethereum.Value.fromUnsignedBigIntArray([ONE_E18])),
     new ethereum.EventParam('rewardTokens', ethereum.Value.fromAddressArray([REWARD_TOKEN])),
@@ -209,7 +196,12 @@ test('deploying governance attaches governor and incentivizer to the verse and r
   deployGovernance();
   assert.fieldEquals('Verse', verseRowId(), 'governor', GOVERNOR.toHexString());
   assert.fieldEquals('Verse', verseRowId(), 'incentivizer', INCENTIVIZER.toHexString());
-  assert.fieldEquals('GovernorDeployment', CHAIN_ID + '-' + INCENTIVIZER.toHexString(), 'verseId', VEE_ID.toString());
+  assert.fieldEquals(
+    'GovernorDeployment',
+    CHAIN_ID + '-' + INCENTIVIZER.toHexString(),
+    'verseId',
+    VEE_ID.toString(),
+  );
 });
 
 // --- proposal lifecycle: the governance card reads `status` --------------------------------
@@ -232,7 +224,12 @@ test('a queued proposal records its eta, and executing it clears the eta', () =>
   proposalCreated();
   proposalQueued();
   assert.fieldEquals('GovernanceProposal', proposalRowId(), 'status', 'queued');
-  assert.fieldEquals('GovernanceProposal', proposalRowId(), 'etaSeconds', DAY0.plus(HOUR).toString());
+  assert.fieldEquals(
+    'GovernanceProposal',
+    proposalRowId(),
+    'etaSeconds',
+    DAY0.plus(HOUR).toString(),
+  );
   proposalExecuted();
   assert.fieldEquals('GovernanceProposal', proposalRowId(), 'status', 'executed');
   const row = GovernanceProposal.load(proposalRowId());
@@ -279,7 +276,12 @@ test('a cycle starts in the started state and finalizes with its reward table', 
   assert.fieldEquals('GovernanceCycle', cycleRowId(), 'status', 'finalized');
   // CycleFinalized carries no startTime: the window opener written by CycleStarted survives it.
   assert.fieldEquals('GovernanceCycle', cycleRowId(), 'startTime', DAY0.toString());
-  assert.fieldEquals('GovernanceCycle', cycleRowId(), 'endTime', DAY0.plus(HOUR.times(BigInt.fromI32(2))).toString());
+  assert.fieldEquals(
+    'GovernanceCycle',
+    cycleRowId(),
+    'endTime',
+    DAY0.plus(HOUR.times(BigInt.fromI32(2))).toString(),
+  );
   assert.entityCount('GovernanceCycle', 1);
   const row = GovernanceCycle.load(cycleRowId());
   assert.assertTrue(row != null);
@@ -312,7 +314,12 @@ test('a cycle finalized without an indexed CycleStarted takes its start time fro
   assert.entityCount('GovernanceCycle', 1);
   assert.fieldEquals('GovernanceCycle', cycleRowId(), 'status', 'finalized');
   assert.fieldEquals('GovernanceCycle', cycleRowId(), 'startTime', DAY0.minus(HOUR).toString());
-  assert.fieldEquals('GovernanceCycle', cycleRowId(), 'endTime', DAY0.plus(HOUR.times(BigInt.fromI32(2))).toString());
+  assert.fieldEquals(
+    'GovernanceCycle',
+    cycleRowId(),
+    'endTime',
+    DAY0.plus(HOUR.times(BigInt.fromI32(2))).toString(),
+  );
   assert.fieldEquals('GovernanceCycle', cycleRowId(), 'chainId', CHAIN_ID);
 });
 
@@ -332,7 +339,10 @@ test('treasury income records the kind, counterparty and amount under the cycle'
   seedVerse(VEE_ID);
   deployGovernance();
   const event = treasuryIncome();
-  const id = scoped('treasury-income-' + CYCLE_ID.toString() + '-' + REWARD_TOKEN.toHexString(), event);
+  const id = scopedTestId(
+    'treasury-income-' + CYCLE_ID.toString() + '-' + REWARD_TOKEN.toHexString(),
+    event,
+  );
   assert.fieldEquals('TreasuryActivity', id, 'kind', 'income');
   assert.fieldEquals('TreasuryActivity', id, 'verseId', VEE_ID.toString());
   assert.fieldEquals('TreasuryActivity', id, 'counterparty', PROPOSER.toHexString());

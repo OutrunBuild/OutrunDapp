@@ -5,6 +5,7 @@
 import {
   accountCenterMock,
   clickPathChain,
+  installClickPathHooks,
   silentComponentsMock,
   snapshotAtRequest,
   txCenterMock,
@@ -13,8 +14,8 @@ import {
   walletOnOtherChain,
 } from '../support/click-path';
 import { createElement } from 'react';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 import { setActiveEip1193Provider } from '../../lib/web3/active-provider';
 import { registrationCenterAbi } from '../../lib/web3/abis';
@@ -186,19 +187,12 @@ beforeAll(() => {
   );
 });
 
-beforeEach(() => {
-  H.request.mockClear();
-  H.request.mockImplementation(async () => {
-    H.onRequest?.();
-  });
-});
-
-afterEach(() => {
-  cleanup();
-  setActiveEip1193Provider(null);
-  H.onRequest = null;
-  H.onSwitchChain = null;
-  H.cropper = null;
+installClickPathHooks(H, {
+  after: () => {
+    H.onRequest = null;
+    H.onSwitchChain = null;
+    H.cropper = null;
+  },
 });
 
 afterAll(() => {

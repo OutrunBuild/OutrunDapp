@@ -44,7 +44,7 @@ function Spark({ shaft }: { shaft: string }) {
   )
 }
 
-export function CrossChainIcon() {
+function CrossChainIcon() {
   return (
     <svg
       xmlns="http://www.w3.org/2000/svg"

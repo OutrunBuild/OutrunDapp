@@ -20,13 +20,13 @@ import {
   outrunRouterAbi,
   yieldVaultAbi,
 } from '../../../lib/web3/abis';
+import { EXEC_MODE_DEFAULT } from '../../../lib/web3/kernel';
 import {
   approvalCall,
   beginSessionCall,
   buildSessionWrite,
   creditGenesisAndPreorderByPsmCall,
   creditGenesisAndPreorderByUAssetCall,
-  encodeSessionCalldata,
   endSessionCall,
   faucetBatchClaimCall,
   faucetClaimCall,
@@ -55,7 +55,6 @@ import {
   splitCall,
   stakingRedeemCall,
   swapExactInputCall,
-  UNLIMITED_APPROVAL,
   usrDepositCall,
   type PoolKey,
   vaultDepositCall,
@@ -78,11 +77,10 @@ const KEY: PoolKey = {
 
 describe('approvalCall', () => {
   it('encodes the exact amount by default and max only on explicit opt-in', () => {
-    expect(UNLIMITED_APPROVAL).toBe(maxUint256);
     const exact = approvalCall(TOKEN, ROUTER, 100n);
     expect(exact.target).toBe(TOKEN);
     expect(exact).toMatchSnapshot();
-    const unlimited = approvalCall(TOKEN, ROUTER, UNLIMITED_APPROVAL);
+    const unlimited = approvalCall(TOKEN, ROUTER, maxUint256);
     expect(unlimited.callData).not.toBe(exact.callData);
   });
 });
@@ -205,7 +203,7 @@ describe('session legs', () => {
 
 describe('encodeSessionCalldata', () => {
   it('assembles approval → begin → action → end inside Kernel execute (swapSession)', () => {
-    const data = encodeSessionCalldata({
+    const data = buildSessionWrite({
       hook: HOOK,
       approval: approvalCall(TOKEN, ROUTER, 1000n),
       swapSession: true,
@@ -217,24 +215,23 @@ describe('encodeSessionCalldata', () => {
         recipient: EOA,
         deadline: 9999999999n,
       }),
-    });
+    }).calldata;
     const decoded = decodeFunctionData({ abi: kernelAbi, data });
     expect(decoded.functionName).toBe('execute');
     expect(data).toMatchSnapshot();
   });
 
   it('omits approval when nothing needs it', () => {
-    const withApproval = encodeSessionCalldata({
+    const withApproval = buildSessionWrite({
       hook: HOOK,
       approval: approvalCall(TOKEN, ROUTER, 1n),
       action: genesisCall(ROUTER, { verseId: 1n, amountInUAsset: 1n, user: EOA }),
-    });
-    const without = encodeSessionCalldata({
+    }).calldata;
+    const without = buildSessionWrite({
       hook: HOOK,
       action: genesisCall(ROUTER, { verseId: 1n, amountInUAsset: 1n, user: EOA }),
-    });
+    }).calldata;
     expect(withApproval).not.toBe(without);
-    expect(without.startsWith('0x')).toBe(true);
   });
 });
 
@@ -247,7 +244,30 @@ describe('buildSessionWrite', () => {
     };
     const { calls, calldata } = buildSessionWrite(input);
     expect(calls.map((leg) => leg.target)).toEqual([TOKEN, ROUTER]);
-    expect(calldata).toBe(encodeSessionCalldata(input));
+    const decoded = decodeFunctionData({ abi: kernelAbi, data: calldata });
+    expect(decoded.functionName).toBe('execute');
+    expect(decoded.args?.[0]).toBe(EXEC_MODE_DEFAULT);
+    const [executions] = decodeAbiParameters(
+      [
+        {
+          type: 'tuple[]',
+          components: [
+            { name: 'target', type: 'address' },
+            { name: 'value', type: 'uint256' },
+            { name: 'callData', type: 'bytes' },
+          ],
+        },
+      ],
+      decoded.args?.[1] as Hex,
+    );
+    expect(executions).toEqual([
+      { target: TOKEN, value: 0n, callData: approvalCall(TOKEN, ROUTER, 1000n).callData },
+      {
+        target: ROUTER,
+        value: 0n,
+        callData: genesisCall(ROUTER, { verseId: 1n, amountInUAsset: 1n, user: EOA }).callData,
+      },
+    ]);
   });
 
   it('wraps the action in begin/end guards when swapSession is set', () => {

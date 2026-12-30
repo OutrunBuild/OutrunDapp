@@ -68,7 +68,7 @@ export type NormalizedRankedParams = {
   stage: string;
   mode: 'all' | 'fast' | 'normal';
   query: string;
-  sort: string;
+  sort: SortKey;
   order: 'asc' | 'desc';
   cursor: string | null;
   limit: number;
@@ -81,7 +81,7 @@ export type RankedVerseResult = {
   nextCursor: string | null;
   source: RankedVerseSource;
   /** Present when a live derived sort hit the 1000-row subgraph cap and fell back to `createtime`. */
-  effectiveSort?: string;
+  effectiveSort?: SortKey;
   /** True when live fallback hit the 1000-row cap so UI disables derived sort options. */
   derivedSortsDisabled?: boolean;
 };
@@ -106,7 +106,6 @@ export type LivePageResult = {
 export type MetricTotals = {
   /** COUNT(DISTINCT verse_id) over rows whose stage is locked/unlocked (spec §3.4). */
   deployedVerseCount: number;
-  source: 'db';
 };
 
 export type MetricsRepositoryDeps = {
@@ -162,7 +161,7 @@ type SortDefinition = {
   table: SortTable;
 };
 
-const SORT_DEFINITIONS: Record<string, SortDefinition> = {
+const SORT_DEFINITIONS = {
   createtime: { column: 'created_at', kind: 'timestamp', crossAsset: false, table: 'metrics' },
   endtime: { column: 'ends_at', kind: 'timestamp', crossAsset: false, table: 'metrics' },
   unlocktime: { column: 'unlocks_at', kind: 'timestamp', crossAsset: false, table: 'metrics' },
@@ -173,10 +172,12 @@ const SORT_DEFINITIONS: Record<string, SortDefinition> = {
   size: { column: 'size_uasset', kind: 'numeric', crossAsset: true, table: 'totals' },
   marketcap: { column: 'market_cap_uasset', kind: 'numeric', crossAsset: true, table: 'totals' },
   volume: { column: 'volume_uasset_24h', kind: 'numeric', crossAsset: true, table: 'totals' },
-};
+} satisfies Record<string, SortDefinition>;
+
+type SortKey = keyof typeof SORT_DEFINITIONS;
 
 /** Unknown keys share the spec's default order (registration time; spec §6 created_at). */
-const DEFAULT_SORT = 'createtime';
+const DEFAULT_SORT: SortKey = 'createtime';
 
 const CROSS_ASSETS = ['UUSD', 'UETH', 'UBNB'] as const;
 const SINGLE_SEGMENT = '*';
@@ -226,7 +227,10 @@ function normalizeParams(params: RankedVerseParams): NormalizedRankedParams {
     stage: params.stage,
     mode: parseMode(params.mode),
     query: (params.query ?? '').slice(0, 80),
-    sort: params.sort != null && params.sort in SORT_DEFINITIONS ? params.sort : DEFAULT_SORT,
+    sort:
+      params.sort != null && Object.hasOwn(SORT_DEFINITIONS, params.sort)
+        ? (params.sort as SortKey)
+        : DEFAULT_SORT,
     order: parseOrder(params.order),
     cursor: params.cursor ?? null,
     limit: parseLimit(params.limit),
@@ -653,6 +657,7 @@ function buildCrossAssetQuery(
   const mode = modeClause(params, builder);
   const directionSql = params.order === 'asc' ? 'ASC' : 'DESC';
   const outputLimit = params.limit + CARD_OVERFETCH;
+  const fetchLimit = outputLimit + 1;
   const legLimit = outputLimit * 2;
   const alias = sortAlias(definition.table);
   const legs: string[] = [];
@@ -677,7 +682,7 @@ function buildCrossAssetQuery(
   }
   const text =
     `SELECT u.*, (u.${definition.column} * u.usd) AS sort_value FROM (${legs.join(' UNION ALL ')}) u` +
-    ` ORDER BY sort_value ${directionSql}, u.verse_id ${directionSql} LIMIT ${outputLimit}`;
+    ` ORDER BY sort_value ${directionSql}, u.verse_id ${directionSql} LIMIT ${fetchLimit}`;
   return { text, values: builder.values };
 }
 
@@ -780,7 +785,7 @@ function logBreakerTransition(
   );
 }
 
-export function readMetricsStaleMs(): number {
+function readMetricsStaleMs(): number {
   const raw = process.env.METRICS_STALE_MS;
   const parsed = raw == null ? Number.NaN : Number(raw);
   return Number.isFinite(parsed) && parsed > 0 ? parsed : DEFAULT_STALE_MS;
@@ -910,10 +915,10 @@ export function createMetricsRepository(deps: MetricsRepositoryDeps): MetricsRep
   };
   let gate: { at: number; value: boolean } | null = null;
   let gateInflight: Promise<boolean> | null = null;
-  /** Last successful home aggregate, tagged with the backfill-gate state it was read under.
-   *  A gate transition (observed by backfillComplete) clears it, so a stale "ready" total can
-   *  never survive a backfill reset. Expired entries are retried, never served. */
-  let metricTotalsCache: { at: number; gateReady: boolean; value: MetricTotals } | null = null;
+  /** Last successful home aggregate. A gate transition (observed by backfillComplete) clears
+   *  it, so a stale "ready" total can never survive a backfill reset. Expired entries are
+   *  retried, never served. */
+  let metricTotalsCache: { at: number; value: MetricTotals } | null = null;
   let totalsInflight: Promise<MetricTotals | null> | null = null;
   const probeCache = new Map<string, { at: number; present: boolean }>();
   const probeInflight = new Map<string, Promise<{ present: boolean; queried: boolean }>>();
@@ -987,6 +992,22 @@ export function createMetricsRepository(deps: MetricsRepositoryDeps): MetricsRep
       (expectedVersion === undefined || breaker.version === expectedVersion)
     ) {
       noteDbSuccess(breaker, source, expectedVersion);
+    }
+  }
+
+  /** Classify one ranked-page statement failure onto the ranked breaker (timeout / data
+   *  exception / other); `reason` stays the caller's classified label. */
+  function notePageError(
+    error: unknown,
+    reason: 'query-failed' | 'probe-failed',
+    expectedVersion?: number,
+  ): void {
+    if (isStatementTimeout(error)) {
+      noteStatementTimeout(rankedBreaker, 'ranked-page', expectedVersion);
+    } else if (isDataException(error)) {
+      noteDbSuccess(rankedBreaker, 'ranked-page', expectedVersion);
+    } else {
+      noteDbFailure(rankedBreaker, 'ranked-page', reason, expectedVersion);
     }
   }
 
@@ -1229,13 +1250,7 @@ export function createMetricsRepository(deps: MetricsRepositoryDeps): MetricsRep
     } catch (error) {
       // The page itself still renders, but the failure is classified like any page statement:
       // a connection failure here is the same evidence it would be one line up the stack.
-      if (isStatementTimeout(error)) {
-        noteStatementTimeout(rankedBreaker, 'ranked-page', fallbackVersion);
-      } else if (isDataException(error)) {
-        noteDbSuccess(rankedBreaker, 'ranked-page', fallbackVersion);
-      } else {
-        noteDbFailure(rankedBreaker, 'ranked-page', 'query-failed', fallbackVersion);
-      }
+      notePageError(error, 'query-failed', fallbackVersion);
       return null;
     }
   }
@@ -1298,11 +1313,13 @@ export function createMetricsRepository(deps: MetricsRepositoryDeps): MetricsRep
     rankedAssets: ReadonlySet<string>,
   ): string | null {
     const outputLimit = params.limit + CARD_OVERFETCH;
+    const fetchLimit = outputLimit + 1;
+    const windowEnd = Math.min(rows.length, outputLimit);
     const lastSelected = selected.at(-1);
-    const cutIndex = lastSelected ? rows.indexOf(lastSelected) : rows.length - 1;
-    // Truly exhausted only when every row the query returned was consumed and the query itself
-    // returned less than its limit (so the leg had nothing beyond the boundary).
-    if (rows.length < outputLimit && cutIndex >= rows.length - 1) return null;
+    const cutIndex = lastSelected ? rows.indexOf(lastSelected) : windowEnd - 1;
+    // Truly exhausted only when every row in the selection window was consumed and the query
+    // returned no lookahead row beyond the window (so the leg had nothing left).
+    if (rows.length < fetchLimit && cutIndex >= windowEnd - 1) return null;
     if (cutIndex < 0) return null;
     const seg: Record<string, VerseCursorSegment | null> = {};
     for (const asset of CROSS_ASSETS) {
@@ -1376,8 +1393,10 @@ export function createMetricsRepository(deps: MetricsRepositoryDeps): MetricsRep
       [result, prices] = await Promise.all([run(pool, query.text, query.values), pricesPromise]);
     }
     const rows = result.rows;
-    const cards = await loadCardsSafe(params.chainId, rows);
-    const selected = selectRows(rows, cards, params.limit);
+    // Cross-asset fetched an extra lookahead row; only the selection window belongs to this page.
+    const windowRows = definition.crossAsset ? rows.slice(0, params.limit + CARD_OVERFETCH) : rows;
+    const cards = await loadCardsSafe(params.chainId, windowRows);
+    const selected = selectRows(windowRows, cards, params.limit);
     const verses = selected.map((row) =>
       hydrateRow(row, cards.get(rowId(row)), prices.get(asText(row.raise_asset) ?? '') ?? null),
     );
@@ -1542,13 +1561,7 @@ export function createMetricsRepository(deps: MetricsRepositoryDeps): MetricsRep
     epoch: number,
     expectedVersion?: number,
   ): Promise<RankedVerseResult> {
-    if (isStatementTimeout(error)) {
-      noteStatementTimeout(rankedBreaker, 'ranked-page', expectedVersion);
-    } else if (isDataException(error)) {
-      noteDbSuccess(rankedBreaker, 'ranked-page', expectedVersion);
-    } else {
-      noteDbFailure(rankedBreaker, 'ranked-page', 'probe-failed', expectedVersion);
-    }
+    notePageError(error, 'probe-failed', expectedVersion);
     return live(params, key, cursor, epoch);
   }
 
@@ -1559,7 +1572,7 @@ export function createMetricsRepository(deps: MetricsRepositoryDeps): MetricsRep
     epoch: number,
   ): Promise<RankedVerseResult> {
     if (params.query !== '') return search(params, key, epoch);
-    const definition = SORT_DEFINITIONS[params.sort] ?? SORT_DEFINITIONS[DEFAULT_SORT]!;
+    const definition = SORT_DEFINITIONS[params.sort];
     const dbCursor = cursor && isDbCursor(cursor, definition) ? cursor : null;
     const firstPage = dbCursor == null;
     const firstPageKey = pageKey(sourceMode, params, null);
@@ -1736,13 +1749,7 @@ export function createMetricsRepository(deps: MetricsRepositoryDeps): MetricsRep
             remember(result);
             return result;
           } catch (retryError) {
-            if (isStatementTimeout(retryError)) {
-              noteStatementTimeout(rankedBreaker, 'ranked-page', dbVersion);
-            } else if (isDataException(retryError)) {
-              noteDbSuccess(rankedBreaker, 'ranked-page', dbVersion);
-            } else {
-              noteDbFailure(rankedBreaker, 'ranked-page', 'query-failed', dbVersion);
-            }
+            notePageError(retryError, 'query-failed', dbVersion);
           }
         } else {
           noteDbSuccess(rankedBreaker, 'ranked-page', dbVersion);
@@ -1757,7 +1764,7 @@ export function createMetricsRepository(deps: MetricsRepositoryDeps): MetricsRep
   return {
     async getRankedVerseRows(input: RankedVerseParams): Promise<RankedVerseResult> {
       const params = normalizeParams(input);
-      const definition = SORT_DEFINITIONS[params.sort] ?? SORT_DEFINITIONS[DEFAULT_SORT]!;
+      const definition = SORT_DEFINITIONS[params.sort];
       // A forged/stale cursor is normalized to "first page" here: fp mismatch, wrong segment
       // shape and invalid boundary values all mean page one, never a rejected request. The
       // cache key follows that position, so every raw string that means page one — or the same
@@ -1834,7 +1841,7 @@ export function createMetricsRepository(deps: MetricsRepositoryDeps): MetricsRep
       }
 
       const cached = metricTotalsCache;
-      if (cached && cached.gateReady === gateReady && now() - cached.at < metricTotalsTtlMs) {
+      if (cached && now() - cached.at < metricTotalsTtlMs) {
         return cached.value;
       }
       if (totalsInflight) return totalsInflight;
@@ -1853,9 +1860,9 @@ export function createMetricsRepository(deps: MetricsRepositoryDeps): MetricsRep
           const count = asInteger(result.rows[0]?.deployed_verse_count);
           noteDbSuccess(totalsBreaker, 'home-totals', totalsVersion);
           if (count == null) return null;
-          const value: MetricTotals = { deployedVerseCount: count, source: 'db' };
+          const value: MetricTotals = { deployedVerseCount: count };
           if (epoch === invalidations) {
-            metricTotalsCache = { at: now(), gateReady, value };
+            metricTotalsCache = { at: now(), value };
           }
           return value;
         } catch {

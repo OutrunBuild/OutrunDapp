@@ -10,18 +10,16 @@ import { useEffect, useState } from 'react'
 import { encodeFunctionData, type Hex } from 'viem'
 
 import { encodeKernelExecute } from '@/lib/web3/kernel'
-import { polendAbi, splitterAbi, swapRouterAbi } from '@/lib/web3/abis'
+import { polendAbi, splitterAbi } from '@/lib/web3/abis'
 import { getActiveEip1193Provider } from '@/lib/web3/active-provider'
 import {
-  claimLpFeesCall,
   claimNormalFeesCall,
   claimNormalYTCall,
   claimPreorderCall,
   type BatchExecution,
-  type PoolKey,
 } from '@/lib/web3/session-actions'
 
-import { useTxCenter, useClearOnConfirmed } from '../global/use-tx-center'
+import { useTxCenter, type WriteOutcome } from '../global/use-tx-center'
 import { useTxConfirm } from '../global/tx-confirm-dialog'
 import { TxConfirmDialog } from '../global/tx-confirm-dialog'
 import { TxProgressDialog } from '../global/tx-progress-dialog'
@@ -31,6 +29,7 @@ import { readStaticCall } from '@/lib/web3/execution-reads'
 import { getVerseSession } from '../global/write-session'
 import { useAccountCenter } from '../global/use-account-center'
 import { getCopy } from '../global/copy'
+import { resolveLpFeeClaimLegs } from './lp-fee-lanes'
 import type { Locale } from '@/lib/data/site-data'
 
 export type ParticipationClaimKind =
@@ -64,7 +63,7 @@ export function ParticipationClaimDialog({
   locale: Locale
   open: boolean
   intent: ParticipationClaimIntent | null
-  /** Fired once the claim write has been SENT (confirmed by the wallet) */
+  /** Fired once the claim write is confirmed (outcome === 'confirmed' on both wallet routes) */
   onSuccess: () => void
   onDismiss: () => void
 }) {
@@ -78,8 +77,6 @@ export function ParticipationClaimDialog({
   const [resolving, setResolving] = useState(false)
   const [resolveFailed, setResolveFailed] = useState(false)
   const [armed, setArmed] = useState(false)
-
-  useClearOnConfirmed(tx.display, () => setSuccessOpen(false))
 
   useEffect(() => {
     if (!open || intent == null) return
@@ -164,46 +161,19 @@ export function ParticipationClaimDialog({
               args: [verseId],
             },
           ).catch(() => null)
-          const pairs: Array<[Hex, Hex]> = []
-          const lane = (a: string | null, b: string | null) => {
-            if (a == null || b == null) return
-            if (a.toLowerCase() === b.toLowerCase()) return
-            pairs.push([a as Hex, b as Hex])
-          }
-          lane(session.verse.memecoin, session.verse.uAsset)
-          lane(session.verse.pol, session.verse.uAsset)
-          if (pt != null) {
-            lane(pt, session.verse.uAsset)
-            lane(pt, session.verse.pol)
-          }
-          const decoded = (await session.client.multicall({
-            contracts: pairs.flatMap(([a, b]) => [
-              { address: session.contracts.MemeverseSwapRouter as Hex, abi: swapRouterAbi, functionName: 'getHookPoolKey', args: [a, b] },
-              { address: session.contracts.MemeverseSwapRouter as Hex, abi: swapRouterAbi, functionName: 'previewClaimableFees', args: [a, b, account] },
-            ]),
-            allowFailure: true,
-          })) as Array<{ status: string; result?: unknown } | null>
-          for (let i = 0; i < pairs.length; i++) {
-            const keyRaw = decoded[i * 2]
-            const previewRaw = decoded[i * 2 + 1]
-            if (keyRaw?.status !== 'success' || previewRaw?.status !== 'success') continue
-            const keyTuple = Array.isArray(keyRaw.result)
-              ? keyRaw.result
-              : Object.values(keyRaw.result as Record<string, unknown>)
-            const feeTuple = Array.isArray(previewRaw.result)
-              ? previewRaw.result
-              : Object.values(previewRaw.result as Record<string, unknown>)
-            if (BigInt(String(feeTuple[0])) > 0n || BigInt(String(feeTuple[1])) > 0n) {
-              const key: PoolKey = {
-                currency0: keyTuple[0] as Hex,
-                currency1: keyTuple[1] as Hex,
-                fee: Number(keyTuple[2]),
-                tickSpacing: Number(keyTuple[3]),
-                hooks: keyTuple[4] as Hex,
-              }
-              legs.push(claimLpFeesCall(session.hook, key, account))
-            }
-          }
+          legs.push(
+            ...(await resolveLpFeeClaimLegs({
+              client: session.client,
+              router: session.contracts.MemeverseSwapRouter as Hex | undefined,
+              tokenPairs: [
+                [session.verse.memecoin, session.verse.uAsset],
+                [session.verse.pol, session.verse.uAsset],
+                [pt, session.verse.uAsset],
+                [pt, session.verse.pol],
+              ],
+              eoa: account,
+            })),
+          )
         }
         if (cancelled) return
         if (legs.length === 0) {
@@ -212,25 +182,38 @@ export function ParticipationClaimDialog({
         }
         setResolving(false)
         setArmed(true)
+        // Refresh only once the write is actually confirmed: for embedded wallets request()
+        // resolves at staging, and external wallets also resolve failed/cancelled outcomes —
+        // onOutcome fires after the run settles on both wallet routes.
+        const options = {
+          onOutcome: (outcome: WriteOutcome) => {
+            if (!cancelled && outcome === 'confirmed') onSuccess()
+          },
+        }
         if (legs.length === 1) {
-          await confirm.request({
-            expectedChainId: session.chainId,
-            batchCallData: legs[0].callData,
-            direct: { to: legs[0].target, data: legs[0].callData },
-            ...base,
-          })
+          await confirm.request(
+            {
+              expectedChainId: session.chainId,
+              batchCallData: legs[0].callData,
+              direct: { to: legs[0].target, data: legs[0].callData },
+              ...base,
+            },
+            options,
+          )
         } else {
           // Multi-lane LP-fee claims ride the kernel batch (hook-only legs, no Router
           // session guards — claim-center 同机制)
-          await confirm.request({
-            kernel: session.kernel,
-            expectedChainId: session.chainId,
-            batchCallData: encodeKernelExecute(legs),
-            calls: legs,
-            ...base,
-          })
+          await confirm.request(
+            {
+              kernel: session.kernel,
+              expectedChainId: session.chainId,
+              batchCallData: encodeKernelExecute(legs),
+              calls: legs,
+              ...base,
+            },
+            options,
+          )
         }
-        if (!cancelled) onSuccess()
       } catch {
         if (!cancelled) setResolveFailed(true)
       } finally {
@@ -281,8 +264,8 @@ export function ParticipationClaimDialog({
         lead={copy.claimDoneLead}
         accent={copy.claimTile}
         rows={intent?.legs.map((leg) => ({ label: leg.symbol, value: leg.amount })) ?? []}
-        txHash={tx.context.txHash}
-        txChainId={tx.context.chainId}
+        txHash={receipt?.hash}
+        txChainId={receipt?.chainId}
         receiptLogs={receipt?.logs ?? null}
         open={successOpen}
         onOpenChange={(next) => {

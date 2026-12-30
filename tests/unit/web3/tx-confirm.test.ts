@@ -287,6 +287,16 @@ function confirmFlow(overrides: Partial<TxConfirmFlow> = {}): TxConfirmFlow {
   };
 }
 
+/** A gas quote still in flight: the fee row shows its pending line, Confirm stays locked. */
+const inFlightQuote = (): TxConfirmFlow['gasQuote'] =>
+  ({
+    ready: false,
+    failed: false,
+    invalid: false,
+    rowValue: '—',
+    rowUsd: null,
+  }) as TxConfirmFlow['gasQuote'];
+
 describe('TxConfirmDialog body', () => {
   it('renders the exchange legs, protective minimum, detail rows and Network Fee', () => {
     render(
@@ -426,13 +436,7 @@ describe('TxConfirmDialog body', () => {
 
   it('holds the Network fee row while the quote lands, and keeps Confirm locked until it shows', () => {
     const copy = getCopy('en');
-    const inFlight = {
-      ready: false,
-      failed: false,
-      invalid: false,
-      rowValue: '—',
-      rowUsd: null,
-    } as TxConfirmFlow['gasQuote'];
+    const inFlight = inFlightQuote();
     const view = render(
       createElement(TxConfirmDialog, {
         locale: 'en',
@@ -469,13 +473,7 @@ describe('TxConfirmDialog body', () => {
   it('releases Confirm once the quote has had long enough, so a stalled RPC cannot trap the window', () => {
     vi.useFakeTimers();
     try {
-      const inFlight = {
-        ready: false,
-        failed: false,
-        invalid: false,
-        rowValue: '—',
-        rowUsd: null,
-      } as TxConfirmFlow['gasQuote'];
+      const inFlight = inFlightQuote();
       render(
         createElement(TxConfirmDialog, {
           locale: 'en',
@@ -506,17 +504,10 @@ describe('TxConfirmDialog body', () => {
     // A prepare that failed opens the window with nothing staged. No quote is coming there, so
     // a "calculating" row would spin for good — it has none.
     const copy = getCopy('en');
-    const noSpec = {
-      ready: false,
-      failed: false,
-      invalid: false,
-      rowValue: '—',
-      rowUsd: null,
-    } as TxConfirmFlow['gasQuote'];
     render(
       createElement(TxConfirmDialog, {
         locale: 'en',
-        confirm: confirmFlow({ pendingSpec: null, gasQuote: noSpec }),
+        confirm: confirmFlow({ pendingSpec: null, gasQuote: inFlightQuote() }),
         open: true,
         title: 'Review',
         confirmLabel: 'Confirm',
@@ -528,13 +519,7 @@ describe('TxConfirmDialog body', () => {
   });
 
   it('hands a host that draws its own action row the same lock as the default Confirm', () => {
-    const inFlight = {
-      ready: false,
-      failed: false,
-      invalid: false,
-      rowValue: '—',
-      rowUsd: null,
-    } as TxConfirmFlow['gasQuote'];
+    const inFlight = inFlightQuote();
     const renderOwn = (gasQuote: TxConfirmFlow['gasQuote']) =>
       createElement(TxConfirmDialog, {
         locale: 'en',

@@ -1,18 +1,17 @@
 'use client'
 
-import { useEffect, useRef, useState } from 'react'
+import { useState } from 'react'
 
 import type { Locale, Verse } from '@/lib/data/site-data'
 
 import { getCopy } from '../global/copy'
-import { ActionDialogShell, DialogCta } from '../global/action-dialogs'
+import { ActionDialogShell, AmountField, DialogCta } from '../global/action-dialogs'
 import { useVerseBalances } from './trade-balances'
 import { useAccountCenter } from '../global/use-account-center'
 import { useEnsureExecutionChain } from '../global/use-execution-chain'
 import { useTxCenter, useClearOnConfirmed, type WriteSpec } from '../global/use-tx-center'
 import { useTxConfirm, TxConfirmDialog, type ConfirmReview } from '../global/tx-confirm-dialog'
-import { TxProgressDialog } from '../global/tx-progress-dialog'
-import { TxSuccessDialog, type TxSuccessRow } from '../global/tx-success-dialog'
+import type { TxSuccessRow } from '../global/tx-success-dialog'
 import { useTxSuccessGate } from '../global/use-tx-success'
 import { readAllowances, readStaticCall, resolvePoolTokens } from '@/lib/web3/execution-reads'
 import { getTokenDecimals, getVerseSession } from '../global/write-session'
@@ -29,13 +28,14 @@ import { parseVerseIdParam } from '../global/routes'
 import { useVerseExecChain } from './view-exec-chain'
 import { formatUnits, type Hex } from 'viem'
 import { toBaseUnits } from '@/lib/web3/base-units'
-import { AMOUNT_MAX_CHARS, amountToInputString, sanitizeAmount, trimFractionZeros, typedAmountPositive } from '../global/amount-input'
-import { fmtTokenAmountExact } from '../global/amount-format'
+import { evaluateAmountBalance, typedAmountPositive } from '../global/amount-input'
 import { formatAmount } from '../global/signal-ui'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogTrigger } from '@/components/ui/dialog'
-import { Input } from '@/components/ui/input'
 import { FieldError } from '@/components/ui/field'
+import { useSettleTick } from './verse-safe-a-settle-tick'
+import { isExecutionReady } from './verse-safe-a-execution-ready'
+import { TxFeedbackDialogs } from './verse-safe-a-tx-feedback-dialogs'
 
 /**
  * Redeem POL action dialog (the POL asset card's Redeem button).
@@ -83,14 +83,7 @@ export function PolRedeemLpDialog({ locale, verse }: { locale: Locale; verse: Ve
   useClearOnConfirmed(tx.display, () => setAmount(''))
 
   // Wallet-provider POL balance; re-reads when a redeem confirms here.
-  const [settleTick, setSettleTick] = useState(0)
-  const prevDisplayRef = useRef<string | null>(null)
-  useEffect(() => {
-    if (tx.display === 'confirmed' && prevDisplayRef.current !== 'confirmed') {
-      setSettleTick((tick) => tick + 1)
-    }
-    prevDisplayRef.current = tx.display
-  }, [tx.display])
+  const [settleTick] = useSettleTick(tx.display)
   const live = useVerseBalances({
     verseId,
     chainId: verse.chainId,
@@ -105,7 +98,6 @@ export function PolRedeemLpDialog({ locale, verse }: { locale: Locale; verse: Ve
   // Main-pool LP pair scope (repository main pool pair [verse.symbol, verse.raiseAsset]); an
   // unresolved raise asset renders the meme side alone — no "X/ LP" wreckage
   const lpSymbol = verse.raiseAsset ? `${verse.symbol}/${verse.raiseAsset} LP` : `${verse.symbol} LP`
-  const clean = (raw: string) => setAmount(sanitizeAmount(raw))
 
   const parsed = Number(amount)
   const valid = typedAmountPositive(amount, polExact)
@@ -113,20 +105,12 @@ export function PolRedeemLpDialog({ locale, verse }: { locale: Locale; verse: Ve
   // real holdings at execution. The submit gate is separately fail-closed: both reads missing
   // on the POL leg (probe not landed/failed, no sample) leaves the amount unverifiable, and
   // the early-exit/CTA below stay closed — submitting would only revert on-chain for gas.
-  const overBalance =
-    polExact != null
-      ? Number.isFinite(parsed) && toBaseUnits(amount, polExact.decimals) > polExact.base
-      : myPolLive != null && parsed > myPolLive
-  const balanceUnknown = polExact == null && myPolLive == null
+  const { overBalance, balanceUnknown } = evaluateAmountBalance(amount, myPolLive, polExact)
   // 1:1 identity by main-pool construction (amountInLP=amountInPOL), no sample/slot branch
   const lpOut = valid ? parsed : null
   // POL burn by the launcher proxy spends the holder's allowance (MemePol.burn third-party
   // path), so the approval leg rides along when allowance is short.
-  const executionReady =
-    center.source === 'real' &&
-    connected &&
-    center.address != null &&
-    verseId != null
+  const executionReady = isExecutionReady(center, verseId)
 
   async function startRedeemReview(): Promise<void> {
     if (!executionReady || !valid || overBalance || balanceUnknown || resolving) return
@@ -294,51 +278,20 @@ export function PolRedeemLpDialog({ locale, verse }: { locale: Locale; verse: Ve
       </DialogTrigger>
       <ActionDialogShell title={copy.redeemPolDialogTitle} closeLabel={common.close}>
 
-          <div className="swap-panel__field">
-            <div className="swap-panel__field-head">
-              <span>POL</span>
-              <span className="swap-panel__balance">
-                {copy.balance}:{' '}
-                {polExact != null ? (
-                  <span data-numeric>{fmtTokenAmountExact(polExact.base, polExact.decimals, locale)}</span>
-                ) : myPolLive != null ? (
-                  <span data-numeric>{formatAmount(myPolLive, locale)}</span>
-                ) : (
-                  '--'
-                )}
-                <button
-                  type="button"
-                  className="swap-panel__max"
-                  disabled={polExact != null ? polExact.base === 0n : myPolLive == null || myPolLive <= 0}
-                  onClick={() =>
-                    clean(
-                      polExact != null
-                        ? trimFractionZeros(formatUnits(polExact.base, polExact.decimals))
-                        : amountToInputString(myPolLive ?? 0),
-                    )
-                  }
-                >
-                  {copy.max}
-                </button>
-              </span>
-            </div>
-            <div className="swap-panel__field-row">
-              <Input
-                className="numeric-input"
-                data-numeric
-                inputMode="decimal"
-                placeholder="0.00"
-                value={amount}
-                maxLength={AMOUNT_MAX_CHARS}
-                onChange={(event) => clean(event.target.value)}
-                aria-label={`${copy.redeemPol} ${polSymbol}`}
-                aria-invalid={overBalance || undefined}
-              />
-              <div className="swap-panel__token">
-                <strong>{polSymbol}</strong>
-              </div>
-            </div>
-          </div>
+          <AmountField
+            locale={locale}
+            label="POL"
+            balance={myPolLive}
+            exactBalance={polExact}
+            balanceLabel={copy.balance}
+            maxLabel={copy.max}
+            value={amount}
+            onValue={setAmount}
+            tokenSymbol={polSymbol}
+            ariaLabel={`${copy.redeemPol} ${polSymbol}`}
+            showDisabledMax
+            numericBalance
+          />
 
           <dl className="swap-panel__details">
             <div>
@@ -372,31 +325,18 @@ export function PolRedeemLpDialog({ locale, verse }: { locale: Locale; verse: Ve
       />
       {/* Feedback pair: progress = its own button-less dialog
           (second-to-last), confirmed yields to the generic receipt dialog (last). */}
-      <TxProgressDialog
+      <TxFeedbackDialogs
         locale={locale}
-        title={copy.redeemPolDialogTitle}
-        state={tx.display}
-        txHash={tx.context.txHash}
-        txChainId={tx.context.chainId}
-        errorKind={tx.context.errorKind}
-        submitted={tx.context.submitted}
-        open={tx.active && !successOpen}
-        onDismiss={tx.reset}
-      />
-      <TxSuccessDialog
-        locale={locale}
-        title={copy.redeemPolDoneTitle}
-        lead={copy.redeemPolDoneLead}
-        accent={copy.redeemPolDoneAccent}
+        progressTitle={copy.redeemPolDialogTitle}
+        successTitle={copy.redeemPolDoneTitle}
+        successLead={copy.redeemPolDoneLead}
+        successAccent={copy.redeemPolDoneAccent}
         rows={redeemRows}
-        txHash={receipt?.hash}
-        txChainId={receipt?.chainId}
-        receiptLogs={receipt?.logs ?? null}
-        open={successOpen}
-        onOpenChange={(next) => {
-          setSuccessOpen(next)
-          if (!next) confirm.reset()
-        }}
+        tx={tx}
+        confirm={confirm}
+        successOpen={successOpen}
+        setSuccessOpen={setSuccessOpen}
+        receipt={receipt}
       />
     </>
   )

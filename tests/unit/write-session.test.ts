@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { Hex } from 'viem';
 
 import type { VerseSession } from '../../lib/web3/execution-reads';
+import { verseSessionFixture } from '../support/verse-session';
 import {
   ALIGNED_HAND_OFF_TTL_MS,
   getTokenDecimals,
@@ -37,27 +38,7 @@ function providerOn(chainId: number, methods?: string[]) {
   };
 }
 
-function sessionOf(chainId = BSC): VerseSession {
-  return {
-    client: {} as VerseSession['client'],
-    reader: { read: async () => 18n },
-    contracts: {},
-    verse: {
-      uAsset: UASSET,
-      memecoin: TOKEN,
-      pol: TOKEN,
-      yieldVault: TOKEN,
-      governor: TOKEN,
-    },
-    kernel: TOKEN,
-    hook: TOKEN,
-    launcher: TOKEN,
-    eoa: EOA,
-    chain: {} as VerseSession['chain'],
-    chainId,
-    manifestVersion: 'test',
-  };
-}
+const sessionOf = (chainId = BSC) => verseSessionFixture({ chainId, token: TOKEN, uAsset: UASSET });
 
 function input(provider: ReturnType<typeof providerOn>, eoa: Hex = EOA, verseId = 21n) {
   return { provider, chains: [BSC], eoa, verseId };

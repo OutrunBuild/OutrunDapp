@@ -104,40 +104,6 @@ export type UnsignedType4 = {
   maxPriorityFeePerGas?: bigint;
 };
 
-/** Every unsigned field must match between simulation and broadcast — no drift allowed. */
-export function assertByteIdentical(prepared: UnsignedType4, toSend: UnsignedType4): void {
-  const fields: (keyof UnsignedType4)[] = [
-    'to',
-    'eoa',
-    'chainId',
-    'nonce',
-    'value',
-    'data',
-    'gasLimit',
-    'maxFeePerGas',
-    'maxPriorityFeePerGas',
-  ];
-  for (const field of fields) {
-    const a = prepared[field];
-    const b = toSend[field];
-    const equal =
-      typeof a === 'bigint' || typeof a === 'number'
-        ? a === b
-        : String(a).toLowerCase() === String(b).toLowerCase();
-    if (!equal) {
-      throw new Error(`outrun: Type-4 field drift blocks broadcast (${field})`);
-    }
-  }
-  if (
-    (prepared.authorizationList ?? []).length !== (toSend.authorizationList ?? []).length ||
-    (prepared.authorizationList ?? []).some(
-      (auth, i) => !sameAuthorization(auth, (toSend.authorizationList ?? [])[i]),
-    )
-  ) {
-    throw new Error('outrun: Type-4 field drift blocks broadcast (authorizationList)');
-  }
-}
-
 export type Type4Ports = {
   getPendingNonce(eoa: Hex): Promise<number>;
   getChainId(): Promise<number>;
@@ -267,13 +233,4 @@ export async function prepareType4(ports: Type4Ports, input: PrepareInput): Prom
       },
     },
   };
-}
-
-/**
- * Broadcast the simulated preparation. The caller passes the same object that was
- * simulated (object identity), and scope freshness (nonce, account code, chain) is
- * re-checked before this call — no second snapshot is compared here.
- */
-export async function sendPrepared(ports: Type4Ports, prepared: UnsignedType4): Promise<Hex> {
-  return ports.sendType4(prepared);
 }

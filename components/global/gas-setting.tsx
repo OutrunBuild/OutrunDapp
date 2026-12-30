@@ -1,6 +1,5 @@
 'use client'
 
-import type { Ref } from 'react'
 import { ChevronDown, ChevronRight } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
@@ -18,16 +17,14 @@ export function GasSummaryRow({
   value,
   usd,
   onEdit,
-  buttonRef,
 }: {
   label: string
   value: string
   usd: string | null
   onEdit: () => void
-  buttonRef?: Ref<HTMLButtonElement>
 }) {
   return (
-    <button ref={buttonRef} type="button" className="gas-row" onClick={onEdit}>
+    <button type="button" className="gas-row" onClick={onEdit}>
       <span className="gas-row__label">{label}</span>
       <span className="gas-row__value">
         <span data-numeric>{value}</span>

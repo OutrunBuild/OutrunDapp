@@ -12,13 +12,14 @@
 // Note: comments (// and /* */) are stripped before scanning; // inside URLs is unaffected.
 import { readFileSync, writeFileSync, rmSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, relative, extname } from 'node:path';
-import { argv, cwd, exit } from 'node:process';
+import { dirname, join, relative, extname } from 'node:path';
+import { argv, exit } from 'node:process';
+import { fileURLToPath } from 'node:url';
 import { walkFiles } from './source-walk.mjs';
 import { stripCommentsDeletingBlocks } from './strip-comments.mjs';
 
 const args = new Set(argv.slice(2));
-const ROOT = cwd();
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 
 const SCAN_DIRS = ['components', 'app', 'lib'];
 const EXCLUDED_FILES = new Set(['components/global/copy.ts']);
@@ -42,10 +43,16 @@ function scanSource(rel, raw) {
   }
 }
 
-function report() {
+function report(scanned) {
+  if (scanned === 0) {
+    console.error(
+      'hardcoded-CJK scan: 0 files scanned — nothing under components/ or app/ or lib/ was read',
+    );
+    exit(1);
+  }
   if (violations.length === 0) {
     console.log(
-      'hardcoded-CJK scan: 0 hits ✓ (user-visible strings come from the copy dictionary)',
+      `hardcoded-CJK scan: 0 hits ✓ across ${scanned} scanned file(s) (user-visible strings come from the copy dictionary)`,
     );
     return;
   }
@@ -113,6 +120,7 @@ if (args.has('--self-test')) {
   await selfTest();
   exit(0);
 }
+let scanned = 0;
 for (const dir of SCAN_DIRS) {
   for (const file of walkFiles(
     join(ROOT, dir),
@@ -126,6 +134,7 @@ for (const dir of SCAN_DIRS) {
     )
       continue;
     scanSource(rel, readFileSync(file, 'utf8'));
+    scanned += 1;
   }
 }
-report();
+report(scanned);

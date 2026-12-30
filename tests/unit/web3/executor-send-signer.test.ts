@@ -28,6 +28,7 @@ const session = vi.hoisted(() => ({
     getPendingNonce: async () => 5,
     getChainId: async () => 97,
     getCode: async () => '0x' as Hex,
+    sendType4: () => session.send(),
   },
 }));
 
@@ -42,7 +43,6 @@ vi.mock('../../../lib/web3/type4-pipeline', async (importOriginal) => {
     // leaves the nonce floor unset: no case here broadcasts, so the fill-trio prerequisite
     // documented in executor-read-failures.test.ts never applies.
     prepareType4: () => session.prepare(),
-    sendPrepared: () => session.send(),
     needsReprepare: () => false,
   };
 });

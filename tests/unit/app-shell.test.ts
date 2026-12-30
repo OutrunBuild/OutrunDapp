@@ -2,6 +2,11 @@ import { createElement } from 'react';
 import { renderToString } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 
+import {
+  chainSelectorMock,
+  localeMenuMock,
+  walletControlMock,
+} from '../support/header-widget-stubs';
 import { OutrunShell } from '../../components/global/app-shell';
 
 const chainStub = vi.hoisted(() => ({ chains: [] as Array<{ chainId: number; env: string }> }));
@@ -10,18 +15,13 @@ const chainStub = vi.hoisted(() => ({ chains: [] as Array<{ chainId: number; env
 // App Router and wallet context; none of them are subjects of the
 // nav-ownership semantics under test, so stub them out to finish SSR render
 // in a node environment.
-vi.mock('@/components/global/chain-selector-dialog', () => ({
-  ChainSelectorDialog: (props: { chains?: Array<{ chainId: number; env: string }> }) => {
-    chainStub.chains = props.chains ?? [];
-    return createElement('div', { 'data-testid': 'chain-stub' });
-  },
-}));
-vi.mock('@/components/global/wallet-control', () => ({
-  WalletControl: () => createElement('div', { 'data-testid': 'wallet-stub' }),
-}));
-vi.mock('@/components/global/locale-menu', () => ({
-  LocaleMenu: () => createElement('div', { 'data-testid': 'locale-stub' }),
-}));
+vi.mock('@/components/global/chain-selector-dialog', () =>
+  chainSelectorMock((chains) => {
+    chainStub.chains = chains;
+  }),
+);
+vi.mock('@/components/global/wallet-control', () => walletControlMock());
+vi.mock('@/components/global/locale-menu', () => localeMenuMock());
 
 // Connection state reaches the server through the account cookie (use-account-center writes it on
 // connect and clears it on disconnect): drive it from the test instead of a request scope.

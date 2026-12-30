@@ -16,10 +16,11 @@ import { toBaseUnits } from '@/lib/web3/base-units'
 import {
   readLiquidityQuote,
   readStaticCall,
-  resolveBrowserVerseSession,
   resolvePoolTokens,
+  type ContractReader,
 } from '@/lib/web3/execution-reads'
 import { getTokenDecimals } from '../global/write-session'
+import { resolveVerseRouterSession } from './verse-safe-a-router-session'
 
 const REFRESH_DEBOUNCE_MS = 400
 
@@ -31,7 +32,7 @@ export type PoolRemoveQuote = {
 
 type RemoveStatic = {
   key: string
-  reader: Awaited<ReturnType<typeof resolveBrowserVerseSession>>['reader']
+  reader: ContractReader
   router: Hex
   base: Hex
   quote: Hex
@@ -56,7 +57,7 @@ export function usePoolRemoveQuote({
   lpAmount: string
   enabled: boolean
 }) {
-  const [quote, setQuote] = useState<PoolRemoveQuote | null>(null)
+  const [entry, setEntry] = useState<{ key: string; value: PoolRemoveQuote } | null>(null)
   const staticRef = useRef<RemoveStatic | null>(null)
   const seq = useRef(0)
 
@@ -66,12 +67,9 @@ export function usePoolRemoveQuote({
       const key = `${chainId}:${verseId}:${poolId}`
       let stat = staticRef.current?.key === key ? staticRef.current : null
       if (stat == null) {
-        const session = await resolveBrowserVerseSession({
-          chainId,
-          verseId: BigInt(verseId),
-        })
-        const router = session.contracts.MemeverseSwapRouter as Hex | undefined
-        if (!router) return null
+        const resolved = await resolveVerseRouterSession(chainId, BigInt(verseId))
+        if (!resolved) return null
+        const { session, router } = resolved
         const reader = session.reader
         const { base, quote } = await resolvePoolTokens(
           reader,
@@ -121,28 +119,38 @@ export function usePoolRemoveQuote({
     [chainId, poolId, verseId],
   )
 
+  const quoteKey = `${chainId ?? ''}:${verseId ?? ''}:${poolId}:${lpAmount}`
   useEffect(() => {
     if (!enabled || lpAmount.trim() === '') {
-      setQuote(null)
+      seq.current += 1
+      setEntry(null)
       return
     }
     let cancelled = false
     const id = ++seq.current
+    const key = `${chainId ?? ''}:${verseId ?? ''}:${poolId}:${lpAmount}`
+    // A new amount/context invalidates the old quote immediately: during the 400ms debounce
+    // and on any failed read the hook returns null (the dialog falls back to its reference).
+    setEntry((prev) => (prev != null && prev.key === key ? prev : null))
     const timer = window.setTimeout(() => {
       void read(lpAmount)
         .then((next) => {
           if (cancelled || id !== seq.current) return
-          setQuote(next)
+          setEntry(next != null ? { key, value: next } : null)
         })
         .catch(() => {
-          // A failed read keeps the last quote; the dialog has no error face for it.
+          // A failed read clears the keyed quote (read-failure fallback), never serving a
+          // stale amount or context.
+          if (cancelled || id !== seq.current) return
+          setEntry(null)
         })
     }, REFRESH_DEBOUNCE_MS)
     return () => {
       cancelled = true
       window.clearTimeout(timer)
     }
-  }, [enabled, lpAmount, read])
+  }, [enabled, lpAmount, chainId, poolId, verseId, read])
 
+  const quote = entry != null && entry.key === quoteKey ? entry.value : null
   return { quote }
 }

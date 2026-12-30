@@ -12,8 +12,8 @@ import {
   quoteForContext,
   useSwapLiveQuote,
   type SwapLiveQuoteInput,
-  type SwapQuoteContext,
 } from '../../components/verse/swap-live-quote';
+import { sellContext } from '../support/swap-live-quote-fixture';
 
 /** Advances the fake clock and drains the quote promise chain. The hook's 400ms amount debounce
  *  and 10s refresh interval are virtual, so no assertion races wall time. */
@@ -35,50 +35,54 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-const mocks = vi.hoisted(() => ({
-  readSwapQuote: vi.fn(
-    async (
-      _reader: unknown,
-      _router: string,
-      _key: unknown,
-      _params: { amountSpecified: bigint },
-    ) => ({
-      estimatedUserOutputAmount: 1_000n,
-      estimatedLpFeeAmount: 3n,
-      estimatedProtocolFeeAmount: 0n,
-      protocolFeeOnInput: true,
-      feeBps: 30n,
-    }),
-  ),
-  readPsmQuote: vi.fn(async () => 990n),
-  readSwapSpotOutPerIn: vi.fn(async () => 10),
-  readPoolKey: vi.fn(async () => ({
-    currency0: '0x00000000000000000000000000000000000000a1',
-    currency1: '0x00000000000000000000000000000000000000b2',
-    fee: 3000,
-    tickSpacing: 60,
-    hooks: '0x00000000000000000000000000000000000000c3',
-  })),
-  readPTToken: vi.fn(async () => '0x0000000000000000000000000000000000000000'),
-  getTokenDecimals: vi.fn(async (_reader: unknown, _chainId: number, address: string) =>
-    address.toLowerCase() === '0x00000000000000000000000000000000000000d4' ? 6 : 18,
-  ),
-  resolveBrowserVerseSession: vi.fn(async () => ({
-    reader: {
-      read: async ({ functionName }: { functionName: string }) =>
-        functionName === 'uAsset'
-          ? '0x00000000000000000000000000000000000000a1'
-          : '0x00000000000000000000000000000000000000d4',
-    },
-    verse: {
-      memecoin: '0x00000000000000000000000000000000000000b2',
-      pol: '0x00000000000000000000000000000000000000e5',
-      uAsset: '0x00000000000000000000000000000000000000a1',
-    },
-    contracts: { MemeverseSwapRouter: '0x00000000000000000000000000000000000000f1' },
-    hook: '0x00000000000000000000000000000000000000c3',
-  })),
-}));
+const mocks = vi.hoisted(() => {
+  const quote = () => ({
+    estimatedUserOutputAmount: 1_000n,
+    estimatedLpFeeAmount: 3n,
+    estimatedProtocolFeeAmount: 0n,
+    protocolFeeOnInput: true,
+    feeBps: 30n,
+  });
+  return {
+    quote,
+    readSwapQuote: vi.fn(
+      async (
+        _reader: unknown,
+        _router: string,
+        _key: unknown,
+        _params: { amountSpecified: bigint },
+      ) => quote(),
+    ),
+    readPsmQuote: vi.fn(async () => 990n),
+    readSwapSpotOutPerIn: vi.fn(async () => 10),
+    readPoolKey: vi.fn(async () => ({
+      currency0: '0x00000000000000000000000000000000000000a1',
+      currency1: '0x00000000000000000000000000000000000000b2',
+      fee: 3000,
+      tickSpacing: 60,
+      hooks: '0x00000000000000000000000000000000000000c3',
+    })),
+    readPTToken: vi.fn(async () => '0x0000000000000000000000000000000000000000'),
+    getTokenDecimals: vi.fn(async (_reader: unknown, _chainId: number, address: string) =>
+      address.toLowerCase() === '0x00000000000000000000000000000000000000d4' ? 6 : 18,
+    ),
+    resolveBrowserVerseSession: vi.fn(async () => ({
+      reader: {
+        read: async ({ functionName }: { functionName: string }) =>
+          functionName === 'uAsset'
+            ? '0x00000000000000000000000000000000000000a1'
+            : '0x00000000000000000000000000000000000000d4',
+      },
+      verse: {
+        memecoin: '0x00000000000000000000000000000000000000b2',
+        pol: '0x00000000000000000000000000000000000000e5',
+        uAsset: '0x00000000000000000000000000000000000000a1',
+      },
+      contracts: { MemeverseSwapRouter: '0x00000000000000000000000000000000000000f1' },
+      hook: '0x00000000000000000000000000000000000000c3',
+    })),
+  };
+});
 
 vi.mock('../../lib/web3/chains', () => ({
   getClientChainConfig: () => ({
@@ -173,13 +177,7 @@ describe('useSwapLiveQuote stable-side identity', () => {
     });
     mocks.readSwapQuote.mockImplementationOnce(async () => {
       await gate;
-      return {
-        estimatedUserOutputAmount: 1_000n,
-        estimatedLpFeeAmount: 3n,
-        estimatedProtocolFeeAmount: 0n,
-        protocolFeeOnInput: true,
-        feeBps: 30n,
-      };
+      return mocks.quote();
     });
 
     view.rerender(createElement(Harness, { ...BASE, stableToken: RESERVE_STABLE }));
@@ -222,13 +220,7 @@ describe('useSwapLiveQuote stable-side identity', () => {
     });
     mocks.readSwapQuote.mockImplementationOnce(async () => {
       await refreshGate;
-      return {
-        estimatedUserOutputAmount: 1_000n,
-        estimatedLpFeeAmount: 3n,
-        estimatedProtocolFeeAmount: 0n,
-        protocolFeeOnInput: true,
-        feeBps: 30n,
-      };
+      return mocks.quote();
     });
     // The 10s tick re-fetches the SAME request: the settled value must stay on screen (the
     // identity clear must never run on a refresh — that would blank the slot every interval).
@@ -254,38 +246,6 @@ describe('useSwapLiveQuote stable-side identity', () => {
   });
 });
 
-const POOL_KEY: SwapQuoteContext['key'] = {
-  currency0: '0x00000000000000000000000000000000000000a1',
-  currency1: '0x00000000000000000000000000000000000000b2',
-  fee: 3_000,
-  tickSpacing: 60,
-  hooks: '0x00000000000000000000000000000000000000c3',
-};
-
-/** Memecoin → uAsset sell context; the card's stable leg is the only varying axis. */
-function sellContext(overrides: Partial<SwapQuoteContext> = {}): SwapQuoteContext {
-  return {
-    chainId: 8453,
-    verseId: '1',
-    reader: {} as SwapQuoteContext['reader'],
-    router: '0x00000000000000000000000000000000000000f1',
-    hook: '0x00000000000000000000000000000000000000c3',
-    kernel: '0x00000000000000000000000000000000000000f3',
-    manifestVersion: 'test',
-    tokenIn: '0x00000000000000000000000000000000000000b2',
-    tokenOut: '0x00000000000000000000000000000000000000a1',
-    key: POOL_KEY,
-    zeroForOne: false,
-    decimalsIn: 18,
-    decimalsOut: 18,
-    cardDecimalsIn: 18,
-    cardDecimalsOut: 18,
-    amountIn: 12_345n,
-    amount: '0.000000000000012345',
-    ...overrides,
-  };
-}
-
 describe('superseded quote requests', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -299,13 +259,7 @@ describe('superseded quote requests', () => {
     });
     mocks.readSwapQuote.mockImplementationOnce(async () => {
       await firstGate;
-      return {
-        estimatedUserOutputAmount: 1_000n,
-        estimatedLpFeeAmount: 3n,
-        estimatedProtocolFeeAmount: 0n,
-        protocolFeeOnInput: true,
-        feeBps: 30n,
-      };
+      return mocks.quote();
     });
 
     const view = render(createElement(Harness, { ...BASE, amount }));

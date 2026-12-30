@@ -24,17 +24,15 @@ export function rowChainParam(chainId: number | null | undefined): string | unde
 
 export function RowChainMark({
   chainId,
-  size = 14,
 }: {
   chainId: number | null | undefined
-  size?: number
 }) {
   const name = chainId == null ? null : chainDisplayName(chainId)
   if (chainId == null || name == null) return null
   return (
     <Tooltip>
       <TooltipTrigger aria-label={name} className="pf-row-chain">
-        <ChainLogoMark chainId={chainId} size={size} aria-hidden="true" />
+        <ChainLogoMark chainId={chainId} size={14} aria-hidden="true" />
       </TooltipTrigger>
       <TooltipContent>{name}</TooltipContent>
     </Tooltip>

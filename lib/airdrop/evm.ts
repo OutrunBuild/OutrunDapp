@@ -59,19 +59,28 @@ function asHex(value: unknown): Hex {
   return value.toLowerCase() as Hex;
 }
 
-function isProviderErrorCode(error: unknown, code: number): boolean {
+function asBytesHex(value: unknown): Hex {
+  if (typeof value !== 'string' || !/^0x[0-9a-fA-F]*$/.test(value)) {
+    throw new AirdropEvmError('tx-failed', 'Provider returned an invalid hex value');
+  }
+  return value.toLowerCase() as Hex;
+}
+
+export function isWalletUserRejection(error: unknown): boolean {
   if (error === null || typeof error !== 'object') return false;
   const record = error as { code?: unknown; message?: unknown; data?: { code?: unknown } };
-  if (record.code === code || record.data?.code === code) return true;
+  if (record.code === 4001 || record.data?.code === 4001) return true;
   return (
     typeof record.message === 'string' &&
-    /user rejected|user denied|rejected the request/i.test(record.message)
+    /user rejected|user denied|rejected the request|request cancelled|request canceled/i.test(
+      record.message,
+    )
   );
 }
 
-export function mapProviderError(error: unknown): AirdropEvmError {
+function mapProviderError(error: unknown): AirdropEvmError {
   if (error instanceof AirdropEvmError) return error;
-  if (isProviderErrorCode(error, 4001)) {
+  if (isWalletUserRejection(error)) {
     return new AirdropEvmError('user-rejected', 'User rejected the wallet request');
   }
   return new AirdropEvmError('tx-failed', 'Wallet request failed');
@@ -234,13 +243,13 @@ function normalizeReceipt(raw: unknown): NormalizedReceipt | null {
     return {
       address: log.address.toLowerCase(),
       topics: log.topics.map((topic) => asHex(topic)),
-      data: asHex(log.data),
+      data: asBytesHex(log.data),
     };
   });
   return { txHash, status, blockNumber, logs };
 }
 
-export async function getProviderReceipt(
+async function getProviderReceipt(
   provider: AirdropEip1193Provider,
   txHash: Hex,
 ): Promise<NormalizedReceipt | null> {
@@ -338,17 +347,13 @@ export function verifyMerkleClaimReceipt(
     if (log.address !== distributor) return false;
     const args = decodeNamedEvent(log, 'MerkleClaimed');
     if (args === null) return false;
-    try {
-      return (
-        BigInt(String(args.campaignId)) === campaignId &&
-        String(args.credit).toLowerCase() === credit &&
-        String(args.account).toLowerCase() === account &&
-        String(args.to).toLowerCase() === account &&
-        BigInt(String(args.amount)) === amount
-      );
-    } catch {
-      return false;
-    }
+    return (
+      BigInt(String(args.campaignId)) === campaignId &&
+      String(args.credit).toLowerCase() === credit &&
+      String(args.account).toLowerCase() === account &&
+      String(args.to).toLowerCase() === account &&
+      BigInt(String(args.amount)) === amount
+    );
   });
 }
 
@@ -374,18 +379,14 @@ export function verifyVoucherClaimReceipt(
     if (log.address !== distributor) return false;
     const args = decodeNamedEvent(log, 'VoucherClaimed');
     if (args === null) return false;
-    try {
-      return (
-        BigInt(String(args.poolId)) === poolId &&
-        String(args.voucherId).toLowerCase() === voucherId &&
-        String(args.credit).toLowerCase() === credit &&
-        String(args.account).toLowerCase() === account &&
-        String(args.to).toLowerCase() === account &&
-        BigInt(String(args.amount)) === amount
-      );
-    } catch {
-      return false;
-    }
+    return (
+      BigInt(String(args.poolId)) === poolId &&
+      String(args.voucherId).toLowerCase() === voucherId &&
+      String(args.credit).toLowerCase() === credit &&
+      String(args.account).toLowerCase() === account &&
+      String(args.to).toLowerCase() === account &&
+      BigInt(String(args.amount)) === amount
+    );
   });
 }
 

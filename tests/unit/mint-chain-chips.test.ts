@@ -175,7 +175,10 @@ describe('MintDialog chain chips', () => {
     await waitFor(() => expect(psmMock.start).toHaveBeenCalledTimes(1));
     expect(psmMock.start.mock.calls[0]![0]).toBe('mint');
     expect(psmMock.start.mock.calls[0]![3]).toEqual(
-      expect.objectContaining({ previewQuote: false }),
+      expect.objectContaining({
+        onResolvedPair: expect.any(Function),
+        resolvePrepared: expect.any(Function),
+      }),
     );
   });
 });

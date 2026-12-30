@@ -66,7 +66,6 @@ describe('NavCta across a client navigation', () => {
     const { link } = renderWhilePending();
     // The visible face says "loading"; the action rides along, visually hidden.
     expect(link.querySelector('.sr-only')!.textContent).toBe('Explore Communities');
-    expect(link.querySelector('.sr-only')!.className).toContain('sr-only');
   });
 
   it('takes no activation while busy, yet stays a live link rather than a dead one', () => {

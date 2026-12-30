@@ -2,7 +2,7 @@
 // Registration doc gate (check:design-docs)
 //
 // Scope: Markdown docs under docs/design-system/ plus the root AGENTS.md for predicates 1-2;
-//        every repo Markdown file (tracked, or untracked but not ignored) for predicates 3-5;
+//        every repo Markdown file (tracked, or untracked but not ignored) for predicates 3-5 and 7;
 //        every non-binary repo file (same listing) for predicate 6
 // Predicates:
 //   1) FAIL  duplicate pattern-name rows in section 6 of the components doc -- guards against the
@@ -44,13 +44,13 @@
 //            current-state reading -- so ordinary words (删除 as an instruction, 原型 as a JS
 //            prototype) are not caught. Rule files may quote the phrases to forbid them.
 //
-// Self-test: --self-test runs positive and negative cases for all six FAIL predicates.
+// Self-test: --self-test runs positive and negative cases for all seven FAIL predicates.
 // Exit code: any FAIL = 1.
 
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
-import { execFileSync } from 'node:child_process';
 import { join, dirname, extname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { listGitRepoFiles } from './repo-files.mjs';
 
 const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const DOCS_DIR = join(REPO_ROOT, 'docs', 'design-system');
@@ -168,12 +168,7 @@ function findNarrativeDates(files) {
 
 // Tracked files plus untracked ones that are not ignored, so a doc is checked before it is staged.
 function listRepoMarkdown() {
-  const out = execFileSync(
-    'git',
-    ['ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', '*.md'],
-    { cwd: REPO_ROOT, encoding: 'utf8' },
-  );
-  return [...new Set(out.split('\0').filter(Boolean))];
+  return listGitRepoFiles('*.md');
 }
 
 // `files` are [repo-relative path, text] pairs.
@@ -189,14 +184,7 @@ function findDecisionRefs(files) {
 // Tracked files plus untracked ones that are not ignored, as for Markdown: a reference is caught
 // the moment the file lands, before it is staged.
 function listNonBinaryRepoFiles() {
-  const out = execFileSync(
-    'git',
-    ['ls-files', '-z', '--cached', '--others', '--exclude-standard'],
-    { cwd: REPO_ROOT, encoding: 'utf8' },
-  );
-  return [...new Set(out.split('\0').filter(Boolean))].filter(
-    (f) => !BINARY_EXTENSIONS.has(extname(f).toLowerCase()),
-  );
+  return listGitRepoFiles().filter((f) => !BINARY_EXTENSIONS.has(extname(f).toLowerCase()));
 }
 
 // `files` are [repo-relative path, text] pairs. Code spans are not stripped: a pointer in
@@ -254,10 +242,9 @@ function isDelimiterRow(line) {
 // markdown-it: `| a | b |\n|---|---|\n| 1 | 2 |\nplain text` parses to three rows, the last with
 // one cell). Such a row is the classic source of dropped or shifted cells, so it must be checked.
 //
-// Known boundary: this predicate only reads top-level tables. A table inside a block quote
-// (`> | a | b |`) or indented under a list item renders just the same, but the `>` prefix and the
-// indentation are not stripped here, so those rows are not checked. No such table exists in this
-// repo today; if one lands, extend this function to strip the container prefix before counting.
+// Known boundary: a table inside a block quote (`> | a | b |`) renders just the same, but the
+// `>` prefix is not stripped here, so those rows are not checked. No such table exists in this
+// repo today; if one lands, extend this function to strip the blockquote prefix before counting.
 function startsAnotherBlock(line) {
   return /^\s*(?:[-*+] |\d+[.)] |#{1,6} |>|<|`{3,}|~{3,})/.test(line);
 }
@@ -285,6 +272,7 @@ function findTableShapeMismatches(files) {
           const delimiter = countTableCells(lines[i + 1]);
           if (delimiter !== header)
             hits.push(`${name}:${i + 2} (delimiter row ${delimiter} vs header ${header})`);
+          i += 1;
         }
         continue;
       }
@@ -466,8 +454,20 @@ function selfTest() {
     ],
     [
       'table shape positive case (a delimiter row narrower than its header: the table does not render)',
-      findTableShapeMismatches([['t.md', '| a | b |\n|---|\n| 1 | 2 |']])[0] ===
-        't.md:2 (delimiter row 1 vs header 2)',
+      JSON.stringify(findTableShapeMismatches([['t.md', '| a | b |\n|---|\n| 1 | 2 |']])) ===
+        JSON.stringify(['t.md:2 (delimiter row 1 vs header 2)']),
+    ],
+    [
+      'table shape positive case (a delimiter row wider than its header: reported once at the delimiter line)',
+      JSON.stringify(
+        findTableShapeMismatches([['t.md', '| a | b |\n|---|---|---|\n| 1 | 2 |']]),
+      ) === JSON.stringify(['t.md:2 (delimiter row 3 vs header 2)']),
+    ],
+    [
+      'table shape positive case (a body row after a matching delimiter is still checked)',
+      JSON.stringify(
+        findTableShapeMismatches([['t.md', '| a | b |\n|---|---|\n| 1 | 2 | 3 |']]),
+      ) === JSON.stringify(['t.md:3 (3 vs 2)']),
     ],
     [
       'table shape negative case (an escaped pipe is content)',

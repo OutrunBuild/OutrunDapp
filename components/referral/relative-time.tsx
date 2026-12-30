@@ -9,7 +9,7 @@ import { getCopy } from '../global/copy'
 /** Minute-granularity relative time copy; no timer — no rolling refresh while the page is open */
 export function formatRelative(at: string, locale: Locale, now: number) {
   const ago = getCopy(locale).referral.ago
-  const minutes = Math.max(0, Math.round((now - new Date(at).getTime()) / 60_000))
+  const minutes = Math.round((now - new Date(at).getTime()) / 60_000)
   if (minutes < 1) return ago.justNow
   if (minutes < 60) return ago.min.replaceAll('{n}', String(minutes))
   const hours = Math.round(minutes / 60)

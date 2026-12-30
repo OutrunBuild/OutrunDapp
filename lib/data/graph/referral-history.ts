@@ -2,6 +2,7 @@ import { formatUnits, isAddress } from 'viem';
 
 import { getChainConfig } from '../../web3/chains';
 import { createHttpGraphPort, type GraphPort } from './graph-port';
+import { uAssetSymbolEntries } from '../uasset-symbol';
 
 export type ReferralHistoryTx = {
   id: string;
@@ -129,10 +130,8 @@ export async function loadReferralHistory(
   const { config } = resolved;
   const currencyMap = new Map<string, string>();
   if (config.contracts.status === 'deployed') {
-    for (const [name, addr] of Object.entries(config.contracts.addresses)) {
-      if (name.startsWith('UAsset.')) {
-        currencyMap.set(addr.toLowerCase(), name.slice('UAsset.'.length));
-      }
+    for (const [symbol, address] of uAssetSymbolEntries(config.contracts.addresses)) {
+      currencyMap.set(address, symbol);
     }
   }
 
@@ -169,7 +168,12 @@ export async function loadReferralHistory(
     const savedByCurrency = new Map<string, bigint>();
     for (const row of res.data.referralDiscounts ?? []) {
       const key = row.currency.toLowerCase();
-      const amt = BigInt(row.amount || '0');
+      // ReferralDiscount.amount is non-null BigInt! in the subgraph schema; an absent/blank
+      // value is malformed data, never a zero fee — fail closed instead of dropping the row.
+      if (typeof row.amount !== 'string' || row.amount.trim() === '') {
+        throw new Error(`referralDiscounts row has invalid amount: ${String(row.amount)}`);
+      }
+      const amt = BigInt(row.amount);
       if (amt <= 0n) continue;
       savedByCurrency.set(key, (savedByCurrency.get(key) ?? 0n) + amt);
     }

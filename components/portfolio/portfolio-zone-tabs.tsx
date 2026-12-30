@@ -116,7 +116,7 @@ function PortfolioZoneTabsConnected({
       const id = (anchor as HTMLAnchorElement).getAttribute('href')?.slice(1)
       if (!id) return
       const next = ANCHOR_ZONES[id]
-      const target = id ? document.getElementById(id) : null
+      const target = document.getElementById(id)
       if (!next || !target) return
       event.preventDefault()
       clearPortfolioHash()

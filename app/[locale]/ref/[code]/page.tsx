@@ -1,5 +1,6 @@
 import { redirect } from 'next/navigation';
 
+import { localePath } from '@/components/global/routes';
 import { getDisplayLocale } from '@/lib/locale';
 import { parseReferrerParam } from '@/lib/web3/referral-storage';
 
@@ -13,7 +14,7 @@ export default async function ReferralRedirectPage({
   params: Promise<{ code: string }>;
 }) {
   const [{ code }, locale] = await Promise.all([params, getDisplayLocale()]);
-  const base = locale === 'zh' ? '/zh' : '/';
+  const base = localePath(locale, '/');
   const valid = parseReferrerParam(code);
   redirect(valid ? `${base}?ref=${valid}` : base);
 }

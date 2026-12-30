@@ -35,6 +35,36 @@ export const INCEPTION_MIN_AGE_SEC = 86_400;
 
 const DAY_SEC = 86_400;
 
+/** Per-window start-price resolution for the shared window builder: a positive rate, an honest
+ *  zero (latest accrual predates the window), or degraded. */
+type AprStartResolution = number | 'zero' | 'degraded';
+
+/** Shared window driver: ascending 7d/14d/30d age gates, linear annualization and the inception
+ *  window. Callers supply only their start-rate policy through `startOf`. */
+function buildAprWindows(args: {
+  ageSec: number;
+  currentRate: number;
+  startOf: (key: keyof typeof APR_WINDOW_DAYS, days: number) => AprStartResolution;
+}): StakingApr {
+  const { ageSec, currentRate, startOf } = args;
+  const windows: StakingAprValue[] = [];
+  for (const key of ['7d', '14d', '30d'] as const) {
+    const days = APR_WINDOW_DAYS[key];
+    if (ageSec < days * DAY_SEC) continue;
+    const start = startOf(key, days);
+    if (start === 'degraded') return { windows: [], degraded: true };
+    if (start === 'zero') {
+      windows.push({ key, value: 0 });
+      continue;
+    }
+    windows.push({ key, value: (currentRate / start - 1) * (365 / days) });
+  }
+  if (ageSec >= INCEPTION_MIN_AGE_SEC) {
+    windows.push({ key: 'inception', value: (currentRate - 1) * (365 / (ageSec / DAY_SEC)) });
+  }
+  return { windows, degraded: false };
+}
+
 /**
  * Builds the available windows from the vault's age, its current share price and the price at
  * each cutoff. `startRates[key]` is the last accrual's rate at or before that window's cutoff;
@@ -50,20 +80,15 @@ export function buildStakingApr(args: {
 }): StakingApr {
   const { nowSec, inceptionSec, currentRate, startRates } = args;
   if (inceptionSec == null || !(currentRate > 0)) return { windows: [], degraded: true };
-  const ageSec = nowSec - inceptionSec;
-  const windows: StakingAprValue[] = [];
-  for (const key of ['7d', '14d', '30d'] as const) {
-    const days = APR_WINDOW_DAYS[key];
-    if (ageSec < days * DAY_SEC) continue;
-    const start = startRates[key] ?? 1;
-    // A zero/negative baseline can only come from a malformed read: degrade instead of dividing
-    if (!(start > 0)) return { windows: [], degraded: true };
-    windows.push({ key, value: (currentRate / start - 1) * (365 / days) });
-  }
-  if (ageSec >= INCEPTION_MIN_AGE_SEC) {
-    windows.push({ key: 'inception', value: (currentRate - 1) * (365 / (ageSec / DAY_SEC)) });
-  }
-  return { windows, degraded: false };
+  return buildAprWindows({
+    ageSec: nowSec - inceptionSec,
+    currentRate,
+    startOf: (key) => {
+      const start = startRates[key] ?? 1;
+      // A zero/negative baseline can only come from a malformed read: degrade instead of dividing
+      return start > 0 ? start : 'degraded';
+    },
+  });
 }
 
 /** The mapping-maintained `Vault` row: window samples resolved at the latest accrual. */
@@ -94,25 +119,19 @@ export function buildStakingAprFromVaultState(input: VaultAprState): StakingApr 
   if (!(deployedAtSec > 0) || !(lastRate > 0) || !(lastRateAtSec >= deployedAtSec)) {
     return { windows: [], degraded: true };
   }
-  const ageSec = nowSec - deployedAtSec;
-  const windows: StakingAprValue[] = [];
-  for (const key of ['7d', '14d', '30d'] as const) {
-    const days = APR_WINDOW_DAYS[key];
-    if (ageSec < days * DAY_SEC) continue;
-    if (lastRateAtSec <= nowSec - days * DAY_SEC) {
-      // The latest accrual is older than the window start: the share price did not move within
-      // the window → the realized return over it is exactly zero.
-      windows.push({ key, value: 0 });
-      continue;
-    }
-    const start = startRates[key];
-    // Missing start price on a live window = the indexer row predates this feature: degrade
-    // instead of assuming par (a fabricated par would overstate the growth).
-    if (start == null || !(start > 0)) return { windows: [], degraded: true };
-    windows.push({ key, value: (lastRate / start - 1) * (365 / days) });
-  }
-  if (ageSec >= INCEPTION_MIN_AGE_SEC) {
-    windows.push({ key: 'inception', value: (lastRate - 1) * (365 / (ageSec / DAY_SEC)) });
-  }
-  return { windows, degraded: false };
+  return buildAprWindows({
+    ageSec: nowSec - deployedAtSec,
+    currentRate: lastRate,
+    startOf: (key, days) => {
+      if (lastRateAtSec <= nowSec - days * DAY_SEC) {
+        // The latest accrual is older than the window start: the share price did not move within
+        // the window -> the realized return over it is exactly zero.
+        return 'zero';
+      }
+      const start = startRates[key];
+      // Missing start price on a live window = the indexer row predates this feature: degrade
+      // instead of assuming par (a fabricated par would overstate the growth).
+      return start != null && start > 0 ? start : 'degraded';
+    },
+  });
 }

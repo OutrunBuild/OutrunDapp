@@ -7,7 +7,7 @@ import { HttpRequestError, type Transport } from 'viem';
 
 import { buildRpcRepository } from '../../../lib/data/repository';
 import { resolveOutrunChain } from '../../../lib/web3/chains';
-import { redactingTransport } from '../../../lib/web3/public-client';
+import { redactingTransport } from '../../../lib/web3/redact';
 import type { RpcPort } from '../../../lib/web3/rpc-port';
 
 const RPC_ENV = {
@@ -25,6 +25,7 @@ function throwingPort(): RpcPort {
   return {
     call: fail,
     multicall: fail,
+    multicallSettled: fail,
     probe: fail,
     getBalance: fail,
     getCode: fail,

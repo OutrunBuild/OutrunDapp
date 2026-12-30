@@ -11,6 +11,7 @@ import deployment421614 from '../../deployments/421614.json';
 import deployment84532 from '../../deployments/84532.json';
 import deployment11155111 from '../../deployments/11155111.json';
 import { ETH_SEPOLIA } from './wallet-chains';
+import { isEvmAddress } from './evm-address';
 
 export type EnvLookup = Record<string, string | undefined>;
 
@@ -20,11 +21,6 @@ export {
   REGISTRATION_HUB_CHAIN_ID,
   TESTNET_CHAIN_IDS,
 } from './chain-ids';
-
-/** The registration hub: the only chain carrying `MemeverseRegistrationCenter` (symbol registry +
- *  registration fan-out origin). Spokes carry `MemeverseRegistrarOmnichain` only. Single source —
- *  reads, quotes and the sponsored-fee surfaces all resolve the hub here rather than re-deriving
- *  it, so a future center migration is one edit. */
 
 /** Wallet-execution chain for a verse governed on `governanceChainId`: mainnet governance chains
  * execute on their testnet twin while mainnets are undeployed; testnet ids are their own. */
@@ -68,15 +64,13 @@ const MAINNET_KERNEL_CODEHASHES: Record<number, string> = {
 };
 
 const ZERO_ADDRESS = '0x' + '0'.repeat(40);
-const HEX_ADDRESS_RE = /^0x[0-9a-fA-F]{40}$/;
 const CODEHASH_RE = /^0x[0-9a-fA-F]{64}$/;
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 const isNonEmptyString = (value: unknown): value is string =>
   typeof value === 'string' && value.length > 0;
-const isHexAddress = (value: unknown): value is string =>
-  typeof value === 'string' && HEX_ADDRESS_RE.test(value);
+const isHexAddress = isEvmAddress;
 const isNonZeroAddress = (value: unknown): value is string =>
   isHexAddress(value) && value !== ZERO_ADDRESS;
 const isCodehash = (value: unknown): value is string =>
@@ -217,14 +211,14 @@ const REGISTRY = new Map<number, RegistryEntry>([
   [11155111, { kind: 'deployed', viemChain: ETH_SEPOLIA, deployment: deployment11155111 }],
 ]);
 
-export type DeployedContracts = {
+type DeployedContracts = {
   status: 'deployed';
   addresses: Record<string, string>;
   abiVersion: string;
   deploymentBlock: number;
   implementationCodehashes: Record<string, string>;
 };
-export type UndeployedContracts = { status: 'undeployed' };
+type UndeployedContracts = { status: 'undeployed' };
 
 export type OutrunChainConfig = {
   chainId: number;
@@ -451,25 +445,57 @@ export function parseDeployment(
   };
 }
 
-/** Resolve one chain's config against an ENV lookup (pure: pass an explicit env in tests) */
-export function resolveOutrunChain(chainId: number, env: EnvLookup = process.env): ResolvedChain {
+type RegistryEntryResolution =
+  | { kind: 'resolved'; result: ResolvedChain }
+  | { kind: 'deployed'; viemChain: Chain; deployment: Deployment };
+
+/** Shared registry lookup + validation preamble for both the server and client resolution
+ *  paths. Every failure reason is produced here exactly once. */
+function resolveRegistryEntry(chainId: number): RegistryEntryResolution {
   const entry = REGISTRY.get(chainId);
-  if (!entry) return { status: 'not-configured', reason: `unknown chainId ${chainId}` };
+  if (!entry) {
+    return {
+      kind: 'resolved',
+      result: { status: 'not-configured', reason: `unknown chainId ${chainId}` },
+    };
+  }
 
   if (entry.kind === 'undeployed') {
     const meta = parseMainnetEntry(entry.meta);
     if (meta == null || meta.chainId !== entry.viemChain.id) {
-      return { status: 'not-configured', reason: `mainnet ${chainId} entry rejected` };
+      return {
+        kind: 'resolved',
+        result: { status: 'not-configured', reason: `mainnet ${chainId} entry rejected` },
+      };
     }
-    return assembleUndeployedConfig(chainId, entry.viemChain, meta);
+    return {
+      kind: 'resolved',
+      result: assembleUndeployedConfig(chainId, entry.viemChain, meta),
+    };
   }
 
   const parsed = parseDeployment(entry.deployment, chainId);
-  if (!parsed.ok) return { status: 'not-configured', reason: parsed.reason };
+  if (!parsed.ok) {
+    return { kind: 'resolved', result: { status: 'not-configured', reason: parsed.reason } };
+  }
   const d = parsed.data;
   if (d.chainId !== entry.viemChain.id) {
-    return { status: 'not-configured', reason: `chainId ${chainId} mismatches viem chain` };
+    return {
+      kind: 'resolved',
+      result: {
+        status: 'not-configured',
+        reason: `chainId ${chainId} mismatches viem chain`,
+      },
+    };
   }
+  return { kind: 'deployed', viemChain: entry.viemChain, deployment: d };
+}
+
+/** Resolve one chain's config against an ENV lookup (pure: pass an explicit env in tests) */
+export function resolveOutrunChain(chainId: number, env: EnvLookup = process.env): ResolvedChain {
+  const resolved = resolveRegistryEntry(chainId);
+  if (resolved.kind === 'resolved') return resolved.result;
+  const { viemChain, deployment: d } = resolved;
 
   // Deployed chains require both RPC endpoints; the subgraph endpoint may stay unprovisioned
   // (Graph queries degrade to not-configured while RPC keeps working)
@@ -484,7 +510,7 @@ export function resolveOutrunChain(chainId: number, env: EnvLookup = process.env
   }
   const subgraph = resolveTemplate(d.subgraphEndpoint, env);
 
-  return assembleDeployedConfig(chainId, entry.viemChain, d, {
+  return assembleDeployedConfig(chainId, viemChain, d, {
     rpc: { primary: primary.value, fallback: fallback.value },
     subgraphEndpoint: subgraph.missing.length ? null : subgraph.value,
   });
@@ -548,14 +574,6 @@ function assembleDeployedConfig(
   };
 }
 
-/** Client entry: the null transport is produced here, not passed by a caller, so a browser
- *  build can never carry an RPC endpoint or subgraph URL (wallet-provider reads only, §14).
- *  Display-side browser RPC reads ride the separate endpoint table in lib/web3/browser-rpc.ts;
- *  public endpoints never re-enter this config. */
-function assembleClientConfig(chainId: number, viemChain: Chain, d: Deployment): ResolvedChain {
-  return assembleDeployedConfig(chainId, viemChain, d, { rpc: null, subgraphEndpoint: null });
-}
-
 /** Undeployed mainnet shape: no ENV dependence, so both paths share this literal verbatim. */
 function assembleUndeployedConfig(
   chainId: number,
@@ -591,23 +609,16 @@ function assembleUndeployedConfig(
  * resolveOutrunChain/getChainConfig with fail-closed RPC gating.
  */
 export function resolveClientChain(chainId: number): ResolvedChain {
-  const entry = REGISTRY.get(chainId);
-  if (!entry) return { status: 'not-configured', reason: `unknown chainId ${chainId}` };
-  if (entry.kind === 'undeployed') {
-    // Undeployed mainnet entries carry no ENV dependence — same shape as the server path.
-    const meta = parseMainnetEntry(entry.meta);
-    if (meta == null || meta.chainId !== entry.viemChain.id) {
-      return { status: 'not-configured', reason: `mainnet ${chainId} entry rejected` };
-    }
-    return assembleUndeployedConfig(chainId, entry.viemChain, meta);
-  }
-  const parsed = parseDeployment(entry.deployment, chainId);
-  if (!parsed.ok) return { status: 'not-configured', reason: parsed.reason };
-  const d = parsed.data;
-  if (d.chainId !== entry.viemChain.id) {
-    return { status: 'not-configured', reason: `chainId ${chainId} mismatches viem chain` };
-  }
-  return assembleClientConfig(chainId, entry.viemChain, d);
+  const resolved = resolveRegistryEntry(chainId);
+  if (resolved.kind === 'resolved') return resolved.result;
+  // Client entry: the null transport is produced here, not passed by a caller, so a browser
+  // build can never carry an RPC endpoint or subgraph URL (wallet-provider reads only, §14).
+  // Display-side browser RPC reads ride the separate endpoint table in lib/web3/browser-rpc.ts;
+  // public endpoints never re-enter this config.
+  return assembleDeployedConfig(chainId, resolved.viemChain, resolved.deployment, {
+    rpc: null,
+    subgraphEndpoint: null,
+  });
 }
 
 const clientResolvedCache = new Map<number, ResolvedChain>();

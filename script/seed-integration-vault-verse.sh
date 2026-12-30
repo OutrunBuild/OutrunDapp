@@ -20,31 +20,15 @@ CHAIN_ID="${2:-11155111}"
 VERSE_ID="${3:-1000000000000000000000002}"
 CAST="${CAST_BIN:-cast}"
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-
-address_of() {
-  node -e "const d=require('${REPO}/deployments/${CHAIN_ID}.json');process.stdout.write(d.contracts['$1']??'')"
-}
+source "$(dirname "${BASH_SOURCE[0]}")/lib/fork-seed.sh"
 
 # (a * num / den) in base units: the amounts overflow shell arithmetic.
 share() {
   node -e "process.stdout.write(String((BigInt('${1}') * ${2}n) / ${3}n))"
 }
 
-LAUNCHER=$(address_of MemeverseLauncher)
-FAUCET=$(address_of Faucet)
-USDC=$(address_of MockUSDC)
-UUSD=$(address_of 'UAsset.UUSD')
-PSM=$(address_of 'OutrunPSM.UUSD')
-for pair in "MemeverseLauncher:$LAUNCHER" "Faucet:$FAUCET" "MockUSDC:$USDC" "UAsset.UUSD:$UUSD" "OutrunPSM.UUSD:$PSM"; do
-  [ -n "${pair#*:}" ] || { echo "deployments/${CHAIN_ID}.json lacks ${pair%%:*}"; exit 1; }
-done
-
-# Registrar = 4th field of getLauncherContracts (localLzEndpoint, lzEndpointRegistry,
-# yieldDispatcher, memeverseRegistrar, …). Owner signs the fork-side setup.
-REGISTRAR=$($CAST call --rpc-url "$RPC" "$LAUNCHER" \
-  "getLauncherContracts()(address,address,address,address,address,address,address,address,address,address)" |
-  sed -n 4p)
-OPERATOR=$($CAST call --rpc-url "$RPC" "$LAUNCHER" "owner()(address)" | tail -1)
+load_required_contracts
+REGISTRAR=$(registrar_of)
 # Third field of getLauncherParameters (executorRewardRate, preorderCapRatio, preorderVestingDuration, …).
 VESTING=$($CAST call --rpc-url "$RPC" "$LAUNCHER" \
   "getLauncherParameters()(uint256,uint256,uint256,uint128,uint128)" | sed -n 3p | cut -d' ' -f1)
@@ -61,10 +45,6 @@ GENESIS_USER=0x1000000000000000000000000000000000000011
 # 5% above the threshold; the PSM mint is sized above the genesis pull to absorb its fee.
 GENESIS=$(share "$MIN_FUND" 105 100)
 
-fund() {
-  $CAST rpc --rpc-url "$RPC" anvil_setBalance "$1" 0x8ac7230489e80000 > /dev/null
-  $CAST rpc --rpc-url "$RPC" anvil_impersonateAccount "$1" > /dev/null
-}
 send_as() { $CAST send --unlocked --from "$1" --rpc-url "$RPC" "${@:2}" > /dev/null; }
 # Faucet claim → PSM mint: `amount` of uAsset lands for `who` (the mint is sized 5% above it).
 fund_uusd() {
@@ -76,7 +56,6 @@ fund_uusd() {
 }
 
 fund "$REGISTRAR"
-fund "$OPERATOR"
 fund "$GENESIS_USER"
 
 echo "registering verse $VERSE_ID on chain $CHAIN_ID (fundraising closes $END_TIME, governance chain = this chain)"

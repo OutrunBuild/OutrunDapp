@@ -6,6 +6,7 @@ import {
   createPublicClient,
   custom,
   decodeFunctionData,
+  encodeErrorResult,
   encodeFunctionResult,
   getAbiItem,
   multicall3Abi,
@@ -230,5 +231,58 @@ describe('createViemRpcPort aggregation', () => {
       ),
     ).toBe(true);
     expect(requests.some((entry) => entry.from === ACCOUNT)).toBe(true);
+  });
+});
+
+const REVERT_ABI = parseAbi([
+  'function claim(address token) view returns (bool)',
+  'error ClaimTooSoon()',
+  'error Error(string)',
+]);
+
+function portRevertingWith(data: Hex) {
+  const client = createPublicClient({
+    chain: mainnet,
+    transport: custom(
+      {
+        request: async (args: { method: string }) => {
+          if (args.method === 'eth_call') {
+            throw Object.assign(new Error('execution reverted'), { code: 3, data });
+          }
+          throw new Error(`unexpected ${args.method}`);
+        },
+      },
+      { retryCount: 0 },
+    ),
+  });
+  return createViemRpcPort(client);
+}
+
+const claimSpec: ContractCallSpec = {
+  address: address(0x44),
+  abi: REVERT_ABI,
+  functionName: 'claim',
+  args: [address(0x55)],
+};
+
+describe('createViemRpcPort probe reasons', () => {
+  it('surfaces the decoded name of a named custom error', async () => {
+    const data = encodeErrorResult({ abi: REVERT_ABI, errorName: 'ClaimTooSoon' });
+    await expect(portRevertingWith(data).probe(claimSpec)).resolves.toEqual({
+      ok: false,
+      reason: 'ClaimTooSoon',
+    });
+  });
+
+  it('surfaces the message of a plain revert(string)', async () => {
+    const data = encodeErrorResult({
+      abi: REVERT_ABI,
+      errorName: 'Error',
+      args: ['claim window closed'],
+    });
+    await expect(portRevertingWith(data).probe(claimSpec)).resolves.toEqual({
+      ok: false,
+      reason: 'claim window closed',
+    });
   });
 });

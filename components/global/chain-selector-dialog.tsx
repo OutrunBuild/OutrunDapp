@@ -17,6 +17,7 @@ import type { ChainInfo, Locale } from '@/lib/data/site-data'
 import { getCopy } from './copy'
 import { Dialog, DialogContent, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
 import { usePageChain } from './page-chain-provider'
+import { stripZhPrefix } from './routes'
 
 // Surfaces with no page-chain scope keep no selector: the marketing home, the discovery
 // list (its ?chain= dropdown is that page's own data filter), the referral page, the
@@ -27,7 +28,7 @@ const NO_PAGE_CHAIN_PATHS = ['/portfolio', '/memeverse/explore', '/referral', '/
 
 function hiddenOn(pathname: string): boolean {
   // The zh home is '/zh' (no trailing slash) — the strip leaves '', which IS the root.
-  const path = pathname.replace(/^\/zh(?=\/|$)/, '');
+  const path = stripZhPrefix(pathname);
   const normalized = path === '' ? '/' : path;
   return normalized === '/' || NO_PAGE_CHAIN_PATHS.some((p) => normalized === p || normalized.startsWith(`${p}/`));
 }

@@ -8,6 +8,7 @@ import {
   accountCenterMock,
   chainConfigMock,
   clickPathChain,
+  installClickPathHooks,
   silentComponentsMock,
   snapshotAtRequest,
   txCenterMock,
@@ -15,8 +16,8 @@ import {
   txSuccessGateMock,
 } from '../support/click-path';
 import { createElement } from 'react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, waitFor } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, waitFor } from '@testing-library/react';
 
 import { setActiveEip1193Provider } from '../../lib/web3/active-provider';
 import type { Locale } from '@/lib/data/site-data';
@@ -56,17 +57,10 @@ async function renderArmed(): Promise<HTMLButtonElement> {
   });
 }
 
-beforeEach(() => {
-  H.request.mockClear();
-  H.request.mockImplementation(async () => {
-    H.onRequest?.();
-  });
-});
-
-afterEach(() => {
-  cleanup();
-  setActiveEip1193Provider(null);
-  H.onRequest = null;
+installClickPathHooks(H, {
+  after: () => {
+    H.onRequest = null;
+  },
 });
 
 describe('EndGenesisButton: click → confirm.request', () => {

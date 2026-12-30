@@ -687,6 +687,39 @@ test.describe('wallet-boundary participation matrix (real page × fork)', () => 
     }).toPass({ timeout: 150_000 });
   }
 
+  async function startWalletForm(
+    page: Page,
+    opts: {
+      fundUusd?: number;
+      failure?: 'user-reject' | 'internal-error' | 'on-chain-failure';
+      chainIdHex?: string;
+    } = {},
+  ): Promise<{
+    burner: Hex;
+    log: RecordedRequest[];
+    batches: Map<
+      string,
+      { hash: Hex; call: { to: string; data?: string; value?: string }; from: Hex }[]
+    >;
+  }> {
+    const burner = await newBurner(publicClient);
+    if (opts.fundUusd !== undefined) {
+      await fundBurner(publicClient, burner, { uusd: opts.fundUusd });
+    }
+    const log: RecordedRequest[] = [];
+    const batches = new Map<
+      string,
+      { hash: Hex; call: { to: string; data?: string; value?: string }; from: Hex }[]
+    >();
+    await injectWallet(page, burner, log, batches, {
+      failure: opts.failure,
+      chainIdHex: opts.chainIdHex,
+    });
+    await page.goto(VERSE_PATH, { waitUntil: 'domcontentloaded' });
+    await connect(page);
+    return { burner, log, batches };
+  }
+
   /**
    * Pick an option in a "Pay with" combobox: main pay = first in DOM, preorder pay = last
    * (the stake route has no main "Pay with" — its asset rides the "Participation asset"
@@ -867,17 +900,7 @@ test.describe('wallet-boundary participation matrix (real page × fork)', () => 
     page,
   }) => {
     test.setTimeout(180_000);
-    const burner = await newBurner(publicClient);
-    await fundBurner(publicClient, burner, { uusd: 5 });
-    const log: RecordedRequest[] = [];
-    const batches = new Map<
-      string,
-      { hash: Hex; call: { to: string; data?: string; value?: string }; from: Hex }[]
-    >();
-    await injectWallet(page, burner, log, batches, { failure: 'user-reject' });
-
-    await page.goto(VERSE_PATH, { waitUntil: 'domcontentloaded' });
-    await connect(page);
+    const { log } = await startWalletForm(page, { fundUusd: 5, failure: 'user-reject' });
     await page.getByRole('textbox', { name: 'Amount' }).fill('1');
     await page.getByRole('button', { name: 'Confirm Participation' }).click();
 
@@ -892,17 +915,7 @@ test.describe('wallet-boundary participation matrix (real page × fork)', () => 
     page,
   }) => {
     test.setTimeout(180_000);
-    const burner = await newBurner(publicClient);
-    await fundBurner(publicClient, burner, { uusd: 5 });
-    const log: RecordedRequest[] = [];
-    const batches = new Map<
-      string,
-      { hash: Hex; call: { to: string; data?: string; value?: string }; from: Hex }[]
-    >();
-    await injectWallet(page, burner, log, batches, { failure: 'internal-error' });
-
-    await page.goto(VERSE_PATH, { waitUntil: 'domcontentloaded' });
-    await connect(page);
+    await startWalletForm(page, { fundUusd: 5, failure: 'internal-error' });
     await page.getByRole('textbox', { name: 'Amount' }).fill('1');
     await page.getByRole('button', { name: 'Confirm Participation' }).click();
 
@@ -913,17 +926,7 @@ test.describe('wallet-boundary participation matrix (real page × fork)', () => 
 
   test('UI failure: a batch that mines and reverts → Reverted terminal', async ({ page }) => {
     test.setTimeout(180_000);
-    const burner = await newBurner(publicClient);
-    await fundBurner(publicClient, burner, { uusd: 5 });
-    const log: RecordedRequest[] = [];
-    const batches = new Map<
-      string,
-      { hash: Hex; call: { to: string; data?: string; value?: string }; from: Hex }[]
-    >();
-    await injectWallet(page, burner, log, batches, { failure: 'on-chain-failure' });
-
-    await page.goto(VERSE_PATH, { waitUntil: 'domcontentloaded' });
-    await connect(page);
+    await startWalletForm(page, { fundUusd: 5, failure: 'on-chain-failure' });
     await page.getByRole('textbox', { name: 'Amount' }).fill('1');
     await page.getByRole('button', { name: 'Confirm Participation' }).click();
 
@@ -936,17 +939,7 @@ test.describe('wallet-boundary participation matrix (real page × fork)', () => 
     page,
   }) => {
     test.setTimeout(180_000);
-    const burner = await newBurner(publicClient);
-    await fundBurner(publicClient, burner, { uusd: 5 });
-    const log: RecordedRequest[] = [];
-    const batches = new Map<
-      string,
-      { hash: Hex; call: { to: string; data?: string; value?: string }; from: Hex }[]
-    >();
-    await injectWallet(page, burner, log, batches);
-
-    await page.goto(VERSE_PATH, { waitUntil: 'domcontentloaded' });
-    await connect(page);
+    const { log } = await startWalletForm(page, { fundUusd: 5 });
     await page.getByRole('textbox', { name: 'Amount' }).fill('5');
     await page.getByRole('button', { name: 'One-Click Preorder' }).click();
     await page.getByRole('textbox', { name: 'Preorder amount' }).fill('5'); // cap = 5×70%×25% ≈ 0.875
@@ -961,16 +954,7 @@ test.describe('wallet-boundary participation matrix (real page × fork)', () => 
 
   test('UI gate: amount above wallet balance is blocked client-side', async ({ page }) => {
     test.setTimeout(180_000);
-    const burner = await newBurner(publicClient); // zero UUSD on purpose
-    const log: RecordedRequest[] = [];
-    const batches = new Map<
-      string,
-      { hash: Hex; call: { to: string; data?: string; value?: string }; from: Hex }[]
-    >();
-    await injectWallet(page, burner, log, batches);
-
-    await page.goto(VERSE_PATH, { waitUntil: 'domcontentloaded' });
-    await connect(page);
+    const { log } = await startWalletForm(page); // zero UUSD on purpose
     await page.getByRole('textbox', { name: 'Amount' }).fill('5');
     await expect(page.getByText(copy.common.insufficientBalance).first()).toBeVisible({
       timeout: 20_000,
@@ -984,20 +968,10 @@ test.describe('wallet-boundary participation matrix (real page × fork)', () => 
     page,
   }) => {
     test.setTimeout(180_000);
-    const burner = await newBurner(publicClient);
-    await fundBurner(publicClient, burner, { uusd: 5 });
-    const log: RecordedRequest[] = [];
-    const batches = new Map<
-      string,
-      { hash: Hex; call: { to: string; data?: string; value?: string }; from: Hex }[]
-    >();
     // The shim reports a chain the site never offers (0x7a69). Page data follows the
     // page chain regardless of the wallet (browser-RPC reads), and there is NO switch
     // button anywhere — the wallet is aligned silently at submission time.
-    await injectWallet(page, burner, log, batches, { chainIdHex: '0x7a69' });
-
-    await page.goto(VERSE_PATH, { waitUntil: 'domcontentloaded' });
-    await connect(page);
+    const { log } = await startWalletForm(page, { fundUusd: 5, chainIdHex: '0x7a69' });
     // The page renders its own chain's participation workbench, not a network gate. External
     // wallets get no site-side review dialog (embedded-only), so the workbench CTA is the proof.
     await expect(page.getByRole('button', { name: 'Confirm Participation' })).toBeVisible({
@@ -1011,18 +985,8 @@ test.describe('wallet-boundary participation matrix (real page × fork)', () => 
     page,
   }) => {
     test.setTimeout(240_000);
-    const burner = await newBurner(publicClient);
-    await fundBurner(publicClient, burner, { uusd: 5 });
+    const { burner, log } = await startWalletForm(page, { fundUusd: 5 });
     const genesisBefore = await genesisFundOf(burner);
-    const log: RecordedRequest[] = [];
-    const batches = new Map<
-      string,
-      { hash: Hex; call: { to: string; data?: string; value?: string }; from: Hex }[]
-    >();
-    await injectWallet(page, burner, log, batches);
-
-    await page.goto(VERSE_PATH, { waitUntil: 'domcontentloaded' });
-    await connect(page);
 
     for (let round = 0; round < 2; round += 1) {
       await page.getByRole('textbox', { name: 'Amount' }).fill('1');

@@ -7,18 +7,14 @@
 // boolean expressions mixing loose null comparisons — the cdp suite's conservative shape).
 import { assert, newTypedMockEventWithParams, test } from 'matchstick-as/assembly/index';
 import { Address, BigInt, ethereum } from '@graphprotocol/graph-ts';
-import { DeployGovernorAndIncentivizer } from '../generated/ProxyDeployer/ProxyDeployer';
 import {
   TreasuryAssetSpendRecorded,
   TreasuryBalanceSynced,
 } from '../generated/templates/GovernanceCycleIncentivizer/GovernanceCycleIncentivizer';
 import { TreasuryActivity } from '../generated/schema';
-import { handleDeployGovernorAndIncentivizer } from '../src/governance-deploy';
 import { handleTreasuryBalanceSynced, handleTreasurySpend } from '../src/governance';
-import { CHAIN_ID, VEE_ID, begin, seedVerse } from './helpers';
+import { VEE_ID, begin, deployGovernance, scopedTestId, seedVerse } from './helpers';
 
-const DEPLOYER = Address.fromString('0x00000000000000000000000000000000000000d3');
-const GOVERNOR = Address.fromString('0x00000000000000000000000000000000000000a1');
 const INCENTIVIZER = Address.fromString('0x00000000000000000000000000000000000000a2');
 const REWARD_TOKEN = Address.fromString('0x00000000000000000000000000000000000000b1');
 const RECEIVER = Address.fromString('0x70997970c51812dc3a010235711629d1188c9218');
@@ -27,34 +23,6 @@ const CYCLE_ID = BigInt.fromI32(3);
 const DAY0 = BigInt.fromString('1704067200');
 const AMOUNT = BigInt.fromString('400000000000000000');
 const BALANCE = BigInt.fromString('9000000000000000000');
-
-/** {chainId}-treasury-{kind}-{cycleId}-{token}-{txHash}-{logIndex}: the activity row id. */
-function rowId(kind: string, event: ethereum.Event): string {
-  return (
-    CHAIN_ID +
-    '-treasury-' +
-    kind +
-    '-' +
-    CYCLE_ID.toString() +
-    '-' +
-    REWARD_TOKEN.toHexString() +
-    '-' +
-    event.transaction.hash.toHexString() +
-    '-' +
-    event.logIndex.toString()
-  );
-}
-
-function deployGovernance(): void {
-  const event = newTypedMockEventWithParams<DeployGovernorAndIncentivizer>([
-    new ethereum.EventParam('uniqueId', ethereum.Value.fromUnsignedBigInt(VEE_ID)),
-    new ethereum.EventParam('governor', ethereum.Value.fromAddress(GOVERNOR)),
-    new ethereum.EventParam('incentivizer', ethereum.Value.fromAddress(INCENTIVIZER)),
-  ]);
-  event.address = DEPLOYER;
-  event.block.timestamp = DAY0;
-  handleDeployGovernorAndIncentivizer(event);
-}
 
 test('a treasury spend names the receiver under the cycle + token scope', () => {
   begin();
@@ -69,7 +37,10 @@ test('a treasury spend names the receiver under the cycle + token scope', () => 
   event.address = INCENTIVIZER;
   event.block.timestamp = DAY0;
   handleTreasurySpend(event);
-  const id = rowId('spend', event);
+  const id = scopedTestId(
+    'treasury-spend-' + CYCLE_ID.toString() + '-' + REWARD_TOKEN.toHexString(),
+    event,
+  );
   assert.fieldEquals('TreasuryActivity', id, 'kind', 'spend');
   assert.fieldEquals('TreasuryActivity', id, 'cycleId', CYCLE_ID.toString());
   assert.fieldEquals('TreasuryActivity', id, 'token', REWARD_TOKEN.toHexString());
@@ -91,7 +62,10 @@ test('a balance sync carries no counterparty — the amount is the ledger signal
   event.address = INCENTIVIZER;
   event.block.timestamp = DAY0;
   handleTreasuryBalanceSynced(event);
-  const id = rowId('sync', event);
+  const id = scopedTestId(
+    'treasury-sync-' + CYCLE_ID.toString() + '-' + REWARD_TOKEN.toHexString(),
+    event,
+  );
   assert.fieldEquals('TreasuryActivity', id, 'kind', 'sync');
   assert.fieldEquals('TreasuryActivity', id, 'amount', BALANCE.toString());
   assert.fieldEquals('TreasuryActivity', id, 'verseId', VEE_ID.toString());

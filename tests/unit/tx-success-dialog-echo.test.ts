@@ -7,33 +7,20 @@
 // the rows-alignment contract: totals must land on the ROW that declared the stream.
 import { createElement } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
-import { cleanup } from '@testing-library/react';
-import { render, screen, waitFor } from '@testing-library/react';
-import { encodeAbiParameters, encodeEventTopics, getAddress, parseAbi, type Hex } from 'viem';
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { getAddress, type Hex } from 'viem';
 
 import { TxSuccessDialog } from '../../components/global/tx-success-dialog';
-import { ERC20_TRANSFER_EVENT, type ReceiptLogView } from '../../lib/web3/transfer-receipt';
+import type { ReceiptLogView } from '../../lib/web3/transfer-receipt';
+import { EOA, erc20TransferLog, OTHER } from '../support/receipt-fixture';
 
-const EVENT_ABI = parseAbi([ERC20_TRANSFER_EVENT]);
 const TOKEN_A = getAddress('0x00000000000000000000000000000000000000aa');
 const TOKEN_B = getAddress('0x00000000000000000000000000000000000000bb');
-const EOA = getAddress('0x1111111111111111111111111111111111111111');
-const OTHER = getAddress('0x2222222222222222222222222222222222222222');
 const TX_HASH = `0x${'ab'.repeat(32)}` as Hex;
 
-const transferLog = (token: Hex, to: Hex, value: bigint): ReceiptLogView => {
-  const topics = encodeEventTopics({
-    abi: EVENT_ABI,
-    eventName: 'Transfer',
-    args: { from: OTHER, to },
-  }) as [Hex, ...Hex[]];
-  const data = encodeAbiParameters([{ name: 'value', type: 'uint256' }], [value]);
-  return { address: token, topics, data };
-};
-
 const receiptLogs: ReceiptLogView[] = [
-  transferLog(TOKEN_A, EOA, 1_500_000_000_000_000_000n),
-  transferLog(TOKEN_B, EOA, 250_000_000_000_000_000n),
+  erc20TransferLog(TOKEN_A, OTHER, EOA, 1_500_000_000_000_000_000n),
+  erc20TransferLog(TOKEN_B, OTHER, EOA, 250_000_000_000_000_000n),
 ];
 
 describe('TxSuccessDialog receipt echo', () => {

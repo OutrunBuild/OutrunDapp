@@ -134,6 +134,7 @@ export function useWritePrewarm<T>(options: {
   const buildRef = useRef(options.build)
   buildRef.current = options.build
   const attempted = useRef<string | null>(null)
+  const attemptedAt = useRef(0)
   // Self-healing: an expiry or a failure re-arms the draft on a timer instead of leaving it
   // cold until some unrelated state change; the regen flag skips the debounce on those
   // rebuilds.
@@ -144,11 +145,24 @@ export function useWritePrewarm<T>(options: {
   useEffect(() => {
     if (!enabled || provider == null || chainId == null || account == null) return
     const key = cacheKey(chainId, account, draftKey)
-    const immediate = regen.current
+    let immediate = regen.current
     regen.current = false
     // A regeneration (expiry or retry) must rebuild even though the last attempt succeeded.
     if (immediate) attempted.current = null
-    if (attempted.current === key) return
+    // Returning to an attempted draft keeps the expiry clock anchored at the last build:
+    // while that clock has time left, re-arm the self-heal timer; once it has run out (or
+    // the product was invalidated), rebuild at once instead of staying cold.
+    let warmRemainingMs: number | null = null
+    if (!immediate && attempted.current === key) {
+      const limit = Math.min(maxAgeMs ?? WRITE_PREWARM_TTL_MS, WRITE_PREWARM_TTL_MS)
+      const remaining = limit - (Date.now() - attemptedAt.current)
+      if (remaining > 0) {
+        warmRemainingMs = remaining
+      } else {
+        attempted.current = null
+        immediate = true
+      }
+    }
     let disposed = false
     let needsResume = true
     let bumpTimer: number | undefined
@@ -187,27 +201,29 @@ export function useWritePrewarm<T>(options: {
         // The chain is a hard precondition: a spec read on another chain describes a state
         // this click will not execute against.
         if ((await liveChain(provider)) !== chainId) {
-          bump(WRITE_PREWARM_RETRY_MS)
+          if (alive()) bump(WRITE_PREWARM_RETRY_MS)
           return
         }
+        if (!alive()) return
         let spec: T
         try {
           spec = await buildRef.current()
         } catch {
           // Best-effort: the click path builds again and reports its own failure. Try once
           // more later so a transient node error does not leave the draft cold.
-          bump(WRITE_PREWARM_RETRY_MS)
+          if (alive()) bump(WRITE_PREWARM_RETRY_MS)
           return
         }
         if (!alive()) return
         // The user may have switched chains while the reads were in flight; the product
         // would describe the chain the wallet just left.
         if ((await liveChain(provider)) !== chainId) {
-          bump(WRITE_PREWARM_RETRY_MS)
+          if (alive()) bump(WRITE_PREWARM_RETRY_MS)
           return
         }
         if (!alive()) return
         attempted.current = key
+        attemptedAt.current = Date.now()
         products.set(key, { spec, at: Date.now(), generation })
         if (products.size > MAX_WRITE_PREWARMS) {
           const oldest = products.keys().next()
@@ -249,7 +265,9 @@ export function useWritePrewarm<T>(options: {
       window.addEventListener('online', onResume)
     }
     if (immediate) start()
-    else if (canPrewarm()) {
+    else if (warmRemainingMs != null) {
+      bump(warmRemainingMs)
+    } else if (canPrewarm()) {
       needsResume = false
       timer = window.setTimeout(start, WRITE_PREWARM_DEBOUNCE_MS)
     }

@@ -10,6 +10,7 @@ import {
   buildBrowserRpcTransport,
   getBrowserReadClient,
 } from '../../lib/web3/browser-rpc';
+import { parseRpcRequest, rpcError, rpcResult } from '../support/rpc-stub';
 
 // The browser read-channel table carries exactly the deployed
 // testnet chains — a mainnet row may only land with the deployment certification round.
@@ -44,27 +45,6 @@ describe('browser RPC endpoint table', () => {
     expect(getBrowserReadClient(11155111)).toBe(getBrowserReadClient(11155111));
   });
 });
-
-function parseRpcRequest(input: RequestInfo | URL, init?: RequestInit) {
-  const url =
-    typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
-  const body = JSON.parse(String(init?.body ?? '{}')) as { id?: unknown; method?: string };
-  return { url, id: body.id, method: body.method ?? '' };
-}
-
-function rpcResult(id: unknown, result: unknown): Response {
-  return new Response(JSON.stringify({ jsonrpc: '2.0', id, result }), {
-    status: 200,
-    headers: { 'Content-Type': 'application/json' },
-  });
-}
-
-function rpcError(id: unknown, code: number, message: string, status = 200): Response {
-  return new Response(JSON.stringify({ jsonrpc: '2.0', id, error: { code, message } }), {
-    status,
-    headers: { 'Content-Type': 'application/json' },
-  });
-}
 
 afterEach(() => {
   vi.useRealTimers();

@@ -124,4 +124,43 @@ describe('loadReferralHistory', () => {
     expect(res.data.friends).toHaveLength(100);
     expect(res.data.friendsCount).toBeNull();
   });
+
+  it('fails closed when a referralDiscounts row has an empty amount', async () => {
+    const port: GraphPort = {
+      query: vi.fn().mockResolvedValue({
+        data: {
+          referralBindings: [],
+          referralRebates: [],
+          referralDiscounts: [
+            {
+              currency: '0xF772439787041648c5C107033dA8B3A32EbB3f09',
+              amount: '',
+            },
+          ],
+        },
+      }),
+    };
+    await expect(
+      loadReferralHistory({ address: VALID_ADDR, chainId: SEPOLIA }, port),
+    ).resolves.toEqual({ status: 'unavailable' });
+  });
+
+  it('fails closed when a referralDiscounts row lacks the non-null amount field', async () => {
+    const port: GraphPort = {
+      query: vi.fn().mockResolvedValue({
+        data: {
+          referralBindings: [],
+          referralRebates: [],
+          referralDiscounts: [
+            {
+              currency: '0xF772439787041648c5C107033dA8B3A32EbB3f09',
+            },
+          ],
+        },
+      }),
+    };
+    await expect(
+      loadReferralHistory({ address: VALID_ADDR, chainId: SEPOLIA }, port),
+    ).resolves.toEqual({ status: 'unavailable' });
+  });
 });

@@ -11,12 +11,15 @@
 // completion).
 
 import { getPublicClient } from '@/lib/web3/public-client';
-import { getChainConfig, REGISTRATION_HUB_CHAIN_ID, TESTNET_CHAIN_IDS } from '@/lib/web3/chains';
+import { CHAIN_IDS, getChainConfig, REGISTRATION_HUB_CHAIN_ID } from '@/lib/web3/chains';
 import { parseVerseIdParam } from '@/lib/web3/verse-id';
 import { launcherAbi, registrationCenterAbi } from '@/lib/web3/abis';
 import type { ChainRegistrationState, HubRegistrationRecord } from '@/lib/data/types';
 import { cachedConfig } from './onchain-source';
 import type { Hex } from 'viem';
+
+/** Read fan-out bound derived from the supported chain registry (not the testnet list). */
+const MAX_SPREAD_READS = CHAIN_IDS.length;
 
 /** Presence of `verseId` on each requested chain, read from that chain's launcher. */
 export async function readRegistrationSpread(
@@ -34,7 +37,21 @@ export async function readRegistrationSpread(
   if (digits == null) return valid.map((chainId) => ({ chainId, registered: false }));
   const id = BigInt(digits);
   const normalizedId = id.toString();
-  const readable = new Set(unique.slice(0, TESTNET_CHAIN_IDS.length));
+  // Resolve each unique id through the local chain registry BEFORE applying the read bound:
+  // an unconfigured/undeployed id must never consume a read slot from a deployed chain.
+  const readable = new Set(
+    unique
+      .filter((chainId) => {
+        const resolved = getChainConfig(chainId);
+        return (
+          resolved.status === 'ok' &&
+          resolved.config.contracts.status === 'deployed' &&
+          resolved.config.contracts.addresses.MemeverseLauncher != null &&
+          getPublicClient(chainId) != null
+        );
+      })
+      .slice(0, MAX_SPREAD_READS),
+  );
   return Promise.all(
     valid.map(async (chainId): Promise<ChainRegistrationState> => {
       if (!readable.has(chainId)) return { chainId, registered: false };

@@ -68,7 +68,7 @@ export const DELIVERY = [
 ];
 
 /** @type {Gate[]} */
-export const MANUAL = [
+const MANUAL = [
   {
     id: 'spec',
     argv: ['pnpm', 'check:spec', '--base', '<revision>'],
@@ -91,7 +91,7 @@ export const MANUAL = [
   },
 ];
 
-export const LEVELS = { daily: DAILY, delivery: DELIVERY, manual: MANUAL };
+const LEVELS = { daily: DAILY, delivery: DELIVERY, manual: MANUAL };
 
 /** Print the catalog; the agent-facing replacement for the old §7.2 prose table. */
 export function formatCatalog() {

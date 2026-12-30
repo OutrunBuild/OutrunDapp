@@ -7,9 +7,12 @@
 import { createElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { decodeFunctionData } from 'viem';
 import { buildPacketLog } from '../support/lz-packet-fixture';
 
 import type { Locale } from '@/lib/data/site-data';
+import type { WriteSpec } from '../../components/global/use-tx-center';
+import { yieldVaultAbi } from '@/lib/web3/abis';
 import { getCopy } from '../../components/global/copy';
 import { VaultActions } from '../../components/verse/vault-actions';
 import { watchVaultPlacement } from '../../components/verse/vault-placement';
@@ -19,6 +22,10 @@ const EOA = '0x0000000000000000000000000000000000000000' as const;
 const E18 = 10n ** 18n;
 const GOVERNANCE = 11155111;
 const SPOKE = 84532;
+
+const confirmRequest = vi.hoisted(() =>
+  vi.fn<(spec: WriteSpec) => Promise<undefined>>(async () => undefined),
+);
 
 const state = vi.hoisted(() => ({
   display: 'idle',
@@ -77,11 +84,45 @@ vi.mock('../../components/global/tx-confirm-dialog', () => ({
   useTxConfirm: () => ({
     open: false,
     preparing: false,
-    request: async () => undefined,
+    request: confirmRequest,
     reset: () => undefined,
   }),
   TxConfirmDialog: () => null,
 }));
+
+// The stake click path resolves the write session and the stake allowance: stub both so a
+// staged WriteSpec reaches the confirm request without a wallet or RPC.
+vi.mock('@/lib/web3/active-provider', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/web3/active-provider')>();
+  return {
+    ...actual,
+    getActiveEip1193Provider: () => ({ request: async () => '0x1' }),
+    useActiveEip1193Provider: () => null,
+  };
+});
+
+vi.mock('../../components/global/write-session', () => ({
+  getVerseSession: async () => ({
+    verse: {
+      memecoin: '0x1111111111111111111111111111111111111111',
+      yieldVault: '0x0000000000000000000000000000000000000009',
+    },
+    contracts: { MemeverseOmnichainInteroperation: '0x0000000000000000000000000000000000000012' },
+    reader: {},
+    hook: '0x0000000000000000000000000000000000000010',
+    kernel: '0x0000000000000000000000000000000000000011',
+    manifestVersion: 'v1',
+  }),
+  getTokenDecimals: async () => 18,
+}));
+
+vi.mock('@/lib/web3/execution-reads', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/web3/execution-reads')>();
+  return {
+    ...actual,
+    readAllowances: async () => [0n],
+  };
+});
 
 vi.mock('../../components/global/tx-progress-dialog', () => ({
   TxProgressDialog: () => null,
@@ -138,6 +179,13 @@ function balances(memecoin: number): VerseBalances {
   };
 }
 
+function landedBalances(memecoin: number, shares = 5): VerseBalances {
+  return {
+    ...balances(memecoin),
+    vault: { shares, assetsPerShare: 1, claimableTotal: 0, pending: [] },
+  };
+}
+
 function renderActions(viewChain: number) {
   render(
     createElement(VaultActions, {
@@ -145,10 +193,6 @@ function renderActions(viewChain: number) {
       symbol: 'E2E7',
       shareSymbol: 'sE2E7',
       assetsPerShare: 1,
-      claimableTotal: null,
-      myShares: null,
-      myMemecoin: null,
-      pendingRedeems: null,
       governanceChain: GOVERNANCE,
       governanceChainName: 'Ethereum Sepolia',
       viewChain,
@@ -171,6 +215,8 @@ beforeEach(() => {
   state.govBalances = null;
   state.pageBalances = null;
   state.probes = [];
+  confirmRequest.mockReset();
+  confirmRequest.mockResolvedValue(undefined);
 });
 
 afterEach(() => {
@@ -319,6 +365,8 @@ describe('VaultActions stake CTA delegate gate', () => {
   const stakeCta = (name: string) => screen.getByRole('button', { name }) as HTMLButtonElement;
 
   function chooseCustomDelegate(viewChain: number, address: string) {
+    if (viewChain === GOVERNANCE) state.govBalances = landedBalances(7);
+    else state.pageBalances = landedBalances(7);
     const copy = getCopy('en').verseDesk;
     renderActions(viewChain);
     fireEvent.change(screen.getByLabelText('Amount (E2E7)'), { target: { value: '1' } });
@@ -343,18 +391,93 @@ describe('VaultActions stake CTA delegate gate', () => {
     expect(stakeCta('Stake E2E7').disabled).toBe(true);
   });
 
-  it('same chain: Myself wins over an address left in the field', async () => {
-    const copy = chooseCustomDelegate(GOVERNANCE, CUSTOM);
+  it('same chain: Myself re-enables the Stake CTA from an empty custom address', async () => {
+    const copy = chooseCustomDelegate(GOVERNANCE, '');
+    expect(stakeCta('Stake E2E7').disabled).toBe(true);
+
     fireEvent.click(screen.getByRole('button', { name: copy.delegateSelf }));
 
     await waitFor(() => {
       expect(stakeCta('Stake E2E7').disabled).toBe(false);
     });
+    expect(screen.queryByLabelText(copy.delegateAddressLabel)).toBeNull();
+  });
+
+  it('same chain: Myself wins over an address left in the field (delegate target is the EOA)', async () => {
+    const copy = chooseCustomDelegate(GOVERNANCE, CUSTOM);
+
+    fireEvent.click(screen.getByRole('button', { name: copy.delegateSelf }));
+    expect(screen.queryByLabelText(copy.delegateAddressLabel)).toBeNull();
+
+    fireEvent.click(stakeCta('Stake E2E7'));
+    await waitFor(() => {
+      expect(confirmRequest).toHaveBeenCalledTimes(1);
+    });
+    const spec = confirmRequest.mock.calls[0]?.[0];
+    expect(spec).toBeTruthy();
+    const delegateLeg = (spec?.calls ?? [])
+      .map((call) => {
+        try {
+          return decodeFunctionData({ abi: yieldVaultAbi, data: call.callData });
+        } catch {
+          return null;
+        }
+      })
+      .find((decoded) => decoded?.functionName === 'delegate');
+    expect(delegateLeg?.functionName).toBe('delegate');
+    const args = delegateLeg?.functionName === 'delegate' ? delegateLeg.args : null;
+    expect(args).toEqual([EOA]);
   });
 
   it('cross-chain: a custom delegate address keeps the Stake CTA disabled', () => {
     const copy = chooseCustomDelegate(SPOKE, CUSTOM);
 
     expect(stakeCta(copy.stakeCrossCta).disabled).toBe(true);
+  });
+});
+
+describe('VaultActions unknown balance gate', () => {
+  it('keeps both CTAs disabled while the balance probes are unknown', async () => {
+    state.govBalances = null;
+    state.pageBalances = null;
+    renderActions(GOVERNANCE);
+
+    fireEvent.change(screen.getByLabelText('Amount (E2E7)'), { target: { value: '1' } });
+    fireEvent.change(screen.getByLabelText('Amount (sE2E7)'), { target: { value: '1' } });
+    await waitFor(() => {
+      expect(document.querySelectorAll('.swap-panel__balance')[0]?.textContent).toContain('--');
+    });
+    expect((screen.getByRole('button', { name: 'Stake E2E7' }) as HTMLButtonElement).disabled).toBe(
+      true,
+    );
+    expect(
+      (screen.getByRole('button', { name: 'Redeem sE2E7' }) as HTMLButtonElement).disabled,
+    ).toBe(true);
+  });
+
+  it('arms both CTAs once the governance probe lands', () => {
+    state.govBalances = landedBalances(7);
+    renderActions(GOVERNANCE);
+
+    fireEvent.change(screen.getByLabelText('Amount (E2E7)'), { target: { value: '1' } });
+    fireEvent.change(screen.getByLabelText('Amount (sE2E7)'), { target: { value: '1' } });
+    expect((screen.getByRole('button', { name: 'Stake E2E7' }) as HTMLButtonElement).disabled).toBe(
+      false,
+    );
+    expect(
+      (screen.getByRole('button', { name: 'Redeem sE2E7' }) as HTMLButtonElement).disabled,
+    ).toBe(false);
+  });
+
+  it('cross-chain stake stays disabled while the page-chain probe is unknown', () => {
+    state.govBalances = landedBalances(7);
+    state.pageBalances = null;
+    const copy = getCopy('en').verseDesk;
+    renderActions(SPOKE);
+
+    fireEvent.change(screen.getByLabelText('Amount (E2E7)'), { target: { value: '1' } });
+    expect(
+      (screen.getByRole('button', { name: copy.stakeCrossCta }) as HTMLButtonElement).disabled,
+    ).toBe(true);
   });
 });

@@ -8,29 +8,28 @@ import { createElement } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 
-vi.mock('next/link', () => ({
-  default: (props: Record<string, unknown>) => createElement('a', props),
+import {
+  discoveryBrowserProps,
+  discoveryLinkMock,
+  discoveryNavigationMock,
+  installIntersectionObserverStub,
+} from '../support/discovery';
+import { sampleChains, sampleVerse } from '../support/verse';
+
+vi.mock('next/link', () =>
   // The empty-state CTA (NavCta) reads the link's navigation status; the stub keeps it idle.
-  useLinkStatus: () => ({ pending: false }),
-}));
+  discoveryLinkMock({ useLinkStatus: true }),
+);
 // The error-state Retry re-reads through router.refresh(): share the router instance so the
 // click can be asserted.
 const { router } = vi.hoisted(() => ({
   router: { replace: vi.fn(), prefetch: vi.fn(), push: vi.fn(), refresh: vi.fn() },
 }));
-vi.mock('next/navigation', () => ({
-  usePathname: () => '/memeverse/explore',
-  useRouter: () => router,
-}));
+vi.mock('next/navigation', () => discoveryNavigationMock(router));
 
-class StubObserver {
-  observe() {}
-  disconnect() {}
-}
-vi.stubGlobal('IntersectionObserver', StubObserver);
+installIntersectionObserverStub();
 
 import { DiscoveryBrowser } from '../../components/discovery/discovery-browser';
-import { sampleChains, sampleVerse } from '../support/verse';
 
 afterEach(() => {
   cleanup();
@@ -42,26 +41,13 @@ type BrowserProps = Parameters<typeof DiscoveryBrowser>[0];
 const CHAIN_ID = sampleChains[0].chainId;
 
 function emptyProps(overrides: Partial<BrowserProps> = {}): BrowserProps {
-  return {
-    locale: 'en',
-    verses: [],
-    chains: sampleChains,
-    chainIds: [CHAIN_ID],
-    unavailableChainIds: [],
-    hasMore: false,
-    truncated: false,
-    initialPage: 1,
-    initialCursor: null,
-    nextCursor: null,
-    source: 'db',
-    initialStage: 'genesis',
-    initialSort: 'createtime',
-    initialOrder: 'desc',
-    initialChain: String(CHAIN_ID),
-    initialMode: 'all',
-    initialQuery: '',
-    ...overrides,
-  };
+  return discoveryBrowserProps(
+    {
+      verses: [],
+      chainIds: [CHAIN_ID],
+    },
+    overrides,
+  );
 }
 
 function emptyState(container: HTMLElement) {

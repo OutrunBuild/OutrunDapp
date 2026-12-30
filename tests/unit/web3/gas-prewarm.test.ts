@@ -142,12 +142,34 @@ describe('prewarmGasQuote: measured once, served inside the window', () => {
 
   it('stores nothing when the measure fails, and never throws', async () => {
     const failing: Eip1193ProviderLike = {
-      request: async () => {
-        throw new Error('node down');
+      request: async ({ method }: { method: string }) => {
+        rpc.methods.push(method);
+        // Answer the chain gate and the fee-market reads so measurement is actually reached;
+        // throw only from the gas estimate the measurement depends on.
+        if (method === 'eth_chainId') return `0x${CHAIN.toString(16)}`;
+        if (method === 'eth_getCode') return rpc.code;
+        if (method === 'eth_gasPrice') return '0x5f5e100';
+        if (method === 'eth_feeHistory') {
+          return {
+            oldestBlock: '0x1',
+            baseFeePerGas: ['0x3b9aca00', '0x3b9aca00'],
+            gasUsedRatio: [0.5],
+            reward: [['0x5f5e100', '0x77359400', '0x9502f900']],
+          };
+        }
+        if (method === 'eth_estimateGas') {
+          rpc.estimateCalls += 1;
+          // A coded JSON-RPC error: viem retries bare unknown errors, which would obscure
+          // the "the measurement ran and rejected exactly once" assertion below.
+          throw Object.assign(new Error('node down'), { code: -32000 });
+        }
+        throw new Error(`unexpected ${method}`);
       },
     };
     const spec = input({ provider: failing });
     await expect(prewarmGasQuote(spec)).resolves.toBeUndefined();
+    expect(rpc.methods).toContain('eth_estimateGas');
+    expect(rpc.estimateCalls).toBe(1);
     expect(readGasPrewarm(gasPrewarmKey(spec))).toBeNull();
   });
 
@@ -169,15 +191,30 @@ describe('prewarmGasQuote: measured once, served inside the window', () => {
     expect(readGasPrewarm(gasPrewarmKey(spec))).toBeNull();
   });
 
+  it('stores nothing when the chain probe itself fails', async () => {
+    const noChainProbe: Eip1193ProviderLike = {
+      request: async ({ method }: { method: string }) => {
+        rpc.methods.push(method);
+        throw new Error(`unexpected ${method}`);
+      },
+    };
+    const spec = input({ provider: noChainProbe });
+    await prewarmGasQuote(spec);
+    expect(rpc.methods).toEqual(['eth_chainId']);
+    expect(rpc.estimateCalls).toBe(0);
+    expect(readGasPrewarm(gasPrewarmKey(spec))).toBeNull();
+  });
+
   it('a late result from before the invalidate does not land', async () => {
-    let release!: () => void;
-    const gate = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    const slow: Eip1193ProviderLike = {
+    const slowProvider = (gate: Promise<void>): Eip1193ProviderLike => ({
       request: async ({ method }: { method: string }) => {
         await gate;
-        if (method === 'eth_estimateGas') return '0x86468';
+        rpc.methods.push(method);
+        if (method === 'eth_chainId') return `0x${CHAIN.toString(16)}`;
+        if (method === 'eth_estimateGas') {
+          rpc.estimateCalls += 1;
+          return '0x86468'; // 550,000
+        }
         if (method === 'eth_getCode') return rpc.code;
         if (method === 'eth_gasPrice') return '0x5f5e100';
         if (method === 'eth_feeHistory') {
@@ -185,12 +222,34 @@ describe('prewarmGasQuote: measured once, served inside the window', () => {
         }
         throw new Error(`unexpected ${method}`);
       },
-    };
-    const spec = input({ provider: slow });
+    });
+
+    // Positive control: without an invalidate the same slow provider reaches measurement and
+    // stores a fee, so the late-result null below is falsifiable.
+    let releaseControl!: () => void;
+    const controlGate = new Promise<void>((resolve) => {
+      releaseControl = resolve;
+    });
+    const controlSpec = input({ provider: slowProvider(controlGate) });
+    const controlWarm = prewarmGasQuote(controlSpec);
+    releaseControl();
+    await controlWarm;
+    expect(rpc.estimateCalls).toBe(1);
+    expect(readGasPrewarm(gasPrewarmKey(controlSpec))).not.toBeNull();
+
+    // Invalidate while the measurement is parked on the gate: the generation guard must drop
+    // the late result instead of storing it.
+    invalidateGasPrewarms();
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const spec = input({ provider: slowProvider(gate) });
     const warm = prewarmGasQuote(spec);
     invalidateGasPrewarms();
     release();
     await warm;
+    expect(rpc.estimateCalls).toBe(2);
     expect(readGasPrewarm(gasPrewarmKey(spec))).toBeNull();
   });
 });

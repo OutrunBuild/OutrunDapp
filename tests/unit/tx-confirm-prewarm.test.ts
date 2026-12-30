@@ -4,7 +4,7 @@
 // carries no preview; external wallets never prewarm (they confirm inside their own prompt).
 import { createElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render } from '@testing-library/react';
+import { act, cleanup, render } from '@testing-library/react';
 import type { Hex } from 'viem';
 
 import type { TxConfirmFlow } from '../../components/global/tx-confirm-dialog';
@@ -66,6 +66,9 @@ const api: { flow: TxConfirmFlow | null } = { flow: null };
 beforeEach(() => {
   H.prewarm.mockClear();
   previewAuthorization.mockClear();
+  H.provider.request.mockReset();
+  H.provider.request.mockResolvedValue('0xaa36a7');
+  api.flow = null;
 });
 
 afterEach(() => {
@@ -95,7 +98,24 @@ describe('useTxConfirm.prewarm', () => {
     expect(H.prewarm.mock.calls[0]![0]).toMatchObject({ direct: null });
   });
 
-  it('does not prewarm a direct write: it executes without a review window', () => {
+  it('opens the review window for an embedded direct write', async () => {
+    const tx = flow();
+    render(createElement(Harness, { tx, api }));
+    await act(async () => {
+      await api.flow!.request({
+        review: { account: EOA, chainId: 1 } as never,
+        expectedChainId: 11155111,
+        batchCallData: '0xabcd' as Hex,
+        direct: { to: '0xA9b08D52D00B00fEB8c09FECF614aa415141d90D' as Hex, data: '0xabcd' as Hex },
+        account: EOA,
+      } as never);
+    });
+    expect(api.flow!.pendingSpec).not.toBeNull();
+    expect(api.flow!.open).toBe(true);
+    expect(tx.executeDirect).not.toHaveBeenCalled();
+  });
+
+  it('prewarms an embedded direct write with the real call and no preview signer', () => {
     render(createElement(Harness, { tx: flow(), api }));
     api.flow!.prewarm({
       review: { account: EOA, chainId: 1 } as never,
@@ -103,8 +123,13 @@ describe('useTxConfirm.prewarm', () => {
       direct: { to: '0xA9b08D52D00B00fEB8c09FECF614aa415141d90D' as Hex, data: '0xabcd' as Hex },
       account: EOA,
     } as never);
-    // request() runs a direct spec straight into the wallet: there is no fee row to seed.
-    expect(H.prewarm).not.toHaveBeenCalled();
+    expect(H.prewarm).toHaveBeenCalledTimes(1);
+    expect(H.prewarm.mock.calls[0]![0]).toMatchObject({
+      chainId: 11184532,
+      eoa: EOA,
+      direct: { to: '0xA9b08D52D00B00fEB8c09FECF614aa415141d90D', data: '0xabcd' },
+    });
+    expect(H.prewarm.mock.calls[0]![0]).not.toHaveProperty('previewAuthorization');
   });
 
   it('skips external wallets: their confirmation is the wallet prompt', () => {

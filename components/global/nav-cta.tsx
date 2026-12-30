@@ -6,7 +6,7 @@ import { useEffect, useState, type ComponentProps, type ReactNode } from 'react'
 import { Button } from '@/components/ui/button'
 import type { Locale } from '@/lib/data/site-data'
 
-import { ctaBusyProps } from './action-dialogs'
+import { CtaBusyLabel, ctaBusyProps } from './action-dialogs'
 import { getCopy } from './copy'
 
 type NavCtaProps = {
@@ -49,13 +49,7 @@ export function NavCta({ locale, href, label, className, size, trailingIcon }: N
       {...ctaBusyProps(pending)}
     >
       {pending ? (
-        <>
-          <span className="swap-panel__pending-spinner swap-panel__cta-busy" aria-hidden="true" />
-          <span className="sr-only">{label}</span>
-          <span role="status" aria-live="polite">
-            {getCopy(locale).common.loading}
-          </span>
-        </>
+        <CtaBusyLabel locale={locale} action={label} status={getCopy(locale).common.loading} />
       ) : (
         <>
           {label}

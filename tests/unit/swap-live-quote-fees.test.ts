@@ -23,7 +23,7 @@ const HOOK = '0x00000000000000000000000000000000000000ff' as Hex;
 const KERNEL = '0x0000000000000000000000000000000000000011' as Hex;
 const EOA = '0x0000000000000000000000000000000000000022' as Hex;
 
-type QuoteSwapTuple = [bigint, bigint, bigint, bigint, bigint, boolean];
+type QuoteSwapTuple = [bigint, bigint, bigint, bigint, bigint, boolean, bigint, bigint];
 
 const readerOf = (quote: QuoteSwapTuple, psmQuotes: bigint[]): ContractReader => ({
   read: async ({ functionName }) => {
@@ -93,7 +93,7 @@ describe('fetchSwapQuote reserve-leg fee assembly', () => {
   it('prices a buy (reserve in) in the 6-dec card token, not in uAsset', async () => {
     // 100 USDC → PSM mints 99.5 U; the pool spends that U for 5,000 meme.
     const reader = readerOf(
-      // feeBps, userIn, userOut, protocolFee, lpFee, protocolFeeOnInput
+      // feeBps, userIn, userOut, protocolFee, lpFee, protocolFeeOnInput, referralRebate, referralDiscount
       [
         3000n,
         99_500_000_000_000_000_000n,
@@ -101,6 +101,8 @@ describe('fetchSwapQuote reserve-leg fee assembly', () => {
         2_000_000_000_000_000n,
         1_000_000_000_000_000n,
         true,
+        0n,
+        0n,
       ],
       [99_500_000_000_000_000_000n],
     );
@@ -130,7 +132,7 @@ describe('fetchSwapQuote reserve-leg fee assembly', () => {
   it('converts an output-side protocol fee back into the memecoin input on a sell', async () => {
     // 1,000 meme → 100 U out; the PSM redeems those U for 99 USDC.
     const reader = readerOf(
-      [3000n, 1_000n * 10n ** 18n, 100n * 10n ** 18n, 10n ** 18n, 2n * 10n ** 18n, false],
+      [3000n, 1_000n * 10n ** 18n, 100n * 10n ** 18n, 10n ** 18n, 2n * 10n ** 18n, false, 0n, 0n],
       [99_000_000n],
     );
     const ctx = baseCtx(reader, {
@@ -155,7 +157,10 @@ describe('fetchSwapQuote reserve-leg fee assembly', () => {
   });
 
   it('reports no PSM leg when the pair is quoted against uAsset directly', async () => {
-    const reader = readerOf([3000n, 100n * 10n ** 18n, 5_000n * 10n ** 18n, 0n, 0n, true], []);
+    const reader = readerOf(
+      [3000n, 100n * 10n ** 18n, 5_000n * 10n ** 18n, 0n, 0n, true, 0n, 0n],
+      [],
+    );
     const ctx = baseCtx(reader, { amountIn: 100n * 10n ** 18n, amount: '100' });
 
     const quote = await fetchSwapQuote(ctx, EOA);

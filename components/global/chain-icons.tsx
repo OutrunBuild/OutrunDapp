@@ -1,4 +1,4 @@
-import type { SVGProps } from 'react'
+import type { ImgHTMLAttributes } from 'react'
 
 // Chain icons: official Trustwallet assets chain logos (PNG, mapped by chainId; testnets
 // use their own official logos; base_sepolia falls back to the base mainnet logo when
@@ -12,9 +12,14 @@ const CHAIN_LOGO: Record<number, string> = {
   56: '/chains/bnb.png',
 }
 
-export function ChainLogoMark({ chainId, size = 16, ...props }: SVGProps<HTMLElement> & { chainId: number; size?: number }) {
+export function ChainLogoMark({
+  chainId,
+  size = 16,
+  style,
+  ...props
+}: ImgHTMLAttributes<HTMLImageElement> & { chainId: number; size?: number }) {
   const src = CHAIN_LOGO[chainId]
   if (!src) return null
-  const style = { inlineSize: size, blockSize: size, ...props.style }
-  return <img src={src} alt="" style={style} />
+  const mergedStyle = { inlineSize: size, blockSize: size, ...style }
+  return <img {...props} src={src} alt="" style={mergedStyle} />
 }

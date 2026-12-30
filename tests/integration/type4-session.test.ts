@@ -34,7 +34,6 @@ import { erc20ReadAbi, faucetAbi, kernelAbi, psmAbi, usrVaultAbi } from '../../l
 import { detectCodeCapability } from '../../lib/web3/account';
 import { EXEC_MODE_DEFAULT, encodeKernelExecute } from '../../lib/web3/kernel';
 import {
-  assertByteIdentical,
   buildAuthorizationRequest,
   prepareType4,
   type SignedAuthorization,
@@ -43,7 +42,7 @@ import {
 } from '../../lib/web3/type4-pipeline';
 import {
   approvalCall,
-  encodeSessionCalldata,
+  buildSessionWrite,
   genesisCall,
   psmMintCall,
   psmRedeemCall,
@@ -384,11 +383,11 @@ describe.skipIf(!ANVIL_URL)('anvil fork Type-4 session', () => {
 
     const mintAmount = reserveBalance / 10n;
     const hook = contracts.MemeverseUniswapHook as Hex;
-    const mintData = encodeSessionCalldata({
+    const mintData = buildSessionWrite({
       hook,
       approval: approvalCall(reserve, psm, mintAmount),
       action: psmMintCall(psm, burner.address, mintAmount),
-    });
+    }).calldata;
     const mintResult = await prepareType4(ports, {
       eoa: burner.address,
       kernel,
@@ -404,7 +403,6 @@ describe.skipIf(!ANVIL_URL)('anvil fork Type-4 session', () => {
     });
     expect(mintResult).toHaveProperty('prepared');
     if (!('prepared' in mintResult)) throw new Error('unreachable');
-    assertByteIdentical(mintResult.prepared, { ...mintResult.prepared });
     const mintReceipt = await receiptWithResend(() => ports.sendType4(mintResult.prepared));
     expect(mintReceipt.status).toBe('success');
     const uBalance = (await read(uAsset, erc20ReadAbi, 'balanceOf', [burner.address])) as bigint;
@@ -423,11 +421,11 @@ describe.skipIf(!ANVIL_URL)('anvil fork Type-4 session', () => {
     const index = (await read(vault as Hex, usrVaultAbi, 'accrualIndex', [])) as bigint;
     expect(index > 0n).toBe(true);
     const depositAmount = uBalance / 2n;
-    const depositData = encodeSessionCalldata({
+    const depositData = buildSessionWrite({
       hook,
       approval: approvalCall(uAsset, vault as Hex, depositAmount),
       action: usrDepositCall(vault as Hex, depositAmount, burner.address),
-    });
+    }).calldata;
     const depositResult = await prepareType4(ports, {
       eoa: burner.address,
       kernel,
@@ -447,13 +445,12 @@ describe.skipIf(!ANVIL_URL)('anvil fork Type-4 session', () => {
     // authorizationList. (An empty list is invalid per EIP-7702 — every pool rejects it;
     // verified on Arbitrum/Base Sepolia testnets, where the type-2 form mined and the
     // empty-list form was refused outright. No refreshAuth workaround is needed.)
-    assertByteIdentical(depositResult.prepared, { ...depositResult.prepared });
     const depositReceipt = await receiptWithResend(() => ports.sendType4(depositResult.prepared));
     expect(depositReceipt.status).toBe('success');
   }, 240_000);
 
   it.skipIf(!VERSE_ID || TEST_CHAIN_ID === 421614)(
-    'genesis session: N/N+1, chain-specific auth, to=self, byte-identical broadcast',
+    'genesis session: N/N+1, chain-specific auth, to=self',
     async () => {
       const funded = await acquireFundedBurner();
       const burner = { address: funded.address };
@@ -492,11 +489,11 @@ describe.skipIf(!ANVIL_URL)('anvil fork Type-4 session', () => {
       );
       expect(mintFundReceipt.status).toBe('success');
 
-      const data = encodeSessionCalldata({
+      const data = buildSessionWrite({
         hook,
         approval: approvalCall(uAsset, launcher, amount),
         action: genesisCall(launcher, { verseId, amountInUAsset: amount, user: burner.address }),
-      });
+      }).calldata;
 
       const nonce = await ports.getPendingNonce(burner.address);
       const authReq = buildAuthorizationRequest({
@@ -528,7 +525,6 @@ describe.skipIf(!ANVIL_URL)('anvil fork Type-4 session', () => {
       expect(prepared.authorizationList).toHaveLength(1);
       expect(prepared.authorizationList?.[0]?.nonce).toBe(nonce + 1);
 
-      assertByteIdentical(prepared, { ...prepared });
       const genesisReceipt = await receiptWithResend(() => ports.sendType4(prepared));
       expect(genesisReceipt.status).toBe('success');
 
@@ -563,14 +559,14 @@ describe.skipIf(!ANVIL_URL)('anvil fork Type-4 session', () => {
       const launcher = contracts.MemeverseLauncher as Hex;
       const hook = contracts.MemeverseUniswapHook as Hex;
       const uAsset = contracts['UAsset.UUSD'] as Hex;
-      const reverting = encodeSessionCalldata({
+      const reverting = buildSessionWrite({
         hook,
         action: genesisCall(launcher, {
           verseId: BigInt(VERSE_ID),
           amountInUAsset: 0n,
           user: burner.address,
         }),
-      });
+      }).calldata;
       const allowanceBefore = (await read(uAsset, erc20ReadAbi, 'allowance', [
         burner.address,
         launcher,
@@ -606,10 +602,10 @@ describe.skipIf(!ANVIL_URL)('anvil fork Type-4 session', () => {
     const { ports } = makePorts(bare.address, bare.index);
     // Deterministic revert: the bare burner holds zero uAsset, so a 1-wei PSM
     // redeem fails under any protocol state or execution order (§11.3 fail-closed).
-    const data = encodeSessionCalldata({
+    const data = buildSessionWrite({
       hook: contracts.MemeverseUniswapHook as Hex,
       action: psmRedeemCall(contracts['OutrunPSM.UUSD'] as Hex, bare.address, 1n),
-    });
+    }).calldata;
     const result = await prepareType4(ports, {
       eoa: bare.address,
       kernel,

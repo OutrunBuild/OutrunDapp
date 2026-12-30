@@ -2,22 +2,13 @@
 // must render empty. A per-id URL could only 404, and an <img> whose failure fires before
 // hydration leaves the browser's broken-image glyph in the slot (React attaches error
 // listeners to existing SSR nodes at hydration, and media events are never replayed).
-import { createElement } from 'react';
 import { describe, expect, it } from 'vitest';
-import { renderToString } from 'react-dom/server';
 
-import { EconomyCard } from '../../components/discovery/economy-card';
+import { economyCardHtml } from '../support/economy-card';
 import { sampleVerse } from '../support/verse';
 
 function renderCard(): string {
-  return renderToString(
-    createElement(EconomyCard, {
-      locale: 'en',
-      verse: sampleVerse(),
-      chains: [],
-      onOpen: () => undefined,
-    }),
-  );
+  return economyCardHtml(sampleVerse());
 }
 
 describe('EconomyCard media slot renders its null form', () => {

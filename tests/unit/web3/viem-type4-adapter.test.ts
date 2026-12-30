@@ -1,6 +1,6 @@
 // Adapter simulation param tests: the authorizationList field is present if and only if
 // non-empty (present-but-empty is rejected as malformed).
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { parseTransaction } from 'viem';
 import { arbitrumSepolia } from 'viem/chains';
 import type { Hex } from 'viem';
@@ -260,7 +260,7 @@ describe('resolveType4GasLimit', () => {
   // swap sends on an undelegated embedded wallet.
   const BATCH = ('0x' + '11'.repeat(676)) as Hex;
   const AUTH = {
-    chainId: 421414,
+    chainId: 421614,
     address: EOA,
     nonce: 8,
     r: ('0x' + 'ab'.repeat(32)) as Hex,
@@ -289,29 +289,11 @@ describe('resolveType4GasLimit', () => {
       authorizationCount: 1,
     });
     expect(limit).toBe(199_070n); // 165,892 x 1.2
-    const tx = (seen[0] as unknown[])[0] as { authorizationList?: unknown[] };
+    const tx = (seen[0] as unknown[])[0] as { authorizationList?: { chainId: string | number }[] };
     expect(tx.authorizationList).toHaveLength(1);
-  });
-
-  /** The node is the estimator when it honors the list: trust it and buffer. */
-  const providerAnswering = (estimate: string) => ({
-    request: async (args: { method: string; params?: unknown }) => {
-      if (args.method === 'eth_estimateGas') return estimate;
-      throw new Error(`unexpected ${args.method}`);
-    },
-  });
-
-  it('sizes from the node estimate carrying the authorizationList, plus the buffer', async () => {
-    const limit = await resolveType4GasLimit({
-      provider: providerAnswering('0x470f0'), // 291,056: the node executes the delegated batch
-      chain: arbitrumSepolia,
-      eoa: EOA,
-      to: EOA,
-      data: BATCH,
-      authorizationList: [AUTH],
-      authorizationCount: 1,
-    });
-    expect(limit).toBe(349_267n); // 291,056 x 1.2
+    // The tuple must be bound to the chain the node is executing on (EIP-7702 ignores a
+    // mismatched chainId silently), so the fixture cannot drift from arbitrumSepolia.
+    expect(BigInt(tx.authorizationList?.[0]?.chainId ?? 0)).toBe(BigInt(arbitrumSepolia.id));
   });
 
   /** Embedded-wallet transport: estimateGas drops the list (intrinsic only), eth_call
@@ -391,27 +373,21 @@ describe('resolveType4GasLimit', () => {
   });
 
   it('fails closed when the estimate fails and no list is available to measure with', async () => {
-    // The adapter's dev-only diagnostic dumps the raw error; sink it for this case only.
-    const sink = vi.spyOn(console, 'error').mockImplementation(() => undefined);
-    try {
-      await expect(
-        resolveType4GasLimit({
-          provider: {
-            request: async (args: { method: string; params?: unknown }) => {
-              if (args.method === 'eth_estimateGas') throw new Error('invalid params');
-              throw new Error(`unexpected ${args.method}`);
-            },
+    await expect(
+      resolveType4GasLimit({
+        provider: {
+          request: async (args: { method: string; params?: unknown }) => {
+            if (args.method === 'eth_estimateGas') throw new Error('invalid params');
+            throw new Error(`unexpected ${args.method}`);
           },
-          chain: arbitrumSepolia,
-          eoa: EOA,
-          to: EOA,
-          data: BATCH,
-          authorizationCount: 1,
-        }),
-      ).rejects.toThrow(/gas estimate unavailable/);
-    } finally {
-      sink.mockRestore();
-    }
+        },
+        chain: arbitrumSepolia,
+        eoa: EOA,
+        to: EOA,
+        data: BATCH,
+        authorizationCount: 1,
+      }),
+    ).rejects.toThrow(/gas estimate unavailable/);
   });
 
   it('keeps the intrinsic floor when no authorization rides along (pre-sign gate)', async () => {
@@ -427,5 +403,45 @@ describe('resolveType4GasLimit', () => {
     expect(limit).toBe(76_816n); // 21,000 + 25,000 auth + 10,816 calldata + 20,000
     const tx = (seen[0] as unknown[])[0] as { authorizationList?: unknown[] };
     expect(tx.authorizationList).toBeUndefined();
+  });
+
+  it('charges zero calldata bytes 4 gas so a valid node estimate is trusted', async () => {
+    const zeroHeavy = ('0x' + '00'.repeat(1000)) as Hex;
+    const limit = await resolveType4GasLimit({
+      provider: recorder('0x11170', []), // 70,000 > EIP-2028 intrinsic 54,000
+      chain: arbitrumSepolia,
+      eoa: EOA,
+      to: EOA,
+      data: zeroHeavy,
+      authorizationList: [AUTH],
+      authorizationCount: 1,
+    });
+    expect(limit).toBe(84_000n); // 70,000 x 1.2
+  });
+
+  it('derives the intrinsic floor from 4/16 per calldata byte', async () => {
+    const zeroHeavy = ('0x' + '00'.repeat(1000)) as Hex;
+    const limit = await resolveType4GasLimit({
+      provider: recorder('0x7908', []), // 31,000 — intrinsic only
+      chain: arbitrumSepolia,
+      eoa: EOA,
+      to: EOA,
+      data: zeroHeavy,
+      authorizationCount: 1,
+    });
+    expect(limit).toBe(70_000n); // 21,000 + 25,000 auth + 4*1,000 calldata + 20,000
+  });
+
+  it('mixes 4 and 16 per calldata byte', async () => {
+    const mixed = ('0x00' + 'ff'.repeat(999)) as Hex;
+    const limit = await resolveType4GasLimit({
+      provider: recorder('0x7908', []), // 31,000 — intrinsic only
+      chain: arbitrumSepolia,
+      eoa: EOA,
+      to: EOA,
+      data: mixed,
+      authorizationCount: 1,
+    });
+    expect(limit).toBe(81_988n); // 21,000 + 25,000 auth + 4 + 15,984 calldata + 20,000
   });
 });

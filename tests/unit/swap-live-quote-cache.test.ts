@@ -3,7 +3,8 @@
 // entry decide the result instead of the key under test.
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { quoteForContext, type SwapQuoteContext } from '../../components/verse/swap-live-quote';
+import { quoteForContext } from '../../components/verse/swap-live-quote';
+import { sellContext } from '../support/swap-live-quote-fixture';
 
 const mocks = vi.hoisted(() => ({
   readSwapQuote: vi.fn(async () => ({
@@ -43,38 +44,6 @@ vi.mock('../../components/global/write-session', () => ({
 
 const EOA = '0x00000000000000000000000000000000000000aa' as const;
 const OTHER_EOA = '0x00000000000000000000000000000000000000ab' as const;
-
-const POOL_KEY: SwapQuoteContext['key'] = {
-  currency0: '0x00000000000000000000000000000000000000a1',
-  currency1: '0x00000000000000000000000000000000000000b2',
-  fee: 3_000,
-  tickSpacing: 60,
-  hooks: '0x00000000000000000000000000000000000000c3',
-};
-
-/** Memecoin → uAsset sell context; the card stable leg is the only varying axis. */
-function sellContext(overrides: Partial<SwapQuoteContext> = {}): SwapQuoteContext {
-  return {
-    chainId: 8453,
-    verseId: '1',
-    reader: {} as SwapQuoteContext['reader'],
-    router: '0x00000000000000000000000000000000000000f1',
-    hook: '0x00000000000000000000000000000000000000c3',
-    kernel: '0x00000000000000000000000000000000000000f3',
-    manifestVersion: 'test',
-    tokenIn: '0x00000000000000000000000000000000000000b2',
-    tokenOut: '0x00000000000000000000000000000000000000a1',
-    key: POOL_KEY,
-    zeroForOne: false,
-    decimalsIn: 18,
-    decimalsOut: 18,
-    cardDecimalsIn: 18,
-    cardDecimalsOut: 18,
-    amountIn: 12_345n,
-    amount: '0.000000000000012345',
-    ...overrides,
-  };
-}
 
 describe('quoteForContext cache identity', () => {
   beforeEach(() => {

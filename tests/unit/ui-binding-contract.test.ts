@@ -156,12 +156,11 @@ function selectorSegments(css: string, needle: string): string[] {
   return segments;
 }
 
-function candidateSelectors(): { token: string; selectorText: string }[] {
+function candidateSelectors(): { token: string; selectorText: string; segmentCount: number }[] {
   return allTokens.map((token) => {
     const css = compiledFor(token);
     const segments = selectorSegments(css, escapedCandidate(token));
-    expect(segments.length, `utility compiled to no CSS rule: ${token}`).toBeGreaterThan(0);
-    return { token, selectorText: segments.join('\n') };
+    return { token, selectorText: segments.join('\n'), segmentCount: segments.length };
   });
 }
 
@@ -186,7 +185,11 @@ describe('ui primitive data-binding contract', () => {
   });
 
   it('compiles every data-conditioned utility (no silent variant drops)', () => {
-    expect(candidateSelectors().length).toEqual(allTokens.length);
+    const compiled = candidateSelectors();
+    const dropped = compiled
+      .filter(({ segmentCount }) => segmentCount === 0)
+      .map(({ token }) => token);
+    expect(dropped, `utilities compiled to no CSS rule: ${dropped.join(', ')}`).toEqual([]);
   });
 
   it('never emits the presence-form orientation trap', () => {

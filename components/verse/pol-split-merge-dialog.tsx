@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useRef, useState } from 'react'
+import { useState } from 'react'
 
 import type { Locale, Verse } from '@/lib/data/site-data'
 
@@ -11,8 +11,7 @@ import { useAccountCenter } from '../global/use-account-center'
 import { useEnsureExecutionChain } from '../global/use-execution-chain'
 import { useTxCenter, useClearOnConfirmed, type WriteSpec } from '../global/use-tx-center'
 import { useTxConfirm, TxConfirmDialog, type ConfirmReview } from '../global/tx-confirm-dialog'
-import { TxProgressDialog } from '../global/tx-progress-dialog'
-import { TxSuccessDialog, type TxSuccessRow } from '../global/tx-success-dialog'
+import type { TxSuccessRow } from '../global/tx-success-dialog'
 import { useTxSuccessGate } from '../global/use-tx-success'
 import {
   readAllowances,
@@ -34,13 +33,88 @@ import { parseVerseIdParam } from '../global/routes'
 import { useVerseExecChain } from './view-exec-chain'
 import { formatUnits, type Hex } from 'viem'
 import { toBaseUnits } from '@/lib/web3/base-units'
-import { AMOUNT_MAX_CHARS, amountToInputString, sanitizeAmount, trimFractionZeros, typedAmountPositive } from '../global/amount-input'
+import { AMOUNT_MAX_CHARS, amountToInputString, evaluateAmountBalance, sanitizeAmount, trimFractionZeros, typedAmountPositive } from '../global/amount-input'
 import { fmtTokenAmountExact } from '../global/amount-format'
 import { formatAmount } from '../global/signal-ui'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogTrigger } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { FieldError } from '@/components/ui/field'
+import { useSettleTick } from './verse-safe-a-settle-tick'
+import { isExecutionReady } from './verse-safe-a-execution-ready'
+import { TxFeedbackDialogs } from './verse-safe-a-tx-feedback-dialogs'
+
+function MergeLegField({
+  locale,
+  label,
+  symbol,
+  exact,
+  live,
+  amount,
+  onChange,
+  maxDisabled,
+  onMaxClick,
+  ariaLabel,
+  balanceLabel,
+  maxLabel,
+  ariaInvalid,
+}: {
+  locale: Locale
+  label: string
+  symbol: string
+  exact: { base: bigint; decimals: number } | null
+  live: number | null
+  amount: string
+  onChange: (raw: string) => void
+  maxDisabled: boolean
+  onMaxClick: () => void
+  ariaLabel: string
+  balanceLabel: string
+  maxLabel: string
+  ariaInvalid: boolean
+}) {
+  return (
+    <div className="swap-panel__field">
+      <div className="swap-panel__field-head">
+        <span>{label}</span>
+        <span className="swap-panel__balance">
+          {balanceLabel}:{' '}
+          {exact != null ? (
+            <span data-numeric>{fmtTokenAmountExact(exact.base, exact.decimals, locale)}</span>
+          ) : live != null ? (
+            <span data-numeric>{formatAmount(live, locale)}</span>
+          ) : (
+            '--'
+          )}
+          <button
+            type="button"
+            className="swap-panel__max"
+            disabled={maxDisabled}
+            onClick={onMaxClick}
+          >
+            {maxLabel}
+          </button>
+        </span>
+      </div>
+      <div className="swap-panel__field-row">
+        <Input
+          className="numeric-input"
+          data-numeric
+          inputMode="decimal"
+          placeholder="0.00"
+          value={amount}
+          maxLength={AMOUNT_MAX_CHARS}
+          onChange={(event) => onChange(event.target.value)}
+          aria-label={ariaLabel}
+          aria-invalid={ariaInvalid || undefined}
+        />
+        <div className="swap-panel__token">
+          <strong>{symbol}</strong>
+        </div>
+      </div>
+    </div>
+  )
+}
 
 /**
  * Split/Merge POL action dialog (the PT/YT card action bar's Split/Merge buttons each open
@@ -60,7 +134,7 @@ import { FieldError } from '@/components/ui/field'
  * Max disabled at zero: amountToInputString(0)
  * returns an empty string and clicking has no visible effect = dead-button look — when the
  * fillable amount is ≤0 Max goes disabled
- * (merge dual boxes=maxMerge=min(PT,YT), split=POL balance); a 0 balance is an honest disabled state.
+ * (merge dual boxes=min(PT,YT) exact balances, split=POL balance); a 0 balance is an honest disabled state.
  */
 export function PolSplitMergeDialog({
   locale,
@@ -100,14 +174,7 @@ export function PolSplitMergeDialog({
   useClearOnConfirmed(tx.display, () => setAmount(''))
 
   // Wallet-provider POL/PT/YT balances; re-reads when a split/merge confirms.
-  const [settleTick, setSettleTick] = useState(0)
-  const prevDisplayRef = useRef<string | null>(null)
-  useEffect(() => {
-    if (tx.display === 'confirmed' && prevDisplayRef.current !== 'confirmed') {
-      setSettleTick((tick) => tick + 1)
-    }
-    prevDisplayRef.current = tx.display
-  }, [tx.display])
+  const [settleTick] = useSettleTick(tx.display)
   const live = useVerseBalances({
     verseId,
     chainId: verse.chainId,
@@ -125,8 +192,7 @@ export function PolSplitMergeDialog({
 
   // merge Max fill: the shared amount must fit both holdings — pick the smaller leg entirely
   // in bigint (normalize to the coarser decimals, never through float) and fill its exact
-  // string; ''=both zero (disabled Max), null=a leg's exact read missing (float sample
-  // fallback fills instead)
+  // string; ''=both zero, null=a leg's exact read missing (Max disabled in both cases)
   const mergeMaxFill = (() => {
     if (ptExact == null || ytExact == null) return null
     const d = Math.max(ptExact.decimals, ytExact.decimals)
@@ -143,8 +209,6 @@ export function PolSplitMergeDialog({
   // real holdings at execution. The submit gate is separately fail-closed: both reads missing
   // on a leg (probe not landed/failed, no sample) leaves the amount unverifiable, and the
   // early-exit/CTA below stay closed — submitting would only revert on-chain for gas.
-  const maxMerge =
-    myPtLive != null && myYtLive != null ? Math.min(myPtLive, myYtLive) : null
   const clean = (raw: string) => setAmount(sanitizeAmount(raw))
   // merge's two inputs share one amount → the error row mounts in a single place after the YT
   // box, both inputs carry the same aria
@@ -152,30 +216,16 @@ export function PolSplitMergeDialog({
   const valid = typedAmountPositive(amount, mode === 'split' ? polExact : (ptExact ?? ytExact))
   // merge gates each leg in its own decimals (1:1 identity: the amount must fit both the PT
   // and the YT holding); split gates the POL holding — exact when the probe landed
+  const splitGate = evaluateAmountBalance(amount, myPolLive, polExact)
+  const ptGate = evaluateAmountBalance(amount, myPtLive, ptExact)
+  const ytGate = evaluateAmountBalance(amount, myYtLive, ytExact)
   const overBalance =
-    mode === 'split'
-      ? polExact != null
-        ? Number.isFinite(parsed) && toBaseUnits(amount, polExact.decimals) > polExact.base
-        : myPolLive != null && parsed > myPolLive
-      : (ptExact != null &&
-          Number.isFinite(parsed) &&
-          toBaseUnits(amount, ptExact.decimals) > ptExact.base) ||
-        (ytExact != null &&
-          Number.isFinite(parsed) &&
-          toBaseUnits(amount, ytExact.decimals) > ytExact.base) ||
-        (ptExact == null &&
-          ytExact == null &&
-          maxMerge != null &&
-          parsed > maxMerge)
+    mode === 'split' ? splitGate.overBalance : ptGate.overBalance || ytGate.overBalance
   const balanceUnknown =
     mode === 'split'
-      ? polExact == null && myPolLive == null
-      : (ptExact == null && myPtLive == null) || (ytExact == null && myYtLive == null)
-  const executionReady =
-    center.source === 'real' &&
-    connected &&
-    center.address != null &&
-    verseId != null
+      ? splitGate.balanceUnknown
+      : ptGate.balanceUnknown || ytGate.balanceUnknown
+  const executionReady = isExecutionReady(center, verseId)
 
   async function startSplitMergeReview(): Promise<void> {
     if (!executionReady || !valid || overBalance || balanceUnknown || resolving) return
@@ -380,96 +430,36 @@ export function PolSplitMergeDialog({
             </div>
           ) : (
             <>
-              <div className="swap-panel__field">
-                <div className="swap-panel__field-head">
-                  <span>PT</span>
-                  <span className="swap-panel__balance">
-                    {copy.balance}:{' '}
-                    {ptExact != null ? (
-                      <span data-numeric>{fmtTokenAmountExact(ptExact.base, ptExact.decimals, locale)}</span>
-                    ) : myPtLive != null ? (
-                      <span data-numeric>{formatAmount(myPtLive, locale)}</span>
-                    ) : (
-                      '--'
-                    )}
-                    <button
-                      type="button"
-                      className="swap-panel__max"
-                      disabled={
-                        mergeMaxFill != null
-                          ? mergeMaxFill === ''
-                          : maxMerge == null || maxMerge <= 0
-                      }
-                      onClick={() =>
-                        clean(mergeMaxFill ?? amountToInputString(maxMerge ?? 0))
-                      }
-                    >
-                      {copy.max}
-                    </button>
-                  </span>
-                </div>
-                <div className="swap-panel__field-row">
-                  <Input
-                    className="numeric-input"
-                    data-numeric
-                    inputMode="decimal"
-                    placeholder="0.00"
-                    value={amount}
-                    maxLength={AMOUNT_MAX_CHARS}
-                    onChange={(event) => clean(event.target.value)}
-                    aria-label={`${copy.mergeDialogTitle} ${ptSymbol}`}
-                    aria-invalid={overBalance || undefined}
-                  />
-                  <div className="swap-panel__token">
-                    <strong>{ptSymbol}</strong>
-                  </div>
-                </div>
-              </div>
-              <div className="swap-panel__field">
-                <div className="swap-panel__field-head">
-                  <span>YT</span>
-                  <span className="swap-panel__balance">
-                    {copy.balance}:{' '}
-                    {ytExact != null ? (
-                      <span data-numeric>{fmtTokenAmountExact(ytExact.base, ytExact.decimals, locale)}</span>
-                    ) : myYtLive != null ? (
-                      <span data-numeric>{formatAmount(myYtLive, locale)}</span>
-                    ) : (
-                      '--'
-                    )}
-                    <button
-                      type="button"
-                      className="swap-panel__max"
-                      disabled={
-                        mergeMaxFill != null
-                          ? mergeMaxFill === ''
-                          : maxMerge == null || maxMerge <= 0
-                      }
-                      onClick={() =>
-                        clean(mergeMaxFill ?? amountToInputString(maxMerge ?? 0))
-                      }
-                    >
-                      {copy.max}
-                    </button>
-                  </span>
-                </div>
-                <div className="swap-panel__field-row">
-                  <Input
-                    className="numeric-input"
-                    data-numeric
-                    inputMode="decimal"
-                    placeholder="0.00"
-                    value={amount}
-                    maxLength={AMOUNT_MAX_CHARS}
-                    onChange={(event) => clean(event.target.value)}
-                    aria-label={`${copy.mergeDialogTitle} ${ytSymbol}`}
-                    aria-invalid={overBalance || undefined}
-                  />
-                  <div className="swap-panel__token">
-                    <strong>{ytSymbol}</strong>
-                  </div>
-                </div>
-              </div>
+              <MergeLegField
+                locale={locale}
+                label="PT"
+                symbol={ptSymbol}
+                exact={ptExact}
+                live={myPtLive}
+                amount={amount}
+                onChange={clean}
+                maxDisabled={mergeMaxFill == null || mergeMaxFill === ''}
+                onMaxClick={() => clean(mergeMaxFill ?? '')}
+                ariaLabel={`${copy.mergeDialogTitle} ${ptSymbol}`}
+                balanceLabel={copy.balance}
+                maxLabel={copy.max}
+                ariaInvalid={overBalance}
+              />
+              <MergeLegField
+                locale={locale}
+                label="YT"
+                symbol={ytSymbol}
+                exact={ytExact}
+                live={myYtLive}
+                amount={amount}
+                onChange={clean}
+                maxDisabled={mergeMaxFill == null || mergeMaxFill === ''}
+                onMaxClick={() => clean(mergeMaxFill ?? '')}
+                ariaLabel={`${copy.mergeDialogTitle} ${ytSymbol}`}
+                balanceLabel={copy.balance}
+                maxLabel={copy.max}
+                ariaInvalid={overBalance}
+              />
             </>
           )}
 
@@ -500,31 +490,18 @@ export function PolSplitMergeDialog({
       />
       {/* Feedback pair: progress = its own button-less dialog
           (second-to-last), confirmed yields to the generic receipt dialog (last). */}
-      <TxProgressDialog
+      <TxFeedbackDialogs
         locale={locale}
-        title={mode === 'split' ? copy.splitDialogTitle : copy.mergeDialogTitle}
-        state={tx.display}
-        txHash={tx.context.txHash}
-        txChainId={tx.context.chainId}
-        errorKind={tx.context.errorKind}
-        submitted={tx.context.submitted}
-        open={tx.active && !successOpen}
-        onDismiss={tx.reset}
-      />
-      <TxSuccessDialog
-        locale={locale}
-        title={mode === 'split' ? copy.splitDoneTitle : copy.mergeDoneTitle}
-        lead={mode === 'split' ? copy.splitDoneLead : copy.mergeDoneLead}
-        accent={copy.splitMergeDoneAccent}
+        progressTitle={mode === 'split' ? copy.splitDialogTitle : copy.mergeDialogTitle}
+        successTitle={mode === 'split' ? copy.splitDoneTitle : copy.mergeDoneTitle}
+        successLead={mode === 'split' ? copy.splitDoneLead : copy.mergeDoneLead}
+        successAccent={copy.splitMergeDoneAccent}
         rows={splitMergeRows}
-        txHash={receipt?.hash}
-        txChainId={receipt?.chainId}
-        receiptLogs={receipt?.logs ?? null}
-        open={successOpen}
-        onOpenChange={(next) => {
-          setSuccessOpen(next)
-          if (!next) confirm.reset()
-        }}
+        tx={tx}
+        confirm={confirm}
+        successOpen={successOpen}
+        setSuccessOpen={setSuccessOpen}
+        receipt={receipt}
       />
     </>
   )

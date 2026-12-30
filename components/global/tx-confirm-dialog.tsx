@@ -267,9 +267,8 @@ export function useTxConfirm(locale: Locale, tx: WriteFlow): TxConfirmFlow {
       // confirmation that cannot run.
       if (!center.connected || !isWeb3Configured() || center.address == null) return undefined
       // Read per request: a later request after a wallet switch must not keep the previous kind.
-      const kind = tx.walletKind === 'external' ? 'external' : 'embedded'
       optionsRef.current = options ?? null
-      if (confirmRoute(kind) === 'direct') {
+      if (confirmRoute(tx.walletKind) === 'direct') {
         return run(spec, options ?? null)
       }
       setGasOverride(null)
@@ -328,8 +327,7 @@ export function useTxConfirm(locale: Locale, tx: WriteFlow): TxConfirmFlow {
   const prewarm = useCallback(
     (spec: WriteSpec): void => {
       // External wallets confirm inside their own prompt: there is no window to prepare.
-      // Direct writes execute straight from request() as well — no window, no fee row to seed.
-      if (tx.walletKind === 'external' || spec.direct) return
+      if (tx.walletKind === 'external') return
       const provider = getActiveEip1193Provider()
       const eoa = (spec.account ?? spec.review?.account ?? null) as Hex | null
       if (!provider || !eoa) return
@@ -410,7 +408,7 @@ function ReviewBody({ review, rows }: { review: ConfirmReview; rows: ConfirmRow[
           ) : null}
           <dl className="claim-confirm__legs">
             {review.legs.map((leg, index) => {
-              const key = leg.label ?? leg.symbol ?? ''
+              const key = leg.label ?? leg.symbol
               const ticker = leg.label == null
               return (
                 <div key={`${key}-${index}`} className="claim-confirm__leg">

@@ -10,7 +10,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-LAN_IP="${LAN_IP:-$(hostname -I 2>/dev/null | awk '{print $1}')}"
+LAN_IP="${LAN_IP:-$({ hostname -I 2>/dev/null || true; } | awk '{print $1}')}"
 SAN="DNS:localhost,IP:127.0.0.1"
 [ -n "$LAN_IP" ] && SAN="$SAN,IP:$LAN_IP"
 # Accept a bare value as well as a prefixed one: `openssl -addext` rejects an unprefixed entry with

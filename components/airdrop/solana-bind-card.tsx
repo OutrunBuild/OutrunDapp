@@ -85,28 +85,31 @@ export function SolanaBindCard({
     }
   }, [])
 
-  const loadSolanaAccount = useCallback(async (address: string) => {
-    const trimmed = address.trim()
-    if (trimmed.length === 0) return
-    const requestId = ++solanaRequestSeq.current
-    lookupRequestSeq.current += 1
-    setPrivateLookup(null)
-    setLookupLoading(false)
-    setLookupError(null)
-    setSolanaLoading(true)
-    setSolanaError(null)
-    try {
-      const loaded = await fetchAirdropSolanaAccount(trimmed)
-      if (requestId !== solanaRequestSeq.current) return
-      setSolanaAccount(loaded)
-    } catch (error) {
-      if (requestId !== solanaRequestSeq.current) return
-      setSolanaError(normalizeAirdropError(error))
-      setSolanaAccount(null)
-    } finally {
-      if (requestId === solanaRequestSeq.current) setSolanaLoading(false)
-    }
-  }, [])
+  const loadSolanaAccount = useCallback(
+    async (address: string, options?: { preserveLookup?: boolean }) => {
+      const trimmed = address.trim()
+      if (trimmed.length === 0) return
+      const requestId = ++solanaRequestSeq.current
+      lookupRequestSeq.current += 1
+      if (!options?.preserveLookup) setPrivateLookup(null)
+      setLookupLoading(false)
+      setLookupError(null)
+      setSolanaLoading(true)
+      setSolanaError(null)
+      try {
+        const loaded = await fetchAirdropSolanaAccount(trimmed)
+        if (requestId !== solanaRequestSeq.current) return
+        setSolanaAccount(loaded)
+      } catch (error) {
+        if (requestId !== solanaRequestSeq.current) return
+        setSolanaError(normalizeAirdropError(error))
+        if (!options?.preserveLookup) setSolanaAccount(null)
+      } finally {
+        if (requestId === solanaRequestSeq.current) setSolanaLoading(false)
+      }
+    },
+    [],
+  )
 
   useEffect(() => {
     onRegisterPhantomRefresh(async () => {
@@ -213,7 +216,8 @@ export function SolanaBindCard({
   }, [loadSolanaAccount])
 
   const handleBindSolana = useCallback(async () => {
-    if (!solanaWritesEnabled) return
+    const targetClaimChainId = config.solana.claimChainId
+    if (!solanaWritesEnabled || targetClaimChainId === null) return
     const epoch = bindEpochRef.current
     const stale = (): boolean => bindEpochRef.current !== epoch
     const evmProvider = provider()
@@ -234,11 +238,6 @@ export function SolanaBindCard({
       }
       return
     }
-    if (config.solana.claimChainId === null) {
-      setBindPhase('failed')
-      setBindError(createUiError('CHAIN_NOT_SUPPORTED', copy.serviceError))
-      return
-    }
     if (stale()) return
     setBindError(null)
     setBindPhase('signing')
@@ -248,7 +247,7 @@ export function SolanaBindCard({
       const message = buildBindingMessage({
         appDomain: config.appDomain, environment: config.environment,
         poolId: config.solana.poolId, solanaAddress: phantom.address,
-        evmAddress: connectedAddress, targetChainId: config.solana.claimChainId,
+        evmAddress: connectedAddress, targetChainId: targetClaimChainId,
         nonce, deadline,
       })
       const evmSignature = await personalSignWithProvider(evmProvider, connectedAddress, message)
@@ -258,14 +257,13 @@ export function SolanaBindCard({
       setBindPhase('submitting')
       const bound = await postSolanaBinding({
         poolId: config.solana.poolId, solanaAddress: phantom.address,
-        evmAddress: connectedAddress, targetChainId: config.solana.claimChainId,
+        evmAddress: connectedAddress, targetChainId: targetClaimChainId,
         appDomain: config.appDomain, environment: config.environment,
         nonce, deadline, evmSignature, solanaSignature,
       })
       if (stale()) return
       setBindPhase('succeeded')
-      await loadSolanaAccount(phantom.address)
-      if (stale()) return
+      setLookupError(null)
       setPrivateLookup({
         environment: config.environment,
         poolId: bound.binding.poolId,
@@ -283,6 +281,8 @@ export function SolanaBindCard({
           txHash: null,
         },
       })
+      await loadSolanaAccount(phantom.address, { preserveLookup: true })
+      if (stale()) return
       await loadAccount(connectedAddress)
       if (stale()) return
     } catch (error) {
@@ -302,7 +302,6 @@ export function SolanaBindCard({
     copy.connectEvmFirst,
     copy.connectPhantomFirst,
     copy.phantomMismatch,
-    copy.serviceError,
     loadAccount,
     loadSolanaAccount,
     phantomBindingMismatch,

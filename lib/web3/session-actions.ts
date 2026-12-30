@@ -2,12 +2,13 @@
 // it as the Router leg of buildSessionBatch (approvals? → action, with the hook's
 // begin/end session guards only on swapSession paths).
 // Amounts are bigint base units; the dialogs convert display strings before calling in.
-import { encodeFunctionData, maxUint256, type Hex } from 'viem';
+import { encodeFunctionData, type Hex } from 'viem';
 
 import {
   erc20ReadAbi,
   faucetAbi,
   hookAbi,
+  incentivizerAbi,
   interoperationAbi,
   launcherAbi,
   outrunRouterAbi,
@@ -41,9 +42,6 @@ export function approvalCall(token: Hex, spender: Hex, amount: bigint): BatchExe
   };
 }
 
-/** Unlimited-approval sentinel (explicit user opt-in only, §14). */
-export const UNLIMITED_APPROVAL = maxUint256;
-
 export function beginSessionCall(hook: Hex): BatchExecution {
   return {
     target: hook,
@@ -66,12 +64,6 @@ export type PoolKey = {
   fee: number;
   tickSpacing: number;
   hooks: Hex;
-};
-
-export type SwapParams = {
-  zeroForOne: boolean;
-  amountSpecified: bigint;
-  sqrtPriceLimitX96: bigint;
 };
 
 // Uniswap v4 TickMath bounds (canonical constants).
@@ -301,13 +293,13 @@ export function fundPsmInput(reserveToken: Hex, amount: bigint): FundInput {
 /** Stake leg: token converts through the SP's SY (genesisByToken parity). minSyOut 0 disables the
  * deposit floor and minUAssetMinted 0 the mint floor — v1 has no slippage slot and the mint is
  * value-parity, so both stay disabled. */
-export function fundStakeInput(sp: Hex, tokenIn: Hex, amount: bigint, minSyOut = 0n): FundInput {
+export function fundStakeInput(sp: Hex, tokenIn: Hex, amount: bigint): FundInput {
   return {
     source: FUND_SOURCE.Stake,
     token: tokenIn,
     amount,
     sp,
-    minSyOut,
+    minSyOut: 0n,
     minUAssetMinted: 0n,
   };
 }
@@ -505,6 +497,21 @@ export function redeemFeesCall(
   };
 }
 
+/** Permissionless cycle finalize (DAO panel): anyone may call
+ *  GovernanceCycleIncentivizer.finalizeCurrentCycle once the cycle has ended — no amount and
+ *  no receiver argument; the contract closes the current cycle and starts the next one. */
+export function finalizeCurrentCycleCall(incentivizer: Hex): BatchExecution {
+  return {
+    target: incentivizer,
+    value: 0n,
+    callData: encodeFunctionData({
+      abi: incentivizerAbi,
+      functionName: 'finalizeCurrentCycle',
+      args: [],
+    }),
+  };
+}
+
 /** LP-fee claim: fees crystallize to the msg.sender's LP position only — the recipient is a
  *  forwarding address, never an alternative owner (Hook: "Fee ownership is derived strictly
  *  from msg.sender"). */
@@ -618,19 +625,35 @@ export function redeemMemecoinLiquidityUnwrapCall(
   };
 }
 
+type RegistrationParam = {
+  name: string;
+  symbol: string;
+  uri: string;
+  desc: string;
+  communities: string[];
+  durationDays: bigint;
+  omnichainIds: number[];
+  uAsset: Hex;
+  flashGenesis: boolean;
+};
+
+function registrationParamArgs(param: RegistrationParam) {
+  return {
+    name: param.name,
+    symbol: param.symbol,
+    uri: param.uri,
+    desc: param.desc,
+    communities: param.communities,
+    durationDays: param.durationDays,
+    omnichainIds: param.omnichainIds,
+    uAsset: param.uAsset,
+    flashGenesis: param.flashGenesis,
+  };
+}
+
 export function registerAtCenterCall(
   center: Hex,
-  param: {
-    name: string;
-    symbol: string;
-    uri: string;
-    desc: string;
-    communities: string[];
-    durationDays: bigint;
-    omnichainIds: number[];
-    uAsset: Hex;
-    flashGenesis: boolean;
-  },
+  param: RegistrationParam,
   value?: bigint,
 ): BatchExecution {
   return {
@@ -639,19 +662,7 @@ export function registerAtCenterCall(
     callData: encodeFunctionData({
       abi: registrationCenterAbi,
       functionName: 'registration',
-      args: [
-        {
-          name: param.name,
-          symbol: param.symbol,
-          uri: param.uri,
-          desc: param.desc,
-          communities: param.communities,
-          durationDays: param.durationDays,
-          omnichainIds: param.omnichainIds,
-          uAsset: param.uAsset,
-          flashGenesis: param.flashGenesis,
-        },
-      ],
+      args: [registrationParamArgs(param)],
     }),
   };
 }
@@ -663,17 +674,7 @@ export function registerAtCenterCall(
  *  be that quote (registerAtCenter reverts InsufficientLzFee below it). */
 export function registerViaSpokeCall(
   registrar: Hex,
-  param: {
-    name: string;
-    symbol: string;
-    uri: string;
-    desc: string;
-    communities: string[];
-    durationDays: bigint;
-    omnichainIds: number[];
-    uAsset: Hex;
-    flashGenesis: boolean;
-  },
+  param: RegistrationParam,
   nativeDrop: bigint,
   msgValue: bigint,
 ): BatchExecution {
@@ -683,20 +684,7 @@ export function registerViaSpokeCall(
     callData: encodeFunctionData({
       abi: registrarOmnichainAbi,
       functionName: 'registerAtCenter',
-      args: [
-        {
-          name: param.name,
-          symbol: param.symbol,
-          uri: param.uri,
-          desc: param.desc,
-          communities: param.communities,
-          durationDays: param.durationDays,
-          omnichainIds: param.omnichainIds,
-          uAsset: param.uAsset,
-          flashGenesis: param.flashGenesis,
-        },
-        nativeDrop,
-      ],
+      args: [registrationParamArgs(param), nativeDrop],
     }),
   };
 }
@@ -744,11 +732,10 @@ export function genesisByTokenCall(
     genesisUser: Hex;
     minUAssetMinted: bigint;
   },
-  value?: bigint,
 ): BatchExecution {
   return {
     target: router,
-    value: value ?? 0n,
+    value: 0n,
     callData: encodeFunctionData({
       abi: outrunRouterAbi,
       functionName: 'genesisByToken',
@@ -768,11 +755,10 @@ export function genesisByTokenCall(
 export function genesisByPsmCall(
   router: Hex,
   input: { uAsset: Hex; reserveToken: Hex; amountIn: bigint; verseId: bigint; genesisUser: Hex },
-  value?: bigint,
 ): BatchExecution {
   return {
     target: router,
-    value: value ?? 0n,
+    value: 0n,
     callData: encodeFunctionData({
       abi: outrunRouterAbi,
       functionName: 'genesisByPSM',
@@ -787,11 +773,10 @@ export function genesisByPsmCall(
 export function leveragedGenesisByPsmCall(
   router: Hex,
   input: { uAsset: Hex; reserveToken: Hex; amountIn: bigint; verseId: bigint; genesisUser: Hex },
-  value?: bigint,
 ): BatchExecution {
   return {
     target: router,
-    value: value ?? 0n,
+    value: 0n,
     callData: encodeFunctionData({
       abi: outrunRouterAbi,
       functionName: 'leveragedGenesisByPSM',
@@ -806,11 +791,10 @@ export function leveragedGenesisByPsmCall(
 export function preorderByPsmCall(
   router: Hex,
   input: { uAsset: Hex; reserveToken: Hex; amountIn: bigint; verseId: bigint; preorderUser: Hex },
-  value?: bigint,
 ): BatchExecution {
   return {
     target: router,
-    value: value ?? 0n,
+    value: 0n,
     callData: encodeFunctionData({
       abi: outrunRouterAbi,
       functionName: 'preorderByPSM',
@@ -819,10 +803,10 @@ export function preorderByPsmCall(
   };
 }
 
-export function psmMintCall(psm: Hex, to: Hex, amountIn: bigint, value?: bigint): BatchExecution {
+export function psmMintCall(psm: Hex, to: Hex, amountIn: bigint): BatchExecution {
   return {
     target: psm,
-    value: value ?? 0n,
+    value: 0n,
     callData: encodeFunctionData({ abi: psmAbi, functionName: 'mint', args: [to, amountIn] }),
   };
 }
@@ -1246,8 +1230,4 @@ export function buildSessionWrite(input: SessionWriteInput): {
     ...(input.postActions ? { postActions: input.postActions } : {}),
   });
   return { calls, calldata: encodeKernelExecute(calls) };
-}
-
-export function encodeSessionCalldata(input: SessionWriteInput): Hex {
-  return buildSessionWrite(input).calldata;
 }

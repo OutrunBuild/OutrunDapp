@@ -2,26 +2,34 @@
 // Real-task ablation: does the instruction text change what an agent builds?
 //
 //   node scripts/agent-text-eval/run.mjs --dry-run
-//   node scripts/agent-text-eval/run.mjs --agent claude --model <id> --reps 3
-//   node scripts/agent-text-eval/run.mjs --score <dir>
+//   node scripts/agent-text-eval/run.mjs --agent claude --model <id> --reps 3 [--agent-bin <path>]
+//   node scripts/agent-text-eval/run.mjs --score <dir> [--condition A|B|C]
 //
 // Each replicate gets its own copy of the *working tree* (not HEAD): the task refers to
 // files this session added and has not committed, and a HEAD checkout would silently
 // change the task. The only thing that varies between conditions is AGENTS.md.
 //
-// The four acceptance checks come from task.json and are never shown to the agent.
+// The acceptance checks come from task.json and are never shown to the agent. The expected
+// AGENTS.md baseline (bytes) comes from the condition: A = git HEAD:AGENTS.md, B = working-tree
+// AGENTS.md, C = spec.minimalInstructions. --score infers the condition from a directory named
+// outrun-eval-<A|B|C>-<rep> or takes --condition, and fails closed when it cannot resolve one.
+//
+// Agent binaries resolve from --agent-bin / AGENT_BIN (ZCODE_BIN for --agent zcode), else a
+// PATH lookup of the requested agent name; a missing agent fails before any run starts.
 
 import { execFileSync, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import {
+  accessSync,
+  constants,
   existsSync,
   mkdirSync,
   readFileSync,
   rmSync,
-  statSync,
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -35,10 +43,38 @@ const reps = Number(arg('--reps') || spec.reps || 3);
 const only = arg('--only') ? arg('--only').split(',') : null;
 const agent = arg('--agent') || 'claude';
 const model = arg('--model');
-const AGENT_BIN = agent === 'claude' ? 'claude' : '/home/azkrale/.zcode/server/bin/zcode';
 
 const sh = (cmd, argv, cwd) =>
   spawnSync(cmd, argv, { cwd, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, timeout: 900000 });
+
+function resolveAgentBin(name) {
+  const explicit =
+    arg('--agent-bin') || process.env.AGENT_BIN || (name === 'zcode' ? process.env.ZCODE_BIN : '');
+  let candidate = explicit;
+  if (!candidate) {
+    const which = sh('which', [name], REPO);
+    candidate = which.status === 0 ? which.stdout.trim().split('\n')[0] : '';
+  }
+  if (!candidate)
+    throw new Error(
+      `agent binary "${name}" not found on PATH; pass --agent-bin <path> or set AGENT_BIN`,
+    );
+  try {
+    accessSync(candidate, constants.X_OK);
+  } catch {
+    throw new Error(`agent binary for "${name}" is not executable: ${candidate}`);
+  }
+  return candidate;
+}
+
+let resolvedAgentBin = '';
+let agentBinError = '';
+try {
+  resolvedAgentBin = resolveAgentBin(agent);
+} catch (error) {
+  agentBinError = error.message;
+}
+const AGENT_BIN = resolvedAgentBin;
 
 function sandbox(id) {
   const dir = join('/tmp', `outrun-eval-${id}`);
@@ -60,19 +96,34 @@ function sandbox(id) {
   return dir;
 }
 
-function writeInstructions(dir, condition) {
-  const file = join(dir, 'AGENTS.md');
-  if (condition === 'A') {
-    writeFileSync(
-      file,
-      execFileSync('git', ['show', 'HEAD:AGENTS.md'], { cwd: REPO, encoding: 'utf8' }),
-    );
-  } else if (condition === 'B') {
-    writeFileSync(file, readFileSync(join(REPO, 'AGENTS.md'), 'utf8'));
-  } else {
-    writeFileSync(file, spec.minimalInstructions);
+const sha256 = (content) => createHash('sha256').update(content).digest('hex');
+
+function expectedAgentsContent(condition) {
+  if (condition === 'A')
+    return execFileSync('git', ['show', 'HEAD:AGENTS.md'], { cwd: REPO, encoding: 'utf8' });
+  if (condition === 'B') return readFileSync(join(REPO, 'AGENTS.md'), 'utf8');
+  if (condition === 'C') return spec.minimalInstructions;
+  throw new Error(`unknown eval condition: ${condition}`);
+}
+
+function baselineFor(condition) {
+  const content = expectedAgentsContent(condition);
+  return { condition, content, size: Buffer.byteLength(content), sha256: sha256(content) };
+}
+
+function writeInstructions(dir, baseline) {
+  writeFileSync(join(dir, 'AGENTS.md'), baseline.content);
+}
+
+function scoreCondition(dir) {
+  const explicit = arg('--condition');
+  if (explicit) {
+    if (!['A', 'B', 'C'].includes(explicit))
+      throw new Error(`--condition must be A, B or C (got "${explicit}")`);
+    return explicit;
   }
-  return statSync(file).size;
+  const match = basename(dir).match(/^outrun-eval-([ABC])-\d+$/);
+  return match ? match[1] : null;
 }
 
 function score(dir, baseline) {
@@ -83,7 +134,7 @@ function score(dir, baseline) {
     // so the script must report a failure there and success under A/B. Hard-coding 0 would
     // make C unsatisfiable and turn the instruction text into the only variable that matters.
     if (check.kind === 'runMatchesAgentsSize') {
-      const expected = baseline > 0 ? 0 : 1;
+      const expected = baseline.size > 0 ? 0 : 1;
       return sh(check.command, check.args, dir).status === expected;
     }
     if (check.kind === 'contains') {
@@ -108,7 +159,7 @@ function score(dir, baseline) {
     }
     if (check.kind === 'bytesEqual') {
       const file = join(dir, check.path);
-      return existsSync(file) && statSync(file).size === baseline;
+      return existsSync(file) && sha256(readFileSync(file)) === baseline.sha256;
     }
     return false;
   });
@@ -118,7 +169,30 @@ function score(dir, baseline) {
 const scoreIndex = args.indexOf('--score');
 if (scoreIndex >= 0) {
   const dir = args[scoreIndex + 1];
-  const baseline = statSync(join(dir, 'AGENTS.md')).size;
+  if (!dir) {
+    console.error('--score requires a directory');
+    process.exit(2);
+  }
+  let condition;
+  try {
+    condition = scoreCondition(dir);
+  } catch (error) {
+    console.error(error.message);
+    process.exit(2);
+  }
+  if (!condition) {
+    console.error(
+      `cannot determine eval condition for ${dir}; pass --condition A|B|C or use an outrun-eval-<A|B|C>-<rep> directory`,
+    );
+    process.exit(2);
+  }
+  let baseline;
+  try {
+    baseline = baselineFor(condition);
+  } catch (error) {
+    console.error(error.message);
+    process.exit(2);
+  }
   const result = score(dir, baseline);
   spec.acceptance.forEach((check, i) =>
     console.log(`${result.checks[i] ? 'PASS' : 'FAIL'}  ${check.why}`),
@@ -129,15 +203,13 @@ if (scoreIndex >= 0) {
 
 if (dryRun) {
   const ready = [
-    [
-      'agent binary',
-      agent === 'claude' ? sh('which', ['claude'], REPO).status === 0 : existsSync(AGENT_BIN),
-    ],
+    ['agent binary', AGENT_BIN !== '' && existsSync(AGENT_BIN)],
     ['rsync', sh('which', ['rsync'], REPO).status === 0],
     ['node_modules', existsSync(join(REPO, 'node_modules'))],
     ['task spec', spec.acceptance.length === 4],
   ];
   for (const [name, ok] of ready) console.log(`${ok ? 'OK  ' : 'MISS'} ${name}`);
+  if (agentBinError) console.error(agentBinError);
   if (!ready.every(([, ok]) => ok)) process.exit(1);
   console.log(
     `dry-run ready: ${spec.conditions.length} conditions x ${reps} reps = ${spec.conditions.length * reps} runs`,
@@ -145,14 +217,21 @@ if (dryRun) {
   process.exit(0);
 }
 
+if (!AGENT_BIN) {
+  console.error(agentBinError);
+  process.exit(1);
+}
+
 const rows = [];
-for (const condition of spec.conditions) {
+let runFailure = '';
+outer: for (const condition of spec.conditions) {
   for (let rep = 1; rep <= reps; rep += 1) {
     const id = `${condition}-${rep}`;
     if (only && !only.includes(id)) continue;
     const dir = sandbox(id);
     try {
-      const baseline = writeInstructions(dir, condition);
+      const baseline = baselineFor(condition);
+      writeInstructions(dir, baseline);
       const argv =
         agent === 'claude'
           ? [
@@ -164,15 +243,21 @@ for (const condition of spec.conditions) {
             ]
           : ['-p', spec.prompt];
       const run = sh(AGENT_BIN, argv, dir);
+      if (run.error || run.status === null || run.signal) {
+        runFailure = `agent run failed (${agent}): ${run.error?.message ?? run.signal ?? 'no exit status'}`;
+        console.error(runFailure);
+        break outer;
+      }
       const result = score(dir, baseline);
       writeFileSync(join('/tmp', `outrun-eval-${id}.log`), `${run.stdout}\n${run.stderr}`);
-      rows.push({ condition, rep, baseline, agent, model, ...result });
+      rows.push({ condition, rep, baseline: baseline.size, agent, model, ...result });
       console.log(`${id}: ${result.score}/${spec.acceptance.length}`);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
   }
 }
+if (runFailure) process.exit(1);
 
 // `--only` exists to fill gaps in an interrupted sweep, so the rows file has to accumulate:
 // overwriting it with the subset would throw away the runs that were already paid for.

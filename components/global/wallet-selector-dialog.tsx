@@ -20,6 +20,7 @@ import {
   rememberLastLogin,
   type LoginProvider,
 } from '@/lib/web3/login-identity';
+import { lastLoginProviderForUser } from './last-login-provider';
 import {
   forgetSessionMarker,
   forgetWalletLink,
@@ -32,8 +33,6 @@ import { getCopy } from './copy';
 import type { PrivyAvailability } from '@/lib/web3/privy-availability';
 import { usePrivyAvailability } from './use-privy-availability';
 import { useWalletSelectorOpen } from './wallet-selector-state';
-
-export { openWalletSelector } from './wallet-selector-state';
 
 type AnnouncedProvider = {
   info: { uuid: string; name: string; icon: string; rdns: string };
@@ -243,9 +242,7 @@ function LoginView({
         await setActiveWallet(embedded);
         if (cancelled) return;
         forgetWalletLink();
-        if (user.google) rememberLastLogin('google');
-        else if (user.twitter) rememberLastLogin('x');
-        else rememberLastLogin('metamask');
+        rememberLastLogin(lastLoginProviderForUser(user));
         onDone();
       } catch {
         if (cancelled) return;

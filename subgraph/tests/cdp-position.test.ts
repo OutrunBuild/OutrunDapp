@@ -11,7 +11,7 @@
 // 0.19 crashes on compound boolean expressions mixing loose null comparisons (the vault suite's
 // conservative shape is the local precedent).
 import { assert, newTypedMockEventWithParams, test } from 'matchstick-as/assembly/index';
-import { Address, BigInt, ethereum } from '@graphprotocol/graph-ts';
+import { Address, BigInt } from '@graphprotocol/graph-ts';
 import {
   Redeem as RedeemSusds,
   Stake as StakeSusds,
@@ -24,6 +24,7 @@ import {
   handleCdpStakeSusds,
 } from '../src/outstake';
 import { CHAIN_ID, begin } from './helpers';
+import { genesisParams, redeemParams, stakeParams } from './cdp-family-fixtures';
 
 const SP = Address.fromString('0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266');
 const SP2 = Address.fromString('0x59b670e9fa9d0a427751af201d676719a970851b');
@@ -38,40 +39,34 @@ function rowId(sp: Address, positionId: BigInt): string {
 }
 
 function stakeSusds(sp: Address, positionId: BigInt, owner: Address, at: BigInt): void {
-  const event = newTypedMockEventWithParams<StakeSusds>([
-    new ethereum.EventParam('positionId', ethereum.Value.fromUnsignedBigInt(positionId)),
-    new ethereum.EventParam('owner', ethereum.Value.fromAddress(owner)),
-    new ethereum.EventParam('amountInSY', ethereum.Value.fromUnsignedBigInt(BigInt.fromI32(1000))),
-    new ethereum.EventParam('mintedUAsset', ethereum.Value.fromUnsignedBigInt(BigInt.fromI32(900))),
-  ]);
+  const event = newTypedMockEventWithParams<StakeSusds>(stakeParams(positionId, owner));
   event.address = sp;
   event.block.timestamp = at;
   handleCdpStakeSusds(event);
 }
 
 function stakeForGenesisSusds(sp: Address, positionId: BigInt, owner: Address, at: BigInt): void {
-  const event = newTypedMockEventWithParams<StakeForGenesisSusds>([
-    new ethereum.EventParam('positionId', ethereum.Value.fromUnsignedBigInt(positionId)),
-    new ethereum.EventParam('positionOwner', ethereum.Value.fromAddress(owner)),
-    new ethereum.EventParam('verseId', ethereum.Value.fromUnsignedBigInt(BigInt.fromI32(42))),
-    new ethereum.EventParam('mintedUAsset', ethereum.Value.fromUnsignedBigInt(BigInt.fromI32(500))),
-  ]);
+  const event = newTypedMockEventWithParams<StakeForGenesisSusds>(
+    genesisParams(positionId, owner, BigInt.fromI32(42), BigInt.fromI32(500)),
+  );
   event.address = sp;
   event.block.timestamp = at;
   handleCdpStakeForGenesisSusds(event);
 }
 
 function redeemSusds(sp: Address, positionId: BigInt, owner: Address, at: BigInt): void {
-  const event = newTypedMockEventWithParams<RedeemSusds>([
-    new ethereum.EventParam('positionId', ethereum.Value.fromUnsignedBigInt(positionId)),
-    new ethereum.EventParam('owner', ethereum.Value.fromAddress(owner)),
-    new ethereum.EventParam('syRedeemed', ethereum.Value.fromUnsignedBigInt(BigInt.fromI32(400))),
-    new ethereum.EventParam('principalBurned', ethereum.Value.fromUnsignedBigInt(BigInt.fromI32(360))),
-    new ethereum.EventParam('interestPaid', ethereum.Value.fromUnsignedBigInt(BigInt.fromI32(3))),
-    new ethereum.EventParam('receiver', ethereum.Value.fromAddress(owner)),
-    new ethereum.EventParam('tokenOut', ethereum.Value.fromAddress(owner)),
-    new ethereum.EventParam('amountTokenOut', ethereum.Value.fromUnsignedBigInt(BigInt.fromI32(363))),
-  ]);
+  const event = newTypedMockEventWithParams<RedeemSusds>(
+    redeemParams(
+      positionId,
+      owner,
+      BigInt.fromI32(400),
+      BigInt.fromI32(360),
+      BigInt.fromI32(3),
+      owner,
+      owner,
+      BigInt.fromI32(363),
+    ),
+  );
   event.address = sp;
   event.block.timestamp = at;
   handleCdpRedeemSusds(event);

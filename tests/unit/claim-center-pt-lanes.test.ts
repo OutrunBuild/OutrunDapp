@@ -16,14 +16,12 @@ import {
   txConfirmMock,
   txSuccessGateMock,
 } from '../support/click-path';
-import { createElement } from 'react';
+import { renderClaimCenter } from '../support/claim-center-render';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 
-import type { Locale } from '@/lib/data/site-data';
 import { decodeFunctionData, type Hex } from 'viem';
 import { hookAbi } from '@/lib/web3/abis';
-import { ClaimCenterPanel, ClaimCenterProvider } from '../../components/verse/claim-center';
 
 const PT = '0x' + 'ee'.repeat(20);
 const ZERO_SLOT = '0x' + '0'.repeat(64);
@@ -196,35 +194,9 @@ afterEach(() => {
   cleanup();
 });
 
-function renderCenter() {
-  const panelProps = {
-    locale: 'en' as Locale,
-    verseIdParam: '123',
-    governanceChain: CLICK.CHAIN,
-    viewChain: CLICK.CHAIN,
-    deployedChainIds: null,
-    harness: null,
-    prices: null,
-    pendingFees: null,
-    memecoinSymbol: 'CACTUS',
-    uAssetSymbol: 'UUSD',
-  };
-  render(
-    createElement(ClaimCenterProvider, {
-      verseIdParam: '123',
-      governanceChain: CLICK.CHAIN,
-      viewChain: CLICK.CHAIN,
-      deployedChainIds: null,
-      memecoinSymbol: 'CACTUS',
-      uAssetSymbol: 'UUSD',
-      children: createElement(ClaimCenterPanel, panelProps),
-    }),
-  );
-}
-
 describe('Claim center fee claim: PT lanes', () => {
   it('claims the PT/uAsset and PT/POL lanes even when the row has no PT- leg', async () => {
-    renderCenter();
+    renderClaimCenter({ chainId: CLICK.CHAIN, memecoinSymbol: 'CACTUS' });
 
     // The live read lands the fee card with a memecoin leg and the PT/uAsset uAsset leg —
     // and no PT- symbol anywhere (the PT side of that pool is zero).

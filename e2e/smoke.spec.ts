@@ -45,6 +45,8 @@ for (const { name, path } of FALLBACK_PAGES) {
     const response = await page.goto(path, { waitUntil: 'domcontentloaded' });
     // A dynamic not-found boundary may stream a 200 or answer 404; both are legitimate.
     expect([200, 404], `${name} HTTP status`).toContain(response?.status());
+    await expect(page.locator('.route-fallback__card[data-tone="danger"]')).toHaveCount(0);
+    await expect(page.locator('.route-fallback__card[data-tone="neutral"]')).toBeVisible();
   });
 }
 

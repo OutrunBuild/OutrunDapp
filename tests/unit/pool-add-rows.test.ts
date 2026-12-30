@@ -12,7 +12,7 @@ describe('buildAddSuppliedRows', () => {
       buildAddSuppliedRows({
         ...base,
         locale: 'en',
-        fallback: { base: '0.0332516', quote: '<0.00001' },
+        fallback: { base: '0.5', quote: '9' },
         settled: { base: 33_251_648_277_138_499n, quote: 509_419_846_784n },
         settlement: { baseDecimals: 18, quoteDecimals: 18 },
       }),

@@ -216,9 +216,9 @@ describe('VersePageChainMirror direction gates', () => {
     await Promise.resolve();
     pageChain.setPageChain.mockClear();
     replace.mockClear();
-    // User hits back: the URL moves to the governance view (context still holds Base).
+    // User navigates to another pathname with the governance URL (context still holds Base).
     window.dispatchEvent(new PopStateEvent('popstate'));
-    setLocation(BASE, '');
+    setLocation('/memeverse/explore', '');
     view.rerender(
       createElement(VersePageChainMirror, {
         locale: 'en',

@@ -130,4 +130,14 @@ describe('formatWadPercent', () => {
     expect(formatWadPercent(10n ** 15n, 'en', 1)).toBe('0.1');
     expect(formatWadPercent(25n * 10n ** 15n, 'en', 2)).toBe('2.50');
   });
+
+  it('omits the decimal point when fixed precision is 0', () => {
+    expect(formatWadPercent(WAD, 'en', 0)).toBe('100');
+    expect(formatWadPercent(0n, 'zh', 0)).toBe('0');
+  });
+
+  it('rejects a negative or non-integer fraction digit count', () => {
+    expect(() => formatWadPercent(WAD, 'en', -1)).toThrow(RangeError);
+    expect(() => formatWadPercent(WAD, 'en', 1.5)).toThrow(RangeError);
+  });
 });

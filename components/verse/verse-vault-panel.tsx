@@ -26,7 +26,6 @@ export function VaultPanel({
   locale,
   verse,
   staking,
-  myMemecoin,
   initialView,
   price,
   uAssetUsd,
@@ -34,8 +33,6 @@ export function VaultPanel({
   locale: Locale
   verse: Verse
   staking: Staking | null
-  /** This-verse memecoin balance (pol-positions SSR leg; null on the accountless path=slot state; the stake card's live stake-source balance overrides when connected) */
-  myMemecoin: number | null
   /** ?action=withdraw deep link: the action card lands directly on the Withdraw sub-tab (redeem is the default state, no prop preset needed) */
   initialView?: 'withdraw'
   /** Main-pool memecoin price quoted in the raise asset (Total staked USD hint); null=no price read */
@@ -115,10 +112,6 @@ export function VaultPanel({
             symbol={verse.symbol}
             shareSymbol={shareSymbol}
             assetsPerShare={staking.assetsPerShare}
-            claimableTotal={null}
-            myShares={null}
-            myMemecoin={myMemecoin}
-            pendingRedeems={null}
             governanceChain={verse.governanceChain}
             governanceChainName={verse.governanceChainName}
             viewChain={verse.chainId}

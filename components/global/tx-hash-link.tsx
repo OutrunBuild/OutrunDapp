@@ -28,6 +28,20 @@ function ReceiptExternalIcon() {
   )
 }
 
+function explorerBaseForChain(txChainId?: number | null): string | null {
+  const chain = txChainId != null ? getClientChainConfig(txChainId) : null
+  return chain?.status === 'ok' ? chain.config.explorer : null
+}
+
+function ReceiptHash({ txHash }: { txHash: string }) {
+  return (
+    <>
+      <span data-numeric>{formatHex(txHash)}</span>
+      <ReceiptExternalIcon />
+    </>
+  )
+}
+
 export function TxHashLink({
   locale,
   txHash,
@@ -37,15 +51,13 @@ export function TxHashLink({
   txHash?: string | null
   txChainId?: number | null
 }) {
-  const chain = txChainId != null ? getClientChainConfig(txChainId) : null
-  const explorer = chain?.status === 'ok' ? chain.config.explorer : null
+  const explorer = explorerBaseForChain(txChainId)
   if (!txHash || !explorer) return null
   return (
     <a className="tx-hash" href={`${explorer}/tx/${txHash}`} target="_blank" rel="noreferrer">
       <span className="tx-hash__label">{getCopy(locale).verse.txHash}</span>
       <span className="tx-hash__value">
-        <span data-numeric>{formatHex(txHash)}</span>
-        <ReceiptExternalIcon />
+        <ReceiptHash txHash={txHash} />
       </span>
     </a>
   )
@@ -65,8 +77,7 @@ export function TxHashChip({
   /** Plain-language role ("Source transaction"), used as title and accessible name. */
   label?: string
 }) {
-  const chain = txChainId != null ? getClientChainConfig(txChainId) : null
-  const explorer = chain?.status === 'ok' ? chain.config.explorer : null
+  const explorer = explorerBaseForChain(txChainId)
   if (!txHash || !explorer) return null
   const title = label ?? getCopy(locale).verse.txHash
   return (
@@ -78,8 +89,7 @@ export function TxHashChip({
       title={title}
       aria-label={`${title} ${formatHex(txHash)}`}
     >
-      <span data-numeric>{formatHex(txHash)}</span>
-      <ReceiptExternalIcon />
+      <ReceiptHash txHash={txHash} />
     </a>
   )
 }

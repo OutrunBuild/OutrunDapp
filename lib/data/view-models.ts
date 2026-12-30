@@ -68,7 +68,6 @@ export type Referral = {
   /** Friends referred. null=no wired source for the referrer's downline → the cell renders
    *  no slot (the downline is a subgraph read, absent on-chain) */
   friendsCount: number | null;
-  earned: ReferralAssetAmount[];
   pending: ReferralAssetAmount[];
   transactions: ReferralTransaction[];
   friends: ReferralFriend[];

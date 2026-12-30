@@ -41,12 +41,13 @@ export function poolLegInputBase(input: {
   exactDecimals: number | null
   reserveDecimals: number | undefined
 }): bigint {
-  const base = toBaseUnits(
-    input.amount,
-    cardSellDecimals({ exactDecimals: input.exactDecimals, reserveDecimals: input.reserveDecimals }),
-  )
+  const decimals = cardSellDecimals({
+    exactDecimals: input.exactDecimals,
+    reserveDecimals: input.reserveDecimals,
+  })
+  const base = toBaseUnits(input.amount, decimals)
   return input.direction === 'stable-to-meme' && input.stableIsReserve
-    ? faceValue18(base, input.reserveDecimals ?? 18)
+    ? faceValue18(base, decimals)
     : base
 }
 

@@ -204,7 +204,7 @@ export function usePsmSwap(
     };
   }, [center.source, connected, targetChainId, center.address, uAssetSymbol]);
 
-  type Labels = { paySymbol: string; outSymbol: string; feeText: string }
+  type Labels = { paySymbol: string; feeText: string }
   type PairInfo = {
     reserveToken: Hex
     uAsset: Hex
@@ -213,13 +213,9 @@ export function usePsmSwap(
   }
   type Prepared = { spec: WriteSpec; chainId: number; pair: PairInfo }
   type StartOptions = {
-    previewQuote?: boolean
     /** Receipt-echo pair resolved on the click path (needed until the pre-read lands — or
      *  for a chain with no browser endpoint, where it never does). */
     onResolvedPair?: (pair: PairInfo) => void
-    /** A spec prewarmed while the draft was still (Layer 2). Used only when it was built
-     *  for the chain this click executes on. */
-    prepared?: Prepared
     /** Layer 2 click path: resolve the prewarmed product AFTER the wallet has been aligned,
      *  so a cold build reads the chain the send will execute on. */
     resolvePrepared?: () => Promise<Prepared | null>
@@ -235,7 +231,6 @@ export function usePsmSwap(
     mode: 'mint' | 'redeem',
     amount: string,
     labels: Labels,
-    options?: Pick<StartOptions, 'previewQuote'>,
   ): Promise<Prepared | null> {
     const provider = getActiveEip1193Provider()
     const eoa = center.address as Hex | null
@@ -350,21 +345,9 @@ export function usePsmSwap(
     // begin/end adds a revert surface (beginAccountSession rejects callers without code)
     // for no protection. External wallets already send these same legs via 5792.
     const batch = encodeKernelExecute(calls)
-    // The host dialog already lists the deal facts; the quote read only feeds the spec's
-    // minOutput metadata (the faucet host derives its own receive preview at click time,
-    // so it passes previewQuote:false and keeps the click path read-free).
-    let minOutput = '—'
-    if (options?.previewQuote !== false) {
-      const outToken = (mode === 'mint' ? uAsset : reserveToken) as Hex
-      const [{ decimals: outDecimals }] = await Promise.all([readErc20Meta(reader, outToken)])
-      const quoted = (await reader.read({
-        address: psm,
-        abi: psmAbi,
-        functionName: mode === 'mint' ? 'quoteMint' : 'quoteRedeem',
-        args: [amountIn],
-      })) as bigint
-      minOutput = `${formatUnits(quoted, outDecimals)} ${labels.outSymbol}`
-    }
+    // Hosts derive their own receive preview; the quote read only fed the spec's minOutput
+    // metadata, so this path never quotes and leaves minOutput unfilled.
+    const minOutput = '—'
     // One spec for both entry points: embedded wallets stage the shared review, external
     // wallets execute into their own confirmation. Failure mapping rides the outcome
     // callback so it fires at the same point on both routes.
@@ -444,16 +427,12 @@ export function usePsmSwap(
       // a cold build must read the chain the send executes on. A product is accepted only
       // for the same chain, payer and PSM it was built against.
       const psmAddress = resolved.config.contracts.addresses[`OutrunPSM.${uAssetSymbol}`] as Hex
-      const supplied = options?.resolvePrepared
-        ? await options.resolvePrepared()
-        : (options?.prepared ?? null)
+      const supplied = options?.resolvePrepared ? await options.resolvePrepared() : null
       const usable =
         supplied != null &&
         specMatches({ spec: supplied.spec, chainId, account: eoa }) &&
         supplied.spec.review?.targetContract.toLowerCase() === psmAddress.toLowerCase()
-      const prepared = usable
-        ? supplied
-        : await prepare(mode, amount, labels, { previewQuote: options?.previewQuote })
+      const prepared = usable ? supplied : await prepare(mode, amount, labels)
       if (prepared == null) {
         setResolveFailed(true)
         return

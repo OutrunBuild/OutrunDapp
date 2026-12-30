@@ -467,7 +467,7 @@ const PREDICATES = [
   hookSchema,
 ];
 
-export function run(root = DEFAULT_ROOT) {
+function run(root = DEFAULT_ROOT) {
   const registry = loadRegistry(root);
   if (!registry) return ['registry: scripts/agent-text/registry.json is missing'];
   const fails = [];
@@ -510,12 +510,12 @@ function fixture() {
   return dir;
 }
 
-function expectFailure(dir, needle) {
+function expectFailure(name, dir, needle) {
   const fails = run(dir);
   const hit = fails.some((line) => line.includes(needle));
   if (!hit) {
     console.error(
-      `self-test FAILED: expected a failure containing "${needle}", got:\n${fails.join('\n') || '(none)'}`,
+      `self-test FAILED [${name}]: expected a failure containing "${needle}", got:\n${fails.join('\n') || '(none)'}`,
     );
     return false;
   }
@@ -524,11 +524,13 @@ function expectFailure(dir, needle) {
 
 function selfTest() {
   let ok = true;
-  const check = (name, mutate, needle) => {
+  const exercised = new Set();
+  const check = (name, mutate, needle, predicate) => {
     const dir = fixture();
     try {
       mutate(dir);
-      ok = expectFailure(dir, needle) && ok;
+      ok = expectFailure(name, dir, needle) && ok;
+      if (predicate) exercised.add(predicate);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -545,6 +547,7 @@ function selfTest() {
     'budget',
     (d) => writeFileSync(join(d, 'AGENTS.md'), `# big\n${'x'.repeat(17000)}`),
     'agents-budget',
+    agentsBudget,
   );
   check(
     'command-table',
@@ -554,8 +557,14 @@ function selfTest() {
         '# t\n| `pnpm a` | x |\n| `pnpm b` | x |\n| `pnpm c` | x |\n',
       ),
     'no-command-table',
+    noCommandTable,
   );
-  check('skills', (d) => mkdirSync(join(d, '.agents/skills/beta')), 'skills-registry');
+  check(
+    'skills',
+    (d) => mkdirSync(join(d, '.agents/skills/beta')),
+    'skills-registry',
+    skillsRegistry,
+  );
   check(
     'skill-triggers',
     (d) =>
@@ -564,6 +573,7 @@ function selfTest() {
         JSON.stringify({ skills: { alpha: { triggers: ['截图'], why: 'too thin' } } }),
       ),
     'skill-routes',
+    skillRoutes,
   );
   check(
     'skill-trigger-regex',
@@ -575,6 +585,7 @@ function selfTest() {
         }),
       ),
     'invalid trigger',
+    skillRoutes,
   );
   check(
     'skill-trigger-shape',
@@ -584,26 +595,41 @@ function selfTest() {
         JSON.stringify({ skills: { alpha: { triggers: 5, why: 'not an array' } } }),
       ),
     'needs at least two triggers',
+    skillRoutes,
   );
   check(
     'gitignore',
     (d) => writeFileSync(join(d, '.gitignore'), 'components/\n'),
     'gitignore-surface',
+    gitignoreSurface,
   );
   check(
     'aschild',
     (d) => writeFileSync(join(d, 'components/global/b.tsx'), '<X asChild />'),
     'no-aschild',
+    noAsChild,
   );
   check(
     'brand',
     (d) => writeFileSync(join(d, 'components/global/c.tsx'), 'export const c = w.isPhantom;'),
     'wallet-brand',
+    walletBrand,
   );
   check(
     'naming',
     (d) => writeFileSync(join(d, 'components/global/d.ts'), 'export type SampleRow = 1;'),
     'production-naming',
+    productionNaming,
+  );
+  check(
+    'doc-paths',
+    (d) =>
+      writeFileSync(
+        join(d, 'docs/note.md'),
+        '# note\n\nSee components/design-system/missing.md and [gone](missing.md).\n',
+      ),
+    'doc-paths',
+    docPaths,
   );
   check(
     'registry-missing',
@@ -626,6 +652,7 @@ function selfTest() {
         }),
       ),
     'does not exist',
+    registryClaims,
   );
   check(
     'registry-pruned',
@@ -645,16 +672,58 @@ function selfTest() {
       );
     },
     'was pruned',
+    registryClaims,
+  );
+  check(
+    'registry-unknown-disposition',
+    (d) =>
+      writeFileSync(
+        join(d, 'scripts/agent-text/registry.json'),
+        JSON.stringify({
+          budget: { agentsBytes: 16000, judgmentClaims: 24 },
+          skills: ['alpha'],
+          allowlist: {
+            walletBrand: [{ file: 'components/global/a.tsx', reason: 'discovery fallback only' }],
+          },
+          corpus: { 'AGENTS.md': {}, 'docs/note.md': {} },
+          claims: [{ id: 'k', disposition: 'mystery' }],
+        }),
+      ),
+    'unknown disposition',
+    registryClaims,
+  );
+  check(
+    'registry-judgment-cap',
+    (d) =>
+      writeFileSync(
+        join(d, 'scripts/agent-text/registry.json'),
+        JSON.stringify({
+          budget: { agentsBytes: 16000, judgmentClaims: 1 },
+          skills: ['alpha'],
+          allowlist: {
+            walletBrand: [{ file: 'components/global/a.tsx', reason: 'discovery fallback only' }],
+          },
+          corpus: { 'AGENTS.md': {}, 'docs/note.md': {} },
+          claims: [
+            { id: 'k1', disposition: 'judgment', why: 'cannot be decided by a check' },
+            { id: 'k2', disposition: 'judgment', why: 'also cannot be decided by a check' },
+          ],
+        }),
+      ),
+    'judgment claims, cap',
+    registryClaims,
   );
   check(
     'locale',
     (d) => writeFileSync(join(d, 'components/global/e.tsx'), 'export const u = `/${locale}/x`;'),
     'manual-locale-prefix',
+    manualLocalePrefix,
   );
   check(
     'corpus',
     (d) => writeFileSync(join(d, 'docs/new.md'), '# new\n'),
     'not in registry.corpus',
+    corpus,
   );
   check(
     'hook-args',
@@ -670,7 +739,51 @@ function selfTest() {
       );
     },
     'hook-schema',
+    hookSchema,
   );
+  check(
+    'hook-zcode-args',
+    (d) => {
+      mkdirSync(join(d, '.zcode'), { recursive: true });
+      writeFileSync(
+        join(d, '.zcode/config.json'),
+        JSON.stringify({
+          hooks: {
+            events: {
+              UserPromptSubmit: [{ hooks: [{ type: 'process', command: 'node', args: 'x.mjs' }] }],
+            },
+          },
+        }),
+      );
+    },
+    'args are not a string array',
+    hookSchema,
+  );
+  check(
+    'hook-zcode-command',
+    (d) => {
+      mkdirSync(join(d, '.zcode'), { recursive: true });
+      writeFileSync(
+        join(d, '.zcode/config.json'),
+        JSON.stringify({
+          hooks: {
+            events: { UserPromptSubmit: [{ hooks: [{ type: 'process', args: ['x.mjs'] }] }] },
+          },
+        }),
+      );
+    },
+    'has no command string',
+    hookSchema,
+  );
+
+  for (const predicate of PREDICATES) {
+    if (!exercised.has(predicate)) {
+      console.error(
+        `self-test FAILED: predicate ${predicate.name} has no negative case — add one before claiming it fails closed`,
+      );
+      ok = false;
+    }
+  }
 
   console.log(
     ok

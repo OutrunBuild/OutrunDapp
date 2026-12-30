@@ -23,6 +23,20 @@ export type AssetRowView = WalletAsset & {
   psm: PsmPair | null
 }
 
+type ZoneChainProps = {
+  locale: Locale
+  /** Execution chain family — the deployed testnets (bridge dialog from/to) */
+  chains: Array<{ chainId: number; name: string }>
+  /** Per-chain PSM pairs by uAsset symbol (Mint dialog chain chips) */
+  psmByChain: Record<number, Record<string, PsmPair>>
+  /** Per-chain reserve-token balances, by symbol (Mint dialog Max legs) */
+  reserveBalancesByChain: Record<number, Record<string, number>>
+  /** Per-chain uAsset balances (successful reads only; absent chain/symbol = unknown) */
+  uAssetBalancesByChain: Readonly<Record<number, Record<string, number>>>
+  /** Initial Mint chain (stored page chain; the dialog can switch freely) */
+  defaultChainId: number
+}
+
 /**
  * Asset row: desktop = tile | identity + chain distribution | total + fiat | inline buttons;
  * mobile = a pure ledger single line (chain distribution numbers give way to chain badges,
@@ -39,20 +53,7 @@ function AssetRow({
   reserveBalancesByChain,
   uAssetBalancesByChain,
   defaultChainId,
-}: {
-  locale: Locale
-  asset: AssetRowView
-  /** Execution chain family — the deployed testnets (bridge dialog from/to) */
-  chains: Array<{ chainId: number; name: string }>
-  /** Per-chain PSM pairs by uAsset symbol (Mint dialog chain chips) */
-  psmByChain: Record<number, Record<string, PsmPair>>
-  /** Per-chain reserve-token balances, by symbol (Mint dialog Max legs) */
-  reserveBalancesByChain: Record<number, Record<string, number>>
-  /** Per-chain uAsset balances (successful reads only; absent chain/symbol = unknown) */
-  uAssetBalancesByChain: Readonly<Record<number, Record<string, number>>>
-  /** Initial Mint chain (stored page chain; the dialog can switch freely) */
-  defaultChainId: number
-}) {
+}: { asset: AssetRowView } & ZoneChainProps) {
   const copy = getCopy(locale).portfolio.assets
   const balancesByChain = asset.chains.map((chain) => ({
     chainId: chain.chainId,
@@ -165,22 +166,11 @@ export function AssetsZone({
   uAssetBalancesByChain,
   defaultChainId,
 }: {
-  locale: Locale
   /** Rows already carrying their in-transit amounts (see withInTransit) */
   assets: AssetWithInTransit[]
   /** Cross-chain transfers of the connected wallet; the header button exists only while some are on their way */
   transfers: readonly BridgeTransferView[]
-  /** Execution chain family — the deployed testnets (bridge dialog from/to) */
-  chains: Array<{ chainId: number; name: string }>
-  /** Per-chain PSM pairs by uAsset symbol (Mint dialog chain chips) */
-  psmByChain: Record<number, Record<string, PsmPair>>
-  /** Per-chain reserve-token balances, by symbol (Mint dialog Max legs) */
-  reserveBalancesByChain: Record<number, Record<string, number>>
-  /** Per-chain uAsset balances (successful reads only; absent chain/symbol = unknown) */
-  uAssetBalancesByChain: Readonly<Record<number, Record<string, number>>>
-  /** Initial Mint chain (stored page chain; the dialog can switch freely) */
-  defaultChainId: number
-}) {
+} & ZoneChainProps) {
   const copy = getCopy(locale).portfolio.assets
   const inFlight = transfers.filter((transfer) => transfer.phase !== 'arrived')
   const hasHistory = transfers.some((transfer) => transfer.phase === 'arrived')

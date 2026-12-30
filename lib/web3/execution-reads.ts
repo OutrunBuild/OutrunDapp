@@ -35,6 +35,7 @@ import type { Eip1193Request } from '@/lib/web3/active-provider';
 import { getBrowserReadClient } from '@/lib/web3/browser-rpc';
 import { poolIdOf, priceQuotePerBase } from '@/lib/web3/pool-quote';
 import type { PoolKey } from '@/lib/web3/session-actions';
+import { evictOldestIfOver } from '@/lib/web3/bounded-map';
 
 export type ContractReader = {
   read(params: {
@@ -61,6 +62,17 @@ function asTupleArray(value: unknown): readonly unknown[] {
   // ABI declaration order — Object.values restores the positional tuple either way.
   if (value !== null && typeof value === 'object') return Object.values(value);
   throw new Error('outrun: unexpected tuple shape from contract read');
+}
+
+/** Named struct output: read by component name when viem decodes an object; positional-array
+ *  decodes fall back to the component's ABI index. */
+function namedField(value: unknown, name: string, index: number): unknown {
+  if (Array.isArray(value)) return value[index];
+  if (value !== null && typeof value === 'object') {
+    const record = value as Record<string, unknown>;
+    if (name in record) return record[name];
+  }
+  throw new Error(`outrun: contract read missing ${name}`);
 }
 
 function asHex(value: unknown): Hex {
@@ -95,10 +107,7 @@ export function readStaticCall<T = unknown>(
   if (cached) return cached as Promise<T>;
   const promise = reader.read(call) as Promise<T>;
   staticReads.set(key, promise);
-  if (staticReads.size > MAX_STATIC_READS) {
-    const oldest = staticReads.keys().next();
-    if (!oldest.done && oldest.value !== key) staticReads.delete(oldest.value);
-  }
+  evictOldestIfOver(staticReads, MAX_STATIC_READS, key);
   const forget = (): void => {
     if (staticReads.get(key) === promise) staticReads.delete(key);
   };
@@ -277,17 +286,18 @@ export async function readVerseAggregates(
     }),
     reader.read({ address: launcher, abi: launcherAbi, functionName: 'getLauncherParameters' }),
   ]);
-  // getLeveragedDebtInfo is one named struct:
-  // [totalLeveragedInterest, totalLeveragedDebt, interestRate, debtCap, …]
+  // getLeveragedDebtInfo is one named struct (v1-rc8, nine components):
+  // { totalLeveragedInterest, totalRealLeveragedInterest, totalCreditInterest,
+  //   totalLeveragedDebt, interestRate, debtCap, remainingAdditionalInterest,
+  //   creditDebtCap, remainingAdditionalCreditInterest }
   // getLauncherParameters is one named struct:
   // [executorRewardRate, preorderCapRatio, …] — the ratio sits at index 1 in both decode shapes
-  const info = asTupleArray(debtInfo);
   return {
     normalBase: BigInt(String(normal)),
-    interestBase: BigInt(String(info[0])),
-    debtBase: BigInt(String(info[1])),
-    interestRateBase: BigInt(String(info[2])),
-    debtCapBase: BigInt(String(info[3])),
+    interestBase: BigInt(String(namedField(debtInfo, 'totalLeveragedInterest', 0))),
+    debtBase: BigInt(String(namedField(debtInfo, 'totalLeveragedDebt', 3))),
+    interestRateBase: BigInt(String(namedField(debtInfo, 'interestRate', 4))),
+    debtCapBase: BigInt(String(namedField(debtInfo, 'debtCap', 5))),
     remainingPreorderBase: BigInt(String(remaining)),
     preorderCapRatioBps: BigInt(String(asTupleArray(launcherParams)[1])),
   };
@@ -351,12 +361,32 @@ function parseSwapQuoteTuple(tuple: readonly unknown[]): SwapQuote {
     feeBps: BigInt(String(tuple[0])),
     estimatedUserInputAmount: BigInt(String(tuple[1])),
     estimatedUserOutputAmount: BigInt(String(tuple[2])),
-    estimatedProtocolFeeAmount: BigInt(String(tuple[3] ?? 0)),
-    estimatedLpFeeAmount: BigInt(String(tuple[4] ?? 0)),
+    estimatedProtocolFeeAmount: BigInt(String(tuple[3])),
+    estimatedLpFeeAmount: BigInt(String(tuple[4])),
     protocolFeeOnInput: Boolean(tuple[5]),
-    referralRebateAmount: BigInt(String(tuple[6] ?? 0)),
-    referralDiscountAmount: BigInt(String(tuple[7] ?? 0)),
+    referralRebateAmount: BigInt(String(tuple[6])),
+    referralDiscountAmount: BigInt(String(tuple[7])),
   };
+}
+
+function swapArgs(
+  key: PoolKey,
+  params: { zeroForOne: boolean; amountSpecified: bigint; sqrtPriceLimitX96: bigint },
+) {
+  return [
+    {
+      currency0: key.currency0,
+      currency1: key.currency1,
+      fee: key.fee,
+      tickSpacing: key.tickSpacing,
+      hooks: key.hooks,
+    },
+    {
+      zeroForOne: params.zeroForOne,
+      amountSpecified: params.amountSpecified,
+      sqrtPriceLimitX96: params.sqrtPriceLimitX96,
+    },
+  ] as const;
 }
 
 export async function readSwapQuote(
@@ -371,21 +401,7 @@ export async function readSwapQuote(
       address: router,
       abi: swapRouterAbi,
       functionName: 'quoteSwap',
-      args: [
-        {
-          currency0: key.currency0,
-          currency1: key.currency1,
-          fee: key.fee,
-          tickSpacing: key.tickSpacing,
-          hooks: key.hooks,
-        },
-        {
-          zeroForOne: params.zeroForOne,
-          amountSpecified: params.amountSpecified,
-          sqrtPriceLimitX96: params.sqrtPriceLimitX96,
-        },
-        trader,
-      ],
+      args: [...swapArgs(key, params), trader],
     }),
   );
   return parseSwapQuoteTuple(tuple);
@@ -406,23 +422,7 @@ export async function readSwapQuoteWithReferrer(
       address: hookLens,
       abi: hookLensAbi,
       functionName: 'quoteSwapWithReferrer',
-      args: [
-        hook,
-        {
-          currency0: key.currency0,
-          currency1: key.currency1,
-          fee: key.fee,
-          tickSpacing: key.tickSpacing,
-          hooks: key.hooks,
-        },
-        {
-          zeroForOne: params.zeroForOne,
-          amountSpecified: params.amountSpecified,
-          sqrtPriceLimitX96: params.sqrtPriceLimitX96,
-        },
-        trader,
-        referrerHint,
-      ],
+      args: [hook, ...swapArgs(key, params), trader, referrerHint],
     }),
   );
   return parseSwapQuoteTuple(tuple);
@@ -806,10 +806,7 @@ export async function resolveBrowserVerseSession(input: {
     verseId: input.verseId,
   });
   browserSessions.set(key, pending);
-  if (browserSessions.size > MAX_BROWSER_SESSIONS) {
-    const oldest = browserSessions.keys().next();
-    if (!oldest.done && oldest.value !== key) browserSessions.delete(oldest.value);
-  }
+  evictOldestIfOver(browserSessions, MAX_BROWSER_SESSIONS, key);
   const forget = (): void => {
     if (browserSessions.get(key) === pending) browserSessions.delete(key);
   };

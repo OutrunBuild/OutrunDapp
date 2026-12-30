@@ -172,9 +172,6 @@ export function VerseTabs({
   const childrenRef = useRef(children)
   childrenRef.current = children
   const previousChildrenRef = useRef(children)
-  // Direct context read (null-safe outside the provider): the connected wallet identity
-  // scopes the panel cache. A switch to a wallet the cookie does not name (refused cookie)
-  // flips the scope, dropping cached panels instead of mixing two accounts' numbers.
   const account = useContext(AccountCenterContext)
   const walletAddress = account?.connected ? account.address : null
   const accountMismatch = isAccountMismatched(walletAddress, tabRequest?.ssrAccount)

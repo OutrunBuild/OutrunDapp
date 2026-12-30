@@ -35,7 +35,22 @@ type DepState = {
   recomputeFails?: boolean;
   /** Receipt block for the deferred track; undefined = same as `head`, null = unconfirmable. */
   receiptBlock?: number | null;
+  /** Sleeps counted when the graph-tier drops land (proves they wait for the gate). */
+  invalidatedAtSleeps?: number;
+  invalidatedListsAtSleeps?: number;
 };
+
+const stateOf = (overrides: Partial<DepState> = {}): DepState => ({
+  head: 100,
+  indexed: [105],
+  sleeps: 0,
+  invalidatedVerse: null,
+  invalidatedLists: null,
+  invalidatedConfig: null,
+  primed: null,
+  primeFails: false,
+  ...overrides,
+});
 
 const depsOf = (state: DepState): WriteRefreshDeps => ({
   getWriteBlock: async () => state.head,
@@ -51,9 +66,11 @@ const depsOf = (state: DepState): WriteRefreshDeps => ({
   },
   invalidateVerse: (verseId) => {
     state.invalidatedVerse = verseId;
+    state.invalidatedAtSleeps = state.sleeps;
   },
   invalidateLists: (chainId) => {
     state.invalidatedLists = chainId;
+    state.invalidatedListsAtSleeps = state.sleeps;
     state.order?.push('invalidateLists');
   },
   invalidateVerseConfig: (verseId) => {
@@ -87,16 +104,7 @@ const runDeferred = async (state: DepState): Promise<void> => {
 
 describe('orchestrateVerseRefresh', () => {
   it('index already past the head: invalidates and primes with zero waiting', async () => {
-    const state: DepState = {
-      head: 100,
-      indexed: [105],
-      sleeps: 0,
-      invalidatedVerse: null,
-      invalidatedLists: null,
-      invalidatedConfig: null,
-      primed: null,
-      primeFails: false,
-    };
+    const state = stateOf();
     await orchestrateVerseRefresh(depsOf(state), { chainId: 97, verseId: '21' });
     expect(state.sleeps).toBe(0);
     expect(state.invalidatedVerse).toBe(21n);
@@ -106,17 +114,9 @@ describe('orchestrateVerseRefresh', () => {
   });
 
   it('re-drops the ranked pages after a successful recompute lands the derived row', async () => {
-    const state: DepState = {
-      head: 100,
-      indexed: [105],
-      sleeps: 0,
-      invalidatedVerse: null,
-      invalidatedLists: null,
-      invalidatedConfig: null,
-      primed: null,
-      primeFails: false,
+    const state = stateOf({
       order: [],
-    };
+    });
     await orchestrateVerseRefresh(depsOf(state), { chainId: 97, verseId: '21' });
     // the first drop happens before the write is materialised; the second one follows it, so
     // a page read between the two cannot pin the pre-recompute row past the invalidation
@@ -125,20 +125,13 @@ describe('orchestrateVerseRefresh', () => {
   });
 
   it('leaves the ranked pages alone when the recompute is skipped', async () => {
-    const state: DepState = {
-      head: 100,
+    const state = stateOf({
       indexed: [],
-      sleeps: 0,
-      invalidatedVerse: null,
-      invalidatedLists: null,
-      invalidatedConfig: null,
-      primed: null,
-      primeFails: false,
       stageHead: ['locked'],
       recomputed: 0,
       invalidatedRanked: 0,
       order: [],
-    };
+    });
     await orchestrateVerseRefresh(depsOf(state), {
       chainId: 97,
       verseId: '21',
@@ -149,34 +142,21 @@ describe('orchestrateVerseRefresh', () => {
   });
 
   it('index behind: waits per poll, then invalidates only once the gate passes', async () => {
-    const state: DepState = {
-      head: 100,
+    const state = stateOf({
       indexed: [98, 99, 100],
-      sleeps: 0,
-      invalidatedVerse: null,
-      invalidatedLists: null,
-      invalidatedConfig: null,
-      primed: null,
-      primeFails: false,
-    };
+    });
     await orchestrateVerseRefresh(depsOf(state), { chainId: 97, verseId: '21' });
     expect(state.sleeps).toBe(2);
     // Invalidation must not have landed during the polls (order is the whole point of the gate)
+    expect(state.invalidatedAtSleeps).toBe(2);
     expect(state.invalidatedVerse).toBe(21n);
     expect(state.primed).toBe('21');
   });
 
   it('gate deadline: a stuck index still gets the refresh through (bounded 18 attempts)', async () => {
-    const state: DepState = {
-      head: 100,
+    const state = stateOf({
       indexed: [50],
-      sleeps: 0,
-      invalidatedVerse: null,
-      invalidatedLists: null,
-      invalidatedConfig: null,
-      primed: null,
-      primeFails: false,
-    };
+    });
     await orchestrateVerseRefresh(depsOf(state), { chainId: 97, verseId: '21' });
     expect(state.sleeps).toBe(18);
     expect(state.invalidatedVerse).toBe(21n);
@@ -184,16 +164,10 @@ describe('orchestrateVerseRefresh', () => {
   });
 
   it('unreadable target block skips the gate entirely (no sleeps)', async () => {
-    const state: DepState = {
+    const state = stateOf({
       head: -1,
       indexed: [0],
-      sleeps: 0,
-      invalidatedVerse: null,
-      invalidatedLists: null,
-      invalidatedConfig: null,
-      primed: null,
-      primeFails: false,
-    };
+    });
     const deps = { ...depsOf(state), getWriteBlock: async () => null };
     await orchestrateVerseRefresh(deps, { chainId: 97, verseId: '21' });
     expect(state.sleeps).toBe(0);
@@ -205,16 +179,9 @@ describe('orchestrateVerseRefresh', () => {
     // never confirm — burning the full 9s before every write's refresh made the post-write
     // repaint land mid-next-task. A tier that cannot even serve its index head is not the
     // lagging tier the gate protects against; a short ride-out covers transient blips.
-    const state: DepState = {
-      head: 100,
+    const state = stateOf({
       indexed: [null],
-      sleeps: 0,
-      invalidatedVerse: null,
-      invalidatedLists: null,
-      invalidatedConfig: null,
-      primed: null,
-      primeFails: false,
-    };
+    });
     await orchestrateVerseRefresh(depsOf(state), { chainId: 97, verseId: '21' });
     expect(state.sleeps).toBe(2);
     expect(state.invalidatedVerse).toBe(21n);
@@ -222,16 +189,9 @@ describe('orchestrateVerseRefresh', () => {
   });
 
   it('a number arriving after a blip keeps the gate enforcing until the index catches up', async () => {
-    const state: DepState = {
-      head: 100,
+    const state = stateOf({
       indexed: [null, 99, 100],
-      sleeps: 0,
-      invalidatedVerse: null,
-      invalidatedLists: null,
-      invalidatedConfig: null,
-      primed: null,
-      primeFails: false,
-    };
+    });
     await orchestrateVerseRefresh(depsOf(state), { chainId: 97, verseId: '21' });
     // attempt 0: null → sleep; attempt 1: 99 < 100 → sleep; attempt 2: 100 ≥ target → break
     expect(state.sleeps).toBe(2);
@@ -240,16 +200,9 @@ describe('orchestrateVerseRefresh', () => {
   });
 
   it('a tier that reported once then died keeps the full 18-attempt window (sawIndexed sticky)', async () => {
-    const state: DepState = {
-      head: 100,
+    const state = stateOf({
       indexed: [99, null],
-      sleeps: 0,
-      invalidatedVerse: null,
-      invalidatedLists: null,
-      invalidatedConfig: null,
-      primed: null,
-      primeFails: false,
-    };
+    });
     await orchestrateVerseRefresh(depsOf(state), { chainId: 97, verseId: '21' });
     // It reported an index head, so it is a lagging tier, not an unreadable one — the
     // short-circuit must never fire; the deadline fall-through reclaims the refresh.
@@ -259,16 +212,7 @@ describe('orchestrateVerseRefresh', () => {
   });
 
   it('the write’s tx hash rides through to the target resolver (receipt-block gate)', async () => {
-    const state: DepState = {
-      head: 100,
-      indexed: [105],
-      sleeps: 0,
-      invalidatedVerse: null,
-      invalidatedLists: null,
-      invalidatedConfig: null,
-      primed: null,
-      primeFails: false,
-    };
+    const state = stateOf();
     const seen: Array<[number, string | null]> = [];
     const deps = {
       ...depsOf(state),
@@ -284,16 +228,9 @@ describe('orchestrateVerseRefresh', () => {
   });
 
   it('a failing prime never fails the refresh (caches stay cold for the next render)', async () => {
-    const state: DepState = {
-      head: 100,
-      indexed: [105],
-      sleeps: 0,
-      invalidatedVerse: null,
-      invalidatedLists: null,
-      invalidatedConfig: null,
-      primed: null,
+    const state = stateOf({
       primeFails: true,
-    };
+    });
     await expect(
       orchestrateVerseRefresh(depsOf(state), { chainId: 97, verseId: '21' }),
     ).resolves.toBeUndefined();
@@ -302,20 +239,12 @@ describe('orchestrateVerseRefresh', () => {
   });
 
   it('stage-only, served stage already fresh: zero waits, graph tier untouched', async () => {
-    const state: DepState = {
-      head: 100,
-      indexed: [105],
-      sleeps: 0,
-      invalidatedVerse: null,
-      invalidatedLists: null,
-      invalidatedConfig: null,
-      primed: null,
-      primeFails: false,
+    const state = stateOf({
       stageHead: ['locked'],
       recomputed: 0,
       invalidatedRanked: 0,
       order: [],
-    };
+    });
     await orchestrateVerseRefresh(depsOf(state), {
       chainId: 97,
       verseId: '21',
@@ -334,20 +263,12 @@ describe('orchestrateVerseRefresh', () => {
   });
 
   it('stage-only, stale served stage: polls until it flips, then skips the graph tier', async () => {
-    const state: DepState = {
-      head: 100,
-      indexed: [105],
-      sleeps: 0,
-      invalidatedVerse: null,
-      invalidatedLists: null,
-      invalidatedConfig: null,
-      primed: null,
-      primeFails: false,
+    const state = stateOf({
       stageHead: ['genesis', 'genesis', 'locked'],
       recomputed: 0,
       invalidatedRanked: 0,
       order: [],
-    };
+    });
     await orchestrateVerseRefresh(depsOf(state), {
       chainId: 97,
       verseId: '21',
@@ -362,17 +283,10 @@ describe('orchestrateVerseRefresh', () => {
   });
 
   it('stage-only, wrong expectation: burns the bounded gate and falls to the full tail', async () => {
-    const state: DepState = {
-      head: 100,
+    const state = stateOf({
       indexed: [],
-      sleeps: 0,
-      invalidatedVerse: null,
-      invalidatedLists: null,
-      invalidatedConfig: null,
-      primed: null,
-      primeFails: false,
       stageHead: ['refund'],
-    };
+    });
     await orchestrateVerseRefresh(depsOf(state), {
       chainId: 97,
       verseId: '21',
@@ -387,17 +301,10 @@ describe('orchestrateVerseRefresh', () => {
   });
 
   it('stage-only, unreadable head read: keeps polling until the bounded fall-through', async () => {
-    const state: DepState = {
-      head: 100,
+    const state = stateOf({
       indexed: [],
-      sleeps: 0,
-      invalidatedVerse: null,
-      invalidatedLists: null,
-      invalidatedConfig: null,
-      primed: null,
-      primeFails: false,
       stageHead: [null],
-    };
+    });
     await orchestrateVerseRefresh(depsOf(state), {
       chainId: 97,
       verseId: '21',
@@ -409,20 +316,12 @@ describe('orchestrateVerseRefresh', () => {
   });
 
   it('stage-only, deferred convergence lands the derived row once the index passes', async () => {
-    const state: DepState = {
-      head: 100,
-      indexed: [105],
-      sleeps: 0,
-      invalidatedVerse: null,
-      invalidatedLists: null,
-      invalidatedConfig: null,
-      primed: null,
-      primeFails: false,
+    const state = stateOf({
       stageHead: ['locked'],
       recomputed: 0,
       invalidatedRanked: 0,
       order: [],
-    };
+    });
     await orchestrateVerseRefresh(depsOf(state), {
       chainId: 97,
       verseId: '21',
@@ -442,20 +341,13 @@ describe('orchestrateVerseRefresh', () => {
   });
 
   it('stage-only, deferred convergence waits for the index before dropping anything', async () => {
-    const state: DepState = {
-      head: 100,
+    const state = stateOf({
       indexed: [90, 95, 105],
-      sleeps: 0,
-      invalidatedVerse: null,
-      invalidatedLists: null,
-      invalidatedConfig: null,
-      primed: null,
-      primeFails: false,
       stageHead: ['locked'],
       recomputed: 0,
       invalidatedRanked: 0,
       order: [],
-    };
+    });
     await orchestrateVerseRefresh(depsOf(state), {
       chainId: 97,
       verseId: '21',
@@ -465,25 +357,19 @@ describe('orchestrateVerseRefresh', () => {
     await runDeferred(state);
     // Dropping before the index catches up would re-pin the pre-write row under a fresh TTL.
     expect(state.sleeps).toBe(2);
+    expect(state.invalidatedListsAtSleeps).toBe(2);
     expect(state.invalidatedLists).toBe(97);
     expect(state.recomputed).toBe(1);
   });
 
   it('stage-only, an index that never catches up leaves the row to the lane', async () => {
-    const state: DepState = {
-      head: 100,
+    const state = stateOf({
       indexed: [90],
-      sleeps: 0,
-      invalidatedVerse: null,
-      invalidatedLists: null,
-      invalidatedConfig: null,
-      primed: null,
-      primeFails: false,
       stageHead: ['locked'],
       recomputed: 0,
       invalidatedRanked: 0,
       order: [],
-    };
+    });
     await orchestrateVerseRefresh(depsOf(state), {
       chainId: 97,
       verseId: '21',
@@ -498,21 +384,13 @@ describe('orchestrateVerseRefresh', () => {
   });
 
   it('stage-only, worker endpoint down: the derived read caches drop anyway', async () => {
-    const state: DepState = {
-      head: 100,
-      indexed: [105],
-      sleeps: 0,
-      invalidatedVerse: null,
-      invalidatedLists: null,
-      invalidatedConfig: null,
-      primed: null,
-      primeFails: false,
+    const state = stateOf({
       stageHead: ['locked'],
       recomputeFails: true,
       recomputed: 0,
       invalidatedRanked: 0,
       order: [],
-    };
+    });
     await orchestrateVerseRefresh(depsOf(state), {
       chainId: 97,
       verseId: '21',
@@ -528,21 +406,13 @@ describe('orchestrateVerseRefresh', () => {
   });
 
   it('stage-only, no receipt block: the deferred track gives up instead of guessing', async () => {
-    const state: DepState = {
-      head: 100,
-      indexed: [105],
-      sleeps: 0,
-      invalidatedVerse: null,
-      invalidatedLists: null,
-      invalidatedConfig: null,
-      primed: null,
-      primeFails: false,
+    const state = stateOf({
       stageHead: ['locked'],
       receiptBlock: null,
       recomputed: 0,
       invalidatedRanked: 0,
       order: [],
-    };
+    });
     await orchestrateVerseRefresh(depsOf(state), {
       chainId: 97,
       verseId: '21',
@@ -557,20 +427,12 @@ describe('orchestrateVerseRefresh', () => {
   });
 
   it('stage-only, gate timed out: the deferred track still converges once the index passes', async () => {
-    const state: DepState = {
-      head: 100,
-      indexed: [105],
-      sleeps: 0,
-      invalidatedVerse: null,
-      invalidatedLists: null,
-      invalidatedConfig: null,
-      primed: null,
-      primeFails: false,
+    const state = stateOf({
       stageHead: ['refund'],
       recomputed: 0,
       invalidatedRanked: 0,
       order: [],
-    };
+    });
     await orchestrateVerseRefresh(depsOf(state), {
       chainId: 97,
       verseId: '21',

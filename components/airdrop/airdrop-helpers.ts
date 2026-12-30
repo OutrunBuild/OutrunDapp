@@ -1,4 +1,5 @@
 import { AirdropEvmError } from '@/lib/airdrop/evm'
+import { isEvmAddress as isEvmAddressValue } from '@/lib/web3/evm-address'
 import { isAirdropErrorCode, type AirdropErrorCode, type AirdropStatus } from '@/lib/airdrop/error-codes'
 import {
   normalizeAirdropError, type AirdropUiError, type MerkleFlowState, type VoucherFlowState,
@@ -116,62 +117,49 @@ export function bindDataState(phase: BindPhase): string | undefined {
   }
 }
 
+type FlowPhase = MerkleFlowState['phase'] | VoucherFlowState['phase']
+
+const PHASE_COPY_KEY: Partial<Record<FlowPhase, keyof AirdropCopy>> = {
+  signing: 'signing',
+  submitting: 'submitting',
+  confirming: 'confirming',
+  reporting: 'confirming',
+  report_retryable: 'confirming',
+  used_pending_sync: 'voucherClaimed',
+  succeeded: 'succeeded',
+  rejected: 'rejected',
+  failed: 'failed',
+}
+
+const MERKLE_BUTTON_PHASES: ReadonlySet<MerkleFlowState['phase']> = new Set([
+  'signing',
+  'submitting',
+  'confirming',
+  'reporting',
+  'report_retryable',
+  'succeeded',
+])
+
+function phaseCopy(copy: AirdropCopy, phase: FlowPhase): string | null {
+  const key = PHASE_COPY_KEY[phase]
+  return key === undefined ? null : copy[key]
+}
+
 export function merkleButtonLabel(copy: AirdropCopy, phase: MerkleFlowState['phase']): string {
-  if (phase === 'signing') return copy.signing
-  if (phase === 'submitting') return copy.submitting
-  if (phase === 'confirming' || phase === 'reporting' || phase === 'report_retryable') {
-    return copy.confirming
-  }
-  if (phase === 'succeeded') return copy.succeeded
-  return copy.claimMerkle
+  if (!MERKLE_BUTTON_PHASES.has(phase)) return copy.claimMerkle
+  return phaseCopy(copy, phase) ?? copy.claimMerkle
 }
 
 export function merklePhaseText(copy: AirdropCopy, phase: MerkleFlowState['phase']): string | null {
-  switch (phase) {
-    case 'signing':
-      return copy.signing
-    case 'submitting':
-      return copy.submitting
-    case 'confirming':
-    case 'reporting':
-    case 'report_retryable':
-      return copy.confirming
-    case 'succeeded':
-      return copy.succeeded
-    case 'rejected':
-      return copy.rejected
-    case 'failed':
-      return copy.failed
-    default:
-      return null
-  }
+  return phaseCopy(copy, phase)
 }
 
 export function voucherPhaseText(copy: AirdropCopy, phase: VoucherFlowState['phase']): string | null {
-  switch (phase) {
-    case 'signing':
-      return copy.signing
-    case 'submitting':
-      return copy.submitting
-    case 'confirming':
-    case 'reporting':
-    case 'report_retryable':
-      return copy.confirming
-    case 'used_pending_sync':
-      return copy.voucherClaimed
-    case 'succeeded':
-      return copy.succeeded
-    case 'rejected':
-      return copy.rejected
-    case 'failed':
-      return copy.failed
-    default:
-      return null
-  }
+  return phaseCopy(copy, phase)
 }
 
 export function isEvmAddress(value: string): boolean {
-  return /^0x[0-9a-fA-F]{40}$/.test(value)
+  return isEvmAddressValue(value)
 }
 
 export function createUiError(code: string, message: string): AirdropUiError {

@@ -170,16 +170,3 @@ export function resolveWriteCapability(
       return { capability: 'blocked-other-contract', upgradeHint: false };
   }
 }
-
-/**
- * Connection trigger policy (§7): connecting must originate from a user action. Page load
- * may only restore an already authorized session — never open a popup, request accounts,
- * or sign. The providers shell encodes this (reconnectOnMount restores the stored session
- * only); this constant is the unit-testable anchor of that rule.
- */
-export const CONNECTION_TRIGGER_POLICY = {
-  userActionOnly: true,
-  restoreSessionOnly: true,
-  noAutoPopup: true,
-  noAutoSign: true,
-} as const;

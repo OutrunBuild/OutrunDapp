@@ -5,7 +5,7 @@
 // between same-typed Address params cannot pass.
 // Assertion style note: single-assert statements (AssemblyScript 0.19 crashes on compound
 // boolean expressions mixing loose null comparisons — the cdp suite's conservative shape).
-import { assert, newTypedMockEventWithParams, test } from 'matchstick-as/assembly/index';
+import { assert, test } from 'matchstick-as/assembly/index';
 import { Address, BigInt, ethereum } from '@graphprotocol/graph-ts';
 import {
   Deposit as UsrDepositUeth,
@@ -27,7 +27,7 @@ import {
   handleUsrWithdrawUeth,
   handleUsrWithdrawUusd,
 } from '../src/outstake';
-import { CHAIN_ID, begin } from './helpers';
+import { CHAIN_ID, begin, fireTypedEvent, scopedTestId } from './helpers';
 
 const VAULT_UETH = Address.fromString('0x0000000000000000000000000000000000000051');
 const VAULT_UUSD = Address.fromString('0x0000000000000000000000000000000000000052');
@@ -40,19 +40,6 @@ const DAY0 = BigInt.fromString('1704067200');
 // distinct values so an assets/shares slot swap between same-typed BigInts cannot pass
 const ASSETS = BigInt.fromString('1000000000000000000');
 const SHARES = BigInt.fromString('970000000000000000');
-
-/** {chainId}-usr-{kind}-{txHash}-{logIndex}: the activity row id. */
-function rowId(kind: string, event: ethereum.Event): string {
-  return (
-    CHAIN_ID +
-    '-usr-' +
-    kind +
-    '-' +
-    event.transaction.hash.toHexString() +
-    '-' +
-    event.logIndex.toString()
-  );
-}
 
 function depositParams(): ethereum.EventParam[] {
   return [
@@ -73,64 +60,16 @@ function withdrawParams(): ethereum.EventParam[] {
   ];
 }
 
-function depositUeth(logIndex: i32): UsrDepositUeth {
-  const event = newTypedMockEventWithParams<UsrDepositUeth>(depositParams());
-  event.address = VAULT_UETH;
-  event.block.timestamp = DAY0;
-  event.logIndex = BigInt.fromI32(logIndex);
-  handleUsrDepositUeth(event);
-  return event;
-}
-
-function withdrawUeth(logIndex: i32): UsrWithdrawUeth {
-  const event = newTypedMockEventWithParams<UsrWithdrawUeth>(withdrawParams());
-  event.address = VAULT_UETH;
-  event.block.timestamp = DAY0;
-  event.logIndex = BigInt.fromI32(logIndex);
-  handleUsrWithdrawUeth(event);
-  return event;
-}
-
-function depositUusd(logIndex: i32): UsrDepositUusd {
-  const event = newTypedMockEventWithParams<UsrDepositUusd>(depositParams());
-  event.address = VAULT_UUSD;
-  event.block.timestamp = DAY0;
-  event.logIndex = BigInt.fromI32(logIndex);
-  handleUsrDepositUusd(event);
-  return event;
-}
-
-function withdrawUusd(logIndex: i32): UsrWithdrawUusd {
-  const event = newTypedMockEventWithParams<UsrWithdrawUusd>(withdrawParams());
-  event.address = VAULT_UUSD;
-  event.block.timestamp = DAY0;
-  event.logIndex = BigInt.fromI32(logIndex);
-  handleUsrWithdrawUusd(event);
-  return event;
-}
-
-function depositUbnb(logIndex: i32): UsrDepositUbnb {
-  const event = newTypedMockEventWithParams<UsrDepositUbnb>(depositParams());
-  event.address = VAULT_UBNB;
-  event.block.timestamp = DAY0;
-  event.logIndex = BigInt.fromI32(logIndex);
-  handleUsrDepositUbnb(event);
-  return event;
-}
-
-function withdrawUbnb(logIndex: i32): UsrWithdrawUbnb {
-  const event = newTypedMockEventWithParams<UsrWithdrawUbnb>(withdrawParams());
-  event.address = VAULT_UBNB;
-  event.block.timestamp = DAY0;
-  event.logIndex = BigInt.fromI32(logIndex);
-  handleUsrWithdrawUbnb(event);
-  return event;
-}
-
 test('a deposit records the owner, the assets and the shares', () => {
   begin();
-  const event = depositUeth(1);
-  const id = rowId('deposit', event);
+  const event = fireTypedEvent<UsrDepositUeth>(
+    depositParams(),
+    VAULT_UETH,
+    DAY0,
+    1,
+    handleUsrDepositUeth,
+  );
+  const id = scopedTestId('usr-deposit', event);
   assert.fieldEquals('UsrVaultActivity', id, 'kind', 'deposit');
   assert.fieldEquals('UsrVaultActivity', id, 'vault', VAULT_UETH.toHexString());
   assert.fieldEquals('UsrVaultActivity', id, 'owner', OWNER.toHexString());
@@ -143,8 +82,14 @@ test('a deposit records the owner, the assets and the shares', () => {
 
 test('a withdraw keeps the owner off the receiver leg', () => {
   begin();
-  const event = withdrawUeth(1);
-  const id = rowId('withdraw', event);
+  const event = fireTypedEvent<UsrWithdrawUeth>(
+    withdrawParams(),
+    VAULT_UETH,
+    DAY0,
+    1,
+    handleUsrWithdrawUeth,
+  );
+  const id = scopedTestId('usr-withdraw', event);
   assert.fieldEquals('UsrVaultActivity', id, 'kind', 'withdraw');
   assert.fieldEquals('UsrVaultActivity', id, 'vault', VAULT_UETH.toHexString());
   assert.fieldEquals('UsrVaultActivity', id, 'owner', OWNER.toHexString());
@@ -155,36 +100,147 @@ test('a withdraw keeps the owner off the receiver leg', () => {
 
 test('the three family sources write their own deposit rows', () => {
   begin();
-  const ueth = depositUeth(1);
-  const uusd = depositUusd(2);
-  const ubnb = depositUbnb(3);
+  const ueth = fireTypedEvent<UsrDepositUeth>(
+    depositParams(),
+    VAULT_UETH,
+    DAY0,
+    1,
+    handleUsrDepositUeth,
+  );
+  const uusd = fireTypedEvent<UsrDepositUusd>(
+    depositParams(),
+    VAULT_UUSD,
+    DAY0,
+    2,
+    handleUsrDepositUusd,
+  );
+  const ubnb = fireTypedEvent<UsrDepositUbnb>(
+    depositParams(),
+    VAULT_UBNB,
+    DAY0,
+    3,
+    handleUsrDepositUbnb,
+  );
   assert.entityCount('UsrVaultActivity', 3);
-  assert.fieldEquals('UsrVaultActivity', rowId('deposit', ueth), 'vault', VAULT_UETH.toHexString());
-  assert.fieldEquals('UsrVaultActivity', rowId('deposit', uusd), 'vault', VAULT_UUSD.toHexString());
-  assert.fieldEquals('UsrVaultActivity', rowId('deposit', ubnb), 'vault', VAULT_UBNB.toHexString());
+  assert.fieldEquals(
+    'UsrVaultActivity',
+    scopedTestId('usr-deposit', ueth),
+    'vault',
+    VAULT_UETH.toHexString(),
+  );
+  assert.fieldEquals(
+    'UsrVaultActivity',
+    scopedTestId('usr-deposit', uusd),
+    'vault',
+    VAULT_UUSD.toHexString(),
+  );
+  assert.fieldEquals(
+    'UsrVaultActivity',
+    scopedTestId('usr-deposit', ubnb),
+    'vault',
+    VAULT_UBNB.toHexString(),
+  );
   // family rows carry the same legs as the Ueth row so a per-handler argument swap cannot hide
-  assert.fieldEquals('UsrVaultActivity', rowId('deposit', uusd), 'owner', OWNER.toHexString());
-  assert.fieldEquals('UsrVaultActivity', rowId('deposit', uusd), 'assets', ASSETS.toString());
-  assert.fieldEquals('UsrVaultActivity', rowId('deposit', uusd), 'shares', SHARES.toString());
-  assert.fieldEquals('UsrVaultActivity', rowId('deposit', ubnb), 'owner', OWNER.toHexString());
-  assert.fieldEquals('UsrVaultActivity', rowId('deposit', ubnb), 'assets', ASSETS.toString());
-  assert.fieldEquals('UsrVaultActivity', rowId('deposit', ubnb), 'shares', SHARES.toString());
+  assert.fieldEquals(
+    'UsrVaultActivity',
+    scopedTestId('usr-deposit', uusd),
+    'owner',
+    OWNER.toHexString(),
+  );
+  assert.fieldEquals(
+    'UsrVaultActivity',
+    scopedTestId('usr-deposit', uusd),
+    'assets',
+    ASSETS.toString(),
+  );
+  assert.fieldEquals(
+    'UsrVaultActivity',
+    scopedTestId('usr-deposit', uusd),
+    'shares',
+    SHARES.toString(),
+  );
+  assert.fieldEquals(
+    'UsrVaultActivity',
+    scopedTestId('usr-deposit', ubnb),
+    'owner',
+    OWNER.toHexString(),
+  );
+  assert.fieldEquals(
+    'UsrVaultActivity',
+    scopedTestId('usr-deposit', ubnb),
+    'assets',
+    ASSETS.toString(),
+  );
+  assert.fieldEquals(
+    'UsrVaultActivity',
+    scopedTestId('usr-deposit', ubnb),
+    'shares',
+    SHARES.toString(),
+  );
 });
 
 test('the three family sources write their own withdraw rows', () => {
   begin();
-  const ueth = withdrawUeth(1);
-  const uusd = withdrawUusd(2);
-  const ubnb = withdrawUbnb(3);
+  const ueth = fireTypedEvent<UsrWithdrawUeth>(
+    withdrawParams(),
+    VAULT_UETH,
+    DAY0,
+    1,
+    handleUsrWithdrawUeth,
+  );
+  const uusd = fireTypedEvent<UsrWithdrawUusd>(
+    withdrawParams(),
+    VAULT_UUSD,
+    DAY0,
+    2,
+    handleUsrWithdrawUusd,
+  );
+  const ubnb = fireTypedEvent<UsrWithdrawUbnb>(
+    withdrawParams(),
+    VAULT_UBNB,
+    DAY0,
+    3,
+    handleUsrWithdrawUbnb,
+  );
   assert.entityCount('UsrVaultActivity', 3);
-  assert.fieldEquals('UsrVaultActivity', rowId('withdraw', ueth), 'kind', 'withdraw');
-  assert.fieldEquals('UsrVaultActivity', rowId('withdraw', uusd), 'kind', 'withdraw');
-  assert.fieldEquals('UsrVaultActivity', rowId('withdraw', ubnb), 'kind', 'withdraw');
+  assert.fieldEquals('UsrVaultActivity', scopedTestId('usr-withdraw', ueth), 'kind', 'withdraw');
+  assert.fieldEquals('UsrVaultActivity', scopedTestId('usr-withdraw', uusd), 'kind', 'withdraw');
+  assert.fieldEquals('UsrVaultActivity', scopedTestId('usr-withdraw', ubnb), 'kind', 'withdraw');
   // the withdraw owner must come off the owner leg, never the receiver leg, on every family
-  assert.fieldEquals('UsrVaultActivity', rowId('withdraw', uusd), 'owner', OWNER.toHexString());
-  assert.fieldEquals('UsrVaultActivity', rowId('withdraw', uusd), 'assets', ASSETS.toString());
-  assert.fieldEquals('UsrVaultActivity', rowId('withdraw', uusd), 'shares', SHARES.toString());
-  assert.fieldEquals('UsrVaultActivity', rowId('withdraw', ubnb), 'owner', OWNER.toHexString());
-  assert.fieldEquals('UsrVaultActivity', rowId('withdraw', ubnb), 'assets', ASSETS.toString());
-  assert.fieldEquals('UsrVaultActivity', rowId('withdraw', ubnb), 'shares', SHARES.toString());
+  assert.fieldEquals(
+    'UsrVaultActivity',
+    scopedTestId('usr-withdraw', uusd),
+    'owner',
+    OWNER.toHexString(),
+  );
+  assert.fieldEquals(
+    'UsrVaultActivity',
+    scopedTestId('usr-withdraw', uusd),
+    'assets',
+    ASSETS.toString(),
+  );
+  assert.fieldEquals(
+    'UsrVaultActivity',
+    scopedTestId('usr-withdraw', uusd),
+    'shares',
+    SHARES.toString(),
+  );
+  assert.fieldEquals(
+    'UsrVaultActivity',
+    scopedTestId('usr-withdraw', ubnb),
+    'owner',
+    OWNER.toHexString(),
+  );
+  assert.fieldEquals(
+    'UsrVaultActivity',
+    scopedTestId('usr-withdraw', ubnb),
+    'assets',
+    ASSETS.toString(),
+  );
+  assert.fieldEquals(
+    'UsrVaultActivity',
+    scopedTestId('usr-withdraw', ubnb),
+    'shares',
+    SHARES.toString(),
+  );
 });

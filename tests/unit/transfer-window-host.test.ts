@@ -9,9 +9,13 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { formatHex } from '@/components/global/signal-ui';
 import { getCopy } from '@/components/global/copy';
 import type { BridgeTransferView } from '@/components/global/cross-chain-transfers';
-import type { BridgeTransferDraft } from '@/lib/web3/cross-chain-transfer-journal';
 import type { Locale } from '@/lib/data/site-data';
-import { bridgeRecord, NOW, SRC_TX_HASH } from '../support/bridge-transfer-fixture';
+import {
+  arrivedView as arrived,
+  NOW,
+  SRC_TX_HASH,
+  transferView as view,
+} from '../support/bridge-transfer-fixture';
 
 const hub = vi.hoisted(() => ({
   state: { open: false, source: null as 'button' | 'send' | null },
@@ -28,17 +32,6 @@ import { TransferWindowHost } from '@/components/global/transfer-status-dialog';
 
 const A = getCopy('en').portfolio.assets;
 const HASH_B = `0x${'ab'.repeat(32)}` as const;
-const view = (
-  phase: BridgeTransferView['phase'] = 'transit',
-  over: Partial<BridgeTransferDraft> = {},
-) => ({ ...bridgeRecord(over), phase, sentAgoMs: 65_000 }) as BridgeTransferView;
-const arrived = (): BridgeTransferView => ({
-  ...bridgeRecord(),
-  state: 'arrived',
-  arrivedAt: NOW,
-  phase: 'arrived',
-  sentAgoMs: 1_000,
-});
 const mount = (state: typeof hub.state, views: BridgeTransferView[]) => {
   hub.state = state;
   hub.views = views;

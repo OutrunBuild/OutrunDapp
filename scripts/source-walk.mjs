@@ -41,3 +41,22 @@ export function walkFiles(dir, isIncluded) {
       })
     : [];
 }
+
+/**
+ * Walk every product source root, recording walk failures and an empty tree in the caller's
+ * problems list with the shared gate messages.
+ * @param {string[]} roots
+ * @param {(name: string) => boolean} isIncluded
+ * @param {string[]} problems
+ * @returns {string[]}
+ */
+export function loadProductSource(roots, isIncluded, problems) {
+  let files = [];
+  try {
+    files = roots.flatMap((root) => walkPrunedFiles(root, isIncluded));
+  } catch (error) {
+    problems.push(`cannot read product source: ${error.message}`);
+  }
+  if (files.length === 0) problems.push(`no product source found under ${roots.join(', ')}`);
+  return files;
+}

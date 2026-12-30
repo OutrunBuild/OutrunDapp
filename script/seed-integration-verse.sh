@@ -16,37 +16,19 @@ CHAIN_ID="${2:-11155111}"
 VERSE_ID="${3:-1000000000000000000000001}"
 CAST="${CAST_BIN:-cast}"
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+source "$(dirname "${BASH_SOURCE[0]}")/lib/fork-seed.sh"
 
-address_of() {
-  node -e "const d=require('${REPO}/deployments/${CHAIN_ID}.json');process.stdout.write(d.contracts['$1']??'')"
-}
-
-LAUNCHER=$(address_of MemeverseLauncher)
-FAUCET=$(address_of Faucet)
-USDC=$(address_of MockUSDC)
-UUSD=$(address_of 'UAsset.UUSD')
-PSM=$(address_of 'OutrunPSM.UUSD')
-for pair in "MemeverseLauncher:$LAUNCHER" "Faucet:$FAUCET" "MockUSDC:$USDC" "UAsset.UUSD:$UUSD" "OutrunPSM.UUSD:$PSM"; do
-  [ -n "${pair#*:}" ] || { echo "deployments/${CHAIN_ID}.json lacks ${pair%%:*}"; exit 1; }
-done
-
-# Registrar = 4th field of getLauncherContracts (localLzEndpoint, lzEndpointRegistry,
-# yieldDispatcher, memeverseRegistrar, …). Owner signs the fork-side setup.
-REGISTRAR=$($CAST call --rpc-url "$RPC" "$LAUNCHER" \
-  "getLauncherContracts()(address,address,address,address,address,address,address,address,address,address)" |
-  sed -n 4p)
+load_required_contracts
+REGISTRAR=$(registrar_of)
 OPERATOR=$($CAST call --rpc-url "$RPC" "$LAUNCHER" "owner()(address)" | tail -1)
 
 NOW=$(date +%s)
 END_TIME=$((NOW + 7 * 86400))
 UNLOCK_TIME=$((NOW + 30 * 86400))
 SEED_USER=0x1000000000000000000000000000000000000001
-OMNICHAIN_IDS="[$(printf '%s\n' 421614 84532 11155111 | grep -v "^${CHAIN_ID}$" | paste -sd, -)]"
+# The governance chain is omnichainIds[0] and the fork chain is this one, so list $CHAIN_ID first.
+OMNICHAIN_IDS="[$(printf '%s\n' "$CHAIN_ID" 421614 84532 11155111 | awk '!seen[$0]++' | paste -sd, -)]"
 
-fund() {
-  $CAST rpc --rpc-url "$RPC" anvil_setBalance "$1" 0x8ac7230489e80000 > /dev/null
-  $CAST rpc --rpc-url "$RPC" anvil_impersonateAccount "$1" > /dev/null
-}
 fund "$REGISTRAR"
 fund "$OPERATOR"
 fund "$SEED_USER"

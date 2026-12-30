@@ -1,7 +1,7 @@
 // Live flash quote reads: three chained quoteSwap calls for uAsset mode, one for
 // POL mode, one slippage application on the user's final amount, the limit derivation that
-// must follow PT/POL ordering instead of a hardcoded bound, and the flash-leg limit derivation that
-// must follow PT/POL ordering instead of a hardcoded bound.
+// must follow PT/POL ordering instead of a hardcoded bound, and the flash-leg limit derivation
+// follows the same rule.
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Hex } from 'viem';
 
@@ -126,7 +126,6 @@ describe('readFlashQuote', () => {
       ),
     });
     expect(wrapperKey).not.toBeNull();
-    expect(quote?.uAssetIn).toBe(200n);
     expect(quote?.uAssetMax).toBe(201n);
     expect(quote?.polCost).toBe(100n);
     expect(quote?.maxPolIn).toBe(101n);
@@ -152,7 +151,6 @@ describe('readFlashQuote', () => {
       ),
     });
     expect(quote?.polOut).toBe(600n);
-    expect(quote?.uAssetOut).toBe(100n);
     expect(quote?.uAssetMin).toBe(99n);
     expect(quote?.minPolOut).toBe(597n);
     expect(state.calls[1]).toMatchObject({ amountSpecified: -600n });

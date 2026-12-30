@@ -4,6 +4,7 @@
 // captures initialize on demand without ever rejecting into the recovery surface.
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import ts from 'typescript';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -274,9 +275,41 @@ describe('delayed monitoring bootstrap', () => {
     sentryMock.captureException.mockImplementationOnce(() => {
       throw new Error('monitoring is down');
     });
-    await expect(mod.captureClientException(new Error('second'))).resolves.toBeUndefined();
+    let report: Promise<void> | undefined;
+    expect(() => {
+      report = mod.captureClientException(new Error('second'));
+    }).not.toThrow();
+    await expect(report).resolves.toBeUndefined();
   });
 });
+
+function sentryStaticRuntimeImports(source: string): string[] {
+  const hits: string[] = [];
+  const file = ts.createSourceFile('boundary.tsx', source, ts.ScriptTarget.Latest);
+  function visit(node: Parameters<typeof ts.forEachChild>[0]) {
+    if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) {
+      const clause = ts.isImportDeclaration(node) ? node.importClause : node;
+      if (clause?.isTypeOnly) return;
+      const bindings = ts.isImportDeclaration(node)
+        ? node.importClause?.namedBindings
+        : node.exportClause;
+      if (
+        bindings &&
+        'elements' in bindings &&
+        bindings.elements.length &&
+        bindings.elements.every((item) => item.isTypeOnly) &&
+        !(ts.isImportDeclaration(node) && node.importClause?.name)
+      )
+        return;
+      if (node.moduleSpecifier && ts.isStringLiteral(node.moduleSpecifier)) {
+        hits.push(node.moduleSpecifier.text);
+      }
+    }
+    ts.forEachChild(node, visit);
+  }
+  visit(file);
+  return hits.filter((name) => name === '@sentry/nextjs');
+}
 
 describe('client monitoring bundle boundary', () => {
   it('never statically imports @sentry/nextjs from the client boot or boundary modules', () => {
@@ -287,18 +320,29 @@ describe('client monitoring bundle boundary', () => {
       'lib/monitoring/client-monitoring.ts',
       'lib/monitoring/early-errors.ts',
     ];
-    const staticImport =
-      /(?:^|\n)\s*(?:import|export)\s+(?!type\b)[^;\n]*\bfrom\s+['"]@sentry\/nextjs['"]/;
-    const sideEffectImport = /(?:^|\n)\s*import\s+['"]@sentry\/nextjs['"]/;
     for (const relative of files) {
       const source = readFileSync(resolve(process.cwd(), relative), 'utf8');
-      expect(source, relative).not.toMatch(staticImport);
-      expect(source, relative).not.toMatch(sideEffectImport);
+      expect(sentryStaticRuntimeImports(source), relative).toEqual([]);
     }
     const bootstrap = readFileSync(
       resolve(process.cwd(), 'lib/monitoring/client-monitoring.ts'),
       'utf8',
     );
     expect(bootstrap).toMatch(/import\('@sentry\/nextjs'\)/);
+  });
+
+  it.each([
+    "import { init } from '@sentry/nextjs'",
+    "import {\n  init,\n} from '@sentry/nextjs'",
+    "export {\n  init,\n} from '@sentry/nextjs'",
+    "import '@sentry/nextjs'",
+  ])('detects static value imports even across multiple lines: %s', (source) => {
+    expect(sentryStaticRuntimeImports(source)).toEqual(['@sentry/nextjs']);
+  });
+
+  it('ignores the erased type-only import', () => {
+    expect(sentryStaticRuntimeImports("import type * as SentrySdk from '@sentry/nextjs'")).toEqual(
+      [],
+    );
   });
 });

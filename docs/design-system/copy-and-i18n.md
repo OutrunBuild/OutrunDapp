@@ -4,7 +4,7 @@
 
 ## 1. 机制
 
-- 路由：`app/[locale]/...` 双语言树（`locale ∈ 'en' | 'zh'`；`proxy.ts` 把两种对外形态都内部 rewrite 到 `/en/**` 路由树，`[locale]` 段内部恒为 `en`）。对外 URL：en 无前缀，zh 带 `/zh` 前缀；外部直连 `/en/**` 被 `proxy.ts` 307 收敛到无前缀地址。语言切换一律走 `localePath()`（`components/global/routes.ts`），禁止手拼 `/${locale}`。校验用 `isLocale()`（`components/global/copy.ts`）。
+- 路由：`app/[locale]/...` 双语言树（`locale ∈ 'en' | 'zh'`；`proxy.ts` 把两种对外形态都内部 rewrite 到 `/en/**` 路由树，`[locale]` 段内部恒为 `en`）。对外 URL：en 无前缀，zh 带 `/zh` 前缀；外部直连 `/en/**` 被 `proxy.ts` 307 收敛到无前缀地址。语言切换一律走 `localePath()`（`components/global/routes.ts`），禁止手拼 `/${locale}`。
 - 文案字典：`getCopy(locale)` 返回按页面分组的对象（`common` / `home` / `discovery` / `verse` …）。**所有用户可见字符串都从字典取**，组件内禁止硬编码文案。执行闸：`pnpm check:cjk-copy`（`scripts/check-cjk-copy.mjs`，入 vitest contract gates 与 CI）扫描 components/app/lib 的组件内 CJK 字面量——注释豁免、`design-system/` 通用层豁免（活体展示页的双语标签表是其自身展示数据）、纯标点不扫。
 - 新增字符串：同时在 `en` 与 `zh` 两个分支添加，保持键名一致；缺一即视为未完成。
 - 壳层 `lang` 属性由 `OutrunShell` 设置（`zh-CN` / `en`），中文 `h1` 有独立缩放规则（`.outrun-site[lang='zh-CN'] .home-hero h1`）。
@@ -27,7 +27,7 @@
 | 类型 | 函数 | 输出示例（en / zh） |
 |---|---|---|
 | 金额 | `formatAmount(v, locale, compact?)`（通用读数：余额/数量常规量级，无大数分层；compact 层钉 en-US，zh 不出万/亿） | `12,400.5` / `12,400.5`；compact `1.20 M` / `1.20 M`（中英同形 K/M/B/T；层后缀前恒留一个细空格 U+2009（非普通空格：普通空格过宽）） |
-| Claim Center 卡面金额 | `formatCompactAmount(v, locale)`（`components/global/signal-ui.tsx`：≥1,000 进固定 K/M/B 三层 + 3 位小数，zh 不出万/亿，同 `formatMarketCap` 口径；<1,000 回落 `formatAmount`——K/M/B 层无法表示 17.33 量级；档内商数四舍五入到 1000 时升档，不输出 `1000.000 K`） | `267.673 M` / `1.240 K`、`17.33`（K/M/B 后缀前同样留细空格 U+2009） |
+| Claim Center 卡面金额 | `formatCompactAmount(v, locale)`（`components/global/signal-ui.tsx`：≥1,000 进固定 K/M/B/T 四层 + 3 位小数，zh 不出万/亿，同 `formatMarketCap` 口径；<1,000 回落 `formatAmount`——K/M/B 层无法表示 17.33 量级；档内商数四舍五入到 1000 时升档，不输出 `1000.000 K`） | `267.673 M` / `1.240 K`、`17.33`（K/M/B/T 后缀前同样留细空格 U+2009） |
 | 百分比 | `formatPercent(v, locale)` + `%` | `64.2%` |
 | 时间戳 | `formatStamp(iso)`（UTC+8，en/zh 同形；调用位后拼 `copy.discovery.stampZone` 标注时区） | `YYYY-MM-DD HH:mm UTC+8`（en/zh 同形） |
 | 日期 | `formatDay(iso, locale)`（UTC+8 口径取日：赎回请求/成熟日、解锁/截止日、好友加入日；无时区后缀=登记形态） | `Oct 1, 2026` / `2026年10月1日` |

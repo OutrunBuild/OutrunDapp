@@ -8,16 +8,12 @@ import { join } from 'node:path';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
+import { GRAPH_TEST_ENV, makeGraphRepo } from '../../support/graph-test-harness';
 import { buildGraphRepository } from '../../../lib/data/graph/graph-repository';
 import type { GraphPort, GraphResponse } from '../../../lib/data/graph/graph-port';
 import { readSeed, writeSeed } from '../../../lib/data/persisted-swr';
-import { resolveOutrunChain } from '../../../lib/web3/chains';
 
-const ENV = {
-  ALCHEMY_KEY_ARB_SEPOLIA: 'k',
-  INFURA_KEY_ARB_SEPOLIA: 'k',
-  SUBGRAPH_ENDPOINT_ARB_SEPOLIA: 'https://api.thegraph.com/deployments/id/arb',
-};
+const ENV = GRAPH_TEST_ENV;
 
 const CHAIN = 421614;
 const NS = 'test-graph-seed-policy';
@@ -39,13 +35,7 @@ class StubPort implements GraphPort {
 }
 
 const make = (port: GraphPort) =>
-  buildGraphRepository(
-    port,
-    (chainId) => resolveOutrunChain(chainId, ENV),
-    60_000,
-    () => 0,
-    NS,
-  );
+  makeGraphRepo(buildGraphRepository, port, { env: ENV, namespace: NS });
 
 afterEach(() => {
   rmSync(FILE, { force: true });

@@ -8,13 +8,14 @@ import {
   accountCenterMock,
   browserReadClient,
   clickPathChain,
+  installClickPathHooks,
   snapshotAtRequest,
   txCenterMock,
   txConfirmMock,
   walletOnOtherChain,
 } from '../support/click-path';
 import { act, renderHook, waitFor } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { toFunctionSelector, type PublicClient } from 'viem';
 
 import { setActiveEip1193Provider } from '../../lib/web3/active-provider';
@@ -74,24 +75,19 @@ function psmChain(allowance = 0n) {
 /** A mint of 1 reserve unit, driven the way a host drives it (no quote on the click path). */
 async function mint(hook: { start: ReturnType<typeof usePsmSwap>['start'] }) {
   await act(async () => {
-    await hook.start('mint', '1', LABELS, { previewQuote: false });
+    await hook.start('mint', '1', LABELS);
   });
   expect(H.request).toHaveBeenCalledTimes(1);
 }
 
-beforeEach(() => {
-  H.request.mockClear();
-  H.request.mockImplementation(async () => {
-    H.onRequest?.();
-  });
-});
-
-afterEach(() => {
-  setActiveEip1193Provider(null);
-  H.onRequest = null;
-  H.onSwitchChain = null;
-  H.browserClient = null;
-  H.connected = true;
+installClickPathHooks(H, {
+  cleanup: false,
+  after: () => {
+    H.onRequest = null;
+    H.onSwitchChain = null;
+    H.browserClient = null;
+    H.connected = true;
+  },
 });
 
 describe('req.psm.confirmation-reads', () => {
@@ -246,7 +242,7 @@ describe('req.psm.confirmation-reads', () => {
     H.request.mockClear();
     chain.reset();
     await act(async () => {
-      void result.current.start('mint', '1', LABELS, { previewQuote: false });
+      void result.current.start('mint', '1', LABELS);
       await chain.idle();
     });
     expect(H.request).toHaveBeenCalledTimes(1);

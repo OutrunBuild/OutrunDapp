@@ -11,6 +11,8 @@ import {
   browserReadClient,
   chainConfigMock,
   clickPathChain,
+  type FakeRoute,
+  installClickPathHooks,
   silentComponentsMock,
   snapshotAtRequest,
   txCenterMock,
@@ -20,8 +22,8 @@ import {
   walletOnOtherChain,
 } from '../support/click-path';
 import { createElement } from 'react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, waitFor } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, waitFor } from '@testing-library/react';
 import type { ClickPathChain } from '../support/click-path';
 import { arbitrumSepolia } from 'viem/chains';
 import {
@@ -138,19 +140,24 @@ function buttonByText(label: string): HTMLButtonElement {
   return button;
 }
 
-/** The reads the panel issues, served from one selector table: the verse tuple, token decimals,
- *  the wallet's uAsset balance and the pull leg's allowance (zero: the send needs an approval).
- *  Each case brings its own verse and uAsset: the session and decimals caches are module state
- *  keyed on both, so a later case must not be warmed by an earlier one. */
-function participationChain(verseId: string, uAsset: `0x${string}`) {
-  H.verseId = verseId;
-  H.uAsset = uAsset;
-  const chain = clickPathChain(CLICK.CHAIN, [
+/** The shared reads the panel issues, served from one selector table: the verse tuple, token
+ *  decimals, the wallet's uAsset balance and the pull leg's allowance (zero: the send needs an
+ *  approval). Each case brings its own verse and uAsset: the session and decimals caches are
+ *  module state keyed on both, so a later case must not be warmed by an earlier one. */
+function verseReadChain(uAsset: `0x${string}`, extraRoutes: FakeRoute[] = []) {
+  return clickPathChain(CLICK.CHAIN, [
     verseRegistryRoute({ uAsset }),
+    ...extraRoutes,
     { abi: erc20ReadAbi, name: 'decimals', result: 18 },
     { abi: erc20ReadAbi, name: 'balanceOf', result: 100n * E18 },
     { abi: erc20ReadAbi, name: 'allowance', result: 0n },
   ]);
+}
+
+function participationChain(verseId: string, uAsset: `0x${string}`) {
+  H.verseId = verseId;
+  H.uAsset = uAsset;
+  const chain = verseReadChain(uAsset);
   H.browserClient = browserReadClient(chain);
   const snap = snapshotAtRequest(chain);
   H.onRequest = snap.onRequest;
@@ -227,16 +234,12 @@ function creditComboChain(verseId: string, uAsset: Hex, credit: Hex, cachedCredi
   H.verseId = verseId;
   H.uAsset = uAsset;
   H.credit = credit;
-  const chain = clickPathChain(CLICK.CHAIN, [
-    verseRegistryRoute({ uAsset }),
+  const chain = verseReadChain(uAsset, [
     {
       abi: polendAbi,
       name: 'getLendMarket',
       result: [uAsset, ZERO, E18 / 10n, 0n, 0n, 0n, 0, cachedCredit],
     },
-    { abi: erc20ReadAbi, name: 'decimals', result: 18 },
-    { abi: erc20ReadAbi, name: 'balanceOf', result: 100n * E18 },
-    { abi: erc20ReadAbi, name: 'allowance', result: 0n },
   ]);
   H.browserClient = browserReadClient(chain);
   return chain;
@@ -247,21 +250,14 @@ async function submit(button: HTMLButtonElement): Promise<void> {
   await waitFor(() => expect(H.request).toHaveBeenCalledTimes(1));
 }
 
-beforeEach(() => {
-  H.request.mockClear();
-  H.request.mockImplementation(async () => {
-    H.onRequest?.();
-  });
-});
-
-afterEach(() => {
+installClickPathHooks(H, {
   // The panel keeps background work of its own: a form left mounted would follow the next
   // case's provider and land its reads inside that case's click window.
-  cleanup();
-  setActiveEip1193Provider(null);
-  H.onRequest = null;
-  H.onSwitchChain = null;
-  H.browserClient = null;
+  after: () => {
+    H.onRequest = null;
+    H.onSwitchChain = null;
+    H.browserClient = null;
+  },
 });
 
 describe('ParticipationPanel: click → confirm.request', () => {

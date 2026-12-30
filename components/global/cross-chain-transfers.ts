@@ -2,7 +2,7 @@
 // Cross-chain transfer store: the browser-local list of Bridge sends still on their way, the
 // polling that turns "sent" into "arrived", and the open/closed state of the status window.
 //
-// This module is shared by the portfolio page and (from P4) the verse page, so it deliberately
+// This module is shared by the portfolio page and the verse page, so it deliberately
 // owns no React tree: components subscribe through `useBridgeTransfers` / `useTransferWindow`
 // and render whatever they like. Module scope holds plain data only — no `window`, `document`
 // or `localStorage` at evaluation time — because these components are server-rendered and
@@ -81,7 +81,6 @@ const UNTRACKED_RETRY_MS = 60_000
 const DELIVERY_RETRY_DELAYS_MS = [30_000, 120_000] as const
 const DELIVERY_RETRY_LOOKBACKS = [20_000n, 50_000n] as const
 
-// --- module state (plain data only) -------------------------------------------------------------
 let records: BridgeTransferRecord[] = []
 let viewsByAccount = new Map<string, BridgeTransferView[]>()
 const listeners = new Set<() => void>()
@@ -668,7 +667,6 @@ async function runTick(hadListeners: boolean): Promise<void> {
     pending
       .filter((record) => record.state === 'untracked')
       .map(async (record) => {
-        if (now - record.broadcastAt >= UNTRACKED_RETIRE_MS) return
         const client = getBrowserReadClient(record.srcChainId)
         if (client == null) return
         try {
@@ -689,7 +687,7 @@ async function runTick(hadListeners: boolean): Promise<void> {
             typedAmountLD: BigInt(record.amountLD),
             decimals: record.decimals,
             receiptLogs: receipt.logs,
-            // P1 stores at confirmation: the retry rebuilds the same record, so both stamps stay put.
+            // Stored at confirmation: the retry rebuilds the same record, so both stamps stay put.
             now: record.broadcastAt,
           })
           if (rebuilt.state === 'transit') updates.set(record.id, rebuilt)
@@ -738,8 +736,6 @@ async function runTick(hadListeners: boolean): Promise<void> {
   reschedulePoll()
 }
 
-// --- status window ---------------------------------------------------------------------------
-
 export function openTransferWindow(source: 'button' | 'send' = 'button'): void {
   windowState = { open: true, source }
   notify()
@@ -766,8 +762,6 @@ export function useTransferWindow(): TransferWindowState {
   }, [address])
   return useSyncExternalStore(subscribeBridgeTransfers, () => windowState, () => CLOSED_WINDOW)
 }
-
-// --- React hooks -----------------------------------------------------------------------------
 
 const serverViews = () => EMPTY_VIEWS
 
@@ -824,6 +818,7 @@ export function resetBridgeTransferStoreForTests(): void {
   records = []
   invalidateViews()
   endpointCache.clear()
+  payloadSlots.clear()
   pollAccount = null
   journalLoaded = false
   tickInFlight = false

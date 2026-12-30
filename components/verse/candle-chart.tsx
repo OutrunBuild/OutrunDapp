@@ -45,7 +45,7 @@ const GRANULARITY_STEP_SEC: Record<Granularity, number> = {
   '1w': 604_800,
 }
 /** Number of 1h candles absorbed per aggregated coarse-granularity candle */
-const AGGREGATE: Partial<Record<Granularity, number>> = { '1h': 1, '4h': 4, '1d': 24, '1w': 168 }
+const AGGREGATE: Record<'1h' | '4h' | '1d' | '1w', number> = { '1h': 1, '4h': 4, '1d': 24, '1w': 168 }
 /** Initial candles fed to the chart; infinite left-scroll: feed more in LOAD_CHUNK increments
  *  as the viewport nears the left edge (standard exchange practice) */
 const INITIAL_BARS = 96
@@ -392,7 +392,6 @@ export function CandleChart({
       return fineCandles ? fineCandles[granularity].slice(-limit) : []
     }
     const size = AGGREGATE[granularity]
-    if (!size) return []
     return aggregate(candles.slice(-limit * size), size)
   }, [candleContext, cache, candles, fineCandles, granularity, limit])
 
@@ -416,7 +415,7 @@ export function CandleChart({
     if (granularity === '1m' || granularity === '5m' || granularity === '15m') {
       return fineCandles ? fineCandles[granularity].length : 0
     }
-    const size = AGGREGATE[granularity] ?? 1
+    const size = AGGREGATE[granularity]
     return Math.ceil(candles.length / size)
   }, [candleContext, candles, fineCandles, granularity, series.length])
 
@@ -600,11 +599,15 @@ export function CandleChart({
     // Skip the whole run when the chart is not in place (async lib load / locale rebuild
     // window): consumption of flags like firstDataRef/restoreRangeRef does not go through ?.;
     // an idle run would prematurely consume "first-mount fitContent / viewport restore"
-    if (!candleSeriesRef.current) return
-    candleSeriesRef.current.applyOptions({
+    const chart = chartRef.current
+    const candleSeries = candleSeriesRef.current
+    const volumeSeries = volumeSeriesRef.current
+    const maSeries = maRefs.current
+    if (!chart || !candleSeries || !volumeSeries) return
+    candleSeries.applyOptions({
       priceFormat: { type: 'custom', formatter: fmtPrice, minMove: computeMinMove(series) },
     })
-    candleSeriesRef.current?.setData(
+    candleSeries.setData(
       series.map<CandlestickData<UTCTimestamp>>((candle) => ({
         time: toTime(candle.t),
         open: candle.o,
@@ -615,7 +618,7 @@ export function CandleChart({
     )
     const upColor = withAlpha(cssVar('--color-success'), 0.35)
     const downColor = withAlpha(cssVar('--color-danger'), 0.35)
-    volumeSeriesRef.current?.setData(
+    volumeSeries.setData(
       series.map<HistogramData<UTCTimestamp>>((candle) => ({
         time: toTime(candle.t),
         value: candle.v,
@@ -628,17 +631,17 @@ export function CandleChart({
           value == null ? null : { time: toTime(series[i].t), value },
         )
         .filter((point): point is LineData<UTCTimestamp> => point != null)
-    maValues.forEach((values, i) => maRefs.current[i]?.setData(toLine(values)))
+    maValues.forEach((values, i) => maSeries[i]?.setData(toLine(values)))
     setHoverIdx(null)
     // Incremental prepend: restore the original viewport (shifted right by added bars);
     // granularity switch / first mount: fitContent
     if (restoreRangeRef.current) {
-      chartRef.current?.timeScale().setVisibleLogicalRange(restoreRangeRef.current)
+      chart.timeScale().setVisibleLogicalRange(restoreRangeRef.current)
       restoreRangeRef.current = null
     } else if (prevGranularityRef.current !== granularity || firstDataRef.current) {
       prevGranularityRef.current = granularity
       firstDataRef.current = false
-      chartRef.current?.timeScale().fitContent()
+      chart.timeScale().fitContent()
     }
   }, [series, maValues, granularity, chartReady])
 
@@ -930,7 +933,7 @@ export function CandleChart({
             {MA_WINDOWS.map((window, i) =>
               activeMas[i] != null ? (
                 <span key={window} className={`candle-chart__ma candle-chart__ma--${i}`}>
-                  MA{window} <i>{activeMas[i] != null ? <PriceValue price={activeMas[i]} /> : null}</i>
+                  MA{window} <i><PriceValue price={activeMas[i]} /></i>
                 </span>
               ) : null,
             )}

@@ -94,4 +94,56 @@ describe('FeeSettleConfirmBody', () => {
     expect(document.querySelector('.fee-settle-confirm__wire')).toBeNull();
     expect(screen.queryByText('You receive (executor reward)')).toBeNull();
   });
+
+  it('labels the merged splitUnknown treasury slot as treasury & genesis participants', () => {
+    renderBody({
+      executorRewardUAsset: null,
+      destinations: {
+        vaultMeme: 0,
+        // splitUnknown: this slot holds main gov + ALL aux uAsset (treasury + participants merged)
+        treasuryUAsset: 55,
+        treasuryPt: null,
+        participantsUAsset: null,
+        participantsPt: null,
+        burnPol: 0,
+        splitUnknown: true,
+      },
+    });
+
+    const rows = Array.from(document.querySelectorAll('.fee-settle-confirm__flow')).map((row) => ({
+      amount: row.querySelector('.fee-settle-confirm__amount')?.textContent,
+      symbol: row.querySelector('.fee-settle-confirm__symbol')?.textContent,
+      dest: row.querySelector('.fee-settle-confirm__dest')?.textContent,
+    }));
+    expect(rows).toEqual([
+      { amount: '55', symbol: 'UUSD', dest: 'Treasury & genesis participants' },
+    ]);
+  });
+
+  it('merges a positive splitUnknown treasury PT slot without the participants tip', () => {
+    renderBody({
+      executorRewardUAsset: null,
+      destinations: {
+        vaultMeme: 0,
+        treasuryUAsset: 55,
+        treasuryPt: 3.4,
+        participantsUAsset: null,
+        participantsPt: null,
+        burnPol: 0,
+        splitUnknown: true,
+      },
+    });
+
+    const rows = Array.from(document.querySelectorAll('.fee-settle-confirm__flow')).map((row) => ({
+      amount: row.querySelector('.fee-settle-confirm__amount')?.textContent,
+      symbol: row.querySelector('.fee-settle-confirm__symbol')?.textContent,
+      dest: row.querySelector('.fee-settle-confirm__dest')?.textContent,
+    }));
+    expect(rows).toEqual([
+      { amount: '55', symbol: 'UUSD', dest: 'Treasury & genesis participants' },
+      { amount: '3.4', symbol: 'PT-RGAS3', dest: 'Treasury & genesis participants' },
+    ]);
+    // The merged slot is not a participants-only flow: no split tooltip is attached.
+    expect(screen.queryByLabelText(/Split by genesis contribution/)).toBeNull();
+  });
 });

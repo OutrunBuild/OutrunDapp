@@ -566,6 +566,11 @@ type VaultRateHour @entity(immutable: false) {
   vault: Bytes!
   hour: BigInt! # floor(blockTimestamp / 3600)
   rate: BigInt! # last accrual rate within the hour (= the hour's closing share price)
+  # Per-accrual samples within the hour, appended in event order. The window-start hour can hold
+  # accruals on both sides of a window cutoff, so the mapping scans these to pick the last sample
+  # at or before the cutoff instead of trusting the hour's closing rate.
+  sampleTimestamps: [BigInt!]!
+  sampleRates: [BigInt!]!
 }
 
 type VaultRateDay @entity(immutable: false) {

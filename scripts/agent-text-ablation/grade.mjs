@@ -121,7 +121,7 @@ for (const [condition, runs] of [...byCondition.entries()].sort()) {
   };
 }
 
-const bar = prereg ? 2 : 2;
+const bar = 2;
 const keepA =
   conditions.A && conditions.B ? conditions.A.median - conditions.B.median >= bar : false;
 const keepB =

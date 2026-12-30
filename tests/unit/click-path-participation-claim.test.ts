@@ -10,6 +10,7 @@ import {
   accountCenterMock,
   chainConfigMock,
   clickPathChain,
+  installClickPathHooks,
   silentComponentsMock,
   snapshotAtRequest,
   txCenterMock,
@@ -18,7 +19,7 @@ import {
   verseRegistryRoute,
 } from '../support/click-path';
 import { createElement } from 'react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { cleanup, render, waitFor } from '@testing-library/react';
 
 import type { Locale } from '@/lib/data/site-data';
@@ -67,20 +68,15 @@ vi.mock('@/lib/web3/browser-rpc', async () => {
   };
 });
 
-beforeEach(() => {
-  H.request.mockClear();
-  H.request.mockImplementation(async () => {
-    H.onRequest?.();
-  });
-  H.onRequest = null;
-  H.provider = null;
-});
-
-afterEach(() => {
-  cleanup();
-  setActiveEip1193Provider(null);
-  H.onRequest = null;
-  H.provider = null;
+installClickPathHooks(H, {
+  before: () => {
+    H.onRequest = null;
+    H.provider = null;
+  },
+  after: () => {
+    H.onRequest = null;
+    H.provider = null;
+  },
 });
 
 const INTENT = {

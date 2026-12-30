@@ -45,7 +45,7 @@ export interface RpcPort {
   /** Bounded multicall: one batched eth_call per chunk (order-preserving) */
   multicall(specs: readonly ContractCallSpec[]): Promise<unknown[]>;
   /** Bounded multicall with per-call isolation (one reverting call does not fail the batch) */
-  multicallSettled?(specs: readonly ContractCallSpec[]): Promise<MulticallSettledResult[]>;
+  multicallSettled(specs: readonly ContractCallSpec[]): Promise<MulticallSettledResult[]>;
   /** eth_call probe of a state-mutating entry: ok=true means the call would succeed at head state */
   probe(spec: ContractCallSpec): Promise<ProbeResult>;
   getBalance(address: string): Promise<bigint>;

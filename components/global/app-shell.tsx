@@ -79,10 +79,6 @@ function Brand({ compact = false, alt }: { compact?: boolean; alt: string }) {
   )
 }
 
-function StatusCluster({ locale, chains }: { locale: Locale; chains: ChainInfo[] }) {
-  return <ChainSelectorDialog locale={locale} chains={chains} />
-}
-
 function MarketingHeader({
   locale,
   address,
@@ -100,25 +96,21 @@ function MarketingHeader({
         <span className="marketing-brand__compact"><Brand compact alt={copy.common.brandOutrun} /></span>
       </Link>
       <nav className="marketing-nav" aria-label={copy.common.primaryNav}>
-        {[
-          { href: '/memeverse/explore', label: copy.common.discover },
-          { href: '/memeverse/launch', label: copy.common.create },
-          { href: '/referral', label: copy.common.referral },
-          { href: '/faucet', label: copy.common.faucet },
-          { href: '/airdrop', label: copy.common.airdrop },
-        ].map((item, index) => (
-          <Link className="marketing-nav__link" href={localePath(locale, item.href)} key={item.href}>
-            {/* Terminal index number: decorative numbering, aria-hidden
-                keeps it out of the accessible name */}
-            <span className="marketing-nav__index" aria-hidden="true">
-              {String(index + 1).padStart(2, '0')}
-            </span>
-            {item.label}
-          </Link>
-        ))}
+        {navItems
+          .filter((item) => item.available && item.key !== 'home')
+          .map((item, index) => (
+            <Link className="marketing-nav__link" href={localePath(locale, item.href)} key={item.href}>
+              {/* Terminal index number: decorative numbering, aria-hidden
+                  keeps it out of the accessible name */}
+              <span className="marketing-nav__index" aria-hidden="true">
+                {String(index + 1).padStart(2, '0')}
+              </span>
+              {copy.common[item.key]}
+            </Link>
+          ))}
       </nav>
       <div className="marketing-header__actions">
-        <StatusCluster locale={locale} chains={chains} />
+        <ChainSelectorDialog locale={locale} chains={chains} />
         <LocaleMenu locale={locale} />
         <WalletControl locale={locale} address={address} />
       </div>
@@ -130,7 +122,7 @@ function ProductSidebar({
   locale,
   current,
   portfolioReachable,
-}: Omit<ShellProps, 'children'> & { portfolioReachable: boolean }) {
+}: Pick<ShellProps, 'locale' | 'current'> & { portfolioReachable: boolean }) {
   const copy = getCopy(locale)
 
   return (
@@ -243,7 +235,6 @@ export async function OutrunShell({
       <ProductSidebar
         locale={locale}
         current={current}
-        accountAddress={accountAddress}
         portfolioReachable={portfolioReachable}
       />
       <div className="product-canvas ax-hud-inner">
@@ -252,7 +243,7 @@ export async function OutrunShell({
             <Brand compact alt={copy.common.brandOutrun} />
           </Link>
           <div className="product-topbar__actions">
-            <StatusCluster locale={locale} chains={chains} />
+            <ChainSelectorDialog locale={locale} chains={chains} />
             <LocaleMenu locale={locale} />
             <WalletControl locale={locale} address={accountAddress} />
           </div>

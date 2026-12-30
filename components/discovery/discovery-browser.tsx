@@ -260,13 +260,11 @@ export function DiscoveryBrowser({
   }))
   // Chain options come from the page result's chain id set (static TESTNETS) so spoke chains
   // stay listed; a chain without a subgraph endpoint is disabled instead of silently blank.
-  const chainItems = chainIds
-    .map((id) => ({
-      value: String(id),
-      label: chains.find((chain) => chain.chainId === id)?.name ?? String(id),
-      disabled: unavailableChainIds.includes(id),
-    }))
-    .filter((item, index, items) => items.findIndex((candidate) => candidate.value === item.value) === index)
+  const chainItems = chainIds.map((id) => ({
+    value: String(id),
+    label: chains.find((chain) => chain.chainId === id)?.name ?? String(id),
+    disabled: unavailableChainIds.includes(id),
+  }))
   // Adjustment path out of a failed read: the other selectable chains (the failure is often one
   // chain's subgraph), offered as plain links so the block keeps a single primary CTA
   const otherChainItems = chainItems.filter((item) => !item.disabled && item.value !== initialChain)

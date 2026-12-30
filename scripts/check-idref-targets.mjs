@@ -15,7 +15,7 @@
 // Usage: node scripts/check-idref-targets.mjs
 import { readFileSync } from 'node:fs';
 import { exit } from 'node:process';
-import { walkPrunedFiles } from './source-walk.mjs';
+import { loadProductSource } from './source-walk.mjs';
 import { stripCommentsDeletingBlocks } from './strip-comments.mjs';
 
 const SOURCE_ROOTS = ['app', 'components', 'lib'];
@@ -139,13 +139,7 @@ function scanFile(text) {
 
 const problems = [];
 
-let files = [];
-try {
-  files = SOURCE_ROOTS.flatMap((root) => walkPrunedFiles(root, (name) => SOURCE_EXT.test(name)));
-} catch (error) {
-  problems.push(`cannot read product source: ${error.message}`);
-}
-if (files.length === 0) problems.push(`no product source found under ${SOURCE_ROOTS.join(', ')}`);
+const files = loadProductSource(SOURCE_ROOTS, (name) => SOURCE_EXT.test(name), problems);
 
 const ids = new Map(); // token -> first file:line
 const refs = []; // { attr, token, at }

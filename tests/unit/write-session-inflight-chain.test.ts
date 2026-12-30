@@ -18,35 +18,17 @@ import {
   invalidateUndeployedVerseSession,
 } from '../../components/global/write-session';
 
+import { verseSessionFixture } from '../support/verse-session';
+
 const EOA = '0x1111111111111111111111111111111111111111' as Hex;
-const TOKEN = '0x2222222222222222222222222222222222222222' as Hex;
 
 /** 页面渲染链：点击的对齐目标（也是 click-time 现读的结论）。 */
 const PAGE = 11155111;
 /** 预热起飞时钱包所在的兄弟落地链，同样在点击的允许集内。 */
 const SIBLING = 421614;
 
-function sessionOf(chainId: number, marker = 'test'): VerseSession {
-  return {
-    client: {} as VerseSession['client'],
-    reader: { read: async () => 18n },
-    contracts: {},
-    verse: {
-      uAsset: TOKEN,
-      memecoin: TOKEN,
-      pol: TOKEN,
-      yieldVault: TOKEN,
-      governor: TOKEN,
-    },
-    kernel: TOKEN,
-    hook: TOKEN,
-    launcher: TOKEN,
-    eoa: EOA,
-    chain: {} as VerseSession['chain'],
-    chainId,
-    manifestVersion: marker,
-  };
-}
+const sessionOf = (chainId: number, marker = 'test') =>
+  verseSessionFixture({ chainId, manifestVersion: marker });
 
 /** Provider answering `eth_chainId` from mutable state and counting the probes it served. */
 function providerStartingOn(chainId: number) {

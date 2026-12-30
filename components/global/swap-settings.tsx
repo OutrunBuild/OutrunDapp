@@ -13,7 +13,7 @@
  * collisions).
  */
 import { useId } from 'react'
-import { Info, Settings2 } from 'lucide-react'
+import { Settings2 } from 'lucide-react'
 
 import type { Locale } from '@/lib/data/site-data'
 
@@ -31,19 +31,12 @@ import {
 import { FieldError } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { InfoTip } from './info-tip'
 
 /** Explanation bubble next to setting/detail-row labels (reuses the create page's ⊙ tip
  * language; equally usable in detail-row contexts) */
 export function SettingsTip({ text }: { text: string }) {
-  return (
-    <Tooltip>
-      <TooltipTrigger className="create-info" aria-label={text}>
-        <Info aria-hidden="true" />
-      </TooltipTrigger>
-      <TooltipContent>{text}</TooltipContent>
-    </Tooltip>
-  )
+  return <InfoTip text={text} />
 }
 
 /** Gear settings layer (controlled component): slippage/deadline values are

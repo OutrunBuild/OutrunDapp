@@ -13,13 +13,12 @@ import { getActiveEip1193Provider, useActiveEip1193Provider } from '@/lib/web3/a
 import type { Locale } from '@/lib/data/site-data'
 
 import { getCopy } from '../global/copy'
+import { PageIntro } from '../global/page-intro'
 import { useAccountCenter } from '../global/use-account-center'
 import { EvmClaimCard } from './evm-claim-card'
 import { SolanaBindCard } from './solana-bind-card'
 import { VoucherListCard } from './voucher-list-card'
 import { IDLE_MERKLE_STATE, errorDetail, isEvmAddress, statusLabel } from './airdrop-helpers'
-
-export { errorDetail }
 
 export function AirdropClient({ locale }: { locale: Locale }) {
   const copy = getCopy(locale).airdrop
@@ -181,17 +180,9 @@ export function AirdropClient({ locale }: { locale: Locale }) {
       ) : null}
       {config !== null && !configLoading ? (
         <>
-          <header className="page-intro">
-            <div>
-              <h1 className="ax-fault-title">
-                {copy.title}
-                <span className="ax-fault-title__chroma" data-dup={copy.title} aria-hidden="true" />
-                <span className="ax-fault-title__rip" data-dup={copy.title} aria-hidden="true" />
-              </h1>
-              <p>{copy.sub}</p>
-              <p>{copy.ruleSummary}</p>
-            </div>
-          </header>
+          <PageIntro title={copy.title} dup={copy.title} sub={copy.sub}>
+            <p>{copy.ruleSummary}</p>
+          </PageIntro>
 
           <section className="pf-panel" aria-label={copy.overviewTitle}>
             <div className="pf-panel__body">
@@ -201,7 +192,7 @@ export function AirdropClient({ locale }: { locale: Locale }) {
                 <dd>{copy.networkTestnet}</dd>
                 <dt>{copy.statusLabel}</dt>
                 <dd data-airdrop-status={config.campaignStatus}>{campaignStatusText}</dd>
-                <dt>{copy.tokenLabel ?? 'Token'}</dt>
+                <dt>{copy.tokenLabel}</dt>
                 <dd>{config.tokenSymbol}</dd>
               </dl>
               {config.campaignStatus === 'paused' ? (

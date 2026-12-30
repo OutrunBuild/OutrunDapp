@@ -29,6 +29,7 @@ import type {
   WalletAsset,
   YieldSource,
 } from './domain';
+import { hasConfiguredUsdFeed, uAssetUsdFeedChain } from './domain';
 import type { CreateConfig, Faucet, Referral } from './view-models';
 import type { DataResult } from '@/lib/data/repository';
 import { getOnchainRepository } from '@/lib/data/repository';
@@ -42,14 +43,19 @@ import {
   buildStakingApr,
   buildStakingAprFromVaultState,
   type StakingApr,
+  type VaultAprState,
 } from '@/lib/data/staking-apr';
 import { getGraphRepository } from '@/lib/data/graph/graph-repository';
 import type {
   SubgraphKeysetCursor,
   VaultAprStateView,
+  VerseListFilter,
   VerseSummaryView,
 } from '@/lib/data/graph/graph-repository';
 import { readSeed, writeSeed, deleteSeed, deleteSeedsMatching } from '@/lib/data/persisted-swr';
+import { cachedSwr } from '@/lib/data/swr-cache';
+import { uAssetSymbolEntries } from '@/lib/data/uasset-symbol';
+import { canonicalViewOf } from '@/lib/data/canonical-view';
 import { LruMap } from '@/lib/data/lru-map';
 import {
   CHAIN_IDS,
@@ -76,6 +82,7 @@ import {
   splitterAbi,
 } from '@/lib/web3/abis';
 import { executorRewardRateSlot } from '@/lib/web3/claim-slots';
+import { isEvmAddress } from '@/lib/web3/evm-address';
 
 // 24h liquidity protection window — single source in lib/data/types (client-safe)
 import { PROTECTION_WINDOW_MS } from '@/lib/data/types';
@@ -113,7 +120,7 @@ export async function getConnectedAccount(): Promise<string | null> {
   try {
     const { cookies } = await import('next/headers');
     const value = (await cookies()).get(ACCOUNT_COOKIE)?.value;
-    return value && /^0x[0-9a-fA-F]{40}$/.test(value) ? value : null;
+    return value && isEvmAddress(value) ? value : null;
   } catch {
     // non-request scope (tests, build workers) — accountless
     return null;
@@ -171,6 +178,12 @@ export function invalidateVerseConfig(verseId: string): void {
       key.endsWith(`-${id}`),
   );
   dropConfigKeys((key) => key === `verse-meme-supply-${id}`);
+  // The YT redemption preview has its own cache group so a null preview is retried instead of
+  // cached with the splitter info; it is per-verse and never persisted (verse- prefix), so
+  // the in-memory drop is its whole invalidation.
+  for (const key of configCache.keys()) {
+    if (/^verse-split-yt-\d+-/.test(key) && key.endsWith(`-${id}`)) configCache.delete(key);
+  }
 }
 
 // Seed namespace carries a schema version: a 0n leg means an honestly empty pool, never a
@@ -220,74 +233,55 @@ function isPersistableConfigKey(key: string): boolean {
  *  server-side registration-spread reader uses the same tier and `invalidateVerseConfig` sweep
  *  instead of maintaining a parallel cache. */
 export function cachedConfig<T>(key: string, run: () => Promise<T | null>): Promise<T | null> {
-  let created = configCache.get(key);
-  if (created === undefined) {
-    created = { at: 0, value: undefined, inflight: null, lastFailedAt: null };
-    // cold process (fresh boot or restart): seed the last ok value from disk (null seeds are skipped —
-    // a degraded read must not stick across restarts)
-    const seed = readSeed<T | null>(CONFIG_SEED_NS, key, CONFIG_TTL_MS * 2);
-    if (seed?.value != null) {
-      created.value = seed.value;
-      // Keep the seed's settle time so the 2× stale gate below applies to a restart value
-      // instead of treating it as "no timestamp" (which returned it blind forever).
-      created.at = seed.at;
-    }
-    configCache.set(key, created);
-  }
-  const entry = created;
-  const fresh = entry.at !== 0 && Date.now() - entry.at < CONFIG_TTL_MS;
-  if (!fresh && entry.inflight === null) {
-    entry.inflight = run().then(
-      (value) => {
-        // A post-write invalidation detaches this entry (Map delete + seed sweep); a detached
-        // settle must not re-publish pre-write data into the disk seed.
-        if (configCache.get(key) !== entry) return value;
-        entry.inflight = null;
-        entry.lastFailedAt = null;
-        entry.value = value;
-        entry.at = value == null ? 0 : Date.now();
-        // Per-verse keys are not persisted: the seed file rewrites its whole namespace per
-        // write, and one JSON rewrite per verse read is unbounded at the million-verse target.
-        // Chain-config/list seeds (create config, thresholds, home supplies) still persist;
-        // the predicate also prunes `pending-protocol-fees-*` keys in the same rewrite.
-        if (value != null && isPersistableConfigKey(key)) {
-          writeSeed(CONFIG_SEED_NS, key, entry.at, value, {
-            maxAgeMs: CONFIG_TTL_MS * 2,
-            maxEntries: CONFIG_SEED_MAX_ENTRIES,
-            keep: isPersistableConfigKey,
-          });
-        }
-        return value;
-      },
-      () => {
-        // config-read failures degrade to null (§9) and expire immediately for a retry
-        entry.inflight = null;
-        entry.at = 0;
-        entry.lastFailedAt = Date.now();
-        return null;
-      },
-    );
-  }
-  if (entry.value !== undefined) {
-    const age = entry.at === 0 ? Infinity : Date.now() - entry.at;
-    const staleOk = entry.at !== 0 && age <= CONFIG_TTL_MS * 2;
-    const failedRecently =
-      entry.lastFailedAt != null && Date.now() - entry.lastFailedAt < CONFIG_TTL_MS;
-    if (staleOk || failedRecently || entry.inflight === null)
-      return Promise.resolve(entry.value as T | null);
+  return cachedSwr<ConfigEntry, T | null>({
+    cache: configCache,
+    key,
+    ttlMs: CONFIG_TTL_MS,
+    staleWaitMaxMs: CONFIG_STALE_WAIT_MAX_MS,
+    now: () => Date.now(),
+    create: () => ({ at: 0, value: undefined, inflight: null, lastFailedAt: null }),
+    loadSeed: (entry) => {
+      // cold process (fresh boot or restart): seed the last ok value from disk (null seeds are skipped —
+      // a degraded read must not stick across restarts)
+      const seed = readSeed<T | null>(CONFIG_SEED_NS, key, CONFIG_TTL_MS * 2);
+      if (seed?.value != null) {
+        entry.value = seed.value;
+        // Keep the seed's settle time so the 2× stale gate below applies to a restart value
+        // instead of treating it as "no timestamp" (which returned it blind forever).
+        entry.at = seed.at;
+      }
+    },
+    hasValue: (entry) => entry.value !== undefined,
+    valueOf: (entry) => entry.value as T | null,
+    run,
+    onValue: (entry, value) => {
+      entry.inflight = null;
+      entry.lastFailedAt = null;
+      entry.value = value;
+      entry.at = value == null ? 0 : Date.now();
+      // Per-verse keys are not persisted: the seed file rewrites its whole namespace per
+      // write, and one JSON rewrite per verse read is unbounded at the million-verse target.
+      // Chain-config/list seeds (create config, thresholds, home supplies) still persist;
+      // the predicate also prunes `pending-protocol-fees-*` keys in the same rewrite.
+      if (value != null && isPersistableConfigKey(key)) {
+        writeSeed(CONFIG_SEED_NS, key, entry.at, value, {
+          maxAgeMs: CONFIG_TTL_MS * 2,
+          maxEntries: CONFIG_SEED_MAX_ENTRIES,
+          keep: isPersistableConfigKey,
+        });
+      }
+    },
+    onReject: (entry) => {
+      // config-read failures degrade to null (§9) and expire immediately for a retry
+      entry.inflight = null;
+      entry.at = 0;
+      entry.lastFailedAt = Date.now();
+      return null;
+    },
     // Past 2× the last value is not returned blind: wait for the refreshing read,
     // bounded, then fall back to it when the refresh fails (degradation keeps the page).
-    const settled = entry.value as T | null;
-    const wait = entry.inflight.then((value) => (value ?? settled) as T | null);
-    return new Promise<T | null>((resolve) => {
-      const timer = setTimeout(() => resolve(settled), CONFIG_STALE_WAIT_MAX_MS);
-      void wait.then((value) => {
-        clearTimeout(timer);
-        resolve(value);
-      });
-    });
-  }
-  return entry.inflight as Promise<T | null>;
+    preferRefreshed: (value, settled) => (value ?? settled) as T | null,
+  });
 }
 
 /** uAsset address -> symbol via the deployment contract tables (UAsset.<SYM> keys). Unknown
@@ -303,11 +297,8 @@ function getUAssetSymbolMap(): Map<string, string> {
   for (const chainId of TESTNETS) {
     const resolved = resolveOutrunChain(chainId);
     if (resolved.status !== 'ok' || resolved.config.contracts.status !== 'deployed') continue;
-    for (const [key, addr] of Object.entries(resolved.config.contracts.addresses)) {
-      if (key.startsWith('UAsset.')) {
-        const lower = addr.toLowerCase();
-        if (!map.has(lower)) map.set(lower, key.slice('UAsset.'.length));
-      }
+    for (const [symbol, lower] of uAssetSymbolEntries(resolved.config.contracts.addresses)) {
+      if (!map.has(lower)) map.set(lower, symbol);
     }
   }
   if (map.size > 0) uAssetSymbolMap = map;
@@ -492,6 +483,23 @@ function chainMarketCapContribution(
   return price * (Number(memecoinStats.totalSupply) / 10 ** memecoinStats.decimals);
 }
 
+/** Sum of readable chain contributions in uAsset base units; null only when no chain answered
+ *  with a computable contribution. A 0 contribution (refund chain) still counts as readable. */
+function sumReadableMarketCapUasset(
+  chains: readonly MarketCapChainInput[],
+  data: Map<number, ChainMarketData>,
+): number | null {
+  let totalUasset = 0;
+  let readable = 0;
+  for (const chain of chains) {
+    const contribution = chainMarketCapContribution(chain, data);
+    if (contribution == null) continue;
+    totalUasset += contribution;
+    readable += 1;
+  }
+  return readable > 0 ? totalUasset : null;
+}
+
 /** Verse-wide market cap in USD with the rank table's per-chain formula (spec §3.2):
  *  genesis chain = (normal + leveraged principal) × 7 / 10 + preorder; locked/unlocked chain
  *  = local memecoin supply × local main-pool price; refund chain = 0. Contributions are summed
@@ -506,15 +514,8 @@ async function verseMarketCapUsdFromChains(
   const usd = await getAssetUsdPrice(raiseAsset);
   if (usd == null) return null;
   const data = await loadChainMarketData(chains);
-  let totalUasset = 0;
-  let readable = 0;
-  for (const chain of chains) {
-    const contribution = chainMarketCapContribution(chain, data);
-    if (contribution == null) continue;
-    totalUasset += contribution;
-    readable += 1;
-  }
-  return readable > 0 ? totalUasset * usd : null;
+  const totalUasset = sumReadableMarketCapUasset(chains, data);
+  return totalUasset == null ? null : totalUasset * usd;
 }
 
 /** One sibling chain's sidecar for a page window (see `VerseRaisedSums`). */
@@ -636,17 +637,15 @@ async function fillPageMarketCaps(
   for (const plan of plans) {
     const usd = usdByAsset.get(plan.raiseAsset);
     if (usd == null) continue;
-    let totalUasset = 0;
-    let readable = false;
-    for (const chain of plan.chains) {
-      const contribution = chainMarketCapContribution(chain, data);
-      if (contribution == null) continue;
-      totalUasset += contribution;
-      readable = true;
-    }
-    if (readable) plan.row.marketCapUsd = totalUasset * usd;
+    const totalUasset = sumReadableMarketCapUasset(plan.chains, data);
+    if (totalUasset != null) plan.row.marketCapUsd = totalUasset * usd;
   }
   return { data, complete };
+}
+
+/** One raised leg's uAsset size: genesis + leveraged interest, 18-decimal base units to float. */
+function raisedUasset(raised: { genesis: bigint; leveraged: bigint }): number {
+  return Number(raised.genesis + raised.leveraged) / E18;
 }
 
 /** Build one chain-scoped row from a single chain's subgraph view. Raised/progress/participants
@@ -830,14 +829,6 @@ async function omniMemecoinSupply(
   });
 }
 
-/** Canonical view of one verse: the governance chain's (omnichainIds[0]) copy carries the
- * registration truth (stage/endtime/omnichain ids). Falls back to the first copy when the
- * governance chain's subgraph has no record of the verse. */
-function canonicalViewOf(group: VerseSummaryView[]): VerseSummaryView {
-  const governanceChain = Number(group[0]!.omnichainIds[0] ?? REGISTRATION_HUB);
-  return group.find((view) => view.chainId === governanceChain) ?? group[0]!;
-}
-
 export type ChainVersePage = {
   rows: Verse[];
   hasMore: boolean;
@@ -897,10 +888,7 @@ async function buildChainRows(): Promise<{
   // like the per-chain reads above so the per-symbol feed round trips overlap.
   const buildVerseRows = async ([id, group]: [string, VerseSummaryView[]]) => {
     const canonicalView = canonicalViewOf(group);
-    const omniRaised = group.reduce(
-      (sum, view) => sum + Number(view.raised.genesis + view.raised.leveraged) / E18,
-      0,
-    );
+    const omniRaised = group.reduce((sum, view) => sum + raisedUasset(view.raised), 0);
     const omniParticipantCount = group.reduce((sum, view) => sum + view.participantCount, 0);
     // Genesis cap seed: BigInt legs so the 7/10 seeding ratio is applied multiply-then-divide,
     // with preorder added unscaled (see `verseMarketCapUsd`). Summed over the answered chains
@@ -984,7 +972,6 @@ type DerivedListCacheEntry = {
   aprStates?: Map<string, VaultAprStateView> | null;
   marketData?: Map<number, ChainMarketData>;
   hasMarketCaps: boolean;
-  hasCurrentPrice: boolean;
   hasVolume: boolean;
   hasTreasury: boolean;
   hasSizeUsd: boolean;
@@ -1016,20 +1003,24 @@ function canonicalFilterKey(
 ): string {
   const query = (filter.query ?? '').trim();
   if (query !== '') {
-    return JSON.stringify([chainId, '', null, query]);
+    return JSON.stringify([chainId, '', filter.fastGenesis ?? null, query]);
   }
   return JSON.stringify([chainId, filter.stage ?? '', filter.fastGenesis ?? null, '']);
 }
 
-function derivedCapKey(
-  chainId: number,
-  filter: {
-    stage?: 'genesis' | 'refund' | 'locked' | 'unlocked';
-    fastGenesis?: boolean;
-    query?: string;
-  },
-): string {
-  return canonicalFilterKey(chainId, filter);
+/** The adapter calls the genesis mode flag `fastGenesis`; the graph repository calls it
+ *  `flashGenesis`. Map explicitly at this boundary so the Graph where-clause actually applies
+ *  the mode filter, omitting absent keys to keep exact-argument callers unchanged. */
+function toGraphListFilter(filter: {
+  stage?: 'genesis' | 'refund' | 'locked' | 'unlocked';
+  fastGenesis?: boolean;
+  query?: string;
+}): VerseListFilter {
+  const mapped: VerseListFilter = {};
+  if (filter.stage !== undefined) mapped.stage = filter.stage;
+  if (filter.query !== undefined) mapped.query = filter.query;
+  if (filter.fastGenesis !== undefined) mapped.flashGenesis = filter.fastGenesis;
+  return mapped;
 }
 
 function isDerivedCapActive(
@@ -1040,7 +1031,7 @@ function isDerivedCapActive(
     query?: string;
   },
 ): boolean {
-  const at = derivedCapSaturatedAt.get(derivedCapKey(chainId, filter));
+  const at = derivedCapSaturatedAt.get(canonicalFilterKey(chainId, filter));
   return at != null && Date.now() - at < LIST_CACHE_TTL_MS;
 }
 
@@ -1116,7 +1107,7 @@ async function fillDeployedStageMetrics(
   siblings: VerseSiblingSidecar[] = [],
   scope?: { price?: boolean; volume?: boolean; treasury?: boolean },
   priceOf: (asset: string) => Promise<number | null> = getAssetUsdPrice,
-): Promise<{ priceComplete: boolean; volumeComplete: boolean; treasuryComplete: boolean }> {
+): Promise<{ volumeComplete: boolean; treasuryComplete: boolean }> {
   const wantPrice = scope?.price ?? true;
   const wantVolume = scope?.volume ?? true;
   const wantTreasury = scope?.treasury ?? true;
@@ -1124,7 +1115,7 @@ async function fillDeployedStageMetrics(
     (view) => view.stage === 'locked' || view.stage === 'unlocked',
   );
   if (deployedViews.length === 0) {
-    return { priceComplete: wantPrice, volumeComplete: wantVolume, treasuryComplete: wantTreasury };
+    return { volumeComplete: wantVolume, treasuryComplete: wantTreasury };
   }
   const ids = deployedViews.map((view) => view.verseId);
   const nowSec = Math.floor(Date.now() / 1000);
@@ -1277,7 +1268,6 @@ async function fillDeployedStageMetrics(
     }
   }
   return {
-    priceComplete: wantPrice && prices != null && ownStatsResult.complete,
     volumeComplete: wantVolume && volumeResult.complete && usdPricesComplete,
     treasuryComplete: wantTreasury && treasuryReadsComplete && usdPricesComplete,
   };
@@ -1381,12 +1371,12 @@ function applySiblingOverlay(
   siblings: readonly VerseSiblingSidecar[],
 ): Verse {
   const id = String(view.verseId);
-  const own = Number(view.raised.genesis + view.raised.leveraged) / E18;
+  const own = raisedUasset(view.raised);
   const omniRaised =
     own +
     siblings.reduce((sum, { sums }) => {
       const raised = sums?.get(id);
-      return sum + (raised ? Number(raised.genesis + raised.leveraged) / E18 : 0);
+      return sum + (raised ? raisedUasset(raised) : 0);
     }, 0);
   const omniParticipantCount =
     view.participantCount +
@@ -1407,6 +1397,21 @@ function applySiblingOverlay(
   };
 }
 
+/** Vault `VaultAprStateView` row (raw 1e18 strings) -> the APR builder's float input. */
+function vaultAprInputFromView(view: VaultAprStateView, nowSec: number): VaultAprState {
+  return {
+    nowSec,
+    deployedAtSec: view.deployedAtSec,
+    lastRateAtSec: view.lastRateAtSec,
+    lastRate: Number(view.lastRate) / 1e18,
+    startRates: {
+      '7d': Number(view.startRate7d) / 1e18,
+      '14d': Number(view.startRate14d) / 1e18,
+      '30d': Number(view.startRate30d) / 1e18,
+    },
+  };
+}
+
 function applyVaultAprOverlay(
   chainId: number,
   views: readonly VerseSummaryView[],
@@ -1422,17 +1427,7 @@ function applyVaultAprOverlay(
     }
     const state = aprStates.get(`${chainId}-${view.yieldVault.toLowerCase()}`);
     if (!state) continue;
-    const apr = buildStakingAprFromVaultState({
-      nowSec,
-      deployedAtSec: state.deployedAtSec,
-      lastRateAtSec: state.lastRateAtSec,
-      lastRate: Number(state.lastRate) / 1e18,
-      startRates: {
-        '7d': Number(state.startRate7d) / 1e18,
-        '14d': Number(state.startRate14d) / 1e18,
-        '30d': Number(state.startRate30d) / 1e18,
-      },
-    });
+    const apr = buildStakingAprFromVaultState(vaultAprInputFromView(state, nowSec));
     const window = apr.windows.find((entry) => entry.key === '7d');
     if (window == null) continue;
     const row = rowById.get(String(view.verseId));
@@ -1451,7 +1446,7 @@ async function loadDerivedListEntry(
   order: 'asc' | 'desc',
   fallbackOnDerivedCap: boolean,
 ): Promise<DerivedListCacheEntry | null> {
-  const all = unwrap(await graph().getVerseList(chainId, filter));
+  const all = unwrap(await graph().getVerseList(chainId, toGraphListFilter(filter)));
   if (!all) return null;
   if (fallbackOnDerivedCap && all.length >= SUBGRAPH_DERIVED_CAP) {
     return {
@@ -1461,7 +1456,6 @@ async function loadDerivedListEntry(
       views: [],
       sortedRows: [],
       hasMarketCaps: false,
-      hasCurrentPrice: false,
       hasVolume: false,
       hasTreasury: false,
       hasSizeUsd: false,
@@ -1495,7 +1489,6 @@ async function loadDerivedListEntry(
   if (aprStates !== undefined) applyVaultAprOverlay(chainId, all, rows, aprStates);
   let marketData: Map<number, ChainMarketData> | undefined;
   let hasMarketCaps = false;
-  const hasCurrentPrice = false;
   let hasVolume = false;
   let hasTreasury = false;
   let hasSizeUsd = false;
@@ -1571,7 +1564,6 @@ async function loadDerivedListEntry(
     aprStates: aprComplete ? aprStates : undefined,
     marketData: hasMarketCaps ? marketData : undefined,
     hasMarketCaps,
-    hasCurrentPrice,
     hasVolume,
     hasTreasury,
     hasSizeUsd,
@@ -1601,7 +1593,13 @@ export async function getChainVersePage(
     const listOrder = options?.cursor
       ? { field: subgraphField, direction: order, cursor: options.cursor }
       : { field: subgraphField, direction: order };
-    const page = await graph().getVersePage(chainId, filter, first, skip, listOrder);
+    const page = await graph().getVersePage(
+      chainId,
+      toGraphListFilter(filter),
+      first,
+      skip,
+      listOrder,
+    );
     const list = unwrap(page);
     if (!list) return { rows: [], hasMore: false, chainIds: [] };
     const priceOf = createRequestPriceLookup();
@@ -1686,7 +1684,7 @@ export async function getChainVersePage(
   }
   if (!entry) return { rows: [], hasMore: false, chainIds: [] };
   if (entry.capSaturated && fallbackOnDerivedCap) {
-    derivedCapSaturatedAt.set(derivedCapKey(chainId, filter), Date.now());
+    derivedCapSaturatedAt.set(canonicalFilterKey(chainId, filter), Date.now());
     const fallback = await getChainVersePage(chainId, filter, first, 0, 'createtime', order, {
       cursor: options?.cursor,
       fallbackOnDerivedCap: true,
@@ -1780,21 +1778,18 @@ export async function getChainVersePage(
         const capResult = await fillPageMarketCaps(sliceViews, siblings, built, priceOf);
         pageMarketData = capResult.data;
       }
-      if (!entry.hasCurrentPrice || retryVolume || retryTreasury) {
-        await fillDeployedStageMetrics(
-          chainId,
-          sliceViews,
-          built,
-          pageMarketData?.get(chainId),
-          siblings,
-          {
-            price: !entry.hasCurrentPrice,
-            volume: retryVolume,
-            treasury: retryTreasury,
-          },
-          priceOf,
-        );
-      }
+      await fillDeployedStageMetrics(
+        chainId,
+        sliceViews,
+        built,
+        pageMarketData?.get(chainId),
+        siblings,
+        {
+          volume: retryVolume,
+          treasury: retryTreasury,
+        },
+        priceOf,
+      );
       if (retrySizeUsd) {
         await applySizeUsdKey(built, priceOf);
       }
@@ -1977,10 +1972,8 @@ async function loadVerse(
   const siblings = await Promise.all(
     found.filter((entry) => entry.chainId !== view.chainId).map(async (entry) => entry.view.raised),
   );
-  const own = Number(view.raised.genesis + view.raised.leveraged) / E18;
-  const omniRaised =
-    own +
-    siblings.reduce((sum, raised) => sum + Number(raised.genesis + raised.leveraged) / E18, 0);
+  const own = raisedUasset(view.raised);
+  const omniRaised = own + siblings.reduce((sum, raised) => sum + raisedUasset(raised), 0);
   // Per-chain rows power the wallet-chain-following displays (meters, panel aggregates) —
   // found already holds every landed chain's copy, so this adds no round trip. The omni
   // participant count sums per-chain distinct counts (cross-chain dedup needs an identity the
@@ -2491,7 +2484,6 @@ export async function getReferral(): Promise<Referral | null> {
     totalEarnedUsd: null,
     pendingUsd: null,
     friendsCount: null,
-    earned: [],
     pending: [],
     transactions: [],
     friends: [],
@@ -2697,8 +2689,8 @@ function polPricePerPol(comp: VersePoolComposition, kind: PoolKind): number | nu
 
 /** YT market price = the Flash Swap channel's BUY-side price（不用跨池相减，也不用储备比恒等式——
  *  1:1 种子池储备比恒为 1，会把 YT 价坍缩成 0，读作「免费」）：买 1 极小 YT 的成本 = mint 1 POL、
- *  把 PT 半边按池子边际价卖回 ≈ (1 −
- *  dust) POL（dust 已含费——买入方付），× POL 的 uAsset 市价折本位。dust 缺失/PT≥1
+ *  把 PT 半边按池子边际价卖回 ≈ dust POL（dust 已含费——买入方付）→ 净成本 ≈ (1 −
+ *  dust) POL，× POL 的 uAsset 市价折本位。dust 缺失/PT≥1
  *  （套利态无诚实参照）→ null → '--'。 */
 function flashYtPrice(ptPolDust: number | null, polUAssetPrice: number | null): number | null {
   if (ptPolDust == null || ptPolDust >= 1 || polUAssetPrice == null) return null;
@@ -3019,17 +3011,9 @@ async function readStakingApr(
   if (states.status === 'ok') {
     const row = states.data.get(`${chainId}-${vault.toLowerCase()}`);
     if (row) {
-      return buildStakingAprFromVaultState({
-        nowSec: Math.floor(Date.now() / 1000),
-        deployedAtSec: row.deployedAtSec,
-        lastRateAtSec: row.lastRateAtSec,
-        lastRate: Number(row.lastRate) / 1e18,
-        startRates: {
-          '7d': Number(row.startRate7d) / 1e18,
-          '14d': Number(row.startRate14d) / 1e18,
-          '30d': Number(row.startRate30d) / 1e18,
-        },
-      });
+      return buildStakingAprFromVaultState(
+        vaultAprInputFromView(row, Math.floor(Date.now() / 1000)),
+      );
     }
   }
   return readStakingAprFromActivity(chainId, verseId, vault, currentRate);
@@ -3152,25 +3136,22 @@ export async function getPolPosition(
   if (verse.stage === 'genesis' || verse.stage === 'refund') return null;
   const view = readSnapshotView(snapshotKey(verse.id, verse.chainId));
   if (!view?.memecoin || !view.pol) return null;
-  // Composition and splitter wiring are independent cached groups: start both together so the
-  // cold position pays one overlapping round instead of two serial ones.
-  const [comp, split] = await Promise.all([
+  // Composition, splitter wiring and the YT redemption preview are independent cached groups:
+  // start them together so the cold position pays one overlapping round instead of three
+  // serial ones.
+  const [comp, split, ytLeg] = await Promise.all([
     cachedConfig(`verse-trade-${view.chainId}-${verse.id}`, () =>
       readVersePoolComposition(view.chainId, view),
     ),
     cachedConfig(`verse-split-${view.chainId}-${verse.id}`, async () => {
       const splitter = deployedContracts(view.chainId).POLSplitter;
       if (!splitter) return null;
-      // PT backing ratio (= uAsset per POL, registered once at settlement) and the YT
-      // redemption leg preview are independent reads; preview reverts pre-settlement → null
-      // leg, retried rather than cached as a hard failure.
-      const [infoRaw, ytLegRaw] = await Promise.all([
-        rpc().getVerseSplitInfo(view.chainId, splitter, view.verseId),
-        rpc().getPreviewRedeemYtUAsset(view.chainId, splitter, view.verseId, 10n ** 18n),
-      ]);
+      // PT backing ratio (= uAsset per POL, registered once at settlement). The YT
+      // redemption preview has its own cache group: a reverting preview resolves null and
+      // is retried rather than cached as a hard failure.
+      const infoRaw = await rpc().getVerseSplitInfo(view.chainId, splitter, view.verseId);
       const info = unwrap(infoRaw);
       if (!info) return null;
-      const ytLeg = unwrap(ytLegRaw);
       // Memecoin leg is a settlement truth: settlementMemecoin split over the circulating YT
       // supply — only meaningful once settled; pre-settlement there is no memecoin leg at all
       const ytSupply =
@@ -3181,7 +3162,14 @@ export async function getPolPosition(
         ytSupply != null && ytSupply > 0n
           ? Number(info.settlementMemecoin) / Number(ytSupply)
           : null;
-      return { info, ytLeg, memeLegPerUnit };
+      return { info, memeLegPerUnit };
+    }),
+    cachedConfig(`verse-split-yt-${view.chainId}-${verse.id}`, async () => {
+      const splitter = deployedContracts(view.chainId).POLSplitter;
+      if (!splitter) return null;
+      return unwrap(
+        await rpc().getPreviewRedeemYtUAsset(view.chainId, splitter, view.verseId, 10n ** 18n),
+      );
     }),
   ]);
   if (!comp || !split || split.info.ptBackingDenominator <= 0n) return null;
@@ -3213,7 +3201,7 @@ export async function getPolPosition(
     flashUserFeeRate: null,
     // Account legs are not carried on this object at all: wallet probes read them
     // client-side and feed the dialogs/panels directly (see trade-balances.ts).
-    ytRedeemUAssetPerUnit: split.ytLeg != null ? Number(split.ytLeg) / 1e18 : null,
+    ytRedeemUAssetPerUnit: ytLeg != null ? Number(ytLeg) / 1e18 : null,
     ytRedeemMemecoinPerUnit: split.memeLegPerUnit,
   };
 }
@@ -3282,6 +3270,7 @@ export async function getGovernanceState(
     if (tokens.length === 0) return { rows: null, usdTotal: null };
     const rows: Array<{ symbol: string; name: string; amount: number; usdValue: number }> = [];
     let usdTotal: number | null = null;
+    let unpricedHolding = false;
     tokens.forEach((token, index) => {
       const meta = metaOf.get(token.toLowerCase());
       const balance = balances[index];
@@ -3293,10 +3282,17 @@ export async function getGovernanceState(
           : priceMeme != null && uAssetUsd != null
             ? priceMeme * uAssetUsd
             : null;
-      if (usdEach == null) return;
+      if (usdEach == null) {
+        unpricedHolding = true;
+        return;
+      }
       rows.push({ symbol: meta.symbol, name: meta.symbol, amount, usdValue: amount * usdEach });
       usdTotal = (usdTotal ?? 0) + amount * usdEach;
     });
+    // A held registered token without a USD price makes the total unknown: presenting the
+    // priced subtotal as complete would hide the unpriceable holding (contract: pricing
+    // unavailable → total null → row not rendered; never a fabricated partial total).
+    if (unpricedHolding) return { rows: null, usdTotal: null };
     return { rows: rows.length > 0 ? rows : null, usdTotal };
   };
   const treasury = toPricedAssets(gov.snapshot.treasury.tokens, gov.snapshot.treasury.balances);
@@ -3341,19 +3337,10 @@ export async function getGovernanceState(
  *  native Chainlink feed on the chain whose NATIVE asset is that family's underlying
  *  (ETH→Ethereum Sepolia; UBNB has no feed in this chain set — no BSC testnet — so its
  *  USD row hides). A stale or failed feed reads as null → the USD rows simply hide. */
-const NATIVE_USD_FEED_CHAIN: Record<string, number> = { UETH: 11155111 };
-
-/** Whether `symbol` structurally has a configured USD price feed. UBNB has no chain set
- *  feed (no BSC testnet), so its USD value is deterministically null rather than a transient
- *  RPC miss; list caches may treat that null as complete without fabricating a USD figure. */
-export function hasConfiguredUsdFeed(symbol: string | null): boolean {
-  return symbol === 'UUSD' || (symbol != null && symbol in NATIVE_USD_FEED_CHAIN);
-}
-
 export async function getAssetUsdPrice(symbol: string | null): Promise<number | null> {
   if (symbol == null) return null;
   if (symbol === 'UUSD') return 1;
-  const feedChain = NATIVE_USD_FEED_CHAIN[symbol];
+  const feedChain = uAssetUsdFeedChain(symbol);
   if (!feedChain) return null;
   return cachedConfig(`asset-usd-${symbol}`, async () => {
     const resolved = resolveOutrunChain(feedChain);
@@ -3450,55 +3437,68 @@ async function readPendingProtocolFees(
   // Metadata, the four fee previews and the independent sweep-cost/split inputs all depend
   // only on the PT address: issue them in one round; the PT->uAsset preview remains the one
   // dependent tail after the fee split is known.
-  const [metaRaw, feesRaw, lzFeeRaw, rateRaw, normalFundsRaw, debtRaw] = await Promise.all([
-    metaPromise,
-    client.multicall({
-      contracts: pairs.map(([a, b]) => ({
-        address: router as Hex,
-        abi: swapRouterAbi,
-        functionName: 'previewClaimableFees',
-        args: [a, b, launcher as Hex],
-      })),
-      allowFailure: false,
-    }) as Promise<unknown[]>,
-    feeReader
-      ? client
-          .readContract({
-            address: feeReader as Hex,
-            abi: feePreviewReaderAbi,
-            functionName: 'quoteDistributionLzFee',
-            args: [view.verseId],
-          })
-          .catch(() => null)
-      : Promise.resolve(null),
-    client
-      .getStorageAt({
-        address: launcher as Hex,
-        slot: toHex(executorRewardRateSlot(), { size: 32 }),
-      })
-      .then((word) => BigInt(word ?? 0n))
-      .catch(() => null),
-    client
-      .readContract({
-        address: launcher as Hex,
-        abi: launcherAbi,
-        functionName: 'totalNormalFunds',
-        args: [view.verseId],
-      })
-      .then((value) => BigInt(String(value)))
-      .catch(() => null),
-    polend
-      ? client
-          .readContract({
-            address: polend as Hex,
-            abi: polendAbi,
-            functionName: 'getTotalLeveragedDebt',
-            args: [view.verseId],
-          })
-          .then((value) => BigInt(String(value)))
-          .catch(() => null)
-      : Promise.resolve(null),
-  ]);
+  const [metaRaw, feesRaw, lzFeeRaw, rateRaw, normalFundsRaw, debtRaw, pendingRaw] =
+    await Promise.all([
+      metaPromise,
+      client.multicall({
+        contracts: pairs.map(([a, b]) => ({
+          address: router as Hex,
+          abi: swapRouterAbi,
+          functionName: 'previewClaimableFees',
+          args: [a, b, launcher as Hex],
+        })),
+        allowFailure: false,
+      }) as Promise<unknown[]>,
+      feeReader
+        ? client
+            .readContract({
+              address: feeReader as Hex,
+              abi: feePreviewReaderAbi,
+              functionName: 'quoteDistributionLzFee',
+              args: [view.verseId],
+            })
+            .catch(() => null)
+        : Promise.resolve(null),
+      client
+        .getStorageAt({
+          address: launcher as Hex,
+          slot: toHex(executorRewardRateSlot(), { size: 32 }),
+        })
+        .then((word) => BigInt(word ?? 0n))
+        .catch(() => null),
+      client
+        .readContract({
+          address: launcher as Hex,
+          abi: launcherAbi,
+          functionName: 'totalNormalFunds',
+          args: [view.verseId],
+        })
+        .then((value) => BigInt(String(value)))
+        .catch(() => null),
+      polend
+        ? client
+            .readContract({
+              address: polend as Hex,
+              abi: polendAbi,
+              functionName: 'getTotalLeveragedDebt',
+              args: [view.verseId],
+            })
+            .then((value) => BigInt(String(value)))
+            .catch(() => null)
+        : Promise.resolve(null),
+      client
+        .readContract({
+          address: launcher as Hex,
+          abi: launcherAbi,
+          functionName: 'pendingAuxiliaryGovFeeStates',
+          args: [view.verseId],
+        })
+        .then((value) => {
+          if (!Array.isArray(value) || value.length < 2) return null;
+          return { uAsset: BigInt(String(value[0])), pt: BigInt(String(value[1])) };
+        })
+        .catch(() => null),
+    ]);
   const meta = unwrap(metaRaw);
   if (!meta) return null;
   const decimals = new Map(meta.map((row) => [row.address.toLowerCase(), row.decimals] as const));
@@ -3532,6 +3532,8 @@ async function readPendingProtocolFees(
   };
   // ── Per-destination split (the dialog's data face) ────────────────────────────────
   // Aux legs = totals minus the main lane; PT and POL exist only on aux pools.
+  const pendingUAssetBase = pendingRaw?.uAsset ?? null;
+  const pendingPtBase = pendingRaw?.pt ?? null;
   const uAssetTotalBase = sums.get(tokens.uAsset.toLowerCase()) ?? 0n;
   const auxUAssetBase = uAssetTotalBase - mainUAssetBase;
   const auxPtBase = pt ? (sums.get(pt.toLowerCase()) ?? 0n) : 0n;
@@ -3548,9 +3550,12 @@ async function readPendingProtocolFees(
   const locked = view.stage === 'locked';
   const totalFunds = normalFundsRaw != null && debtRaw != null ? normalFundsRaw + debtRaw : null;
   // Contract edge: totalFunds == 0 routes the whole aux fee to gov, and so does unlock.
+  // The pending aux gov fee state (captured at unlock, merged by
+  // MemeverseSettlementImpl._mergePendingAuxiliaryGovFees) is gov-only and additive; an
+  // unreadable pending state leaves the split unknown instead of treating it as zero.
   let auxGovUBase: bigint | null = null;
   let auxGovPtBase: bigint | null = null;
-  if (totalFunds == null) {
+  if (totalFunds == null || pendingUAssetBase == null || pendingPtBase == null) {
     auxGovUBase = null;
   } else if (!locked || totalFunds === 0n) {
     auxGovUBase = auxUAssetBase;
@@ -3559,16 +3564,22 @@ async function readPendingProtocolFees(
     auxGovUBase = (auxUAssetBase * (debtRaw as bigint)) / totalFunds;
     auxGovPtBase = (auxPtBase * (debtRaw as bigint)) / totalFunds;
   }
+  const totalAuxGovUBase =
+    auxGovUBase != null && pendingUAssetBase != null ? auxGovUBase + pendingUAssetBase : null;
+  const totalAuxGovPtBase =
+    auxGovPtBase != null && pendingPtBase != null ? auxGovPtBase + pendingPtBase : null;
   // Treasury PT share is redeemed to uAsset on the way out; the preview is the same
-  // conversion the contract runs. A failed preview keeps the PT denomination visible.
-  let govPtAsUAsset: bigint | null = 0n;
-  if (auxGovPtBase != null && auxGovPtBase > 0n) {
+  // conversion the contract runs (pending + current aux PT combined before conversion).
+  // A failed preview keeps the PT denomination visible.
+  let govPtAsUAsset: bigint | null =
+    totalAuxGovPtBase != null && totalAuxGovPtBase === 0n ? 0n : null;
+  if (totalAuxGovPtBase != null && totalAuxGovPtBase > 0n) {
     govPtAsUAsset = await client
       .readContract({
         address: splitter as Hex,
         abi: splitterAbi,
         functionName: 'previewPTToUAsset',
-        args: [view.verseId, auxGovPtBase],
+        args: [view.verseId, totalAuxGovPtBase],
       })
       .then((value) => BigInt(String(value)))
       .catch(() => null);
@@ -3576,22 +3587,36 @@ async function readPendingProtocolFees(
   const toNum = (base: bigint | null, dec: number | undefined): number | null =>
     base != null && dec != null ? Number(formatUnits(base, dec)) : null;
   const splitKnown =
-    auxGovUBase != null && auxGovPtBase != null && govPtAsUAsset != null && mainGovBase != null;
+    auxGovUBase != null &&
+    auxGovPtBase != null &&
+    totalAuxGovUBase != null &&
+    totalAuxGovPtBase != null &&
+    govPtAsUAsset != null &&
+    mainGovBase != null &&
+    pendingUAssetBase != null &&
+    pendingPtBase != null;
   const treasuryUBase =
-    mainGovBase == null
+    mainGovBase == null || pendingUAssetBase == null || pendingPtBase == null
       ? null
-      : splitKnown && auxGovUBase != null && govPtAsUAsset != null
-        ? mainGovBase + auxGovUBase + govPtAsUAsset
-        : // Split unknown: carry the merged aux total (main gov + all aux uAsset) so the
-          // row stays informative; the component labels it "treasury & participants".
-          mainGovBase + auxUAssetBase;
+      : splitKnown && totalAuxGovUBase != null && govPtAsUAsset != null
+        ? mainGovBase + totalAuxGovUBase + govPtAsUAsset
+        : // Split unknown: carry the merged aux total (main gov + all aux uAsset + any known
+          // pending uAsset) so the row stays informative; the component labels it
+          // "treasury & participants".
+          mainGovBase + auxUAssetBase + pendingUAssetBase;
   const participantsUBase = splitKnown && auxGovUBase != null ? auxUAssetBase - auxGovUBase : null;
   const participantsPtBase = splitKnown && auxGovPtBase != null ? auxPtBase - auxGovPtBase : null;
+  const totalAuxPtBase = pendingPtBase != null ? auxPtBase + pendingPtBase : null;
+  // Swept totals include the pending aux gov fee: an unreadable pending state leaves the
+  // affected token totals unknown (null), never a partial current-only number.
+  const uAssetSweptBase = pendingUAssetBase != null ? uAssetTotalBase + pendingUAssetBase : null;
+  const ptSweptBase =
+    pt && pendingPtBase != null ? (sums.get(pt.toLowerCase()) ?? 0n) + pendingPtBase : null;
   return {
     meme: display(tokens.memecoin),
-    uAsset: display(tokens.uAsset),
+    uAsset: toNum(uAssetSweptBase, uAssetDec),
     pol: display(tokens.pol),
-    pt: pt ? display(pt) : null,
+    pt: pt ? toNum(ptSweptBase, ptDec) : null,
     lzFeeNative: lzFeeRaw != null ? lzFeeRaw.toString() : null,
     executorRewardUAsset: toNum(rewardBase, uAssetDec),
     destinations: {
@@ -3600,11 +3625,9 @@ async function readPendingProtocolFees(
       // the PT leg stays in its own slot so nothing is silently dropped.
       treasuryUAsset: toNum(treasuryUBase, uAssetDec),
       treasuryPt:
-        !splitKnown && auxPtBase > 0n
-          ? toNum(auxPtBase, ptDec)
-          : splitKnown && govPtAsUAsset == null
-            ? toNum(auxGovPtBase, ptDec)
-            : null,
+        !splitKnown && totalAuxPtBase != null && totalAuxPtBase > 0n
+          ? toNum(totalAuxPtBase, ptDec)
+          : null,
       participantsUAsset: toNum(participantsUBase, uAssetDec),
       participantsPt: toNum(participantsPtBase, ptDec),
       burnPol: toNum(polBase, polDec),

@@ -36,12 +36,13 @@ import { readVerseAddresses, type ContractReader } from '@/lib/web3/execution-re
 import { useAccountCenter } from '../global/use-account-center'
 import { useVerseExecChain } from './view-exec-chain'
 import { useVerseWriteNonce } from '../global/verse-write-signal'
+import { canPollLive as canRetryNow } from './verse-safe-a-poll-availability'
 
 // Probe retry policy (researched baseline): viem's transport-level 150ms·2^n is too fast for an
 // attempt that is a whole ~4-request batch set; TanStack Query's 1s→2s→4s→…→30s cap is the
 // closest analog, paced one notch gentler here — fast phase 2s→4s→8s, then a 60s floor forever.
-// The floor bounds steady-state cost at one batch set per minute per consumer instance (jitter
-// deliberately staggers same-key consumers, so same-key reads do not collapse into one shared run)
+// The floor bounds steady-state cost at one batch set per minute per scope (same-key consumers
+// share one timer and one deduped probe)
 // while keeping a sustained provider outage self-healing; ±25% jitter desynchronizes coincident
 // retries across tabs and
 // users on shared-no-quota public RPCs. All errors retry: misreading a deterministic revert as
@@ -53,6 +54,10 @@ const PROBE_REARM_MS = 60_000
 const PROBE_JITTER = 0.25
 
 const ZERO_ADDRESS = '0x0000000000000000000000000000000000000000'
+
+/** Mirrors MemecoinYieldVault.MAX_REDEEM_REQUESTS: the queue enforces this cap on enqueue, so
+ *  indices beyond 5 cannot hold entries (the public mapping-array getter reverts out of range). */
+const VAULT_QUEUE_DEPTH = 5
 
 /** Exact wallet read for one token leg: the raw smallest-unit integer plus the token's
  * decimals. Balance gates, Max fills and balance displays derive from these integers —
@@ -274,9 +279,10 @@ async function probeVerseBalances(deps: ProbeDeps): Promise<VerseBalances> {
 
   // Batch 3 — balances + decimals for every leg, the LP pools' total supplies, the vault's
   // account cluster and its queue sweep, all in one eth_call
-  // (≤ 2×10 leg + 4 lp supply + 4+1 vault + 16 queue ≤ 50).
-  // The queue is a fixed 16-deep sweep: no length getter exists, idle accounts decode 0
-  // on the first entry and the mapping below stops there.
+  // (≤ 2×10 leg + 4 lp supply + 4+3 vault + 5 queue ≤ 42).
+  // The queue sweep matches MemecoinYieldVault.MAX_REDEEM_REQUESTS=5: no length getter exists,
+  // and the public mapping-to-struct-array getter reverts for out-of-range indices (Panic 0x32),
+  // so the decode loop below treats the first per-call failure as end-of-queue.
   const calls: ProbeCall[] = []
   const push = pushTo(calls)
   const balIndex = new Map<keyof VerseBalances | 'lpMain' | 'lpPolUAsset' | 'lpPtUAsset' | 'lpPtPol', number>()
@@ -306,7 +312,7 @@ async function probeVerseBalances(deps: ProbeDeps): Promise<VerseBalances> {
     // Vault-wide rate, independent of the account cluster: any connected visitor reads the
     // same number, so it rides the batch even when shares/claimable would all read zero
     vaultIdx.rate = push({ address: vaultAddr, abi: yieldVaultAbi, functionName: 'convertToAssets', args: [10n ** 18n] })
-    for (let i = 0; i < 16; i += 1) {
+    for (let i = 0; i < VAULT_QUEUE_DEPTH; i += 1) {
       queueIdx.push(
         push({ address: vaultAddr, abi: yieldVaultAbi, functionName: 'redeemRequestQueues', args: [account, BigInt(i)] }),
       )
@@ -400,7 +406,7 @@ async function probeVerseBalances(deps: ProbeDeps): Promise<VerseBalances> {
           ready: boolean
           remainingMs: number
         }> = []
-        for (let i = 0; i < 16; i += 1) {
+        for (let i = 0; i < VAULT_QUEUE_DEPTH; i += 1) {
           const entry = slot(queueIdx[i] ?? -1)
           if (!entry.hit) break
           const [lockedAssets, requestTime] = entry.value as [bigint, bigint, bigint]
@@ -410,7 +416,7 @@ async function probeVerseBalances(deps: ProbeDeps): Promise<VerseBalances> {
           pending.push({
             // lockedAssets is the vault ASSET amount frozen by requestRedeem
             // (_convertToAssets(shares)); it carries memecoin decimals, not share decimals
-            lockedAssets: Number(formatUnits(lockedAssets, decimalsByKind.memecoin ?? 18)),
+            lockedAssets: Number(formatUnits(lockedAssets, decimalsByKind.memecoin)),
             requestedAt: new Date(Number(requestTime) * 1000).toISOString(),
             maturesAt: new Date(maturesMs).toISOString(),
             ready: maturesMs <= nowMs,
@@ -420,7 +426,7 @@ async function probeVerseBalances(deps: ProbeDeps): Promise<VerseBalances> {
         vault = {
           shares: Number(formatUnits(BigInt(String(shares.value)), shareDecimals)),
           assetsPerShare: rateSlot.hit ? Number(formatUnits(BigInt(String(rateSlot.value)), 18)) : null,
-          claimableTotal: Number(formatUnits(claimableAssetsRaw, decimalsByKind.memecoin ?? 18)),
+          claimableTotal: Number(formatUnits(claimableAssetsRaw, decimalsByKind.memecoin)),
           pending,
         }
         vaultExact = {
@@ -429,7 +435,7 @@ async function probeVerseBalances(deps: ProbeDeps): Promise<VerseBalances> {
           // claimableAssetsRaw is asset-denominated (convertToAssets output): it carries
           // the vault ASSET's decimals, not the share decimals — only .base is consumed
           // today, but a future formatBaseUnits/gate here must divide by the asset radix
-          claimableTotal: { base: claimableAssetsRaw, decimals: decimalsByKind.memecoin ?? 18 },
+          claimableTotal: { base: claimableAssetsRaw, decimals: decimalsByKind.memecoin },
         }
       }
     }
@@ -438,9 +444,9 @@ async function probeVerseBalances(deps: ProbeDeps): Promise<VerseBalances> {
   const exactLeg = (kind: string): ExactTokenBalance | null =>
     baseByKind[kind] != null ? { base: baseByKind[kind], decimals: decimalsByKind[kind] } : null
   return {
-    memecoin: byKind.memecoin ?? 0,
-    uAsset: byKind.uAsset ?? 0,
-    pol: byKind.pol ?? 0,
+    memecoin: byKind.memecoin,
+    uAsset: byKind.uAsset,
+    pol: byKind.pol,
     pt: byKind.pt ?? 0,
     yt: byKind.yt ?? 0,
     ...(byKind.reserve != null ? { reserve: byKind.reserve } : {}),
@@ -476,29 +482,34 @@ async function probeVerseBalances(deps: ProbeDeps): Promise<VerseBalances> {
 // First caller per key owns the network run; concurrent consumers join the same promise and
 // the map self-cleans on settle. A superseded consumer just ignores the awaited result —
 // dropping its reference costs nothing, the shared run serves whoever is still current.
-// Exported for the dedup contract tests (tests/unit/trade-balances-dedup.test.ts).
 const inflightProbes = new Map<string, Promise<VerseBalances>>()
 
 type RetryHub = {
   subscribers: Set<() => void>
   timer: ReturnType<typeof setTimeout> | null
   attempts: number
+  /** Latest probe generation for this scope: a run only owns retry state while its token
+   *  still matches (a newer run start or a newer failure advances it). */
+  generation: number
   /** A failed probe arrived while hidden/offline: retry immediately when visibility/online resumes. */
   waitingForResume: boolean
   onResume: (() => void) | null
 }
+type ProbeRunToken = { hub: RetryHub; token: number }
 const retryHubs = new Map<string, RetryHub>()
-
-function canRetryNow(): boolean {
-  if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return false
-  if (typeof navigator !== 'undefined' && navigator.onLine === false) return false
-  return true
-}
+const probeRunTokens = new WeakMap<Promise<VerseBalances>, ProbeRunToken>()
 
 function getRetryHub(scope: string): RetryHub {
   let hub = retryHubs.get(scope)
   if (!hub) {
-    hub = { subscribers: new Set(), timer: null, attempts: 0, waitingForResume: false, onResume: null }
+    hub = {
+      subscribers: new Set(),
+      timer: null,
+      attempts: 0,
+      generation: 0,
+      waitingForResume: false,
+      onResume: null,
+    }
     retryHubs.set(scope, hub)
   }
   return hub
@@ -532,9 +543,24 @@ function armSharedRetry(scope: string): void {
   }, delay)
 }
 
-function clearRetryBackoff(scope: string): void {
+function beginProbeGeneration(scope: string): ProbeRunToken {
+  const hub = getRetryHub(scope)
+  hub.generation += 1
+  return { hub, token: hub.generation }
+}
+
+function armSharedRetryForRun(scope: string, entry: ProbeRunToken | undefined): void {
   const hub = retryHubs.get(scope)
-  if (!hub) return
+  if (hub == null || entry == null || entry.hub !== hub || entry.token !== hub.generation) return
+  // This failure owns the hub until a newer run starts: advancing the generation makes any
+  // older in-flight success stale so it cannot cancel the backoff armed here.
+  hub.generation += 1
+  armSharedRetry(scope)
+}
+
+function clearRetryBackoffForRun(scope: string, entry: ProbeRunToken | undefined): void {
+  const hub = retryHubs.get(scope)
+  if (hub == null || entry == null || entry.hub !== hub || entry.token !== hub.generation) return
   hub.attempts = 0
   hub.waitingForResume = false
   if (hub.timer != null) {
@@ -577,12 +603,15 @@ function subscribeRetry(scope: string, fn: () => void): () => void {
 /** Local refresh counters belong to individual dialogs. Supersede an older run on the
  *  transition only; including those counters in the key would fragment every later write. */
 export function sharedVerseProbe(deps: ProbeDeps, writeNonce = 0, replace = false): Promise<VerseBalances> {
-  const key = `${deps.execChain}:${deps.verseId}:${deps.account}:${deps.uAssetSymbol ?? ''}:${writeNonce}`
+  const scope = `${deps.execChain}:${deps.verseId}:${deps.account}:${deps.uAssetSymbol ?? ''}`
+  const key = `${scope}:${writeNonce}`
   const existing = inflightProbes.get(key)
   if (existing && !replace) return existing
+  const entry = beginProbeGeneration(scope)
   const run = probeVerseBalances(deps).finally(() => {
     if (inflightProbes.get(key) === run) inflightProbes.delete(key)
   })
+  probeRunTokens.set(run, entry)
   inflightProbes.set(key, run)
   return run
 }
@@ -638,23 +667,26 @@ export function useVerseBalances(input: {
     const replace = last?.scope === scope && last.writeNonce === writeNonce && last.refreshKey !== input.refreshKey
     previous.current = { scope, writeNonce, refreshKey: input.refreshKey }
     let cancelled = false
-    const fail = () => {
+    const fail = (entry: ProbeRunToken | undefined) => {
       setBalances(null)
       retries.current += 1
       // Shared per-scope backoff prevents 10+ mounted consumers from firing independent
-      // jittered retry storms that defeat in-flight dedup during RPC outages.
-      armSharedRetry(scope)
+      // jittered retry storms that defeat in-flight dedup during RPC outages. Only a failure
+      // that still owns the scope's generation arms the timer.
+      armSharedRetryForRun(scope, entry)
     }
     void (async () => {
+      const run = sharedVerseProbe(
+        { execChain, account: account as Hex, verseId, uAssetSymbol: input.uAssetSymbol },
+        writeNonce,
+        replace,
+      )
+      const entry = probeRunTokens.get(run)
       try {
-        const next = await sharedVerseProbe(
-          { execChain, account: account as Hex, verseId, uAssetSymbol: input.uAssetSymbol },
-          writeNonce,
-          replace,
-        )
+        const next = await run
         if (cancelled) return
         retries.current = 0
-        clearRetryBackoff(scope)
+        clearRetryBackoffForRun(scope, entry)
         setBalances({ scope, value: next })
       } catch (error) {
         if (cancelled) return
@@ -665,7 +697,7 @@ export function useVerseBalances(input: {
             ? `attempt ${retries.current + 1}/${PROBE_RETRIES + 1}`
             : `re-arm ${retries.current - PROBE_RETRIES}`
         console.error(`[verse-balances] probe run failed (${label})`, error)
-        fail()
+        fail(entry)
       }
     })()
     return () => {

@@ -1,24 +1,16 @@
 // Discovery card chain row: the governance chain leads the icon row whenever it landed, the
 // remaining landed chains keep ascending id order. The landed set itself comes from the data
 // layer (deployedChainIds), so this test only pins the presentation order.
-import { createElement } from 'react';
 import { describe, expect, it } from 'vitest';
-import { renderToString } from 'react-dom/server';
 
-import { EconomyCard } from '../../components/discovery/economy-card';
+import type { Verse } from '@/lib/data/site-data';
+import { economyCardHtml } from '../support/economy-card';
 import { sampleChains, sampleVerse } from '../support/verse';
 
 const base = sampleVerse();
 
-function renderCard(overrides: Record<string, unknown>): string {
-  return renderToString(
-    createElement(EconomyCard, {
-      locale: 'en',
-      verse: { ...base, ...overrides },
-      chains: sampleChains,
-      onOpen: () => undefined,
-    }),
-  );
+function renderCard(overrides: Partial<Verse>): string {
+  return economyCardHtml({ ...base, ...overrides }, { chains: sampleChains });
 }
 
 function order(html: string): number[] {

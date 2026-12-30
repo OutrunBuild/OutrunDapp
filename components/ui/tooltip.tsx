@@ -87,19 +87,19 @@ function Tooltip({
 }
 
 function TooltipTrigger({
-  closeOnClick = false,
   onPointerDown,
   onClick,
   ...props
-}: TooltipPrimitive.Trigger.Props) {
+}: Omit<TooltipPrimitive.Trigger.Props, "closeOnClick">) {
   const touchTooltip = React.useContext(TouchTooltipContext)
   // closeOnClick is pinned to false: with base-ui's default true, the same touch tap gets closed
   // first by useDismiss's referencePress on pointerdown and reopened by our click, so it could
   // never be closed
   return (
     <TooltipPrimitive.Trigger
+      {...props}
       data-slot="tooltip-trigger"
-      closeOnClick={closeOnClick}
+      closeOnClick={false}
       onPointerDown={(event) => {
         onPointerDown?.(event)
         touchTooltip?.rememberPointerType(event.pointerType)
@@ -108,7 +108,6 @@ function TooltipTrigger({
         onClick?.(event)
         touchTooltip?.handleTriggerClick()
       }}
-      {...props}
     />
   )
 }

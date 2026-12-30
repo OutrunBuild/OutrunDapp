@@ -65,9 +65,9 @@ describe('fmtUsd', () => {
 
 describe('fmtTiered', () => {
   it('custom normal-tier formatter passes through (compactDigits only affects the upper two tiers)', () => {
-    expect(fmtTiered(1.5, 'en', 3, (v) => `x${v.toFixed(1)}`)).toBe('x1.5');
-    expect(fmtTiered(3e15, 'en', 3, () => 'unused')).toBe('3000T');
-    expect(fmtTiered(3e15, 'zh', 3, () => 'unused')).toBe('3000T');
+    expect(fmtTiered(1.5, 3, (v) => `x${v.toFixed(1)}`)).toBe('x1.5');
+    expect(fmtTiered(3e15, 3, () => 'unused')).toBe('3000T');
+    expect(fmtTiered(3e15, 3, () => 'unused')).toBe('3000T');
   });
 
   it('tier thresholds are 1e15 and 1e21', () => {

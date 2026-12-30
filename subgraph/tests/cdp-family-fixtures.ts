@@ -6,7 +6,7 @@
 import { assert } from 'matchstick-as/assembly/index';
 import { Address, BigInt, ethereum } from '@graphprotocol/graph-ts';
 import { CdpPosition } from '../generated/schema';
-import { CHAIN_ID } from './helpers';
+import { CHAIN_ID, scopedTestId } from './helpers';
 
 export const SP = Address.fromString('0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266');
 export const OWNER = Address.fromString('0x70997970c51812dc3a010235711629d1188c9218');
@@ -25,47 +25,56 @@ export const INTEREST_PAID = BigInt.fromI32(3);
 export const AMOUNT_TOKEN_OUT = BigInt.fromI32(363);
 
 export function eventId(leg: string, event: ethereum.Event): string {
-  return (
-    CHAIN_ID +
-    '-' +
-    POSITION_ID.toString() +
-    '-' +
-    leg +
-    '-' +
-    event.transaction.hash.toHexString() +
-    '-' +
-    event.logIndex.toString()
-  );
+  return scopedTestId(POSITION_ID.toString() + '-' + leg, event);
 }
 
-export function stakeParams(): ethereum.EventParam[] {
+export function stakeParams(
+  positionId: BigInt = POSITION_ID,
+  owner: Address = OWNER,
+  amountInSY: BigInt = AMOUNT_IN_SY,
+  mintedUAsset: BigInt = MINTED,
+): ethereum.EventParam[] {
   return [
-    new ethereum.EventParam('positionId', ethereum.Value.fromUnsignedBigInt(POSITION_ID)),
-    new ethereum.EventParam('owner', ethereum.Value.fromAddress(OWNER)),
-    new ethereum.EventParam('amountInSY', ethereum.Value.fromUnsignedBigInt(AMOUNT_IN_SY)),
-    new ethereum.EventParam('mintedUAsset', ethereum.Value.fromUnsignedBigInt(MINTED)),
+    new ethereum.EventParam('positionId', ethereum.Value.fromUnsignedBigInt(positionId)),
+    new ethereum.EventParam('owner', ethereum.Value.fromAddress(owner)),
+    new ethereum.EventParam('amountInSY', ethereum.Value.fromUnsignedBigInt(amountInSY)),
+    new ethereum.EventParam('mintedUAsset', ethereum.Value.fromUnsignedBigInt(mintedUAsset)),
   ];
 }
 
-export function genesisParams(): ethereum.EventParam[] {
+export function genesisParams(
+  positionId: BigInt = POSITION_ID,
+  positionOwner: Address = OWNER,
+  verseId: BigInt = VERSE_ID,
+  mintedUAsset: BigInt = MINTED,
+): ethereum.EventParam[] {
   return [
-    new ethereum.EventParam('positionId', ethereum.Value.fromUnsignedBigInt(POSITION_ID)),
-    new ethereum.EventParam('positionOwner', ethereum.Value.fromAddress(OWNER)),
-    new ethereum.EventParam('verseId', ethereum.Value.fromUnsignedBigInt(VERSE_ID)),
-    new ethereum.EventParam('mintedUAsset', ethereum.Value.fromUnsignedBigInt(MINTED)),
+    new ethereum.EventParam('positionId', ethereum.Value.fromUnsignedBigInt(positionId)),
+    new ethereum.EventParam('positionOwner', ethereum.Value.fromAddress(positionOwner)),
+    new ethereum.EventParam('verseId', ethereum.Value.fromUnsignedBigInt(verseId)),
+    new ethereum.EventParam('mintedUAsset', ethereum.Value.fromUnsignedBigInt(mintedUAsset)),
   ];
 }
 
-export function redeemParams(): ethereum.EventParam[] {
+export function redeemParams(
+  positionId: BigInt = POSITION_ID,
+  owner: Address = OWNER,
+  syRedeemed: BigInt = SY_REDEEMED,
+  principalBurned: BigInt = PRINCIPAL_BURNED,
+  interestPaid: BigInt = INTEREST_PAID,
+  receiver: Address = RECEIVER,
+  tokenOut: Address = TOKEN_OUT,
+  amountTokenOut: BigInt = AMOUNT_TOKEN_OUT,
+): ethereum.EventParam[] {
   return [
-    new ethereum.EventParam('positionId', ethereum.Value.fromUnsignedBigInt(POSITION_ID)),
-    new ethereum.EventParam('owner', ethereum.Value.fromAddress(OWNER)),
-    new ethereum.EventParam('syRedeemed', ethereum.Value.fromUnsignedBigInt(SY_REDEEMED)),
-    new ethereum.EventParam('principalBurned', ethereum.Value.fromUnsignedBigInt(PRINCIPAL_BURNED)),
-    new ethereum.EventParam('interestPaid', ethereum.Value.fromUnsignedBigInt(INTEREST_PAID)),
-    new ethereum.EventParam('receiver', ethereum.Value.fromAddress(RECEIVER)),
-    new ethereum.EventParam('tokenOut', ethereum.Value.fromAddress(TOKEN_OUT)),
-    new ethereum.EventParam('amountTokenOut', ethereum.Value.fromUnsignedBigInt(AMOUNT_TOKEN_OUT)),
+    new ethereum.EventParam('positionId', ethereum.Value.fromUnsignedBigInt(positionId)),
+    new ethereum.EventParam('owner', ethereum.Value.fromAddress(owner)),
+    new ethereum.EventParam('syRedeemed', ethereum.Value.fromUnsignedBigInt(syRedeemed)),
+    new ethereum.EventParam('principalBurned', ethereum.Value.fromUnsignedBigInt(principalBurned)),
+    new ethereum.EventParam('interestPaid', ethereum.Value.fromUnsignedBigInt(interestPaid)),
+    new ethereum.EventParam('receiver', ethereum.Value.fromAddress(receiver)),
+    new ethereum.EventParam('tokenOut', ethereum.Value.fromAddress(tokenOut)),
+    new ethereum.EventParam('amountTokenOut', ethereum.Value.fromUnsignedBigInt(amountTokenOut)),
   ];
 }
 

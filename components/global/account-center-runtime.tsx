@@ -18,11 +18,14 @@ import { rememberChainPreference } from '@/lib/web3/chain-preference';
 import { isDisconnecting } from '@/lib/web3/disconnect-guard';
 import { rememberLastLogin } from '@/lib/web3/login-identity';
 import {
+  clearAccountCookie,
   forgetSessionMarker,
+  readAccountCookie,
   readSessionMarker,
   readWalletLink,
   rememberSessionMarker,
   rememberWalletLink,
+  writeAccountCookie,
 } from '@/lib/web3/session-hint';
 
 import { useAccountCenterShell } from './account-center-provider';
@@ -101,21 +104,12 @@ function useRealAccountCenter({
   // are still accountless (getReferral passes the zero address), so this does not move them.
   const router = useRouter();
   useEffect(() => {
-    const cookieName = 'outrun_account=';
-    const currentAccount = () => document.cookie
-      .split(/;\s*/)
-      .find((entry) => entry.startsWith(cookieName))
-      ?.slice(cookieName.length) ?? '';
     try {
-      if (currentAccount() === (address ?? '')) return;
+      if ((readAccountCookie() ?? '') === (address ?? '')) return;
       // `secure` on both writes (set and clear): the address must only travel over HTTPS, matching
       // the HSTS production origin; a plain-http origin that is not localhost cannot store it.
-      if (address) {
-        document.cookie = `${cookieName}${address}; path=/; samesite=lax; secure`;
-      } else {
-        document.cookie = `${cookieName}; path=/; max-age=0; samesite=lax; secure`;
-      }
-      if (currentAccount() !== (address ?? '')) return;
+      const stored = address ? writeAccountCookie(address) : clearAccountCookie();
+      if (!stored) return;
     } catch {
       // Cookies are optional: keep the live client account without refreshing stale RSC data.
       return;

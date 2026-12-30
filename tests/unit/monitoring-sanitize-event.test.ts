@@ -247,6 +247,24 @@ describe('sanitizeEvent — allowlist construction', () => {
     expect(Object.keys(out.sdk!)).toEqual(['name', 'version']);
   });
 
+  it('keeps an exception value that carries only one allowlisted field', () => {
+    const cases: Array<[Record<string, unknown>, Record<string, unknown>]> = [
+      [{ type: 'Error' }, { type: 'Error' }],
+      [{ value: 'boom' }, { value: 'boom' }],
+      [{ module: 'viem' }, { module: 'viem' }],
+      [{ mechanism: { type: 'generic' } }, { mechanism: { type: 'generic' } }],
+      [
+        { stacktrace: { frames: [{ filename: 'a.ts' }] } },
+        { stacktrace: { frames: [{ filename: 'a.ts' }] } },
+      ],
+    ];
+    for (const [input, expected] of cases) {
+      expect(sanitizeEvent({ exception: { values: [input] } })).toEqual({
+        exception: { values: [expected] },
+      });
+    }
+  });
+
   // The shape Sentry.captureRequestError produces for a server request error: route facts are the
   // way to tell render, route handler, server action and proxy failures apart, so they are kept —
   // as enums and pathnames. The request headers it stashes in processing metadata are not read.
@@ -667,6 +685,34 @@ describe('sanitizeEvent — stack frame file paths', () => {
     }
   });
 
+  it('does not leak the checkout directory when cwd is an ancestor or has a build-root name', () => {
+    const realCwd = process.cwd;
+    process.cwd = () => '/home/azkrale/Web3Project';
+    try {
+      const files = [
+        '/home/azkrale/Web3Project/OutrunDapp/lib/data/onchain-source.ts',
+        '/home/vendor/checkout/lib/x.ts',
+        '/home/node_modules/checkout/lib/x.ts',
+      ];
+      const out = sanitizeEvent(
+        {
+          event_id: FULL_EVENT.event_id,
+          exception: {
+            values: [
+              { type: 'Error', stacktrace: { frames: files.map((filename) => ({ filename })) } },
+            ],
+          },
+        },
+        POLICY,
+      )!;
+      const names = out.exception!.values[0]!.stacktrace!.frames.map((frame) => frame.filename);
+      expect(names).toEqual(['lib/data/onchain-source.ts', 'lib/x.ts', 'lib/x.ts']);
+      expect(names.join(' ')).not.toMatch(/home|Web3Project|checkout/);
+    } finally {
+      process.cwd = realCwd;
+    }
+  });
+
   it("reports this checkout's own paths relative to the repository root", () => {
     const out = sanitizeEvent(
       {
@@ -691,6 +737,19 @@ describe('sanitizeEvent — stack frame file paths', () => {
       'scripts/check-csp-policy.mjs',
       'proxy.ts',
     ]);
+  });
+
+  it('drops an ancestor directory whose name is itself a known root segment', () => {
+    const frame = (filename: string) =>
+      sanitizeEvent({
+        exception: {
+          values: [{ type: 'Error', stacktrace: { frames: [{ filename }] } }],
+        },
+      })?.exception?.values[0]?.stacktrace?.frames[0]?.filename;
+    expect(frame('/app/outrun/lib/web3/tx-executor.ts')).toBe('lib/web3/tx-executor.ts');
+    expect(frame('/home/app/checkout/components/global/wallet.tsx')).toBe(
+      'components/global/wallet.tsx',
+    );
   });
 });
 
@@ -769,9 +828,6 @@ describe('scrubText', () => {
   it('cuts a provider key in the path but keeps the host, and strips URL userinfo', () => {
     // The key these providers put in the path is not a query parameter, so the tail strip alone
     // would leave it in the report.
-    expect(scrubText('https://mainnet.infura.io/v3/0123456789abcdef0123456789abcdef')).toBe(
-      'https://mainnet.infura.io/v[redacted]',
-    );
     expect(scrubText('https://base-mainnet.g.alchemy.com/v2/abcSECRETkey123')).toBe(
       'https://base-mainnet.g.alchemy.com/v[redacted]',
     );

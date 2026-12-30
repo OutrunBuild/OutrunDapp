@@ -51,7 +51,7 @@
     "GenesisCreditDistributor": "0xd0d87a2e44181F4f78326aF86270764E2ffd827d",
     "UniswapV4PoolManager": "0x05E73354cFDd6745C338b50BcFDfA3Aa6fA03408"
   },
-  "deploymentBlock": 78010150,
+  "deploymentBlock": 78010136,
   "abiVersion": "v1-rc8",
   "implementationCodehashes": {
     "0x9F798011669B6909aBc50f03167E8A4E43103D86": "0x3d2b4d926e1d549bd59a83363667e5c4fbd88b030beaf587142b8a191d9beb02",

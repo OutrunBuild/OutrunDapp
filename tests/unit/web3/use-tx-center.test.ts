@@ -63,7 +63,7 @@ vi.mock('../../../lib/web3/tx-executor', async (importOriginal) => {
   return { ...actual, runDirect: H.runDirect };
 });
 
-// Pin the build branch: the suite always exercises useRealTxCenter, never the no-op harness.
+// Pin the build branch: the suite always exercises useTxCenter's real implementation, never a no-op harness.
 
 function writeSpec(overrides: Partial<WriteSpec> = {}): WriteSpec {
   return {

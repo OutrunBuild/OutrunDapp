@@ -121,7 +121,7 @@ export async function fetchCrossChainLegs(
 /** One chain's raw legs through the shared TTL+inflight cache (nonce-keyed, expired rows evict
  *  on insert): the assets-section prefilter and the Bridge dialog's balance hook share one
  *  cache domain. Null on transport failure (uncached — the next run retries). */
-export async function legsFor(
+async function legsFor(
   chainId: number,
   account: string,
   writeNonce: number,

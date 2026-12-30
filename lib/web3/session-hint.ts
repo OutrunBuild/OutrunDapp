@@ -1,3 +1,5 @@
+import { isEvmAddress } from './evm-address';
+
 // First-party marker for an injected (MetaMask) wallet link that must survive refresh.
 //
 // Why not `wagmi.store`: the Privy wagmi wrapper builds its config with `ssr: true`,
@@ -74,6 +76,34 @@ function writeCookie(name: string, value: string, maxAge: number): void {
   }
 }
 
+/** Account propagation cookie read (the onchain adapter's account-scoped reads follow it). */
+export function readAccountCookie(): string | null {
+  return readCookie(ACCOUNT_COOKIE);
+}
+
+/** Write the session-scoped account cookie (no max-age) and verify it round-trips. */
+export function writeAccountCookie(address: string): boolean {
+  try {
+    if (typeof document === 'undefined') return false;
+    // `secure` on both writes: the address must only travel over HTTPS.
+    document.cookie = `${ACCOUNT_COOKIE}=${address}; path=/; samesite=lax; secure`;
+  } catch {
+    return false;
+  }
+  return readAccountCookie() === address;
+}
+
+/** Clear the account cookie and verify it is gone. */
+export function clearAccountCookie(): boolean {
+  try {
+    if (typeof document === 'undefined') return false;
+    document.cookie = `${ACCOUNT_COOKIE}=; path=/; max-age=0; samesite=lax; secure`;
+  } catch {
+    return false;
+  }
+  return readAccountCookie() === null;
+}
+
 /** Whether a live-wallet hint exists in the first-party marker storage. */
 export function readSessionMarker(): boolean {
   try {
@@ -115,7 +145,7 @@ export function hasServerSessionHint(cookies: {
   account?: string | null;
 }): boolean {
   if (cookies.session === '1') return true;
-  return typeof cookies.account === 'string' && /^0x[0-9a-fA-F]{40}$/.test(cookies.account);
+  return isEvmAddress(cookies.account);
 }
 
 /** Client-side hint used by the post-paint loader when the server cookie is absent. */
@@ -123,7 +153,7 @@ export function hasClientSessionHint(search?: string): boolean {
   if (typeof window === 'undefined') return false;
   if (readSessionMarker() || readWalletLink() !== null) return true;
   const account = readCookie(ACCOUNT_COOKIE);
-  if (account !== null && /^0x[0-9a-fA-F]{40}$/.test(account)) return true;
+  if (isEvmAddress(account)) return true;
   try {
     const query = search ?? window.location.search;
     for (const key of new URLSearchParams(query).keys()) {

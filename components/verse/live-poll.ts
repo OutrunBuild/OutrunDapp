@@ -4,11 +4,7 @@
 // online resumes with an immediate cycle. Each hook supplies its own load function and owns its
 // error state, so this helper only owns timing, visibility/online listeners and cleanup.
 
-export function canPollLive(): boolean {
-  if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return false;
-  if (typeof navigator !== 'undefined' && navigator.onLine === false) return false;
-  return true;
-}
+import { canPollLive } from './verse-safe-a-poll-availability'
 
 export function startLivePolling(options: {
   intervalMs: number;

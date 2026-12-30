@@ -166,7 +166,7 @@
       ],
       "dataDependencies": {
         "graph": [
-          "ReferralRegistry 8 事件已接入 subgraph（ReferralRebate/ReferralBinding/ReferralDiscount/ReferralActivity/ReferralTierChange/ReferralSplitUpdate），前端历史表待后续接入"
+          "ReferralRegistry 8 事件已接入 subgraph（ReferralRebate/ReferralBinding/ReferralDiscount/ReferralActivity/ReferralTierChange/ReferralSplitUpdate）；连接态 ReferralAccountPanel 经 /api/referral-history → loadReferralHistory 读 referralRebates/referralBindings/referralDiscounts 渲染 ReferralHistory（流水/朋友表）；RSC SSR 快照 getReferral 的 KPI/历史仍为 null/空数组"
         ],
         "rpc": [
           "MemeverseReferralRegistry：referrerTier(referrer)、referralSettings(referrer)、epochStart()、activeCount(referrer, epoch)、pendingRebate(referrer, currency)、activityThreshold(currency)"
@@ -175,7 +175,7 @@
           "claimRebate(currency, recipient)（逐币 pull，无批量）与 setReferrerDiscountBps(discountBps)（0..1500 bps，直调 Registry）"
         ]
       },
-      "note": "机制细节台账与行为契约见 components/design-system/contracts/pages.md §32；推荐返佣规则以 Memeverse referral spec 为准（source-map source.memeverse.referral）；链接短码为占位值（链上无 code 注册表，生产映射未实现）；/ref/<code> 落地路由与 swap 侧 ref 接线不在本期",
+      "note": "机制细节台账与行为契约见 components/design-system/contracts/pages.md §32；推荐返佣规则以 Memeverse referral spec 为准（source-map source.memeverse.referral）；分享链接为 <origin>/?ref=<address>（buildReferralUrl），链上无独立短码注册表；/ref/<code> 落地路由（app/[locale]/ref/[code]/page.tsx 校验地址后重定向 ?ref=）、web3-providers 捕获 ?ref 与 /ref 入 localStorage、swap-live-quote 对未绑定推荐人经 quoteSwapWithReferrer 报价并降级 quoteSwap、swap-panel 经 encodeReferralHookData 透传 v1 hookData 均已接线",
       "spec": "components/design-system/contracts/pages.md#32"
     },
     {

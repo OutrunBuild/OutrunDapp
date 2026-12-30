@@ -7,12 +7,12 @@
 // vitest resolves the client React build, whose `cache` is a plain call, so this suite loads the
 // react-server build's real `cache` and hands it a per-render scope the way the Next server
 // runtime does (one cache root per render).
-import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { getAddress } from 'viem';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { graphVerseView, loadDeployment, ok, provisionDataEnv } from '../../support/data-fixtures';
 
 // Loaded by absolute path: the react package's `exports` map does not expose its build files.
 vi.mock('react', async () => {
@@ -33,17 +33,12 @@ vi.mock('react', async () => {
 });
 
 const repo = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
-const deployment = JSON.parse(readFileSync(join(repo, 'deployments/11155111.json'), 'utf8')) as {
-  contracts: Record<string, `0x${string}`>;
-};
+const deployment = loadDeployment<{ contracts: Record<string, `0x${string}`> }>(11155111);
 
 // Chain resolution fails closed without RPC env placeholders — provision before the import.
-process.env.ALCHEMY_KEY_ETHEREUM_SEPOLIA ??= 'test-key';
-process.env.INFURA_KEY_ETHEREUM_SEPOLIA ??= 'test-key';
-process.env.SUBGRAPH_ENDPOINT_ETHEREUM_SEPOLIA ??= 'http://subgraph.test';
+provisionDataEnv();
 
 const E = 10n ** 18n;
-const ok = <T>(data: T) => ({ status: 'ok' as const, data });
 const HUB = 11155111;
 const SPOKE = 421614;
 const VERSE = 123n;
@@ -57,27 +52,22 @@ const UUSD = deployment.contracts['UAsset.UUSD']!;
 
 // A settled verse landed on two chains: the market-cap read (pool prices + token stats) runs.
 function view(chainId: number) {
-  return {
+  return graphVerseView({
     chainId,
     verseId: VERSE,
     name: 'Osmosis Kitty',
     symbol: 'OSMK',
-    stage: 'unlocked' as const,
-    flashGenesis: false,
+    stage: 'unlocked',
     uAsset: UUSD,
     memecoin: MEMECOIN,
     pol: POL,
     yieldVault: VAULT,
     governor: GOVERNOR,
     incentivizer: INCENTIVIZER,
-    endTime: 1800000000n,
     unlockTime: 1800000000n,
     omnichainIds: [BigInt(HUB)],
-    communities: [],
-    registeredAt: 1790000000n,
-    raised: { genesis: 0n, leveraged: 0n, leveragedDebt: 0n, preorder: 0n },
     participantCount: 0,
-  };
+  });
 }
 
 const graphMock = vi.hoisted(() => ({

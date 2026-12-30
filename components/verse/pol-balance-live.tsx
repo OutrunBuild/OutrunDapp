@@ -15,7 +15,6 @@ export function PolBalanceLive({
   locale,
   verseId,
   viewChain,
-  fallback,
   market,
   uAssetUsd,
 }: {
@@ -23,15 +22,13 @@ export function PolBalanceLive({
   verseId: string
   /** Detail page view chain for the shared wallet probe (POL is chain-local) */
   viewChain: number
-  /** SSR slot value (null server-side) */
-  fallback: number | null
   /** POL/uAsset pool market price; 0=empty pool, null=read failed (unknown — hides the ≈ valuation) */
   market: number | null
   /** uAsset USD sample; null=hides the ≈ valuation */
   uAssetUsd: number | null
 }) {
   const live = useVerseBalances({ verseId, chainId: viewChain })
-  const myPol = live?.pol ?? fallback
+  const myPol = live?.pol ?? null
   // Exact read wins for the balance display (the float alias only feeds the ≈ valuation,
   // an estimate by construction)
   const polExact = live?.exact.pol ?? null
@@ -66,7 +63,6 @@ export function PtYtBalanceLive({
   verseId,
   viewChain,
   kind,
-  fallback,
   symbol,
 }: {
   locale: Locale
@@ -75,14 +71,12 @@ export function PtYtBalanceLive({
   viewChain: number
   /** Which twin-well leg to read */
   kind: 'pt' | 'yt'
-  /** SSR slot value (null server-side; account-scoped by data boundary) */
-  fallback: number | null
   /** Unit ticker shown after the amount (PT-/YT-<verse symbol>) */
   symbol: string
 }) {
   const live = useVerseBalances({ verseId, chainId: viewChain })
   const exact = live?.exact[kind] ?? null
-  const alias = live?.[kind] ?? fallback
+  const alias = live?.[kind] ?? null
   return (
     <span className="pol-twin__balance-value" data-numeric>
       {exact != null

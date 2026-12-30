@@ -10,7 +10,7 @@ dataSources:
     source:
       address: "0x75907C3bda491390ad36E2779465c6014CE7587e"
       abi: Launcher
-      startBlock: 12423206
+      startBlock: 12434790
     mapping:
       kind: ethereum/events
       apiVersion: 0.0.7
@@ -55,7 +55,7 @@ dataSources:
     source:
       address: "0x4Fb0f973E9377f95922BA3C79f93636908bd5E4A"
       abi: Polend
-      startBlock: 12423206
+      startBlock: 12434790
     mapping:
       kind: ethereum/events
       apiVersion: 0.0.7
@@ -90,7 +90,7 @@ dataSources:
     source:
       address: "0x940ce541dD5E35FF037fC5B534939EeD755a7E6c"
       abi: PolSplitter
-      startBlock: 12423206
+      startBlock: 12434790
     mapping:
       kind: ethereum/events
       apiVersion: 0.0.7
@@ -116,7 +116,7 @@ dataSources:
     source:
       address: "0x6efA0AB3817A215fBfc2AdbcCB71a12019dEA8CC"
       abi: Hook
-      startBlock: 12423206
+      startBlock: 12434790
     mapping:
       kind: ethereum/events
       apiVersion: 0.0.7
@@ -150,7 +150,7 @@ dataSources:
     source:
       address: "0x2968DD814EdFDC5752E7F35258C124Ba8C4607CE"
       abi: ReferralRegistry
-      startBlock: 12423206
+      startBlock: 12434790
     mapping:
       kind: ethereum/events
       apiVersion: 0.0.7
@@ -189,7 +189,7 @@ dataSources:
     source:
       address: "0xE03A1074c86CFeDd5C142C4F04F1a1536e203543"
       abi: PoolManager
-      startBlock: 12423206
+      startBlock: 12434790
     mapping:
       kind: ethereum/events
       apiVersion: 0.0.7
@@ -209,7 +209,7 @@ dataSources:
     source:
       address: "0x552173A4B1b3B87F7462D4374c1913E778DfF950"
       abi: YTFlashSwapRouter
-      startBlock: 12423206
+      startBlock: 12434790
     mapping:
       kind: ethereum/events
       apiVersion: 0.0.7
@@ -231,7 +231,7 @@ dataSources:
     source:
       address: "0x7e177af6E8d0E5B684621adfEF04b98317cF2d01"
       abi: Interoperation
-      startBlock: 12423206
+      startBlock: 12434790
     mapping:
       kind: ethereum/events
       apiVersion: 0.0.7
@@ -251,7 +251,7 @@ dataSources:
     source:
       address: "0x0Bd0A68CbD7AdE2350707555Cc5d0C37df5CaBfD"
       abi: Staker
-      startBlock: 12423206
+      startBlock: 12434790
     mapping:
       kind: ethereum/events
       apiVersion: 0.0.7
@@ -275,7 +275,7 @@ dataSources:
     source:
       address: "0x7f82d1D9191FB8926a94c315001aC0Ae06d3A374"
       abi: RegistrationCenter
-      startBlock: 12423206
+      startBlock: 12434790
     mapping:
       kind: ethereum/events
       apiVersion: 0.0.7
@@ -295,7 +295,7 @@ dataSources:
     source:
       address: "0x329719BCe0498ab8395149cb39277F8015D49E05"
       abi: ProxyDeployer
-      startBlock: 12423206
+      startBlock: 12434790
     mapping:
       kind: ethereum/events
       apiVersion: 0.0.7
@@ -319,7 +319,7 @@ dataSources:
     source:
       address: "0x53F0999434aCF9f8519E5C12E2106353d31e4401"
       abi: PsmUbnb
-      startBlock: 12423206
+      startBlock: 12434790
     mapping:
       kind: ethereum/events
       apiVersion: 0.0.7
@@ -341,7 +341,7 @@ dataSources:
     source:
       address: "0xec0Ab4D65da417b579d79958280b02E13Ff47b9E"
       abi: PsmUeth
-      startBlock: 12423206
+      startBlock: 12434790
     mapping:
       kind: ethereum/events
       apiVersion: 0.0.7
@@ -363,7 +363,7 @@ dataSources:
     source:
       address: "0xe1d77c2d00f675D0fB52467Eb54542A9379c8F49"
       abi: PsmUusd
-      startBlock: 12423206
+      startBlock: 12434790
     mapping:
       kind: ethereum/events
       apiVersion: 0.0.7
@@ -385,7 +385,7 @@ dataSources:
     source:
       address: "0x11854DefDb6B04ea6903886000e4B2cbEE172ce9"
       abi: UsrVaultUbnb
-      startBlock: 12423206
+      startBlock: 12434790
     mapping:
       kind: ethereum/events
       apiVersion: 0.0.7
@@ -407,7 +407,7 @@ dataSources:
     source:
       address: "0x317694d50099068e48BD6B059a3135c100c6B85c"
       abi: UsrVaultUeth
-      startBlock: 12423206
+      startBlock: 12434790
     mapping:
       kind: ethereum/events
       apiVersion: 0.0.7
@@ -429,7 +429,7 @@ dataSources:
     source:
       address: "0xb69A5EBCbC33Cb9423a13fF7dB71d059Bc5cD1dB"
       abi: UsrVaultUusd
-      startBlock: 12423206
+      startBlock: 12434790
     mapping:
       kind: ethereum/events
       apiVersion: 0.0.7
@@ -451,7 +451,7 @@ dataSources:
     source:
       address: "0x1f88d48e3a86BFed0880769ab4F4b9bF584E0fe7"
       abi: StakingPositionUeth
-      startBlock: 12423206
+      startBlock: 12434790
     mapping:
       kind: ethereum/events
       apiVersion: 0.0.7
@@ -476,7 +476,7 @@ dataSources:
     source:
       address: "0xF3eF67511238c3cA127e0C48A50661B773C4975b"
       abi: StakingPositionUusd
-      startBlock: 12423206
+      startBlock: 12434790
     mapping:
       kind: ethereum/events
       apiVersion: 0.0.7
@@ -501,7 +501,7 @@ dataSources:
     source:
       address: "0x80AB4183cBF282748548575049D9F3AE9bb88976"
       abi: StakingPositionAusdc
-      startBlock: 12423206
+      startBlock: 12434790
     mapping:
       kind: ethereum/events
       apiVersion: 0.0.7
@@ -526,7 +526,7 @@ dataSources:
     source:
       address: "0x3D9B8C08F9beb3c1A1Cd56842BB8a4DD40CBA44F"
       abi: StakingPositionSusds
-      startBlock: 12423206
+      startBlock: 12434790
     mapping:
       kind: ethereum/events
       apiVersion: 0.0.7
@@ -551,7 +551,7 @@ dataSources:
     source:
       address: "0x63fE838Ec38aae56006748356b6406f7Fc2811A2"
       abi: UAssetUeth
-      startBlock: 12423206
+      startBlock: 12434790
     mapping:
       kind: ethereum/events
       apiVersion: 0.0.7
@@ -573,7 +573,7 @@ dataSources:
     source:
       address: "0xF772439787041648c5C107033dA8B3A32EbB3f09"
       abi: UAssetUusd
-      startBlock: 12423206
+      startBlock: 12434790
     mapping:
       kind: ethereum/events
       apiVersion: 0.0.7
@@ -595,7 +595,7 @@ dataSources:
     source:
       address: "0x436Eb8cd8c9A85D986Cdc432828A01dCDC937Ef6"
       abi: UAssetUbnb
-      startBlock: 12423206
+      startBlock: 12434790
     mapping:
       kind: ethereum/events
       apiVersion: 0.0.7

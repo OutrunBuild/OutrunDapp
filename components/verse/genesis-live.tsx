@@ -93,7 +93,12 @@ export function VerseLiveProvider({
   // and the advance target always describe the chain whose numbers are on screen.
   const viewChainId = dataChainId
   const chainRow = chainAggregates?.[String(viewChainId)] ?? null
-  const [aggregates, setAggregates] = useState<VerseLiveValue['aggregates']>(null)
+  // The probe ledger is stamped with the chain it was read for: a prop move must drop the
+  // previous chain's numbers on the committing render, not only after an effect flush.
+  const [aggregates, setAggregates] = useState<{ chainId: number; ledger: VerseAggregatesLedger } | null>(
+    null,
+  )
+  const activeAggregates = aggregates?.chainId === viewChainId ? aggregates.ledger : null
   const [writeNonce, setWriteNonce] = useState(0)
   // Latest probe wins: a rapid second trigger's read must not be overwritten by the first's.
   const probeSeq = useRef(0)
@@ -127,7 +132,7 @@ export function VerseLiveProvider({
           BigInt(verseId),
         )
         if (seq !== probeSeq.current) return
-        setAggregates(next)
+        setAggregates({ chainId: viewChainId, ledger: next })
       } catch {
         // Degrade keeps the SSR baselines; no user-facing error for a refresh read.
       }
@@ -152,11 +157,11 @@ export function VerseLiveProvider({
       viewChainId,
       dataChainId,
       chainRow,
-      aggregates,
+      aggregates: activeAggregates,
       writeNonce,
       afterWrite,
     }),
-    [viewChainId, dataChainId, chainRow, aggregates, writeNonce, afterWrite],
+    [viewChainId, dataChainId, chainRow, activeAggregates, writeNonce, afterWrite],
   )
   return <VerseLiveContext.Provider value={value}>{children}</VerseLiveContext.Provider>
 }

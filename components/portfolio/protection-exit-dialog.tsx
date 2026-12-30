@@ -1,6 +1,6 @@
 'use client'
 
-import { useId, useState } from 'react'
+import { useEffect, useId, useState } from 'react'
 
 import type {
   PolPosition,
@@ -13,9 +13,8 @@ import { useAccountCenter } from '../global/use-account-center'
 import { usePageChain } from '../global/page-chain-provider'
 import { useEnsureExecutionChain } from '../global/use-execution-chain'
 import { useTxCenter, useClearOnConfirmed, type WriteSpec } from '../global/use-tx-center'
-import { useTxConfirm, TxConfirmDialog, type ConfirmReview } from '../global/tx-confirm-dialog'
-import { TxProgressDialog } from '../global/tx-progress-dialog'
-import { TxSuccessDialog, type TxSuccessRow } from '../global/tx-success-dialog'
+import { useTxConfirm, type ConfirmReview } from '../global/tx-confirm-dialog'
+import type { TxSuccessRow } from '../global/tx-success-dialog'
 import { useTxSuccessGate } from '../global/use-tx-success'
 import {
   readAllowances,
@@ -37,7 +36,12 @@ import { useParams } from 'next/navigation'
 import { formatUnits, type Hex } from 'viem'
 import { toBaseUnits } from '@/lib/web3/base-units'
 import { ActionDialogShell, AmountField, DetailRows, DialogCta } from '../global/action-dialogs'
-import { slippageToNumber, getSlippageIssue } from '../global/slippage-input'
+import {
+  slippageToNumber,
+  getSlippageIssue,
+  isDeadlineValid,
+  deadlineSeconds,
+} from '../global/slippage-input'
 import { evaluateAmountBalance } from '../global/amount-input'
 import { formatAmount } from '../global/signal-ui'
 import { SwapSettings } from '../global/swap-settings'
@@ -45,6 +49,7 @@ import { Button } from '@/components/ui/button'
 import { Dialog, DialogTrigger } from '@/components/ui/dialog'
 import { FieldError } from '@/components/ui/field'
 import { usePoolRemoveQuote } from '../verse/pool-remove-quote'
+import { TxFeedbackDialogs } from './tx-feedback-dialogs'
 
 /** Protection-window card Exit context (portfolio-page prefetches per protection row; missing
  *  row = the card falls back to jumping to the verse page) */
@@ -128,6 +133,14 @@ export function ProtectionExitDialog({
   const [resolveFailed, setResolveFailed] = useState(false)
   const [slippageText, setSlippageText] = useState('0.5')
   const [deadlineText, setDeadlineText] = useState('10')
+  const [settledQuote, setSettledQuote] = useState<{
+    key: string
+    quote: { meme: number; uAsset: number; slippageBps: number }
+  } | null>(null)
+  const exitQuoteKey = `${verseId ?? ''}:${exitChainId ?? ''}:${mode}:${amount}`
+  useEffect(() => {
+    setSettledQuote(null)
+  }, [exitQuoteKey, open])
   const receiveLabelId = useId()
   useClearOnConfirmed(tx.display, () => setAmount(''))
 
@@ -145,6 +158,12 @@ export function ProtectionExitDialog({
     connected &&
     center.address != null &&
     verseId != null
+  const slippage = slippageToNumber(slippageText)
+  const slippageIssue = getSlippageIssue(slippage)
+  const deadlineValid = isDeadlineValid(deadlineText)
+  // Split mode carries SwapSettings' slippage + deadline: an out-of-range value keeps the CTA
+  // disabled (the settings layer already shows the FieldError), never a silent no-op click.
+  const splitBlocked = mode === 'split' && (slippageIssue != null || !deadlineValid)
 
   // Split mode is a main-pool burn + unwrap: the router's current base/quote quote is the
   // same one execution will settle. LP mode is the 1:1 identity and needs no quote.
@@ -156,18 +175,15 @@ export function ProtectionExitDialog({
     enabled:
       open &&
       mode === 'split' &&
-      center.source === 'real' &&
-      connected &&
       executionReady,
   })
 
   async function startExitReview(): Promise<void> {
-    if (!executionReady || !valid || resolving) return
+    if (!executionReady || !valid || resolving || splitBlocked) return
     // Receipt rows for the exit echo: `streams` enriches the receive legs once the session
     // resolves (null on the early click call — the confirm stage paints quotes only).
-    const mDisplay = mOut != null ? formatAmount(mOut, locale) : null
-    const uDisplay = uOut != null ? formatAmount(uOut, locale) : null
-    const exitRows = (
+    const exitRowsFor = (
+      quote: { meme: number | null; uAsset: number | null },
       streams: null | {
         eoa: Hex
         meme: Hex
@@ -176,6 +192,8 @@ export function ProtectionExitDialog({
         uAssetDecimals: number
       },
     ): TxSuccessRow[] => {
+      const mDisplay = quote.meme != null ? formatAmount(quote.meme, locale) : null
+      const uDisplay = quote.uAsset != null ? formatAmount(quote.uAsset, locale) : null
       const drafts: Array<TxSuccessRow | null> = [
         mDisplay != null
           ? {
@@ -214,8 +232,7 @@ export function ProtectionExitDialog({
       ]
       return drafts.filter((row): row is TxSuccessRow => row != null)
     }
-    setExitRows(exitRows(null))
-    if (mode === 'split' && slippageIssue != null) return
+    setExitRows(exitRowsFor({ meme: mOut, uAsset: uOut }, null))
     const provider = getActiveEip1193Provider()
     const eoa = center.address as Hex | null
     const chainId = exitChainId
@@ -256,6 +273,8 @@ export function ProtectionExitDialog({
       let action
       let functionName: string
       let minOutput: string
+      let deadlineSecs: bigint | null = null
+      let slippageBps = 0
       if (mode === 'lp') {
         action = redeemMemecoinLiquidityCall(launcher, { verseId: BigInt(verseId), amountInPOL: amountBase })
         functionName = 'redeemMemecoinLiquidity'
@@ -279,8 +298,14 @@ export function ProtectionExitDialog({
           ])
         // Echo streams resolvable now: the same click-time displays re-set with addresses
         // so the receipt's real Transfers replace the quotes on the success dialog.
+        const clickQuote = {
+          meme: Number(quotedMeme) / 10 ** memeDecimals,
+          uAsset: Number(quotedUAsset) / 10 ** uDecimals,
+          slippageBps: Math.round(slippage * 100),
+        }
+        setSettledQuote({ key: exitQuoteKey, quote: clickQuote })
         setExitRows(
-          exitRows({
+          exitRowsFor(clickQuote, {
             eoa,
             meme: session.verse.memecoin,
             memeDecimals,
@@ -288,13 +313,13 @@ export function ProtectionExitDialog({
             uAssetDecimals: uDecimals,
           }),
         )
-        const slippageBps = Math.round(slippage * 100)
+        slippageBps = clickQuote.slippageBps
         const uMinBase = (quotedUAsset * BigInt(10000 - slippageBps)) / 10000n
         const mMinBase = (quotedMeme * BigInt(10000 - slippageBps)) / 10000n
         // currency0/1 order follows the sorted main-pool pair.
         const sorted =
           session.verse.memecoin.toLowerCase() < session.verse.uAsset.toLowerCase()
-        const deadlineSecs = BigInt(Math.floor(Date.now() / 1000) + (Number(deadlineText) || 10) * 60)
+        deadlineSecs = deadlineSeconds(deadlineText)
         action = redeemMemecoinLiquidityUnwrapCall(launcher, {
           verseId: BigInt(verseId),
           amountInPOL: amountBase,
@@ -313,7 +338,7 @@ export function ProtectionExitDialog({
           targetContract: launcher,
           functionName,
           inputs: `${formatUnits(amountBase, decimals)} POL-${verse.symbol}`,
-          minOutput: minOutput === '' ? '—' : minOutput,
+          minOutput,
           fee: '—',
           gasPayer: eoa,
           authorizationChange: approval
@@ -327,9 +352,11 @@ export function ProtectionExitDialog({
         batchCallData: batch,
         calls,
         quoteId: `exit:${verseId}:${mode}:${amountBase}`,
-        minOutput: minOutput === '' ? '—' : minOutput,
-        slippageBps: mode === 'split' ? Math.round(slippage * 100) : 0,
-        deadline: Math.floor(Date.now() / 1000) + 3600,
+        minOutput,
+        slippageBps,
+        // Split mode expires with the calldata's on-chain deadline; LP mode has no contract
+        // deadline and keeps the arbitrary 60-minute review window.
+        deadline: deadlineSecs != null ? Number(deadlineSecs) : Math.floor(Date.now() / 1000) + 3600,
         manifestVersion: session.manifestVersion,
         crossChain: false,
       }
@@ -349,13 +376,31 @@ export function ProtectionExitDialog({
   const referenceUOut = valid ? parsed * pol.uAssetPerPol : null
   const referenceMOut =
     valid && price != null && price > 0 ? (parsed * pol.uAssetPerPol) / price : null
-  const uOut = liveExit.quote?.quote ?? referenceUOut
-  const mOut = liveExit.quote?.base ?? referenceMOut
+  const settledView =
+    settledQuote != null && settledQuote.key === exitQuoteKey ? settledQuote.quote : null
+  const uOut = settledView?.uAsset ?? liveExit.quote?.quote ?? referenceUOut
+  const mOut = settledView?.meme ?? liveExit.quote?.base ?? referenceMOut
 
-  const slippage = slippageToNumber(slippageText)
-  const slippageIssue = getSlippageIssue(slippage)
-  const minU = uOut != null && slippageIssue == null ? uOut * (1 - slippage / 100) : null
-  const minM = mOut != null && slippageIssue == null ? mOut * (1 - slippage / 100) : null
+  const effectiveSlippageBps = settledView?.slippageBps ?? Math.round(slippage * 100)
+  const effectiveSlippage = effectiveSlippageBps / 100
+  const minU =
+    uOut != null && (settledView != null || slippageIssue == null)
+      ? uOut * (1 - effectiveSlippage / 100)
+      : null
+  const minM =
+    mOut != null && (settledView != null || slippageIssue == null)
+      ? mOut * (1 - effectiveSlippage / 100)
+      : null
+  const formatMinReceived = (minMValue: number | null, minUValue: number | null): string | null =>
+    minMValue == null && minUValue == null
+      ? null
+      : [
+          minMValue != null ? `${formatAmount(minMValue, locale)} ${verse.symbol}` : null,
+          minUValue != null ? `${formatAmount(minUValue, locale)} ${verse.raiseAsset ?? ''}` : null,
+        ]
+          .filter(Boolean)
+          .join(' + ')
+  const minReceived = formatMinReceived(minM, minU)
 
   // ≈$ echo (same source as PolRedeemPtYtDialog: uAsset leg×uAssetUsd, memecoin
   // leg×price×uAssetUsd)
@@ -395,16 +440,11 @@ export function ProtectionExitDialog({
                 ]
               : []),
           ],
-    ...(mode === 'split' && (minM != null || minU != null)
+    ...(mode === 'split' && minReceived != null
       ? {
           min: {
             label: action.exitMinReceived,
-            value: [
-              minM != null ? `${formatAmount(minM, locale)} ${verse.symbol}` : null,
-              minU != null ? `${formatAmount(minU, locale)} ${verse.raiseAsset ?? ''}` : null,
-            ]
-              .filter(Boolean)
-              .join(' + '),
+            value: minReceived,
           },
         }
       : {}),
@@ -534,14 +574,7 @@ export function ProtectionExitDialog({
               [
                 action.exitMinReceived,
                 <span key="min" data-numeric>
-                  {minM != null || minU != null
-                    ? [
-                        minM != null ? `${formatAmount(minM, locale)} ${verse.symbol}` : null,
-                        minU != null ? `${formatAmount(minU, locale)} ${verse.raiseAsset ?? ''}` : null,
-                      ]
-                        .filter(Boolean)
-                        .join(' + ')
-                    : '--'}
+                  {minReceived ?? '--'}
                 </span>,
               ],
               [
@@ -561,45 +594,26 @@ export function ProtectionExitDialog({
           onAction={() => void startExitReview()}
           label={overBalance ? common.insufficientBalanceCta : action.exitCta}
           busy={resolving || confirm.preparing}
-          disabled={!valid || overBalance || !executionReady || resolving || tx.running || confirm.preparing || confirm.open}
+          disabled={!valid || overBalance || !executionReady || resolving || tx.running || confirm.preparing || confirm.open || splitBlocked}
         />
         {resolveFailed ? <FieldError>{common.degrade.errorBody}</FieldError> : null}
       </ActionDialogShell>
       </Dialog>
-      <TxConfirmDialog
+      <TxFeedbackDialogs
         locale={locale}
         confirm={confirm}
         title={action.exitTitle}
         confirmLabel={action.exitCta}
         review={confirmReview}
-      />
-      {/* Feedback pair: progress = its own button-less dialog
-          (second-to-last), confirmed yields to the generic receipt dialog (last). */}
-      <TxProgressDialog
-        locale={locale}
-        title={action.exitTitle}
-        state={tx.display}
-        txHash={tx.context.txHash}
-        txChainId={tx.context.chainId}
-        errorKind={tx.context.errorKind}
-        submitted={tx.context.submitted}
-        open={tx.active && !successOpen}
-        onDismiss={tx.reset}
-      />
-      <TxSuccessDialog
-        locale={locale}
-        title={action.exitDoneTitle}
-        lead={action.exitDoneLead}
-        accent={action.exitDoneAccent}
+        tx={tx}
+        successOpen={successOpen}
+        setSuccessOpen={setSuccessOpen}
+        receipt={receipt}
+        successTitle={action.exitDoneTitle}
+        successLead={action.exitDoneLead}
+        successAccent={action.exitDoneAccent}
         rows={exitRows}
-        txHash={receipt?.hash}
-        txChainId={receipt?.chainId}
-        receiptLogs={receipt?.logs ?? null}
-        open={successOpen}
-        onOpenChange={(next) => {
-          setSuccessOpen(next)
-          if (!next) confirm.reset()
-        }}
+        onSuccessClose={() => confirm.reset()}
       />
     </>
   )

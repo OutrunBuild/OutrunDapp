@@ -1,8 +1,6 @@
-import { readFileSync } from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { parse, type Declaration, Rule } from 'postcss';
 import { describe, expect, it } from 'vitest';
+
+import { cssDeclarations, findDeclaration } from '../support/css';
 
 // Contract under test: Field marks an invalid field with data-invalid (the registered pairing
 // with the control's aria-invalid), and upstream its only visible effect is the label
@@ -12,26 +10,9 @@ import { describe, expect, it } from 'vitest';
 // at label color, so the restated rule is the only guard. Parsed rather than regex-matched so
 // a commented-out rule is not counted.
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const css = readFileSync(path.join(ROOT, 'app/globals.css'), 'utf8');
+const colorDecls = cssDeclarations(/^color$/);
 
-type ColorDecl = { selector: string; value: string; important: boolean; line: number };
-
-const colorDecls: ColorDecl[] = [];
-parse(css).walkDecls(/^color$/, (decl: Declaration) => {
-  if (!(decl.parent instanceof Rule)) return;
-  for (const selector of decl.parent.selectors) {
-    colorDecls.push({
-      selector,
-      value: decl.value.trim(),
-      important: decl.important === true,
-      line: decl.source?.start?.line ?? 0,
-    });
-  }
-});
-
-const colorOf = (selector: string): ColorDecl | undefined =>
-  colorDecls.find((decl) => decl.selector === selector);
+const colorOf = (selector: string) => findDeclaration(colorDecls, selector);
 
 describe('invalid field label (app/globals.css field skin)', () => {
   it('restates the label color Field loses to the secondary label skin', () => {

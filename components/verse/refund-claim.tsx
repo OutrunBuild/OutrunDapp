@@ -195,7 +195,7 @@ export function RefundClaimDialogs({
   raiseAsset: string | null
 }) {
   const copy = getCopy(locale)
-  const desk = getCopy(locale).verseDesk
+  const desk = copy.verseDesk
   // Both surfaces key by kind label and set the unit (the raise uAsset being paid back —
   // never the verse's memocoin) in the site's misregistration ticker: the confirmation leg
   // carries it as its own span, the receipt row through TxSuccessRow's `symbol` slot.

@@ -121,3 +121,73 @@ describe('exceedsSwapLimit', () => {
     ).toBe(10n ** 18n);
   });
 });
+
+describe('poolLegInputBase face scaling matches the parsed decimals', () => {
+  it('rescales with the exact wallet read even when the Asset metadata disagrees', () => {
+    // The on-chain PSM face scale reads the token's own decimals() (the live exact probe), so
+    // the 18-dec face is 1e18 no matter what the cached reserve metadata says.
+    expect(
+      poolLegInputBase({
+        amount: '1',
+        direction: 'stable-to-meme',
+        stableIsReserve: true,
+        exactDecimals: 18,
+        reserveDecimals: 6,
+      }),
+    ).toBe(10n ** 18n);
+    expect(
+      poolLegInputBase({
+        amount: '1',
+        direction: 'stable-to-meme',
+        stableIsReserve: true,
+        exactDecimals: 6,
+        reserveDecimals: 18,
+      }),
+    ).toBe(10n ** 18n);
+  });
+
+  it('uses the exact read when reserve metadata carries no decimals', () => {
+    expect(
+      poolLegInputBase({
+        amount: '1',
+        direction: 'stable-to-meme',
+        stableIsReserve: true,
+        exactDecimals: 6,
+        reserveDecimals: undefined,
+      }),
+    ).toBe(10n ** 18n);
+    expect(
+      poolLegInputBase({
+        amount: '1',
+        direction: 'stable-to-meme',
+        stableIsReserve: true,
+        exactDecimals: null,
+        reserveDecimals: undefined,
+      }),
+    ).toBe(10n ** 18n);
+  });
+
+  it('applies the ceiling to the same face value the pool leg carries', () => {
+    // Both sides agree on 6 decimals: the base is 1e6 larger than the 6-dec literal, and the
+    // PSM face value is what the ceiling bounds. The mismatched metadata (18) must not turn
+    // this over-ceiling amount into a false pass.
+    expect(
+      exceedsSwapLimit({
+        amount: '170141183460469231732',
+        direction: 'stable-to-meme',
+        stableIsReserve: true,
+        exactDecimals: 6,
+        reserveDecimals: 18,
+      }),
+    ).toBe(true);
+    expect(
+      exceedsSwapLimit({
+        amount: CEILING_TOKENS,
+        direction: 'stable-to-meme',
+        stableIsReserve: true,
+        exactDecimals: 6,
+        reserveDecimals: 18,
+      }),
+    ).toBe(false);
+  });
+});

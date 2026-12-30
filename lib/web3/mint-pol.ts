@@ -33,6 +33,18 @@ export function mintPolEstimateFromPrice(input: {
   return input.uAssetAmount / perPol;
 }
 
+/** Whether a quote and its exact-mode target can produce a non-zero mint. The launcher
+ *  requires nonzero desired inputs (`ZeroInput`) and `amountOutDesired == 0` selects the
+ *  implementation's auto-liquidity mode, so a zero quote side or a dust-floored target must
+ *  fail closed before staging a spec. */
+export function mintPolTargetUsable(input: {
+  quotedUAsset: bigint;
+  quotedMemecoin: bigint;
+  outDesired: bigint;
+}): boolean {
+  return input.quotedUAsset > 0n && input.quotedMemecoin > 0n && input.outDesired > 0n;
+}
+
 /**
  * Exact-mode target from a router quote of `referenceLiquidity` LP: the LP both typed budgets
  * can actually fund at the quoted composition, floored, minus the slippage allowance.

@@ -5,22 +5,20 @@
 // you/protocol share and the {rate}-bearing step — never a fabricated 0% split, an
 // empty-code /ref/ link or a $0 KPI. user-data-gate.test.ts renders this page only with
 // sample data (code/rate always present), so these branches had no pin.
-import { createElement, type ReactNode } from 'react';
-import { renderToPipeableStream } from 'react-dom/server';
-import { Writable } from 'node:stream';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import {
+  chainSelectorMock,
+  localeMenuMock,
+  walletControlMock,
+} from '../support/header-widget-stubs';
+import { renderAsync } from '../support/render-async';
 
 // Same as user-data-gate.test: the three header widgets depend on App Router /
 // wallet context; stub them out to finish SSR render in a node environment
-vi.mock('@/components/global/chain-selector-dialog', () => ({
-  ChainSelectorDialog: () => createElement('div', { 'data-testid': 'chain-stub' }),
-}));
-vi.mock('@/components/global/wallet-control', () => ({
-  WalletControl: () => createElement('div', { 'data-testid': 'wallet-stub' }),
-}));
-vi.mock('@/components/global/locale-menu', () => ({
-  LocaleMenu: () => createElement('div', { 'data-testid': 'locale-stub' }),
-}));
+vi.mock('@/components/global/chain-selector-dialog', () => chainSelectorMock());
+vi.mock('@/components/global/wallet-control', () => walletControlMock());
+vi.mock('@/components/global/locale-menu', () => localeMenuMock());
 
 // Connected: the link panel and stats cluster sit inside UserDataGate — the null-slot
 // guards only become observable with the gate open
@@ -47,7 +45,6 @@ vi.mock('@/lib/data/site-data', async (importOriginal) => {
       totalEarnedUsd: referralState.totalEarnedUsd,
       pendingUsd: referralState.pendingUsd,
       friendsCount: referralState.friendsCount,
-      earned: [],
       pending: [],
       transactions: [],
       friends: [],
@@ -57,29 +54,6 @@ vi.mock('@/lib/data/site-data', async (importOriginal) => {
 });
 
 import { ReferralPage } from '../../components/referral/referral-page';
-
-// Same streaming render as user-data-gate.test: the page tree embeds async children
-// (OutrunShell), so non-streaming renderToString throws on suspension
-function renderAsync(node: ReactNode): Promise<string> {
-  return new Promise<string>((resolve, reject) => {
-    let html = '';
-    const sink = new Writable({
-      write(chunk, _enc, cb) {
-        html += chunk;
-        cb();
-      },
-    });
-    const { pipe } = renderToPipeableStream(node, {
-      onAllReady() {
-        pipe(sink);
-        sink.end(() => resolve(html));
-      },
-      onError(e) {
-        reject(e instanceof Error ? e : new Error(String(e)));
-      },
-    });
-  });
-}
 
 describe('referral view-layer null-slot guards (onchain degradation)', () => {
   beforeEach(() => {

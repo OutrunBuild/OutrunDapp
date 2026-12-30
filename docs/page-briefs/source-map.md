@@ -35,7 +35,7 @@
 
 ## 4. Bootstrap owner
 
-`package.json` / `pnpm-lock.yaml` / `pnpm-workspace.yaml` / `.node-version` / `.prettierrc.json` / `.prettierignore` / `scripts/{check-runtime,bootstrap-pnpm,write-file-hash}.mjs` 的所有权规则见 [`bootstrap-contract.md`](bootstrap-contract.md)。
+`package.json` / `pnpm-lock.yaml` / `pnpm-workspace.yaml` / `.node-version` / `.prettierrc.json` / `.prettierignore` / `scripts/{check-runtime,bootstrap-pnpm,pnpm-pin,write-file-hash}.mjs` 的所有权规则见 [`bootstrap-contract.md`](bootstrap-contract.md)。
 
 ## 5. 事实引用矩阵（路径均为各自仓库相对路径）
 

@@ -7,13 +7,12 @@ import sepoliaDeploy from '../../../deployments/11155111.json';
 
 const chainState = vi.hoisted(() => ({
   read: vi.fn(async (_args: unknown): Promise<unknown> => 0n),
+  deployed: new Set<number>([11155111, 84532, 421614]),
 }));
-
-const DEPLOYED = new Set([11155111, 84532]);
 
 vi.mock('@/lib/web3/public-client', () => ({
   getPublicClient: (chainId: number) =>
-    DEPLOYED.has(chainId) ? { readContract: chainState.read } : null,
+    chainState.deployed.has(chainId) ? { readContract: chainState.read } : null,
 }));
 
 vi.mock('@/lib/web3/chains', async (importOriginal) => {
@@ -21,7 +20,7 @@ vi.mock('@/lib/web3/chains', async (importOriginal) => {
   return {
     ...actual,
     getChainConfig: (chainId: number) =>
-      DEPLOYED.has(chainId)
+      chainState.deployed.has(chainId)
         ? {
             status: 'ok',
             config: {
@@ -45,6 +44,7 @@ import { invalidateVerseConfig } from '@/lib/data/onchain-source';
 beforeEach(() => {
   chainState.read.mockReset();
   chainState.read.mockResolvedValue(0n);
+  chainState.deployed = new Set([11155111, 84532, 421614]);
 });
 
 describe('readRegistrationSpread', () => {
@@ -68,23 +68,50 @@ describe('readRegistrationSpread', () => {
     ]);
   });
 
-  it('dedupes repeated targets and still answers rows beyond the read bound', async () => {
+  it('dedupes repeated targets and preserves caller order with duplicates', async () => {
     chainState.read.mockResolvedValue(0);
     const spread = await readRegistrationSpread(
       '77',
       [11155111, 11155111, 84532, 421614, 84532, 1],
     );
-    // Caller order + duplicates preserved; reads bounded to the first three UNIQUE chains
-    // (421614 unconfigured in the fixture, chain 1 beyond the bound) — rows still answer
-    // instead of the whole spread voiding to [].
+    // Caller order + duplicates preserved; deployed chains are read once, unconfigured chain 1
+    // answers registered:false — rows still answer instead of the whole spread voiding to [].
     expect(spread).toEqual([
       { chainId: 11155111, registered: true },
       { chainId: 11155111, registered: true },
       { chainId: 84532, registered: true },
-      { chainId: 421614, registered: false },
+      { chainId: 421614, registered: true },
       { chainId: 84532, registered: true },
       { chainId: 1, registered: false },
     ]);
+  });
+
+  it('never lets an undeployed chain starve a later deployed chain of a read slot', async () => {
+    chainState.read.mockResolvedValue(0);
+    const spread = await readRegistrationSpread('104', [97, 84532, 11155111, 421614]);
+    expect(spread).toEqual([
+      { chainId: 97, registered: false },
+      { chainId: 84532, registered: true },
+      { chainId: 11155111, registered: true },
+      { chainId: 421614, registered: true },
+    ]);
+    expect(chainState.read).toHaveBeenCalledTimes(3);
+  });
+
+  it('bounds reads across configured chains only', async () => {
+    chainState.read.mockResolvedValue(0);
+    chainState.deployed = new Set([11155111, 84532, 421614, 97, 98, 99, 100]);
+    const spread = await readRegistrationSpread('105', [11155111, 84532, 421614, 97, 98, 99, 100]);
+    expect(spread.map((row) => row.registered)).toEqual([
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      false,
+    ]);
+    expect(chainState.read).toHaveBeenCalledTimes(6);
   });
 
   it('caches a landed chain on the 30s config tier and retries unlanded chains', async () => {

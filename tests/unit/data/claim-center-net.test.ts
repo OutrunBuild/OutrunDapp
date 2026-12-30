@@ -3,7 +3,10 @@
 // scoped claimablePreorderMemecoin silently reads msg.sender = the multicall contract and
 // returns 0, blanking the preorder card. The production path therefore runs that ONE read as
 // a standalone readContract beside the batch. This test locks the pitfall: aggregated = 0
-// while scoped (from = the account) > 0, whenever a live position exists.
+// while scoped (from = the account) equals the ledger-derived vested unclaimed amount
+// (strictly > 0), derived from the launcher's preorder storage slots rather than the scoped
+// view itself. A sample that cannot exercise the regression fails loudly instead of
+// passing.
 //
 // Run (all four parameters are required — no chain id, RPC host or sample address is baked
 // into this file, so the repro cannot outlive the testnet its sample was taken on):
@@ -11,11 +14,13 @@
 //   CLAIM_NET_ACCOUNT=<account holding a preorder position> CLAIM_NET_VERSE=<settled verse id>
 //   pnpm exec vitest run tests/unit/data/claim-center-net.test.ts
 import { describe, expect, it } from 'vitest';
-import { createPublicClient, http, type PublicClient } from 'viem';
+import { createPublicClient, http, toHex, type PublicClient } from 'viem';
 
 import { launcherAbi } from '../../../lib/web3/abis';
 import {
   preorderSettlementTimestampSlot,
+  preorderSettledMemecoinSlot,
+  preorderTotalFundsSlot,
   preorderVestingDurationSlot,
 } from '../../../lib/web3/claim-slots';
 
@@ -84,24 +89,61 @@ d('claim center scoped-read regression (network)', () => {
     const aggregatedFirst = aggregated[0];
     expect(aggregatedFirst?.status).toBe('success');
     expect(aggregatedFirst?.status === 'success' ? aggregatedFirst.result : undefined).toBe(0n);
-    // Scoped read must succeed; a live position makes it strictly positive. After a full
-    // claim it can legitimately be 0 — the position ledger is the tie-breaker.
-    expect(typeof scoped).toBe('bigint');
-    const [preorderData] = await Promise.all([
-      client.readContract({
-        address: launcher,
-        abi: launcherAbi,
-        functionName: 'userPreorderData',
-        args: [verse, account],
-      }),
-    ]);
-    const funds = (preorderData as readonly [bigint, bigint, boolean])[0];
-    if (funds > 0n && scoped === 0n) {
-      // Fully claimed + nothing newly vested is legal; the position still proves the account.
-      console.log(
-        `[claim-center-net] scoped=0 with funds=${funds} — fully claimed (legal); aggregated-vs-scoped contrast still asserted above`,
+
+    const preorderData = await client.readContract({
+      address: launcher,
+      abi: launcherAbi,
+      functionName: 'userPreorderData',
+      args: [verse, account],
+    });
+    const [funds, claimedMemecoin, isRefunded] = preorderData as readonly [bigint, bigint, boolean];
+    // Derive the expected entitlement from the launcher's own storage (never from the scoped
+    // view being locked): mirror MemeverseLauncherLib.claimablePreorderMemecoinForAccount.
+    const [durationRaw, totalFundsRaw, settledMemecoinRaw, settlementTimestampRaw] =
+      await Promise.all([
+        client.getStorageAt({
+          address: launcher,
+          slot: toHex(preorderVestingDurationSlot(), { size: 32 }),
+        }),
+        client.getStorageAt({
+          address: launcher,
+          slot: toHex(preorderTotalFundsSlot(verse), { size: 32 }),
+        }),
+        client.getStorageAt({
+          address: launcher,
+          slot: toHex(preorderSettledMemecoinSlot(verse), { size: 32 }),
+        }),
+        client.getStorageAt({
+          address: launcher,
+          slot: toHex(preorderSettlementTimestampSlot(verse), { size: 32 }),
+        }),
+      ]);
+    const duration = BigInt(durationRaw ?? '0x0');
+    const totalFunds = BigInt(totalFundsRaw ?? '0x0');
+    const settledMemecoin = BigInt(settledMemecoinRaw ?? '0x0');
+    const settlementTimestamp = BigInt(settlementTimestampRaw ?? '0x0') & 0xffffffffffn;
+    const now = BigInt(Math.floor(Date.now() / 1000));
+    const elapsed = now > settlementTimestamp ? now - settlementTimestamp : 0n;
+    const purchasedMemecoin = totalFunds === 0n ? 0n : (settledMemecoin * funds) / totalFunds;
+    // Exact equality needs a fully-vested sample: a partial window can drift against the
+    // block timestamp of the eth_call. Require one minute of margin so a just-finished
+    // schedule is not misread as fully vested.
+    if (
+      funds === 0n ||
+      isRefunded ||
+      totalFunds === 0n ||
+      settlementTimestamp === 0n ||
+      duration === 0n ||
+      elapsed < duration + 60n ||
+      purchasedMemecoin <= claimedMemecoin
+    ) {
+      throw new Error(
+        `sample does not exercise the regression (funds=${funds}, claimed=${claimedMemecoin}, isRefunded=${isRefunded}, totalFunds=${totalFunds}, settledMemecoin=${settledMemecoin}, duration=${duration}, elapsed=${elapsed}) — pick a fully-vested settled verse with unclaimed preorder memecoin`,
       );
     }
+    const expected = purchasedMemecoin - claimedMemecoin;
+    expect(expected).toBeGreaterThan(0n);
+    expect(scoped).toBe(expected);
   }, 60_000);
 
   it('keeps the schedule slots sane (vesting duration > 0, settlement in the past)', async () => {
@@ -110,7 +152,6 @@ d('claim center scoped-read regression (network)', () => {
     client ??= createPublicClient({ transport: http(sample('CLAIM_NET_RPC')) });
     // Slots come from the shared derivation (lib/web3/claim-slots) — the
     // previous copy of the double-keccak formula could drift without any test noticing.
-    const { toHex } = await import('viem');
     const [durRaw, settledRaw] = await Promise.all([
       client.getStorageAt({
         address: launcher,

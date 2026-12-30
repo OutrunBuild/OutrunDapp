@@ -47,6 +47,7 @@
   --color-accent: var(--color-disabled-bg);
   --color-accent-foreground: var(--color-text);
   --color-destructive: var(--color-danger);
+  --color-border: var(--color-border);
   --color-input: var(--color-border-strong);
   --color-ring: var(--or-cyan);
   --font-sans: var(--font-body);
@@ -73,6 +74,45 @@
   --border: var(--color-border);
   --input: var(--color-border-strong);
   --ring: var(--or-cyan);
+  /* Composite chamfer clip shapes — the five canonical polygons, resolved once on :root from
+     the three-grade chamfer tokens (components/design-system/tokens.css) */
+  --clip-chamfer: polygon(
+    var(--chamfer) 0,
+    100% 0,
+    100% calc(100% - var(--chamfer)),
+    calc(100% - var(--chamfer)) 100%,
+    0 100%,
+    0 var(--chamfer)
+  );
+  --clip-chamfer-bevel: polygon(
+    0 0,
+    calc(100% - var(--chamfer)) 0,
+    100% var(--chamfer),
+    100% 100%,
+    0 100%
+  );
+  --clip-chamfer-panel: polygon(
+    0 0,
+    calc(100% - var(--chamfer-panel)) 0,
+    100% var(--chamfer-panel),
+    100% 100%,
+    0 100%
+  );
+  --clip-chamfer-card: polygon(
+    var(--chamfer-card) 0,
+    100% 0,
+    100% calc(100% - var(--chamfer-card)),
+    calc(100% - var(--chamfer-card)) 100%,
+    0 100%,
+    0 var(--chamfer-card)
+  );
+  --clip-chamfer-card-bevel: polygon(
+    0 0,
+    calc(100% - var(--chamfer-card)) 0,
+    100% var(--chamfer-card),
+    100% 100%,
+    0 100%
+  );
 }
 
 * {
@@ -494,14 +534,7 @@ div > .wallet-select__note:last-child {
   gap: var(--space-1);
   padding-inline: var(--space-2);
   border: 1px solid var(--color-border-strong);
-  clip-path: polygon(
-    var(--chamfer) 0,
-    100% 0,
-    100% calc(100% - var(--chamfer)),
-    calc(100% - var(--chamfer)) 100%,
-    0 100%,
-    0 var(--chamfer)
-  );
+  clip-path: var(--clip-chamfer);
   background: var(--color-surface-inset);
   color: var(--color-text);
   font-family: var(--font-data);
@@ -1179,14 +1212,7 @@ div > .wallet-select__note:last-child {
   position: absolute;
   inset: 0;
   z-index: -1;
-  clip-path: polygon(
-    var(--chamfer) 0,
-    100% 0,
-    100% calc(100% - var(--chamfer)),
-    calc(100% - var(--chamfer)) 100%,
-    0 100%,
-    0 var(--chamfer)
-  );
+  clip-path: var(--clip-chamfer);
   background: var(--color-surface-raised);
   opacity: 0;
   transition: opacity var(--motion-fast) var(--ease-out);
@@ -1447,6 +1473,8 @@ div > .wallet-select__note:last-child {
 }
 
 .home-hero__copy {
+  /* margin auto absorbs the surplus height: the copy block centers vertically, pushing the proof
+     data band to the hero's bottom (filling the dead zone below the CTA) */
   margin-block: auto;
 }
 
@@ -2579,7 +2607,7 @@ div > .wallet-select__note:last-child {
   align-items: center;
   gap: var(--space-3);
   padding: 0 var(--space-3);
-  clip-path: polygon(0 0, calc(100% - var(--chamfer)) 0, 100% var(--chamfer), 100% 100%, 0 100%);
+  clip-path: var(--clip-chamfer-bevel);
   color: var(--color-text-secondary);
   text-decoration: none;
 }
@@ -2773,7 +2801,7 @@ div > .wallet-select__note:last-child {
   min-block-size: var(--control-height) !important;
   border: 1px solid var(--color-border-strong) !important;
   border-radius: 0 !important;
-  clip-path: polygon(0 0, calc(100% - var(--chamfer)) 0, 100% var(--chamfer), 100% 100%, 0 100%);
+  clip-path: var(--clip-chamfer-bevel);
   background: var(--color-surface-inset) !important;
   color: var(--color-text) !important;
   font-size: var(--text-base) !important;
@@ -2851,8 +2879,6 @@ div > .wallet-select__note:last-child {
   display: grid;
   flex: none;
   place-items: center;
-  inline-size: var(--row-height);
-  block-size: var(--row-height);
   clip-path: polygon(
     0 var(--chamfer),
     var(--chamfer) 0,
@@ -2864,7 +2890,6 @@ div > .wallet-select__note:last-child {
   background: var(--accent-primary);
   color: var(--color-bg);
   font-family: var(--font-display);
-  font-size: var(--text-lg);
   font-weight: var(--font-weight-bold);
 }
 
@@ -2875,7 +2900,7 @@ div > .wallet-select__note:last-child {
   gap: var(--space-2);
   padding-inline: var(--space-2);
   border: 1px solid var(--color-border-strong);
-  clip-path: polygon(0 0, calc(100% - var(--chamfer)) 0, 100% var(--chamfer), 100% 100%, 0 100%);
+  clip-path: var(--clip-chamfer-bevel);
   background: var(--color-surface-inset);
   color: var(--color-text-secondary);
   font-size: var(--text-sm);
@@ -2937,7 +2962,7 @@ div > .wallet-select__note:last-child {
   gap: var(--space-2);
   padding-inline: var(--space-2);
   border: 1px solid var(--color-border-strong);
-  clip-path: polygon(0 0, calc(100% - var(--chamfer)) 0, 100% var(--chamfer), 100% 100%, 0 100%);
+  clip-path: var(--clip-chamfer-bevel);
   background: var(--color-surface-inset);
   color: var(--or-cyan);
   font-size: var(--text-sm);
@@ -2986,15 +3011,10 @@ div > .wallet-select__note:last-child {
 
 /* Read failure (patterns.md §5 error tone): the empty-state language with a danger frame — a
    human reason plus recovery actions, never a result-shaped "no matches" block */
-.empty-state[data-tone='danger'] {
+.empty-state[data-tone='danger'],
+.route-fallback__card[data-tone='danger'] {
   border: 1px solid var(--color-destructive);
-  clip-path: polygon(
-    0 0,
-    calc(100% - var(--chamfer-panel)) 0,
-    100% var(--chamfer-panel),
-    100% 100%,
-    0 100%
-  );
+  clip-path: var(--clip-chamfer-panel);
 }
 
 /* Gate copy is body text: one sentence must not stretch the full panel width */
@@ -3026,18 +3046,7 @@ div > .wallet-select__note:last-child {
 }
 
 /* Error tone (patterns §5: danger frame + human reason + recovery action, no stack
-   traces); the neutral 404 tone stays frameless */
-.route-fallback__card[data-tone='danger'] {
-  border: 1px solid var(--color-destructive);
-  clip-path: polygon(
-    0 0,
-    calc(100% - var(--chamfer-panel)) 0,
-    100% var(--chamfer-panel),
-    100% 100%,
-    0 100%
-  );
-}
-
+   traces); the neutral 404 tone stays frameless (shared frame rule above) */
 .route-fallback__card h1 {
   font-family: var(--font-display);
   font-size: var(--text-xl);
@@ -3663,13 +3672,7 @@ div > .wallet-select__note:last-child {
   margin-block-start: var(--space-4);
   border: 1px solid var(--color-border-signal);
   background: var(--color-surface);
-  clip-path: polygon(
-    0 0,
-    calc(100% - var(--chamfer-panel)) 0,
-    100% var(--chamfer-panel),
-    100% 100%,
-    0 100%
-  );
+  clip-path: var(--clip-chamfer-panel);
 }
 
 /* Header: symbol graphic absolutely positioned left; text
@@ -3875,7 +3878,6 @@ button.verse-identity__spoke-label:hover {
   padding: var(--space-1);
   border: 0;
   background: transparent;
-  color: var(--color-text-secondary);
 }
 
 .verse-share__button svg {
@@ -3952,14 +3954,7 @@ button.verse-identity__spoke-label:hover {
   margin-block-start: var(--space-4);
   padding: var(--space-5);
   border: 1px solid var(--color-border-signal);
-  clip-path: polygon(
-    var(--chamfer-card) 0,
-    100% 0,
-    100% calc(100% - var(--chamfer-card)),
-    calc(100% - var(--chamfer-card)) 100%,
-    0 100%,
-    0 var(--chamfer-card)
-  );
+  clip-path: var(--clip-chamfer-card);
   background: var(--color-surface-kpi);
 }
 
@@ -4030,7 +4025,9 @@ button.verse-identity__spoke-label:hover {
   background: var(--color-disabled-bg);
 }
 
-.progress-meter__track span {
+.progress-meter__track span,
+.claim-card__meter-fill,
+.dao-fund-pop__track span {
   display: block;
   block-size: 100%;
   background: var(--or-cyan);
@@ -4072,13 +4069,7 @@ button.verse-identity__spoke-label:hover {
    whitespace space-2 */
 .stats-panel {
   padding: var(--space-3);
-  clip-path: polygon(
-    0 0,
-    calc(100% - var(--chamfer-panel)) 0,
-    100% var(--chamfer-panel),
-    100% 100%,
-    0 100%
-  );
+  clip-path: var(--clip-chamfer-panel);
 }
 
 .stats-panel .section-heading {
@@ -4123,13 +4114,7 @@ button.verse-identity__spoke-label:hover {
   padding: var(--space-5);
   border: 1px solid var(--color-border-signal);
   background: var(--color-surface);
-  clip-path: polygon(
-    0 0,
-    calc(100% - var(--chamfer-card)) 0,
-    100% var(--chamfer-card),
-    100% 100%,
-    0 100%
-  );
+  clip-path: var(--clip-chamfer-card-bevel);
   justify-items: start;
 }
 
@@ -4196,13 +4181,7 @@ button.verse-identity__spoke-label:hover {
   padding: var(--space-7) var(--space-5);
   border: 1px solid var(--color-border);
   background: var(--color-surface-inset);
-  clip-path: polygon(
-    0 0,
-    calc(100% - var(--chamfer-card)) 0,
-    100% var(--chamfer-card),
-    100% 100%,
-    0 100%
-  );
+  clip-path: var(--clip-chamfer-card-bevel);
 }
 
 .claim-center__empty {
@@ -4227,13 +4206,7 @@ button.verse-identity__spoke-label:hover {
   padding: var(--space-4) var(--space-5);
   border: 1px solid var(--color-border);
   background-color: var(--color-surface-inset);
-  clip-path: polygon(
-    0 0,
-    calc(100% - var(--chamfer-card)) 0,
-    100% var(--chamfer-card),
-    100% 100%,
-    0 100%
-  );
+  clip-path: var(--clip-chamfer-card-bevel);
   transition:
     background-color var(--motion-fast) var(--ease-out),
     border-color var(--motion-fast) var(--ease-out);
@@ -4282,7 +4255,7 @@ button.verse-identity__spoke-label:hover {
   min-block-size: calc(var(--space-4) + var(--space-2));
   padding-inline: var(--space-2);
   border: 1px solid var(--color-border-strong);
-  clip-path: polygon(0 0, calc(100% - var(--chamfer)) 0, 100% var(--chamfer), 100% 100%, 0 100%);
+  clip-path: var(--clip-chamfer-bevel);
   background: var(--color-surface-raised);
   color: var(--or-cyan);
   font-size: var(--text-xs);
@@ -4384,9 +4357,6 @@ button.verse-identity__spoke-label:hover {
   font-size: var(--text-xs);
 }
 
-/* Vesting ledger: hairline-ruled label/value rows under the readout — the unlock meter
-   reads as a labeled instrument (label row + track), claimed-to-date as the cumulative
-   ledger line */
 /* Sweep decision meta (fee-distribution card): hairline ledger rows above the note —
    gray label left, mono value right (the unlock meter's row grammar at note scale) */
 .claim-card__meta {
@@ -4410,7 +4380,15 @@ button.verse-identity__spoke-label:hover {
   gap: var(--space-1);
 }
 
-.dao-fee-label .create-info {
+/* Inline ⊙ in label rows: 12px (`--text-xs`) matches the label's type tier */
+.dao-fee-label .create-info,
+.fee-settle-confirm__dest .create-info,
+.pol-gauge__legend-label .create-info,
+.pol-twin__equation .create-info,
+.pol-twin__desc .create-info,
+.dao-panel__tally-label .create-info,
+.cycle-card__claim-label .create-info,
+.cycle-card__settle .create-info {
   inline-size: var(--text-xs);
   block-size: var(--text-xs);
 }
@@ -4534,11 +4512,6 @@ button.verse-identity__spoke-label:hover {
   white-space: nowrap;
 }
 
-.fee-settle-confirm__dest .create-info {
-  inline-size: var(--text-xs);
-  block-size: var(--text-xs);
-}
-
 /* Fallback rows (no amount readable): destination names only, same rail */
 .fee-settle-confirm__plain-row {
   padding-block: var(--space-2);
@@ -4572,6 +4545,9 @@ button.verse-identity__spoke-label:hover {
   color: var(--or-cyan);
 }
 
+/* Vesting ledger: hairline-ruled label/value rows under the readout — the unlock meter
+   reads as a labeled instrument (label row + track), claimed-to-date as the cumulative
+   ledger line */
 .claim-card__vest {
   display: grid;
   gap: var(--space-3);
@@ -4597,12 +4573,6 @@ button.verse-identity__spoke-label:hover {
   block-size: 3px;
   background: var(--color-border-strong);
   overflow: hidden;
-}
-
-.claim-card__meter-fill {
-  display: block;
-  block-size: 100%;
-  background: var(--or-cyan);
 }
 
 .claim-card__meter-pct {
@@ -4641,7 +4611,7 @@ button.verse-identity__spoke-label:hover {
   min-inline-size: calc(var(--space-4) + var(--space-2));
   padding-inline: var(--space-1);
   border: 1px solid var(--color-border-strong);
-  clip-path: polygon(0 0, calc(100% - var(--chamfer)) 0, 100% var(--chamfer), 100% 100%, 0 100%);
+  clip-path: var(--clip-chamfer-bevel);
   background: var(--color-surface-inset);
   color: var(--or-cyan);
   font-size: var(--text-xs);
@@ -4676,7 +4646,7 @@ button.verse-identity__spoke-label:hover {
   margin: 0;
   padding-inline: var(--space-2);
   border: 1px solid var(--color-border-strong);
-  clip-path: polygon(0 0, calc(100% - var(--chamfer)) 0, 100% var(--chamfer), 100% 100%, 0 100%);
+  clip-path: var(--clip-chamfer-bevel);
   background: var(--color-surface-raised);
   color: var(--color-text-secondary);
   font-size: var(--text-xs);
@@ -4841,14 +4811,7 @@ button.verse-identity__spoke-label:hover {
   background: var(--color-surface-inset);
   position: relative; /* Positioning anchor for the enlarged hit area: button::before uses this
                        pill as its containing block to cover the whole pill */
-  clip-path: polygon(
-    var(--chamfer) 0,
-    100% 0,
-    100% calc(100% - var(--chamfer)),
-    calc(100% - var(--chamfer)) 100%,
-    0 100%,
-    0 var(--chamfer)
-  );
+  clip-path: var(--clip-chamfer);
 }
 
 /* Hover/touch hit area = the whole pill (the trigger sits inside dd — ::before expands,
@@ -4903,7 +4866,7 @@ button.verse-identity__spoke-label:hover {
   border: 1px solid var(--color-border);
   color: var(--or-cyan);
   background: var(--color-surface-inset);
-  clip-path: polygon(0 0, calc(100% - var(--chamfer)) 0, 100% var(--chamfer), 100% 100%, 0 100%);
+  clip-path: var(--clip-chamfer-bevel);
   font-family: var(--font-data);
   font-variant-numeric: tabular-nums;
   flex-wrap: nowrap;
@@ -4979,13 +4942,7 @@ button.verse-identity__spoke-label:hover {
 
 /* Price + CA + granularity buttons on one row: price → CA right next to
    it, granularity buttons flush right */
-.candle-chart__bar {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2) var(--space-3);
-  flex-wrap: wrap;
-}
-
+.candle-chart__bar,
 .candle-chart__row {
   display: flex;
   align-items: center;
@@ -5137,7 +5094,6 @@ button.verse-identity__spoke-label:hover {
   color: var(--color-text-secondary);
 }
 
-/* Swap panel */
 .swap-panel__head {
   display: flex;
   justify-content: space-between;
@@ -5178,7 +5134,7 @@ button.verse-identity__spoke-label:hover {
   border: 1px solid var(--color-border-strong);
   background: var(--color-surface-raised);
   box-shadow: var(--shadow-header);
-  clip-path: polygon(0 0, calc(100% - var(--chamfer)) 0, 100% var(--chamfer), 100% 100%, 0 100%);
+  clip-path: var(--clip-chamfer-bevel);
 }
 
 .swap-settings__row {
@@ -5232,7 +5188,7 @@ button.verse-identity__spoke-label:hover {
   padding-inline: var(--space-2);
   border: 1px solid var(--color-border-strong);
   background: var(--color-surface-inset);
-  clip-path: polygon(0 0, calc(100% - var(--chamfer)) 0, 100% var(--chamfer), 100% 100%, 0 100%);
+  clip-path: var(--clip-chamfer-bevel);
   transition: border-color var(--motion-fast) var(--ease-out);
 }
 
@@ -5348,15 +5304,9 @@ button.verse-identity__spoke-label:hover {
   border: 2px solid var(--or-cyan);
   border-inline-end-color: transparent;
   border-radius: 50%;
-  animation: ui-spin 0.8s linear infinite;
+  animation: tx-spin 0.8s linear infinite;
   /* 12px ≈ the 1rem mono digit height, so baseline-sitting centers it on the digit block;
     negative offsets or middle (x-half-height) sink it below the digit centerline */
-}
-
-@keyframes ui-spin {
-  to {
-    transform: rotate(1turn);
-  }
 }
 
 .swap-panel__token {
@@ -6420,13 +6370,7 @@ button.verse-identity__spoke-label:hover {
     rgba(255, 255, 255, 0.06) 70%,
     transparent
   );
-  clip-path: polygon(
-    0 0,
-    calc(100% - var(--chamfer-panel)) 0,
-    100% var(--chamfer-panel),
-    100% 100%,
-    0 100%
-  );
+  clip-path: var(--clip-chamfer-panel);
 }
 
 .trade-chart::after,
@@ -6589,14 +6533,7 @@ button.verse-identity__spoke-label:hover {
   padding: var(--space-2) var(--space-3);
   border: 1px solid var(--color-border-signal);
   background: var(--color-surface-inset);
-  clip-path: polygon(
-    var(--chamfer-card) 0,
-    100% 0,
-    100% calc(100% - var(--chamfer-card)),
-    calc(100% - var(--chamfer-card)) 100%,
-    0 100%,
-    0 var(--chamfer-card)
-  );
+  clip-path: var(--clip-chamfer-card);
 }
 
 .liquidity-panel__overview dt,
@@ -6629,13 +6566,11 @@ button.verse-identity__spoke-label:hover {
   font-size: var(--text-base);
 }
 
-/* Panels shared */
 .panel-note {
   color: var(--color-text-secondary);
   font-size: var(--text-xs, 0.75rem);
 }
 
-/* Liquidity */
 .liquidity-panel {
   display: grid;
   gap: var(--space-4);
@@ -6701,14 +6636,7 @@ button.verse-identity__spoke-label:hover {
   padding: var(--space-4);
   border: 1px solid var(--color-border);
   background-color: var(--color-surface-inset);
-  clip-path: polygon(
-    var(--chamfer-card) 0,
-    100% 0,
-    100% calc(100% - var(--chamfer-card)),
-    calc(100% - var(--chamfer-card)) 100%,
-    0 100%,
-    0 var(--chamfer-card)
-  );
+  clip-path: var(--clip-chamfer-card);
   transition:
     background-color var(--motion-fast) var(--ease-out),
     border-color var(--motion-fast) var(--ease-out);
@@ -6773,14 +6701,7 @@ button.verse-identity__spoke-label:hover {
   text-shadow: none;
   border: 1px solid var(--color-border-strong);
   background: color-mix(in srgb, var(--color-text-tertiary) 7%, transparent);
-  clip-path: polygon(
-    var(--chamfer) 0,
-    100% 0,
-    100% calc(100% - var(--chamfer)),
-    calc(100% - var(--chamfer)) 100%,
-    0 100%,
-    0 var(--chamfer)
-  );
+  clip-path: var(--clip-chamfer);
 }
 
 .pool-card[data-pool='pol-uasset'] .pool-card__glyph {
@@ -6851,14 +6772,7 @@ button.verse-identity__spoke-label:hover {
   display: inline-flex;
   border: 1px solid var(--color-border-strong);
   background: color-mix(in srgb, var(--color-text-tertiary) 5%, transparent);
-  clip-path: polygon(
-    var(--chamfer) 0,
-    100% 0,
-    100% calc(100% - var(--chamfer)),
-    calc(100% - var(--chamfer)) 100%,
-    0 100%,
-    0 var(--chamfer)
-  );
+  clip-path: var(--clip-chamfer);
 }
 
 .pool-card__face-opt {
@@ -6961,14 +6875,7 @@ button.verse-identity__spoke-label:hover {
   padding: var(--space-4);
   border: 1px solid var(--color-border-signal);
   background: var(--color-surface-inset);
-  clip-path: polygon(
-    var(--chamfer-card) 0,
-    100% 0,
-    100% calc(100% - var(--chamfer-card)),
-    calc(100% - var(--chamfer-card)) 100%,
-    0 100%,
-    0 var(--chamfer-card)
-  );
+  clip-path: var(--clip-chamfer-card);
 }
 
 /* Card head: letter plate + display-face symbol + corner tag */
@@ -6990,14 +6897,7 @@ button.verse-identity__spoke-label:hover {
   color: var(--or-cyan);
   border: 1px solid var(--color-border-signal-strong);
   background: color-mix(in srgb, var(--or-cyan) 6%, transparent);
-  clip-path: polygon(
-    var(--chamfer) 0,
-    100% 0,
-    100% calc(100% - var(--chamfer)),
-    calc(100% - var(--chamfer)) 100%,
-    0 100%,
-    0 var(--chamfer)
-  );
+  clip-path: var(--clip-chamfer);
 }
 
 .pol-glyph--pt {
@@ -7079,14 +6979,7 @@ button.verse-identity__spoke-label:hover {
   padding: var(--space-3);
   border: 1px solid var(--color-border);
   background: var(--color-surface-raised);
-  clip-path: polygon(
-    var(--chamfer) 0,
-    100% 0,
-    100% calc(100% - var(--chamfer)),
-    calc(100% - var(--chamfer)) 100%,
-    0 100%,
-    0 var(--chamfer)
-  );
+  clip-path: var(--clip-chamfer);
 }
 
 .pol-gauge__row {
@@ -7142,11 +7035,6 @@ button.verse-identity__spoke-label:hover {
   color: var(--color-text);
 }
 
-.pol-gauge__legend-label .create-info {
-  inline-size: var(--text-xs);
-  block-size: var(--text-xs);
-}
-
 /* Δ readout plate = KPI chip language (chamfer + cyan tinted border): dt micro-annotation on top,
    trend-colored mono value below;
    pinned to the row head's top-right, decoupled from geometry (even a small gap has room to
@@ -7158,14 +7046,7 @@ button.verse-identity__spoke-label:hover {
   padding: 5px var(--space-2) 4px;
   border: 1px solid color-mix(in srgb, var(--or-cyan) 28%, var(--color-border));
   background: var(--color-surface-raised);
-  clip-path: polygon(
-    var(--chamfer) 0,
-    100% 0,
-    100% calc(100% - var(--chamfer)),
-    calc(100% - var(--chamfer)) 100%,
-    0 100%,
-    0 var(--chamfer)
-  );
+  clip-path: var(--clip-chamfer);
 }
 
 .pol-gauge__readout em {
@@ -7339,14 +7220,7 @@ button.verse-identity__spoke-label:hover {
   color: var(--or-cyan);
   border: 1px solid var(--color-border-signal-strong);
   background: var(--color-surface-inset);
-  clip-path: polygon(
-    var(--chamfer) 0,
-    100% 0,
-    100% calc(100% - var(--chamfer)),
-    calc(100% - var(--chamfer)) 100%,
-    0 100%,
-    0 var(--chamfer)
-  );
+  clip-path: var(--clip-chamfer);
 }
 
 .pol-seam__glyph svg {
@@ -7382,11 +7256,6 @@ button.verse-identity__spoke-label:hover {
   letter-spacing: 0.02em;
 }
 
-.pol-twin__equation .create-info {
-  inline-size: var(--text-xs);
-  block-size: var(--text-xs);
-}
-
 .pol-twin__well {
   display: flex;
   flex-direction: column;
@@ -7394,14 +7263,7 @@ button.verse-identity__spoke-label:hover {
   padding: var(--space-3);
   border: 1px solid var(--color-border);
   background: var(--color-surface-raised);
-  clip-path: polygon(
-    var(--chamfer) 0,
-    100% 0,
-    100% calc(100% - var(--chamfer)),
-    calc(100% - var(--chamfer)) 100%,
-    0 100%,
-    0 var(--chamfer)
-  );
+  clip-path: var(--clip-chamfer);
 }
 
 /* Well group full-width action area: three buttons truly equal width — the
@@ -7504,12 +7366,6 @@ button.verse-identity__spoke-label:hover {
   font-size: var(--text-xs);
 }
 
-/* ⊙ icon same height as the 12px row note, vertically centered (same basis as the gauge legend) */
-.pol-twin__desc .create-info {
-  inline-size: var(--text-xs);
-  block-size: var(--text-xs);
-}
-
 /* Ledger row: label left, multiple legs right (quotation convention); 14px mono guarantees the
    longest two-leg row fits on one line,
    overlong leg groups wrap neatly at the right edge */
@@ -7595,7 +7451,6 @@ button.verse-identity__spoke-label:hover {
   }
 }
 
-/* Yield Vault */
 .vault-panel {
   display: grid;
   gap: var(--space-4);
@@ -7609,11 +7464,6 @@ button.verse-identity__spoke-label:hover {
   gap: var(--space-3);
 }
 
-/* Title row: title left, contract address centered (no VAULT
-   prefix),
-   LIVE ON right-aligned — always one line (title nowrap); on mobile (<30rem) the address joins the
-   title row right-aligned,
-   LIVE ON takes the next line alone */
 /* Title row three-column paradigm shared by vault/dao: title left nowrap, contract address centered
    15px, LIVE ON stacked block
    right-aligned;
@@ -7929,14 +7779,7 @@ button.verse-identity__spoke-label:hover {
   padding: var(--space-4);
   border: 1px solid var(--color-border-signal);
   background: var(--color-surface-inset);
-  clip-path: polygon(
-    var(--chamfer-card) 0,
-    100% 0,
-    100% calc(100% - var(--chamfer-card)),
-    calc(100% - var(--chamfer-card)) 100%,
-    0 100%,
-    0 var(--chamfer-card)
-  );
+  clip-path: var(--clip-chamfer-card);
 }
 
 .vault-card__bar {
@@ -8086,13 +7929,7 @@ button.verse-identity__spoke-label:hover {
   border: 1px solid var(--color-border);
   background: var(--color-surface-inset);
   text-align: center;
-  clip-path: polygon(
-    0 0,
-    calc(100% - var(--chamfer-card)) 0,
-    100% var(--chamfer-card),
-    100% 100%,
-    0 100%
-  );
+  clip-path: var(--clip-chamfer-card-bevel);
 }
 
 .pending-deployment__status {
@@ -8193,11 +8030,6 @@ button.verse-identity__spoke-label:hover {
   display: inline-flex;
   align-items: center;
   gap: var(--space-1);
-}
-
-.dao-panel__tally-label .create-info {
-  inline-size: var(--text-xs);
-  block-size: var(--text-xs);
 }
 
 /* Cactus full logo (mark + wordmark side by side) — the official
@@ -8392,14 +8224,7 @@ button.verse-identity__spoke-label:hover {
   font-family: var(--font-data);
   font-size: 12px;
   text-transform: uppercase;
-  clip-path: polygon(
-    var(--chamfer-card) 0,
-    100% 0,
-    100% calc(100% - var(--chamfer-card)),
-    calc(100% - var(--chamfer-card)) 100%,
-    0 100%,
-    0 var(--chamfer-card)
-  );
+  clip-path: var(--clip-chamfer-card);
 }
 
 .dao-fund-pop__token {
@@ -8441,12 +8266,6 @@ button.verse-identity__spoke-label:hover {
   flex: 1;
   block-size: 2px;
   background: var(--color-border);
-}
-
-.dao-fund-pop__track span {
-  display: block;
-  block-size: 100%;
-  background: var(--or-cyan);
 }
 
 .dao-fund-pop__share em {
@@ -8555,11 +8374,6 @@ button.verse-identity__spoke-label:hover {
   gap: var(--space-1);
 }
 
-.cycle-card__claim-label .create-info {
-  inline-size: var(--text-xs);
-  block-size: var(--text-xs);
-}
-
 .dao-panel__cycles {
   display: grid;
   gap: var(--space-4);
@@ -8577,13 +8391,7 @@ button.verse-identity__spoke-label:hover {
   padding: var(--space-4);
   border: 1px solid var(--color-border);
   background: var(--color-surface);
-  clip-path: polygon(
-    0 0,
-    calc(100% - var(--chamfer-panel)) 0,
-    100% var(--chamfer-panel),
-    100% 100%,
-    0 100%
-  );
+  clip-path: var(--clip-chamfer-panel);
 }
 
 .cycle-card[data-current] {
@@ -8663,16 +8471,8 @@ button.verse-identity__spoke-label:hover {
   letter-spacing: 0.02em;
 }
 
-/* ⊙ bubble after the button shrunk to 12px, matching the button's type tier (the
-   head-finalize same model, moved with the button into the banner) */
-.cycle-card__settle .create-info {
-  inline-size: var(--text-xs);
-  block-size: var(--text-xs);
-}
-
 /* Trigger-settlement button text = panel-subtitle's font tier (600/0.08em/uppercase, 12px) */
 .cycle-card__settle [data-slot='button'] {
-  font-size: 12px;
   font-weight: var(--font-weight-semibold);
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -8698,13 +8498,7 @@ button.verse-identity__spoke-label:hover {
   padding: 10px var(--space-4);
   border: 1px solid var(--color-border-signal-strong);
   background: var(--color-surface-raised);
-  clip-path: polygon(
-    0 0,
-    calc(100% - var(--chamfer-panel)) 0,
-    100% var(--chamfer-panel),
-    100% 100%,
-    0 100%
-  );
+  clip-path: var(--clip-chamfer-panel);
 }
 
 .cycle-card__banner span {
@@ -8793,7 +8587,7 @@ button.verse-identity__spoke-label:hover {
   }
 
   .threshold-panel__intro dl {
-    margin-block: var(--space-2) 0 var(--space-3);
+    margin-block: var(--space-2) var(--space-3);
   }
 
   .threshold-panel__intro dl > div {
@@ -9300,15 +9094,6 @@ button.verse-identity__spoke-label:hover {
 }
 
 @media (max-width: 30rem) {
-  /* —— Participation form: side-by-side two/three columns (half-width ~160px) can't fit the
-        description copy's natural line width, falls back to single column —— */
-  .participation-duo,
-  .participation-trio {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-
-@media (max-width: 30rem) {
   /* —— K-line head price/CA: after wrapping at the narrow tier a right-anchored CA looks
      broken,
      ≤30rem switches to a deterministic two centered rows, not relying on natural wrap; the
@@ -9326,13 +9111,7 @@ button.verse-identity__spoke-label:hover {
 
 .workbench-primary {
   padding: var(--space-4);
-  clip-path: polygon(
-    0 0,
-    calc(100% - var(--chamfer-panel)) 0,
-    100% var(--chamfer-panel),
-    100% 100%,
-    0 100%
-  );
+  clip-path: var(--clip-chamfer-panel);
 }
 
 /* Participation card top whitespace tightened further (16→8px), the other
@@ -9486,31 +9265,6 @@ button.verse-identity__spoke-label:hover {
   background: var(--color-surface-inset);
   color: var(--color-text-secondary);
   font-family: var(--font-data);
-}
-
-[data-slot='slider'] {
-  min-block-size: var(--control-height);
-  display: flex;
-  align-items: center;
-}
-
-[data-slot='slider-track'] {
-  block-size: var(--space-2) !important;
-  border-radius: 0 !important;
-  background: var(--color-disabled-bg) !important;
-}
-
-[data-slot='slider-range'] {
-  background: var(--accent-primary) !important;
-}
-
-[data-slot='slider-thumb'] {
-  inline-size: var(--space-4) !important;
-  block-size: var(--space-4) !important;
-  border: 1px solid var(--or-cyan) !important;
-  border-radius: 0 !important;
-  background: var(--color-bg) !important;
-  rotate: 45deg;
 }
 
 .participation-review {
@@ -10073,7 +9827,7 @@ button.verse-identity__spoke-label:hover {
   inline-size: calc(var(--space-8) * 2.5);
   aspect-ratio: 1;
   border: 1px solid var(--color-border-strong);
-  clip-path: polygon(0 0, calc(100% - var(--chamfer)) 0, 100% var(--chamfer), 100% 100%, 0 100%);
+  clip-path: var(--clip-chamfer-bevel);
   background: var(--color-surface-inset);
   color: var(--color-text-tertiary);
   font-size: var(--text-xs);
@@ -10330,7 +10084,7 @@ button.verse-identity__spoke-label:hover {
   gap: var(--space-2);
   padding: var(--space-2);
   border: 1px solid var(--color-border-strong);
-  clip-path: polygon(0 0, calc(100% - var(--chamfer)) 0, 100% var(--chamfer), 100% 100%, 0 100%);
+  clip-path: var(--clip-chamfer-bevel);
 }
 
 .create-disclosure__trigger {
@@ -10387,7 +10141,7 @@ button.verse-identity__spoke-label:hover {
   gap: var(--space-2);
   padding: var(--space-2);
   border: 1px solid var(--color-border-strong);
-  clip-path: polygon(0 0, calc(100% - var(--chamfer)) 0, 100% var(--chamfer), 100% 100%, 0 100%);
+  clip-path: var(--clip-chamfer-bevel);
   background: var(--color-surface-inset);
   cursor: text;
   transition: border-color var(--motion-fast) var(--ease-out);
@@ -10706,13 +10460,7 @@ button.verse-identity__spoke-label:hover {
   gap: var(--space-3);
   padding: var(--space-4);
   border-block-start: var(--line-accent) solid var(--accent-primary);
-  clip-path: polygon(
-    0 0,
-    calc(100% - var(--chamfer-panel)) 0,
-    100% var(--chamfer-panel),
-    100% 100%,
-    0 100%
-  );
+  clip-path: var(--clip-chamfer-panel);
 }
 
 /* Icon + title on one row */
@@ -10784,10 +10532,6 @@ button.verse-identity__spoke-label:hover {
     gap: var(--space-6);
   }
 
-  .product-shell {
-    grid-template-columns: calc(var(--space-8) * 3) minmax(0, 1fr);
-  }
-
   .verse-workbench {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -10809,11 +10553,6 @@ button.verse-identity__spoke-label:hover {
     min-block-size: auto;
     gap: var(--space-7);
     padding-block: var(--space-8);
-  }
-
-  .home-hero__copy {
-    max-inline-size: calc(var(--space-8) * 11);
-    padding-block-start: 0;
   }
 
   .home-section {
@@ -10883,18 +10622,6 @@ button.verse-identity__spoke-label:hover {
     .wallet-control tier below (coupled with width) */
   .product-topbar .wallet-control {
     min-inline-size: var(--control-height);
-  }
-
-  /* Three buttons equally spaced (the spacing between the
-    three buttons must be equal) —
-    the right push moves from the actions area to the chain button (the margin-auto elastic gap moves
-    between brand and chain button), the gaps between chain|language|wallet
-    all consume the topbar's gap (space-2); the wallet remains the last flex item against the padding
-    edge,
-    the signature line anchor alignment unaffected */
-  .product-topbar__actions {
-    flex-wrap: nowrap;
-    gap: var(--space-2);
   }
 
   .chain-dialog__trigger {
@@ -11045,13 +10772,6 @@ button.verse-identity__spoke-label:hover {
     display: block;
   }
 
-  /* Padding stays on the all-tier space-2: space-3 here left the
-    connected address a 104px budget against its ~106px width — the original
-    knife-edge double-ellipsis geometry */
-  .marketing-header .wallet-control {
-    padding-inline: var(--space-2) !important;
-  }
-
   .marketing-header .wallet-control__label-full,
   .product-topbar .wallet-control__label-full {
     display: none;
@@ -11090,12 +10810,6 @@ button.verse-identity__spoke-label:hover {
     margin-block-end: var(--space-2);
   }
 
-  .home-hero__copy {
-    /* margin auto absorbs the surplus height: the copy block centers vertically, pushing the proof
-      data band to the hero's bottom (filling the dead zone below the CTA) */
-    margin-block: auto;
-  }
-
   .home-hero__sub {
     font-size: var(--text-md);
   }
@@ -11121,10 +10835,6 @@ button.verse-identity__spoke-label:hover {
 
   .home-final-cta__actions [data-slot='button'] {
     flex: 1 1 100%;
-  }
-
-  .home-section {
-    padding-block: var(--space-8);
   }
 
   .home-engine-strip {
@@ -11221,6 +10931,8 @@ button.verse-identity__spoke-label:hover {
     flex-direction: column;
   }
 
+  /* —— Participation form: side-by-side two/three columns (half-width ~160px) can't fit the
+        description copy's natural line width, falls back to single column —— */
   .participation-duo,
   .participation-trio {
     grid-template-columns: 1fr;
@@ -11235,7 +10947,6 @@ button.verse-identity__spoke-label:hover {
   }
 }
 
-/* Memeverse discovery */
 .discovery-intro {
   display: flex;
   align-items: end;
@@ -11297,10 +11008,6 @@ button.verse-identity__spoke-label:hover {
 
 .lifecycle-tabs a[data-stage='unlocked'] {
   --stage-color: var(--or-cyan);
-}
-
-.lifecycle-tabs a[data-stage='refund'] {
-  --stage-color: var(--color-warning);
 }
 
 .lifecycle-tabs a::after {
@@ -11452,14 +11159,7 @@ button.verse-identity__spoke-label:hover {
   padding: var(--space-2) var(--space-3);
   border: 1px solid var(--color-border-signal);
   background: var(--color-surface-inset);
-  clip-path: polygon(
-    var(--chamfer-card) 0,
-    100% 0,
-    100% calc(100% - var(--chamfer-card)),
-    calc(100% - var(--chamfer-card)) 100%,
-    0 100%,
-    0 var(--chamfer-card)
-  );
+  clip-path: var(--clip-chamfer-card);
   text-decoration: none;
 }
 
@@ -11687,13 +11387,7 @@ button.verse-identity__spoke-label:hover {
   padding: var(--space-4);
   border: 1px solid var(--color-border-strong);
   background: var(--color-surface);
-  clip-path: polygon(
-    0 0,
-    calc(100% - var(--chamfer-panel)) 0,
-    100% var(--chamfer-panel),
-    100% 100%,
-    0 100%
-  );
+  clip-path: var(--clip-chamfer-panel);
   /* Card width containerized: auto-fit column count lets card width drift
     with the viewport
     (1280 three columns = 329px, actually narrower than 390 single column = 364px) — viewport
@@ -11886,9 +11580,6 @@ button.pf-action__link {
   font-size: var(--text-sm);
   cursor: pointer;
 }
-
-/* Nameplate whole row at text-sm — carried by the
-   .pf-panel__bar base class (count included) */
 
 /* Rows' top/bottom margins zeroed (rows must align with the header with no blank
    space in between):
@@ -12719,14 +12410,7 @@ button.pf-action__link {
   padding: var(--space-1);
   border: 1px solid var(--color-border-signal);
   background: var(--color-surface-inset);
-  clip-path: polygon(
-    var(--chamfer) 0,
-    100% 0,
-    100% calc(100% - var(--chamfer)),
-    calc(100% - var(--chamfer)) 100%,
-    0 100%,
-    0 var(--chamfer)
-  );
+  clip-path: var(--clip-chamfer);
 }
 
 .pf-positions__filter a,
@@ -12941,9 +12625,6 @@ button.pf-action__link {
   border: 1px solid var(--color-border);
 }
 
-/* Omnichain allocation mini-bar: chain composition of the row's priced total (flexGrow
-   weights, 2px seams); segments are ink-monochrome, the logo legend carries the chain
-   identity */
 /* Chain switcher (multi-chain drawers): one card, the tabs swap the chain's
    content. Selected tab = the cyan selection line (青=功能/选择). The panes stack in ONE
    grid cell with visibility swap — the card's height is always the TALLEST chain's
@@ -13128,7 +12809,6 @@ button.pf-action__link {
   font-size: var(--text-xs);
   line-height: 22px;
   cursor: pointer;
-  flex-shrink: 0;
   transition:
     background-color var(--motion-fast) var(--ease-out),
     border-color var(--motion-fast) var(--ease-out);
@@ -13223,14 +12903,7 @@ button.pf-action__link {
   block-size: 40px;
   border: 1px solid var(--color-border-signal);
   background: var(--color-surface-inset);
-  clip-path: polygon(
-    var(--chamfer) 0,
-    100% 0,
-    100% calc(100% - var(--chamfer)),
-    calc(100% - var(--chamfer)) 100%,
-    0 100%,
-    0 var(--chamfer)
-  );
+  clip-path: var(--clip-chamfer);
 }
 
 .pf-participation-row__glyph {
@@ -13769,13 +13442,7 @@ button.pf-action__link {
   cursor: pointer;
   overflow: hidden;
   border: 1px solid var(--color-border-signal);
-  clip-path: polygon(
-    0 0,
-    calc(100% - var(--chamfer-panel)) 0,
-    100% var(--chamfer-panel),
-    100% 100%,
-    0 100%
-  );
+  clip-path: var(--clip-chamfer-panel);
   background: var(--color-surface);
   color: var(--color-text);
   transition:
@@ -14046,7 +13713,7 @@ button.pf-action__link {
   margin-block-start: var(--space-4);
   padding: var(--space-3) var(--space-4);
   border: 1px solid color-mix(in srgb, var(--stage-color) 26%, var(--color-border));
-  clip-path: polygon(0 0, calc(100% - var(--chamfer)) 0, 100% var(--chamfer), 100% 100%, 0 100%);
+  clip-path: var(--clip-chamfer-bevel);
   background: color-mix(in srgb, var(--stage-color) 5%, var(--color-surface-inset));
 }
 
@@ -14243,12 +13910,6 @@ button.pf-action__link {
 }
 
 @media (max-width: 68rem) {
-  .lifecycle-tabs {
-    /* Three tabs equally split, shrinking to fit the viewport; narrow screens do not
-      horizontal-scroll-crop */
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-
   .discovery-tools {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -14602,13 +14263,6 @@ button.pf-action__link {
 .ref-pending .pf-claim-row:hover {
   background: transparent;
   box-shadow: none;
-}
-
-/* Pending rows have no hover effect: the base class's hover and the old
-   inset highlight bar fully
-   neutralized — the row is a read-only ledger (Claim always disabled), no interaction to foreshadow */
-.ref-pending .pf-claim-row:hover::before {
-  content: none;
 }
 
 /* Stats cluster: cells inside the panel divided by hairlines; all values on one --text-base
@@ -15433,15 +15087,7 @@ button.pf-action__link {
    bottom padding kept */
 @media (max-width: 20rem) {
   .ref-pending .pf-claim-row {
-    grid-template-columns: auto minmax(0, 1fr) auto;
-    grid-template-areas:
-      'icon id amount'
-      'actions actions actions';
     align-items: start;
-  }
-
-  .ref-pending .pf-claim-row__actions {
-    grid-area: actions;
   }
 }
 
@@ -16400,14 +16046,7 @@ button.pf-action__link {
   padding: 0;
   border: 1px solid var(--color-border-signal-strong);
   background: var(--color-surface-inset);
-  clip-path: polygon(
-    var(--chamfer) 0,
-    100% 0,
-    100% calc(100% - var(--chamfer)),
-    calc(100% - var(--chamfer)) 100%,
-    0 100%,
-    0 var(--chamfer)
-  );
+  clip-path: var(--clip-chamfer);
   color: var(--color-text);
   font: inherit;
   cursor: pointer;
@@ -16527,14 +16166,7 @@ button.pf-action__link {
   padding: var(--space-2) var(--space-3);
   border: 1px solid var(--color-success);
   background: var(--color-surface-notice);
-  clip-path: polygon(
-    var(--chamfer) 0,
-    100% 0,
-    100% calc(100% - var(--chamfer)),
-    calc(100% - var(--chamfer)) 100%,
-    0 100%,
-    0 var(--chamfer)
-  );
+  clip-path: var(--clip-chamfer);
   color: var(--color-text);
   font-size: var(--text-sm);
 }

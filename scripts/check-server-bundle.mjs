@@ -14,7 +14,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 /** Names/literals that must never appear in shipped client code. */
-export const FORBIDDEN_MARKERS = [
+const FORBIDDEN_MARKERS = [
   'DATABASE_URL',
   'PGPASSWORD',
   'PGDATABASE',

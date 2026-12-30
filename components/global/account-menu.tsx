@@ -161,5 +161,3 @@ export function AccountMenu({
     </>
   )
 }
-
-export { AccountPlaceholder } from './account-placeholder'

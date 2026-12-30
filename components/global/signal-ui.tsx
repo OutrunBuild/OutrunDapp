@@ -26,7 +26,7 @@ export function formatAmount(value: number, locale: Locale, compact = false) {
   return compact ? withTierSpace(formatted) : formatted
 }
 
-/** Claim-card compact amounts: fixed K/M/B tiers with 3 decimals once the value reaches
+/** Claim-card compact amounts: fixed K/M/B/T tiers with 3 decimals once the value reaches
  *  1,000 — the same fixed-tier convention as formatMarketCap (Intl compact would render
  *  zh as 万/亿, which the site's number convention forbids); below 1,000 the value keeps
  *  the standard formatAmount path (a K/M/B tier cannot represent 17.33 without going 0.017M) */
@@ -51,10 +51,11 @@ export function formatHex(value: string, head = 6, tail = 4) {
   return `${value.slice(0, head)}…${value.slice(-tail)}`
 }
 
-/** Fixed K/M/B tier ladder, largest first — the one table behind every compact figure
+/** Fixed K/M/B/T tier ladder, largest first — the one table behind every compact figure
  *  (formatMarketCap / formatCount / formatCompactAmount). Intl's own compact notation is
  *  not used: zh-CN would emit CJK large-number units (万/亿), which the site forbids. */
 const TIERS: Array<[suffix: string, scale: number]> = [
+  ['T', 1_000_000_000_000],
   ['B', 1_000_000_000],
   ['M', 1_000_000],
   ['K', 1_000],
@@ -75,7 +76,7 @@ function formatTiered(value: number, fractionDigits: number) {
   return `${(value / scale).toFixed(fractionDigits)}\u2009${suffix}`
 }
 
-/** Compact market-cap format: fixed B/M/K abbreviations + two decimals; no locale-based
+/** Compact market-cap format: fixed T/B/M/K abbreviations + two decimals; no locale-based
  *  conversion to zh-style large-number units */
 export function formatMarketCap(value: number) {
   return formatTiered(value, 2)
@@ -135,6 +136,15 @@ export function formatCountdown(remainingMs: number, locale: Locale): string {
   }
   const minutesLeft = left <= 0 ? 0 : Math.max(1, minutes)
   return t.countdownM.replace('{minutes}', String(minutesLeft))
+}
+
+/** Deadline urgency tone shared by countdown CTAs and cards: <72h warning, <24h danger,
+ *  else normal (null = no deadline → normal). Tone is data (the date is near), never glow. */
+export function deadlineTone(remainingMs: number | null): 'danger' | 'warning' | 'normal' {
+  if (remainingMs == null) return 'normal'
+  if (remainingMs < 24 * 3_600_000) return 'danger'
+  if (remainingMs < 72 * 3_600_000) return 'warning'
+  return 'normal'
 }
 
 export function StageBadge({ stage, locale }: { stage: VerseStage; locale: Locale }) {

@@ -73,7 +73,6 @@ describe('assembleFlashQuote', () => {
       flashZeroForOne: false,
       wrapperZeroForOne: true,
     });
-    expect(quote?.uAssetIn).toBe(200n);
     expect(quote?.uAssetMax).toBe(201n);
     expect(quote?.polCost).toBe(100n);
     expect(quote?.maxPolIn).toBe(101n);
@@ -96,7 +95,6 @@ describe('assembleFlashQuote', () => {
       flashZeroForOne: false,
       wrapperZeroForOne: true,
     });
-    expect(quote?.uAssetOut).toBe(100n);
     expect(quote?.uAssetMin).toBe(99n);
     expect(quote?.polOut).toBe(600n);
     expect(quote?.minPolOut).toBe(597n);

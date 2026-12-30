@@ -115,7 +115,7 @@ export function sanitizeViolations(
     const candidate = kind === 'reporting-api' && isRecord(item.body) ? item.body : item;
     const documentURL = stripUrl(field(candidate, 'documentURL', 'document-uri'));
     if (origin && !sameOrigin(documentURL, origin)) return [];
-    return [toViolation(kind, item)];
+    return [toViolation(candidate, documentURL)];
   });
 }
 
@@ -145,12 +145,7 @@ function sameOrigin(url: string, origin: string): boolean {
   }
 }
 
-function toViolation(
-  kind: CspReportBody['kind'],
-  item: Record<string, unknown>,
-): ForwardedViolation {
-  const body = kind === 'reporting-api' && isRecord(item.body) ? item.body : item;
-  const documentURL = stripUrl(field(body, 'documentURL', 'document-uri'));
+function toViolation(body: Record<string, unknown>, documentURL: string): ForwardedViolation {
   return {
     age: 0,
     type: 'csp-violation',

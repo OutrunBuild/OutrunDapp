@@ -53,10 +53,6 @@ function StatChip({
   )
 }
 
-/** Splits a formatted price into integer + decimal spans. Price=PriceValue, the DOM
- *  side of the market scope:
- *  ≥1 → two decimals, <1 → six significant digits with trailing zeros trimmed, ≥4 leading zeros
- *  marked with a subscript zero — reads the "price level" without precision noise */
 function SplitPrice({ price }: { price: number }) {
   return (
     <>

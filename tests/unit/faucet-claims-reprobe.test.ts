@@ -6,11 +6,12 @@
 // claim lands. The mocked request mirrors those staging semantics (resolves immediately,
 // hands the options back), and the test drives the outcome callback the way the confirm
 // dialog's execute does.
+import { faucetFixture, psmSwapMock } from '../support/faucet';
 import { createElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
-import type { Faucet, Locale } from '@/lib/data/site-data';
+import type { Locale } from '@/lib/data/site-data';
 import { FaucetClaims } from '../../components/faucet/faucet-claims';
 
 const EOA = '0x00000000000000000000000000000000000000cc';
@@ -20,6 +21,8 @@ const state = vi.hoisted(() => ({
   storageFails: false,
   lastClaimedSec: 0n,
   probeReads: 0,
+  address: '0x00000000000000000000000000000000000000cc' as string,
+  pageChainId: 11155111 as number,
   capturedOutcome: null as ((outcome: string) => void) | null,
   tx: {
     active: false,
@@ -97,7 +100,7 @@ vi.mock('@/components/global/use-account-center', () => ({
   useAccountCenter: () => ({
     source: 'real',
     connected: true,
-    address: EOA,
+    address: state.address,
     switchChainAction: () => undefined,
     connectAction: () => undefined,
   }),
@@ -105,7 +108,7 @@ vi.mock('@/components/global/use-account-center', () => ({
 
 // The probe's chain scope is the page chain (execution twin); the wallet follows silently.
 vi.mock('@/components/global/page-chain-provider', () => ({
-  usePageChain: () => ({ pageChainId: 11155111, setPageChain: vi.fn() }),
+  usePageChain: () => ({ pageChainId: state.pageChainId, setPageChain: vi.fn() }),
 }));
 
 vi.mock('@/components/global/use-tx-center', () => ({
@@ -114,45 +117,11 @@ vi.mock('@/components/global/use-tx-center', () => ({
 }));
 
 vi.mock('@/components/global/use-psm-swap', () => ({
-  usePsmSwap: () => ({
-    center: {
-      source: 'real',
-      connected: true,
-      address: EOA,
-      chainId: 11155111,
-      chainSupported: true,
-    },
-    connected: true,
-    toggle: () => undefined,
-    tx: state.tx,
-    executionReady: true,
-    start: vi.fn(),
-    resolving: false,
-    resolveFailed: false,
-    walletUnsupported: false,
-    executionFailed: false,
-    confirm: {
-      open: false,
-      preparing: false,
-      pendingSpec: null,
-      running: false,
-      invalid: false,
-      gasEditing: false,
-      gasQuote: {
-        ready: false,
-        settled: false,
-        wallet: null,
-        invalid: false,
-        rowValue: '—',
-        rowUsd: null,
-      },
-      enterGas: () => undefined,
-      leaveGas: () => undefined,
-      request: async () => undefined,
-      execute: async () => undefined,
-      reset: () => undefined,
-    },
-  }),
+  usePsmSwap: () =>
+    psmSwapMock({
+      tx: state.tx,
+      start: vi.fn(),
+    }),
 }));
 
 vi.mock('@/lib/web3/active-provider', () => ({
@@ -164,30 +133,12 @@ vi.mock('@/components/global/use-tx-success', () => ({
   useTxSuccessGate: () => ({ successOpen: false, setSuccessOpen: () => undefined, receipt: null }),
 }));
 
-const FAUCET: Faucet = {
-  chainId: 11155111,
-  chainName: 'Ethereum Sepolia',
-  tokens: [
-    { symbol: 'USDC', name: 'Mock USDC', dailyLimit: 1_000_000, cooldownRemainingMs: null },
-    { symbol: 'sUSDS', name: 'Mock sUSDS', dailyLimit: 1_000_000, cooldownRemainingMs: null },
-    { symbol: 'aUSDC', name: 'Mock aUSDC', dailyLimit: 1_000_000, cooldownRemainingMs: null },
-  ],
-  swap: {
-    uAssetSymbol: 'UUSD',
-    reserveSymbol: 'USDC',
-    feeIn: 0.001,
-    feeOut: 0.001,
-    feeInWad: '1000000000000000',
-    feeOutWad: '1000000000000000',
-    headroom: 999,
-    myUAsset: 50,
-    myReserve: 120,
-  },
-};
+const FAUCET = faucetFixture();
 
 function renderClaims() {
   render(createElement(FaucetClaims, { locale: 'en' as Locale, faucet: FAUCET }));
 }
+const claimsElement = () => createElement(FaucetClaims, { locale: 'en' as Locale, faucet: FAUCET });
 
 const claimButtons = () => screen.getAllByRole('button', { name: 'Claim' }) as HTMLButtonElement[];
 
@@ -202,6 +153,8 @@ beforeEach(() => {
   state.storageFails = false;
   state.lastClaimedSec = 0n;
   state.probeReads = 0;
+  state.address = EOA;
+  state.pageChainId = 11155111;
   state.capturedOutcome = null;
 });
 
@@ -242,6 +195,37 @@ describe('FaucetClaims post-claim re-probe timing', () => {
     expect(screen.getAllByText('Ready')).toHaveLength(3);
   });
 
+  it('writes an optimistic cooldown when the post-claim read lags back to zero', async () => {
+    renderClaims();
+    await waitFor(() => expect(screen.getAllByText('Ready')).toHaveLength(3));
+
+    fireEvent.click(claimButtons()[0]!);
+    await waitFor(() => expect(state.capturedOutcome).not.toBeNull());
+    // The wallet confirms, but a lagging block still reports lastClaimed = 0.
+    state.lastClaimedSec = 0n;
+    await settle('confirmed');
+    await waitFor(() => expect(state.probeReads).toBe(4));
+    // pages.md:62: optimistic now+24h wins over the stale zero — cooling and locked.
+    await waitFor(() => expect(screen.getByText(/Ready in 2[34]h/)).toBeDefined());
+    expect(claimButtons()[0]!.disabled).toBe(true);
+    expect(screen.getAllByText('Ready')).toHaveLength(2);
+  });
+
+  it('merges a lagging pre-claim lastClaimed monotonically (never regresses to Ready)', async () => {
+    state.lastClaimedSec = BigInt(Math.floor(Date.now() / 1000) - 25 * 3600);
+    renderClaims();
+    await waitFor(() => expect(screen.getAllByText('Ready')).toHaveLength(3));
+
+    fireEvent.click(claimButtons()[0]!);
+    await waitFor(() => expect(state.capturedOutcome).not.toBeNull());
+    // The re-read still returns the old pre-claim timestamp.
+    await settle('confirmed');
+    await waitFor(() => expect(state.probeReads).toBe(4));
+    await waitFor(() => expect(screen.getByText(/Ready in 2[34]h/)).toBeDefined());
+    expect(claimButtons()[0]!.disabled).toBe(true);
+    expect(screen.getAllByText('Ready')).toHaveLength(2);
+  });
+
   it('a failed post-claim re-probe never overwrites the landed value (no degrade flag)', async () => {
     renderClaims();
     await waitFor(() => expect(screen.getAllByText('Ready')).toHaveLength(3));
@@ -250,10 +234,34 @@ describe('FaucetClaims post-claim re-probe timing', () => {
     fireEvent.click(claimButtons()[0]!);
     await waitFor(() => expect(state.capturedOutcome).not.toBeNull());
     await settle('confirmed');
-    // The re-probe ran and failed: the row keeps its landed value and the degrade flag
-    // must not surface over it.
+    // The re-probe ran and failed: the touched row keeps its landed (optimistic) cooldown
+    // and the degrade flag must not surface over it; the untouched rows stay Ready.
     await waitFor(() => expect(state.probeReads).toBe(4));
-    expect(screen.getAllByText('Ready')).toHaveLength(3);
+    expect(screen.getByText(/Ready in 2[34]h/)).toBeDefined();
+    expect(screen.getAllByText('Ready')).toHaveLength(2);
+    expect(claimButtons()[0]!.disabled).toBe(true);
     expect(screen.queryByText('Failed to read claim status.')).toBeNull();
+  });
+
+  it('ignores a pending claim outcome after the account switches', async () => {
+    const view = render(claimsElement());
+    await waitFor(() => expect(screen.getAllByText('Ready')).toHaveLength(3));
+    expect(state.probeReads).toBe(3);
+
+    fireEvent.click(claimButtons()[0]!);
+    await waitFor(() => expect(state.capturedOutcome).not.toBeNull());
+
+    // A different wallet connects while the first claim's outcome is still pending.
+    state.address = '0x00000000000000000000000000000000000000dd';
+    view.rerender(claimsElement());
+    await waitFor(() => expect(state.probeReads).toBe(6));
+    await waitFor(() => expect(screen.getAllByText('Ready')).toHaveLength(3));
+
+    await settle('confirmed');
+    // The late outcome belongs to the previous account: the new rows stay Ready and no
+    // re-read runs against the new account.
+    expect(state.probeReads).toBe(6);
+    expect(screen.getAllByText('Ready')).toHaveLength(3);
+    expect(claimButtons()[0]!.disabled).toBe(false);
   });
 });

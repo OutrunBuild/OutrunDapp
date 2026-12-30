@@ -1,11 +1,17 @@
-// Domain view types consumed by pages and components. Pure types: no runtime code, no data
-// source. The onchain adapter produces these shapes; every page imports them from here (or
-// through the site-data facade) so a display rule can never drift between readers.
+// Domain view types consumed by pages and components, plus the shared symbol→USD-feed rule so
+// the server adapter and the browser scan price uAssets identically. No data source, no reads.
+// The onchain adapter produces these shapes; every page imports them from here (or through the
+// site-data facade) so a display rule can never drift between readers.
 import type { StakingApr } from './staking-apr';
 import type { SourceRecord } from './view-models';
 import type { VerseStage } from './types';
 
 export type { StakingApr, StakingAprValue, StakingAprWindow } from './staking-apr';
+export {
+  NATIVE_USD_FEED_CHAIN,
+  uAssetUsdFeedChain,
+  hasConfiguredUsdFeed,
+} from '@/lib/web3/asset-usd';
 
 export type Market = SourceRecord & {
   verseId: string;
@@ -448,10 +454,7 @@ export type PortfolioAction = {
   deadline: string | null;
   /** Milliseconds remaining from the snapshot anchor to the deadline (null=no deadline; non-null remaining ms=limited-window item, null=do-anytime item) */
   remainingMs: number | null;
-  /**
-   * Amount anchor (sample convention): refund=total participation (uAsset); protection=genesis principal
-   * (PT balance + POL balance×uAssetPerPol); incentive=native claimable
-   */
+  /** Genesis principal (uAsset) shown on the protection reminder card. */
   amount: number | null;
 };
 
@@ -473,8 +476,8 @@ export type ParticipationChainPosition = {
     yt: number;
     claimableYt: number | null;
   } | null;
-  /** Memecoin voucher balance (18 decimals) */
-  memecoinBalance: number;
+  /** Memecoin voucher balance (18 decimals); null = the balance read failed (never 0) */
+  memecoinBalance: number | null;
   /** uAsset-denominated subtotal of every priced leg on this chain (partial sums) */
   valueUAsset: number | null;
   entitlements: {

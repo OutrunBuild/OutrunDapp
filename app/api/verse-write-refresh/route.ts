@@ -22,15 +22,17 @@ const runs = new Map<string, { run: Promise<void>; settledAt: number }>();
 
 /** Keep the map bounded with O(1) typical work: only evict when a new key would exceed the cap,
  *  dropping the oldest settled entry (in-flight entries are never dropped, so duplicate POSTs
- *  still coalesce). Expired entries need no eager sweep — hits treat them as absent and the
- *  entry is overwritten when that verse runs again. */
-function pruneRuns(): void {
-  if (runs.size < MAX_RUNS) return;
+ *  still coalesce). Returns false when the map is full of in-flight entries so the caller skips
+ *  caching the overflow run instead of exceeding the cap. Expired entries need no eager sweep —
+ *  hits treat them as absent and the entry is overwritten when that verse runs again. */
+function pruneRuns(): boolean {
+  if (runs.size < MAX_RUNS) return true;
   for (const [key, entry] of runs) {
     if (entry.settledAt === 0) continue;
     runs.delete(key);
-    return;
+    return true;
   }
+  return false;
 }
 
 async function runRefreshOnce(key: string, input: Parameters<typeof refreshVerseAfterWrite>[0]) {
@@ -40,13 +42,16 @@ async function runRefreshOnce(key: string, input: Parameters<typeof refreshVerse
     await hit.run;
     return true;
   }
-  if (!runs.has(key)) pruneRuns();
+  const track = runs.has(key) || pruneRuns();
   const run = refreshVerseAfterWrite(input).finally(() => {
+    if (!track) return;
     const current = runs.get(key);
     if (current?.run === run) current.settledAt = Date.now();
   });
-  runs.delete(key);
-  runs.set(key, { run, settledAt: 0 });
+  if (track) {
+    runs.delete(key);
+    runs.set(key, { run, settledAt: 0 });
+  }
   await run;
   return false;
 }

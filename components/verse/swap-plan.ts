@@ -58,7 +58,7 @@ export type SwapPlanInput = {
 
 export type SwapPlan = {
   target: Hex
-  functionName: 'swap' | 'swapExactInToReserve' | 'mint'
+  functionName: 'swap' | 'swapExactInToReserve'
   action: BatchExecution
   preActions: BatchExecution[]
   approvals: BatchExecution[]

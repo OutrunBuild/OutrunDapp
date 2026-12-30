@@ -1,4 +1,4 @@
-import type { SVGProps } from 'react'
+import type { ImgHTMLAttributes } from 'react'
 
 // Token asset identity icons (sUSDS/aUSDC serve the /faucet claim rows):
 // - uAsset family (UUSD/UETH/UBNB; prefix matching also matches the Credit-variant
@@ -51,23 +51,47 @@ export function SourceIconMark({
   symbol,
   size = 20,
   alt,
+  style,
   ...props
-}: SVGProps<HTMLElement> & { symbol: string; size?: number; alt?: string }) {
+}: ImgHTMLAttributes<HTMLImageElement> & { symbol: string; size?: number; alt?: string }) {
   const src = SOURCE_ICON[symbol]
-  if (!src) return <TokenIconMark symbol={symbol} size={size} alt={alt} {...props} />
+  if (!src) return <TokenIconMark symbol={symbol} size={size} alt={alt} style={style} {...props} />
   // Block size only: logo lockups are wider than tall, the img keeps its own aspect ratio
-  const style = { blockSize: size, ...props.style }
-  return <img src={src} alt={alt ?? ''} style={style} className={props.className} />
+  const mergedStyle = { blockSize: size, ...style }
+  return <img {...props} src={src} alt={alt ?? ''} style={mergedStyle} />
+}
+
+/** Token icon with a direct-child 2-char fallback badge when no known mark exists */
+export function TokenGlyph({
+  symbol,
+  size = 28,
+  fallback,
+  fallbackClassName = 'token-select__badge',
+}: {
+  symbol: string
+  size?: number
+  fallback?: string
+  fallbackClassName?: string
+}) {
+  if (hasTokenIcon(symbol)) {
+    return <TokenIconMark symbol={symbol} size={size} aria-hidden="true" />
+  }
+  return (
+    <span className={fallbackClassName} aria-hidden="true">
+      {fallback ?? symbol.slice(0, 2)}
+    </span>
+  )
 }
 
 export function TokenIconMark({
   symbol,
   size = 20,
   alt,
+  style,
   ...props
-}: SVGProps<HTMLElement> & { symbol: string; size?: number; alt?: string }) {
+}: ImgHTMLAttributes<HTMLImageElement> & { symbol: string; size?: number; alt?: string }) {
   const hit = Object.entries(TOKEN_ICON).find(([prefix]) => symbol.startsWith(prefix))
   if (!hit) return null
-  const style = { inlineSize: size, blockSize: size, ...props.style }
-  return <img src={hit[1]} alt={alt ?? ''} style={style} className={props.className} />
+  const mergedStyle = { inlineSize: size, blockSize: size, ...style }
+  return <img {...props} src={hit[1]} alt={alt ?? ''} style={mergedStyle} />
 }

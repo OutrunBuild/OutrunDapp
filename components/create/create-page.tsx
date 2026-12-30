@@ -1,5 +1,6 @@
 import { OutrunShell } from '../global/app-shell'
 import { getCopy } from '../global/copy'
+import { PageIntro } from '../global/page-intro'
 import { CreateForm } from './create-form'
 import { SourceRef } from '../global/signal-ui'
 import {
@@ -26,24 +27,12 @@ export async function CreatePage({ locale }: { locale: Locale }) {
       current="create"
       accountAddress={displayAccount.address}
     >
-      <header className="page-intro create-intro">
-        <div>
-          <h1 className="ax-fault-title">
-            {copy.create.titleLead} {copy.create.titleAccent}
-            <span
-              className="ax-fault-title__chroma"
-              data-dup={`${copy.create.titleLead} ${copy.create.titleAccent}`}
-              aria-hidden="true"
-            />
-            <span
-              className="ax-fault-title__rip"
-              data-dup={`${copy.create.titleLead} ${copy.create.titleAccent}`}
-              aria-hidden="true"
-            />
-          </h1>
-        </div>
-        <SourceRef value="docs/page-briefs/memeverse-create.md#2" />
-      </header>
+      <PageIntro
+        className="page-intro create-intro"
+        title={`${copy.create.titleLead} ${copy.create.titleAccent}`}
+        dup={`${copy.create.titleLead} ${copy.create.titleAccent}`}
+        aside={<SourceRef value="docs/page-briefs/memeverse-create.md#2" />}
+      />
       <CreateForm
         locale={locale}
         assets={assets}

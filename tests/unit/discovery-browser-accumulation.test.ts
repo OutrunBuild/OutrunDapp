@@ -8,24 +8,22 @@ import { createElement } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render } from '@testing-library/react';
 
-vi.mock('next/link', () => ({
-  default: (props: Record<string, unknown>) => createElement('a', props),
-}));
-vi.mock('next/navigation', () => ({
-  usePathname: () => '/memeverse/explore',
-  useRouter: () => ({ replace: vi.fn(), prefetch: vi.fn(), push: vi.fn() }),
-}));
+import {
+  discoveryBrowserProps,
+  discoveryLinkMock,
+  discoveryNavigationMock,
+  installIntersectionObserverStub,
+} from '../support/discovery';
+
+vi.mock('next/link', () => discoveryLinkMock());
+vi.mock('next/navigation', () => discoveryNavigationMock());
 
 // jsdom has no IntersectionObserver: stub the sentinel observer (unit scope covers the
 // accumulation state, not the scroll trigger itself).
-class StubObserver {
-  observe() {}
-  disconnect() {}
-}
-vi.stubGlobal('IntersectionObserver', StubObserver);
+installIntersectionObserverStub();
 
 import { DiscoveryBrowser } from '../../components/discovery/discovery-browser';
-import { sampleChains, sampleVerse } from '../support/verse';
+import { sampleVerse } from '../support/verse';
 import type { Verse } from '@/lib/data/site-data';
 
 const ALL_VERSES: Verse[] = ['AAA', 'BBB', 'CCC', 'DDD'].map((symbol, index) =>
@@ -40,26 +38,16 @@ type BrowserProps = Parameters<typeof DiscoveryBrowser>[0];
 
 function browserProps(overrides: Partial<BrowserProps> = {}): BrowserProps {
   const verses = ALL_VERSES.slice(0, 3);
-  return {
-    locale: 'en',
-    verses,
-    chains: sampleChains,
-    chainIds: [verses[0]?.chainId ?? 1],
-    unavailableChainIds: [],
-    hasMore: false,
-    truncated: false,
-    initialPage: 1,
-    initialCursor: null,
-    nextCursor: 'CURSOR-2',
-    source: 'db',
-    initialStage: 'genesis',
-    initialSort: 'createtime',
-    initialOrder: 'desc',
-    initialChain: String(verses[0]?.chainId ?? 1),
-    initialMode: 'all',
-    initialQuery: '',
-    ...overrides,
-  };
+  return discoveryBrowserProps(
+    {
+      verses,
+      chainIds: [verses[0]?.chainId ?? 1],
+      source: 'db',
+      nextCursor: 'CURSOR-2',
+      initialChain: String(verses[0]?.chainId ?? 1),
+    },
+    overrides,
+  );
 }
 
 function cardTickers(container: HTMLElement) {

@@ -1,22 +1,21 @@
-import { createElement, type ReactNode } from 'react';
-import { renderToPipeableStream, renderToString } from 'react-dom/server';
-import { Writable } from 'node:stream';
+import { createElement } from 'react';
+import { renderToString } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 
+import {
+  chainSelectorMock,
+  localeMenuMock,
+  walletControlMock,
+} from '../support/header-widget-stubs';
+import { renderAsync } from '../support/render-async';
 import { PortfolioPage } from '../../components/portfolio/portfolio-page';
 import { ReferralPage } from '../../components/referral/referral-page';
 
 // Same as app-shell.test: the three header widgets depend on App Router /
 // wallet context; stub them out to finish SSR render in a node environment
-vi.mock('@/components/global/chain-selector-dialog', () => ({
-  ChainSelectorDialog: () => createElement('div', { 'data-testid': 'chain-stub' }),
-}));
-vi.mock('@/components/global/wallet-control', () => ({
-  WalletControl: () => createElement('div', { 'data-testid': 'wallet-stub' }),
-}));
-vi.mock('@/components/global/locale-menu', () => ({
-  LocaleMenu: () => createElement('div', { 'data-testid': 'locale-stub' }),
-}));
+vi.mock('@/components/global/chain-selector-dialog', () => chainSelectorMock());
+vi.mock('@/components/global/wallet-control', () => walletControlMock());
+vi.mock('@/components/global/locale-menu', () => localeMenuMock());
 // Page-level transfer overlays pull the write-flow hooks (App Router + tx center); this suite
 // measures the data gate, so they are stubbed like the header widgets above.
 vi.mock('@/components/global/transfer-status-dialog', () => ({
@@ -56,27 +55,6 @@ vi.mock('@/components/global/live-presence', async (importOriginal) => ({
 // Async server components: the page tree embeds async children
 // (OutrunShell), so non-streaming renderToString throws on suspension — render through the streaming
 // API and wait for allReady, exactly what the server render does
-function renderAsync(node: ReactNode): Promise<string> {
-  return new Promise<string>((resolve, reject) => {
-    let html = '';
-    const sink = new Writable({
-      write(chunk, _enc, cb) {
-        html += chunk;
-        cb();
-      },
-    });
-    const { pipe } = renderToPipeableStream(node, {
-      onAllReady() {
-        pipe(sink);
-        sink.end(() => resolve(html));
-      },
-      onError(e) {
-        reject(e instanceof Error ? e : new Error(String(e)));
-      },
-    });
-  });
-}
-
 const NOT_RENDERED = await renderAsync(await PortfolioPage({ locale: 'en' }));
 const REF_NOT_RENDERED = await renderAsync(
   await ReferralPage({ locale: 'en', host: 'localhost:3000' }),

@@ -11,7 +11,6 @@ import {
   buildAuthorizationRequest,
   needsReprepare,
   prepareType4,
-  sendPrepared,
   type PrepareInput,
   type PrepareScope,
   type SignedAuthorization,
@@ -239,23 +238,5 @@ describe('needsReprepare', () => {
     for (const next of variants) {
       expect(needsReprepare(base, next)).toBe(true);
     }
-  });
-});
-
-describe('sendPrepared', () => {
-  const tx: UnsignedType4 = {
-    to: EOA,
-    eoa: EOA,
-    chainId: 421614,
-    nonce: 7,
-    value: 0n,
-    data: BATCH,
-    authorizationList: [AUTH],
-  };
-
-  it('broadcasts the simulated preparation unchanged', async () => {
-    const { ports, log } = mockPorts();
-    await expect(sendPrepared(ports, tx)).resolves.toBe('0xhash' as Hex);
-    expect(log).toEqual(['send']);
   });
 });

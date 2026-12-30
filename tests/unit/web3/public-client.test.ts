@@ -3,6 +3,8 @@
 // client is a per-chain singleton. No network access happens at creation time.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { parseRpcRequest, rpcError, rpcResult, type MockRpcRequest } from '../../support/rpc-stub';
+
 const RPC_VARS = [
   'ALCHEMY_KEY_ARB_SEPOLIA',
   'INFURA_KEY_ARB_SEPOLIA',
@@ -22,34 +24,6 @@ afterEach(() => {
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
 });
-
-type MockRpcRequest = { url: string; id: unknown; method: string };
-
-function parseRpcRequest(input: RequestInfo | URL, init?: RequestInit): MockRpcRequest {
-  const url =
-    typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
-  const body = JSON.parse(String(init?.body ?? '{}')) as { id?: unknown; method?: string };
-  return { url, id: body.id, method: body.method ?? '' };
-}
-
-function rpcResult(id: unknown, result: unknown): Response {
-  return new Response(JSON.stringify({ jsonrpc: '2.0', id, result }), {
-    status: 200,
-    headers: { 'Content-Type': 'application/json' },
-  });
-}
-
-function rpcError(
-  id: unknown,
-  code: number,
-  message: string,
-  { data, status = 200 }: { data?: unknown; status?: number } = {},
-): Response {
-  return new Response(JSON.stringify({ jsonrpc: '2.0', id, error: { code, message, data } }), {
-    status,
-    headers: { 'Content-Type': 'application/json' },
-  });
-}
 
 function stubPrimary(
   reply: (request: MockRpcRequest, init?: RequestInit) => Response | Promise<Response>,

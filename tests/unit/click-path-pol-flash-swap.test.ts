@@ -10,6 +10,7 @@ import {
   browserReadClient,
   chainConfigMock,
   clickPathChain,
+  installClickPathHooks,
   silentComponentsMock,
   snapshotAtRequest,
   txCenterMock,
@@ -18,8 +19,8 @@ import {
   verseRegistryRoute,
 } from '../support/click-path';
 import { createElement } from 'react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { PublicClient } from 'viem';
 
 import { setActiveEip1193Provider } from '../../lib/web3/active-provider';
@@ -132,18 +133,11 @@ async function openArmed(): Promise<HTMLButtonElement> {
   );
 }
 
-beforeEach(() => {
-  H.request.mockClear();
-  H.request.mockImplementation(async () => {
-    H.onRequest?.();
-  });
-});
-
-afterEach(() => {
-  cleanup();
-  setActiveEip1193Provider(null);
-  H.onRequest = null;
-  H.browserClient = null;
+installClickPathHooks(H, {
+  after: () => {
+    H.onRequest = null;
+    H.browserClient = null;
+  },
 });
 
 describe('PolFlashSwapDialog: click → confirm.request', () => {

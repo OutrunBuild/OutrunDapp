@@ -140,29 +140,28 @@ const SECONDS_PER_DAY = BigInt.fromI32(86400);
  */
 function foldVaultAprState(event: AccumulateYields): void {
   const vaultId = chainId() + '-' + event.address.toHexString();
-  const vault = Vault.load(vaultId);
+  const ts = event.block.timestamp;
+  let vault = Vault.load(vaultId);
   if (vault === null) {
     // The deploy handler always creates the row first (the template is instantiated there);
-    // a missing row means the deploy event itself was missed — start one here so the accrual
-    // state still accumulates (deployedAt falls back to this event's time).
+    // a missing row means the deploy event itself was missed — seed the row exactly like the
+    // deploy handler at this timestamp, then fall through so the triggering accrual folds like
+    // a deploy-time creation (firstAccrualAt/lastRate and both closing buckets included).
     const created = new Vault(vaultId);
     created.chainId = chainIdInt();
     created.vault = event.address;
-    created.deployedAt = event.block.timestamp;
-    created.firstAccrualAt = event.block.timestamp;
-    // The triggering accrual is this row's first credited yield — folding it here keeps the
-    // reconstructed row consistent with a deploy-time creation (0 + every accrual seen).
-    created.totalAccrued = event.params.yield_;
-    created.lastRate = event.params.exchangeRate;
-    created.lastRateAt = event.block.timestamp;
+    created.deployedAt = ts;
+    created.firstAccrualAt = null;
+    created.lastRate = ratePar();
+    created.lastRateAt = ts;
+    created.totalAccrued = BigInt.fromI32(0);
     created.startRate7d = ratePar();
     created.startRate14d = ratePar();
     created.startRate30d = ratePar();
     created.save();
-    return;
+    vault = created;
   }
 
-  const ts = event.block.timestamp;
   // Branch inputs are the PRE-event values: branch 2 ("previous accrual older than the window")
   // must be decided before lastRateAt moves to ts.
   vault.startRate7d = carriedRate(vault, event.address, ts, 7);
@@ -183,6 +182,11 @@ function foldVaultAprState(event: AccumulateYields): void {
     hourBucket.chainId = chainIdInt();
     hourBucket.vault = event.address;
     hourBucket.hour = hourIndex;
+    hourBucket.sampleTimestamps = [ts];
+    hourBucket.sampleRates = [event.params.exchangeRate];
+  } else {
+    hourBucket.sampleTimestamps = hourBucket.sampleTimestamps.concat([ts]);
+    hourBucket.sampleRates = hourBucket.sampleRates.concat([event.params.exchangeRate]);
   }
   hourBucket.rate = event.params.exchangeRate;
   hourBucket.save();
@@ -215,6 +219,19 @@ function carriedRate(vault: Vault, vaultAddress: Bytes, ts: BigInt, days: i32): 
   const prefix = chainId() + '-' + vaultAddress.toHexString() + '-';
   const startDay = windowStart.div(SECONDS_PER_DAY);
   const startHour = windowStart.div(SECONDS_PER_HOUR);
+  // The window-start hour can hold accruals on both sides of the cutoff: scan its per-accrual
+  // samples backwards for the newest one at or before windowStart, instead of using the hour's
+  // closing rate (which a later accrual in the same hour would overwrite) or skipping the hour.
+  const startBucket = VaultRateHour.load(prefix + startHour.toString());
+  if (startBucket !== null) {
+    const sampleTimestamps = startBucket.sampleTimestamps;
+    const sampleRates = startBucket.sampleRates;
+    let i = sampleTimestamps.length - 1;
+    while (i >= 0) {
+      if (sampleTimestamps[i].le(windowStart)) return sampleRates[i];
+      i = i - 1;
+    }
+  }
   let hour = startHour.minus(BigInt.fromI32(1));
   const hourFloor = startDay.times(BigInt.fromI32(24));
   while (hour.ge(hourFloor)) {

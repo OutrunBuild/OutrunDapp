@@ -22,26 +22,22 @@ import type { BridgeTransferView } from '@/components/global/cross-chain-transfe
 import type { BridgeTransferDraft } from '@/lib/web3/cross-chain-transfer-journal';
 import type { Locale } from '@/lib/data/site-data';
 import {
-  bridgeRecord,
+  arrivedView as arrived,
   DST_CHAIN_ID,
   NOW,
   SRC_CHAIN_ID,
   SRC_TX_HASH,
+  transferView as view,
 } from '../support/bridge-transfer-fixture';
 
 const A = getCopy('en').portfolio.assets;
 const HASH_B = `0x${'ab'.repeat(32)}` as Hex;
-const view = (
-  phase: BridgeTransferView['phase'] = 'transit',
-  over: Partial<BridgeTransferDraft> = {},
-) => ({ ...bridgeRecord(over), phase, sentAgoMs: 65_000 }) as BridgeTransferView;
-const arrived = (): BridgeTransferView => ({
-  ...bridgeRecord(),
-  state: 'arrived',
-  arrivedAt: NOW,
-  phase: 'arrived',
-  sentAgoMs: 1_000,
-});
+const landedTransfers = (count = 7) =>
+  Array.from({ length: count }, (_, index) => ({
+    ...arrived(),
+    id: `0x${index.toString(16).padStart(64, '0')}`,
+    arrivedAt: NOW + index,
+  }));
 const ELAPSED = formatCountdown(65_000, 'en');
 
 afterEach(() => {
@@ -106,11 +102,7 @@ describe('inFlightTransfers', () => {
 
 describe('recentArrivedTransfers', () => {
   it('keeps every arrived record, newest arrival first', () => {
-    const landed = Array.from({ length: 7 }, (_, index) => ({
-      ...arrived(),
-      id: `0x${index.toString(16).padStart(64, '0')}`,
-      arrivedAt: NOW + index,
-    }));
+    const landed = landedTransfers();
     const recent = recentArrivedTransfers([view(), ...landed]);
     expect(recent).toHaveLength(7);
     expect(recent[0]!.arrivedAt).toBe(NOW + 6);
@@ -321,11 +313,7 @@ describe('TransferStatusDialog', () => {
     expect(document.querySelectorAll('.cc-history')).toHaveLength(1);
   });
   it('previews five arrivals and expands to the full retained list', () => {
-    const landed = Array.from({ length: 7 }, (_, index) => ({
-      ...arrived(),
-      id: `0x${index.toString(16).padStart(64, '0')}`,
-      arrivedAt: NOW + index,
-    }));
+    const landed = landedTransfers();
     render(
       createElement(TransferStatusDialog, {
         locale: 'en' as Locale,
@@ -384,7 +372,7 @@ describe('TransferRoute retry', () => {
       expect(container.querySelector('.cc-status__retry')!.textContent).toBe(A.transferRetry);
       unmount();
     }
-    // A fresh or already landed crossing never shows one even if a stale flag says otherwise.
+    // Without the retryReady flag no phase shows a retry — fresh, arrived or untracked.
     for (const phase of ['transit', 'arrived', 'untracked'] as const) {
       const { container, unmount } = render(
         createElement(TransferRoute, {

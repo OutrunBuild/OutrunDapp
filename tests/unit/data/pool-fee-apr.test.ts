@@ -13,7 +13,7 @@ const ENV = {
   ALCHEMY_KEY_ARB_SEPOLIA: 'k',
   INFURA_KEY_ARB_SEPOLIA: 'k',
   ALCHEMY_KEY_BASE_SEPOLIA: 'k',
-  INFUSA_KEY_BASE_SEPOLIA: 'k',
+  INFURA_KEY_BASE_SEPOLIA: 'k',
   ALCHEMY_KEY_ETHEREUM_SEPOLIA: 'k',
   INFURA_KEY_ETHEREUM_SEPOLIA: 'k',
   SUBGRAPH_ENDPOINT_ARB_SEPOLIA: 'https://api.thegraph.com/deployments/id/arb',
@@ -32,6 +32,8 @@ const POL = '0xpol'.padEnd(42, '0');
 class FeePort implements GraphPort {
   calls: Array<{ document: string; variables?: Record<string, unknown> }> = [];
   failFees = false;
+  /** zero-based bucket page whose query fails while earlier pages answer */
+  failBucketPage: number | null = null;
   rollupDeployed = true;
   constructor(
     private readonly pools: Array<{ poolId: string; currency0: string; currency1: string }>,
@@ -53,6 +55,9 @@ class FeePort implements GraphPort {
     const skip = (variables?.skip as number) ?? 0;
     const rows = this.buckets.filter((row) => ids.has(row.poolId)).slice(skip, skip + 1000);
     if (document.includes('PoolLpFeeBuckets')) {
+      if (this.failBucketPage != null && skip === this.failBucketPage * 1000) {
+        throw new Error('graph endpoint HTTP 502');
+      }
       if (this.failFees || !this.rollupDeployed) {
         throw new Error("graph query errors: Cannot query field 'poolFeeHourDatas'");
       }
@@ -77,6 +82,14 @@ class FeePort implements GraphPort {
     throw new Error('unexpected query');
   }
 }
+
+describe('ENV fixture', () => {
+  it('resolves every provisioned chain through the real registry', () => {
+    for (const chainId of [11155111, 421614, 84532]) {
+      expect(resolveOutrunChain(chainId, ENV).status).toBe('ok');
+    }
+  });
+});
 
 describe('getPoolLpFeesSince', () => {
   it('groups windowed lp fees per pool, pair key normalized across token ordering', async () => {
@@ -127,6 +140,24 @@ describe('getPoolLpFeesSince', () => {
     const repo = buildGraphRepository(port, (chainId) => resolveOutrunChain(chainId, ENV));
     const r = await repo.getPoolLpFeesSince(421614, [MEME, UUSD], 1_700_000_000);
     expect(r.status).toBe('unavailable');
+  });
+
+  it('partial bucket pagination failure → unavailable, never a mixed bucket+raw sum', async () => {
+    const port = new FeePort(
+      [{ poolId: '0xpool1', currency0: MEME, currency1: UUSD }],
+      Array.from({ length: 1000 }, () => ({
+        poolId: '0xpool1',
+        currency: MEME,
+        amountLp: '1',
+      })),
+    );
+    port.failBucketPage = 1;
+    const repo = buildGraphRepository(port, (chainId) => resolveOutrunChain(chainId, ENV));
+    const r = await repo.getPoolLpFeesSince(421614, [MEME, UUSD], 1_700_000_000);
+    expect(r.status).toBe('unavailable');
+    // The bucket entity exists (page 0 answered); a mid-pagination transport failure must not
+    // fall back to raw events or surface the partial bucket sum.
+    expect(port.calls.some((c) => c.document.includes('PoolLpFees('))).toBe(false);
   });
 
   it('pre-rollup endpoint (bucket entity unknown) falls back to raw event pagination', async () => {

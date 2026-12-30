@@ -59,4 +59,41 @@ describe('POST /api/verse-write-refresh', () => {
     await post({ chainId: 421614, verseId: '5151' });
     expect(refresh.impl).toHaveBeenCalledTimes(2);
   });
+
+  it('keeps the run cache at most MAX_RUNS when a distinct verse arrives while every cached run is in flight', async () => {
+    const MAX_RUNS = 512;
+    const gates: Array<() => void> = [];
+    refresh.impl.mockImplementation(
+      () =>
+        new Promise<void>((resolve) => {
+          gates.push(resolve);
+        }),
+    );
+
+    const initial = Array.from({ length: MAX_RUNS + 1 }, (_, i) =>
+      post({ chainId: 11155111, verseId: String(i + 1) }),
+    );
+    await vi.waitFor(() => expect(refresh.impl).toHaveBeenCalledTimes(MAX_RUNS + 1));
+
+    for (const resolve of gates) resolve();
+    for (const res of await Promise.all(initial)) expect(res.status).toBe(200);
+    expect(refresh.impl).toHaveBeenCalledTimes(MAX_RUNS + 1);
+
+    // The overflow key (the 513th, skipped while all 512 slots were in flight) was never
+    // cached: its repeat runs fresh, evicts the oldest settled entry, and is cached from then
+    // on.
+    refresh.impl.mockImplementation(() => Promise.resolve());
+    const overflow = await post({ chainId: 11155111, verseId: String(MAX_RUNS + 1) });
+    expect(await overflow.json()).toEqual({ ok: true });
+    expect(refresh.impl).toHaveBeenCalledTimes(MAX_RUNS + 2);
+    const overflowRepeat = await post({ chainId: 11155111, verseId: String(MAX_RUNS + 1) });
+    expect(await overflowRepeat.json()).toEqual({ ok: true, coalesced: true });
+    expect(refresh.impl).toHaveBeenCalledTimes(MAX_RUNS + 2);
+
+    // The oldest settled key (verse 1) was evicted to make room, so its follow-up runs fresh
+    // too; the cache stayed capped throughout.
+    const evicted = await post({ chainId: 11155111, verseId: '1' });
+    expect(await evicted.json()).toEqual({ ok: true });
+    expect(refresh.impl).toHaveBeenCalledTimes(MAX_RUNS + 3);
+  });
 });

@@ -27,6 +27,11 @@ export function localeFromPathname(pathname: string): Locale {
   return pathname === '/zh' || pathname.startsWith('/zh/') ? 'zh' : 'en'
 }
 
+/** Strip the /zh locale prefix from a client-URL pathname ('/zh' → '', '/zh/x' → '/x'). */
+export function stripZhPrefix(pathname: string): string {
+  return pathname.replace(/^\/zh(?=\/|$)/, '')
+}
+
 /** verse-NNN row id (verse-021) → numeric URL segment (21); returns the input unchanged
  * if parsing fails */
 export function versePathSegment(verseId: string): string {

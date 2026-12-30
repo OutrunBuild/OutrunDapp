@@ -29,7 +29,12 @@ const CHAIN = { id: 97 } as Chain;
 // only the receipt-settlement half runs against the real viem watcher.
 const session = vi.hoisted(() => ({
   hash: `0x${'ab'.repeat(32)}`,
-  ports: { getPendingNonce: async () => 0n, getChainId: async () => 97, getCode: async () => '0x' },
+  ports: {
+    getPendingNonce: async () => 0n,
+    getChainId: async () => 97,
+    getCode: async () => '0x',
+    sendType4: async () => session.hash,
+  },
   // scope is deliberately left empty: these settlement tests inject a fresh per-dependency
   // floor store, so the session floor gate is inert here. Filling scope.nonce later requires
   // the full trio — a real nonce, getPendingNonce advancing in step (or a unique EOA per
@@ -47,7 +52,6 @@ vi.mock('../../../lib/web3/type4-pipeline', async (importOriginal) => {
   return {
     ...actual,
     prepareType4: async () => session.prepared,
-    sendPrepared: async () => session.hash,
     needsReprepare: () => false,
   };
 });

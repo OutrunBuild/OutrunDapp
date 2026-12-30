@@ -10,12 +10,7 @@ const DEFAULT_REDIS_TIMEOUT_MS = 2_000;
 
 function isLoopbackHostname(hostname: string): boolean {
   const normalized = hostname.trim().toLowerCase();
-  return (
-    normalized === 'localhost' ||
-    normalized === '127.0.0.1' ||
-    normalized === '::1' ||
-    normalized === '[::1]'
-  );
+  return normalized === 'localhost' || normalized === '127.0.0.1' || normalized === '[::1]';
 }
 
 export class AirdropRateLimitBackendError extends Error {
@@ -71,6 +66,13 @@ function positiveFinite(value: number | undefined, fallback: number): number {
   return value;
 }
 
+function readRateLimitEnvLimits(): { max: number; windowMs: number } {
+  return {
+    max: positiveIntFromEnv(process.env.AIRDROP_PROXY_RATE_LIMIT_MAX, DEFAULT_PER_IP_MAX),
+    windowMs: positiveIntFromEnv(process.env.AIRDROP_PROXY_RATE_WINDOW_MS, DEFAULT_WINDOW_MS),
+  };
+}
+
 export interface RateLimitOptions {
   max?: number;
   windowMs?: number;
@@ -85,11 +87,7 @@ export function checkAirdropRateLimit(
   allowed: boolean;
   retryAfterSeconds: number;
 } {
-  const envMax = positiveIntFromEnv(process.env.AIRDROP_PROXY_RATE_LIMIT_MAX, DEFAULT_PER_IP_MAX);
-  const envWindowMs = positiveIntFromEnv(
-    process.env.AIRDROP_PROXY_RATE_WINDOW_MS,
-    DEFAULT_WINDOW_MS,
-  );
+  const { max: envMax, windowMs: envWindowMs } = readRateLimitEnvLimits();
   const max = positiveFinite(options.max, envMax);
   const windowMs = positiveFinite(options.windowMs, envWindowMs);
   const now = options.now ?? (() => Date.now());
@@ -113,12 +111,6 @@ export function checkAirdropRateLimit(
   }
   current.count += 1;
   return { allowed: true, retryAfterSeconds: 0 };
-}
-
-export function isDistributedAirdropRateLimitConfigured(): boolean {
-  const url = process.env.AIRDROP_RATE_LIMIT_REDIS_REST_URL?.trim() ?? '';
-  const token = process.env.AIRDROP_RATE_LIMIT_REDIS_REST_TOKEN?.trim() ?? '';
-  return url.length > 0 || token.length > 0;
 }
 
 export async function checkAirdropRateLimitAsync(
@@ -150,11 +142,7 @@ export async function checkAirdropRateLimitAsync(
       'Redis rate limit store must use HTTPS unless it targets loopback',
     );
   }
-  const envMax = positiveIntFromEnv(process.env.AIRDROP_PROXY_RATE_LIMIT_MAX, DEFAULT_PER_IP_MAX);
-  const envWindowMs = positiveIntFromEnv(
-    process.env.AIRDROP_PROXY_RATE_WINDOW_MS,
-    DEFAULT_WINDOW_MS,
-  );
+  const { max: envMax, windowMs: envWindowMs } = readRateLimitEnvLimits();
   const max = Math.ceil(positiveFinite(options.max, envMax));
   const windowMs = Math.ceil(positiveFinite(options.windowMs, envWindowMs));
   const normalizedKey = `outrun:dapp:rl:${key.length > 200 ? key.slice(0, 200) : key}`;

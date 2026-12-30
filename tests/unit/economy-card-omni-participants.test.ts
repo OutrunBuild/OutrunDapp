@@ -1,26 +1,17 @@
 // Discovery card participant slot reads the all-chain count (spec §3.2 field table): the
 // per-chain `participantCount` is a viewing-chain number and must never be presented as the
 // omnichain total. A null omni count (a chain read failed) degrades the slot instead.
-import { createElement } from 'react';
 import { describe, expect, it } from 'vitest';
-import { renderToString } from 'react-dom/server';
 
-import { EconomyCard } from '../../components/discovery/economy-card';
 import { getCopy } from '../../components/global/copy';
 import type { Verse } from '@/lib/data/site-data';
+import { economyCardHtml } from '../support/economy-card';
 import { sampleVerse } from '../support/verse';
 
 const copy = getCopy('en');
 
 function renderCard(verse: Verse): string {
-  return renderToString(
-    createElement(EconomyCard, {
-      locale: 'en',
-      verse,
-      chains: [],
-      onOpen: () => undefined,
-    }),
-  );
+  return economyCardHtml(verse);
 }
 
 describe('EconomyCard participants', () => {

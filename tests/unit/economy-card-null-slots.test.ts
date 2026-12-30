@@ -4,13 +4,11 @@
 // forced here by spread-overriding a sample row.
 // The signal/facts slots pin the same degradation for the card's non-date
 // null ternaries.
-import { createElement } from 'react';
 import { describe, expect, it } from 'vitest';
-import { renderToString } from 'react-dom/server';
 
-import { EconomyCard } from '../../components/discovery/economy-card';
 import { getCopy } from '../../components/global/copy';
 import type { Verse } from '@/lib/data/site-data';
+import { economyCardHtml } from '../support/economy-card';
 import { sampleVerse } from '../support/verse';
 
 const copy = getCopy('en');
@@ -18,9 +16,7 @@ const copy = getCopy('en');
 function renderCard(verse: Verse): string {
   // deployedChainIds: null keeps the chain Tooltip set empty — unit scope is the date facts,
   // not the tooltip primitive.
-  return renderToString(
-    createElement(EconomyCard, { locale: 'en', verse, chains: [], onOpen: () => undefined }),
-  );
+  return economyCardHtml(verse);
 }
 
 describe('EconomyCard date null slots degrade to the unavailable copy', () => {

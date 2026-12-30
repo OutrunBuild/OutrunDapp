@@ -10,15 +10,11 @@
  * failed/empty-pool read leaves the caller on its reference ratio. Rides the chain-scoped
  * browser RPC — the view chain's pool price is a wallet-independent read.
  */
-import { useCallback, useEffect, useRef, useState } from 'react'
-import type { Hex } from 'viem'
+import { useCallback, useEffect, useState } from 'react'
 
-import {
-  readLiquidityQuote,
-  resolveBrowserVerseSession,
-  resolvePoolTokens,
-} from '@/lib/web3/execution-reads'
+import { readLiquidityQuote, resolvePoolTokens } from '@/lib/web3/execution-reads'
 import { startLivePolling } from './live-poll'
+import { resolveVerseRouterSession } from './verse-safe-a-router-session'
 
 const REFRESH_MS = 10_000
 /** Reference liquidity for the ratio quote: the amounts are linear in liquidity, so a
@@ -43,18 +39,17 @@ export function usePoolLiveRatio({
   chainId: number | null
   enabled: boolean
 }): PoolLiveRatio {
-  const [ratio, setRatio] = useState<number | null>(null)
+  // Keyed by the read scope: a chain/verse/pool switch must not expose the previous pool's
+  // ratio while the new read is in flight.
+  const scopeKey = `${chainId ?? 'none'}:${verseId ?? 'none'}:${poolId}`
+  const [ratioState, setRatioState] = useState<{ key: string; ratio: number | null } | null>(null)
   const [pending, setPending] = useState(false)
-  const seq = useRef(0)
 
   const readRatio = useCallback(async (): Promise<number | null> => {
     if (chainId == null || verseId == null) return null
-    const session = await resolveBrowserVerseSession({
-      chainId,
-      verseId: BigInt(verseId),
-    })
-    const router = session.contracts.MemeverseSwapRouter as Hex | undefined
-    if (!router) return null
+    const resolved = await resolveVerseRouterSession(chainId, BigInt(verseId))
+    if (!resolved) return null
+    const { session, router } = resolved
     const { base, quote } = await resolvePoolTokens(
       session.reader,
       session,
@@ -75,18 +70,18 @@ export function usePoolLiveRatio({
   useEffect(() => {
     if (!enabled) return
     let cancelled = false
+    const key = scopeKey
     const load = async (): Promise<void> => {
-      const id = ++seq.current
       setPending(true)
       try {
         const next = await readRatio()
-        if (cancelled || id !== seq.current) return
-        if (next == null) return
-        setRatio(next)
+        if (cancelled) return
+        setRatioState({ key, ratio: next })
       } catch {
-        // A failed poll keeps the last ratio; the form falls back to its reference.
+        // A failed poll clears the ratio: the form falls back to its reference ratio.
+        if (!cancelled) setRatioState({ key, ratio: null })
       } finally {
-        if (!cancelled && id === seq.current) setPending(false)
+        if (!cancelled) setPending(false)
       }
     }
     const stop = startLivePolling({ intervalMs: REFRESH_MS, task: load })
@@ -94,7 +89,11 @@ export function usePoolLiveRatio({
       cancelled = true
       stop()
     }
-  }, [enabled, readRatio])
+  }, [enabled, readRatio, scopeKey])
 
-  return { ratio, pending }
+  const ratio = ratioState != null && ratioState.key === scopeKey ? ratioState.ratio : null
+  // A scope switch starts a fresh read: treat its in-flight window as pending before the
+  // effect runs, so the consumer does not briefly fall back to the reference ratio.
+  const scopePending = enabled && (ratioState == null || ratioState.key !== scopeKey)
+  return { ratio, pending: pending || scopePending }
 }

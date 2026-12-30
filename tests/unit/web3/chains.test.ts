@@ -71,7 +71,7 @@ describe('six-chain registry snapshot', () => {
     expect(arb.contracts).toMatchObject({
       status: 'deployed',
       abiVersion: 'v1-rc8',
-      deploymentBlock: 342076962,
+      deploymentBlock: 342076954,
     });
     expect(
       Object.keys(arb.contracts.status === 'deployed' ? arb.contracts.addresses : {}),

@@ -24,9 +24,6 @@ const nextConfig: NextConfig = {
     // no new staleness tier. Writes invalidate it via router.refresh() (the write pipeline).
     staleTimes: { dynamic: 30 },
   },
-  typescript: {
-    // ignoreBuildErrors: true must never appear
-  },
   images: {
     // Brand images are local static assets, kept out of the image optimization pipeline (avoids the sharp dependency)
     unoptimized: true,

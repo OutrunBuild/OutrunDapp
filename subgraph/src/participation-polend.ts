@@ -14,31 +14,13 @@ import {
   LeveragedGenesisParticipation,
   ParticipationClaim,
   ParticipationRefund,
-  ProtocolStats,
   Verse,
-  VerseParticipant,
 } from '../generated/schema';
-import { chainId, chainIdInt, scopedId } from './utils';
+import { accumulateParticipation, chainId, chainIdInt, scopedId } from './utils';
 
-function stats(): ProtocolStats {
-  const id = chainId() + '-protocol';
-  let row = ProtocolStats.load(id);
-  if (row === null) {
-    row = new ProtocolStats(id);
-    row.chainId = chainIdInt();
-    row.verseCount = 0;
-    row.deployedVerseCount = 0;
-    row.participantCount = 0;
-    row.participationTotal = BigInt.fromI32(0);
-    row.save();
-  }
-  return row;
-}
-
-/** Mirror of verse-participation accumulateFunds (one copy per mapping file: mappings are
- * per-datasource and cannot share code that touches the other's entities). Besides the interest
- * the user paid, it refreshes the borrowed principal from POLend's own view: the genesis market
- * cap is funded from (normal funds + this debt), so it must track _totalLeveragedDebt exactly. */
+/** Mirror of verse-participation accumulateFunds. Besides the interest the user paid, it
+ * refreshes the borrowed principal from POLend's own view: the genesis market cap is funded
+ * from (normal funds + this debt), so it must track _totalLeveragedDebt exactly. */
 function accumulateLeveraged(
   verseId: BigInt,
   amount: BigInt,
@@ -51,26 +33,21 @@ function accumulateLeveraged(
   verse.lastActivityAt = activityAt;
   verse.totalLeveragedInterest = verse.totalLeveragedInterest.plus(amount);
   verse.totalLeveragedDebt = Polend.bind(polend).getLeveragedDebtInfo(verseId).totalLeveragedDebt;
-  const markerId = chainId() + '-' + verseId.toString() + '-' + account.toHexString();
-  if (VerseParticipant.load(markerId) === null) {
-    const marker = new VerseParticipant(markerId);
-    marker.chainId = chainIdInt();
-    marker.verseId = verseId;
-    marker.account = account;
-    marker.save();
-    verse.participantCount = verse.participantCount + 1;
-    const aggregate = stats();
-    aggregate.participantCount = aggregate.participantCount + 1;
-    aggregate.save();
-  }
-  const aggregate = stats();
-  aggregate.participationTotal = aggregate.participationTotal.plus(amount);
-  aggregate.save();
-  verse.save();
+  accumulateParticipation(verse, verseId, account, amount);
 }
 
-function leveraged(eventKind: string, kind: string, verseId: BigInt, payer: Bytes, user: Bytes, amount: BigInt, event: ethereum.Event): void {
-  const e = new LeveragedGenesisParticipation(scopedId(verseId.toString() + '-' + eventKind, event));
+function leveraged(
+  eventKind: string,
+  kind: string,
+  verseId: BigInt,
+  payer: Bytes,
+  user: Bytes,
+  amount: BigInt,
+  event: ethereum.Event,
+): void {
+  const e = new LeveragedGenesisParticipation(
+    scopedId(verseId.toString() + '-' + eventKind, event),
+  );
   e.chainId = chainIdInt();
   e.verseId = verseId;
   e.kind = kind;
@@ -83,17 +60,47 @@ function leveraged(eventKind: string, kind: string, verseId: BigInt, payer: Byte
 }
 
 export function handleLeveragedGenesis(event: LeveragedGenesis): void {
-  leveraged('lev-genesis', 'direct', event.params.verseId, event.params.payer, event.params.user, event.params.interestAmount, event);
-  accumulateLeveraged(event.params.verseId, event.params.interestAmount, event.params.user, event.block.timestamp, event.address);
+  leveraged(
+    'lev-genesis',
+    'direct',
+    event.params.verseId,
+    event.params.payer,
+    event.params.user,
+    event.params.interestAmount,
+    event,
+  );
+  accumulateLeveraged(
+    event.params.verseId,
+    event.params.interestAmount,
+    event.params.user,
+    event.block.timestamp,
+    event.address,
+  );
 }
 
 export function handleLeveragedGenesisWithCredit(event: LeveragedGenesisWithCredit): void {
-  leveraged('lev-genesis-credit', 'credit', event.params.verseId, event.params.payer, event.params.user, event.params.creditAmount, event);
-  accumulateLeveraged(event.params.verseId, event.params.creditAmount, event.params.user, event.block.timestamp, event.address);
+  leveraged(
+    'lev-genesis-credit',
+    'credit',
+    event.params.verseId,
+    event.params.payer,
+    event.params.user,
+    event.params.creditAmount,
+    event,
+  );
+  accumulateLeveraged(
+    event.params.verseId,
+    event.params.creditAmount,
+    event.params.user,
+    event.block.timestamp,
+    event.address,
+  );
 }
 
 export function handlePolendClaimRefund(event: ClaimRefund): void {
-  const e = new ParticipationRefund(scopedId(event.params.verseId.toString() + '-lev-refund', event));
+  const e = new ParticipationRefund(
+    scopedId(event.params.verseId.toString() + '-lev-refund', event),
+  );
   e.chainId = chainIdInt();
   e.verseId = event.params.verseId;
   e.kind = 'leveraged';
@@ -105,7 +112,9 @@ export function handlePolendClaimRefund(event: ClaimRefund): void {
 }
 
 export function handleCreditRefunded(event: CreditRefunded): void {
-  const e = new ParticipationRefund(scopedId(event.params.verseId.toString() + '-credit-refund', event));
+  const e = new ParticipationRefund(
+    scopedId(event.params.verseId.toString() + '-credit-refund', event),
+  );
   e.chainId = chainIdInt();
   e.verseId = event.params.verseId;
   e.kind = 'leveraged-credit';
@@ -117,7 +126,9 @@ export function handleCreditRefunded(event: CreditRefunded): void {
 }
 
 export function handleClaimLeveragedYT(event: ClaimLeveragedYT): void {
-  const e = new ParticipationClaim(scopedId(event.params.verseId.toString() + '-claim-lev-yt', event));
+  const e = new ParticipationClaim(
+    scopedId(event.params.verseId.toString() + '-claim-lev-yt', event),
+  );
   e.chainId = chainIdInt();
   e.verseId = event.params.verseId;
   e.kind = 'leveraged-yt';
@@ -129,7 +140,9 @@ export function handleClaimLeveragedYT(event: ClaimLeveragedYT): void {
 }
 
 export function handleClaimResidual(event: ClaimResidual): void {
-  const e = new ParticipationClaim(scopedId(event.params.verseId.toString() + '-claim-residual', event));
+  const e = new ParticipationClaim(
+    scopedId(event.params.verseId.toString() + '-claim-residual', event),
+  );
   e.chainId = chainIdInt();
   e.verseId = event.params.verseId;
   e.kind = 'residual';

@@ -1,8 +1,6 @@
-import { readFileSync } from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { parse, type Declaration, Rule } from 'postcss';
 import { describe, expect, it } from 'vitest';
+
+import { cssDeclarations, findDeclaration } from '../support/css';
 
 // Contract under test: the chamfer-clipped form controls carry every visible state on the
 // border channel. Their clip-path crops rings and outlines, so the primitives' own
@@ -17,26 +15,9 @@ import { describe, expect, it } from 'vitest';
 // while focused, red when blurred, same as .create-logo__box). Parsed rather than
 // regex-matched over the raw text, so a commented-out rule is not counted.
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const css = readFileSync(path.join(ROOT, 'app/globals.css'), 'utf8');
+const borderColorDecls = cssDeclarations('border-color');
 
-type BorderColorDecl = { selector: string; value: string; important: boolean; line: number };
-
-const borderColorDecls: BorderColorDecl[] = [];
-parse(css).walkDecls('border-color', (decl: Declaration) => {
-  if (!(decl.parent instanceof Rule)) return;
-  for (const selector of decl.parent.selectors) {
-    borderColorDecls.push({
-      selector,
-      value: decl.value.trim(),
-      important: decl.important === true,
-      line: decl.source?.start?.line ?? 0,
-    });
-  }
-});
-
-const borderColorOf = (selector: string): BorderColorDecl | undefined =>
-  borderColorDecls.find((decl) => decl.selector === selector);
+const borderColorOf = (selector: string) => findDeclaration(borderColorDecls, selector);
 
 describe('border-channel state table of the clipped form controls (app/globals.css)', () => {
   for (const slot of ['input', 'textarea', 'select-trigger']) {

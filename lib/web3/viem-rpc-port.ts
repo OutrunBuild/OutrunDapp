@@ -11,7 +11,7 @@
 // account-bearing reads stay standalone because viem refuses to fold messages that carry `from`
 // into aggregate3 (msg.sender must remain the scoped account, not the multicall contract).
 import type { PublicClient } from 'viem';
-import { ContractFunctionExecutionError } from 'viem';
+import { ContractFunctionExecutionError, ContractFunctionRevertedError } from 'viem';
 import type {
   ContractCallSpec,
   ContractLogSpec,
@@ -56,6 +56,24 @@ async function runChunked<T>(
   return results.flat();
 }
 
+/** Most specific revert reason from a viem contract-call error: viem decodes `revert(string)`
+ *  and Panic into cause.reason and custom errors into cause.data.errorName/args. Transports may
+ *  nest causes, so walk the chain with a cycle guard and a depth bound. */
+function revertReasonFromError(error: ContractFunctionExecutionError): string {
+  let current: unknown = error;
+  const seen = new Set<unknown>();
+  for (let depth = 0; depth < 10; depth += 1) {
+    if (current instanceof ContractFunctionRevertedError) {
+      const decoded = current.reason ?? current.data?.errorName ?? current.data?.args?.[0];
+      if (decoded != null) return String(decoded);
+    }
+    if (!(current instanceof Error) || seen.has(current)) break;
+    seen.add(current);
+    current = (current as { cause?: unknown }).cause;
+  }
+  return error.shortMessage ?? error.message;
+}
+
 export function createViemRpcPort(client: PublicClient): RpcPort {
   const toArgs = (spec: ContractCallSpec) =>
     'args' in spec && spec.args ? { args: spec.args as unknown[] } : {};
@@ -90,9 +108,7 @@ export function createViemRpcPort(client: PublicClient): RpcPort {
         return { ok: true, data };
       } catch (e) {
         if (e instanceof ContractFunctionExecutionError) {
-          const revert = (e as { revert?: { errorName?: string; args?: unknown[] } }).revert;
-          const name = revert?.errorName ?? revert?.args?.[0];
-          return { ok: false, reason: String(name ?? e.shortMessage ?? e.message) };
+          return { ok: false, reason: revertReasonFromError(e) };
         }
         return { ok: false, reason: e instanceof Error ? e.message : String(e) };
       }

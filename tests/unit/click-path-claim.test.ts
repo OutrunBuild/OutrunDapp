@@ -5,12 +5,14 @@
 // and the uAsset decimals (session resolve) are cache hits; the four lanes' pool keys +
 // previews share a single Multicall3 aggregate3 request. The harness's fake chain serves
 // aggregate3 by decoding the batch and routing each inner selector through the same table.
+// The tree is ClaimCenterProvider + ClaimCenterPanel, mounted through renderClaimCenter.
 import {
   CLICK,
   VERSE_ADDRESSES,
   accountCenterMock,
   chainConfigMock,
   clickPathChain,
+  installClickPathHooks,
   silentComponentsMock,
   snapshotAtRequest,
   txCenterMock,
@@ -18,14 +20,12 @@ import {
   txSuccessGateMock,
   verseRegistryRoute,
 } from '../support/click-path';
-import { createElement } from 'react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { renderClaimCenter } from '../support/claim-center-render';
+import { describe, expect, it, vi } from 'vitest';
+import { fireEvent, screen, waitFor } from '@testing-library/react';
 
-import type { Locale } from '@/lib/data/site-data';
 import { erc20ReadAbi, launcherAbi, splitterAbi, swapRouterAbi } from '../../lib/web3/abis';
 import { setActiveEip1193Provider } from '../../lib/web3/active-provider';
-import { ClaimCenterPanel, ClaimCenterProvider } from '../../components/verse/claim-center';
 
 const PT = '0x' + 'ee'.repeat(20);
 
@@ -69,47 +69,16 @@ vi.mock('@/lib/web3/browser-rpc', async () => {
   };
 });
 
-beforeEach(() => {
-  H.request.mockClear();
-  H.request.mockImplementation(async () => {
-    H.onRequest?.();
-  });
-  H.onRequest = null;
-  H.provider = null;
+installClickPathHooks(H, {
+  before: () => {
+    H.onRequest = null;
+    H.provider = null;
+  },
+  after: () => {
+    H.onRequest = null;
+    H.provider = null;
+  },
 });
-
-afterEach(() => {
-  cleanup();
-  setActiveEip1193Provider(null);
-  H.onRequest = null;
-  H.provider = null;
-});
-
-function renderCenter() {
-  const panelProps = {
-    locale: 'en' as Locale,
-    verseIdParam: '123',
-    governanceChain: CLICK.CHAIN,
-    viewChain: CLICK.CHAIN,
-    deployedChainIds: null,
-    harness: null,
-    prices: null,
-    pendingFees: null,
-    memecoinSymbol: 'CACTUS',
-    uAssetSymbol: 'UUSD',
-  };
-  render(
-    createElement(ClaimCenterProvider, {
-      verseIdParam: '123',
-      governanceChain: CLICK.CHAIN,
-      viewChain: CLICK.CHAIN,
-      deployedChainIds: null,
-      memecoinSymbol: 'CACTUS',
-      uAssetSymbol: 'UUSD',
-      children: createElement(ClaimCenterPanel, panelProps),
-    }),
-  );
-}
 
 describe('Claim center fee claim: click → confirm.request', () => {
   it('costs one probe and one aggregate3 round once the tab interaction has warmed the session', async () => {
@@ -141,7 +110,7 @@ describe('Claim center fee claim: click → confirm.request', () => {
     const snap = snapshotAtRequest(chain);
     H.onRequest = snap.onRequest;
 
-    renderCenter();
+    renderClaimCenter({ chainId: CLICK.CHAIN, memecoinSymbol: 'CACTUS' });
 
     // The tab read lands the fee card (accountless read failure would hide everything).
     await waitFor(() =>

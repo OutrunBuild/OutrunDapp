@@ -71,11 +71,6 @@ const psmBindingCache = new Map<string, Promise<Hex>>()
  */
 const onChainReferrerCache = new Map<string, Promise<Hex>>()
 
-/** Test helper: reset the in-memory on-chain referrer lookup cache. */
-export function clearOnChainReferrerCache(): void {
-  onChainReferrerCache.clear()
-}
-
 async function resolveEffectiveReferrerHint(
   reader: ContractReader,
   chainId: number,
@@ -217,9 +212,10 @@ export type SwapQuoteValue = {
   key: string
   at: number
   /** PSM leg of a reserve-pair quote. Present only when the selected stable side is a PSM
-   *  reserve rather than the verse's uAsset. `psmAmountIn`/`psmAmountOut` are raw units of the
-   *  swap leg's own currencies (uAsset for both directions); `feeInInput` is the combined
-   *  router + PSM cost converted into this card's input token, for the single fee row. */
+   *  reserve rather than the verse's uAsset. `psmAmountIn`/`psmAmountOut` are the PSM call's
+   *  input and output in their own raw units (buy: reserve→uAsset, sell: uAsset→reserve);
+   *  `feeInInput` is the combined router + PSM cost converted into this card's input token,
+   *  for the single fee row. */
   psm?: {
     address: Hex
     reserveToken: Hex

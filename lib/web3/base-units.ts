@@ -101,11 +101,14 @@ export function formatBaseUnits(
 
 /** Display an 18-dec point value (e.g. a fee wad) as a percentage with fixed precision. */
 export function formatWadPercent(wad: bigint, locale: string, fractionDigits = 1): string {
+  if (!Number.isInteger(fractionDigits) || fractionDigits < 0) {
+    throw new RangeError(`fractionDigits must be a non-negative integer, got ${fractionDigits}`);
+  }
   const scaled = floorDiv(wad * 100n * pow10(fractionDigits), WAD);
   const whole = scaled / pow10(fractionDigits);
   const frac = (scaled % pow10(fractionDigits)).toString().padStart(fractionDigits, '0');
   const grouped = numberFormat(locale === 'zh' ? 'zh-CN' : 'en-US', {
     maximumFractionDigits: 0,
   }).format(whole);
-  return `${grouped}.${frac}`;
+  return `${grouped}${fractionDigits > 0 ? `.${frac}` : ''}`;
 }

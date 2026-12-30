@@ -6,15 +6,9 @@
 // known-symbol sentinel (a 'UUSD' fallback would ride par pricing and fabricate USD market
 // caps). Every raise-asset slot degrades instead.
 import { describe, expect, it, vi, beforeEach } from 'vitest';
-import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
-import { dirname, join } from 'node:path';
+import { graphVerseView, loadDeployment, ok, provisionDataEnv } from '../../support/data-fixtures';
 
-const repo = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
-
-process.env.ALCHEMY_KEY_ETHEREUM_SEPOLIA ??= 'test-key';
-process.env.INFURA_KEY_ETHEREUM_SEPOLIA ??= 'test-key';
-process.env.SUBGRAPH_ENDPOINT_ETHEREUM_SEPOLIA ??= 'http://subgraph.test';
+provisionDataEnv();
 
 const graphMock = vi.hoisted(() => ({
   getVerseSummaries: vi.fn(),
@@ -49,42 +43,27 @@ for (const read of Object.values(rpcMock))
 
 describe('unknown raise-asset degradation', () => {
   const E = 10n ** 18n;
-  const okList = (data: unknown[]) => ({ status: 'ok' as const, data });
   const UNKNOWN_UASSET = '0x0000000000000000000000000000000000000uasset';
 
   function view(verseId: bigint, uAsset: string) {
-    return {
-      chainId: 11155111,
+    return graphVerseView({
       verseId,
-      name: 'Omnichain Verse',
-      symbol: 'OCV',
-      stage: 'genesis' as const,
-      flashGenesis: false,
       uAsset,
-      memecoin: null,
-      pol: null,
-      yieldVault: null,
-      governor: null,
-      incentivizer: null,
-      endTime: 1800000000n,
-      unlockTime: 1800000000n + 86_400n,
       omnichainIds: [97n],
-      communities: [],
-      registeredAt: 1790000000n,
-      raised: { genesis: 5n * E, leveraged: 0n, preorder: 0n },
+      raised: { genesis: 5n * E, leveraged: 0n, leveragedDebt: 0n, preorder: 0n },
       participantCount: 1,
-    };
+    });
   }
 
   beforeEach(() => graphMock.getVerseSummaries.mockReset());
 
   it('out-of-table uAsset: raiseAsset null and genesis market cap null; in-table UUSD keeps par pricing', async () => {
     const adapter = await import('../../../lib/data/onchain-source');
-    const deployment = JSON.parse(readFileSync(join(repo, 'deployments/11155111.json'), 'utf8'));
+    const deployment = loadDeployment(11155111);
     const uusd = deployment.contracts['UAsset.UUSD'] as string;
     graphMock.getVerseSummaries.mockImplementation((chainId: number) =>
       Promise.resolve(
-        chainId === 11155111 ? okList([view(1n, UNKNOWN_UASSET), view(2n, uusd)]) : okList([]),
+        chainId === 11155111 ? ok([view(1n, UNKNOWN_UASSET), view(2n, uusd)]) : ok([]),
       ),
     );
     const rows = await adapter.getChainVerses();
@@ -109,7 +88,7 @@ describe('unknown raise-asset degradation', () => {
 
   it('credit option follows the execution chain deployment', async () => {
     const adapter = await import('../../../lib/data/onchain-source');
-    const sepolia = JSON.parse(readFileSync(join(repo, 'deployments/11155111.json'), 'utf8'));
+    const sepolia = loadDeployment(11155111);
     const sepoliaOptions = await adapter.getParticipationOptions('UUSD', 11155111);
     expect(sepoliaOptions.creditAsset?.id).toBe(sepolia.contracts['GenesisCredit.UUSD']);
     expect(sepoliaOptions.creditAsset?.symbol).toBe('UUSD(Credit)');

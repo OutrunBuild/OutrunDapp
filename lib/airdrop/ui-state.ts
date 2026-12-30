@@ -1,5 +1,5 @@
 import { AirdropClientError } from './client';
-import { AirdropEvmError, type AirdropEvmErrorCode } from './evm';
+import { AirdropEvmError, isWalletUserRejection, type AirdropEvmErrorCode } from './evm';
 import type { AirdropAccount, AirdropConfig, AirdropSolanaVoucher } from './types';
 
 export interface AirdropUiError {
@@ -17,8 +17,7 @@ function positiveSafeInt(value: unknown): number | null {
 
 function positiveRetryAfter(value: unknown): number | null {
   if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) return null;
-  const seconds = Math.ceil(value);
-  return Number.isFinite(seconds) && seconds > 0 ? seconds : null;
+  return Math.ceil(value);
 }
 
 function toUiError(
@@ -53,24 +52,7 @@ function evmErrorCode(code: AirdropEvmErrorCode): string {
   }
 }
 
-function isWalletRejection(error: unknown): boolean {
-  if (error === null || typeof error !== 'object') return false;
-  const record = error as {
-    code?: unknown;
-    message?: unknown;
-    data?: { code?: unknown };
-  };
-  if (record.code === 4001 || record.data?.code === 4001) return true;
-  return (
-    typeof record.message === 'string' &&
-    /user rejected|user denied|rejected the request|request cancelled|request canceled/i.test(
-      record.message,
-    )
-  );
-}
-
-function phantomErrorCode(error: unknown): string | null {
-  if (!(error instanceof Error)) return null;
+function phantomErrorCode(error: Error): string | null {
   switch (error.message) {
     case 'phantom-not-connected':
       return 'WALLET_REJECTED';
@@ -97,15 +79,12 @@ export function normalizeAirdropError(error: unknown): AirdropUiError {
       retryAfter: details.retryAfter ?? details.retryAfterSeconds,
     });
   }
-  if (isWalletRejection(error)) {
+  if (isWalletUserRejection(error)) {
     return toUiError('WALLET_REJECTED', 'Wallet request was rejected');
   }
-  const phantomCode = phantomErrorCode(error);
-  if (phantomCode !== null) {
-    return toUiError(
-      phantomCode,
-      error instanceof Error ? error.message : 'Phantom request failed',
-    );
+  if (error instanceof Error) {
+    const phantomCode = phantomErrorCode(error);
+    if (phantomCode !== null) return toUiError(phantomCode, error.message);
   }
   return toUiError('UNKNOWN_ERROR', error instanceof Error ? error.message : 'Unknown claim error');
 }
@@ -202,13 +181,10 @@ export function merkleFlowReducer(state: MerkleFlowState, event: MerkleFlowEvent
       if (state.phase !== 'signing') return state;
       return { phase: 'submitting', claim: event.claim };
     case 'TX_SENT':
-      if (state.phase !== 'submitting' && state.phase !== 'signing') return state;
-      if (state.phase === 'signing') return state;
+      if (state.phase !== 'submitting') return state;
       return { phase: 'confirming', claim: { ...state.claim, txHash: event.txHash } };
     case 'REPORTING':
-      if (!hasClaim(state)) return state;
       if (state.phase !== 'confirming' && state.phase !== 'report_retryable') return state;
-      if (state.claim.txHash === null) return state;
       return { phase: 'reporting', claim: state.claim };
     case 'REPORT_PENDING':
       if (!hasClaim(state) || state.claim.txHash === null) return state;
@@ -220,7 +196,6 @@ export function merkleFlowReducer(state: MerkleFlowState, event: MerkleFlowEvent
       if (!hasClaim(state)) return state;
       return { phase: 'succeeded', claim: { ...state.claim, txHash: null } };
     case 'WALLET_REJECTED':
-      if (!hasClaim(state)) return { phase: 'rejected', claim: event.claim, error: event.error };
       return { phase: 'rejected', claim: event.claim, error: event.error };
     case 'WRONG_NETWORK':
       return { phase: 'wrong_network', claim: event.claim, error: event.error };
@@ -238,8 +213,8 @@ export function merkleFlowReducer(state: MerkleFlowState, event: MerkleFlowEvent
   }
 }
 
-export function merkleFlowDataState(state: MerkleFlowState): string | undefined {
-  switch (state.phase) {
+function flowPhaseDataState(phase: MerkleFlowPhase | VoucherFlowPhase): string | undefined {
+  switch (phase) {
     case 'idle':
       return undefined;
     case 'signing':
@@ -247,10 +222,9 @@ export function merkleFlowDataState(state: MerkleFlowState): string | undefined 
     case 'submitting':
       return 'state.transaction.submitting';
     case 'confirming':
-      return 'state.transaction.confirming';
     case 'reporting':
-      return 'state.transaction.confirming';
     case 'report_retryable':
+    case 'used_pending_sync':
       return 'state.transaction.confirming';
     case 'succeeded':
       return 'state.transaction.succeeded';
@@ -265,12 +239,12 @@ export function merkleFlowDataState(state: MerkleFlowState): string | undefined 
   }
 }
 
-export function merkleFlowError(state: MerkleFlowState): AirdropUiError | null {
+function flowError(state: MerkleFlowState | VoucherFlowState): AirdropUiError | null {
   if ('error' in state) return state.error;
   return null;
 }
 
-export function merkleFlowPendingTxHash(state: MerkleFlowState): string | null {
+function flowPendingTxHash(state: MerkleFlowState | VoucherFlowState): string | null {
   switch (state.phase) {
     case 'confirming':
     case 'reporting':
@@ -279,6 +253,18 @@ export function merkleFlowPendingTxHash(state: MerkleFlowState): string | null {
     default:
       return null;
   }
+}
+
+export function merkleFlowDataState(state: MerkleFlowState): string | undefined {
+  return flowPhaseDataState(state.phase);
+}
+
+export function merkleFlowError(state: MerkleFlowState): AirdropUiError | null {
+  return flowError(state);
+}
+
+export function merkleFlowPendingTxHash(state: MerkleFlowState): string | null {
+  return flowPendingTxHash(state);
 }
 
 export interface VoucherClaimRecord {
@@ -357,9 +343,7 @@ export function voucherFlowReducer(
       if (state.phase !== 'submitting') return state;
       return { phase: 'confirming', claim: { ...state.claim, txHash: event.txHash } };
     case 'REPORTING':
-      if (!hasVoucherClaim(state)) return state;
       if (state.phase !== 'confirming' && state.phase !== 'report_retryable') return state;
-      if (state.claim.txHash === null) return state;
       return { phase: 'reporting', claim: state.claim };
     case 'REPORT_PENDING':
       if (!hasVoucherClaim(state) || state.claim.txHash === null) return state;
@@ -368,19 +352,8 @@ export function voucherFlowReducer(
       if (!hasVoucherClaim(state) || state.claim.txHash === null) return state;
       return { phase: 'report_retryable', claim: state.claim, error: event.error };
     case 'USED_PENDING_SYNC': {
-      const claim = hasVoucherClaim(state)
-        ? state.claim
-        : {
-            voucherId: '',
-            account: '',
-            chainId: 0,
-            txHash: null,
-            distributor: null,
-            credit: null,
-            poolId: '1',
-            amountWei: '',
-          };
-      return { phase: 'used_pending_sync', claim, error: event.error };
+      if (!hasVoucherClaim(state)) return state;
+      return { phase: 'used_pending_sync', claim: state.claim, error: event.error };
     }
     case 'SUCCEEDED':
       if (!hasVoucherClaim(state)) return state;
@@ -411,65 +384,27 @@ export function voucherFlowDataState(
   state: VoucherFlowState,
 ): string | undefined {
   if (voucherStatus === 'claimed') return 'state.transaction.succeeded';
-  switch (state.phase) {
-    case 'idle':
-      return undefined;
-    case 'signing':
-      return 'state.transaction.signing';
-    case 'submitting':
-      return 'state.transaction.submitting';
-    case 'confirming':
-      return 'state.transaction.confirming';
-    case 'reporting':
-      return 'state.transaction.confirming';
-    case 'report_retryable':
-      return 'state.transaction.confirming';
-    case 'used_pending_sync':
-      return 'state.transaction.confirming';
-    case 'succeeded':
-      return 'state.transaction.succeeded';
-    case 'rejected':
-      return 'state.transaction.rejected';
-    case 'wrong_network':
-      return 'state.wallet.wrong-network';
-    case 'missing_wallet':
-      return 'state.wallet.disconnected';
-    case 'failed':
-      return 'state.transaction.failed';
-  }
+  return flowPhaseDataState(state.phase);
 }
 
 export function voucherFlowError(state: VoucherFlowState): AirdropUiError | null {
-  if ('error' in state) return state.error;
-  return null;
+  return flowError(state);
 }
 
 export function voucherFlowPendingTxHash(state: VoucherFlowState): string | null {
-  switch (state.phase) {
-    case 'confirming':
-    case 'reporting':
-    case 'report_retryable':
-      return state.claim.txHash;
-    default:
-      return null;
-  }
+  return flowPendingTxHash(state);
 }
 
 export type VoucherFlowsState = Record<string, VoucherFlowState>;
 
 export type VoucherFlowsEvent =
-  | { type: 'RESET' }
-  | { type: 'DISPATCH'; voucherId: string; event: VoucherFlowEvent }
-  | { type: 'SET'; voucherId: string; state: VoucherFlowState };
+  { type: 'RESET' } | { type: 'DISPATCH'; voucherId: string; event: VoucherFlowEvent };
 
 export function voucherFlowsReducer(
   state: VoucherFlowsState,
   action: VoucherFlowsEvent,
 ): VoucherFlowsState {
   if (action.type === 'RESET') return {};
-  if (action.type === 'SET') {
-    return { ...state, [action.voucherId]: action.state };
-  }
   const current = state[action.voucherId] ?? { phase: 'idle' };
   const next = voucherFlowReducer(current, action.event);
   return { ...state, [action.voucherId]: next };
@@ -495,14 +430,6 @@ function reasonDataState(reasonCode: AirdropAccount['reasonCode']): string {
       return 'state.protocol.undeployed';
     case 'ALREADY_CLAIMED':
       return 'state.transaction.succeeded';
-    case 'CAMPAIGN_NOT_STARTED':
-    case 'CAMPAIGN_ENDED':
-    case 'NO_ACTIVE_CHAIN':
-    case 'SIGNER_UNAVAILABLE':
-    case 'CONFIG_MISMATCH':
-    case 'RPC_UNAVAILABLE':
-    case 'ELIGIBILITY_NOT_FOUND':
-      return 'state.data.error';
     default:
       return 'state.data.error';
   }

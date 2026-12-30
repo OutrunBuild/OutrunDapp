@@ -125,7 +125,8 @@ export function settlementResidualEstimateUAsset(input: {
 }
 
 export type ParticipationValueInput = {
-  balances: { pol: number; pt: number; yt: number; memecoin: number }
+  /** null = that balance leg could not be read (unknown, never folded as zero) */
+  balances: { pol: number | null; pt: number | null; yt: number | null; memecoin: number | null }
   prices: {
     memecoinUAsset: number | null
     polUAsset: number | null
@@ -155,10 +156,11 @@ export function participationValueUAsset(input: ParticipationValueInput): number
   const ptUAsset = priceOr(prices.ptUAsset)
   const ytUAsset = priceOr(prices.ytUAsset)
 
-  if (polUAsset != null) legs.push(balances.pol * polUAsset)
-  if (ptUAsset != null) legs.push(balances.pt * ptUAsset)
-  if (ytUAsset != null) legs.push(balances.yt * ytUAsset)
-  if (memecoinUAsset != null) legs.push(balances.memecoin * memecoinUAsset)
+  if (polUAsset != null && balances.pol != null) legs.push(balances.pol * polUAsset)
+  if (ptUAsset != null && balances.pt != null) legs.push(balances.pt * ptUAsset)
+  if (ytUAsset != null && balances.yt != null) legs.push(balances.yt * ytUAsset)
+  if (memecoinUAsset != null && balances.memecoin != null)
+    legs.push(balances.memecoin * memecoinUAsset)
   if (input.pendingYt != null && ytUAsset != null) legs.push(input.pendingYt * ytUAsset)
   if (input.leveragedPendingYt != null && ytUAsset != null)
     legs.push(input.leveragedPendingYt * ytUAsset)

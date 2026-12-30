@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
-// Pool card face switch: the toggle and the mine face exist ONLY when a landed (or
-// SSR-sample) LP balance is positive; both faces ride the same stat-cell anatomy so the
-// card geometry never changes. Covers: positionless invisibility, mine-face default,
-// toggle interaction, and the estimate legs' independent degradation.
+// Pool card face switch: the toggle and the mine face exist ONLY when a landed LP balance is
+// positive; both faces ride the same stat-cell anatomy so the card geometry never changes.
+// Covers: positionless invisibility (including live null), mine-face default, toggle
+// interaction, and the estimate legs' independent degradation.
 import { createElement } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
@@ -33,7 +33,7 @@ function landed(overrides: { lp?: number | null; supply?: number }): VerseBalanc
     yt: 0,
     lp: {
       // undefined defaults the float slot to the probe's zero face; explicit null = failed read
-      main: overrides.lp ?? 0,
+      main: overrides.lp === undefined ? 0 : overrides.lp,
       'pol-uasset': null,
       'pt-uasset': null,
       'pt-pol': null,
@@ -57,7 +57,7 @@ function landed(overrides: { lp?: number | null; supply?: number }): VerseBalanc
   };
 }
 
-function renderCard(tvl: number | null, fallback: number | null = null) {
+function renderCard(tvl: number | null) {
   return render(
     createElement(PoolPositionProvider, {
       locale: 'en' as Locale,
@@ -65,7 +65,6 @@ function renderCard(tvl: number | null, fallback: number | null = null) {
       viewChain: 421614,
       pool: 'main' as PoolKind,
       tvl,
-      fallback,
       children: createElement(
         'header',
         null,
@@ -97,6 +96,8 @@ describe('pool card face switch', () => {
     state.balances = landed({ lp: null });
     renderCard(2000);
     expect(screen.queryByRole('group')).toBeNull();
+    expect(screen.queryByText('My liquidity')).toBeNull();
+    expect(screen.queryByText('Pool share')).toBeNull();
   });
 
   it('position landed: toggle renders and the mine face is the default', () => {
@@ -135,11 +136,13 @@ describe('pool card face switch', () => {
     expect(cell('5%')).toBeTruthy();
   });
 
-  it('SSR sample fallback positions the card before the probe lands', () => {
+  it('live null stays positionless: pool face only, no toggle', () => {
     state.balances = null;
-    renderCard(2000, 25);
-    expect(screen.getByRole('group')).toBeTruthy();
-    expect(screen.getByText('My liquidity')).toBeTruthy();
+    renderCard(2000);
+    expect(screen.queryByRole('group')).toBeNull();
+    expect(screen.queryByText('My liquidity')).toBeNull();
+    expect(screen.getByText('TVL')).toBeTruthy();
+    expect(cell('$2.00\u2009K')).toBeTruthy();
   });
 
   afterEach(cleanup);

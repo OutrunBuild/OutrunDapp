@@ -310,7 +310,7 @@ export function ParticipationPanel({
     if (!liveReadEligible) return
     const chainId = viewExecChain
     const eoa = center.address as Hex | null
-    if (chainId == null || eoa == null) return
+    if (eoa == null) return
     const resolved = getClientChainConfig(chainId)
     if (resolved.status !== 'ok' || resolved.config.contracts.status !== 'deployed') return
     const browserClient = getBrowserReadClient(chainId)
@@ -441,8 +441,8 @@ export function ParticipationPanel({
   // One-click preorder cap=genesis funds converted to uAsset (direct=par minus tin, stake=anchorValue rate; leverage=borrowed funds)×70%×capacity ratio; missing capacity ratio=null → slot only
   const genesisFunds = mode === 'leverage' ? (leverageQuota ?? 0) : convertedAmount
   const preorderCap =
-    preorderCapacityRatio != null && genesisFunds > 0
-      ? genesisFunds * PREORDER_CAP_RATE * preorderCapacityRatio
+    capRatio != null && genesisFunds > 0
+      ? genesisFunds * PREORDER_CAP_RATE * capRatio
       : null
   const modeLabel =
     mode === 'standard' ? copy.verse.standardMode : mode === 'leverage' ? copy.verse.leverageMode : copy.verse.preorderMode
@@ -468,27 +468,24 @@ export function ParticipationPanel({
     preorderFee != null ? preorderRowAmount * (1 - preorderFee) : preorderRowAmount
   const preorderPayRow =
     preorderEnabled || preorderOnly
-      ? { label: copy.verse.preorderAmountLabel, amount: preorderRowAmount, asset: preorderRowAsset }
+      ? { label: copy.verse.preorderAmountLabel, asset: preorderRowAsset }
       : null
   const mainPayRow = preorderOnly
     ? null
     : {
         label: mode === 'leverage' ? copy.verse.leverageInterestLabel : copy.verse.genesisPayLabel,
-        amount: numericAmount,
         asset: payAsset,
       }
   const payRows = [mainPayRow, preorderPayRow].filter(
-    (row): row is { label: string; amount: number; asset: string } => row != null,
+    (row): row is { label: string; asset: string } => row != null,
   )
   const sameAssetPay = payRows.length > 1 && payRows.every((row) => row.asset === payRows[0].asset)
-  const totalPaid = sameAssetPay ? payRows.reduce((sum, row) => sum + row.amount, 0) : null
   // You-pay figure: when the legs share one asset the TOTAL outflow is the group's ONLY
   // line — no sub-items under it (pay amount = total, no children);
   // preorder has its peer figure in the enter-genesis group and is not repeated.
   // Multi-asset legs (reserve/credit interest + uAsset preorder) cannot sum → each leg
   // renders its own row so both paid tokens show.
   const payHeroLabel = preorderOnly ? copy.verse.preorderAmountLabel : copy.verse.payAmount
-  const payHeroAmount = totalPaid ?? mainPayRow?.amount ?? preorderRowAmount
   // Multi-asset legs take leg labels (interest / preorder): the preorder figure already has
   // its peer row in the enter-genesis group, so repeating 「预购金额」 with the same number
   // here would read as a duplicate; the leg label states what the payment is for instead.
@@ -503,15 +500,15 @@ export function ParticipationPanel({
                 : copy.verse.genesisPayLabel
               : copy.verse.reviewPayPreorder,
         }))
-      : [{ label: payHeroLabel, amount: payHeroAmount ?? 0, asset: payRows[0].asset }]
+      : [{ label: payHeroLabel, asset: payRows[0].asset }]
   // Preorder funds buy in only after the main pool opens — mechanically not genesis capital,
   // but the review card shows the preorder amount as a PEER figure of the genesis amount
   // preorder-only still has no into-genesis group
   const genesisRow = preorderOnly
     ? null
     : mode === 'leverage'
-      ? { label: copy.verse.leverageDebtQuota, amount: leverageQuota ?? 0 }
-      : { label: copy.verse.genesisAmount, amount: convertedAmount }
+      ? { label: copy.verse.leverageDebtQuota }
+      : { label: copy.verse.genesisAmount }
 
   function resetReview() {
     // Bumping the generation also strands the in-flight preparation (its `finally` does not
@@ -1334,10 +1331,7 @@ export function ParticipationPanel({
         // leveragedGenesisByPSM. Builder and pull token must follow the route — approving a
         // token the contract never pulls reverts the batch.
         if (effectiveRoute === 'credit') {
-          // Deployment tables key credits per family (GenesisCredit.<SYM>); a bare key exists
-          // nowhere — fail visibly instead of handing undefined to getTokenDecimals
-          const credit = contracts[`GenesisCredit.${raiseAssetSymbol}`] as Hex | undefined
-          if (!credit) throw new Error(`GenesisCredit.${raiseAssetSymbol} not deployed`)
+          const credit = deployedCredit as Hex
           const creditDecimals = facts.decimalsOf(credit)
           const interestBase = toBaseUnits(amount, creditDecimals)
           action = leveragedGenesisWithCreditCall(polend, {
@@ -1572,8 +1566,6 @@ export function ParticipationPanel({
       setReviewing(true)
       setResolveFailed(error instanceof ComboCreditResolutionError ? 'credit' : 'generic')
     } finally {
-      // On success `resolving` stays set until the review actually paints (see the open
-      // effect), so the form CTA cannot start a second preparation in that window.
       if (!handedOff && seq === prepareSeq.current) setResolving(false)
     }
   }
@@ -1599,6 +1591,57 @@ export function ParticipationPanel({
           {copy.verseDesk.max}
         </button>
       </span>
+    )
+  }
+
+  /** Asset selector shared by the stake/payment/preorder fields: a Select while the route
+   *  offers more than one asset, the fixed-asset readout for a single resolved choice, or
+   *  nothing while unresolved. Changing the selection resets the review. */
+  function assetSelect(
+    name: 'stake-asset' | 'payment-asset' | 'preorder-asset',
+    assets: Asset[],
+    value: string,
+    setValue: (next: string) => void,
+  ) {
+    if (assets.length > 1) {
+      return (
+        <Select
+          name={name}
+          items={assets.map((item) => ({ value: item.symbol, label: item.symbol }))}
+          value={value}
+          onValueChange={(next) => {
+            if (next) setValue(next)
+            resetReview()
+          }}
+        >
+          <SelectTrigger id={name}>
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent alignItemWithTrigger={false} align="start">
+            <SelectGroup>
+              {assets.map((item) => (
+                <SelectItem key={item.id} value={item.symbol}>
+                  {item.symbol}
+                </SelectItem>
+              ))}
+            </SelectGroup>
+          </SelectContent>
+        </Select>
+      )
+    }
+    if (!value) return null
+    return name === 'stake-asset' ? (
+      <p id="stake-asset" className="participation-fixed-asset" data-numeric>
+        {value}
+      </p>
+    ) : name === 'payment-asset' ? (
+      <p id="payment-asset" className="participation-fixed-asset" data-numeric>
+        {value}
+      </p>
+    ) : (
+      <p id="preorder-asset" className="participation-fixed-asset" data-numeric>
+        {value}
+      </p>
     )
   }
 
@@ -1813,9 +1856,11 @@ export function ParticipationPanel({
   // Pay-token resolution for echo legs: option ids are contract addresses except the uAsset
   // pseudo-id (resolved against the deployment table, same rule as the balance table above).
   const payEchoOf = (symbol: string): TxSuccessEcho | null => {
-    const record = routeAssets.find((item) => item.symbol === symbol)
+    const record =
+      routeAssets.find((item) => item.symbol === symbol) ??
+      preorderAssets.find((item) => item.symbol === symbol)
     const eoa = center.address as Hex | null
-    if (record == null || viewExecChain == null || eoa == null) return null
+    if (record == null || eoa == null) return null
     const resolved = getClientChainConfig(viewExecChain)
     if (resolved.status !== 'ok' || resolved.config.contracts.status !== 'deployed') return null
     const token = record.id.startsWith('uasset:')
@@ -1989,34 +2034,7 @@ export function ParticipationPanel({
               </Field>
               <Field>
                 <FieldLabel htmlFor="stake-asset">{copy.verse.stakeAssetLabel}</FieldLabel>
-                {routeAssets.length > 1 ? (
-                  <Select
-                    name="stake-asset"
-                    items={routeAssets.map((item) => ({ value: item.symbol, label: item.symbol }))}
-                    value={payAsset}
-                    onValueChange={(value) => {
-                      if (value) setAsset(value)
-                      resetReview()
-                    }}
-                  >
-                    <SelectTrigger id="stake-asset">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent alignItemWithTrigger={false} align="start">
-                      <SelectGroup>
-                        {routeAssets.map((item) => (
-                          <SelectItem key={item.id} value={item.symbol}>
-                            {item.symbol}
-                          </SelectItem>
-                        ))}
-                      </SelectGroup>
-                    </SelectContent>
-                  </Select>
-                ) : payAsset ? (
-                  <p className="participation-fixed-asset" data-numeric>
-                    {payAsset}
-                  </p>
-                ) : null}
+                {assetSelect('stake-asset', routeAssets, payAsset, setAsset)}
               </Field>
               {amountField}
             </div>
@@ -2025,34 +2043,7 @@ export function ParticipationPanel({
             <div className="participation-duo">
               <Field>
                 <FieldLabel htmlFor="payment-asset">{copy.verse.payAsset}</FieldLabel>
-                {routeAssets.length > 1 ? (
-                  <Select
-                    name="payment-asset"
-                    items={routeAssets.map((item) => ({ value: item.symbol, label: item.symbol }))}
-                    value={payAsset}
-                    onValueChange={(value) => {
-                      if (value) setAsset(value)
-                      resetReview()
-                    }}
-                  >
-                    <SelectTrigger id="payment-asset">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent alignItemWithTrigger={false} align="start">
-                      <SelectGroup>
-                        {routeAssets.map((item) => (
-                          <SelectItem key={item.id} value={item.symbol}>
-                            {item.symbol}
-                          </SelectItem>
-                        ))}
-                      </SelectGroup>
-                    </SelectContent>
-                  </Select>
-                ) : payAsset ? (
-                  <p className="participation-fixed-asset" data-numeric>
-                    {payAsset}
-                  </p>
-                ) : null}
+                {assetSelect('payment-asset', routeAssets, payAsset, setAsset)}
                 {/* Payment-method description right under the Pay with dropdown: preorder/standard/leverage direct/credit uniformly dispatched.
                     A reserve payment states the on-chain PSM mint fee it pays on arrival; an unread rate keeps the par sentence. */}
                 <FieldDescription>
@@ -2112,34 +2103,12 @@ export function ParticipationPanel({
                 <div className="participation-duo">
                   <Field>
                     <FieldLabel htmlFor="preorder-asset">{copy.verse.payAsset}</FieldLabel>
-                    {preorderAssets.length > 1 ? (
-                      <Select
-                        name="preorder-asset"
-                        items={preorderAssets.map((item) => ({ value: item.symbol, label: item.symbol }))}
-                        value={effectivePreorderAsset}
-                        onValueChange={(value) => {
-                          if (value) setPreorderAsset(value)
-                          resetReview()
-                        }}
-                      >
-                        <SelectTrigger id="preorder-asset">
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent alignItemWithTrigger={false} align="start">
-                          <SelectGroup>
-                            {preorderAssets.map((item) => (
-                              <SelectItem key={item.id} value={item.symbol}>
-                                {item.symbol}
-                              </SelectItem>
-                            ))}
-                          </SelectGroup>
-                        </SelectContent>
-                      </Select>
-                    ) : effectivePreorderAsset ? (
-                      <p className="participation-fixed-asset" data-numeric>
-                        {effectivePreorderAsset}
-                      </p>
-                    ) : null}
+                    {assetSelect(
+                      'preorder-asset',
+                      preorderAssets,
+                      effectivePreorderAsset,
+                      setPreorderAsset,
+                    )}
                   </Field>
                   <Field data-invalid={
                     preorderInvalid || preorderExceeded || preorderBalanceShort ? true : undefined
@@ -2182,11 +2151,11 @@ export function ParticipationPanel({
                     placeholder={copy.verse.amountPlaceholder}
                   />
                   {preorderInvalid ? <FieldError>{copy.verse.inputError}</FieldError> : null}
-                  {preorderExceeded && preorderCap != null ? (
+                  {preorderExceeded && capText != null ? (
                     <FieldError>
                       {copy.verse.preorderCapExceeded.replace(
                         '{cap}',
-                        `${capText ?? ''} ${raiseAssetSymbol}`,
+                        `${capText} ${raiseAssetSymbol}`,
                       )}
                     </FieldError>
                   ) : null}
@@ -2195,7 +2164,7 @@ export function ParticipationPanel({
                       {copy.common.insufficientBalance}
                     </FieldError>
                   ) : null}
-                  {preorderCap != null && preorderCapNote != null ? (
+                  {capText != null && preorderCapNote != null ? (
                     <FieldDescription>
                       {copy.verse.preorderCapLabel}
                       <Tooltip>
@@ -2207,7 +2176,7 @@ export function ParticipationPanel({
                       :{' '}
                       {/* unit stays outside data-numeric — a mono space before the symbol reads
                           twice as wide as a normal word space (swap-panel balance pattern) */}
-                      <b data-numeric>{formatAmount(preorderCap, locale)}</b> <b>{raiseAssetSymbol}</b>
+                      <b data-numeric>{capText}</b> <b>{raiseAssetSymbol}</b>
                     </FieldDescription>
                   ) : null}
                   </Field>

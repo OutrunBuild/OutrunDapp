@@ -2,7 +2,7 @@
 // rebuild the destination endpoint's lzReceive calldata for a redelivery. Pure byte plumbing —
 // no RPC, no server: client-side callers compose these with their own clients (the retry
 // hook in use-transfer-retry.ts, the transfer journal in cross-chain-transfer-journal.ts).
-import { encodeFunctionData, keccak256, toBytes, toHex, type Hex } from 'viem';
+import { encodeFunctionData, keccak256, padHex, toBytes, toHex, type Hex } from 'viem';
 
 // PacketSent(bytes encodedPayload) — LayerZero V2 endpoint event
 export const PACKET_SENT_TOPIC =
@@ -62,10 +62,22 @@ export function parsePacketsFromReceiptLogs(logs: readonly RawLog[]): LzPacket[]
   return packets;
 }
 
+/** Packets emitted on one lane (sender OApp + destination EID), in emission order. */
+export function findPacketsByLane(
+  logs: readonly RawLog[] | null,
+  match: { sender: Hex; dstEid: number },
+): LzPacket[] {
+  // The packet carries the OApp as bytes32; the record holds the 20-byte address.
+  const sender = padHex(match.sender, { size: 32 }).toLowerCase();
+  return parsePacketsFromReceiptLogs(logs ?? []).filter(
+    (packet) => packet.dstEid === match.dstEid && packet.sender.toLowerCase() === sender,
+  );
+}
+
 // lzReceive(Origin{srcEid, sender, nonce}, address receiver, bytes32 guid, bytes message,
 // bytes extraData) — the EndpointV2 entry a redelivery goes through (EndpointV2.sol:172).
 // Selector 0x0c0c389e, pinned by test.
-export const LZ_RECEIVE_ABI = [
+const LZ_RECEIVE_ABI = [
   {
     type: 'function',
     name: 'lzReceive',

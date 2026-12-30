@@ -5,21 +5,26 @@
 // Priming goes through the real getters; the seed deletes are the key-space observable and
 // per-group RPC re-reads are the freshness observable.
 import { describe, expect, it, vi, beforeEach } from 'vitest';
-import { readFileSync } from 'node:fs';
-import { join, dirname } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { getAddress } from 'viem';
+import { graphVerseView, loadDeployment, ok, provisionDataEnv } from '../../support/data-fixtures';
 
-const repo = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
-const deployment = JSON.parse(readFileSync(join(repo, 'deployments/11155111.json'), 'utf8'));
+const deployment = loadDeployment(11155111);
 
 // Chain resolution fails closed without RPC env placeholders — provision before the import.
-process.env.ALCHEMY_KEY_ETHEREUM_SEPOLIA ??= 'test-key';
-process.env.INFURA_KEY_ETHEREUM_SEPOLIA ??= 'test-key';
-process.env.SUBGRAPH_ENDPOINT_ETHEREUM_SEPOLIA ??= 'http://subgraph.test';
+provisionDataEnv();
 
 const E = 10n ** 18n;
-const ok = <T>(data: T) => ({ status: 'ok' as const, data });
+const VERSE_CONFIG_KEYS = [
+  'verse-fin-11155111-9001',
+  'verse-meme-supply-9001',
+  'verse-trade-11155111-9001',
+  'verse-vault-11155111-9001',
+  'verse-split-11155111-9001',
+  'verse-gov-11155111-9001',
+  'verse-stage-11155111-9001',
+  'verse-lockedat-11155111-9001',
+];
+const VERSE_DISK_KEYS = VERSE_CONFIG_KEYS.filter((key) => key !== 'verse-meme-supply-9001');
 
 const MEMECOIN = getAddress('0x0a0aa00000000000000000000000000000000001');
 const POL = getAddress('0x0a0aa00000000000000000000000000000000002');
@@ -33,27 +38,20 @@ const UUSD = deployment.contracts['UAsset.UUSD'];
 // Locked stage with governance contracts set: the detail getters bail early on
 // genesis/refund or zero contracts — either bail would leave its key group unwarmed.
 function view(verseId: bigint) {
-  return {
-    chainId: 11155111,
+  return graphVerseView({
     verseId,
     name: 'Osmosis Kitty',
     symbol: 'OSMK',
-    stage: 'locked' as const,
-    flashGenesis: false,
+    stage: 'locked',
     uAsset: UUSD,
     memecoin: MEMECOIN,
     pol: POL,
     yieldVault: VAULT,
     governor: GOVERNOR,
     incentivizer: INCENTIVIZER,
-    endTime: 1800000000n,
-    unlockTime: 1800000000n,
     omnichainIds: [11155111n],
-    communities: [],
-    registeredAt: 1790000000n,
-    raised: { genesis: 0n, leveraged: 0n, leveragedDebt: 0n, preorder: 0n },
     participantCount: 0,
-  };
+  });
 }
 
 const graphMock = vi.hoisted(() => ({
@@ -245,18 +243,7 @@ describe('invalidateVerseConfig', () => {
 
     // Exactly this verse's eight keys left the cache (and the seed disk); nothing else did.
     const dropped = seedMock.deleteSeed.mock.calls.map((call) => call[1]).sort();
-    expect(dropped).toEqual(
-      [
-        'verse-fin-11155111-9001',
-        'verse-meme-supply-9001',
-        'verse-trade-11155111-9001',
-        'verse-vault-11155111-9001',
-        'verse-split-11155111-9001',
-        'verse-gov-11155111-9001',
-        'verse-stage-11155111-9001',
-        'verse-lockedat-11155111-9001',
-      ].sort(),
-    );
+    expect(dropped).toEqual([...VERSE_CONFIG_KEYS].sort());
 
     // Namespace pin across all four seed mounts: the v2 files carry the post-bump encoding —
     // a silent revert to the v1 namespace (whose files hold pre-bump 0n legs that v2 reads as
@@ -273,15 +260,7 @@ describe('invalidateVerseConfig', () => {
     // process never materialized (restart leftovers) drop by the same rule
     expect(seedMock.deleteSeedsMatching).toHaveBeenCalledTimes(2);
     const diskMatch = seedMock.deleteSeedsMatching.mock.calls[0]![1] as (key: string) => boolean;
-    for (const key of [
-      'verse-fin-11155111-9001',
-      'verse-trade-11155111-9001',
-      'verse-split-11155111-9001',
-      'verse-gov-11155111-9001',
-      'verse-vault-11155111-9001',
-      'verse-stage-11155111-9001',
-      'verse-lockedat-11155111-9001',
-    ]) {
+    for (const key of VERSE_DISK_KEYS) {
       expect(diskMatch(key)).toBe(true);
     }
     expect(diskMatch('verse-fin-11155111-9002')).toBe(false);
@@ -306,16 +285,7 @@ describe('invalidateVerseConfig', () => {
   it('matches every surface spelling of the id and ignores unknown ids', async () => {
     await wireAllReadsOk(9001n);
     const adapter = await import('../../../lib/data/onchain-source');
-    const expected = [
-      'verse-fin-11155111-9001',
-      'verse-meme-supply-9001',
-      'verse-trade-11155111-9001',
-      'verse-vault-11155111-9001',
-      'verse-split-11155111-9001',
-      'verse-gov-11155111-9001',
-      'verse-stage-11155111-9001',
-      'verse-lockedat-11155111-9001',
-    ].sort();
+    const expected = [...VERSE_CONFIG_KEYS].sort();
 
     // An id nothing was warmed under drops nothing (guards the match from over-reaching)
     await warmAll(adapter);

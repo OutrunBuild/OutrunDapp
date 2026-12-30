@@ -4,19 +4,18 @@ import { OutrunShell } from '../global/app-shell'
 import { TokenIconMark } from '../global/token-icons'
 import { getCopy } from '../global/copy'
 import { ConnectWalletCta } from '../global/connect-wallet-cta'
+import { PageIntro } from '../global/page-intro'
 import { formatAmount } from '../global/signal-ui'
 import { UserDataGate } from '../global/user-data-gate'
 
 import { Button } from '@/components/ui/button'
-import { formatBpsPercent, REFERRAL_TIERS } from '@/lib/web3/referral-math'
+import { formatBpsPercent, REFERRAL_LP_SHARE_BPS, REFERRAL_TIERS } from '@/lib/web3/referral-math'
 
 import { ReferralAccountPanel } from './referral-account-panel'
 import { FriendsPanel, TransactionsPanel } from './referral-history-panels'
 import { ReferralHistory } from './referral-history-tabs'
 import { ReferralLinkPanel } from './referral-link-panel'
 import { ReferralStaticGate } from './referral-static-gate'
-
-export { FriendsPanel, TransactionsPanel }
 
 /**
  * /referral: stats cluster → link → how it works → pending → tabs history, following industry
@@ -55,9 +54,11 @@ export async function ReferralPage({ locale, host }: { locale: Locale; host: str
   const linkUrl =
     referral.referralCode != null ? `${origin}/ref/${referral.referralCode}` : null
 
-  // Split bar: LP 65 fixed; rebate + optional friend discount are carved out of the protocol's
-  // 35%. Rate unread (null) → only the fixed LP segment stays, never a fabricated 0% split.
-  const lpShare = 65
+  // Split bar: LP share comes from the contract mirror; rebate + optional friend discount are
+  // carved out of the protocol's gross share. Rate unread (null) → only the LP segment stays,
+  // never a fabricated 0% split.
+  const lpShare = REFERRAL_LP_SHARE_BPS / 100
+  const grossShare = 100 - lpShare
   const discountShare =
     referral.ratePercent != null && referral.discountPercent != null && referral.discountPercent > 0
       ? referral.discountPercent
@@ -67,7 +68,7 @@ export async function ReferralPage({ locale, host }: { locale: Locale; host: str
       ? {
           you: referral.ratePercent,
           friend: discountShare,
-          protocol: 35 - referral.ratePercent - discountShare,
+          protocol: grossShare - referral.ratePercent - discountShare,
         }
       : null
   const splitAria = splitShares
@@ -93,16 +94,7 @@ export async function ReferralPage({ locale, host }: { locale: Locale; host: str
 
   return (
     <OutrunShell locale={locale} current="referral" accountAddress={displayAccount.address}>
-      <header className="page-intro">
-        <div>
-          <h1 className="ax-fault-title">
-            {copy.title}
-            <span className="ax-fault-title__chroma" data-dup={copy.title} aria-hidden="true" />
-            <span className="ax-fault-title__rip" data-dup={copy.title} aria-hidden="true" />
-          </h1>
-          <p>{copy.sub}</p>
-        </div>
-      </header>
+      <PageIntro title={copy.title} dup={copy.title} sub={copy.sub} />
 
       {/* Live per-chain tier, split configurator, and claimable rebates for connected wallets */}
       <UserDataGate>
@@ -204,7 +196,7 @@ export async function ReferralPage({ locale, host }: { locale: Locale; host: str
               ) : (
                 // Blank filler keeps the LP segment at its honest share (a lone flexGrow
                 // segment would stretch to the full bar)
-                <span aria-hidden="true" style={{ flexGrow: 100 - lpShare }} />
+                <span aria-hidden="true" style={{ flexGrow: grossShare }} />
               )}
             </div>
             <p className="ref-split__legend">

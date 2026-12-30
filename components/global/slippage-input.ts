@@ -52,3 +52,16 @@ export function deadlineToNumber(value: string) {
   const next = Number(value)
   return Number.isFinite(next) && next > 0 ? next : 1
 }
+
+/** Whole-minute validity gate for deadline consumers (CTA/prewarm/start/submit),
+ * mirroring the settings layer's FieldError condition. */
+export function isDeadlineValid(value: string) {
+  return isWholeMinutes(deadlineToNumber(value))
+}
+
+/** Transaction deadline in epoch seconds derived from the settings string: empty/non-positive
+ * follows deadlineToNumber's 1-minute fallback. Callers gate non-whole input on
+ * isDeadlineValid; truncating the minute count keeps this total and integer-valued. */
+export function deadlineSeconds(value: string, nowMs: number = Date.now()) {
+  return BigInt(Math.floor(nowMs / 1000) + Math.trunc(deadlineToNumber(value)) * 60)
+}

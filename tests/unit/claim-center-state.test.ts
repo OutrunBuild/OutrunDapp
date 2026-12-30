@@ -13,6 +13,7 @@
 // "empty classed as failed" fails these tests instead of passing vacuously. The dialog test
 // covers an open progress/receipt dialog across an empty re-read and after close: the tab
 // stands throughout.
+import { renderClaimCenter } from '../support/claim-center-render';
 import { createElement, StrictMode, useLayoutEffect } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
@@ -195,33 +196,6 @@ vi.mock('@/components/global/write-session', () => ({
   probeVerseChain: async () => CHAIN_ID,
 }));
 
-function renderCenter() {
-  render(
-    createElement(ClaimCenterProvider, {
-      verseIdParam: '123',
-      governanceChain: CHAIN_ID,
-      viewChain: CHAIN_ID,
-      deployedChainIds: null,
-      memecoinSymbol: 'MEME',
-      uAssetSymbol: 'UUSD',
-      // children rides the props object: the provider's children prop is required and
-      // createElement's third argument does not join the props-type match.
-      children: createElement(ClaimCenterPanel, {
-        locale: 'en' as Locale,
-        verseIdParam: '123',
-        governanceChain: CHAIN_ID,
-        viewChain: CHAIN_ID,
-        deployedChainIds: null,
-        harness: null,
-        prices: null,
-        pendingFees: null,
-        memecoinSymbol: 'MEME',
-        uAssetSymbol: 'UUSD',
-      }),
-    }),
-  );
-}
-
 /** Provider + VerseTabs integration: the claim item's visibility is a VerseTabs concern
  *  (useClaimTabAvailable), so the visibility tests need the real tab bar — plus the real
  *  panel in the claim slot. */
@@ -372,7 +346,7 @@ describe('ClaimCenter read scope', () => {
 describe('ClaimCenter failed-latch state machine', () => {
   it('a failed first read raises the latch: the failed copy replaces the rows', async () => {
     state.failReads = true;
-    renderCenter();
+    renderClaimCenter({ chainId: CHAIN_ID, memecoinSymbol: 'MEME' });
 
     // The read must actually reach the RPC seam (not an unconnected gate shortcut).
     await waitFor(() => expect(state.addressReads).toBeGreaterThan(0));
@@ -382,7 +356,7 @@ describe('ClaimCenter failed-latch state machine', () => {
 
   it('a focus re-read that succeeds clears the latch and renders the rows', async () => {
     state.failReads = true;
-    renderCenter();
+    renderClaimCenter({ chainId: CHAIN_ID, memecoinSymbol: 'MEME' });
     await waitFor(() => expect(screen.getByText(FAILED_COPY)).toBeDefined());
 
     state.failReads = false;
@@ -394,7 +368,7 @@ describe('ClaimCenter failed-latch state machine', () => {
   });
 
   it('a re-read that fails after success re-raises the latch', async () => {
-    renderCenter();
+    renderClaimCenter({ chainId: CHAIN_ID, memecoinSymbol: 'MEME' });
     await waitFor(() => expect(screen.getByText(PREORDER_TITLE)).toBeDefined());
 
     state.failReads = true;
@@ -407,7 +381,7 @@ describe('ClaimCenter failed-latch state machine', () => {
 
 describe('ClaimCenter post-write re-read', () => {
   it('a confirmed verse write re-reads the entitlements: a claimed-out card disappears', async () => {
-    renderCenter();
+    renderClaimCenter({ chainId: CHAIN_ID, memecoinSymbol: 'MEME' });
     await waitFor(() => expect(screen.getByText(PREORDER_TITLE)).toBeDefined());
     const before = state.addressReads;
 
@@ -498,20 +472,28 @@ describe('ClaimCenter tab standing (fee-distribution card is permanent)', () => 
   it('an open tx dialog keeps the tab standing through an empty re-read and after close', async () => {
     renderCenterWithTabs('claim');
     await waitFor(() => expect(screen.getByText('CLAIM_PANEL')).toBeDefined());
+    await waitFor(() => expect(screen.getByText(PREORDER_TITLE)).toBeDefined());
 
     state.tx.active = true;
     focusWindow();
     await waitFor(() => expect(state.addressReads).toBeGreaterThanOrEqual(2));
 
-    // The last claimable card goes while the dialog is open: the standing tab stays.
+    // The last claimable card goes while the dialog is open: the standing tab stays, and the
+    // fresh read must commit (address read + preorder card drops) instead of this wait passing
+    // on the previously landed snapshot.
+    const beforeEmpty = state.addressReads;
     state.scopedPreview = '0';
     focusWindow();
-    await waitFor(() => expect(screen.getByText('TAB_AVAILABLE:LANDED')).toBeDefined());
+    await waitFor(() => expect(state.addressReads).toBeGreaterThan(beforeEmpty));
+    await waitFor(() => expect(screen.queryByText(PREORDER_TITLE)).toBeNull());
+    expect(screen.getByText('TAB_AVAILABLE:LANDED')).toBeDefined();
 
-    // Dialog closes → the tab STAYS.
+    // Dialog closes → the focus re-read still runs and the tab STAYS.
+    const beforeClose = state.addressReads;
     state.tx.active = false;
     focusWindow();
-    await waitFor(() => expect(screen.getByText('TAB_AVAILABLE:LANDED')).toBeDefined());
+    await waitFor(() => expect(state.addressReads).toBeGreaterThan(beforeClose));
+    expect(screen.getByText('TAB_AVAILABLE:LANDED')).toBeDefined();
     expect(screen.getByRole('button', { name: CLAIM_TAB_NAME })).toBeDefined();
   });
 });

@@ -3,7 +3,7 @@
 // family pins in cdp-position.test.ts; these cases pin the delegation itself — a family wired into
 // a manifest must open the same {chainId}-cdp-{sp}-{positionId} row.
 import { assert, newTypedMockEventWithParams, test } from 'matchstick-as/assembly/index';
-import { Address, BigInt, ethereum } from '@graphprotocol/graph-ts';
+import { Address, BigInt } from '@graphprotocol/graph-ts';
 import {
   Redeem as RedeemStakingUeth,
   Stake as StakeStakingUeth,
@@ -21,6 +21,7 @@ import {
 } from '../src/outstake-eth';
 import { handleCdpRedeemAusdcaavev3, handleCdpStakeAusdcaavev3 } from '../src/outstake-base';
 import { CHAIN_ID, begin } from './helpers';
+import { genesisParams, redeemParams, stakeParams } from './cdp-family-fixtures';
 
 const SP_HUB = Address.fromString('0x00000000000000000000000000000000000000d1');
 const SP_BASE = Address.fromString('0x00000000000000000000000000000000000000d2');
@@ -35,68 +36,61 @@ function rowId(sp: Address): string {
 }
 
 function stakeUeth(): void {
-  const event = newTypedMockEventWithParams<StakeStakingUeth>([
-    new ethereum.EventParam('positionId', ethereum.Value.fromUnsignedBigInt(POSITION_ID)),
-    new ethereum.EventParam('owner', ethereum.Value.fromAddress(OWNER)),
-    new ethereum.EventParam('amountInSY', ethereum.Value.fromUnsignedBigInt(BigInt.fromI32(1000))),
-    new ethereum.EventParam('mintedUAsset', ethereum.Value.fromUnsignedBigInt(BigInt.fromI32(900))),
-  ]);
+  const event = newTypedMockEventWithParams<StakeStakingUeth>(stakeParams(POSITION_ID, OWNER));
   event.address = SP_HUB;
   event.block.timestamp = DAY0;
   handleCdpStakeUeth(event);
 }
 
 function stakeForGenesisUeth(): void {
-  const event = newTypedMockEventWithParams<StakeForGenesisStakingUeth>([
-    new ethereum.EventParam('positionId', ethereum.Value.fromUnsignedBigInt(POSITION_ID)),
-    new ethereum.EventParam('positionOwner', ethereum.Value.fromAddress(OWNER)),
-    new ethereum.EventParam('verseId', ethereum.Value.fromUnsignedBigInt(BigInt.fromI32(42))),
-    new ethereum.EventParam('mintedUAsset', ethereum.Value.fromUnsignedBigInt(BigInt.fromI32(500))),
-  ]);
+  const event = newTypedMockEventWithParams<StakeForGenesisStakingUeth>(
+    genesisParams(POSITION_ID, OWNER, BigInt.fromI32(42), BigInt.fromI32(500)),
+  );
   event.address = SP_HUB;
   event.block.timestamp = DAY0;
   handleCdpStakeForGenesisUeth(event);
 }
 
 function redeemUeth(): void {
-  const event = newTypedMockEventWithParams<RedeemStakingUeth>([
-    new ethereum.EventParam('positionId', ethereum.Value.fromUnsignedBigInt(POSITION_ID)),
-    new ethereum.EventParam('owner', ethereum.Value.fromAddress(OWNER)),
-    new ethereum.EventParam('syRedeemed', ethereum.Value.fromUnsignedBigInt(BigInt.fromI32(400))),
-    new ethereum.EventParam('principalBurned', ethereum.Value.fromUnsignedBigInt(BigInt.fromI32(360))),
-    new ethereum.EventParam('interestPaid', ethereum.Value.fromUnsignedBigInt(BigInt.fromI32(3))),
-    new ethereum.EventParam('receiver', ethereum.Value.fromAddress(OWNER)),
-    new ethereum.EventParam('tokenOut', ethereum.Value.fromAddress(OWNER)),
-    new ethereum.EventParam('amountTokenOut', ethereum.Value.fromUnsignedBigInt(BigInt.fromI32(363))),
-  ]);
+  const event = newTypedMockEventWithParams<RedeemStakingUeth>(
+    redeemParams(
+      POSITION_ID,
+      OWNER,
+      BigInt.fromI32(400),
+      BigInt.fromI32(360),
+      BigInt.fromI32(3),
+      OWNER,
+      OWNER,
+      BigInt.fromI32(363),
+    ),
+  );
   event.address = SP_HUB;
   event.block.timestamp = DAY1;
   handleCdpRedeemUeth(event);
 }
 
 function stakeAusdcaavev3(): void {
-  const event = newTypedMockEventWithParams<StakeStakingAusdcaavev3>([
-    new ethereum.EventParam('positionId', ethereum.Value.fromUnsignedBigInt(POSITION_ID)),
-    new ethereum.EventParam('owner', ethereum.Value.fromAddress(OWNER)),
-    new ethereum.EventParam('amountInSY', ethereum.Value.fromUnsignedBigInt(BigInt.fromI32(1000))),
-    new ethereum.EventParam('mintedUAsset', ethereum.Value.fromUnsignedBigInt(BigInt.fromI32(900))),
-  ]);
+  const event = newTypedMockEventWithParams<StakeStakingAusdcaavev3>(
+    stakeParams(POSITION_ID, OWNER),
+  );
   event.address = SP_BASE;
   event.block.timestamp = DAY0;
   handleCdpStakeAusdcaavev3(event);
 }
 
 function redeemAusdcaavev3(): void {
-  const event = newTypedMockEventWithParams<RedeemStakingAusdcaavev3>([
-    new ethereum.EventParam('positionId', ethereum.Value.fromUnsignedBigInt(POSITION_ID)),
-    new ethereum.EventParam('owner', ethereum.Value.fromAddress(OWNER)),
-    new ethereum.EventParam('syRedeemed', ethereum.Value.fromUnsignedBigInt(BigInt.fromI32(400))),
-    new ethereum.EventParam('principalBurned', ethereum.Value.fromUnsignedBigInt(BigInt.fromI32(360))),
-    new ethereum.EventParam('interestPaid', ethereum.Value.fromUnsignedBigInt(BigInt.fromI32(3))),
-    new ethereum.EventParam('receiver', ethereum.Value.fromAddress(OWNER)),
-    new ethereum.EventParam('tokenOut', ethereum.Value.fromAddress(OWNER)),
-    new ethereum.EventParam('amountTokenOut', ethereum.Value.fromUnsignedBigInt(BigInt.fromI32(363))),
-  ]);
+  const event = newTypedMockEventWithParams<RedeemStakingAusdcaavev3>(
+    redeemParams(
+      POSITION_ID,
+      OWNER,
+      BigInt.fromI32(400),
+      BigInt.fromI32(360),
+      BigInt.fromI32(3),
+      OWNER,
+      OWNER,
+      BigInt.fromI32(363),
+    ),
+  );
   event.address = SP_BASE;
   event.block.timestamp = DAY1;
   handleCdpRedeemAusdcaavev3(event);

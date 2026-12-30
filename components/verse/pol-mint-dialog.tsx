@@ -9,11 +9,10 @@ import { getCopy } from '../global/copy'
 import { useVerseBalances } from './trade-balances'
 import { useAccountCenter } from '../global/use-account-center'
 import { useEnsureExecutionChain } from '../global/use-execution-chain'
-import { ActionDialogShell, DialogCta } from '../global/action-dialogs'
+import { ActionDialogShell, AmountField, DialogCta } from '../global/action-dialogs'
 import { useTxCenter, useClearOnConfirmed, type WriteSpec } from '../global/use-tx-center'
 import { useTxConfirm, TxConfirmDialog, type ConfirmReview } from '../global/tx-confirm-dialog'
-import { TxProgressDialog } from '../global/tx-progress-dialog'
-import { TxSuccessDialog, type TxSuccessRow } from '../global/tx-success-dialog'
+import type { TxSuccessRow } from '../global/tx-success-dialog'
 import { useTxSuccessGate } from '../global/use-tx-success'
 import { readAllowances, readLiquidityQuote } from '@/lib/web3/execution-reads'
 import { getTokenDecimals, getVerseSession } from '../global/write-session'
@@ -28,19 +27,31 @@ import {
 import { useParams } from 'next/navigation'
 import { formatUnits, type Hex } from 'viem'
 import { toBaseUnits } from '@/lib/web3/base-units'
-import { mintPolEstimateFromPrice, mintPolTargetFromQuote } from '@/lib/web3/mint-pol'
+import {
+  mintPolEstimateFromPrice,
+  mintPolTargetFromQuote,
+  mintPolTargetUsable,
+} from '@/lib/web3/mint-pol'
 import { SwapSettings } from '../global/swap-settings'
 import { formatAmount } from '../global/signal-ui'
-import { AMOUNT_MAX_CHARS, amountToInputString, derivedAmountToInputString, sanitizeAmount, trimFractionZeros, typedAmountPositive } from '../global/amount-input'
-import { fmtTokenAmount, fmtTokenAmountExact, fmtUsd } from '../global/amount-format'
-import { getSlippageIssue, slippageToNumber } from '../global/slippage-input'
+import { evaluateAmountBalance, trimFractionZeros, typedAmountPositive } from '../global/amount-input'
+import { fmtTokenAmount, fmtUsd } from '../global/amount-format'
+import {
+  deadlineSeconds,
+  getSlippageIssue,
+  isDeadlineValid,
+  slippageToNumber,
+} from '../global/slippage-input'
 import { parseVerseIdParam } from '../global/routes'
 import { useVerseExecChain } from './view-exec-chain'
 import { usePoolMintQuote } from './pool-mint-quote'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogTrigger } from '@/components/ui/dialog'
 import { FieldError } from '@/components/ui/field'
-import { Input } from '@/components/ui/input'
+import { useSettleTick } from './verse-safe-a-settle-tick'
+import { isExecutionReady } from './verse-safe-a-execution-ready'
+import { linkedAmountInput } from './verse-safe-a-linked-amount'
+import { TxFeedbackDialogs } from './verse-safe-a-tx-feedback-dialogs'
 
 /**
  * Mint POL dialog (functional structure mirrors a dual-token supply
@@ -117,14 +128,7 @@ export function PolMintDialog({
 
   // Wallet-provider balances: fills the supply-side Balance rows the SSR leaves
   // slotted; re-reads when a mint confirms here. Unconnected renders keep the SSR samples.
-  const [settleTick, setSettleTick] = useState(0)
-  const prevDisplayRef = useRef<string | null>(null)
-  useEffect(() => {
-    if (tx.display === 'confirmed' && prevDisplayRef.current !== 'confirmed') {
-      setSettleTick((tick) => tick + 1)
-    }
-    prevDisplayRef.current = tx.display
-  }, [tx.display])
+  const [settleTick] = useSettleTick(tx.display)
   const live = useVerseBalances({
     verseId,
     uAssetSymbol: verse.raiseAsset ?? undefined,
@@ -147,16 +151,16 @@ export function PolMintDialog({
   // real holdings at execution. The submit gate is separately fail-closed: both reads missing
   // on a leg (probe not landed/failed, no sample) leaves the amount unverifiable, and the
   // early-exit/CTA below stay closed — submitting would only revert on-chain for gas.
-  const memeOver =
-    memeExact != null
-      ? Number.isFinite(memeVal) && toBaseUnits(memeAmount, memeExact.decimals) > memeExact.base
-      : myMemecoinLive != null && memeVal > myMemecoinLive
-  const uOver =
-    uExact != null
-      ? Number.isFinite(uVal) && toBaseUnits(uAmount, uExact.decimals) > uExact.base
-      : myUAssetLive != null && uVal > myUAssetLive
-  const memeUnknown = memeExact == null && myMemecoinLive == null
-  const uUnknown = uExact == null && myUAssetLive == null
+  const { overBalance: memeOver, balanceUnknown: memeUnknown } = evaluateAmountBalance(
+    memeAmount,
+    myMemecoinLive,
+    memeExact,
+  )
+  const { overBalance: uOver, balanceUnknown: uUnknown } = evaluateAmountBalance(
+    uAmount,
+    myUAssetLive,
+    uExact,
+  )
   // POL output = the uAsset side ÷ the uAsset leg per POL at the current main-pool price.
   // uAssetPerPol would only hold at the settlement price and overstates the mint afterwards.
   // Estimate-lane decimals for the probe-absent/sample lane only (the probe fails closed on
@@ -180,9 +184,9 @@ export function PolMintDialog({
     const meme = Number(memeRef.current)
     const u = Number(uRef.current)
     if (lastEdited.current === 'meme' && Number.isFinite(meme) && meme > 0) {
-      setUAmount(derivedAmountToInputString(meme * livePrice, uAssetDecimals))
+      setUAmount(linkedAmountInput('multiply', meme, livePrice, uAssetDecimals))
     } else if (lastEdited.current === 'u' && Number.isFinite(u) && u > 0) {
-      setMemeAmount(derivedAmountToInputString(u / livePrice, memecoinDecimals))
+      setMemeAmount(linkedAmountInput('divide', u, livePrice, memecoinDecimals))
     }
   }, [livePrice, uAssetDecimals, memecoinDecimals])
   const livePolOut =
@@ -206,12 +210,9 @@ export function PolMintDialog({
   // while out of bounds, protected-value derivation falls back to the '--' slot
   const slippage = slippageToNumber(slippageText)
   const slippageIssue = getSlippageIssue(slippage)
+  const deadlineValid = isDeadlineValid(deadlineText)
   const minPol = polOut != null && slippageIssue == null ? polOut * (1 - slippage / 100) : null
-  const executionReady =
-    center.source === 'real' &&
-    connected &&
-    center.address != null &&
-    verseId != null
+  const executionReady = isExecutionReady(center, verseId)
   // Layer 2: build this mint (and measure its fee) while the draft is still. The click on
   // the same draft reuses the product; anything else builds at click time as before.
   const activeProvider = useActiveEip1193Provider()
@@ -225,6 +226,7 @@ export function PolMintDialog({
       !memeUnknown &&
       !uUnknown &&
       slippageIssue == null &&
+      deadlineValid &&
       !arming &&
       !resolving &&
       !confirm.preparing &&
@@ -261,7 +263,7 @@ export function PolMintDialog({
     const provider = getActiveEip1193Provider()
     const eoa = center.address as Hex | null
     const chainId = execChain
-    if (!provider || !eoa || chainId == null || verseId == null) return null
+    if (!provider || !eoa || chainId == null || verseId == null || !deadlineValid) return null
     // The session static half was warmed when this dialog opened. One executable chain: a
     // provider answering another chain is refused (VerseChainError), never silently read —
     // these dialogs' figures are loaded for this chain only. The click path runs right after
@@ -315,6 +317,15 @@ export function PolMintDialog({
       quotedMemecoin: quote.amountB,
       slippageBps,
     })
+    if (
+      !mintPolTargetUsable({
+        quotedUAsset: quote.amountA,
+        quotedMemecoin: quote.amountB,
+        outDesired,
+      })
+    ) {
+      throw new Error('outrun: mint target below one base unit')
+    }
     // Execute the ratio-matched budgets behind the target, not the typed over-supply:
     // the launcher pulls `amountIn*Desired`, and a desired-side floor could sit above the
     // amount the exact quote actually uses (the same TooMuchSlippage class Add fixed).
@@ -322,9 +333,12 @@ export function PolMintDialog({
       (outDesired * quote.amountA + referenceLiquidity - 1n) / referenceLiquidity
     const usedMemecoin =
       (outDesired * quote.amountB + referenceLiquidity - 1n) / referenceLiquidity
+    if (usedUAsset === 0n || usedMemecoin === 0n) {
+      throw new Error('outrun: mint budget below one base unit')
+    }
     const uMin = (usedUAsset * BigInt(10000 - slippageBps)) / 10000n
     const memeMin = (usedMemecoin * BigInt(10000 - slippageBps)) / 10000n
-    const deadlineSecs = BigInt(Math.floor(Date.now() / 1000) + (Number(deadlineText) || 10) * 60)
+    const deadlineSecs = deadlineSeconds(deadlineText)
     const approvals = [
       ...(memeAllow < usedMemecoin
         ? [approvalCall(session.verse.memecoin, launcher, usedMemecoin)]
@@ -414,7 +428,7 @@ export function PolMintDialog({
   async function startMintReview(
     resolvePrepared?: (caller?: PrewarmBuildCaller) => Promise<MintPrepared | null>,
   ): Promise<void> {
-    if (!executionReady || !valid || memeOver || uOver || memeUnknown || uUnknown || slippageIssue != null || resolving) return
+    if (!executionReady || !valid || memeOver || uOver || memeUnknown || uUnknown || slippageIssue != null || !deadlineValid || resolving) return
     const provider = getActiveEip1193Provider()
     const eoa = center.address as Hex | null
     const chainId = execChain
@@ -479,7 +493,7 @@ export function PolMintDialog({
     const value = Number(raw)
     setUAmount(
       livePrice != null && livePrice > 0 && value > 0
-        ? derivedAmountToInputString(value * livePrice, uAssetDecimals)
+        ? linkedAmountInput('multiply', value, livePrice, uAssetDecimals)
         : '',
     )
   }
@@ -489,7 +503,7 @@ export function PolMintDialog({
     const value = Number(raw)
     setMemeAmount(
       livePrice != null && livePrice > 0 && value > 0
-        ? derivedAmountToInputString(value / livePrice, memecoinDecimals)
+        ? linkedAmountInput('divide', value, livePrice, memecoinDecimals)
         : '',
     )
   }
@@ -551,98 +565,38 @@ export function PolMintDialog({
       >
 
           <span className="pol-mint__label">{copy.mintSupply}</span>
-          <div className="swap-panel__field">
-            <div className="swap-panel__field-head">
-              <span>{verse.symbol || copy.mintSideMeme}</span>
-              <span className="swap-panel__balance">
-                {copy.balance}:{' '}
-                {memeExact != null ? (
-                  <span data-numeric>{fmtTokenAmountExact(memeExact.base, memeExact.decimals, locale)}</span>
-                ) : myMemecoinLive != null ? (
-                  <span data-numeric>{formatAmount(myMemecoinLive, locale)}</span>
-                ) : (
-                  '--'
-                )}
-                <button
-                  type="button"
-                  className="swap-panel__max"
-                  disabled={memeExact != null ? memeExact.base === 0n : myMemecoinLive == null || myMemecoinLive <= 0}
-                  onClick={() =>
-                    onMemeInput(
-                      memeExact != null
-                        ? trimFractionZeros(formatUnits(memeExact.base, memeExact.decimals))
-                        : amountToInputString(myMemecoinLive ?? 0),
-                    )
-                  }
-                >
-                  {copy.max}
-                </button>
-              </span>
-            </div>
-            <div className="swap-panel__field-row">
-              <Input
-                className="numeric-input"
-                data-numeric
-                inputMode="decimal"
-                placeholder="0.00"
-                value={memeAmount}
-                maxLength={AMOUNT_MAX_CHARS}
-                onChange={(event) => onMemeInput(sanitizeAmount(event.target.value))}
-                aria-label={`${copy.mintSupply} ${verse.symbol}`}
-                aria-invalid={memeOver || undefined}
-              />
-              <div className="swap-panel__token">
-                <strong>{verse.symbol}</strong>
-              </div>
-            </div>
-            {memeUsd != null ? <span className="swap-panel__field-usd">≈ ${memeUsd}</span> : null}
-          </div>
-          <div className="swap-panel__field">
-            <div className="swap-panel__field-head">
-              <span>{verse.raiseAsset || copy.mintSideUasset}</span>
-              <span className="swap-panel__balance">
-                {copy.balance}:{' '}
-                {uExact != null ? (
-                  <span data-numeric>{fmtTokenAmountExact(uExact.base, uExact.decimals, locale)}</span>
-                ) : myUAssetLive != null ? (
-                  <span data-numeric>{formatAmount(myUAssetLive, locale)}</span>
-                ) : (
-                  '--'
-                )}
-                <button
-                  type="button"
-                  className="swap-panel__max"
-                  disabled={uExact != null ? uExact.base === 0n : myUAssetLive == null || myUAssetLive <= 0}
-                  onClick={() =>
-                    onUInput(
-                      uExact != null
-                        ? trimFractionZeros(formatUnits(uExact.base, uExact.decimals))
-                        : amountToInputString(myUAssetLive ?? 0),
-                    )
-                  }
-                >
-                  {copy.max}
-                </button>
-              </span>
-            </div>
-            <div className="swap-panel__field-row">
-              <Input
-                className="numeric-input"
-                data-numeric
-                inputMode="decimal"
-                placeholder="0.00"
-                value={uAmount}
-                maxLength={AMOUNT_MAX_CHARS}
-                onChange={(event) => onUInput(sanitizeAmount(event.target.value))}
-                aria-label={`${copy.mintSupply} ${verse.raiseAsset ?? ''}`}
-                aria-invalid={uOver || undefined}
-              />
-              <div className="swap-panel__token">
-                <strong>{verse.raiseAsset}</strong>
-              </div>
-            </div>
-            {uUsd != null ? <span className="swap-panel__field-usd">≈ ${uUsd}</span> : null}
-          </div>
+          <AmountField
+            locale={locale}
+            label={verse.symbol || copy.mintSideMeme}
+            balance={myMemecoinLive}
+            exactBalance={memeExact}
+            balanceLabel={copy.balance}
+            maxLabel={copy.max}
+            value={memeAmount}
+            onValue={onMemeInput}
+            tokenSymbol={verse.symbol}
+            ariaLabel={`${copy.mintSupply} ${verse.symbol}`}
+            showDisabledMax
+            numericBalance
+            footer={
+              memeUsd != null ? <span className="swap-panel__field-usd">≈ ${memeUsd}</span> : null
+            }
+          />
+          <AmountField
+            locale={locale}
+            label={verse.raiseAsset || copy.mintSideUasset}
+            balance={myUAssetLive}
+            exactBalance={uExact}
+            balanceLabel={copy.balance}
+            maxLabel={copy.max}
+            value={uAmount}
+            onValue={onUInput}
+            tokenSymbol={verse.raiseAsset ?? ''}
+            ariaLabel={`${copy.mintSupply} ${verse.raiseAsset ?? ''}`}
+            showDisabledMax
+            numericBalance
+            footer={uUsd != null ? <span className="swap-panel__field-usd">≈ ${uUsd}</span> : null}
+          />
 
           <span className="pol-mint__arrow" aria-hidden="true">
             <ArrowDown size={16} />
@@ -734,7 +688,7 @@ export function PolMintDialog({
             label={memeOver || uOver ? common.insufficientBalanceCta : copy.mintPol}
             connectLabel={copy.swapCta}
             busy={arming || resolving || confirm.preparing}
-            disabled={!valid || memeOver || uOver || memeUnknown || uUnknown || slippageIssue != null || !executionReady || resolving || tx.running || confirm.preparing || confirm.open}
+            disabled={!valid || memeOver || uOver || memeUnknown || uUnknown || slippageIssue != null || !deadlineValid || !executionReady || resolving || tx.running || confirm.preparing || confirm.open}
           />
           {resolveFailed ? <FieldError>{common.degrade.errorBody}</FieldError> : null}
       </ActionDialogShell>
@@ -748,31 +702,18 @@ export function PolMintDialog({
       />
       {/* Feedback pair: progress = its own button-less dialog
           (second-to-last), confirmed yields to the generic receipt dialog (last). */}
-      <TxProgressDialog
+      <TxFeedbackDialogs
         locale={locale}
-        title={copy.mintDialogTitle}
-        state={tx.display}
-        txHash={tx.context.txHash}
-        txChainId={tx.context.chainId}
-        errorKind={tx.context.errorKind}
-        submitted={tx.context.submitted}
-        open={tx.active && !successOpen}
-        onDismiss={tx.reset}
-      />
-      <TxSuccessDialog
-        locale={locale}
-        title={copy.mintDoneTitle}
-        lead={copy.mintDoneLead}
-        accent={copy.mintDoneAccent}
+        progressTitle={copy.mintDialogTitle}
+        successTitle={copy.mintDoneTitle}
+        successLead={copy.mintDoneLead}
+        successAccent={copy.mintDoneAccent}
         rows={mintRows}
-        txHash={receipt?.hash}
-        txChainId={receipt?.chainId}
-        receiptLogs={receipt?.logs ?? null}
-        open={successOpen}
-        onOpenChange={(next) => {
-          setSuccessOpen(next)
-          if (!next) confirm.reset()
-        }}
+        tx={tx}
+        confirm={confirm}
+        successOpen={successOpen}
+        setSuccessOpen={setSuccessOpen}
+        receipt={receipt}
       />
     </>
   )

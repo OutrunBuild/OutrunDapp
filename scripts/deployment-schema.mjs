@@ -7,9 +7,6 @@
 // --- EIP-55 (viem) -------------------------------------------------------------
 import { getAddress } from 'viem';
 
-export function toChecksumAddress(address) {
-  return getAddress(address);
-}
 // Exact EIP-55 casing: viem isAddress(address, { strict: true }) accepts all-lowercase,
 // so compare against the checksummed form instead.
 export function isChecksumAddress(address) {
@@ -115,5 +112,6 @@ export const chainConfigSchema = z.object({
   authorizationPolicy: z.literal('chain-specific'),
   gasPaymentPolicy: z.literal('user-pays-native'),
   subgraphEndpoint: z.string(),
+  nativeUsdFeed: checksummedAddress.optional(),
   features: z.array(z.string()),
 });

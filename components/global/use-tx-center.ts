@@ -14,7 +14,6 @@ import {
 } from '@/lib/web3/active-provider';
 import {
   INITIAL_TX_CONTEXT,
-  isTxTerminal,
   reduceTx,
   txDisplayOf,
   type TxContext,
@@ -89,7 +88,7 @@ export type WriteFlow = {
  * - Privy embedded / unknown (wallet list not ready) → Kernel type-4.
  * - external → EIP-5792 wallet_sendCalls when the spec carries `calls`, else unsupported.
  */
-function useRealTxCenter(): WriteFlow {
+export function useTxCenter(): WriteFlow {
   const center = useAccountCenter();
   const router = useRouter();
   const { signAuthorization } = useWalletAuthorization();
@@ -116,7 +115,6 @@ function useRealTxCenter(): WriteFlow {
   const [context, setContext] = useState<TxContext>(INITIAL_TX_CONTEXT);
   const [active, setActive] = useState(false);
   const [running, setRunning] = useState(false);
-  const specRef = useRef<WriteSpec | null>(null);
   // Synchronous re-entrancy lock: React state lands a render late, so two clicks in the
   // same tick would both pass a state-based guard and send twice.
   const runningRef = useRef(false);
@@ -137,14 +135,6 @@ function useRealTxCenter(): WriteFlow {
     }
     setContext((current) => reduceTx(current, event));
   }, []);
-
-  // Terminal lifecycle: once the flow lands Confirmed/Reverted/Replaced/Cancelled the
-  // review stage is over and the spec cannot be re-run.
-  useEffect(() => {
-    if (isTxTerminal(context.state)) {
-      specRef.current = null;
-    }
-  }, [context.state]);
 
   const signType4Authorization = useCallback(
     async (request: AuthorizationRequest, walletAddress: Hex): Promise<SignedAuthorization> => {
@@ -221,8 +211,7 @@ function useRealTxCenter(): WriteFlow {
         dispatch,
         dispatchAccount: center.dispatchAccount,
         reportProviderLimitation: center.reportProviderLimitation,
-        signAuthorization: (request, walletAddress) =>
-          signType4Authorization(request, walletAddress),
+        signAuthorization: signType4Authorization,
         readReceiptByHash,
         isStale: () => seq !== runSeqRef.current,
       };
@@ -295,9 +284,6 @@ function useRealTxCenter(): WriteFlow {
               ...(scope.stageOnly ? { stageOnly: scope.stageOnly } : {}),
             }),
           })
-            .then((response) => {
-              if (!response.ok) throw new Error('verse-write-refresh failed');
-            })
             .catch(() => undefined)
             .finally(() => router.refresh());
         }
@@ -312,7 +298,6 @@ function useRealTxCenter(): WriteFlow {
 
   const reset = useCallback(() => {
     runSeqRef.current += 1;
-    specRef.current = null;
     setActive(false);
     setRunning(false);
     // Do NOT clear runningRef here: an in-flight wallet request cannot be cancelled, and
@@ -333,7 +318,6 @@ function useRealTxCenter(): WriteFlow {
   const executeSession = useCallback(
     async (spec: WriteSpec): Promise<WriteOutcome> => {
       if (runningRef.current) return 'pending';
-      specRef.current = spec;
       begin(spec);
       return run(spec, walletKind);
     },
@@ -402,11 +386,6 @@ async function readReceiptByHash(input: {
     }
   }
   return null;
-}
-
-/** Unified write flow: the single on-chain pipeline. */
-export function useTxCenter(): WriteFlow {
-  return useRealTxCenter();
 }
 
 /**

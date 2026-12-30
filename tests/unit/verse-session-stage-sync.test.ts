@@ -8,36 +8,16 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, render } from '@testing-library/react';
 import type { Hex } from 'viem';
 
-import type { VerseSession } from '../../lib/web3/execution-reads';
 import { getVerseSession } from '../../components/global/write-session';
 import { VerseSessionStageSync } from '../../components/verse/verse-session-stage-sync';
+import { verseSessionFixture } from '../support/verse-session';
 
 const EOA = '0x1111111111111111111111111111111111111111' as Hex;
 const TOKEN = '0x2222222222222222222222222222222222222222' as Hex;
 const ZERO = '0x0000000000000000000000000000000000000000' as Hex;
 const CHAIN = 97;
 
-function sessionOf(governance: Hex): VerseSession {
-  return {
-    client: {} as VerseSession['client'],
-    reader: { read: async () => 18n },
-    contracts: {},
-    verse: {
-      uAsset: TOKEN,
-      memecoin: TOKEN,
-      pol: TOKEN,
-      yieldVault: governance,
-      governor: governance,
-    },
-    kernel: TOKEN,
-    hook: TOKEN,
-    launcher: TOKEN,
-    eoa: EOA,
-    chain: {} as VerseSession['chain'],
-    chainId: CHAIN,
-    manifestVersion: 'test',
-  };
-}
+const sessionOf = (governance: Hex) => verseSessionFixture({ governance, chainId: CHAIN });
 
 const provider = {
   request: async ({ method }: { method: string }): Promise<unknown> => {

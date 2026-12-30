@@ -55,6 +55,11 @@ vi.mock('../../../lib/web3/native-price', () => ({
 const EOA = '0x1111111111111111111111111111111111111111' as Hex;
 const KERNEL = '0xd6CEDDe84be40893d153Be9d467CD6aD37875b28' as Hex;
 
+const windowPublished: Array<{ gasLimit: bigint } | null> = [];
+const recordWindowResolved = (value: { gasLimit: bigint } | null) => {
+  windowPublished.push(value);
+};
+
 function Harness({ onQuote }: { onQuote: (q: GasQuote) => void }) {
   const [active, setActive] = useState(true);
   const quote = useGasQuote({
@@ -65,7 +70,7 @@ function Harness({ onQuote }: { onQuote: (q: GasQuote) => void }) {
     data: '0x1234' as Hex,
     active,
     resetToken: active,
-    onResolved: () => {},
+    onResolved: recordWindowResolved,
   });
   onQuote(quote);
   return createElement('button', { type: 'button', onClick: () => setActive((v) => !v) }, 'toggle');
@@ -130,8 +135,16 @@ describe('useGasQuote — first (undelegated) write sizing', () => {
   };
   type Preview = { authorization: typeof AUTH; nonce: number } | null;
 
-  function PreviewHarness({ sign }: { sign: (kernel: Hex) => Promise<Preview> }) {
-    useGasQuote({
+  function PreviewHarness({
+    sign,
+    onResolved,
+    onQuote,
+  }: {
+    sign: (kernel: Hex) => Promise<Preview>;
+    onResolved: (value: { gasLimit?: bigint } | null) => void;
+    onQuote?: (quote: GasQuote) => void;
+  }) {
+    const quote = useGasQuote({
       locale: 'en',
       chainId: 11155111,
       eoa: EOA,
@@ -140,15 +153,20 @@ describe('useGasQuote — first (undelegated) write sizing', () => {
       active: true,
       resetToken: 'first-write',
       previewAuthorization: sign,
-      onResolved: () => {},
+      onResolved,
     });
+    onQuote?.(quote);
     return null;
   }
 
   it('quotes the batch with the preview authorization at the preview nonce', async () => {
     const sign = vi.fn(async () => ({ authorization: AUTH, nonce: 7 }));
     resolveSpy.mockClear();
-    const view = render(createElement(PreviewHarness, { sign }));
+    const published: Array<{ gasLimit?: bigint } | null> = [];
+    const onResolved = (value: { gasLimit?: bigint } | null) => {
+      published.push(value);
+    };
+    const view = render(createElement(PreviewHarness, { sign, onResolved }));
     await waitFor(() => expect(sign).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(resolveSpy).toHaveBeenCalled());
     const args = resolveSpy.mock.calls.at(-1)![0] as {
@@ -162,6 +180,7 @@ describe('useGasQuote — first (undelegated) write sizing', () => {
     // Quote and send must describe the same request: the estimated nonce is the one the
     // authorization is valid at, not the node's default.
     expect(args.nonce).toBe(7);
+    await waitFor(() => expect(published.some((value) => value?.gasLimit != null)).toBe(true));
     view.unmount();
   });
 
@@ -170,10 +189,25 @@ describe('useGasQuote — first (undelegated) write sizing', () => {
     const sign = vi.fn(async (): Promise<Preview> => {
       throw new Error('signer refused');
     });
-    const view = render(createElement(PreviewHarness, { sign }));
+    const published: Array<{ gasLimit?: bigint } | null> = [];
+    let quote: GasQuote | null = null;
+    const currentQuote = (): GasQuote | null => quote;
+    const onResolved = (value: { gasLimit?: bigint } | null) => {
+      published.push(value);
+    };
+    const onQuote = (q: GasQuote) => {
+      quote = q;
+    };
+    const view = render(createElement(PreviewHarness, { sign, onResolved, onQuote }));
     await waitFor(() => expect(sign).toHaveBeenCalled());
-    // Nothing is published from a probe that never saw the delegation.
+    await waitFor(() => expect(currentQuote()?.failed).toBe(true));
+    // Nothing is published from a probe that never saw the delegation, and Confirm stays
+    // locked: no limit, no fee tiers, no ready fee row.
     expect(resolveSpy).not.toHaveBeenCalled();
+    expect(published.every((value) => value?.gasLimit == null)).toBe(true);
+    expect(currentQuote()?.ready).toBe(false);
+    expect(currentQuote()?.options).toEqual([]);
+    expect(currentQuote()?.rowValue).toBe('—');
     view.unmount();
   });
 });

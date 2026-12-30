@@ -3,11 +3,8 @@
 import { isAddress, type Hex } from 'viem';
 
 export const REFERRAL_EPOCH_DURATION_S = 30 * 24 * 60 * 60;
-export const REFERRAL_REBATE_WINDOW_DAYS = 730;
-export const REFERRAL_DISCOUNT_WINDOW_DAYS = 365;
 export const REFERRAL_MAX_DISCOUNT_BPS = 1_500;
 export const REFERRAL_LP_SHARE_BPS = 6_500;
-export const REFERRAL_PROTOCOL_GROSS_BPS = 3_500;
 export const REFERRAL_HOOK_DATA_VERSION = '01';
 
 export type ReferralTier = 1 | 2 | 3;
@@ -73,9 +70,11 @@ export function referralEpochOf(epochStartSec: number, nowSec: number): number {
 }
 
 export function referralTierForActive(active: number): ReferralTier {
-  if (active >= 50) return 3;
-  if (active >= 15) return 2;
-  return 1;
+  let tier: ReferralTier = 1;
+  for (const terms of REFERRAL_TIERS) {
+    if (active >= terms.minActive && terms.tier > tier) tier = terms.tier;
+  }
+  return tier;
 }
 
 export function referralTierTerms(tier: number): ReferralTierTerms {
