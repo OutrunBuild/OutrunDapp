@@ -36,7 +36,9 @@ import {
 import { getTokenDecimals } from '../global/write-session'
 import { getBrowserReadClient } from '@/lib/web3/browser-rpc'
 import { executionChainId, getClientChainConfig } from '@/lib/web3/chains'
-import { genesisCreditAbi, stakingPositionAbi, uAssetOftAbi } from '@/lib/web3/abis'
+import { genesisCreditAbi } from '@/lib/web3/abis/genesis-credit'
+import { stakingPositionAbi } from '@/lib/web3/abis/staking-position'
+import { uAssetOftAbi } from '@/lib/web3/abis/u-asset-oft'
 import { getActiveEip1193Provider, useActiveEip1193Provider } from '@/lib/web3/active-provider'
 import {
   approvalCall,

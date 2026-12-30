@@ -5,7 +5,8 @@
 // no other mode (including TRY_EXEC) is constructible.
 import { decodeErrorResult, encodeAbiParameters, encodeFunctionData, type Hex } from 'viem';
 
-import { faucetAbi, kernelAbi } from './abis';
+import { faucetAbi } from './abis/faucet';
+import { kernelAbi } from './abis/kernel';
 
 export const CALLTYPE_BATCH = '0x01';
 export const EXECTYPE_DEFAULT = '0x00';

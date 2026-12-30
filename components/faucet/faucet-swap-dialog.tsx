@@ -21,7 +21,8 @@ import { formatBaseUnits, formatWadPercent, toBaseUnits } from '@/lib/web3/base-
 import { psmMintQuote, psmRedeemQuote } from '@/lib/web3/contract-formulas'
 
 import type { Faucet, Locale } from '@/lib/data/site-data'
-import { erc20ReadAbi, psmAbi } from '@/lib/web3/abis'
+import { erc20ReadAbi } from '@/lib/web3/abis/erc20-read'
+import { psmAbi } from '@/lib/web3/abis/psm'
 import { getClientChainConfig } from '@/lib/web3/chains'
 import { executionChainId } from '@/lib/web3/chains'
 import { getActiveEip1193Provider, useActiveEip1193Provider } from '@/lib/web3/active-provider'

@@ -16,7 +16,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Hex } from 'viem'
 
-import { splitterAbi } from '@/lib/web3/abis'
+import { splitterAbi } from '@/lib/web3/abis/splitter'
 import { slipDown, slipUp, toBaseUnits } from '@/lib/web3/base-units'
 import {
   assembleFlashQuote,

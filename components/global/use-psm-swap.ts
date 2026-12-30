@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { createPublicClient, custom, formatUnits, type Chain, type Hex } from 'viem';
 
 import type { Locale } from '@/lib/data/site-data';
-import { psmAbi } from '@/lib/web3/abis';
+import { psmAbi } from '@/lib/web3/abis/psm';
 import { executionChainId, getClientChainConfig } from '@/lib/web3/chains';
 import { getActiveEip1193Provider } from '@/lib/web3/active-provider';
 import { getBrowserReadClient } from '@/lib/web3/browser-rpc';

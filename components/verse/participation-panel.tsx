@@ -80,7 +80,7 @@ import {
   resolveLeverageRateWad,
   stakeMintBase,
 } from '@/lib/web3/contract-formulas'
-import { erc20ReadAbi } from '@/lib/web3/abis'
+import { erc20ReadAbi } from '@/lib/web3/abis/erc20-read'
 import { getActiveEip1193Provider, useActiveEip1193Provider } from '@/lib/web3/active-provider'
 import { getBrowserReadClient } from '@/lib/web3/browser-rpc'
 import {

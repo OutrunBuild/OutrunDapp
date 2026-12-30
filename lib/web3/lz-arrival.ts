@@ -10,7 +10,7 @@
 // Thresholds and the polling ladder are product decisions (spec §7): a bridge that has not landed
 // in three minutes is shown as slower than usual, one that has not landed in a day is flagged for
 // attention and polled gently instead of being given up on.
-import { uAssetOftAbi } from './abis';
+import { uAssetOftAbi } from './abis/u-asset-oft';
 import type { Hex, PublicClient } from 'viem';
 
 export type LaneClient = Pick<PublicClient, 'readContract'>;

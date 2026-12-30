@@ -78,7 +78,10 @@ import {
 import { formatUnits, toHex, type Hex } from 'viem'
 
 import type { Locale } from '@/lib/data/site-data'
-import { erc20ReadAbi, launcherAbi, splitterAbi, swapRouterAbi } from '@/lib/web3/abis'
+import { erc20ReadAbi } from '@/lib/web3/abis/erc20-read'
+import { launcherAbi } from '@/lib/web3/abis/launcher'
+import { splitterAbi } from '@/lib/web3/abis/splitter'
+import { swapRouterAbi } from '@/lib/web3/abis/swap-router'
 import { encodeKernelExecute } from '@/lib/web3/kernel'
 import { isEvmAddress } from '@/lib/web3/evm-address'
 import {
@@ -130,7 +133,7 @@ import {
 } from './claim-rows'
 import { claimLegUnitUsd, type ClaimUnitUsd } from './claim-prices'
 import { redeemFeesCall } from '@/lib/web3/session-actions'
-import { feePreviewReaderAbi } from '@/lib/web3/abis'
+import { feePreviewReaderAbi } from '@/lib/web3/abis/fee-preview-reader'
 import type { PendingProtocolFees } from '@/lib/data/site-data'
 import { preorderSettlementTimestampSlot, preorderVestingDurationSlot } from '@/lib/web3/claim-slots'
 

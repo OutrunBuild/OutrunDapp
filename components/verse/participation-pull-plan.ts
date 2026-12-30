@@ -6,7 +6,7 @@ import { formatUnits, type Hex } from 'viem'
 
 import type { ContractReader } from '@/lib/web3/execution-reads'
 import { readAllowances } from '@/lib/web3/execution-reads'
-import { polendAbi } from '@/lib/web3/abis'
+import { polendAbi } from '@/lib/web3/abis/polend'
 import { getTokenDecimals } from '../global/write-session'
 
 export type ParticipationPullKind =

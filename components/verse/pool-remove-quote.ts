@@ -10,7 +10,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Hex } from 'viem'
 
-import { swapRouterAbi } from '@/lib/web3/abis'
+import { swapRouterAbi } from '@/lib/web3/abis/swap-router'
 import { toBaseUnits } from '@/lib/web3/base-units'
 
 import {

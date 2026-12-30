@@ -8,7 +8,7 @@
 // case-insensitively, never invent numbers when the logs hold nothing matching.
 import { decodeEventLog, encodeEventTopics, type Hex } from 'viem';
 
-import { erc20ReadAbi } from './abis';
+import { erc20ReadAbi } from './abis/erc20-read';
 
 /** Readable signature for test fixtures; the decode itself rides the frozen ERC20 ABI below,
  *  so a contract-side ABI bump keeps this read aligned (fixtures built from a stale string

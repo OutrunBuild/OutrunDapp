@@ -16,7 +16,7 @@ import { useEffect, useLayoutEffect, useMemo, useState } from 'react'
 import { formatUnits, type Hex } from 'viem'
 
 import type { WalletAsset } from '@/lib/data/site-data'
-import { erc20ReadAbi } from '@/lib/web3/abis'
+import { erc20ReadAbi } from '@/lib/web3/abis/erc20-read'
 import { getBrowserReadClient } from '@/lib/web3/browser-rpc'
 import { getClientChainConfig } from '@/lib/web3/chains'
 

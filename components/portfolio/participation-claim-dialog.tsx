@@ -10,7 +10,8 @@ import { useEffect, useState } from 'react'
 import { encodeFunctionData, type Hex } from 'viem'
 
 import { encodeKernelExecute } from '@/lib/web3/kernel'
-import { polendAbi, splitterAbi } from '@/lib/web3/abis'
+import { polendAbi } from '@/lib/web3/abis/polend'
+import { splitterAbi } from '@/lib/web3/abis/splitter'
 import { getActiveEip1193Provider } from '@/lib/web3/active-provider'
 import {
   claimNormalFeesCall,

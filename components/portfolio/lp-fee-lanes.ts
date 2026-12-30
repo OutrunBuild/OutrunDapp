@@ -1,6 +1,6 @@
 import type { Hex } from 'viem'
 
-import { swapRouterAbi } from '@/lib/web3/abis'
+import { swapRouterAbi } from '@/lib/web3/abis/swap-router'
 import { isEvmAddress } from '@/lib/web3/evm-address'
 import { claimLpFeesCall, type BatchExecution, type PoolKey } from '@/lib/web3/session-actions'
 
