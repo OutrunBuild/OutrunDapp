@@ -40,15 +40,19 @@ vi.mock('../../lib/web3/chains', () => ({
   }),
 }));
 
-vi.mock('../../lib/web3/execution-reads', () => ({
-  readVerseAddresses: async () => ({
-    uAsset: UASSET,
-    memecoin: MEMECOIN,
-    pol: POL,
-    yieldVault: VAULT,
-    governor: ZERO,
-  }),
-}));
+vi.mock('../../lib/web3/execution-reads', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../lib/web3/execution-reads')>();
+  return {
+    ...actual,
+    readVerseAddresses: async () => ({
+      uAsset: UASSET,
+      memecoin: MEMECOIN,
+      pol: POL,
+      yieldVault: VAULT,
+      governor: ZERO,
+    }),
+  };
+});
 
 import { sharedVerseProbe } from '../../components/verse/trade-balances';
 

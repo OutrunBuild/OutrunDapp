@@ -84,6 +84,40 @@ const MAX_STATIC_READS = 128;
 const staticReads = new Map<string, Promise<unknown>>();
 const ZERO_ADDRESS = '0x0000000000000000000000000000000000000000';
 
+function staticCallKey(
+  chainId: number,
+  call: Omit<Parameters<ContractReader['read']>[0], 'account'>,
+): string {
+  const data = encodeFunctionData({
+    abi: call.abi,
+    functionName: call.functionName,
+    ...(call.args ? { args: call.args } : {}),
+  });
+  return `${chainId}:${call.address.toLowerCase()}:${data}`;
+}
+
+/** 批量读路径用的同步命中查询：命中返回在途/已结算的 Promise，未命中返回 undefined。
+ *  调用方据此把命中项从 multicall 批次里剔除，同时保留冷启动的单次批量往返。 */
+export function peekStaticCall<T = unknown>(
+  chainId: number,
+  call: Omit<Parameters<ContractReader['read']>[0], 'account'>,
+): Promise<T> | undefined {
+  return staticReads.get(staticCallKey(chainId, call)) as Promise<T> | undefined;
+}
+
+/** 批量读落地后回填同款缓存；零地址是「还没部署」而非常量，不写入。 */
+export function rememberStaticCall<T = unknown>(
+  chainId: number,
+  call: Omit<Parameters<ContractReader['read']>[0], 'account'>,
+  value: T,
+): void {
+  if (typeof value === 'string' && value.toLowerCase() === ZERO_ADDRESS) return;
+  const key = staticCallKey(chainId, call);
+  if (staticReads.has(key)) return;
+  staticReads.set(key, Promise.resolve(value));
+  evictOldestIfOver(staticReads, MAX_STATIC_READS, key);
+}
+
 /**
  * 部署期常量读：同一 chain + 目标 + calldata 只读一次，之后的弹窗直接复用（点击链路上
  * 每次现读等于把静态读放回点击链路）。失败不缓存——瞬时的 RPC 错误不得固化成死值；
@@ -95,12 +129,7 @@ export function readStaticCall<T = unknown>(
   chainId: number,
   call: Omit<Parameters<ContractReader['read']>[0], 'account'>,
 ): Promise<T> {
-  const data = encodeFunctionData({
-    abi: call.abi,
-    functionName: call.functionName,
-    ...(call.args ? { args: call.args } : {}),
-  });
-  const key = `${chainId}:${call.address.toLowerCase()}:${data}`;
+  const key = staticCallKey(chainId, call);
   const cached = staticReads.get(key);
   if (cached) return cached as Promise<T>;
   const promise = reader.read(call) as Promise<T>;

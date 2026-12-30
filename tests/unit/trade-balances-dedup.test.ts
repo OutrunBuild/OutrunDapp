@@ -30,6 +30,7 @@ const rpc = vi.hoisted(() => ({
   multicall: vi.fn(),
   readContract: vi.fn(),
 }));
+const chainState = vi.hoisted(() => ({ addresses: {} as Record<string, string> }));
 
 vi.mock('../../lib/web3/browser-rpc', () => ({
   getBrowserReadClient: () => ({ multicall: rpc.multicall, readContract: rpc.readContract }),
@@ -44,21 +45,25 @@ vi.mock('../../lib/web3/chains', () => ({
       contracts: {
         status: 'deployed',
         abiVersion: 'test',
-        addresses: { MemeverseLauncher: LAUNCHER },
+        addresses: { MemeverseLauncher: LAUNCHER, ...chainState.addresses },
       },
     },
   }),
 }));
 
-vi.mock('../../lib/web3/execution-reads', () => ({
-  readVerseAddresses: async () => ({
-    uAsset: UASSET,
-    memecoin: MEMECOIN,
-    pol: POL,
-    yieldVault: ZERO,
-    governor: ZERO,
-  }),
-}));
+vi.mock('../../lib/web3/execution-reads', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../lib/web3/execution-reads')>();
+  return {
+    ...actual,
+    readVerseAddresses: async () => ({
+      uAsset: UASSET,
+      memecoin: MEMECOIN,
+      pol: POL,
+      yieldVault: ZERO,
+      governor: ZERO,
+    }),
+  };
+});
 
 const slotOk = (result: unknown) => ({ status: 'success', result }) as const;
 
@@ -288,6 +293,7 @@ describe('sharedVerseProbe', () => {
   beforeEach(() => {
     rpc.multicall.mockReset();
     rpc.readContract.mockReset();
+    chainState.addresses = {};
   });
 
   it('joins concurrent same-key callers into one network run and self-cleans on settle', async () => {
@@ -339,5 +345,52 @@ describe('sharedVerseProbe', () => {
     // The rejected run left the map: the next caller starts a new run.
     await expect(sharedVerseProbe(deps)).rejects.toThrow('transport down');
     expect(rpc.multicall).toHaveBeenCalledTimes(2);
+  });
+
+  it('reuses deployment topology across probes while still reading balances', async () => {
+    const SPLITTER = '0x7777777777777777777777777777777777777777';
+    const PSM = '0x8888888888888888888888888888888888888888';
+    const ROUTER = '0x9999999999999999999999999999999999999999';
+    const PT = '0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
+    const YT = '0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
+    const RESERVE = '0xcccccccccccccccccccccccccccccccccccccccc';
+    const LP_TOKENS = [
+      '0xdddddddddddddddddddddddddddddddddddddddd',
+      '0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee',
+      '0x1212121212121212121212121212121212121212',
+      '0x3434343434343434343434343434343434343434',
+    ];
+    const { invalidateStaticReads } = await import('../../lib/web3/execution-reads');
+    invalidateStaticReads(11155111);
+    chainState.addresses = {
+      POLSplitter: SPLITTER,
+      'OutrunPSM.UUSD': PSM,
+      MemeverseSwapRouter: ROUTER,
+    };
+    rpc.multicall.mockImplementation(
+      async ({ contracts }: { contracts: Array<{ functionName: string }> }) => {
+        const names = contracts.map((call) => call.functionName);
+        if (names.includes('getPTAndYT')) return [slotOk([PT, YT]), slotOk(RESERVE)];
+        if (names.includes('lpToken')) return LP_TOKENS.map((token) => slotOk(token));
+        return contracts.map((call) =>
+          call.functionName === 'balanceOf'
+            ? slotOk(10n ** 18n)
+            : call.functionName === 'decimals'
+              ? slotOk(18)
+              : slotOk(1_000n * 10n ** 18n),
+        );
+      },
+    );
+
+    const deps = depsOf({ uAssetSymbol: 'UUSD' });
+    await sharedVerseProbe(deps);
+    expect(rpc.multicall).toHaveBeenCalledTimes(3);
+
+    rpc.multicall.mockClear();
+    const second = await sharedVerseProbe(deps);
+    expect(second.memecoin).toBe(1);
+    // PT/YT、reserve、四个 LP 代币全部命中静态缓存，只剩余额/供应/金库那一批
+    expect(rpc.multicall).toHaveBeenCalledTimes(1);
+    invalidateStaticReads(11155111);
   });
 });

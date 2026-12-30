@@ -7,6 +7,7 @@ import { launcherAbi, polendAbi } from '../../lib/web3/abis';
 import {
   deriveVersePreorderUsed,
   invalidateStaticReads,
+  peekStaticCall,
   poolSideKinds,
   quoteRegistrationFanOut,
   readAllowances,
@@ -20,6 +21,7 @@ import {
   readSwapSpotOutPerIn,
   readVerseAddresses,
   readVerseAggregates,
+  rememberStaticCall,
   resolvePoolTokens,
   type ContractReader,
 } from '../../lib/web3/execution-reads';
@@ -641,5 +643,18 @@ describe('readStaticCall: deployment-constant reads resolve once per chain', () 
     await readStaticCall(reader, 97, call(518n));
     await readStaticCall(reader, 84532, call(518n));
     expect(reader.calls).toBe(3);
+  });
+
+  it('exposes batch-seeded constants through peek and drops them on invalidation', async () => {
+    rememberStaticCall(97, call(519n), TOKEN_A);
+    await expect(peekStaticCall<Hex>(97, call(519n))).resolves.toBe(TOKEN_A);
+    invalidateStaticReads(97);
+    expect(peekStaticCall(97, call(519n))).toBeUndefined();
+  });
+
+  it('does not remember a zero address seeded by a batch read', () => {
+    const ZERO = '0x0000000000000000000000000000000000000000';
+    rememberStaticCall(97, call(520n), ZERO);
+    expect(peekStaticCall(97, call(520n))).toBeUndefined();
   });
 });
