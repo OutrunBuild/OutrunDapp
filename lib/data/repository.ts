@@ -452,6 +452,8 @@ function psmStateSpecs(psm: string): ContractCallSpec[] {
 }
 
 class RpcOnchainRepository implements OnchainRepository {
+  private readonly refundClaimedTrue = new Set<string>();
+
   constructor(
     private readonly portFor: PortResolver,
     private readonly configFor: ConfigResolver = getChainConfig,
@@ -881,6 +883,8 @@ class RpcOnchainRepository implements OnchainRepository {
     const deploymentBlock =
       contracts.status === 'deployed' ? BigInt(contracts.deploymentBlock) : 0n;
     const { port } = c.data;
+    const cacheKey = `${chainId}:${verseId}:${account.toLowerCase()}`;
+    if (this.refundClaimedTrue.has(cacheKey)) return ok(true);
     return this.guard(async () => {
       // A credit-only participant emits no ClaimRefund at all (IPOLend.sol:105) — both events
       // are consulted, filtered to this verse AND this user (both indexed).
@@ -895,7 +899,9 @@ class RpcOnchainRepository implements OnchainRepository {
           }),
         ),
       );
-      return logs.some((entries) => entries.length > 0);
+      const claimed = logs.some((entries) => entries.length > 0);
+      if (claimed) this.refundClaimedTrue.add(cacheKey);
+      return claimed;
     });
   }
 
