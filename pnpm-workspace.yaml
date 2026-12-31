@@ -20,6 +20,8 @@ overrides:
   ua-parser-js@>=1 <1.0.42: 1.0.42
   # @sentry/bundler-plugins -> glob resolves minimatch 11.0.10; patched line is >=11.0.25 (GHSA-p9q2-3w37-w9wr)
   minimatch@>=11 <11.0.25: 11.0.25
+  # @sentry/bundler-plugins pins glob ^14.0.6; patched line is >=15.0.14
+  glob@14: 15.0.14
 allowBuilds:
   '@reown/appkit': false
 minimumReleaseAgeExclude:
