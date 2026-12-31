@@ -29,14 +29,12 @@ import { usePageChain } from '../global/page-chain-provider'
 import { startLivePolling } from './live-poll'
 
 const INITIAL_POLL_MS = 5_000
-const MEDIUM_POLL_MS = 15_000
-const SLOW_POLL_MS = 30_000
-const IDLE_POLL_MS = 60_000
+const STALLED_POLL_MS = 15_000
+const IDLE_POLL_MS = 30_000
 
 export function verseChainsPollIntervalMs(elapsedMs: number): number {
-  if (elapsedMs < 60_000) return INITIAL_POLL_MS
-  if (elapsedMs < 180_000) return MEDIUM_POLL_MS
-  if (elapsedMs < 600_000) return SLOW_POLL_MS
+  if (elapsedMs < 180_000) return INITIAL_POLL_MS
+  if (elapsedMs < 600_000) return STALLED_POLL_MS
   return IDLE_POLL_MS
 }
 

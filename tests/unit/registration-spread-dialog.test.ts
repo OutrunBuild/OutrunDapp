@@ -212,7 +212,7 @@ describe('RegistrationSpreadDialog', () => {
     expect(mocks.readHubSymbolRegistration).toHaveBeenCalledTimes(1);
   });
 
-  it('preserves 4s cadence for the first 60s and backs off progressively over 1 hour', async () => {
+  it('preserves 4s cadence for the first 3 minutes and backs off to 15s after stalled', async () => {
     vi.useFakeTimers();
     vi.setSystemTime(STARTED_AT * 1000);
     mocks.readHubSymbolRegistration.mockResolvedValue({
@@ -226,23 +226,17 @@ describe('RegistrationSpreadDialog', () => {
     ]);
 
     renderDialog();
-    // First 60s: 1 immediate tick + 15 ticks at 4s = 16 polls (unchanged from baseline).
+    // First 3 minutes: 1 immediate tick + 45 ticks at 4s = 46 polls.
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(60_000);
+      await vi.advanceTimersByTimeAsync(180_000);
     });
-    expect(mocks.readRegistrationSpread).toHaveBeenCalledTimes(16);
+    expect(mocks.readRegistrationSpread).toHaveBeenCalledTimes(46);
 
-    // 60s..180s: 12 polls at 10s cadence (total 28).
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(120_000);
-    });
-    expect(mocks.readRegistrationSpread).toHaveBeenCalledTimes(28);
-
-    // 180s..3600s: 114 polls at 30s cadence (total 142 over 1 hour vs 901 before).
+    // 180s..3600s: 228 polls at 15s cadence (total 274 over 1 hour instead of 901).
     await act(async () => {
       await vi.advanceTimersByTimeAsync(3_420_000);
     });
-    expect(mocks.readRegistrationSpread).toHaveBeenCalledTimes(142);
+    expect(mocks.readRegistrationSpread).toHaveBeenCalledTimes(274);
   });
 
   it('does not resume polling on visibilitychange once all chains have landed', async () => {

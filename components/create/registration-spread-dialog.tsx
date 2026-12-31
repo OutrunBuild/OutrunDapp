@@ -30,16 +30,13 @@ import { verseHref } from '../global/routes'
 import { startLivePolling } from '../verse/live-poll'
 
 const INITIAL_POLL_MS = 4_000
-const MEDIUM_POLL_MS = 10_000
-const STALLED_POLL_MS = 30_000
+const STALLED_POLL_MS = 15_000
 /** Long cross-chain waits are normal (official DVN delivery can still take minutes); past this
  *  point the dialog explains the wait instead of spinning silently. */
 const STALLED_AFTER_MS = 3 * 60 * 1000
 
 export function registrationSpreadPollIntervalMs(elapsedMs: number): number {
-  if (elapsedMs < 60_000) return INITIAL_POLL_MS
-  if (elapsedMs < STALLED_AFTER_MS) return MEDIUM_POLL_MS
-  return STALLED_POLL_MS
+  return elapsedMs < STALLED_AFTER_MS ? INITIAL_POLL_MS : STALLED_POLL_MS
 }
 
 export function RegistrationSpreadDialog({
