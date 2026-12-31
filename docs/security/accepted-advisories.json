@@ -1,5 +1,42 @@
 {
   "version": 1,
   "maxAcceptanceDays": 183,
-  "entries": []
+  "entries": [
+    {
+      "ghsa": "GHSA-c2rc-mfgr-7g6v",
+      "module": "glob",
+      "severity": "moderate",
+      "reason": "Fixed only in glob >=15.0.14, a major above the ^14.0.6 range @sentry/bundler-plugins pins on the build-time Sentry plugin chain. next.config.ts does not import @sentry/bundler-plugins or withSentryConfig, and no build or runtime path consumes attacker-controlled ignore patterns.",
+      "evidence": "pnpm why glob: .>@sentry/nextjs>@sentry/node>@sentry/bundler-plugins>glob; rg 'withSentryConfig|@sentry/bundler-plugins' next.config.ts app lib components returns no config call site",
+      "acceptedOn": "2026-12-02",
+      "revisitBy": "2027-06-02"
+    },
+    {
+      "ghsa": "GHSA-hp5p-9wvv-f553",
+      "module": "glob",
+      "severity": "moderate",
+      "reason": "Same upstream major gap as GHSA-c2rc-mfgr-7g6v: @sentry/bundler-plugins pins glob ^14.0.6 while the fix is >=15.0.14. The vulnerable path needs attacker-controlled ignore patterns in a bundled build; this repo never invokes the Sentry bundler plugin.",
+      "evidence": "pnpm why glob: .>@sentry/nextjs>@sentry/node>@sentry/bundler-plugins>glob; next.config.ts imports no Sentry bundler plugin",
+      "acceptedOn": "2026-12-02",
+      "revisitBy": "2027-06-02"
+    },
+    {
+      "ghsa": "GHSA-ph72-6qx5-m2gq",
+      "module": "glob",
+      "severity": "moderate",
+      "reason": "Same build-time Sentry chain and major gap (fix >=15.0.5, upstream ^14.0.6). The advisory requires an includeChildMatches:false ignore pattern built from an untrusted directory name, which this repo does not feed to glob.",
+      "evidence": "pnpm why glob: .>@sentry/nextjs>@sentry/node>@sentry/bundler-plugins>glob; repo-wide rg 'includeChildMatches' returns no product call site",
+      "acceptedOn": "2026-12-02",
+      "revisitBy": "2027-06-02"
+    },
+    {
+      "ghsa": "GHSA-w4g8-mp59-hhc3",
+      "module": "glob",
+      "severity": "low",
+      "reason": "Same build-time Sentry chain and major gap (fix >=15.0.14, upstream ^14.0.6). The bypass requires attacker-controlled literal path prefixes in childrenIgnored(); no such input reaches glob in this repository.",
+      "evidence": "pnpm why glob: .>@sentry/nextjs>@sentry/node>@sentry/bundler-plugins>glob; next.config.ts imports no Sentry bundler plugin",
+      "acceptedOn": "2026-12-02",
+      "revisitBy": "2027-06-02"
+    }
+  ]
 }
