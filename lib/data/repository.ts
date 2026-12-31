@@ -19,6 +19,7 @@ import {
 import { getPublicClient } from '../web3/public-client';
 import { redactRpcSecrets } from '../web3/redact';
 import { createViemRpcPort } from '../web3/viem-rpc-port';
+import { LruMap } from './lru-map';
 import type {
   ContractCallSpec,
   MulticallSettledResult,
@@ -452,7 +453,7 @@ function psmStateSpecs(psm: string): ContractCallSpec[] {
 }
 
 class RpcOnchainRepository implements OnchainRepository {
-  private readonly refundClaimedTrue = new Set<string>();
+  private readonly refundClaimedTrue = new LruMap<string, true>(2_000);
 
   constructor(
     private readonly portFor: PortResolver,
@@ -891,7 +892,7 @@ class RpcOnchainRepository implements OnchainRepository {
       contracts.status === 'deployed' ? BigInt(contracts.deploymentBlock) : 0n;
     const { port } = c.data;
     const cacheKey = `${chainId}:${verseId}:${account.toLowerCase()}`;
-    if (this.refundClaimedTrue.has(cacheKey)) return ok(true);
+    if (this.refundClaimedTrue.get(cacheKey) === true) return ok(true);
     return this.guard(async () => {
       // A credit-only participant emits no ClaimRefund at all (IPOLend.sol:105) — both events
       // are consulted, filtered to this verse AND this user (both indexed).
@@ -907,7 +908,7 @@ class RpcOnchainRepository implements OnchainRepository {
         ),
       );
       const claimed = logs.some((entries) => entries.length > 0);
-      if (claimed) this.refundClaimedTrue.add(cacheKey);
+      if (claimed) this.refundClaimedTrue.set(cacheKey, true);
       return claimed;
     });
   }
