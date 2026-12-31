@@ -262,36 +262,30 @@ describe('VerseChainsRow registration poll', () => {
     expect(readSpread).toHaveBeenCalledTimes(1);
   });
 
-  it('preserves 5s cadence for the first 60s and backs off progressively over 1 hour', async () => {
+  it('preserves 5s cadence for the first 3 minutes and backs off progressively to 30s', async () => {
     vi.useFakeTimers();
     renderRow([
       { chainId: 11155111, registered: true },
       { chainId: 84532, registered: false },
     ]);
 
-    // First 60s: 12 polls at 5s cadence (unchanged from baseline).
+    // First 3 minutes: 36 polls at 5s cadence.
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(60_000);
+      await vi.advanceTimersByTimeAsync(180_000);
     });
-    expect(readSpread).toHaveBeenCalledTimes(12);
+    expect(readSpread).toHaveBeenCalledTimes(36);
 
-    // 60s..180s: 8 polls at 15s cadence (total 20).
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(120_000);
-    });
-    expect(readSpread).toHaveBeenCalledTimes(20);
-
-    // 180s..600s: 14 polls at 30s cadence (total 34).
+    // 180s..600s: 28 polls at 15s cadence (total 64).
     await act(async () => {
       await vi.advanceTimersByTimeAsync(420_000);
     });
-    expect(readSpread).toHaveBeenCalledTimes(34);
+    expect(readSpread).toHaveBeenCalledTimes(64);
 
-    // 600s..3600s: 50 polls at 60s cadence (total 84 over 1 hour vs 720 before).
+    // 600s..3600s: 100 polls at 30s cadence (total 164 over 1 hour instead of 720).
     await act(async () => {
       await vi.advanceTimersByTimeAsync(3_000_000);
     });
-    expect(readSpread).toHaveBeenCalledTimes(84);
+    expect(readSpread).toHaveBeenCalledTimes(164);
   });
 
   it('never overlaps slow in-flight registration reads', async () => {

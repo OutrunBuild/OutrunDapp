@@ -25,9 +25,9 @@
 | 用途 | Launch 提交后的跨链落地跟踪。钱包交易只是源链腿：hub 生成 verseId 后再向每条目标链 fan-out，本组件逐链回答「这条链的 Verse 是否已落地」。详情页同数据的面板只承担过渡提示。 |
 | 弹窗数据源 | `lib/data/registration-spread.ts`（server action）：`readHubSymbolRegistration(symbol)` 读 hub `symbolRegistry`，`endTime` 晚于提交时刻即本次注册、取到 `uniqueId`；`readRegistrationSpread(verseId, chainIds)` 逐链读 launcher `getStageByVerseId`（同为 `_versIdValidate` 门，未落地 revert `InvalidVerseId`，按未落地处理，不伪造 true；uint8 返回比整 struct 轻）。不消费 `omnichainIds` 作为落地证据。 |
 | 完成门 | 首链落地 → 出现「查看详情」CTA（跳 `/memeverse/<verseId>`，路由用 hub 生成的数字 id）；全链落地 → 头部状态行翻「全部链已上线」承载完成语义（CTA 恒为「查看详情」）。未点详情按钮则继续驻留轮询。`tx.reset` 已前移到 confirmed 交棒时刻（见下）。 |
-| 轮询与降级 | 4s 一次；>3min 追加 `registrationSpreadStalled` 说明行（官方 DVN 投递也可能慢于 3 分钟，不能承诺时限）。读取失败按「未落地」显示，不误报完成。 |
+| 轮询与降级 | 4s 一次，3 分钟后退至 15s；隐藏暂停，恢复即查；>3min 追加 `registrationSpreadStalled` 说明行（官方 DVN 投递也可能慢于 3 分钟，不能承诺时限）。读取失败按「未落地」显示，不误报完成。 |
 | 失败/取消 | 不进本弹窗：revert/cancelled 终态驻留在 `TxProgressDialog` 直到 ✕；本弹窗只在 confirmed 交棒后打开，交棒时 `tx.reset`。 |
-| 详情页身份行（`VerseChainsRow`，含治理链徽章） | 不常驻面板：`verse-page.tsx` RSC 先读一次（`omnichainIds` 非空即读，含治理链）并作为 `initialSpread` 传入；未上线链——治理链与 Spoke 同规则——在链图标右上角带 7px 旋转环（`.verse-identity__chain-pulse`，`tx-spin`），该链上线即消失。仍有链未上线时，「Spoke chains」文案与未上线图标（`aria-haspopup=dialog`）可点打开同一份逐链状态弹窗。已上线链图标=视角链切换：`router.push(verseHref(..., chain))` 到该链的 verse 副本，治理链回无参 canonical URL，`tab`/`action` 深链随行保留；当前渲染链（`currentChainId`）自身不动并挂 `aria-current` 2px 阶段色圆环（`--stage-color`，随 `data-stage`）。全部上线后标签退化为纯文本，图标仍是切链入口。客户端 5s 轮询，落地即停。不调用 `router.refresh()`。 |
+| 详情页身份行（`VerseChainsRow`，含治理链徽章） | 不常驻面板：`verse-page.tsx` RSC 先读一次（`omnichainIds` 非空即读，含治理链）并作为 `initialSpread` 传入；未上线链——治理链与 Spoke 同规则——在链图标右上角带 7px 旋转环（`.verse-identity__chain-pulse`，`tx-spin`），该链上线即消失。仍有链未上线时，「Spoke chains」文案与未上线图标（`aria-haspopup=dialog`）可点打开同一份逐链状态弹窗。已上线链图标=视角链切换：`router.push(verseHref(..., chain))` 到该链的 verse 副本，治理链回无参 canonical URL，`tab`/`action` 深链随行保留；当前渲染链（`currentChainId`）自身不动并挂 `aria-current` 2px 阶段色圆环（`--stage-color`，随 `data-stage`）。全部上线后标签退化为纯文本，图标仍是切链入口。客户端 5s 轮询（3 分钟后 15s、10 分钟后 30s；隐藏暂停，恢复即查），落地即停。不调用 `router.refresh()`。 |
 
 ## 32. Referral 页（/referral 推荐返佣）
 
