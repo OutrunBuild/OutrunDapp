@@ -1049,9 +1049,27 @@ async function scanVerseChain(
   const scopeTuples = scopes.map((_, index) =>
     tupleArray(multicallLeg(ledgerResults[index * 4 + 3])),
   )
-  const uAssetByVerse = scopeTuples.map((tuple) =>
+  const uAssetByVerse: Array<string | null> = scopeTuples.map((tuple) =>
     typeof tuple[4] === 'string' ? tuple[4] : null,
   )
+  const missingUAssetScopes = uAssetByVerse.flatMap((value, index) =>
+    value == null ? [index] : [],
+  )
+  if (missingUAssetScopes.length > 0) {
+    const fallback = (await multicallChunked(
+      client,
+      missingUAssetScopes.map((index) => ({
+        address: launcher,
+        abi: launcherAbi,
+        functionName: 'getUAssetByVerseId',
+        args: [BigInt(scopes[index]!.id as string)],
+      })),
+    )) as Array<{ status: string; result?: unknown }>
+    missingUAssetScopes.forEach((scopeIndex, fallbackIndex) => {
+      const value = multicallLeg(fallback[fallbackIndex])
+      if (typeof value === 'string') uAssetByVerse[scopeIndex] = value
+    })
+  }
   const uniqueUAssets = [
     ...new Set(
       uAssetByVerse.filter(
