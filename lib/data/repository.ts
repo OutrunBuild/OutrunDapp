@@ -453,7 +453,7 @@ function psmStateSpecs(psm: string): ContractCallSpec[] {
 }
 
 class RpcOnchainRepository implements OnchainRepository {
-  private readonly refundClaimedTrue = new LruMap<string, true>(1024);
+  private readonly refundClaimedTrue = new LruMap<string, true>(2_000);
 
   constructor(
     private readonly portFor: PortResolver,

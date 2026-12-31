@@ -153,7 +153,7 @@ type ConfigEntry = {
 };
 const configCache = new LruMap<string, ConfigEntry>(CONFIG_CACHE_LIMIT);
 const VERSE_TIMESTAMP_TTL_MS = 24 * 60 * 60 * 1000;
-const VERSE_CACHE_LIMIT = 1024;
+const VERSE_CACHE_LIMIT = 2_000;
 const verseTimestampCache = new LruMap<string, { value: number; expiresAt: number }>(
   VERSE_CACHE_LIMIT,
 );
