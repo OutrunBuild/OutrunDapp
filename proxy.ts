@@ -189,6 +189,6 @@ export const config = {
   // per API call. next.config.ts attaches a static fail-closed CSP to these paths, so a future
   // HTML route cannot execute scripts without an explicit policy change.
   matcher: [
-    '/((?!_next/static|_next/image|favicon.ico|.*\\.png$|.*\\.ico$|.*\\.svg$|fonts/|api/|api$|csp-report/|csp-report$).*)',
+    '/((?!_next/static|_next/image|favicon.ico|.*\\.png$|.*\\.webp$|.*\\.ico$|.*\\.svg$|fonts/|api/|api$|csp-report/|csp-report$).*)',
   ],
 };

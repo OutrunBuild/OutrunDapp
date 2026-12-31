@@ -7,6 +7,7 @@ import { ChainSelectorDialog } from './chain-selector-dialog'
 
 import { getChains, getConnectedAccount, type Locale, type ChainInfo } from '@/lib/data/site-data'
 
+import { BrandWordmark } from './brand-wordmark'
 import { getCopy } from './copy'
 import { LocaleMenu } from './locale-menu'
 import { PortfolioNavFallback } from './portfolio-nav-fallback'
@@ -68,13 +69,12 @@ function Brand({ compact = false, alt }: { compact?: boolean; alt: string }) {
       priority
     />
   ) : (
-    <Image
+    <BrandWordmark
       className="brand-wordmark"
-      src="/brand/BRAND-01-wordmark-transparent-480.png"
-      width={480}
-      height={123}
+      sizes="128px"
       alt={alt}
-      priority
+      loading="eager"
+      fetchPriority="high"
     />
   )
 }

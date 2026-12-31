@@ -81,9 +81,9 @@ primary 三变体；symbol/mono/favicon/图标为无纹理平涂版。
 ## 5. 接入示例
 
 ```html
-<!-- 实装：app/layout.tsx icons.icon 指向包内资产 -->
-<link rel="icon" href="/brand/BRAND-04-symbol-color-512.png">
-<!-- 05-favicon/（favicon.ico/favicon.svg/apple-touch-icon）为包内备选件，当前未接入 -->
+<!-- 实装：app/layout.tsx icons.icon 指向 public/brand/ 下的 05-favicon 派生件 -->
+<link rel="icon" href="/brand/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/brand/favicon.ico" type="image/x-icon">
 ```
 ```html
 <!-- currentColor 主题化（必须内联：<img> 是文档边界，外部 color 继承不进去） -->

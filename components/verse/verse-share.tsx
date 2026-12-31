@@ -1,13 +1,13 @@
 'use client'
 
 import { useContext, useState } from 'react'
-import Image from 'next/image'
 import { Check, Gift, Link2 } from 'lucide-react'
 
 import type { Verse, Locale } from '@/lib/data/site-data'
 import { buildReferralUrl } from '@/lib/web3/referral-storage'
 
 import { XIcon } from '../global/brand-icons'
+import { BrandWordmark } from '../global/brand-wordmark'
 import { getCopy } from '../global/copy'
 import { ActionDialogShell } from '../global/action-dialogs'
 import { AccountCenterContext } from '../global/use-account-center'
@@ -94,12 +94,11 @@ export function VerseShare({ locale, verse }: { locale: Locale; verse: Verse }) 
                 {verse.symbol.slice(0, 2)}
               </span>
               <div className="verse-share-card__meta">
-                <Image
+                <BrandWordmark
                   className="verse-share-card__logo"
-                  src="/brand/BRAND-01-wordmark-transparent-480.png"
-                  width={480}
-                  height={123}
+                  sizes="96px"
                   alt={common.brandOutrun}
+                  loading="lazy"
                 />
                 {/* symbol+name on one line: baseline aligned */}
                 <span className="verse-share-card__idrow">
