@@ -88,6 +88,7 @@ const endpointCache = new Map<string, Hex>()
 let pollTimer: ReturnType<typeof setTimeout> | null = null
 let retireTimer: ReturnType<typeof setTimeout> | null = null
 let deliveryRetryTimer: ReturnType<typeof setTimeout> | null = null
+let deliveryRetryInFlight = false
 const deliveryAttempts = new Map<string, number>()
 /** record id -> the destination still holds this message (its payload hash slot is occupied). */
 const payloadSlots = new Map<string, boolean>()
@@ -455,6 +456,9 @@ async function retryDeliveries(): Promise<void> {
   const account = pollAccount
   if (account == null || listeners.size === 0) return
   if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return
+  if (deliveryRetryInFlight) return
+  deliveryRetryInFlight = true
+  try {
   const candidates = records.filter(
     (record) =>
       record.account === account &&
@@ -543,6 +547,9 @@ async function retryDeliveries(): Promise<void> {
     notify()
   }
   scheduleDeliveryRetry()
+  } finally {
+    deliveryRetryInFlight = false
+  }
 }
 
 type LaneGroup = {
