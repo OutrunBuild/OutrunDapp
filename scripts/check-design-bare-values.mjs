@@ -72,12 +72,12 @@ const ALLOWLIST = [
       'themeColor of the Next viewport meta -- required mirror of the brand anchor --site-black (meta cannot read CSS variables)',
   },
   {
-    file: 'app/globals.css',
+    file: /^app\/.*\.css$/,
     kind: 'hex',
     token: '#000',
     line: /^\s*-?(?:webkit-)?mask-image:\s*linear-gradient\(90deg,\s*transparent,\s*#000 10%,\s*#000 90%,\s*transparent\);\s*$/,
     reason:
-      'edge mask of the fee-flow wire -- a mask reads alpha only, so the stop carries no palette color, and no token stands for an opaque stop',
+      'edge mask of the fee-flow wire in any app stylesheet -- a mask reads alpha only, so the stop carries no palette color, and no token stands for an opaque stop',
   },
 ];
 
@@ -86,7 +86,7 @@ const violations = [];
 function isAllowed(rel, kind, line, token) {
   return ALLOWLIST.some(
     (a) =>
-      rel === a.file &&
+      (typeof a.file === 'string' ? rel === a.file : a.file.test(rel)) &&
       kind === a.kind &&
       token.toLowerCase() === a.token.toLowerCase() &&
       a.line.test(line),
@@ -247,6 +247,13 @@ export const Bad = () => <div className="bg-red-500 bg-red-700" />;
     );
     writeFileSync(join(tmp, 'components', 'tokens.css'), '.a { color: #abc; }\n');
     writeFileSync(join(tmp, TOKEN_SOURCE), '--brand: #FCEE0A;\n');
+    writeFileSync(
+      join(tmp, 'app', 'route.css'),
+      `.wire {
+  mask-image: linear-gradient(90deg, transparent, #000 10%, #000 90%, transparent);
+}
+`,
+    );
     violations.length = 0;
     scanned = scanTree(tmp);
 
@@ -290,9 +297,10 @@ export const Bad = () => <div className="bg-red-500 bg-red-700" />;
       'components/design-system/other.css:3 hex',
       'components/tokens.css:1 hex',
     ];
-    // six files scanned: the token source is visited but skipped
+    // seven files scanned: the token source is visited but skipped; the mask allowlist covers
+    // route stylesheets as well as globals, while non-app stylesheets keep failing
     pass =
-      scanned === 6 &&
+      scanned === 7 &&
       JSON.stringify(violations.map((v) => `${v.file}:${v.line} ${v.kind}`).sort()) ===
         JSON.stringify([...expect].sort());
   } finally {

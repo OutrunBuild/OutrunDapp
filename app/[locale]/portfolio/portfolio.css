@@ -1,0 +1,2279 @@
+@reference '../../globals.css';
+
+/* Route-scoped styles moved from app/globals.css; selectors are scoped to portfolio. */
+
+/* Quote in flight: the row keeps its place and says what is happening instead of showing a
+   value from the previous chain/amount. */
+.create-fee__pending {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-inline-start: auto;
+  color: var(--color-text-secondary);
+  font-size: var(--text-sm);
+}
+
+/* Chips are quarter-column data plates (288px ≈ 1/4 of the 1216px content column: product-main
+   1280 minus its 2×32 padding): the count is a plate, not a caption. Content-width (128px
+   floor) read as two cramped tags floating at the left edge; stretching them across the column
+   read as empty boxes. The quarter column keeps the pair anchored without competing with the
+   page-head total. */
+.pf-kpi {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  margin-block-start: var(--space-4);
+}
+
+.pf-kpi a {
+  display: grid;
+  gap: 2px;
+  justify-items: start;
+  min-inline-size: 288px;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-border-signal);
+  background: var(--color-surface-inset);
+  clip-path: var(--clip-chamfer-card);
+  text-decoration: none;
+}
+
+.pf-kpi a:hover,
+.pf-kpi a:focus-visible {
+  border-color: var(--color-border-signal-strong);
+}
+
+.pf-kpi__label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--color-text-secondary);
+  font-size: var(--text-xs);
+  letter-spacing: var(--label-tracking);
+  text-transform: uppercase;
+}
+
+.pf-kpi__label i {
+  inline-size: 6px;
+  block-size: 6px;
+  background: var(--or-cyan);
+}
+
+.pf-kpi a[data-tone='warning'] .pf-kpi__label i {
+  background: var(--color-warning);
+}
+.pf-kpi a[data-tone='success'] .pf-kpi__label i {
+  background: var(--color-success);
+}
+.pf-kpi a[data-tone='danger'] .pf-kpi__label i {
+  background: var(--color-danger);
+}
+
+.pf-kpi a strong {
+  color: var(--color-text);
+  font-family: var(--font-data);
+  font-size: var(--text-md);
+  font-weight: var(--font-weight-semibold);
+}
+
+.pf-kpi a[data-zero] {
+  opacity: 0.55;
+}
+
+.pf-kpi a[data-zero] .pf-kpi__label i {
+  background: var(--color-text-tertiary);
+}
+.pf-hero {
+  display: grid;
+  gap: 2px;
+  justify-items: end;
+  align-self: flex-start;
+  min-inline-size: 0;
+  text-align: end;
+}
+
+.pf-hero__label {
+  color: var(--color-text-secondary);
+  font-size: var(--text-xs);
+  letter-spacing: var(--label-tracking);
+  text-transform: uppercase;
+}
+
+.pf-hero__value {
+  color: var(--color-text);
+  font-family: var(--font-num);
+  font-size: var(--text-lg);
+  font-weight: var(--font-weight-semibold);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.05;
+}
+
+/* (1) To-do zone: floating alert cards (off containers — urgent content sits directly on the
+   canvas); the deadline color scale goes through the left-edge color bar */
+.pf-actions {
+  margin-block-start: var(--space-7);
+}
+
+/* Zone group spacing (uniform spacing between every part):
+   the full six-zone sequence unified at space-7 48px — page head → (1) → (2) → (3) → (4), no
+   between-group/within-group distinction */
+.pf-zone-group {
+  display: grid;
+  gap: var(--space-7);
+  margin-block-start: var(--space-7);
+}
+.pf-zone-sub {
+  display: grid;
+  gap: var(--space-7);
+}
+
+/* Empty zone wrappers collapse: onchain builds leave zones structurally empty until their
+   data lands (server aggregates retired; participations scan client-side), and an empty
+   wrapper still spends its 48px group spacing — three stacked empty wrappers drew a ~144px
+   hole above the first populated zone (same family as the mobile tail-yield rule below).
+   React renders no nodes for null zones, so :has(*) separates populated from empty; the
+   mobile active-zone rules outrank this, so tab behavior is unchanged there. */
+.pf-zone-group:not(:has(*)),
+.pf-zone-sub:not(:has(*)),
+.pf-deck__tail:not(:has([data-zone-wrap] > *)) {
+  display: none;
+}
+
+.pf-zone-tabs {
+  display: none;
+}
+
+.pf-actions__list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.pf-action {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border: 1px solid var(--color-border-strong);
+  background: var(--color-surface);
+  clip-path: var(--clip-chamfer-panel);
+  /* Card width containerized: auto-fit column count lets card width drift
+    with the viewport
+    (1280 three columns = 329px, actually narrower than 390 single column = 364px) — viewport
+    breakpoints can't govern in-card layout —
+    this repo's first @container; wide/narrow ruled by the card's own width */
+  container-type: inline-size;
+}
+
+.pf-action::before {
+  content: '';
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 0;
+  inline-size: 3px;
+  background: transparent;
+}
+
+.pf-action[data-tone='warning']::before {
+  background: var(--color-warning);
+}
+.pf-action[data-tone='danger']::before {
+  background: var(--color-danger);
+}
+
+/* Refund ledger of the to-do zone (a Data-surface panel, not an alert card): it sits under
+   the protection cards with one card-gap of air, and directly under the section heading when
+   there are no cards */
+.pf-actions__list + .pf-actions__panel {
+  margin-block-start: var(--space-4);
+}
+
+/* Card grammar: head = kind nameplate + countdown hero (the number is
+   the primary element);
+   bottom bar hairline-divided, equal height pinned to bottom (flex + margin-block-start:auto) */
+.pf-action__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+@container (width < 23.75rem) {
+  .pf-action__head {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--space-1);
+  }
+}
+
+.pf-action__kind {
+  font-size: var(--text-xs);
+  line-height: 1.4;
+  color: var(--color-text-secondary);
+  letter-spacing: var(--label-tracking);
+  text-transform: uppercase;
+}
+
+.pf-action__clock {
+  font-family: var(--font-data);
+  font-size: var(--text-num-lg);
+  line-height: 1;
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-text);
+  white-space: nowrap;
+}
+
+.pf-action[data-tone='warning'] .pf-action__clock {
+  color: var(--color-warning);
+}
+
+.pf-action[data-tone='danger'] .pf-action__clock {
+  color: var(--color-danger);
+}
+
+.pf-action__who {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  margin: 0;
+  font-size: var(--text-sm);
+}
+
+.pf-action__who a {
+  color: var(--or-cyan);
+  text-decoration: none;
+  font-weight: var(--font-weight-semibold);
+}
+
+.pf-action__who a:hover,
+.pf-action__who a:focus-visible {
+  text-decoration: underline;
+}
+
+.pf-action__who span {
+  color: var(--color-text-tertiary);
+  font-size: var(--text-xs);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Window-remaining meter: remaining share (full = ample time, depleting over time); tone coloring
+   consistent with the countdown */
+.pf-action__meter {
+  block-size: 3px;
+  background: var(--color-border);
+}
+
+.pf-action__meter span {
+  display: block;
+  block-size: 100%;
+  background: var(--color-text-tertiary);
+}
+
+.pf-action[data-tone='warning'] .pf-action__meter span {
+  background: var(--color-warning);
+}
+
+.pf-action[data-tone='danger'] .pf-action__meter span {
+  background: var(--color-danger);
+}
+
+.pf-action__foot {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin-block-start: auto;
+  padding-block-start: var(--space-3);
+  border-block-start: 1px solid var(--color-border);
+}
+
+.pf-action__kv {
+  display: grid;
+  gap: 2px;
+}
+
+.pf-action__kv-label {
+  font-size: var(--text-xs);
+  color: var(--color-text-tertiary);
+  letter-spacing: var(--label-tracking);
+  text-transform: uppercase;
+}
+
+.pf-action__kv-value {
+  font-family: var(--font-data);
+  font-size: var(--text-md);
+  line-height: 1.2;
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-text);
+  white-space: nowrap;
+}
+
+.pf-action__kv-value em {
+  font-style: normal;
+  font-size: var(--text-xs);
+  color: var(--color-text-tertiary);
+}
+
+/* Static action link (cyan text; the yellow primary button exists on only the most urgent card —
+   one primary, many statics) */
+.pf-action__link {
+  color: var(--or-cyan);
+  font-size: var(--text-sm);
+  font-weight: var(--font-weight-medium);
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.pf-action__link:hover,
+.pf-action__link:focus-visible {
+  text-decoration: underline;
+}
+
+/* Text-link trigger carried by a plain button: strips the button shell and button spacing (the
+   stale-recovery dialog; doesn't go through
+   the [data-slot='button'] global skin) */
+button.pf-action__link {
+  padding: 0;
+  border: 0;
+  background: none;
+  font-family: var(--font-body);
+  font-size: var(--text-sm);
+  cursor: pointer;
+}
+
+/* Rows' top/bottom margins zeroed (rows must align with the header with no blank
+   space in between):
+   the space-2 list gap + the rows' own space-3 top padding would double-count = a 20px blank
+   band — same fix as .ref-pending's
+   double-count fix; the first row's breathing room is carried by .pf-claim-row's own
+   space-3 */
+.pf-claim__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* (2) Assets & cross-chain: Data surface panel + row-style list; read-only assets compressed into
+   the panel footer (top spacing goes through .pf-zone-group) */
+.pf-assets__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.pf-asset-row {
+  position: relative;
+  display: grid;
+  /* Number/action columns get fixed track widths: every row's numbers share a right edge (rows are
+    independent grids; auto columns would drift with button count) */
+  grid-template-columns: auto minmax(0, 1fr) 16ch 200px;
+  align-items: center;
+  gap: var(--space-4);
+  padding: var(--space-3) var(--space-4);
+  border-block-end: 1px solid var(--color-border);
+}
+
+.pf-asset-row:last-child {
+  border-block-end: none;
+}
+
+/* Asset visual anchor: bare token mark (no badge chrome — the mark itself is the identity);
+   the fixed slot keeps the identity column aligned across rows */
+.pf-asset-row__tile {
+  display: grid;
+  place-items: center;
+  inline-size: 40px;
+  block-size: 40px;
+}
+
+.pf-asset-row__id {
+  display: grid;
+  gap: var(--space-1);
+  justify-items: start;
+  min-inline-size: 0;
+}
+
+.pf-asset-row__id strong {
+  font-size: var(--text-md);
+}
+
+/* Chain distribution = a quiet second line (bare marks, not boxes) */
+.pf-asset-row__chains {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-4);
+  color: var(--color-text-secondary);
+  font-size: var(--text-sm);
+}
+
+.pf-asset-row__chain {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+/* Chain badge hover trigger button (bubble = chain name): button reset +
+   negative margin enlarging
+   the 12px icon's hit area to 20px, resting rendering unchanged */
+.pf-asset-row__icon-trigger {
+  display: inline-flex;
+  align-items: center;
+  padding: var(--space-1);
+  margin: calc(var(--space-1) * -1);
+  border: none;
+  background: none;
+}
+
+/* Family divider nameplate: the uAsset family and Credit family partitioned (top/bottom hairlines
+   forming a band, same grammar as the panel nameplate;
+   both lines at the border-strong tier — the two lines of one band
+   cannot be half bright half dim) */
+.pf-assets__group {
+  padding: var(--space-2) var(--space-4);
+  border-block-start: 1px solid var(--color-border-strong);
+  border-block-end: 1px solid var(--color-border-strong);
+  color: var(--color-text-secondary);
+  font-size: var(--text-sm);
+  letter-spacing: var(--label-tracking);
+  text-transform: uppercase;
+}
+
+/* Right-edge two-line stack: total (20px, one tier below the KPI tier)
+   primary, fiat conversion secondary */
+.pf-asset-row__balance {
+  display: grid;
+  gap: 2px;
+  justify-items: end;
+}
+
+.pf-asset-row__total {
+  color: var(--color-text);
+  font-family: var(--font-num);
+  font-size: var(--text-lg);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.1;
+}
+
+.pf-asset-row__sub {
+  color: var(--color-text-tertiary);
+  font-family: var(--font-data);
+  font-size: var(--text-sm);
+  max-inline-size: 28ch;
+  text-align: end;
+}
+
+.pf-asset-row__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  justify-content: flex-end;
+}
+
+/* Mobile whole-row hit layer: shown ≤54rem, tap opens the bottom action
+   sheet;
+   desktop display:none, the in-row buttons carry on. The row itself is position:relative as the hit
+   positioning anchor */
+.pf-asset-row__hit {
+  display: none;
+}
+
+/* (3) Positions = panel + table; savings = card grid; vault = panel + compact
+   table (top spacing via .pf-zone-group) */
+
+/* Filter chip group wider than narrow viewports: the title row may wrap (aside drops below h2), the
+   chip group itself may wrap;
+   limiting the aside's width gives the chip group's max-inline-size a definite basis (the row width)
+   — the same fix for (3) positions and (4) receipts
+   (at 390 the receipts chip group just fits, at 375-like narrow screens "Claimable only"
+   overflows the right edge without it) */
+.pf-positions .section-heading__row,
+.pf-participations .section-heading__row {
+  flex-wrap: wrap;
+}
+
+.pf-positions .section-heading__aside,
+.pf-participations .section-heading__aside {
+  max-inline-size: 100%;
+}
+
+.pf-holdings {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  gap: var(--space-3);
+}
+
+.pf-positions .pf-table col.pf-positions__col-chain {
+  width: 20.64%;
+}
+
+.pf-positions .pf-table col.pf-positions__col-src {
+  width: 20.9%;
+}
+
+.pf-positions .pf-table col.pf-positions__col-coll {
+  width: 24.06%;
+}
+
+.pf-positions .pf-table col.pf-positions__col-borr {
+  width: 22.68%;
+}
+
+/* The action column is the equality solve's constant: with all five gaps equal, its width
+   collapses to action ink + cell padding regardless of table width, so a px floor keeps the
+   Redeem trigger intact at every width (below the design tier the table outgrows 100% and the
+   wrap scrolls a few px — same narrow-band behavior as the referral tables) */
+.pf-positions .pf-table col.pf-positions__col-act {
+  width: 122px;
+}
+
+/* Positions nameplate row's right segment: total debt per anchor family; label and families are
+   flex items — the inter-item gap is structural (flex gap), not whitespace text nodes (inline-flex
+   chips swallow whitespace-only text); amounts + symbols within a family don't break, families
+   may wrap */
+.pf-positions__owed {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+
+.pf-positions__owed [data-numeric] {
+  white-space: nowrap;
+}
+
+/* Token mentions (amount + icon + symbol, or bare symbol): icon sits directly before the symbol
+   text; unknown symbols render no icon and fall back to plain text. Spacing is asymmetric on
+   purpose — amount→icon (gap + margin, 8px) reads larger than icon→symbol (4px) so the icon
+   binds to the symbol it identifies. Icon size = one step above the chain mark's size in the
+   same context (20 in tables/nameplate/facts and mobile identity rows; bumped from the
+   chain-mark parity 16/20 so the icon keeps pace with the md ticker voice). The extra
+   margin gates on the data-numeric amount contexts (:first-child can't — text nodes don't
+   count as element children, so the icon would always be :first-child); bare-symbol cells
+   stay flush */
+.pf-positions__token {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.pf-positions__token[data-numeric] > img,
+[data-numeric] > .pf-positions__token > img {
+  margin-inline-start: var(--space-1);
+}
+
+.pf-vault .pf-table col.pf-vault__col-verse {
+  width: 19.73%;
+}
+
+.pf-vault .pf-table col.pf-vault__col-shares {
+  width: 22.63%;
+}
+
+.pf-vault .pf-table col.pf-vault__col-apr {
+  width: 20.59%;
+}
+
+.pf-vault .pf-table col.pf-vault__col-redeems {
+  width: 23.68%;
+}
+
+/* Same constant-column treatment as the positions action column (Withdraw + Stake pair) */
+.pf-vault .pf-table col.pf-vault__col-act {
+  width: 139px;
+}
+
+/* Amount + ticker pair (Shares cell and ready/waiting amounts; desktop table and .pf-mrow
+   facts alike): the ticker rides --text-md beside the 14px data mono, so plain inline flow
+   pins both to one baseline and the symbol's taller face towers over the figure — register
+   the pair on a shared midline instead (the positions __token grammar: inline-flex centered,
+   without the icon margins). Gap = space-2 keeps the distance the inline mono space rendered
+   (flex swallows whitespace-only text nodes) */
+.pf-vault__pair {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+/* Vault table actions column: Stake permanent + Withdraw conditional coexist, in-row gap,
+   frame-anchored per the positions table composition */
+.pf-vault__act {
+  display: flex;
+  gap: var(--space-4);
+  justify-content: flex-end;
+}
+
+/* Actions column: Redeem button (outline xs, same as the cross-chain trigger; no in-row
+   insufficient-balance hint — it would be meaningless) */
+.pf-positions__act {
+  display: grid;
+  justify-items: end;
+}
+
+/* Chain column: official logo icon button (hover bubble = chain name, via the tooltip global skin;
+   SR name in aria-label) */
+.pf-positions__chain {
+  display: inline-flex;
+  align-items: center;
+  padding: 0;
+  border: none;
+  background: none;
+}
+
+/* Inline chain mark on an all-chain row (to-do rows, vault-row identity, card who-lines):
+   button reset + negative-margin hit area (the chain-column grammar above and the assets
+   chain badges), plus a baseline correction — an inline-flex button's baseline is the logo's
+   bottom edge, which leaves a 14px mark 2px above the centre of the 12px caption beside it
+   (DOM-measured at 1440 and 390), so it drops by that offset */
+.pf-row-chain {
+  display: inline-flex;
+  align-items: center;
+  padding: var(--space-1);
+  margin: calc(var(--space-1) * -1);
+  border: none;
+  background: none;
+  vertical-align: -2px;
+}
+
+/* Savings card (joins the rainy-night material: same anatomy as .pf-panel, chamfer/face/shadow
+   delegated to pseudo-elements and the shadow channel) */
+.pf-card {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  gap: var(--space-3);
+  align-content: start;
+  padding: var(--space-4);
+  box-shadow: var(--shadow-dialog);
+}
+
+.pf-card__bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  color: var(--color-text-secondary);
+  font-size: var(--text-xs);
+  letter-spacing: var(--label-tracking);
+  text-transform: uppercase;
+}
+
+.pf-card__chain {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+/* Savings card primary number block: deposit value = the 22px data tier (same as asset rows'
+   right-edge total), sub-line = fiat conversion */
+.pf-card__holding {
+  display: grid;
+  gap: 2px;
+}
+
+.pf-card__hero {
+  font-family: var(--font-num);
+  font-size: var(--text-num-lg);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.1;
+}
+
+.pf-card__sub {
+  color: var(--color-text-tertiary);
+  font-size: var(--text-xs);
+}
+
+/* Facts two columns: APY | Shares side by side, shares moved from the
+   sub-line into the facts grid */
+.pf-card__facts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2) var(--space-4);
+  margin: 0;
+}
+
+.pf-card__facts dt {
+  color: var(--color-text-secondary);
+  font-size: var(--text-xs);
+}
+
+.pf-card__facts dd {
+  margin: 0;
+  font-size: var(--text-base);
+}
+
+.pf-card__facts [data-state='active'] {
+  color: var(--color-success);
+}
+
+.pf-card__facts [data-state='inactive'] {
+  color: var(--color-text-tertiary);
+}
+
+/* Dual buttons equally split across the full row (same 1fr×2 grid as
+   .verse-share-card__actions) */
+.pf-card__actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+
+.pf-table__link {
+  color: var(--or-cyan);
+  font-size: var(--text-sm);
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.pf-table__link:hover,
+.pf-table__link:focus-visible {
+  text-decoration: underline;
+}
+
+.pf-claimable {
+  display: grid;
+  gap: 2px;
+  color: var(--color-success);
+  text-align: end;
+}
+
+.pf-claimable small {
+  color: var(--color-text-tertiary);
+  font-size: var(--text-xs);
+}
+
+/* waiting variant = neutral gray (green reserved for matured, withdrawable only) */
+.pf-claimable[data-kind='waiting'] {
+  color: var(--color-text-secondary);
+}
+
+/* Quiet second line (POL/PT/YT breakdown): symbols step one tier only — co-primary 16px
+   inside a 12px line would let the unit outshout its own amount */
+.pf-participation-row__makeup .ax-ticker {
+  font-size: var(--text-sm);
+}
+
+/* Savings hero: the symbol rides the hero's 22px data tier — md would shrink it */
+.pf-card__hero .ax-ticker {
+  font-size: inherit;
+}
+
+.pf-vault .pf-claimable .ax-ticker {
+  text-shadow: var(--echo-success);
+}
+
+.pf-claimable[data-kind='waiting'] .ax-ticker {
+  text-shadow: var(--echo-cyan);
+}
+
+.pf-mrow__verse {
+  color: var(--color-text);
+  font-size: var(--text-md);
+  font-weight: var(--font-weight-semibold);
+  text-decoration: none;
+}
+
+.pf-mrow__verse:hover,
+.pf-mrow__verse:focus-visible {
+  text-decoration: underline;
+}
+
+.pf-mrow__act {
+  display: flex;
+  gap: var(--space-4);
+  justify-content: flex-end;
+}
+
+/* In-row claimable/waiting readouts: the table's stacked layout becomes an inline baseline in row
+   cards (value + small label on one line,
+   removing the orphaned-cell height delta); the vault redemption state spans the full row alone */
+.pf-mrow .pf-claimable {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  text-align: start;
+}
+
+.pf-vault .pf-mrow__facts > div:last-child {
+  grid-column: 1 / -1;
+}
+
+/* (4) Participation receipts: filters = Signal-panel chips (the filter grammar); stage groups =
+   embedded .pf-panel (panelized:
+   material/shadow follow the panel primitive; the stage mainline becomes the panel's first child
+   element — the pseudo-element slots are already occupied by the material) */
+.pf-participations__groups {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.pf-participations__group {
+  min-inline-size: 0;
+}
+
+/* Stage mainline: top-edge hairline --stage-color (the group selector supplies the variable;
+   the line body is drawn inside the panel with the content layer; chamfer clipped in step,
+   never hanging past the panel's top-right diagonal). 2px at 45% opacity:
+   reads as a stage mark rather than a bright color band — full 2px neon was too loud,
+   1px half-opacity was too faint — while the stage badge still states the stage. */
+.pf-participations__stage-line {
+  position: absolute;
+  inset-inline: 0;
+  inset-block-start: 0;
+  block-size: 2px;
+  opacity: 0.45;
+  background: var(--stage-color, var(--color-border-strong));
+  /* The cut follows the panel diagonal's 1:1 slope WITHIN this element's 2px box (the line ends
+     where the panel cut begins). The panel-pseudo polygon shape (…, 100% var(--chamfer-panel), …)
+     is malformed for a 2px-tall element — its chamfer vertex lands below the box, the polygon
+     self-intersects, and the degenerate sliver right of the diagonal fills at some device-pixel
+     layouts only (user-visible at exactly 100% zoom: a dim tail floating past the card corner). */
+  clip-path: polygon(
+    0 0,
+    calc(100% - var(--chamfer-panel)) 0,
+    calc(100% - var(--chamfer-panel) + 2px) 100%,
+    0 100%
+  );
+}
+
+.pf-positions__filter,
+.pf-participations__filter {
+  display: inline-flex;
+  flex-wrap: wrap;
+  max-inline-size: 100%;
+  gap: var(--space-1);
+  padding: var(--space-1);
+  border: 1px solid var(--color-border-signal);
+  background: var(--color-surface-inset);
+  clip-path: var(--clip-chamfer);
+}
+
+.pf-positions__filter a,
+.pf-positions__filter button,
+.pf-participations__filter button {
+  padding: var(--space-1) var(--space-3);
+  color: var(--color-text-secondary);
+  font-size: var(--text-sm);
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+/* Positions/receipts filters = client-state buttons (URL navigation caused full page refreshes,
+   rejected): reset buttons, default skin */
+.pf-positions__filter button,
+.pf-participations__filter button {
+  border: none;
+  background: none;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.pf-positions__filter a[data-selected],
+.pf-positions__filter button[data-selected],
+.pf-participations__filter button[data-selected] {
+  background: color-mix(in srgb, var(--or-cyan) 10%, transparent);
+  color: var(--or-cyan);
+}
+
+.pf-participations__group-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-4);
+  border-block-end: 1px solid var(--color-border-strong);
+}
+
+/* Nameplate grammar = badge left, count right (same as pf-panel__bar) — the auto margin goes only
+   on the count
+   span[data-numeric]; a bare span selector once pushed the StageBadge to mid-row too */
+.pf-participations__group-head span[data-numeric] {
+  margin-inline-start: auto;
+  color: var(--color-text-secondary);
+  /* Group-head count aligned to the nameplate grammar tier; the whole .pf-panel__bar row is
+    text-sm */
+  font-size: var(--text-sm);
+}
+
+.pf-participations__flags {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  margin-inline-start: var(--space-2);
+}
+
+.pf-participations__flag {
+  padding: 0 var(--space-1);
+  border: 1px solid var(--color-border-strong);
+  color: var(--color-text-secondary);
+  font-size: var(--text-xs);
+  white-space: nowrap;
+}
+
+/* Claims sub-line: the second chip family, split from the capital-composition flags so the
+   two read as different things — neutral outline = what the position is made of, magenta
+   data-semantic tint (README §3.4 data layer) = something to claim now. Pure markers: the
+   amounts stay on the drawer ledger rows, never duplicated here. */
+.pf-participations__claims {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  margin-block-start: var(--space-1);
+}
+
+.pf-participations__claim {
+  padding: 0 var(--space-1);
+  border: 1px solid color-mix(in srgb, var(--accent-echo) 45%, transparent);
+  color: var(--accent-echo);
+  font-size: var(--text-xs);
+  white-space: nowrap;
+}
+
+/* (4) Receipt rows (ledger layout, not an alphabetic-header number matrix —
+   tile visual anchor | identity + composition line (units inline, zero values omitted) | right-edge
+   primary number + date sub-line | row-end action;
+   no header row — column semantics carried by the content itself, right-edge alignment collimated via
+   justify-items:end) */
+.pf-participations__list {
+  display: grid;
+}
+
+.pf-participation-row {
+  padding: var(--space-3) var(--space-4);
+  border-block-end: 1px solid var(--color-border);
+}
+
+/* Clickable position rows: the whole row toggles the drawer, so it takes hover + pointer;
+   genesis/refund rows (no drawer) stay inert. The hover is a signal change, never a
+   brightness change (a white lift reads off-brand). Three signals, all colour
+   only: the row's left edge lights up 4px in its STAGE colour and fades downward (same
+   stage-colour language as the group's top mainline — inherited from [data-stage]); the
+   symbols' chromatic echo split widens; and the expansion chevron takes the stage colour so
+   the click affordance lands where the eye already goes. No fill, no ring, no glow. */
+.pf-participation-row[data-kind='position'] {
+  cursor: pointer;
+  /* Two colour layers, no brightness: a VERTICAL stage wash (top-weighted, fading down —
+     keeps the gradient depth without the left-right bias a horizontal fade produced), plus
+     the 4px edge light that anchors the row's start. */
+  background-image:
+    linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--stage-color, var(--accent-echo)) 9%, transparent),
+      color-mix(in srgb, var(--stage-color, var(--accent-echo)) 3%, transparent) 55%,
+      transparent
+    ),
+    linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--stage-color, var(--accent-echo)) 76%, transparent),
+      color-mix(in srgb, var(--stage-color, var(--accent-echo)) 16%, transparent) 72%,
+      transparent
+    );
+  background-repeat: no-repeat;
+  background-position:
+    0 0,
+    0 0;
+  background-size:
+    0 100%,
+    0 100%;
+  transition: background-size var(--motion-fast) var(--ease-out);
+}
+
+.pf-participation-row[data-kind='position']:hover .pf-participation-row__toggle,
+.pf-participation-row[data-kind='position']:focus-within .pf-participation-row__toggle {
+  color: var(--stage-color, var(--accent-echo));
+}
+
+.pf-participation-row[data-kind='position'] :is(.ax-ticker) {
+  transition: text-shadow var(--motion-fast) var(--ease-out);
+}
+
+.pf-participation-row[data-kind='position']:hover,
+.pf-participation-row[data-kind='position']:focus-within {
+  background-size:
+    100% 100%,
+    4px 100%;
+}
+
+.pf-participation-row[data-kind='position']:hover .ax-ticker,
+.pf-participation-row[data-kind='position']:focus-within .ax-ticker {
+  text-shadow: var(--echo-duo-px);
+}
+
+.pf-participation-row:last-child {
+  border-block-end: none;
+}
+
+/* Row line grid — genesis/unlocked rows keep the four-segment ledger; locked
+   position rows carry the six-segment compact line (total / claim voice / unlock live as
+   their own cells, the entitlement detail sits behind the expansion handle) */
+.pf-participation-row__line {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) max-content 7rem;
+  align-items: center;
+  gap: var(--space-4);
+}
+
+.pf-participation-row[data-kind='position'] .pf-participation-row__line {
+  grid-template-columns: auto minmax(0, 1fr) max-content max-content max-content auto;
+}
+
+.pf-participation-row__total,
+.pf-participation-row__unlock {
+  display: grid;
+  justify-items: end;
+  gap: 2px;
+  min-inline-size: 0;
+}
+
+.pf-participation-row__toggle {
+  display: grid;
+  place-items: center;
+  /* visual glyph stays compact; the hit area meets the 44px touch standard */
+  inline-size: 44px;
+  block-size: 44px;
+  border: none;
+  background: none;
+  padding: 0;
+  color: var(--color-text-tertiary);
+  cursor: pointer;
+  transition:
+    transform var(--motion-fast) var(--ease-out),
+    color var(--motion-fast) var(--ease-out);
+}
+
+.pf-participation-row__toggle[aria-expanded='true'] {
+  transform: rotate(180deg);
+}
+
+.pf-participation-row__toggle:hover {
+  color: var(--color-text);
+}
+
+/* Entitlement drawer: one section per landed chain (chain head = logo + name + per-chain
+   ≈$ subtotal) over bounded ledger rows — label left, value adjacent right (no floating
+   labels across dead space); claimable rows wear the magenta voice; hover raises the row
+   with the 2px cyan selection line (vault-card list grammar) */
+.pf-participation-card {
+  display: grid;
+  gap: var(--space-4);
+  margin-block-start: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--color-border);
+}
+
+/* Chain switcher (multi-chain drawers): one card, the tabs swap the chain's
+   content. Selected tab = the cyan selection line (青=功能/选择). The panes stack in ONE
+   grid cell with visibility swap — the card's height is always the TALLEST chain's
+   content, so switching never jumps (chains hold different data by design). */
+.pf-participation-card__chain-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.pf-participation-card__chain-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--color-border-strong);
+  background: none;
+  color: var(--color-text-secondary);
+  font-size: var(--text-xs);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.pf-participation-card__chain-tab[data-on] {
+  border-color: var(--or-cyan);
+  color: var(--or-cyan);
+}
+
+.pf-participation-card__chain-tabs .pf-participation-card__chain-total {
+  margin-inline-start: auto;
+}
+
+.pf-participation-card__swap {
+  position: relative;
+}
+
+/* Only the active chain's pane is in flow, so the card takes THAT chain's content height —
+   the inactive panes sit absolutely on top of the same origin and stay hidden (visibility
+   also removes them from the a11y tree and from hit-testing). A short chain yields a short
+   card instead of a tall skeleton with a void below its content. */
+.pf-participation-card__swap-pane {
+  position: absolute;
+  inset-inline: 0;
+  inset-block-start: 0;
+  visibility: hidden;
+}
+
+.pf-participation-card__swap-pane[data-active] {
+  position: static;
+  visibility: visible;
+}
+
+.pf-participation-card__chain {
+  display: grid;
+  gap: var(--space-3);
+  min-inline-size: 0;
+  padding: var(--space-4);
+  border: 1px solid var(--color-border);
+  background: var(--color-surface-inset);
+}
+
+.pf-participation-card__chain-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.pf-participation-card__chain-logo {
+  display: grid;
+  place-items: center;
+}
+
+.pf-participation-card__chain-name {
+  color: var(--color-text);
+  font-size: var(--text-sm);
+}
+
+.pf-participation-card__chain-total {
+  margin-inline-start: auto;
+  color: var(--color-text-secondary);
+  font-size: var(--text-sm);
+}
+
+/* Stat tiles: the value is the hero of its cell — label sinks to xs secondary, the
+   number rises to the md mono tier; claimable tiles wear the magenta voice */
+.pf-participation-card__group {
+  display: grid;
+  gap: var(--space-2);
+  min-inline-size: 0;
+}
+
+/* Group labels are normal-case (all-caps section titles banned) */
+.pf-participation-card__group-label {
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-size: var(--text-xs);
+}
+
+/* Category rows, width-capped: tiles flow on one line and wrap only when
+   the line would overpack — each tile keeps at least 30% of the row (≈3 per line), so a
+   five-tile claimable run breaks to a second full-width line instead of crushing every
+   value into two lines. */
+.pf-participation-card__tiles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.pf-participation-card__tile {
+  /* Content-sized basis: the row shares a line only when every tile's own content fits,
+     then grows to fill the line edge to edge — a fixed basis let the long fee tile "fit" by
+     squeezing its neighbours into wrapped values. */
+  flex: 1 1 auto;
+  display: grid;
+  align-content: start;
+  gap: var(--space-1);
+  padding: var(--space-3);
+  background: var(--color-surface-raised);
+  border: 1px solid var(--color-border);
+  min-inline-size: 0;
+}
+
+/* Long multi-leg fee run: always its own full line — a cap would clip it and wrap the
+   value inside, and sharing a line would break the equal-width alignment of the rest */
+.pf-participation-card__tile:only-child {
+  /* a tile alone in its line is capped so it never stretches into an empty band */
+  max-inline-size: 34rem;
+}
+
+/* Long multi-leg fee tile: content-sized basis (not a forced full line) — it shares the
+   row whenever its legs fit, and wraps onto its own line only when the row cannot hold it.
+   flex-shrink stays 1 so a lone tile still fits narrow screens by wrapping inside. */
+.pf-participation-card__tile--flow {
+  flex: 1 1 auto;
+  max-inline-size: none;
+  min-inline-size: 0;
+}
+
+.pf-participation-card__tile-head {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-inline-size: 0;
+}
+
+.pf-participation-card__tile-label {
+  color: var(--color-text-secondary);
+  font-size: var(--text-xs);
+}
+
+.pf-participation-card__hint {
+  display: grid;
+  place-items: center;
+  border: none;
+  background: none;
+  padding: 0;
+  color: var(--color-text-tertiary);
+  cursor: help;
+  flex-shrink: 0;
+  transition: color var(--motion-fast) var(--ease-out);
+}
+
+/* Value row: the value leads, the claim action closes it at the row's right edge — the
+   button rides the datum it claims, never the eyebrow, so narrow and wide
+   tiles both keep the same anchor and the label row stays quiet */
+.pf-participation-card__tile-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2);
+  min-inline-size: 0;
+}
+
+/* Tile claim: a 24px-tall functional action closing the value row */
+.pf-participation-card__tile-claim {
+  flex-shrink: 0;
+  padding: 0 var(--space-2);
+  border: 1px solid color-mix(in srgb, var(--accent-echo) 55%, transparent);
+  background: none;
+  color: var(--accent-echo);
+  font-size: var(--text-xs);
+  line-height: 22px;
+  cursor: pointer;
+  transition:
+    background-color var(--motion-fast) var(--ease-out),
+    border-color var(--motion-fast) var(--ease-out);
+}
+
+.pf-participation-card__tile-claim:hover {
+  border-color: var(--accent-echo);
+  background: color-mix(in srgb, var(--accent-echo) 12%, transparent);
+}
+
+.pf-participation-card__tile-claim:disabled {
+  opacity: 0.5;
+  cursor: progress;
+}
+
+.pf-participation-card__hint:hover {
+  color: var(--color-text-secondary);
+}
+
+.pf-participation-card__tile-value {
+  color: var(--color-text);
+  font-family: var(--font-data);
+  font-size: var(--text-md);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+/* Claimable amounts wear the same neutral ink as every other figure (magenta
+   on large numbers read as neon noise). Magenta keeps the state voice on the claim marker
+   chip and the Claim button only — one hue, one job. */
+.pf-participation-card__tile-value[data-tone='claimable'] {
+  color: var(--color-text);
+}
+
+/* Value separator (multi-leg fees): quiet tertiary rule between legs */
+.pf-participation-card__fact-sep {
+  color: var(--color-text-tertiary);
+}
+
+/* Holdings strip: the quiet full-width record line under the tiles */
+.pf-participation-card__row--holdings {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding-block-start: var(--space-2);
+  border-block-start: 1px solid var(--color-border);
+}
+
+.pf-participation-card__row-label {
+  color: var(--color-text-tertiary);
+  font-size: var(--text-xs);
+}
+
+.pf-participation-card__row-value {
+  color: var(--color-text-secondary);
+  font-family: var(--font-data);
+  font-size: var(--text-xs);
+  text-align: end;
+}
+
+.pf-participation-card__row-value span[data-zero] {
+  opacity: 0.55;
+}
+
+.pf-participations__chain-logos {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.pf-participations__chain-logo {
+  display: grid;
+  place-items: center;
+}
+
+.pf-participations__group-total {
+  margin-inline-start: auto;
+  color: var(--color-text-secondary);
+  font-size: var(--text-sm);
+}
+
+.pf-participations__group-total + span[data-numeric] {
+  margin-inline-start: var(--space-4);
+}
+
+/* Row visual anchor: verse letter tile (same recipe as the asset row's tile) */
+.pf-participation-row__tile {
+  display: grid;
+  place-items: center;
+  inline-size: 40px;
+  block-size: 40px;
+  border: 1px solid var(--color-border-signal);
+  background: var(--color-surface-inset);
+  clip-path: var(--clip-chamfer);
+}
+
+.pf-participation-row__glyph {
+  color: var(--color-text);
+  font-family: var(--font-data);
+  font-size: var(--text-lg);
+  line-height: 1;
+}
+
+.pf-participation-row__id {
+  display: grid;
+  gap: var(--space-1);
+  justify-items: start;
+  min-inline-size: 0;
+}
+
+.pf-participation-row__verse {
+  color: var(--color-text);
+  font-size: var(--text-md);
+  text-decoration: none;
+}
+
+.pf-participation-row__verse:hover,
+.pf-participation-row__verse:focus-visible {
+  text-decoration: underline;
+}
+
+/* Composition line = the quiet second line with units inline (15.25K POL · 6.1K YT · …) */
+.pf-participation-row__makeup {
+  color: var(--color-text-secondary);
+  font-family: var(--font-data);
+  font-size: var(--text-xs);
+}
+
+/* Genesis rows' deadline sub-line */
+.pf-participation-row__note {
+  color: var(--color-text-tertiary);
+  font-family: var(--font-data);
+  font-size: var(--text-xs);
+}
+
+/* Right-edge primary number (genesis participation amount / claimable YT) + date sub-line */
+.pf-participation-row__state {
+  display: grid;
+  gap: 2px;
+  justify-items: end;
+}
+
+.pf-participation-row__amount {
+  color: var(--color-text);
+  font-family: var(--font-num);
+  font-size: var(--text-lg);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.1;
+  white-space: nowrap;
+}
+
+.pf-participation-row__unit {
+  margin-inline-start: var(--space-1);
+  color: var(--color-text-secondary);
+  font-size: var(--text-sm);
+}
+
+/* Claimable YT readout wears the locked stage's magenta voice (green
+   reads as settled gain on an entitlement that is still vesting); the unit keeps the site
+   ticker voice — white with the magenta fault echo, same anatomy as the vault redeemable
+   twin (the echo follows the amount's color; the symbol never takes the state color). The
+   amount steps down to the unit's md tier so figure and ticker share one line:
+   the lg figure read oversized beside its 18px ticker; genesis rows keep the lg data tier */
+.pf-claimable .pf-participation-row__amount {
+  color: var(--accent-echo);
+  font-size: var(--text-md);
+}
+
+.pf-claimable .pf-participation-row__unit {
+  color: var(--color-text);
+  text-shadow: var(--echo-magenta-px);
+}
+
+.pf-participation-row__none {
+  color: var(--color-text-tertiary);
+  font-family: var(--font-data);
+}
+
+.pf-participation-row__date {
+  color: var(--color-text-tertiary);
+  font-family: var(--font-data);
+  font-size: var(--text-xs);
+  max-inline-size: 24ch;
+  text-align: end;
+}
+
+.pf-participation-row__action {
+  display: flex;
+  justify-content: flex-end;
+}
+.pf-asset-sheet {
+  max-inline-size: min(30rem, 100%);
+  margin-inline: auto;
+  transition:
+    transform var(--motion-base) var(--ease-out),
+    opacity var(--motion-base) var(--ease-out);
+}
+
+.pf-asset-sheet[data-starting-style],
+.pf-asset-sheet[data-ending-style] {
+  opacity: 0;
+  transform: translateY(100%);
+}
+
+.pf-asset-sheet__chains {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.pf-asset-sheet__chains li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  min-block-size: var(--row-height);
+  padding: var(--space-1) var(--space-2);
+  border-block-end: 1px solid var(--color-border);
+}
+
+.pf-asset-sheet__chains li:last-child {
+  border-block-end: none;
+}
+
+.pf-asset-sheet__chain {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-inline-size: 0;
+}
+
+.pf-asset-sheet__chain span {
+  color: var(--color-text-secondary);
+  font-size: var(--text-sm);
+}
+
+.pf-asset-sheet__chains [data-numeric] {
+  color: var(--color-text);
+  font-size: var(--text-sm);
+}
+
+.pf-asset-sheet__cta {
+  display: flex;
+  gap: var(--space-2);
+  margin-block-start: var(--space-3);
+}
+
+/* Mint/Bridge trigger buttons equally fill (each opens its own nested dialog, the sheet collapses
+   in the same beat) */
+.pf-asset-sheet__cta [data-slot='button'] {
+  flex: 1;
+}
+@media (max-width: 54rem) {
+  /* Two-class specificity (0,2,0): lightningcss merges the empty-wrapper display:none rules
+     into one :is(.pf-zone-group:not(:has(*)), …, .pf-zone-tabs) whose specificity is its
+     highest argument (0,2,0) — a bare (0,1,0) block here loses the cascade and the mobile
+     tab strip silently disappears. The deck ancestor re-levels the override. */
+  .pf-deck .pf-zone-tabs {
+    position: sticky;
+    inset-block-start: calc(var(--space-8) + 1px);
+    z-index: calc(var(--z-sticky) - 1);
+    display: block;
+    margin-inline: calc(var(--space-3) * -1);
+    padding-inline: var(--space-3);
+    border-block-end: 1px solid var(--color-border);
+    background: var(--color-surface-header);
+    backdrop-filter: blur(12px);
+  }
+
+  .pf-zone-tabs__bar {
+    inline-size: 100% !important;
+  }
+
+  .pf-zone-tabs__bar [data-slot='toggle-group-item'] {
+    position: relative;
+    flex: 1;
+    min-block-size: var(--row-height);
+    border: 0 !important;
+    border-radius: 0 !important;
+    background: transparent !important;
+    color: var(--color-text-secondary) !important;
+  }
+
+  .pf-zone-tabs__bar [data-slot='toggle-group-item'][data-pressed] {
+    color: var(--accent-primary) !important;
+  }
+
+  .pf-zone-tabs__bar [data-slot='toggle-group-item'][data-pressed]::after {
+    content: '';
+    position: absolute;
+    inset-inline: 0;
+    bottom: -1px;
+    block-size: 3px;
+    background: var(--accent-primary);
+  }
+
+  /* Tab badge = signal count (the KPI band yields: the "summary is navigation" semantics is carried
+    by the tabs, the count always visible) */
+  .pf-zone-tabs__badge {
+    font-family: var(--font-data);
+    font-size: var(--text-xs);
+    font-weight: var(--font-weight-semibold);
+  }
+
+  .pf-zone-tabs__badge[data-tone='warning'] {
+    color: var(--color-warning);
+  }
+
+  .pf-zone-tabs__badge[data-tone='success'] {
+    color: var(--color-success);
+  }
+
+  .pf-kpi {
+    display: none;
+  }
+
+  /* Zone visibility: takes effect only after JS mounts (SSR/no JS shows all, graceful degradation) */
+  .pf-deck[data-js] [data-zone-wrap] {
+    display: none;
+  }
+
+  .pf-deck[data-js][data-zone='action'] [data-zone-wrap='action'] {
+    display: block;
+  }
+
+  .pf-deck[data-js][data-zone='money'] [data-zone-wrap='money'] {
+    display: grid;
+  }
+
+  .pf-deck[data-js][data-zone='positions'] [data-zone-wrap='positions'] {
+    display: grid;
+  }
+
+  .pf-deck[data-js][data-zone='participations'] [data-zone-wrap='participations'] {
+    display: grid;
+  }
+
+  /* When neither positions nor receipts tabs is active the tail group yields entirely (an empty grid
+    container still occupies 48px of group spacing) */
+  .pf-deck[data-js]:not([data-zone='positions']):not([data-zone='participations']) .pf-deck__tail {
+    display: none;
+  }
+
+  /* Zone switch/in-page anchor scroll landing: clears the sticky topbar + tab strip */
+  .pf-deck [data-zone-wrap],
+  .pf-deck [id^='pf-'] {
+    scroll-margin-block-start: calc(var(--space-8) + var(--row-height) + var(--space-4));
+  }
+
+  /* Hero takes the whole row (narrow viewports can't fit the two-column page head) — left anchor
+    becomes the page head's primary readout (right alignment is the desktop two-column balance
+    language) */
+  .pf-hero {
+    flex-basis: 100%;
+    /* Full cross-axis width: with no allocation bar in the box, the stretch must be explicit
+       (column flex + align-items:flex-start shrink-wraps it) */
+    align-self: stretch;
+    justify-items: start;
+    text-align: start;
+    margin-block-start: var(--space-2);
+  }
+
+  /* Positions/vault tables yield to mobile ledger rows (horizontally scrolling tables
+    are unreadable on narrow viewports) */
+  .pf-positions .pf-table-wrap,
+  .pf-vault .pf-table-wrap {
+    display: none;
+  }
+
+  /* Positions nameplate row two-line system: squeezing "nameplate +
+    count" and the owed aggregate
+    into one row breaks mid-row at 390 — owed becomes its own row right-anchored (the number = the
+    right-edge anchor), no breaking within a family */
+  .pf-positions .pf-panel__bar {
+    flex-wrap: wrap;
+    row-gap: var(--space-1);
+  }
+
+  .pf-positions .pf-panel__bar .pf-positions__owed {
+    flex-basis: 100%;
+  }
+
+  .pf-zone-group {
+    gap: var(--space-6);
+    margin-block-start: var(--space-7);
+  }
+
+  /* Sibling-zone gaps inside tabs same tier as the group gap (≤54rem = 32px) — the unified spacing
+    rhythm picks its tier by breakpoint */
+  .pf-zone-sub {
+    gap: var(--space-6);
+  }
+
+  /* Asset rows on mobile = pure single-line ledger: chain distribution
+      values yield to chain badges, buttons yield to
+      the whole-row hit layer (opens the bottom action sheet) — row rhythm unified, 44px touch backed
+      by the hit layer */
+  .pf-asset-row {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-areas: 'tile identity total';
+    min-block-size: var(--row-height);
+  }
+
+  .pf-asset-row__tile {
+    grid-area: tile;
+  }
+  .pf-asset-row__id {
+    grid-area: identity;
+  }
+  .pf-asset-row__balance {
+    grid-area: total;
+  }
+  .pf-asset-row__actions {
+    display: none;
+  }
+
+  .pf-asset-row__hit {
+    display: block;
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+  }
+
+  /* Chain distribution values move to the bottom sheet; only chain badges remain in the row
+    (de-noising) */
+  .pf-asset-row__chain > span[data-numeric] {
+    display: none;
+  }
+
+  .pf-asset-row__chains {
+    gap: var(--space-1) var(--space-2);
+  }
+
+  /* Receipt rows stack: identity stack on its own line, the ≈$ total gets a full-width
+    right-aligned line (it must not center against the taller identity stack), and the third
+    line carries claim voice / unlock date / action; genesis/unlocked rows keep the two-row pair */
+  .pf-participation-row__line {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-areas:
+      'tile identity identity'
+      'tile total total'
+      'voice unlock action';
+    row-gap: var(--space-2);
+    align-items: start;
+  }
+
+  .pf-participation-row[data-kind='legacy'] .pf-participation-row__line {
+    grid-template-areas:
+      'tile identity state'
+      'tile action action';
+  }
+
+  .pf-participation-row__tile {
+    grid-area: tile;
+  }
+  .pf-participation-row__id {
+    grid-area: identity;
+  }
+  .pf-participation-row__total {
+    grid-area: total;
+    justify-items: end;
+  }
+  .pf-participation-row__unlock {
+    grid-area: unlock;
+    justify-items: start;
+  }
+  .pf-participation-row__state {
+    grid-area: state;
+  }
+  .pf-participation-row__action {
+    grid-area: action;
+    justify-content: flex-end;
+    display: flex;
+    gap: var(--space-2);
+  }
+}
+@media (max-width: 30rem) {
+  .pf-zone-group {
+    gap: var(--space-5);
+  }
+
+  .pf-zone-sub {
+    gap: var(--space-5);
+  }
+
+  .pf-actions__list {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .pf-action__foot {
+    flex-wrap: wrap;
+  }
+
+  .pf-holdings {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* Cross-chain status window (transfer-status-dialog.tsx): one block per transfer still on its
+   way — amount and age, the route with the asset gliding along it, both chain names, the source
+   receipt. The route reuses the asset row's chain badges so a transfer reads as the same object
+   in both places; the moving asset is the only new motion. */
+.cc-status {
+  display: grid;
+  gap: var(--space-3);
+  /* One step of air under the title head, on top of the shell's own gap: the title keeps clear of
+     the first group without the group label floating away from it. */
+  padding-block-start: var(--space-2);
+  /* Many pending transfers must not push the dialog past the viewport: the list scrolls. */
+  max-block-size: 60dvh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.cc-status__item {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.cc-status__item + .cc-status__item {
+  margin-block-start: var(--space-2);
+  padding-block-start: var(--space-4);
+  border-block-start: 1px solid var(--color-border);
+}
+
+.cc-status__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-4);
+}
+
+.cc-status__amount {
+  color: var(--color-text);
+  font-family: var(--font-data);
+  font-size: var(--text-base);
+  font-variant-numeric: tabular-nums;
+}
+
+.cc-status__amount .registration-spread__tag {
+  margin-inline-start: var(--space-2);
+}
+
+.cc-status__when {
+  color: var(--color-text-secondary);
+  font-size: var(--text-sm);
+  white-space: nowrap;
+}
+
+.cc-status__item[data-state='delayed'] .cc-status__when,
+.cc-status__item[data-state='stuck'] .cc-status__when {
+  color: var(--color-warning);
+}
+
+.cc-status__item[data-state='untracked'] .cc-status__when {
+  color: var(--color-text-tertiary);
+}
+
+/* Recent arrivals are records, not live routes: a compact two-line receipt keeps five readable
+   in the window without repeating the in-flight route drawing. */
+.cc-history {
+  display: grid;
+  gap: var(--space-2);
+}
+
+/* Receipts are two short lines each, so consecutive ones sit tighter than the in-flight blocks
+   (which keep space-2 + space-4). The group's own gap is the air above the divider; an equal
+   padding is the air below it, so the line sits centred and on the label's 12px beat. */
+.cc-history + .cc-history {
+  padding-block-start: var(--space-3);
+  border-block-start: 1px solid var(--color-border);
+}
+
+.cc-history__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.cc-history__when {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--color-text-secondary);
+  font-size: var(--text-sm);
+  white-space: nowrap;
+}
+
+.cc-history__check {
+  flex: none;
+  color: var(--color-success);
+}
+
+/* Each receipt sits right behind the chain it belongs to: source transaction after the source
+   chain, delivery transaction after the destination chain. The source leg is flush left and the
+   destination leg flush right, on the same two edges as the line above; the arrow between them
+   takes whatever width is left. A narrow width wraps a whole leg, never splitting a chain from
+   its receipt. */
+.cc-history__meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.cc-history__leg {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.cc-history__chain {
+  display: inline-flex;
+  align-items: center;
+}
+
+/* A real arrow between the two legs: a hairline that stretches to whatever is left and ends in the
+   head of Lucide's arrow-right. Both are 15px tall with their middle on the same half-pixel, so
+   the line runs straight into the head. Never shorter than a stub of arrow. */
+.cc-history__arrow {
+  position: relative;
+  flex: 1 1 2rem;
+  min-inline-size: 2rem;
+  block-size: 0.9375rem;
+  color: var(--color-text-tertiary);
+}
+
+/* The line stops 0.625rem short of the arrow's end — 5px into the head, whose own shaft begins
+   3.1px in — so the two overlap and leave no seam. */
+.cc-history__arrow-line {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 0;
+  inline-size: calc(100% - 0.625rem);
+  block-size: 100%;
+  overflow: visible;
+}
+
+.cc-history__arrow-head {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: 0;
+}
+
+.cc-history__leg .tx-hash__value {
+  gap: var(--space-1);
+  font-size: var(--text-xs);
+}
+
+.cc-history__more {
+  justify-self: start;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--accent-link);
+  font: inherit;
+  font-size: var(--text-sm);
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.cc-history__more:hover {
+  text-decoration: underline;
+}
+
+.cc-status__route {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.cc-status__badge {
+  display: grid;
+  place-items: center;
+  flex: none;
+  inline-size: 1.5rem;
+  block-size: 1.5rem;
+}
+
+/* Destination marked as not-landed-yet: ghosted mark inside a dashed ring. */
+.cc-status__badge--dst {
+  position: relative;
+}
+
+.cc-status__badge--dst::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border: 1px dashed color-mix(in oklab, var(--accent-link) 70%, transparent);
+  border-radius: 50%;
+}
+
+.cc-status__badge--dst img {
+  opacity: 0.5;
+}
+
+.cc-status__wire {
+  position: relative;
+  flex: 1 1 auto;
+  min-inline-size: 6rem;
+  block-size: 1.5rem;
+}
+
+.cc-status__wire::before {
+  content: '';
+  position: absolute;
+  inset-inline: 0;
+  inset-block-start: calc(50% - 0.5px);
+  block-size: 1px;
+  background: var(--color-border-strong);
+}
+
+.cc-status__trail {
+  position: absolute;
+  inset-inline-start: 0;
+  inset-block-start: calc(50% - 0.5px);
+  block-size: 1px;
+  background: linear-gradient(90deg, transparent, var(--accent-link));
+  animation: cc-status-trail 2.8s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
+}
+
+.cc-status__mover {
+  position: absolute;
+  inset-block-start: 0.1875rem;
+  inline-size: 1.125rem;
+  block-size: 1.125rem;
+  border-radius: 50%;
+  filter: drop-shadow(0 0 5px color-mix(in oklab, var(--accent-link) 75%, transparent));
+  animation: cc-status-move 2.8s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
+}
+
+.cc-status__mover img {
+  display: block;
+  inline-size: 1.125rem;
+  block-size: 1.125rem;
+  border-radius: 50%;
+}
+
+/* A late or stuck transfer keeps the in-flight route exactly as it is: the token still travels
+   and the lit line still follows. Parking it mid-route over warning dashes reads as a frozen,
+   broken animation — lateness is carried by the note and the LayerZeroScan link alone, never
+   by the route. */
+
+/* Untracked: no asset on the wire, and the wire itself is a neutral dot line. */
+.cc-status__item[data-state='untracked'] .cc-status__wire::before {
+  background: repeating-linear-gradient(
+    90deg,
+    var(--color-border-strong) 0 2px,
+    transparent 2px 5px
+  );
+}
+
+.cc-status__item[data-state='untracked'] .cc-status__badge--dst::after {
+  border-color: var(--color-border-strong);
+}
+
+.cc-status__names {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-4);
+  color: var(--color-text-secondary);
+  font-size: var(--text-xs);
+  white-space: nowrap;
+}
+
+.cc-status__group {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.cc-status__group-label {
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-size: var(--text-xs);
+  font-weight: var(--font-weight-medium);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.cc-status__links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+/* Inline use of the shared receipt value: follows the row's type size instead of the standalone
+   row's --text-base. */
+.cc-status__links .tx-hash__value {
+  font-size: var(--text-sm);
+  text-decoration: none;
+}
+
+.cc-status__lz {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--color-text-secondary);
+  font-size: var(--text-sm);
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.cc-status__lz:hover {
+  color: var(--color-text);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* A late transfer's escape hatch, right next to the LayerZero link it complements. */
+.cc-status__actions {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.cc-status__retry {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent-link);
+  font-size: var(--text-sm);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.cc-status__retry:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.cc-status__retry[aria-busy='true'] {
+  opacity: 0.6;
+  cursor: default;
+  pointer-events: none;
+}
+
+.cc-status__retry-note {
+  margin: 0;
+  color: var(--color-warning);
+  font-size: var(--text-xs);
+}
+
+.cc-status__hint {
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-size: var(--text-sm);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cc-status__mover,
+  .cc-status__trail {
+    animation: none;
+  }
+}
+
+/* Cross-chain status entry (cross-chain-status-button.tsx): one icon in the assets card's
+   nameplate row, floated so the row's height never changes when it appears. The icon is built on
+   Iconoir's "shuffle" — two arrows that bend twice and cross, the cross-chain shape — and the
+   glyph itself never changes.
+   Only data-transit, a transfer actually on its way, adds a light that runs along it from left to
+   right; nothing else moves. Landed history alone leaves everything motionless. */
+.pf-assets .pf-panel__bar:has(.cc-button) {
+  position: relative;
+}
+
+.cc-button {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: var(--space-4);
+  margin-block: auto;
+  display: inline-grid;
+  place-items: center;
+  inline-size: 1.75rem;
+  block-size: 1.75rem;
+  padding: 0;
+  border: 1px solid var(--color-border-signal-strong);
+  background: var(--color-surface-inset);
+  clip-path: var(--clip-chamfer);
+  color: var(--color-text);
+  font: inherit;
+  cursor: pointer;
+}
+
+.cc-button:hover {
+  background: color-mix(in srgb, var(--accent-link) 8%, var(--color-surface-raised));
+}
+
+/* The clip-path eats an outer outline; keep the same 2px cyan ring, inset so it survives the
+   chamfer. This is the site-wide focus language, not a button-specific style. */
+.cc-button:focus-visible {
+  outline: 2px solid var(--accent-link);
+  outline-offset: -2px;
+}
+
+/* The icon box is 18px inside a 28px box (above the 24px WCAG target minimum). The glyph fills
+   20×15 of its 24-unit grid, so it reads a step smaller than a full-bleed one at the same size. */
+.cc-button__icon {
+  inline-size: 1.125rem;
+  block-size: 1.125rem;
+  color: var(--accent-link);
+  overflow: visible;
+}
+
+/* On its way the glyph stays solid — it is never cut into dashes. A blurred light runs along each
+   arrow from left to right, both at once, on a 1.2s loop: one up to the upper arrowhead, one down
+   to the lower. Each spark rides its own shaft (offset-path, set inline from the same path data). */
+.cc-button__spark {
+  opacity: 0;
+}
+
+/* Both circles inherit the root svg's 1.7 currentColor stroke, and that stroke is part of the
+   look: it carries the halo out to its soft edge and turns the core into a small bright point
+   ringed by the accent. Do not reset it without looking at the 8x zoom. */
+.cc-button__spark-halo {
+  fill: currentColor;
+  opacity: 0.4;
+  filter: blur(1px);
+}
+
+.cc-button__spark-core {
+  fill: var(--color-text);
+  filter: blur(0.3px);
+}
+
+.cc-button[data-transit] .cc-button__spark {
+  animation: cc-button-spark 1.2s linear infinite;
+}
+
+.cc-button[data-tone='attention'] .cc-button__icon {
+  color: var(--color-warning);
+}
+
+/* Slower than usual: the lights take twice as long and warm up, so the amber entry reads as
+   sluggish next to a live one. */
+.cc-button[data-transit][data-tone='attention'] .cc-button__spark {
+  animation-duration: 2.4s;
+}
+
+.cc-button[data-tone='attention'] .cc-button__spark-core {
+  fill: color-mix(in oklab, var(--color-warning) 45%, var(--color-text));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cc-button[data-transit] .cc-button__spark {
+    animation: none;
+  }
+}
+
+/* Arrival notice (transfer-arrival-toast.tsx): the feedback for a landing. Fixed below the
+   sticky topbar on the right, on the success-tinted chrome face so it reads as a status
+   banner rather than a CTA; it may overlap the first content line by design — it is
+   dismissible and expires on its own. Never modal, never focused. */
+.cc-toast {
+  position: fixed;
+  inset-block-start: calc(var(--topbar-height) + var(--space-3));
+  inset-inline-end: var(--space-4);
+  /* Below --z-overlay on purpose: a dialog owns the screen when one is open. */
+  z-index: 50;
+  max-inline-size: 22rem;
+}
+
+.cc-toast__list {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cc-toast__item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-success);
+  background: var(--color-surface-notice);
+  clip-path: var(--clip-chamfer);
+  color: var(--color-text);
+  font-size: var(--text-sm);
+}
+
+.cc-toast__body {
+  display: grid;
+  flex: 1 1 auto;
+  gap: var(--space-1);
+  min-inline-size: 0;
+}
+
+.cc-toast__text {
+  min-inline-size: 0;
+}
+
+/* The destination-chain receipt rides the notice under its line, as the compact hash chip. */
+.cc-toast .tx-hash__value {
+  justify-self: start;
+  gap: var(--space-1);
+  font-size: var(--text-sm);
+}
+
+.cc-toast__dismiss {
+  flex: none;
+  padding: 0 var(--space-1);
+  border: none;
+  background: none;
+  color: var(--color-text-secondary);
+  font: inherit;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.cc-toast__dismiss:hover {
+  color: var(--color-text);
+}
+
+@media (max-width: 54rem) {
+  /* A top-right box would land on the page title here; ride above the tab bar instead. */
+  .cc-toast {
+    inset-block-start: auto;
+    inset-block-end: calc(var(--space-8) + var(--space-3) + env(safe-area-inset-bottom, 0px));
+  }
+}

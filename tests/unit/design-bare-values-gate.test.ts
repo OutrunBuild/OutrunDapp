@@ -26,7 +26,7 @@ describe('check-design-bare-values', () => {
     expect(selfTest.status, selfTest.stdout + selfTest.stderr).toBe(0);
     expect(selfTest.stdout).toContain('all canaries killed, no false hit ✓');
     // the scanned count is part of the verdict message, so a silently changed walk shows up here
-    expect(selfTest.stdout).toContain('scanned=6');
+    expect(selfTest.stdout).toContain('scanned=7');
   });
 
   it('default scan reads the product tree before reporting zero hits', () => {

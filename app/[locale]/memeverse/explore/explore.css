@@ -1,0 +1,653 @@
+@reference '../../../globals.css';
+
+/* Route-scoped styles moved from app/globals.css; selectors are scoped to explore. */
+
+.discovery-intro {
+  display: flex;
+  align-items: end;
+  justify-content: space-between;
+  gap: var(--space-6);
+  padding-block: var(--space-6) var(--space-4);
+}
+
+.discovery-intro h1 {
+  /* 27-character title fits one line (the original 18ch forced two lines) */
+  max-inline-size: 28ch;
+}
+
+.discovery-intro p {
+  max-inline-size: 66ch;
+  margin-block-start: var(--space-2);
+  color: var(--color-text-secondary);
+  font-size: var(--text-md);
+}
+
+.lifecycle-tabs {
+  display: grid;
+  overflow: hidden;
+  /* The three public-stage tabs (refund is not a public browsing state) equally split one row */
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  border-block: 1px solid var(--color-border-strong);
+  background: var(--color-surface-inset);
+}
+
+.lifecycle-tabs a:last-child {
+  border-inline-end: 0;
+}
+
+.lifecycle-tabs a[data-stage='genesis'] {
+  --stage-color: var(--accent-primary);
+}
+
+.lifecycle-tabs a[data-stage='locked'] {
+  --stage-color: var(--accent-echo);
+}
+
+.lifecycle-tabs a[data-stage='unlocked'] {
+  --stage-color: var(--or-cyan);
+}
+
+.lifecycle-tabs a:hover,
+.lifecycle-tabs a:focus-visible {
+  background: var(--color-surface-raised);
+  color: var(--color-text);
+}
+
+.lifecycle-tabs a[data-active='true'] {
+  background: color-mix(in srgb, var(--stage-color) 8%, var(--color-surface));
+  color: var(--color-text);
+}
+
+.lifecycle-tabs a[data-active='true']::after {
+  opacity: 1;
+  transform: scaleX(1);
+}
+
+.lifecycle-tabs__mark {
+  inline-size: var(--space-2);
+  block-size: var(--space-2);
+  border-radius: 50%;
+  background: var(--stage-color);
+  box-shadow: 0 0 14px color-mix(in srgb, var(--stage-color) 45%, transparent);
+}
+
+.lifecycle-tabs a strong {
+  font-size: var(--text-base);
+  line-height: 1.2;
+}
+
+.discovery-tools {
+  display: grid;
+  grid-template-columns: minmax(16rem, 1fr) auto;
+  align-items: end;
+  gap: var(--space-3);
+  margin-block-start: var(--space-3);
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
+}
+
+.discovery-search__control {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--space-2);
+}
+
+/* Icon-only submit button, squared like the order toggle */
+.discovery-search__control [data-slot='button'] {
+  inline-size: var(--control-height);
+  padding-inline: 0;
+}
+
+.discovery-filters {
+  display: flex;
+  align-items: end;
+  gap: var(--space-2);
+}
+
+.discovery-filters [data-slot='field'] {
+  min-inline-size: calc(var(--space-8) * 2.25);
+}
+
+/* Chain identity (logo + full testnet name) needs more room than the short mode/sort labels */
+.discovery-filters [data-slot='field']:has(#governance-chain) {
+  min-inline-size: calc(var(--space-8) * 2.75);
+}
+@media (min-width: 80rem) {
+  .discovery-filters [data-slot='field']:has(#governance-chain) {
+    min-inline-size: calc(var(--space-8) * 4);
+  }
+}
+
+.discovery-order-toggle[data-slot='button'] {
+  inline-size: var(--control-height);
+  padding-inline: 0;
+}
+
+/* Sort select and its direction toggle travel as one unit, so the toggle hugs the select's
+   right edge at every width instead of wrapping into its own grid cell. The group keeps its
+   content floor on the desktop flex row (min-width:auto) — the tools grid sizes the filters
+   column against it exactly like the old unwrapped row */
+.discovery-filters__sort-group {
+  display: flex;
+  align-items: end;
+  gap: var(--space-2);
+}
+
+.discovery-results {
+  margin-block-start: var(--space-2);
+}
+
+.economy-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3);
+  margin: 0;
+  padding: var(--space-3) 0 0;
+  list-style: none;
+}
+
+@media (min-width: 80rem) {
+  .economy-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  /* Three columns: the whole card scales proportionally; the internal layout still computed for the
+    wide card (column width / 0.8), then scaled down to the column width */
+  .economy-grid .economy-card {
+    zoom: 0.8;
+  }
+}
+
+.economy-card::before {
+  position: absolute;
+  inset-inline: 0;
+  inset-block-start: 0;
+  block-size: var(--line-accent);
+  background: var(--stage-color);
+  content: '';
+  opacity: 0.82;
+}
+
+/* Offset echo line (--line-echo): below the main signal line, colored by the next stage
+   (--stage-next, see the stage double-line rule above) */
+.economy-card::after {
+  position: absolute;
+  inset-block-start: var(--line-accent);
+  inset-inline-start: var(--space-6);
+  inset-inline-end: 0;
+  block-size: var(--line-echo);
+  background: var(--stage-next, var(--accent-echo));
+  content: '';
+  opacity: 0.55;
+}
+
+.economy-card:hover {
+  border-color: color-mix(in srgb, var(--stage-color) 72%, var(--color-border-strong));
+  background: var(--color-surface-raised);
+  transform: translateY(-2px);
+}
+
+.economy-card__body {
+  display: flex;
+  min-inline-size: 0;
+  flex-direction: column;
+  padding: var(--space-4);
+}
+
+.economy-card__media {
+  display: block;
+  min-inline-size: 0;
+  align-self: center;
+  margin: var(--space-4);
+}
+
+.economy-card__media-frame {
+  position: relative;
+  display: block;
+  aspect-ratio: 1;
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--stage-color) 72%, var(--color-border-strong));
+  clip-path: polygon(
+    0 var(--chamfer),
+    var(--chamfer) 0,
+    100% 0,
+    100% calc(100% - var(--chamfer)),
+    calc(100% - var(--chamfer)) 100%,
+    0 100%
+  );
+  background: color-mix(in srgb, var(--stage-color) 14%, var(--color-surface-inset));
+  transition: border-color var(--motion-fast) var(--ease-out);
+}
+
+/* HUD viewfinder corner brackets: top-right/bottom-left (avoiding the chamfer diagonal) */
+.economy-card__media-frame::before,
+.economy-card__media-frame::after {
+  content: '';
+  position: absolute;
+  z-index: 1;
+  inline-size: var(--space-4);
+  block-size: var(--space-4);
+  border: 0 solid var(--stage-color);
+  opacity: 0.9;
+}
+
+.economy-card__media-frame::before {
+  inset-block-start: var(--space-1);
+  inset-inline-end: var(--space-1);
+  border-block-start-width: 2px;
+  border-inline-end-width: 2px;
+}
+
+.economy-card__media-frame::after {
+  inset-block-end: var(--space-1);
+  inset-inline-start: var(--space-1);
+  border-block-end-width: 2px;
+  border-inline-start-width: 2px;
+}
+
+.economy-card:hover .economy-card__media-frame {
+  border-color: var(--stage-color);
+}
+
+/* Card head flex-wrap: when a narrow card can't fit them, market
+   cap/badges wrap as a group, preventing name-style squeeze overlap */
+.economy-card__header {
+  display: flex;
+  flex-wrap: wrap;
+  grid-column: 1 / -1;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-4) var(--space-4) 0;
+}
+
+.economy-card__identity {
+  min-inline-size: 0;
+}
+
+.economy-card__badges {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+/* Card-head market cap snapshot (USD basis): label + value on one line,
+   nowrap, never wrapping */
+.economy-card__cap {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: baseline;
+  gap: var(--space-2);
+  white-space: nowrap;
+}
+
+.economy-card__cap span {
+  color: var(--color-text-secondary);
+  font-size: var(--text-sm);
+  font-weight: var(--font-weight-regular);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.economy-card__cap b {
+  font-family: var(--font-data);
+  font-size: var(--text-base);
+  font-weight: var(--font-weight-semibold);
+}
+
+.economy-card__identity h3 {
+  font-size: var(--text-md);
+  font-weight: var(--font-weight-regular);
+}
+
+/* Card-head Name font size: shrunk one tier;
+   length truncated in TSX by strict character count (≤12 glyphs including the ellipsis); CSS doesn't
+   do width truncation —
+   inline-block + 12ch truncation would degrade the baseline to the
+   box's bottom edge (per spec, overflow:hidden), floating the text up;
+   with JS truncation the natural baseline holds, no vertical-align compensation
+   needed */
+.economy-card__name {
+  font-size: var(--text-sm);
+}
+
+.economy-card__chains {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+  color: var(--color-text-secondary);
+  font-size: var(--text-sm);
+  font-weight: var(--font-weight-regular);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.economy-card__chain-icons {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.economy-card__chain-icons img {
+  display: block;
+}
+
+.economy-card__chain {
+  display: inline-flex;
+}
+
+.economy-card__signal {
+  display: flex;
+  flex: 1;
+  min-block-size: calc(var(--space-8) * 1.65);
+  flex-direction: column;
+  justify-content: center;
+  margin-block-start: var(--space-4);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid color-mix(in srgb, var(--stage-color) 26%, var(--color-border));
+  clip-path: var(--clip-chamfer-bevel);
+  background: color-mix(in srgb, var(--stage-color) 5%, var(--color-surface-inset));
+}
+
+.economy-card__signal-label {
+  margin-block-end: var(--space-2);
+  color: var(--color-text);
+  font-size: var(--text-xs);
+  font-weight: var(--font-weight-semibold);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+/* Micro-label L-shaped index: a structural mark shared by en/zh (stage color) */
+.economy-card__signal-label::before,
+.economy-card__chains > span:first-child::before,
+.economy-card__facts dt::before {
+  content: '';
+  display: inline-block;
+  inline-size: calc(var(--space-1) + var(--line-echo));
+  block-size: calc(var(--space-1) + var(--line-echo));
+  margin-inline-end: var(--space-1);
+  border-block-start: var(--line-echo) solid var(--stage-color);
+  border-inline-start: var(--line-echo) solid var(--stage-color);
+}
+
+.economy-card__signal > strong {
+  font-family: var(--font-num);
+  font-size: var(--text-xl);
+  font-weight: var(--font-weight-semibold);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.15;
+}
+
+.economy-card__signal > strong small {
+  color: var(--color-text-secondary);
+  font-size: var(--text-sm);
+  font-weight: var(--font-weight-medium);
+}
+
+.economy-card__signal-note {
+  margin-block-start: var(--space-2);
+  color: var(--color-text-tertiary);
+  font-size: var(--text-sm);
+}
+
+.economy-meter {
+  margin-block-start: var(--space-3);
+}
+
+.economy-progress__thresholds {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.economy-progress__or {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--color-text-tertiary);
+  font-size: var(--text-xs);
+  font-weight: var(--font-weight-semibold);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+.economy-progress__item > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin-block-end: var(--space-1);
+  color: var(--color-text-secondary);
+  font-size: var(--text-sm);
+}
+
+.economy-progress__item b {
+  color: var(--color-text);
+}
+
+/* Gauge scale track: 25%-spaced tick lines (the signal desk readout language) */
+.economy-progress__track {
+  display: block;
+  block-size: var(--space-1);
+  overflow: hidden;
+  background-color: var(--color-disabled-bg);
+  background-image: repeating-linear-gradient(
+    to right,
+    transparent 0,
+    transparent calc(25% - 1px),
+    var(--color-border) calc(25% - 1px),
+    var(--color-border) 25%
+  );
+}
+
+.economy-progress__track > span {
+  display: block;
+  block-size: 100%;
+  background: var(--stage-color);
+  animation: ax-meter-fill 0.7s var(--ease-out);
+}
+
+/* Threshold reached: the fill switches to the next stage's primary color (genesis yellow →
+   locked magenta); the percentage text keeps its own color — the bar alone carries the
+   transition signal */
+.economy-progress__track > span[data-reached='true'] {
+  background: var(--stage-next, var(--accent-echo));
+}
+
+.economy-progress__thresholds .economy-progress__item:nth-child(3) .economy-progress__track > span,
+.economy-meter .economy-progress__track > span {
+  animation-delay: 0.12s;
+}
+
+.economy-card__facts {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+  gap: var(--space-4);
+  margin: 0;
+  padding: var(--space-2) var(--space-4);
+  border-block-start: 1px solid var(--color-border);
+  background: var(--color-surface-inset);
+}
+
+.economy-card__facts > div {
+  min-inline-size: 0;
+}
+
+.economy-card__facts dt {
+  color: var(--color-text-secondary);
+  font-size: var(--text-sm);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.economy-card__facts dd {
+  margin: 0;
+  color: var(--color-text);
+  font-family: var(--font-data);
+  font-size: var(--text-sm);
+  font-weight: var(--font-weight-semibold);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.economy-grid-scroll-anchor {
+  block-size: 1px;
+}
+
+/* Back-to-top floating button: follows the stage color; dim at rest (dark fill + weak border), lights
+   on hover (stage-color fill + solid border + lift).
+   Same two layers as the button family, only the outline is this control's single-corner chamfer,
+   so its focus ring draws outside the shape like every other button. These selectors tie the
+   outline variant's rules on specificity and win by coming later in the sheet. */
+.discovery-browser .back-to-top {
+  position: fixed;
+  inset-block-end: calc(var(--space-8) + var(--space-5));
+  inset-inline-end: var(--space-5);
+  z-index: var(--z-sticky);
+  display: grid;
+  place-items: center;
+  inline-size: var(--control-height);
+  block-size: var(--control-height);
+  padding: 0;
+  --cb-bg: var(--color-surface-inset);
+  --cb-border: color-mix(in srgb, var(--stage-color) 38%, var(--color-border-strong));
+  color: var(--stage-color) !important;
+}
+
+.discovery-browser .back-to-top.back-to-top:hover {
+  --cb-bg: color-mix(in srgb, var(--stage-color) 18%, var(--color-surface-inset));
+  --cb-border: var(--stage-color);
+  color: var(--stage-color) !important;
+  transform: translateY(-2px);
+}
+
+.discovery-browser .back-to-top::before,
+.discovery-browser .back-to-top::after {
+  clip-path: polygon(0 0, calc(100% - var(--chamfer)) 0, 100% var(--chamfer), 100% 100%, 0 100%);
+}
+
+.discovery-browser .back-to-top svg {
+  inline-size: var(--text-md);
+}
+
+.discovery-browser[aria-busy='true'] .discovery-results {
+  opacity: 0.62;
+}
+
+@media (max-width: 68rem) {
+  .discovery-tools {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .discovery-filters {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .discovery-filters [data-slot='field'] {
+    min-inline-size: 0;
+  }
+
+  /* Sort group occupies one cell: it may shrink with the cell, and the select grows to fill
+     it so the order toggle hugs its right edge (cell width is fixed by the grid, so the fill
+     is bounded) */
+  .discovery-filters__sort-group {
+    min-inline-size: 0;
+  }
+
+  .discovery-filters__sort-group [data-slot='field'] {
+    flex: 1 1 auto;
+  }
+
+  .discovery-filters__clear {
+    grid-column: 1 / -1;
+    justify-self: start;
+  }
+}
+
+@media (max-width: 54rem) {
+  .discovery-intro h1 {
+    max-inline-size: 14ch;
+  }
+
+  .lifecycle-tabs {
+    margin-inline: calc(var(--space-3) * -1);
+    border-inline: 0;
+  }
+
+  .discovery-tools {
+    padding: var(--space-3);
+  }
+
+  .discovery-filters {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    padding-block-start: var(--space-3);
+    border-block-start: 1px solid var(--color-border);
+  }
+
+  .economy-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 30rem) {
+  .lifecycle-tabs a {
+    /* Inside the equal split, the color dot + stage name center as one group, removing the large
+      blank area at the right */
+    display: flex;
+    justify-content: center;
+    gap: var(--space-2);
+    padding-inline: var(--space-2);
+  }
+
+  .lifecycle-tabs a strong {
+    white-space: nowrap;
+  }
+
+  .discovery-intro p {
+    font-size: var(--text-base);
+  }
+
+  .economy-card__facts {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+
+  .economy-card__facts dt {
+    flex: none;
+    white-space: nowrap;
+  }
+
+  .economy-card__facts > div {
+    display: flex;
+    justify-content: space-between;
+    gap: var(--space-3);
+    padding: var(--space-2) 0;
+    border-block-end: 1px solid var(--color-border);
+  }
+
+  .economy-card__facts > div:last-child {
+    border-block-end: 0;
+  }
+
+  .economy-card__facts dd {
+    margin-block-start: 0;
+    text-align: end;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .economy-card:hover,
+  .economy-card:focus-visible {
+    transform: none;
+  }
+
+  .economy-progress__track > span {
+    animation: none;
+  }
+}

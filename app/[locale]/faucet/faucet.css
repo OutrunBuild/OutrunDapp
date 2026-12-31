@@ -1,0 +1,154 @@
+@reference '../../globals.css';
+
+/* ==========================================================================
+   Faucet page (/faucet): a single faucet-head panel (two cards merged — it is just a faucet;
+   zero mechanism explanation on the card face, details tucked into dialogs). Reused primitives:
+   .pf-panel + .pf-panel__bar/.ref-nameplate (nameplate row), .pf-claim-row (ledger row),
+   .token-select__badge (badge for tokens without icons), .ax-ghost-cta (primary CTA).
+   ========================================================================== */
+
+.fc-claims {
+  margin-block-start: var(--space-6);
+}
+
+/* Claim rows = ref-pending's same four columns (icon first column); body top/bottom zeroed (rows
+   carry their own row spacing, the last row gets bottom padding) */
+.fc-claims .pf-panel__body {
+  padding-block: 0;
+}
+
+.fc-claims .pf-claim-row {
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  column-gap: var(--space-3);
+}
+
+.fc-claims .pf-claim-row:last-child {
+  padding-block-end: var(--space-4);
+}
+
+/* Rows read-only: base-class hover neutralized on all builds (static, decoupled from
+   Claim availability — on onchain the Claim button is gated by canClaim; only the
+   harness build keeps the inert-disabled look) */
+.fc-claims .pf-claim-row:hover {
+  background: transparent;
+  box-shadow: none;
+}
+
+/* Cooling/claimable status lines (textual, borderless; cooling always <24h → warning tier,
+   claimable = success tier).
+   The selector scoped to .fc-claims: the base class `.pf-claim-row__amount span` (0,1,1) tertiary
+   gray would beat a single class (0,1,0); the color must win over it here */
+.fc-claims .fc-claims__ready {
+  color: var(--color-success);
+}
+
+.fc-claims .fc-claims__cooling {
+  color: var(--color-warning);
+}
+
+/* Panel action bar (footer = the UUSD exchange entry): identity
+   cluster left + primary action right */
+.fc-claims__foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border-block-start: 1px solid var(--color-border);
+}
+
+.fc-claims__uusd {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--color-text-secondary);
+  font-size: var(--text-sm);
+}
+
+.fc-claims__uusd strong {
+  color: var(--color-text);
+  /* Same emphasis tier as the claim-row titles (.pf-claim-row__id strong): the browser-default
+     bold on <strong> read as a different font next to them */
+  font-weight: var(--font-weight-semibold);
+}
+
+/* The "Swap from USDC" inline unit: leading text + icon + symbol on one flex centerline.
+   Both footer icons inherit their position from the same align-items:center chain, so they
+   share one horizontal centerline at any zoom/DPI — the previous per-icon translate /
+   vertical-align optical offsets were tuned for a single rendering environment and drifted
+   apart elsewhere; --space-1 gaps bind the icon to "USDC" and to the leading text equally */
+.fc-claims__from {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  white-space: nowrap;
+}
+
+/* Icon + symbol as an unsplittable atomic unit (inline-flex + nowrap) */
+.fc-claims__asset {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  white-space: nowrap;
+}
+
+/* One-tap claim-everything row (at the claim group's tail, hairline-divided; same anatomy as the
+   footer action bar) */
+.fc-claims__batch {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border-block-start: 1px solid var(--color-border);
+}
+@media (max-width: 30rem) {
+  .fc-claims .pf-claim-row {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-areas:
+      'icon id amount'
+      'actions actions actions';
+    align-items: center;
+  }
+
+  .fc-claims .pf-claim-row > img,
+  .fc-claims .pf-claim-row > .token-select__badge {
+    grid-area: icon;
+  }
+
+  .fc-claims .pf-claim-row__id {
+    grid-area: id;
+  }
+
+  .fc-claims .pf-claim-row__amount {
+    grid-area: amount;
+  }
+
+  .fc-claims .pf-claim-row__actions {
+    grid-area: actions;
+  }
+
+  /* Claim button spread across the full row (ref-pending's same model:
+    full-row adaptive instead of centered) */
+  .fc-claims .pf-claim-row__actions [data-slot='button'] {
+    inline-size: 100%;
+  }
+
+  .fc-claims .pf-claim-row + .pf-claim-row {
+    border-block-start: 1px solid var(--color-border);
+  }
+
+  /* Batch row/footer action bar stacked: identity and explanation on one line, buttons spread on
+    another (full-width actions, unified basis) */
+  .fc-claims__batch,
+  .fc-claims__foot {
+    flex-direction: column;
+    align-items: stretch;
+    justify-content: flex-start;
+  }
+
+  .fc-claims__batch [data-slot='button'],
+  .fc-claims__foot [data-slot='button'] {
+    inline-size: 100%;
+  }
+}

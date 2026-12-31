@@ -1,13 +1,34 @@
-// Contract suites pin rules in app/globals.css. Parse the sheet (postcss) and index each
+// Contract suites pin rules in product stylesheets. Parse the sheets (postcss) and index each
 // declaration by selector so a commented-out rule is never counted and source order stays
 // available for precedence assertions.
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parse, type Declaration, Rule } from 'postcss';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const css = readFileSync(path.join(ROOT, 'app/globals.css'), 'utf8');
+
+function cssFiles(dir: string): string[] {
+  return readdirSync(dir).flatMap((name) => {
+    const full = path.join(dir, name);
+    if (statSync(full).isDirectory()) return cssFiles(full);
+    return name.endsWith('.css') ? [full] : [];
+  });
+}
+
+export type CssSource = { file: string; content: string };
+
+export function productCssSources(): CssSource[] {
+  return [...cssFiles(path.join(ROOT, 'app')), ...cssFiles(path.join(ROOT, 'components'))].map(
+    (file) => ({ file: path.relative(ROOT, file), content: readFileSync(file, 'utf8') }),
+  );
+}
+
+export function productCss(): string {
+  return productCssSources()
+    .map(({ content }) => content)
+    .join('\n');
+}
 
 export type CssDecl = {
   selector: string;
@@ -19,7 +40,7 @@ export type CssDecl = {
 
 export function cssDeclarations(propFilter: string | RegExp): CssDecl[] {
   const decls: CssDecl[] = [];
-  parse(css).walkDecls(propFilter, (decl: Declaration) => {
+  parse(productCss()).walkDecls(propFilter, (decl: Declaration) => {
     if (!(decl.parent instanceof Rule)) return;
     for (const selector of decl.parent.selectors) {
       decls.push({

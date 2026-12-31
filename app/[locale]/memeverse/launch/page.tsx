@@ -4,6 +4,8 @@ import { CreatePage } from '@/components/create/create-page';
 import { getCopy } from '@/components/global/copy';
 import { getDisplayLocale } from '@/lib/locale';
 
+import './launch.css';
+
 // Page-level title only: the create h1 renders as one string ('Consensus Launch'), so the title
 // reuses that exact composition; the '%s · Outrun' template supplies the suffix.
 export async function generateMetadata(): Promise<Metadata> {

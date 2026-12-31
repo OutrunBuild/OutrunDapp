@@ -5,6 +5,8 @@ import { getCopy } from '@/components/global/copy';
 import { ReferralPage } from '@/components/referral/referral-page';
 import { getDisplayLocale } from '@/lib/locale';
 
+import './referral.css';
+
 // Page-level title only: the root layout's '%s · Outrun' template turns it into 'Referral Program · Outrun'
 export async function generateMetadata(): Promise<Metadata> {
   const copy = getCopy(await getDisplayLocale());

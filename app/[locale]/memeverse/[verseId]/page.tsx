@@ -6,6 +6,8 @@ import { VersePage } from '@/components/verse/verse-page';
 import { getDisplayLocale } from '@/lib/locale';
 import { readVerseTitle } from '@/lib/data/verse-reads';
 
+import './verse.css';
+
 export async function generateMetadata({
   params,
 }: {

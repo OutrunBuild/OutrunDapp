@@ -1,0 +1,168 @@
+@reference '../../globals.css';
+
+/* Route-scoped styles moved from app/globals.css; selectors are scoped to design-system. */
+
+.status-dot {
+  display: inline-block;
+  inline-size: var(--space-2);
+  block-size: var(--space-2);
+  border-radius: 50%;
+}
+
+.status-dot[data-tone='success'] {
+  background: var(--color-success);
+}
+
+.status-dot[data-tone='warning'] {
+  background: var(--color-warning);
+}
+
+.status-dot[data-tone='danger'] {
+  background: var(--color-danger);
+}
+
+.status-dot[data-tone='neutral'] {
+  background: var(--color-text-tertiary);
+}
+
+/* Design system showcase (/[locale]/design-system) — regression surface, tokens only */
+.ds-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  margin-block-start: var(--space-7);
+}
+
+.ds-swatches {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(calc(var(--space-8) * 3.5), 1fr));
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ds-swatch {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
+  clip-path: polygon(var(--chamfer-card) 0, 100% 0, calc(100% - var(--chamfer-card)) 100%, 0 100%);
+}
+
+.ds-swatch__chip {
+  flex: none;
+  inline-size: var(--space-7);
+  block-size: var(--space-7);
+  padding: var(--space-1);
+  border: 1px solid var(--color-border-strong);
+  background: var(--swatch-well);
+}
+
+.ds-swatch__core {
+  display: block;
+  inline-size: 100%;
+  block-size: 100%;
+}
+
+.ds-swatch__meta {
+  display: flex;
+  min-inline-size: 0;
+  flex-direction: column;
+  gap: var(--space-1);
+  font-size: var(--text-sm);
+}
+
+.ds-swatch__meta code {
+  color: var(--color-text-tertiary);
+  font-size: var(--text-xs);
+  overflow-wrap: anywhere;
+}
+
+.ds-type-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ds-type-list li {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding-block-end: var(--space-4);
+  border-block-end: 1px solid var(--color-border);
+}
+
+.ds-type-list small {
+  color: var(--color-text-tertiary);
+  font-size: var(--text-xs);
+  letter-spacing: var(--label-tracking);
+  text-transform: uppercase;
+}
+
+.ds-type-display {
+  font-family: var(--font-display);
+  font-size: var(--display-title);
+  font-weight: var(--font-weight-bold);
+  letter-spacing: var(--display-tracking);
+  text-transform: uppercase;
+}
+
+.ds-type-body {
+  font-family: var(--font-body);
+  font-size: var(--text-md);
+}
+
+.ds-type-data {
+  font-family: var(--font-data);
+  font-size: var(--text-num-lg);
+}
+
+.ds-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ds-specimen {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+
+.ds-specimen code,
+.ds-type-list code {
+  color: var(--color-text-tertiary);
+  font-size: var(--text-xs);
+  overflow-wrap: anywhere;
+}
+
+.ds-tones li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--color-text-secondary);
+  font-size: var(--text-sm);
+}
+
+.ds-meter,
+.ds-form {
+  max-inline-size: calc(var(--space-8) * 7);
+}
+
+.ds-guide {
+  margin-block-start: var(--space-8);
+  color: var(--color-text-tertiary);
+  font-family: var(--font-data);
+  font-size: var(--text-xs);
+}
