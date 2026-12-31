@@ -153,9 +153,12 @@ type ConfigEntry = {
 };
 const configCache = new LruMap<string, ConfigEntry>(CONFIG_CACHE_LIMIT);
 const VERSE_TIMESTAMP_TTL_MS = 24 * 60 * 60 * 1000;
-const verseTimestampCache = new Map<string, { value: number; expiresAt: number }>();
+const VERSE_CACHE_LIMIT = 1024;
+const verseTimestampCache = new LruMap<string, { value: number; expiresAt: number }>(
+  VERSE_CACHE_LIMIT,
+);
 const VERSE_PT_TTL_MS = 24 * 60 * 60 * 1000;
-const versePtCache = new Map<string, { value: string; expiresAt: number }>();
+const versePtCache = new LruMap<string, { value: string; expiresAt: number }>(VERSE_CACHE_LIMIT);
 
 /** Post-write invalidation: drop every verse-scoped config-cache group for one verse across
  *  every chain — `verse-fin|trade|split|gov|vault|stage|lockedat-<chain>-<id>` (runtime
