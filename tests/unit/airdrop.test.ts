@@ -65,6 +65,7 @@ import {
 import {
   checkAirdropRateLimit,
   checkAirdropRateLimitAsync,
+  checkAirdropRateLimitPairAsync,
   positiveIntFromEnv,
   resetAirdropRateLimit,
 } from '../../lib/airdrop/rate-limit';
@@ -555,7 +556,7 @@ describe('req.airdrop.rate-limit', () => {
       });
       const command = JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body)) as unknown[];
       expect(command[0]).toBe('EVAL');
-      expect(command[3]).toBe('outrun:dapp:rl:airdrop:ip:203.0.113.1');
+      expect(command[3]).toBe('outrun:dapp:rl:{airdrop}:airdrop:ip:203.0.113.1');
 
       const request = new Request('http://localhost/api/airdrop/merkle/claims', {
         headers: { 'x-forwarded-for': '203.0.113.1' },
@@ -577,6 +578,56 @@ describe('req.airdrop.rate-limit', () => {
       if (previousToken === undefined) delete process.env.AIRDROP_RATE_LIMIT_REDIS_REST_TOKEN;
       else process.env.AIRDROP_RATE_LIMIT_REDIS_REST_TOKEN = previousToken;
       resetAirdropRateLimit();
+    }
+  });
+
+  it('checks IP and global in one EVAL and uses the 1200/min global default', async () => {
+    const previousUrl = process.env.AIRDROP_RATE_LIMIT_REDIS_REST_URL;
+    const previousToken = process.env.AIRDROP_RATE_LIMIT_REDIS_REST_TOKEN;
+    const previousMax = process.env.AIRDROP_PROXY_RATE_LIMIT_MAX;
+    const previousGlobalMax = process.env.AIRDROP_PROXY_GLOBAL_RATE_LIMIT_MAX;
+    process.env.AIRDROP_RATE_LIMIT_REDIS_REST_URL = 'https://redis.example.test';
+    process.env.AIRDROP_RATE_LIMIT_REDIS_REST_TOKEN = 'redis-token-for-test';
+    delete process.env.AIRDROP_PROXY_RATE_LIMIT_MAX;
+    delete process.env.AIRDROP_PROXY_GLOBAL_RATE_LIMIT_MAX;
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse({ result: [1, 0] }));
+    vi.stubGlobal('fetch', fetchMock);
+    resetAirdropRateLimit();
+    try {
+      await checkAirdropRateLimitPairAsync('airdrop:ip:203.0.113.2', 'airdrop:global:read');
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      const command = JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body)) as unknown[];
+      expect(command[0]).toBe('EVAL');
+      expect(command[2]).toBe(2);
+      expect(command[3]).toBe('outrun:dapp:rl:{airdrop}:airdrop:ip:203.0.113.2');
+      expect(command[4]).toBe('outrun:dapp:rl:{airdrop}:airdrop:global:read');
+      expect(command.slice(5)).toEqual(['60', '1200', '60000']);
+      fetchMock.mockClear();
+      await enforceAirdropRateLimit(
+        new Request('http://localhost/api/airdrop/config', {
+          headers: { 'x-forwarded-for': '203.0.113.3' },
+        }),
+      );
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      fetchMock.mockResolvedValueOnce(jsonResponse({ result: [0, 17] }));
+      await expectRateLimited(() =>
+        enforceAirdropRateLimit(
+          new Request('http://localhost/api/airdrop/config', {
+            headers: { 'x-forwarded-for': '203.0.113.4' },
+          }),
+        ),
+      );
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    } finally {
+      resetAirdropRateLimit();
+      if (previousUrl === undefined) delete process.env.AIRDROP_RATE_LIMIT_REDIS_REST_URL;
+      else process.env.AIRDROP_RATE_LIMIT_REDIS_REST_URL = previousUrl;
+      if (previousToken === undefined) delete process.env.AIRDROP_RATE_LIMIT_REDIS_REST_TOKEN;
+      else process.env.AIRDROP_RATE_LIMIT_REDIS_REST_TOKEN = previousToken;
+      if (previousMax === undefined) delete process.env.AIRDROP_PROXY_RATE_LIMIT_MAX;
+      else process.env.AIRDROP_PROXY_RATE_LIMIT_MAX = previousMax;
+      if (previousGlobalMax === undefined) delete process.env.AIRDROP_PROXY_GLOBAL_RATE_LIMIT_MAX;
+      else process.env.AIRDROP_PROXY_GLOBAL_RATE_LIMIT_MAX = previousGlobalMax;
     }
   });
 });

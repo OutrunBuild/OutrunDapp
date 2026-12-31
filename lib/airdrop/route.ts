@@ -5,8 +5,9 @@ import { randomUUID } from 'node:crypto';
 import { AirdropServerError, airdropErrorResponse } from './server';
 import {
   AirdropRateLimitBackendError,
+  checkAirdropRateLimitPairAsync,
   checkAirdropRateLimit,
-  checkAirdropRateLimitAsync,
+  DEFAULT_GLOBAL_MAX,
   positiveIntFromEnv,
 } from './rate-limit';
 
@@ -60,7 +61,10 @@ export async function enforceAirdropRateLimit(
   options: EnforceRateLimitOptions = {},
 ): Promise<void> {
   const callerKey = resolveAirdropCallerKey(request);
-  const globalMax = positiveIntFromEnv(process.env.AIRDROP_PROXY_GLOBAL_RATE_LIMIT_MAX, 600);
+  const globalMax = positiveIntFromEnv(
+    process.env.AIRDROP_PROXY_GLOBAL_RATE_LIMIT_MAX,
+    DEFAULT_GLOBAL_MAX,
+  );
   const globalKey = options.isWrite === true ? 'airdrop:global:write' : 'airdrop:global:read';
   const requestId = options.requestId ?? resolveAirdropRequestId(request);
   const runPair = async (
@@ -85,7 +89,14 @@ export async function enforceAirdropRateLimit(
     }
   };
   try {
-    await runPair(checkAirdropRateLimitAsync);
+    const limited = await checkAirdropRateLimitPairAsync(`airdrop:ip:${callerKey}`, globalKey, {
+      globalMax,
+    });
+    if (!limited.allowed) {
+      throw new AirdropServerError('RATE_LIMITED', 429, 'Too many requests', requestId, {
+        retryAfter: limited.retryAfterSeconds,
+      });
+    }
   } catch (error) {
     if (error instanceof AirdropRateLimitBackendError) {
       if (options.isWrite === true) {

@@ -5,6 +5,7 @@ type Bucket = { start: number; count: number };
 const buckets = new Map<string, Bucket>();
 const MAX_BUCKETS = 10_000;
 const DEFAULT_PER_IP_MAX = 60;
+export const DEFAULT_GLOBAL_MAX = 1200;
 const DEFAULT_WINDOW_MS = 60_000;
 const DEFAULT_REDIS_TIMEOUT_MS = 2_000;
 
@@ -34,6 +35,34 @@ local nextv = redis.call('INCR', key)
 if nextv == 1 then
   redis.call('PEXPIRE', key, win)
 end
+return {1, 0}
+`;
+
+// One EVAL for the per-IP and global buckets, in the same order the two-call path used:
+// a rejected IP never touches the global bucket, while a global rejection keeps the IP
+// count already incremented. Both keys carry the same {airdrop} hash tag for cluster EVAL.
+const ATOMIC_PAIR_FIXED_WINDOW_LUA = `
+local ipKey = KEYS[1]
+local globalKey = KEYS[2]
+local ipMax = tonumber(ARGV[1])
+local globalMax = tonumber(ARGV[2])
+local win = tonumber(ARGV[3])
+local ipCur = tonumber(redis.call('GET', ipKey) or '0')
+if ipCur + 1 > ipMax then
+  local ttl = tonumber(redis.call('PTTL', ipKey))
+  if ttl < 1 then ttl = win end
+  return {0, math.ceil(ttl / 1000)}
+end
+local ipNext = redis.call('INCR', ipKey)
+if ipNext == 1 then redis.call('PEXPIRE', ipKey, win) end
+local globalCur = tonumber(redis.call('GET', globalKey) or '0')
+if globalCur + 1 > globalMax then
+  local ttl = tonumber(redis.call('PTTL', globalKey))
+  if ttl < 1 then ttl = win end
+  return {0, math.ceil(ttl / 1000)}
+end
+local globalNext = redis.call('INCR', globalKey)
+if globalNext == 1 then redis.call('PEXPIRE', globalKey, win) end
 return {1, 0}
 `;
 
@@ -113,17 +142,17 @@ export function checkAirdropRateLimit(
   return { allowed: true, retryAfterSeconds: 0 };
 }
 
-export async function checkAirdropRateLimitAsync(
-  key: string,
-  options: RateLimitOptions = {},
-): Promise<{
-  allowed: boolean;
-  retryAfterSeconds: number;
-}> {
+type RedisRestConfig = {
+  url: string;
+  token: string;
+  fetchImpl: typeof fetch;
+};
+
+function resolveRedisRest(options: RateLimitOptions): RedisRestConfig | null {
   const redisUrl = process.env.AIRDROP_RATE_LIMIT_REDIS_REST_URL?.trim() ?? '';
   const redisToken = process.env.AIRDROP_RATE_LIMIT_REDIS_REST_TOKEN?.trim() ?? '';
   if (redisUrl.length === 0 && redisToken.length === 0) {
-    return checkAirdropRateLimit(key, options);
+    return null;
   }
   if (redisUrl.length === 0 || redisToken.length === 0) {
     throw new AirdropRateLimitBackendError('Incomplete Redis rate limit configuration');
@@ -142,27 +171,30 @@ export async function checkAirdropRateLimitAsync(
       'Redis rate limit store must use HTTPS unless it targets loopback',
     );
   }
-  const { max: envMax, windowMs: envWindowMs } = readRateLimitEnvLimits();
-  const max = Math.ceil(positiveFinite(options.max, envMax));
-  const windowMs = Math.ceil(positiveFinite(options.windowMs, envWindowMs));
-  const normalizedKey = `outrun:dapp:rl:${key.length > 200 ? key.slice(0, 200) : key}`;
-  const fetchImpl = options.fetchImpl ?? fetch;
+  return { url: redisUrl, token: redisToken, fetchImpl: options.fetchImpl ?? fetch };
+}
+
+function normalizeRedisKey(key: string): string {
+  // {airdrop} keeps the per-IP and global keys in one Redis Cluster slot so one EVAL can
+  // operate on both.
+  return `outrun:dapp:rl:{airdrop}:${key.length > 200 ? key.slice(0, 200) : key}`;
+}
+
+async function runRedisEval(
+  config: RedisRestConfig,
+  script: string,
+  keys: string[],
+  args: string[],
+): Promise<{ allowed: boolean; retryAfterSeconds: number }> {
   let response: Response;
   try {
-    response = await fetchImpl(redisUrl.replace(/\/+$/, ''), {
+    response = await config.fetchImpl(config.url.replace(/\/+$/, ''), {
       method: 'POST',
       headers: {
-        authorization: `Bearer ${redisToken}`,
+        authorization: `Bearer ${config.token}`,
         'content-type': 'application/json',
       },
-      body: JSON.stringify([
-        'EVAL',
-        ATOMIC_FIXED_WINDOW_LUA,
-        1,
-        normalizedKey,
-        String(max),
-        String(windowMs),
-      ]),
+      body: JSON.stringify(['EVAL', script, keys.length, ...keys, ...args]),
       cache: 'no-store',
       signal: AbortSignal.timeout(DEFAULT_REDIS_TIMEOUT_MS),
     });
@@ -188,6 +220,58 @@ export async function checkAirdropRateLimitAsync(
     allowed,
     retryAfterSeconds: allowed ? 0 : Math.max(1, Number.isFinite(retryAfter) ? retryAfter : 1),
   };
+}
+
+export async function checkAirdropRateLimitAsync(
+  key: string,
+  options: RateLimitOptions = {},
+): Promise<{
+  allowed: boolean;
+  retryAfterSeconds: number;
+}> {
+  const config = resolveRedisRest(options);
+  if (config == null) return checkAirdropRateLimit(key, options);
+  const { max: envMax, windowMs: envWindowMs } = readRateLimitEnvLimits();
+  const max = Math.ceil(positiveFinite(options.max, envMax));
+  const windowMs = Math.ceil(positiveFinite(options.windowMs, envWindowMs));
+  return runRedisEval(
+    config,
+    ATOMIC_FIXED_WINDOW_LUA,
+    [normalizeRedisKey(key)],
+    [String(max), String(windowMs)],
+  );
+}
+
+/** Per-IP + global buckets in one Redis command (or one local pair without Redis). */
+export async function checkAirdropRateLimitPairAsync(
+  ipKey: string,
+  globalKey: string,
+  options: RateLimitOptions & { globalMax?: number } = {},
+): Promise<{
+  allowed: boolean;
+  retryAfterSeconds: number;
+}> {
+  const { max: envMax, windowMs: envWindowMs } = readRateLimitEnvLimits();
+  const max = Math.ceil(positiveFinite(options.max, envMax));
+  const windowMs = Math.ceil(positiveFinite(options.windowMs, envWindowMs));
+  const globalMax = Math.ceil(
+    positiveFinite(
+      options.globalMax,
+      positiveIntFromEnv(process.env.AIRDROP_PROXY_GLOBAL_RATE_LIMIT_MAX, DEFAULT_GLOBAL_MAX),
+    ),
+  );
+  const config = resolveRedisRest(options);
+  if (config == null) {
+    const perIp = checkAirdropRateLimit(ipKey, { ...options, max, windowMs });
+    if (!perIp.allowed) return perIp;
+    return checkAirdropRateLimit(globalKey, { ...options, max: globalMax, windowMs });
+  }
+  return runRedisEval(
+    config,
+    ATOMIC_PAIR_FIXED_WINDOW_LUA,
+    [normalizeRedisKey(ipKey), normalizeRedisKey(globalKey)],
+    [String(max), String(globalMax), String(windowMs)],
+  );
 }
 
 export function resetAirdropRateLimit(): void {
