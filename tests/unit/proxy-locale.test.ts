@@ -154,7 +154,7 @@ describe('proxy CSP/nonce/cookie branches (per-request nonce security surface)',
 });
 
 describe('proxy matcher boundary', () => {
-  it('runs on page documents but skips JSON APIs and the CSP collector', () => {
+  it('runs on page documents but skips JSON APIs, the CSP collector, and static image assets', () => {
     for (const path of ['/', '/airdrop', '/zh/airdrop', '/apiary', '/csp-reporting']) {
       expect(proxyMatcher.test(path), path).toBe(true);
     }
@@ -164,6 +164,10 @@ describe('proxy matcher boundary', () => {
       '/api/verses/1/2/candles',
       '/csp-report',
       '/csp-report/',
+      '/brand/BRAND-01-wordmark-transparent-160.webp',
+      '/brand/favicon.svg',
+      '/brand/favicon.ico',
+      '/tokens/susds.png',
     ]) {
       expect(proxyMatcher.test(path), path).toBe(false);
     }

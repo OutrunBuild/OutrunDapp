@@ -29,6 +29,7 @@ import {
 } from '@/lib/web3/session-hint';
 import { isDisconnecting, releaseDisconnectStorage } from '@/lib/web3/disconnect-guard';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
+import { BrandWordmark } from './brand-wordmark';
 import { getCopy } from './copy';
 import type { PrivyAvailability } from '@/lib/web3/privy-availability';
 import { usePrivyAvailability } from './use-privy-availability';
@@ -115,11 +116,9 @@ function ConfiguredSelectorDialog({
     <Dialog open={shown} onOpenChange={onOpenChange}>
       <DialogContent className="chain-dialog__panel login-dialog">
         <div className="login__head">
-          <img
+          <BrandWordmark
             className="login__wordmark"
-            src="/brand/BRAND-01-wordmark-transparent-480.png"
-            width={160}
-            height={41}
+            sizes="160px"
             alt={getCopy(locale).common.brandOutrun}
           />
           <DialogTitle className="login__tagline">{copy.select.tagline}</DialogTitle>

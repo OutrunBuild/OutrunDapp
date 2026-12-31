@@ -20,7 +20,10 @@ export async function generateMetadata(): Promise<Metadata> {
     },
     description: copy.meta.homeDescription,
     icons: {
-      icon: '/brand/BRAND-04-symbol-color-512.png',
+      icon: [
+        { url: '/brand/favicon.svg', type: 'image/svg+xml' },
+        { url: '/brand/favicon.ico', type: 'image/x-icon' },
+      ],
     },
   };
 }

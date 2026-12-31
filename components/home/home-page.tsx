@@ -1,4 +1,3 @@
-import Image from 'next/image'
 import Link from 'next/link'
 import { Fragment } from 'react'
 import { ArrowRight, ExternalLink } from 'lucide-react'
@@ -8,6 +7,7 @@ import { GitHubIcon } from '../global/brand-icons'
 import { getDisplayAccount, getHomeMetrics, type Locale } from '@/lib/data/site-data'
 
 import { OutrunShell } from '../global/app-shell'
+import { BrandWordmark } from '../global/brand-wordmark'
 import { getCopy } from '../global/copy'
 import { MechanismPrimer } from './mechanism-primer'
 import { localePath } from '../global/routes'
@@ -26,12 +26,11 @@ function SiteFooter({ locale }: { locale: Locale }) {
       <div className="site-footer__main">
         <div className="site-footer__identity">
           <Link className="site-footer__brand" href={localePath(locale, '')} aria-label={copy.common.home}>
-            <Image
+            <BrandWordmark
               className="site-footer__wordmark"
-              src="/brand/BRAND-01-wordmark-transparent-480.png"
-              width={480}
-              height={123}
+              sizes="160px"
               alt={copy.common.brandOutrun}
+              loading="lazy"
             />
           </Link>
           <p className="site-footer__statement">{copy.home.footerStatement}</p>

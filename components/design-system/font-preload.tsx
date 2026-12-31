@@ -23,8 +23,9 @@ import { getDisplayLocale } from '@/lib/locale'
 //    variant subsetting all site copy (scripts/build-cjk-font.mjs, one woff2 with wght 100-900
 //    covering all weights). @font-face is inlined here (href and preload single-sourced, artifact
 //    content-hash named with immutable caching — globals.css cannot reference dynamic filenames);
-//    the family name stays 'Noto Sans SC', zero changes to the tokens.css font stacks. Preload is
-//    only emitted on zh routes — en pages consume no CJK glyphs, saving 362KB.
+//    the family name stays 'Noto Sans SC', zero changes to the tokens.css font stacks. The
+//    @font-face is declared on every locale so mixed-language content uses Noto; only zh routes
+//    preload the subset (en pages normally do not request it unless a CJK glyph is used).
 
 const rawDistDir = process.env.NEXT_DIST_DIR || '.next'
 // '..' segments can only be a misconfiguration that silently preloads another
