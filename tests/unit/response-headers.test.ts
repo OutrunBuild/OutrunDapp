@@ -5,12 +5,28 @@
 // browser-facing security posture for every path, so a silent removal is a regression that no
 // page render would catch.
 import { describe, expect, it } from 'vitest';
+import { createRequire } from 'node:module';
 
 import nextConfig from '../../next.config';
 
 type HeaderRule = { source: string; headers: { key: string; value: string }[] };
 
 const rules = (await nextConfig.headers?.()) as HeaderRule[] | undefined;
+const require = createRequire(import.meta.url);
+const { getPathMatch } = require('next/dist/shared/lib/router/utils/path-match') as {
+  getPathMatch: (source: string, options?: { strict?: boolean }) => (path: string) => boolean;
+};
+
+function resolvedHeader(path: string, key: string): string | undefined {
+  let value: string | undefined;
+  for (const rule of rules ?? []) {
+    if (!getPathMatch(rule.source, { strict: false })(path)) continue;
+    for (const header of rule.headers) {
+      if (header.key.toLowerCase() === key.toLowerCase()) value = header.value;
+    }
+  }
+  return value;
+}
 
 function headerOf(key: string): string | undefined {
   const rule = rules?.find((entry) => entry.source === '/(.*)');
@@ -81,5 +97,14 @@ describe('static response headers', () => {
       rules?.findIndex((entry) => entry.source === '/fonts/noto-sc-subset-chars.json') ?? -1;
     expect(fontIndex).toBeGreaterThan(-1);
     expect(manifestIndex).toBeGreaterThan(fontIndex);
+  });
+
+  it('fails closed if an API or collector route ever returns a document', () => {
+    const expected =
+      "default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; sandbox";
+    for (const path of ['/api', '/api/', '/api/airdrop/config', '/csp-report', '/csp-report/']) {
+      expect(resolvedHeader(path, 'Content-Security-Policy'), path).toBe(expected);
+    }
+    expect(resolvedHeader('/apiary', 'Content-Security-Policy')).toBeUndefined();
   });
 });

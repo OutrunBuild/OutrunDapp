@@ -1,5 +1,8 @@
 import type { NextConfig } from 'next';
 
+const API_FALLBACK_CSP =
+  "default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; sandbox";
+
 // One data source: the onchain adapter. Pages import `@/lib/data/site-data`, which re-exports
 // the RPC/subgraph reads directly — no alias and no build-mode switch to flip.
 const nextConfig: NextConfig = {
@@ -29,7 +32,9 @@ const nextConfig: NextConfig = {
     unoptimized: true,
   },
   async headers() {
-    // CSP is not configured here: proxy.ts builds it per request and ships it on every rewritten response
+    // Page CSP is built per request in proxy.ts. API and collector paths bypass the proxy, so a
+    // static fail-closed policy is attached below: JSON responses ignore it, while an accidental
+    // HTML response cannot execute scripts or load subresources.
     return [
       {
         source: '/(.*)',
@@ -76,6 +81,10 @@ const nextConfig: NextConfig = {
           ],
         }),
       ),
+      ...['/api/:path*', '/csp-report'].map((source) => ({
+        source,
+        headers: [{ key: 'Content-Security-Policy', value: API_FALLBACK_CSP }],
+      })),
     ];
   },
 };
