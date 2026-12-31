@@ -6,9 +6,23 @@
 // never re-enters that branch); direct /en/** hits are 307-converged to the
 // no-prefix form (entry disappears = forgery surface disappears).
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createRequire } from 'node:module';
 import { NextRequest } from 'next/server';
 
-import { proxy } from '../../proxy';
+import { config as proxyConfig, proxy } from '../../proxy';
+
+const require = createRequire(import.meta.url);
+const { getMiddlewareMatchers } = require('next/dist/build/analysis/get-page-static-info') as {
+  getMiddlewareMatchers: (
+    matchers: string[],
+    nextConfig: Record<string, unknown>,
+  ) => { regexp: string }[];
+};
+const proxyMatcher = new RegExp(
+  getMiddlewareMatchers(proxyConfig.matcher, {})
+    .map((matcher) => matcher.regexp)
+    .join('|'),
+);
 
 function requestFor(path: string, headers: Record<string, string> = {}): NextRequest {
   return new NextRequest(new URL(`http://localhost${path}`), { headers });
@@ -136,5 +150,22 @@ describe('proxy CSP/nonce/cookie branches (per-request nonce security surface)',
     expect(res.headers.get('x-middleware-rewrite')).toContain('/en');
     expect(forwardedLocale(res)).toBe('zh');
     expect(res.headers.get('content-security-policy')).toContain("'nonce-");
+  });
+});
+
+describe('proxy matcher boundary', () => {
+  it('runs on page documents but skips JSON APIs and the CSP collector', () => {
+    for (const path of ['/', '/airdrop', '/zh/airdrop', '/apiary', '/csp-reporting']) {
+      expect(proxyMatcher.test(path), path).toBe(true);
+    }
+    for (const path of [
+      '/api',
+      '/api/airdrop/config',
+      '/api/verses/1/2/candles',
+      '/csp-report',
+      '/csp-report/',
+    ]) {
+      expect(proxyMatcher.test(path), path).toBe(false);
+    }
   });
 });
