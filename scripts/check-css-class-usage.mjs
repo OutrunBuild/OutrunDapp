@@ -1,9 +1,9 @@
 #!/usr/bin/env node
-// check-css-class-usage.mjs -- every class in app/globals.css must have a product consumer
-// A class defined in the global stylesheet but used by no component ships on every page and reads as an
-// available pattern in the registry, so the refactor that drops its last consumer must also drop its
-// rules. Nothing else checks that direction: Tailwind only tree-shakes its own utilities, the design
-// gates scan bare values and registry prose, and ui-binding-contract only covers data-* variants.
+// check-css-class-usage.mjs -- every class in a product stylesheet must have a product consumer
+// A class defined in any app/component stylesheet but used by no component ships as an available
+// pattern in the registry, so the refactor that drops its last consumer must also drop its rules.
+// Nothing else checks that direction: Tailwind only tree-shakes its own utilities, the design gates
+// scan bare values and registry prose, and ui-binding-contract only covers data-* variants.
 // Each class token in a selector must occur literally in the product source (app/, components/, lib/)
 // or be registered in tests/support/css-class-allowlist.json under the one category that explains it:
 //   dynamic  -- composed at runtime (`candle-chart__ma--${i}`), matched by pattern
@@ -19,7 +19,8 @@ import { exit } from 'node:process';
 import postcss from 'postcss';
 import { loadProductSource } from './source-walk.mjs';
 
-const STYLESHEET = 'app/globals.css';
+const STYLESHEET_ROOTS = ['app', 'components'];
+const STYLESHEET_EXT = /\.css$/;
 const ALLOWLIST = 'tests/support/css-class-allowlist.json';
 const SOURCE_ROOTS = ['app', 'components', 'lib'];
 const SOURCE_EXT = /\.(?:ts|tsx|js|jsx|mjs|mdx)$/;
@@ -47,8 +48,23 @@ function stylesheetClasses(css) {
 
 const problems = [];
 
-const css = read(STYLESHEET);
-if (css === null) problems.push(`cannot read ${STYLESHEET}`);
+const stylesheets = loadProductSource(
+  STYLESHEET_ROOTS,
+  (name) => STYLESHEET_EXT.test(name),
+  problems,
+);
+const classOccurrences = new Map();
+for (const stylesheet of stylesheets) {
+  const css = read(stylesheet);
+  if (css === null) {
+    problems.push(`cannot read ${stylesheet}`);
+    continue;
+  }
+  for (const [token, line] of stylesheetClasses(css)) {
+    if (!classOccurrences.has(token)) classOccurrences.set(token, []);
+    classOccurrences.get(token).push({ file: stylesheet, line });
+  }
+}
 
 const files = loadProductSource(SOURCE_ROOTS, (name) => SOURCE_EXT.test(name), problems);
 const sourceTokens = new Set();
@@ -110,25 +126,27 @@ if (rawAllowlist === null) {
 
 const dead = [];
 let live = 0;
-if (css !== null && files.length > 0) {
-  for (const [token, line] of stylesheetClasses(css)) {
+if (stylesheets.length > 0 && files.length > 0) {
+  for (const [token, occurrences] of classOccurrences) {
     if (sourceTokens.has(token)) {
       live++;
       continue;
     }
     const registration = registrations.find((entry) => entry.pattern.test(token));
     if (registration) registration.used++;
-    else dead.push({ token, line });
+    else dead.push(...occurrences.map((occurrence) => ({ token, ...occurrence })));
   }
   for (const { at, source, used } of registrations) {
     if (used === 0)
       problems.push(
-        `${at} /${source}/ matches no class in ${STYLESHEET} — remove the registration`,
+        `${at} /${source}/ matches no class in any product stylesheet — remove the registration`,
       );
   }
-  for (const { token, line } of dead.sort((a, b) => a.line - b.line)) {
+  for (const { token, file, line } of dead.sort(
+    (a, b) => a.file.localeCompare(b.file) || a.line - b.line,
+  )) {
     problems.push(
-      `${STYLESHEET}:${line} .${token}: no consumer under ${SOURCE_ROOTS.map((root) => `${root}/`).join(', ')} — ` +
+      `${file}:${line} .${token}: no consumer under ${SOURCE_ROOTS.map((root) => `${root}/`).join(', ')} — ` +
         `delete the rule, or register the token in ${ALLOWLIST}`,
     );
   }

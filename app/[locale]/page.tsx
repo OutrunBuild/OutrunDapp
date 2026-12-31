@@ -4,6 +4,8 @@ import { getCopy } from '@/components/global/copy';
 import { HomePage } from '@/components/home/home-page';
 import { getDisplayLocale } from '@/lib/locale';
 
+import './home.css';
+
 export async function generateMetadata(): Promise<Metadata> {
   const copy = getCopy(await getDisplayLocale());
 

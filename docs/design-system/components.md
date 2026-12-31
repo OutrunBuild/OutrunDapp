@@ -80,7 +80,7 @@ import { OutrunShell } from '@/components/global/app-shell'
 - 新路由加入导航：编辑 `navItems`（`key/href/icon/available`）并在 `copy.ts` 的 `common` 加标签；`available:false` 会渲染禁用项并 `title` 提示。
 - Launch 位图标=✨ 三星群描边线稿：用户参照图（3D 黏土三星 ✨）只取构图与星形，gpt-image-2.5-sunburst 生成单色白描边线稿，prompt 硬约束三星互不接触（间隙 ≥12% 画布）解决初版熔连/拥挤；后处理（硬阈值清星尘雾、连通域留三环、描边加权至内容宽 ≈7% ≈ lucide 2px/24 线宽、归一化 256px 透明底），落 `public/nav/launch-sparkles.png`；`LaunchSparkIcon` 渲染 `span.nav-spark`，CSS `mask + background-color: currentColor` 随导航态变色（灰↔黄，与 lucide 家族同行为，两处导航图标尺寸槽 `--text-md` 不变）（位图生成：3D 渐变风格不符，手写实心 SVG 不实心，无间隙约束的线稿星距熔连）
 
-## 6. 页面级模式 class（`app/globals.css`）
+## 6. 页面级模式 class（`app/globals.css` 与路由 CSS）
 
 | 模式 | 根 class | 结构 | 状态 | 用于 |
 |---|---|---|---|---|

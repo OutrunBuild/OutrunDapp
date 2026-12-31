@@ -1,0 +1,1341 @@
+@reference '../globals.css';
+
+/* Route-scoped styles moved from app/globals.css; selectors are scoped to home. */
+
+.home-hero,
+.home-section,
+.home-final-cta,
+.site-footer {
+  inline-size: min(100%, calc(var(--space-8) * 20));
+  margin-inline: auto;
+}
+
+.home-hero {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  min-block-size: clamp(28rem, calc(100svh - 9rem), 40rem);
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: clamp(var(--space-6), 4vw, var(--space-8));
+  padding-block: clamp(var(--space-6), 6vh, var(--space-8));
+}
+
+.home-hero::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(
+      circle at 50% 42%,
+      color-mix(in srgb, var(--logo-magenta-dark) 20%, transparent),
+      transparent 44%
+    ),
+    radial-gradient(
+      circle at 50% 42%,
+      color-mix(in srgb, var(--or-cyan) 7%, transparent),
+      transparent 60%
+    );
+  /* Soften both the top and bottom edges of the glow: with the glow circle at 42%/radius 60%
+    its upper edge extends beyond the hero's top edge and would be hard-cut, so the top needs
+    the same fade-in as the bottom (otherwise the top looks cut off) */
+  mask-image: linear-gradient(180deg, transparent, black 12%, black 68%, transparent);
+}
+
+.home-proof-band {
+  display: grid;
+  inline-size: 100%;
+  margin-block-start: var(--space-8);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  border-block: 1px solid var(--color-border-signal);
+  /* Quieter marketing face by design: 48% mix of the 88% surface-kpi token = ~42% effective
+     alpha (keep-current). Do not "fix" this toward the token's bare 88%. */
+  background: color-mix(in srgb, var(--color-surface-kpi) 48%, transparent);
+}
+
+.home-proof-band__item {
+  position: relative;
+  display: grid;
+  min-block-size: calc(var(--row-height-relaxed) + var(--space-3));
+  align-content: center;
+  gap: var(--space-1);
+  padding: var(--space-3) var(--space-5);
+  border-inline-end: 1px solid var(--color-border);
+}
+
+.home-proof-band__item::before {
+  content: '';
+  position: absolute;
+  inset-block-start: -1px;
+  inset-inline-start: var(--space-5);
+  inline-size: var(--space-5);
+  block-size: 1px;
+  background: var(--or-cyan);
+}
+
+.home-proof-band__item:last-child {
+  border-inline-end: 0;
+}
+
+/* Proof-band KPI numerals in display face (exempt from the mono rule): marketing numerals keep the
+   Saira Condensed display feel,
+   they do not fall under the [data-numeric] mono red line; do not "fix" them to mono. */
+.home-proof-band__item strong {
+  color: var(--color-text);
+  font-family: var(--font-display);
+  font-size: var(--text-xl);
+  font-weight: var(--font-weight-semibold);
+}
+
+.home-proof-band__item span {
+  color: var(--color-text-tertiary);
+  font-size: var(--text-base);
+}
+
+.home-hero__copy {
+  display: flex;
+  max-inline-size: calc(var(--space-8) * 11);
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: var(--space-5);
+}
+
+.home-hero h1 {
+  color: var(--color-text);
+  font-size: clamp(3.5rem, 5.7vw, 5.5rem);
+  letter-spacing: -0.025em;
+  line-height: 0.95;
+  text-wrap: balance;
+}
+
+.home-hero__title-lead,
+.home-hero__title-accent {
+  display: block;
+}
+
+.home-hero__title-lead {
+  margin-block-end: var(--space-3);
+  color: var(--color-text-secondary);
+  font-size: 0.7em;
+  font-weight: var(--font-weight-semibold);
+  letter-spacing: -0.012em;
+  line-height: 1.04;
+}
+
+.home-hero__title-accent {
+  position: relative;
+}
+
+/* The \n inside the dictionary accent is converted by home-page.tsx into a controlled break: shown
+   only on narrow screens,
+   desktop stays single-line (CJK has no word boundaries; natural wrapping can split a word) */
+.home-hero__title-br {
+  display: none;
+}
+
+.home-hero__title-accent::after {
+  content: '';
+  display: inline-block;
+  inline-size: var(--space-5);
+  block-size: var(--space-2);
+  margin-inline-start: var(--space-3);
+  background: var(--accent-primary);
+  box-shadow: var(--space-2) 0 0 var(--accent-echo);
+  clip-path: polygon(var(--space-2) 0, 100% 0, calc(100% - var(--space-2)) 100%, 0 100%);
+  vertical-align: 0.14em;
+}
+
+/* Sentence-final period weight/diameter reduction: the fullwidth period's ring occupies ~35% of the
+   em box (Latin dot ~10%), thick and prominent at weight 700;
+   weight 400 + 0.55em (ring ≈11px);
+   nudged right (+0.08em, ≈2.8px@64px title):
+   inline-block + transform —
+   transform on a bare inline span is a no-op; transform doesn't
+   participate in layout, fit-content is unaffected */
+.home-hero__title-period {
+  display: inline-block;
+  font-size: 0.55em;
+  font-weight: var(--font-weight-regular);
+  transform: translateX(0.08em);
+}
+
+.outrun-site[lang='zh-CN'] .home-hero__title-accent::after {
+  /* The fullwidth period's em box is 1em but its ink sits only in the left ~0.36em; at standard
+    spacing the yellow mark ends up too far from the period's ink;
+    translateX subtracts the whitespace remaining to the right of the period (a negative margin would
+    make the fit-content title compute narrower and trigger
+    soft wrapping; transform doesn't participate in layout); −0.3em corresponds to the remaining
+    whitespace of the 0.55em period, visual
+    spacing ≈space-3 */
+  transform: translateX(-0.3em);
+}
+
+.home-hero__copy {
+  /* margin auto absorbs the surplus height: the copy block centers vertically, pushing the proof
+     data band to the hero's bottom (filling the dead zone below the CTA) */
+  margin-block: auto;
+}
+
+.home-hero__sub {
+  max-inline-size: 52ch;
+  margin-inline: auto;
+  color: var(--color-text-secondary);
+  font-size: var(--text-lg);
+  line-height: 1.65;
+}
+
+.home-hero__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--space-3);
+  padding-block-start: var(--space-1);
+}
+
+.home-section {
+  border-block-start: 1px solid transparent;
+  border-image: linear-gradient(
+      90deg,
+      transparent,
+      color-mix(in srgb, var(--color-border-accent) 90%, transparent) 50%,
+      transparent
+    )
+    1;
+}
+
+.home-section {
+  padding-block: calc(var(--space-8) * 1.15);
+}
+
+.home-section__heading {
+  display: flex;
+  align-items: end;
+  justify-content: space-between;
+  gap: var(--space-6);
+  margin-block-end: var(--space-6);
+}
+
+.home-section__heading h2,
+.home-final-cta h2 {
+  max-inline-size: 22ch;
+  color: var(--color-text);
+  font-family: var(--font-body);
+  font-size: clamp(var(--text-lg), 3vw, 32px);
+  font-weight: var(--font-weight-medium);
+  line-height: 1.15;
+  text-wrap: balance;
+}
+
+.home-section__heading > p {
+  max-inline-size: 46ch;
+  color: var(--color-text-secondary);
+  font-size: var(--text-md);
+  line-height: 1.6;
+}
+
+.home-engine-strip {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  border-block: 1px solid var(--color-border-signal);
+  background: var(--color-surface-kpi);
+}
+
+.home-engine {
+  display: flex;
+  min-block-size: calc(var(--space-8) * 3);
+  flex-direction: column;
+  align-items: flex-start;
+  padding: var(--space-5);
+  border-inline-end: 1px solid var(--color-border);
+}
+
+.home-engine:last-child {
+  border-inline-end: 0;
+}
+
+.home-engine h3 {
+  color: var(--color-text);
+  font-family: var(--font-display);
+  font-size: var(--text-xl);
+}
+
+.home-engine p {
+  max-inline-size: 38ch;
+  margin-block-start: var(--space-3);
+  color: var(--color-text-secondary);
+  line-height: 1.65;
+}
+
+.home-engine span {
+  margin-block-start: auto;
+  padding-block-start: var(--space-5);
+  color: var(--accent-primary);
+  font-size: var(--text-sm);
+}
+
+.home-mechanism__flow {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 0.72fr) minmax(0, 1.18fr);
+  border-block: 1px solid var(--color-border-signal);
+  background: color-mix(in srgb, var(--color-surface-kpi) 64%, transparent);
+}
+
+.home-mechanism__phase {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  padding: var(--space-5);
+}
+
+.home-mechanism__phase[data-phase='participation'] {
+  grid-column: 1;
+  grid-row: 1;
+  border-inline-end: 1px solid var(--color-border);
+}
+
+.home-mechanism__phase[data-phase='pools'] {
+  grid-column: 2;
+  grid-row: 1;
+  border-inline-end: 1px solid var(--color-border);
+  background: var(--color-surface-inset);
+}
+
+.home-mechanism__phase[data-phase='rights'] {
+  grid-column: 3;
+  grid-row: 1;
+}
+
+.home-mechanism__phase[data-phase='operation'] {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  border-block-start: 1px solid var(--color-border-signal);
+}
+
+/* Magenta stubs between columns: conversion-direction indicators (replacing the original arrow-icon
+   connectors) */
+.home-mechanism__phase[data-phase='pools']::before,
+.home-mechanism__phase[data-phase='rights']::before {
+  content: '';
+  position: absolute;
+  inset-inline-start: 0;
+  inset-block-start: 50%;
+  inline-size: var(--space-3);
+  block-size: 1px;
+  background: var(--logo-magenta-bright);
+}
+
+/* Index square: desktop = column-corner HUD plaque; <54rem overridden to a node square straddling
+   the wiring */
+.home-mechanism__index {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-end: 0;
+  padding: var(--space-1) var(--space-2);
+  color: var(--color-text-tertiary);
+  font-family: var(--font-data);
+  font-size: var(--text-xs);
+  letter-spacing: var(--label-tracking);
+  border-inline-start: 1px solid var(--color-border);
+  border-block-end: 1px solid var(--color-border);
+}
+
+.home-mechanism__net-label {
+  color: var(--color-text-tertiary);
+  font-family: var(--font-data);
+  font-size: var(--text-xs);
+  letter-spacing: var(--label-tracking);
+  text-transform: uppercase;
+}
+
+.home-mechanism__capital {
+  margin-block-start: var(--space-2);
+  padding-block-end: var(--space-3);
+  border-block-end: 1px solid var(--color-border);
+  color: var(--color-text-tertiary);
+  font-family: var(--font-data);
+  font-size: var(--text-sm);
+  letter-spacing: var(--label-tracking);
+}
+
+.home-mechanism__desc,
+.home-mechanism__body > h3 {
+  margin-block-start: var(--space-2);
+}
+
+.home-mechanism__body > h3 {
+  color: var(--color-text);
+  font-family: var(--font-display);
+  font-size: var(--text-lg);
+  line-height: 1.2;
+}
+
+.home-mechanism__desc {
+  color: var(--color-text-secondary);
+  font-size: var(--text-sm);
+  line-height: 1.58;
+}
+
+/* Mono yellow label (pool spec / receipt symbol) */
+.home-mechanism__term {
+  display: block;
+  margin-block-start: var(--space-3);
+  color: var(--accent-primary);
+  font-family: var(--font-data);
+  font-size: var(--text-xs);
+  letter-spacing: var(--label-tracking);
+}
+
+.home-mechanism__term + h3 {
+  margin-block-start: var(--space-2);
+}
+
+/* Row grammar: first line chip → magenta arrow → target title, second line description centered
+   across the whole row (the fee routes variant reuses it;
+   <54rem switches to vertical wiring, see the media block) */
+.home-mechanism__row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  column-gap: var(--space-2);
+  row-gap: var(--space-1);
+  align-content: center;
+  margin-block-start: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--color-border);
+  background: color-mix(in srgb, var(--logo-magenta-dark) 10%, transparent);
+  text-align: center;
+}
+
+.home-mechanism__row-chip {
+  /* HUD plaque: yellow text + thin yellow frame + pale yellow fill (reuses the original fees dt
+    style) */
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid color-mix(in srgb, var(--accent-primary) 55%, transparent);
+  background: color-mix(in srgb, var(--accent-primary) 8%, transparent);
+  color: var(--accent-primary);
+  font-family: var(--font-data);
+  font-size: var(--text-xs);
+  letter-spacing: var(--label-tracking);
+}
+
+.home-mechanism__route-arrow {
+  flex-shrink: 0;
+  color: var(--logo-magenta-bright);
+}
+
+/* Target title (the fee routes row additionally has __branch strong with the same value as a
+   fallback) */
+.home-mechanism__row-title {
+  color: var(--color-text);
+  font-size: var(--text-base);
+}
+
+/* Description = full second line (width 100% forces it onto its own line); the 0-2-0 must beat
+   __branch > span:last-child's in-block left alignment (that is the rights branch-card semantics) */
+.home-mechanism__row > .home-mechanism__row-desc {
+  width: 100%;
+  color: var(--color-text-secondary);
+  font-size: var(--text-sm);
+  line-height: 1.58;
+  text-align: center;
+}
+
+/* Sequencing connector note (03→04): led out by a magenta short line, honestly declaring
+   non-causality */
+.home-mechanism__relay {
+  margin-block-end: var(--space-2);
+  color: var(--color-text-tertiary);
+  font-family: var(--font-data);
+  font-size: var(--text-xs);
+  letter-spacing: var(--label-tracking);
+}
+
+.home-mechanism__relay::before {
+  content: '';
+  display: inline-block;
+  inline-size: var(--space-3);
+  block-size: 1px;
+  margin-inline-end: var(--space-2);
+  vertical-align: middle;
+  background: var(--logo-magenta-bright);
+}
+
+/* Split annotation + fork: magenta tints only the branches */
+.home-mechanism__split-label {
+  margin-block-start: var(--space-4);
+  color: var(--color-text-tertiary);
+  font-family: var(--font-data);
+  font-size: var(--text-xs);
+  letter-spacing: var(--label-tracking);
+}
+
+.home-mechanism__fork {
+  display: grid;
+  margin-block-start: var(--space-2);
+}
+
+.home-mechanism__fork[data-fork='split'] {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  border-block-start: 1px solid var(--color-border);
+}
+
+.home-mechanism__fork[data-fork='routes'] {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+/* Three-column row cards equal height (grid stretch); content must top-align so the three cards'
+   first lines land on the same horizontal line
+   (align-content: center would misalign by content
+   height differences) */
+.home-mechanism__fork[data-fork='routes'] > .home-mechanism__branch {
+  align-content: flex-start;
+}
+
+.home-mechanism__fork > li + li {
+  border-inline-start: 1px solid var(--color-border);
+}
+
+.home-mechanism__branch {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  column-gap: var(--space-2);
+  row-gap: var(--space-1);
+  align-content: center;
+  padding: var(--space-4) var(--space-5);
+  text-align: center;
+}
+
+.home-mechanism__branch-term {
+  color: var(--logo-magenta-bright);
+  font-family: var(--font-data);
+  font-size: var(--text-xs);
+  letter-spacing: var(--label-tracking);
+}
+
+.home-mechanism__branch strong {
+  color: var(--color-text);
+  font-size: var(--text-base);
+}
+
+/* :not excludes the row-grammar description line (fee routes) — in-block left alignment/fit-content
+   is only the rights branch-card semantics;
+   otherwise 0-2-1 would beat __row-desc's full-row centering (root cause of short descriptions
+   lingering on the first line) */
+.home-mechanism__branch > span:last-child:not(.home-mechanism__row-desc) {
+  /* Block centered as a whole, left-aligned within the block (reuses the original receipt-block
+    language) */
+  width: fit-content;
+  max-width: 100%;
+  color: var(--color-text-secondary);
+  font-size: var(--text-sm);
+  line-height: 1.58;
+  text-align: left;
+}
+
+/* Entry rows (normal / leveraged genesis) */
+.home-mechanism__entries {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin-block-start: var(--space-3);
+  border: 1px solid var(--color-border);
+}
+
+.home-mechanism__entry {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  text-align: center;
+  padding: var(--space-4) var(--space-5);
+}
+
+.home-mechanism__entry + .home-mechanism__entry {
+  border-inline-start: 1px solid var(--color-border);
+}
+
+.home-mechanism__entry h3 {
+  color: var(--color-text);
+  font-family: var(--font-display);
+  font-size: var(--text-lg);
+  line-height: 1.2;
+}
+
+.home-mechanism__entry p {
+  width: fit-content;
+  max-width: 100%;
+  margin-block-start: var(--space-2);
+  color: var(--color-text-secondary);
+  font-size: var(--text-sm);
+  line-height: 1.58;
+  text-align: left;
+}
+
+.term-gloss__tip {
+  display: grid;
+  gap: 2px;
+}
+
+.verse-lifecycle__canvas {
+  overflow: hidden;
+  border-block: 1px solid var(--color-border-signal);
+  background: linear-gradient(90deg, transparent, var(--color-surface-kpi) 50%, transparent);
+}
+
+.verse-lifecycle__rail {
+  position: relative;
+  padding: var(--space-5) 0;
+  margin: 0;
+  list-style: none;
+}
+
+.verse-lifecycle__rail::before {
+  content: '';
+  position: absolute;
+  inset-block: 0;
+  /* Cyan/magenta double line treated as one centered unit: cell span = magenta offset
+    (--space-2) + 1px line width; diamond nodes fall on the cell midpoint */
+  inset-inline-start: calc(50% - (var(--space-2) + 1px) / 2);
+  inline-size: 1px;
+  background: var(--color-border-signal-strong);
+  box-shadow: var(--space-2) 0 0 var(--logo-magenta-dark);
+}
+
+.verse-lifecycle__step {
+  --stage-color: var(--or-cyan);
+  position: relative;
+  display: grid;
+  min-block-size: calc(var(--space-8) * 3.1);
+  grid-template-columns: minmax(0, 1fr) var(--space-7) minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-4);
+  padding-block: var(--space-5);
+}
+
+.verse-lifecycle__step + .verse-lifecycle__step {
+  border-block-start: 1px solid var(--color-border);
+}
+
+.verse-lifecycle__step--genesis {
+  --stage-color: var(--accent-primary);
+}
+
+.verse-lifecycle__step--locked {
+  --stage-color: var(--accent-echo);
+}
+
+.verse-lifecycle__step--unlocked {
+  --stage-color: var(--or-cyan);
+}
+
+/* The fourth narrative step ("Normal Operation") is not a VerseStage, so the fixed four-stage
+   mapping has no row for it; it keeps the success role as the post-window steady state. */
+.verse-lifecycle__step--normal {
+  --stage-color: var(--color-success);
+}
+
+.verse-lifecycle__summary,
+.verse-lifecycle__signals {
+  position: relative;
+  max-inline-size: 29rem;
+}
+
+.verse-lifecycle__summary {
+  grid-column: 1;
+  justify-self: end;
+  padding-inline-start: var(--space-5);
+  text-align: end;
+}
+
+.verse-lifecycle__signals {
+  grid-column: 3;
+  justify-self: start;
+  padding: var(--space-4) var(--space-5);
+  border-block: 1px solid var(--color-border);
+  background: var(--color-surface-inset);
+}
+
+.verse-lifecycle__step:nth-child(even) .verse-lifecycle__summary {
+  grid-column: 3;
+  justify-self: start;
+  padding-inline: 0 var(--space-5);
+  text-align: start;
+}
+
+.verse-lifecycle__step:nth-child(even) .verse-lifecycle__signals {
+  grid-column: 1;
+  grid-row: 1;
+  justify-self: end;
+}
+
+.verse-lifecycle__summary::after,
+.verse-lifecycle__signals::after {
+  content: '';
+  position: absolute;
+  inset-block-start: 50%;
+  inline-size: var(--space-4);
+  block-size: 1px;
+  background: var(--stage-color);
+  opacity: 0.55;
+}
+
+.verse-lifecycle__summary::after {
+  inset-inline-end: calc(var(--space-4) * -1);
+}
+
+.verse-lifecycle__signals::after {
+  inset-inline-start: calc(var(--space-4) * -1);
+}
+
+.verse-lifecycle__step:nth-child(even) .verse-lifecycle__summary::after {
+  inset-inline: calc(var(--space-4) * -1) auto;
+}
+
+.verse-lifecycle__step:nth-child(even) .verse-lifecycle__signals::after {
+  inset-inline: auto calc(var(--space-4) * -1);
+}
+
+/* Stage color stops at the node border, connector lines, 4px squares and the 14px signals
+   title; the 12px meta line and node number stay neutral. */
+.verse-lifecycle__meta {
+  color: var(--color-text-secondary);
+  font-family: var(--font-data);
+  font-size: var(--text-xs);
+  letter-spacing: var(--label-tracking);
+}
+
+.verse-lifecycle__summary h3 {
+  margin-block-start: var(--space-2);
+  color: var(--color-text);
+  font-family: var(--font-display);
+  font-size: var(--text-xl);
+}
+
+.verse-lifecycle__summary p {
+  margin-block-start: var(--space-2);
+  color: var(--color-text-secondary);
+  line-height: 1.65;
+}
+
+.verse-lifecycle__node {
+  position: relative;
+  z-index: var(--z-raised);
+  display: grid;
+  inline-size: var(--space-6);
+  block-size: var(--space-6);
+  grid-column: 2;
+  grid-row: 1;
+  place-items: center;
+  justify-self: center;
+  border: 1px solid var(--stage-color);
+  background: var(--color-bg);
+  box-shadow: 0 0 var(--space-3) color-mix(in srgb, var(--stage-color) 28%, transparent);
+  color: var(--color-text-secondary);
+  font-size: var(--text-xs);
+  transform: rotate(45deg);
+}
+
+.verse-lifecycle__node > span {
+  transform: rotate(-45deg);
+}
+
+.verse-lifecycle__signals > strong {
+  color: var(--stage-color);
+  font-size: var(--text-sm);
+}
+
+.verse-lifecycle__signals ul {
+  display: grid;
+  gap: var(--space-2);
+  padding: 0;
+  margin: var(--space-3) 0 0;
+  color: var(--color-text-secondary);
+  list-style: none;
+}
+
+.verse-lifecycle__signals li {
+  position: relative;
+  padding-inline-start: var(--space-3);
+  line-height: 1.55;
+}
+
+.verse-lifecycle__signals li::before {
+  content: '';
+  position: absolute;
+  inset-inline-start: 0;
+  inset-block-start: 0.65em;
+  inline-size: var(--space-1);
+  block-size: var(--space-1);
+  background: var(--stage-color);
+}
+
+.verse-lifecycle__branch {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: var(--space-1) var(--space-3);
+  margin-block-start: var(--space-4);
+  padding-block-start: var(--space-3);
+  border-block-start: 1px solid var(--color-border);
+}
+
+.verse-lifecycle__branch > span {
+  grid-column: 1 / -1;
+  color: var(--color-danger);
+  font-family: var(--font-data);
+  font-size: var(--text-xs);
+}
+
+.verse-lifecycle__branch > strong {
+  color: var(--color-danger);
+}
+
+.verse-lifecycle__branch p {
+  color: var(--color-text-secondary);
+  font-size: var(--text-sm);
+  line-height: 1.5;
+}
+
+@media (max-width: 54rem) {
+  .home-mechanism__flow {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .home-mechanism__phase[data-phase] {
+    /* grid-area:auto + background/border reset must carry [data-phase] to reach 0-2-0:
+       the desktop pinning rules .home-mechanism__phase[data-phase=x] are also 0-2-0 and win by
+       source order —
+       a bare-class reset (0-1-0) would be overridden by the pinning (root cause of 02/03 landing in
+       implicit columns and column 01 collapsing to 0) */
+    grid-area: auto;
+    padding: var(--space-5) var(--space-4) var(--space-5) calc(var(--space-6) + var(--space-4));
+    border-inline-end: 0;
+    background: none;
+  }
+
+  .home-mechanism__phase[data-phase='operation'] {
+    border-block-start: 0;
+  }
+
+  .home-mechanism__phase::before {
+    content: '';
+    position: absolute;
+    inset-inline-start: 11px;
+    inset-block: 0;
+    inline-size: 1px;
+    background: var(--color-border-strong);
+  }
+
+  .home-mechanism__phase:first-child::before {
+    inset-block-start: 12px;
+  }
+
+  .home-mechanism__phase:last-child::before {
+    inset-block: 0 auto;
+    block-size: 12px;
+  }
+
+  /* No inter-column magenta stubs: the mainline takes over vertically */
+  .home-mechanism__phase[data-phase='pools']::before,
+  .home-mechanism__phase[data-phase='rights']::before {
+    display: none;
+  }
+
+  /* Index square = straddling-line node (doubling as a junction) */
+  .home-mechanism__index {
+    inset-block-start: 2px;
+    inset-inline-start: 0;
+    inset-inline-end: auto;
+    display: grid;
+    place-items: center;
+    inline-size: 23px;
+    block-size: 23px;
+    padding: 0;
+    color: var(--color-text-secondary);
+    background: var(--color-bg);
+    border: 1px solid var(--color-border-strong);
+  }
+
+  /* Forks (<54rem): branch cards express "split/diversion" with a magenta 2px inset bar — a
+     floating-line tree would inevitably misalign on cards of variable content height; the inset bar
+     sits on the phase body's left axis, which is the
+     connection semantics;
+     branch cards share the body's axis, no indent — indentation pushes whole-card copy
+     right;
+     the override must carry [data-fork] to reach 0-2-0, otherwise the desktop two/three-column
+     template overrides the vertical one */
+  .home-mechanism__fork[data-fork] {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-2);
+    margin-block-start: var(--space-3);
+  }
+
+  .home-mechanism__fork[data-fork='split'] {
+    border-block-start: 0;
+  }
+
+  /* Inset bar rule must be > the desktop column divider .home-mechanism__fork > li + li (0-1-2):
+     a bare 0-1-0 class would be overridden by it together with the li+li reset (root cause of the
+     bar disappearing on the 2nd+ branch cards) */
+  .home-mechanism__fork > .home-mechanism__branch {
+    justify-content: flex-start;
+    padding: var(--space-3) var(--space-4);
+    border: 1px solid var(--color-border);
+    /* Magenta 2px inset bar = fork-semantics carrier (chrome-layer rule; echoes the
+      lifecycle yellow inset 2px language) */
+    border-inline-start: 2px solid var(--logo-magenta-bright);
+    background: var(--color-surface-inset);
+    text-align: left;
+  }
+
+  .home-mechanism__branch > span:last-child {
+    width: 100%;
+  }
+
+  .home-mechanism__entries {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .home-mechanism__entry {
+    align-items: flex-start;
+    text-align: left;
+  }
+
+  .home-mechanism__entry p {
+    width: auto;
+  }
+
+  .home-mechanism__entry + .home-mechanism__entry {
+    border-inline-start: 0;
+    border-block-start: 1px solid var(--color-border);
+  }
+
+  /* Row grammar on mobile: vertical wiring chip → downward arrow → target title → description,
+    content centered */
+  .home-mechanism__row {
+    flex-direction: column;
+  }
+
+  /* 0-2-0 beats the branch-card inset bar rule's text-align: left above (row-card content
+    centered) */
+  .home-mechanism__fork > .home-mechanism__row {
+    text-align: center;
+  }
+
+  .home-mechanism__route-arrow {
+    rotate: 90deg;
+  }
+
+  .verse-lifecycle__rail::before {
+    inset-inline-start: calc(var(--space-6) / 2 - (var(--space-2) + 1px) / 2);
+  }
+
+  .verse-lifecycle__step {
+    min-block-size: 0;
+    grid-template-columns: var(--space-6) minmax(0, 1fr);
+    gap: var(--space-3) var(--space-4);
+    padding-block: var(--space-5);
+  }
+
+  .verse-lifecycle__summary,
+  .verse-lifecycle__signals,
+  .verse-lifecycle__step:nth-child(even) .verse-lifecycle__summary,
+  .verse-lifecycle__step:nth-child(even) .verse-lifecycle__signals {
+    inline-size: 100%;
+    max-inline-size: none;
+    grid-column: 2;
+    justify-self: stretch;
+    padding-inline: 0;
+    text-align: start;
+  }
+
+  .verse-lifecycle__summary,
+  .verse-lifecycle__step:nth-child(even) .verse-lifecycle__summary {
+    grid-row: 1;
+  }
+
+  .verse-lifecycle__signals,
+  .verse-lifecycle__step:nth-child(even) .verse-lifecycle__signals {
+    grid-row: 2;
+    padding: var(--space-4);
+  }
+
+  .verse-lifecycle__node {
+    grid-column: 1;
+    grid-row: 1;
+  }
+
+  .verse-lifecycle__summary::after,
+  .verse-lifecycle__signals::after,
+  .verse-lifecycle__step:nth-child(even) .verse-lifecycle__summary::after,
+  .verse-lifecycle__step:nth-child(even) .verse-lifecycle__signals::after {
+    display: none;
+  }
+}
+
+@media (max-width: 30rem) {
+  /* Wiring diagram on narrow screens: only trim the end-side whitespace, wiring structure unchanged
+    (48px mainline channel on the start-side edge kept) */
+  .home-mechanism__phase {
+    padding-inline: calc(var(--space-6) + var(--space-4)) var(--space-3);
+  }
+
+  .home-mechanism__entry {
+    padding: var(--space-3) var(--space-4);
+  }
+
+  .verse-lifecycle__canvas {
+    margin-inline: calc(var(--space-3) * -1);
+    padding-inline: var(--space-3);
+  }
+
+  .verse-lifecycle__summary h3 {
+    font-size: var(--text-lg);
+  }
+
+  .verse-lifecycle__branch {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.home-final-cta {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-7);
+  margin-block-end: var(--space-7);
+  padding: var(--space-6);
+  border-block: 1px solid var(--color-border-accent);
+  background: var(--color-surface-kpi);
+}
+
+.home-final-cta p {
+  max-inline-size: 46ch;
+  margin-block-start: var(--space-2);
+  color: var(--color-text-secondary);
+  font-size: var(--text-md);
+  line-height: 1.6;
+}
+
+.home-final-cta__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-3);
+}
+
+.site-footer {
+  position: relative;
+  display: grid;
+  overflow: hidden;
+  margin-block: var(--space-7) var(--space-5);
+  border: 1px solid var(--color-border);
+  background: color-mix(in srgb, var(--color-surface-inset) 94%, transparent);
+  color: var(--color-text-secondary);
+}
+
+.site-footer::before,
+.site-footer::after {
+  content: '';
+  position: absolute;
+  inset-block-start: 0;
+  block-size: 1px;
+  pointer-events: none;
+}
+
+.site-footer::before {
+  inset-inline-start: var(--space-6);
+  inline-size: calc(var(--space-8) * 2.4);
+  background: var(--accent-primary);
+  box-shadow: 0 0 12px color-mix(in srgb, var(--accent-primary) 35%, transparent);
+}
+
+.site-footer::after {
+  inset-inline-start: calc(var(--space-6) + var(--space-4));
+  inline-size: calc(var(--space-8) * 2.4);
+  background: var(--accent-echo);
+  opacity: 0.62;
+  transform: translateY(3px);
+}
+
+.site-footer__main {
+  display: grid;
+  grid-template-columns: minmax(0, 1.75fr) repeat(2, minmax(9rem, 0.65fr));
+  gap: var(--space-7);
+  padding: var(--space-7) var(--space-6);
+}
+
+.site-footer__identity {
+  display: flex;
+  min-inline-size: 0;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-4);
+  padding-inline-end: var(--space-7);
+  border-inline-end: 1px solid var(--color-border);
+}
+
+.site-footer__brand {
+  display: inline-flex;
+}
+
+.site-footer__wordmark {
+  display: block;
+  inline-size: clamp(7.5rem, 12vw, 10rem);
+  block-size: auto;
+}
+
+.site-footer__statement {
+  max-inline-size: 30ch;
+  color: var(--color-text);
+  font-family: var(--font-body);
+  font-size: clamp(var(--text-lg), 2.35vw, 32px);
+  font-weight: var(--font-weight-medium);
+  letter-spacing: var(--display-tracking);
+  line-height: 1.2;
+  text-wrap: balance;
+}
+
+.site-footer__group {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+
+.site-footer__group h2 {
+  margin-block-end: var(--space-2);
+  color: var(--color-text-tertiary);
+  font-family: var(--font-data);
+  font-size: var(--text-xs);
+  font-weight: var(--font-weight-medium);
+  letter-spacing: var(--label-tracking);
+  text-transform: uppercase;
+}
+
+.site-footer__group a {
+  display: inline-flex;
+  min-block-size: 2rem;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--color-text);
+  font-size: var(--text-sm);
+  text-decoration: none;
+  text-underline-offset: 0.28em;
+  transition:
+    color var(--motion-fast) var(--ease-out),
+    transform var(--motion-fast) var(--ease-out);
+}
+
+.site-footer__group a svg {
+  inline-size: 0.85rem;
+  block-size: 0.85rem;
+  color: var(--color-text-tertiary);
+}
+
+.site-footer__group a:hover {
+  color: var(--or-cyan);
+  transform: translateX(var(--space-1));
+}
+
+.site-footer__group a:focus-visible {
+  color: var(--or-cyan);
+}
+
+.site-footer__bottom {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  padding: var(--space-3) var(--space-6);
+  border-block-start: 1px solid var(--color-border);
+  background: var(--color-surface-header);
+  color: var(--color-text-tertiary);
+  font-family: var(--font-data);
+  font-size: var(--text-xs);
+}
+
+.site-footer__social {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.site-footer__social a {
+  position: relative;
+  display: inline-flex;
+  /* secondary tier (7.25:1): tertiary gray muddies the knockout details of solid brand icons at
+    16-20px */
+  color: var(--color-text-secondary);
+  transition: color var(--motion-fast) var(--ease-out);
+}
+
+/* Enlarged hit area: positioned by pseudo-element, no layout cost; the 16px visual is untouched.
+   Vertical ±0.875rem → 44px touch-target best practice;
+   horizontally half a gap, exactly abutting (not overlapping) neighboring icons' hit areas,
+   preventing taps on an icon's edge from triggering the adjacent link */
+.site-footer__social a::before {
+  content: '';
+  position: absolute;
+  inset-block: -0.875rem;
+  inset-inline: calc(var(--space-3) / -2);
+}
+
+.site-footer__social a:hover {
+  color: var(--or-cyan);
+}
+
+.site-footer__social svg {
+  /* Icons switched to official paths; details crisp, 16px suffices */
+  inline-size: var(--space-4);
+  block-size: var(--space-4);
+}
+
+@media (max-width: 68rem) {
+  .home-hero {
+    gap: var(--space-6);
+  }
+}
+
+@media (max-width: 54rem) {
+  .home-hero {
+    min-block-size: auto;
+    gap: var(--space-7);
+    padding-block: var(--space-8);
+  }
+
+  .home-section {
+    padding-block: var(--space-8);
+  }
+
+  .home-section__heading {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: var(--space-3);
+    margin-block-end: var(--space-6);
+  }
+
+  .home-final-cta {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-5);
+    padding: var(--space-6);
+  }
+
+  .home-final-cta__actions {
+    justify-content: flex-start;
+  }
+
+  .site-footer__main {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .site-footer__identity {
+    grid-column: 1 / -1;
+    padding-inline-end: 0;
+    padding-block-end: var(--space-6);
+    border-inline-end: 0;
+    border-block-end: 1px solid var(--color-border);
+  }
+}
+
+@media (max-width: 30rem) {
+  .home-hero {
+    gap: var(--space-6);
+    padding-block-start: var(--space-6);
+  }
+
+  .home-hero h1,
+  .outrun-site[lang='zh-CN'] .home-hero h1 {
+    font-size: clamp(2.75rem, 13vw, 3.5rem);
+  }
+
+  /* CJK same-vw optical compensation + controlled line breaks shown (the zh hero tagline's
+    controlled break never lands inside a word) */
+  .outrun-site[lang='zh-CN'] .home-hero h1 {
+    font-size: clamp(2.5rem, 11.5vw, 3.25rem);
+  }
+
+  .home-hero__title-br {
+    display: inline;
+  }
+
+  .home-hero__title-lead {
+    margin-block-end: var(--space-2);
+  }
+
+  .home-hero__sub {
+    font-size: var(--text-md);
+  }
+
+  .home-hero__actions,
+  .home-final-cta__actions {
+    inline-size: 100%;
+  }
+
+  .home-proof-band {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .home-proof-band__item {
+    min-block-size: var(--row-height-relaxed);
+    border-inline-end: 0;
+    border-block-end: 1px solid var(--color-border);
+  }
+
+  .home-proof-band__item:last-child {
+    border-block-end: 0;
+  }
+
+  .home-final-cta__actions [data-slot='button'] {
+    flex: 1 1 100%;
+  }
+
+  .home-engine-strip {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .home-engine {
+    min-block-size: 0;
+    border-inline-end: 0;
+    border-block-end: 1px solid var(--color-border);
+  }
+
+  .home-engine:last-child {
+    border-block-end: 0;
+  }
+
+  .home-final-cta {
+    padding: var(--space-5);
+  }
+
+  .site-footer {
+    margin-block-end: var(--space-3);
+  }
+
+  .site-footer__main {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-5);
+    padding: var(--space-6) var(--space-5);
+  }
+
+  .site-footer__identity {
+    grid-column: auto;
+    padding-block-end: var(--space-5);
+  }
+
+  .site-footer__group + .site-footer__group {
+    padding-block-start: var(--space-5);
+    border-block-start: 1px solid var(--color-border);
+  }
+
+  .site-footer__bottom {
+    align-items: flex-start;
+    flex-direction: column;
+    padding-inline: var(--space-5);
+  }
+}

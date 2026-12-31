@@ -53,7 +53,8 @@ DESIGN.md                                  视觉真相（定稿）
 docs/design-system/                        本目录：可执行系统
 components/design-system/tokens.css        token 唯一源
 components/design-system/*.md              契约（token/component/state/motion）
-app/globals.css                            主题桥接 + 页面级 class（.product-shell、.economy-card 等）
+app/globals.css                            主题桥接 + 全站共享 class（.product-shell、.pf-panel 等）
+app/[locale]/**/*.css                      路由专属 class，文件首行 @reference 相对 globals.css，由路由 page.tsx 引入
 components/ui/*                            shadcn 基础件（base-ui 版：button/input/select/field/label/separator/dialog/dropdown-menu/popover/sheet/switch/textarea/toggle/toggle-group/tooltip）
 components/global/signal-ui.tsx         系统原子：StageBadge / SectionHeading / ProgressMeter / 格式化函数
 components/global/app-shell.tsx         OutrunShell：产品壳与营销壳
@@ -65,7 +66,7 @@ public/brand/                              字标与符号成品（禁改色/拉
 
 - 新增视觉值：先加 token 到 `tokens.css` 并在 `token-contract.md` 登记角色，再使用。
 - 新增可复用组件：领域件放 `components/<域>/`（verse/home/discovery/create/portfolio/referral/faucet）、跨页共享放 `components/global/`、基础件放 `components/ui/`，并在 [components.md](./components.md) 登记公开 API、状态与禁忌。
-- 新增页面级 class：放 `app/globals.css`，命名 `block__element`，状态用 `data-*`（`data-active`、`data-stage`、`data-open`），不用修饰类叠加。
+- 新增页面级 class：全站共享的放 `app/globals.css`，单路由专属的放该路由 `app/[locale]/**/*.css`（文件首行 `@reference` 引用 `globals.css`，由路由 `page.tsx` 引入）；命名 `block__element`，状态用 `data-*`（`data-active`、`data-stage`、`data-open`），不用修饰类叠加。
 - 触及品牌方向、色板、字体角色、密度的变更 = 需要用户决定：停下问过并得到确认后才可实施，定下的规则直接写进 `DESIGN.md` 正文与对应登记文档。
 - `DESIGN.md` 定稿正文只反映最新状态：变更叙事与时间点注记不落文档，正文禁追注；现行约束连同其 why 直接写正文。
 - 本目录登记文件（components.md 各表、patterns.md 等）同守此则：条目=现行状态**单一版本**，更新=改写既有条目、不追加重复行；日期、轮数、被否候选编年不落文档，条目内至多保留一句禁令或 rationale。`pnpm check:design-docs` 拦截 §6 模式名重复与超长单行。

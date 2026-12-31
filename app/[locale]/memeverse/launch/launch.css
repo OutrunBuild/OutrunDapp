@@ -1,0 +1,500 @@
+@reference '../../../globals.css';
+
+/* Route-scoped styles moved from app/globals.css; selectors are scoped to launch. */
+
+/* Create page single column: Fees card merged under the form card's Communities,
+   right column retired */
+.create-layout {
+  margin-block-start: var(--space-4);
+}
+
+.create-review__identity {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-3);
+}
+
+/* The name is the receipt's payload: one tier up from the rows, clamped because it is
+   user content (1–31 bytes) and must never push the symbol off the card. flex-basis 0
+   keeps the nowrap name out of the card grid's intrinsic sizing (the dialog card's auto
+   track would otherwise grow to the full name and burst the card — swap-panel's
+   minmax(0,1fr) lesson applied at the item layer). */
+.create-review__name {
+  flex: 1 1 0;
+  min-inline-size: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: var(--text-md);
+  font-weight: var(--font-weight-semibold);
+}
+
+/* Size only — the ax-ticker face and cyan echo come from the shared class */
+.create-review__symbol {
+  font-size: var(--text-sm);
+  white-space: nowrap;
+}
+
+/* Spoke-chain names stay whole: the ' · ' separators between them are the only break
+   opportunities (a break inside a name reads as two chains) */
+.create-review__chain {
+  white-space: nowrap;
+}
+@media (max-width: 30rem) {
+  .create-review__identity {
+    padding-inline: var(--space-2);
+  }
+}
+
+.registration-spread__head {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.registration-spread__status {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+  color: var(--color-text);
+  font-size: var(--text-sm);
+}
+
+.registration-spread__status svg {
+  flex: none;
+}
+
+.registration-spread__status-check {
+  color: var(--accent-link);
+}
+
+.registration-spread__status-text[data-state='live'] {
+  color: var(--accent-link);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .registration-spread__status-text {
+    animation: reg-status-fade 160ms var(--ease-out);
+  }
+}
+
+.registration-spread__count {
+  margin-inline-start: auto;
+  color: var(--color-text-secondary);
+  font-family: var(--font-data);
+  font-variant-numeric: tabular-nums;
+  font-size: var(--text-xs);
+}
+
+.registration-spread__track {
+  block-size: 2px;
+  background: var(--color-disabled-bg);
+}
+
+.registration-spread__fill {
+  display: block;
+  block-size: 100%;
+  background: var(--accent-link);
+  transition: inline-size var(--motion-base) var(--ease-out);
+}
+
+.registration-spread__stalled {
+  color: var(--color-text-tertiary);
+  font-size: var(--text-xs);
+}
+
+.registration-spread__stalled-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  /* restore the --space-4 rhythm the tightened grid gap gave back */
+  margin-block-start: var(--space-1);
+}
+
+.registration-spread__stalled-row .registration-spread__stalled {
+  margin: 0;
+}
+
+/* Completion CTA (View verse / Done): one full-width primary action — the receipt-dialog
+   language, not a corner island. */
+.registration-spread__actions {
+  display: grid;
+  margin-block-start: var(--space-1);
+}
+
+.create-logo {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+/* Square upload target slot (the demo precedent's structure, this system's visuals): the label
+   triggers a hidden file input */
+.create-logo__box {
+  position: relative;
+  display: grid;
+  place-items: center;
+  gap: var(--space-1);
+  inline-size: calc(var(--space-8) * 2.5);
+  aspect-ratio: 1;
+  border: 1px solid var(--color-border-strong);
+  clip-path: var(--clip-chamfer-bevel);
+  background: var(--color-surface-inset);
+  color: var(--color-text-tertiary);
+  font-size: var(--text-xs);
+  text-align: center;
+  cursor: pointer;
+  overflow: hidden;
+  transition: border-color var(--motion-fast) var(--ease-out);
+}
+
+.create-logo__box:hover {
+  border-color: var(--color-border-signal-strong);
+}
+
+/* Keyboard focus projection: the real file input is sr-only and the target slot's label isn't
+   focusable, so Tab focus must be projected onto the visible
+   target; the chamfer clip-path would clip the outline, so the focus cyan goes through the existing
+   hover's border channel.
+   :has scopes to the sr-only input itself, so Replace/Remove button focus doesn't falsely light it */
+.create-identity__logo:has(.sr-only:focus-visible) .create-logo__box {
+  border-color: var(--or-cyan);
+}
+
+/* Required-invalid state: isomorphic with Input's aria-invalid red border (focus cyan (0,4,0) beats
+   this red (0,3,0): cyan while focused, red when blurred) */
+.create-identity__logo[data-invalid='true'] .create-logo__box {
+  border-color: var(--color-destructive);
+}
+
+.create-logo__box svg {
+  inline-size: var(--text-lg);
+  block-size: var(--text-lg);
+  color: var(--or-cyan);
+}
+
+.create-logo__box > span {
+  max-inline-size: 90%;
+}
+
+.create-logo__box img {
+  position: absolute;
+  inset: 0;
+  inline-size: 100%;
+  block-size: 100%;
+  object-fit: cover;
+}
+
+/* Logo crop station: shell reuses ActionDialogShell (.pol-mint-pop + .pol-mint card +
+   ax-glow-card, standard pol-mint__title head) at the narrower .logo-crop-pop width. Body =
+   fixed 1:1 crop stage + continuous zoom slider (Twitter-crop pattern); foot = cancel/confirm
+   anchored right. */
+.logo-crop-pop {
+  max-inline-size: min(360px, 92vw);
+}
+
+.logo-crop__stage {
+  position: relative;
+  inline-size: 100%;
+  aspect-ratio: 1;
+  border: 1px solid var(--color-border-strong);
+  background: var(--color-surface-inset);
+  overflow: hidden;
+}
+
+/* Visible crop bounds (the square preview affordance): cyan frame + the four viewfinder corner
+   brackets — they read even when the pick is square and nothing lies outside the frame to dim
+   (the library dims the outside via a 9999em currentColor box-shadow). */
+.logo-crop__stage .reactEasyCrop_CropArea {
+  border: 1px solid var(--or-cyan);
+}
+
+.logo-crop__stage .reactEasyCrop_CropArea::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(var(--or-cyan), var(--or-cyan)) left 0 top 0 / var(--space-3) 2px,
+    linear-gradient(var(--or-cyan), var(--or-cyan)) left 0 top 0 / 2px var(--space-3),
+    linear-gradient(var(--or-cyan), var(--or-cyan)) right 0 top 0 / var(--space-3) 2px,
+    linear-gradient(var(--or-cyan), var(--or-cyan)) right 0 top 0 / 2px var(--space-3),
+    linear-gradient(var(--or-cyan), var(--or-cyan)) left 0 bottom 0 / var(--space-3) 2px,
+    linear-gradient(var(--or-cyan), var(--or-cyan)) left 0 bottom 0 / 2px var(--space-3),
+    linear-gradient(var(--or-cyan), var(--or-cyan)) right 0 bottom 0 / var(--space-3) 2px,
+    linear-gradient(var(--or-cyan), var(--or-cyan)) right 0 bottom 0 / 2px var(--space-3);
+  background-repeat: no-repeat;
+  pointer-events: none;
+}
+
+/* Continuous zoom slider (Twitter-crop lineage): a 2px monochrome hairline — white fill left of
+   the thumb, quiet gray rest, drawn as a centered band inside a roomy touch target — and a small
+   white circular thumb that breathes on hover. Deliberately colorless: the gesture is transient,
+   cyan stays reserved for keyboard focus. */
+.logo-crop__range {
+  appearance: none;
+  display: block;
+  inline-size: 100%;
+  block-size: var(--space-5);
+  margin: 0;
+  border: 0;
+  cursor: pointer;
+}
+
+/* Thumb = the .create-logo__box single-chamfer voice scaled down to a 16px white square
+   (top-right cut, 5px): angular like everything on the site, monochrome like the gesture */
+.logo-crop__range::-webkit-slider-thumb {
+  appearance: none;
+  inline-size: var(--space-4);
+  block-size: var(--space-4);
+  border: 0;
+  clip-path: polygon(0 0, calc(100% - 5px) 0, 100% 5px, 100% 100%, 0 100%);
+  background: var(--color-text);
+  transition: transform var(--motion-fast) var(--ease-out);
+}
+
+.logo-crop__range:hover::-webkit-slider-thumb,
+.logo-crop__range:active::-webkit-slider-thumb {
+  transform: scale(1.15);
+}
+
+.logo-crop__range::-moz-range-thumb {
+  inline-size: var(--space-4);
+  block-size: var(--space-4);
+  border: 0;
+  border-radius: 0;
+  clip-path: polygon(0 0, calc(100% - 5px) 0, 100% 5px, 100% 100%, 0 100%);
+  background: var(--color-text);
+  transition: transform var(--motion-fast) var(--ease-out);
+}
+
+.logo-crop__range:hover::-moz-range-thumb,
+.logo-crop__range:active::-moz-range-thumb {
+  transform: scale(1.15);
+}
+
+/* Foot action: single full-width ghost CTA — discard lives in the head ✕ / Esc */
+.logo-crop__actions {
+  display: grid;
+  grid-template-columns: 1fr;
+}
+
+/* Short fields side by side: base grid (column count decided by modifier class or the identity
+   grid) */
+.create-row {
+  display: grid;
+  gap: var(--space-3);
+}
+
+/* Identity grid: the logo target slot spans two rows in the left column's two reserved cells;
+   name/Symbol on one row, duration/fund type on another fill its right */
+.create-identity {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr) minmax(0, 1fr);
+  gap: var(--space-3);
+}
+
+.create-identity > .create-identity__logo {
+  grid-row: span 2;
+}
+
+.create-row--2 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+/* The brand SVG has no built-in size (viewBox 24); unconstrained it would fill the label row */
+.create-links [data-slot='field-label'] svg {
+  inline-size: var(--text-md);
+  block-size: var(--text-md);
+  flex: none;
+}
+
+/* demo's first item Flash Genesis: label + ⊙ + toggle switch (cyan = the Fast functional signal,
+   same as FastBadge) */
+.create-fast-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+/* Fast Genesis label: same spec as field-label (secondary + sm) */
+.create-fast__label {
+  color: var(--color-text-secondary);
+  font-size: var(--text-sm);
+}
+
+/* demo-style disclosure panel: Communities (a bordered container wrapping the head and the expanded
+   body, collapsed by default) */
+.create-disclosure {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-2);
+  border: 1px solid var(--color-border-strong);
+  clip-path: var(--clip-chamfer-bevel);
+}
+
+.create-disclosure__trigger {
+  display: flex;
+  inline-size: 100%;
+  /* Touch target aligned to the site-wide 40px control height (not the
+    compact 32px calc(40−8) tier) */
+  min-block-size: var(--control-height);
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  border: 0;
+  background: transparent;
+  color: var(--color-text-secondary);
+  font-size: var(--text-base);
+  text-align: start;
+  cursor: pointer;
+  transition: color var(--motion-fast) var(--ease-out);
+}
+
+.create-disclosure__trigger:hover {
+  color: var(--color-text);
+}
+
+.create-disclosure__label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.create-disclosure__trigger svg {
+  inline-size: var(--text-sm);
+  block-size: var(--text-sm);
+  flex: none;
+  transition: rotate var(--motion-fast) var(--ease-out);
+}
+
+.create-disclosure__trigger svg[data-open] {
+  rotate: 180deg;
+}
+
+.create-disclosure__note {
+  color: var(--color-text-tertiary);
+  font-size: var(--text-sm);
+}
+
+/* Communities social block: square tiles (icon centered + framed input), four socials including
+   Discord */
+.create-social {
+  aspect-ratio: 1;
+  display: grid;
+  place-items: center;
+  align-content: center;
+  gap: var(--space-2);
+  padding: var(--space-2);
+  border: 1px solid var(--color-border-strong);
+  clip-path: var(--clip-chamfer-bevel);
+  background: var(--color-surface-inset);
+  cursor: text;
+  transition: border-color var(--motion-fast) var(--ease-out);
+}
+
+.create-social:hover,
+.create-social:focus-within {
+  border-color: var(--color-border-signal-strong);
+}
+
+.create-social > svg {
+  inline-size: var(--space-6);
+  block-size: var(--space-6);
+  color: var(--color-text-tertiary);
+}
+
+.create-social [data-slot='input'] {
+  min-block-size: var(--space-6) !important;
+  text-align: center;
+  font-size: var(--text-xs) !important;
+  padding-inline: var(--space-1) !important;
+}
+
+/* Prefix tiles (data-prefix): while focused the prefix lives in the value and the caret sits
+   right after it; a focused empty state (explicit clear) must not ghost the placeholder over
+   the caret */
+.create-social [data-slot='input'][data-prefix]:focus::placeholder {
+  color: transparent;
+}
+
+/* Fees card merged into the form card's tail: the right-column sidebar
+   retired; the quote head/total row/payment note/
+   Launch CTA flow in order below the Communities disclosure row; top border as the section divider
+   (review dl same language) */
+.create-launch-foot {
+  display: grid;
+  gap: var(--space-3);
+  padding-block-start: var(--space-4);
+  border-block-start: 1px solid var(--color-border);
+}
+
+/* Launch primary CTA inside the form card: fills the card width; styling and hover/disabled channel
+   = the .ax-ghost-cta "transparent signal panel" mounted on the same
+   markup (see the channel section above) */
+.create-submit {
+  inline-size: 100%;
+}
+
+.create-label-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.create-counter {
+  color: var(--color-text-tertiary);
+  font-family: var(--font-data);
+  font-size: var(--text-sm);
+}
+
+.create-launch-foot .create-fee__info:hover,
+.create-launch-foot .create-fee__info:focus-visible {
+  color: var(--color-text);
+}
+
+/* Optional corner tag (Fast Genesis/Communities/Spoke chains are the three
+   optional spots, everything else required by default): a small bordered chip, placed after the
+   inline ⓘ */
+.create-optional-tag {
+  display: inline-block;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  color: var(--color-text-tertiary);
+  font-family: var(--font-data);
+  font-size: var(--text-xs);
+  line-height: 1.6;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+/* Communities social-block grid: four squares per row */
+.create-links {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-3);
+}
+@media (max-width: 54rem) {
+  .create-links {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .create-row--2,
+  .create-identity {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .create-identity > .create-identity__logo {
+    grid-row: auto;
+  }
+
+  /* Single-column tier: the logo target slot takes its own row, centered (the desktop three-column
+    tier still sits left, paired with name/Symbol) */
+  .create-logo {
+    justify-content: center;
+  }
+}

@@ -1,8 +1,10 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { AtRule, parse, type Rule } from 'postcss';
 import { describe, expect, it } from 'vitest';
+
+import { productCss } from '../support/css';
 
 // Contract under test: the button skin is one pure-CSS path, the same in every engine. The fill
 // and the border are two pseudo-elements sharing one chamfered outline, so the element keeps its
@@ -12,7 +14,7 @@ import { describe, expect, it } from 'vitest';
 // engines without CSS.paintWorklet), and registering the skin variables stops the pseudo-elements
 // from inheriting them.
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const css = readFileSync(path.join(ROOT, 'app/globals.css'), 'utf8');
+const css = productCss();
 const sheet = parse(css);
 
 /** declarations of every rule whose selector list carries this exact selector, later ones winning */

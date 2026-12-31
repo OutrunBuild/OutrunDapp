@@ -738,7 +738,7 @@ describe('contract gates (design bare values / contrast / design docs / architec
       rmSync(dir, { recursive: true, force: true });
     }
   });
-  it('check-css-class-usage: every class in globals.css has a product consumer or an allowlist registration', () => {
+  it('check-css-class-usage: every class in product stylesheets has a product consumer or an allowlist registration', () => {
     // A refactor that drops a component's last consumer leaves its rules in the global
     // stylesheet — shipped on every page and still reading as an available pattern in the registry;
     // this gate fails that.
@@ -826,12 +826,37 @@ describe('contract gates (design bare values / contrast / design docs / architec
         'app/globals.css:5 .dead-class: no consumer under app/, components/, lib/ — delete the rule, or register the token in tests/support/css-class-allowlist.json',
       );
       expect(stderr).toContain(
-        'tests/support/css-class-allowlist.json: dynamic[0] /^stale-/ matches no class in app/globals.css — remove the registration',
+        'tests/support/css-class-allowlist.json: dynamic[0] /^stale-/ matches no class in any product stylesheet — remove the registration',
       );
       expect(stderr).toContain(
         'css class usage failed: 1 class token(s) without a consumer, 1 other problem(s)',
       );
       expect(stderr).not.toContain('live-class');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+  it('check-css-class-usage: scans route stylesheets as well as globals', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'css-class-usage-'));
+    try {
+      classTree(dir, '.live-class { color: red; }\n', '^composed--\\d$');
+      writeFileSync(
+        join(dir, 'tests', 'support', 'css-class-allowlist.json'),
+        JSON.stringify({ dynamic: [], external: [] }),
+      );
+      writeFileSync(
+        join(dir, 'app', 'route.css'),
+        '.route-live { color: red; }\n.route-dead { color: blue; }\n',
+      );
+      writeFileSync(
+        join(dir, 'components', 'x.tsx'),
+        'export const X = () => <span className="live-class route-live" />;\n',
+      );
+      const stderr = failureStderr(dir, 'check-css-class-usage.mjs');
+      expect(stderr).toContain(
+        'app/route.css:2 .route-dead: no consumer under app/, components/, lib/',
+      );
+      expect(stderr).not.toContain('route-live');
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

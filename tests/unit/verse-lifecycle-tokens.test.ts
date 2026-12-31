@@ -1,19 +1,17 @@
-import { readFileSync } from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { parse } from 'postcss';
 import { describe, expect, it } from 'vitest';
 
+import { productCss } from '../support/css';
+
 // Contract under test: the home lifecycle steps carry the fixed VerseStage mapping
 // (docs/design-system/foundations.md §1.2). No gate asserts it — check:design only rejects
-// bare values, the contrast gate reads tokens.css, the freeze manifest omits globals.css, and
+// bare values, the contrast gate reads tokens.css, the freeze manifest omits product CSS, and
 // the e2e diff tolerance swallows a few-pixel color change — so a wrong token ships
 // silently.
 // Parsed rather than regex-matched: a commented-out declaration, a later override rule and
 // a direct echo-token color must all fail this contract, not slide past a text search.
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const css = readFileSync(path.join(ROOT, 'app/globals.css'), 'utf8');
+const css = productCss();
 
 const STAGE_TOKENS: Record<string, string> = {
   genesis: 'var(--accent-primary)',

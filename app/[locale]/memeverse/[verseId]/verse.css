@@ -1,0 +1,4571 @@
+@reference '../../../globals.css';
+
+/* Route-scoped styles moved from app/globals.css; selectors are scoped to verse. */
+
+.verse-identity__symbol {
+  display: grid;
+  flex: none;
+  place-items: center;
+  clip-path: polygon(
+    0 var(--chamfer),
+    var(--chamfer) 0,
+    100% 0,
+    100% calc(100% - var(--chamfer)),
+    calc(100% - var(--chamfer)) 100%,
+    0 100%
+  );
+  background: var(--accent-primary);
+  color: var(--color-bg);
+  font-family: var(--font-display);
+  font-weight: var(--font-weight-bold);
+}
+
+/* Gate copy is body text: one sentence must not stretch the full panel width */
+.verse-chain-gate .empty-state p {
+  max-inline-size: 66ch;
+}
+
+.verse-hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-4);
+  /* Top spacing tightened: the main container's 24px is all the top
+    whitespace; the hero stays on one line */
+  padding-block: 0 var(--space-4);
+  /* Bottom signature line follows the stage double-line rule (data-stage driven, see the
+    economy-card stage double-line rule comment) */
+  border-block-end: var(--line-accent) solid var(--stage-color, var(--accent-primary));
+  box-shadow: 0 var(--line-echo) 0 var(--stage-next, var(--accent-echo));
+}
+
+/* Page-level execution gate (verse detail): the community is not live on the wallet's
+   connected network, so the whole workbench/trade area collapses into this slot — the inner
+   .empty-state carries the copy and the network-switch CTA */
+.verse-chain-gate {
+  margin-block-start: var(--space-4);
+  border: 1px solid var(--color-border-signal);
+  background: var(--color-surface);
+  clip-path: var(--clip-chamfer-panel);
+}
+
+/* Header: symbol graphic absolutely positioned left; text
+   column = name row (ticker first) → description → chains + socials on one row
+   (chains bottom-left, socials bottom-right, both ends of the same flex row so they align
+   naturally); symbol row and description sit close (gap space-1) */
+.verse-identity {
+  position: relative;
+  display: grid;
+  gap: var(--space-1);
+  padding-inline-start: calc(var(--space-8) * 3.1 + var(--space-4));
+  min-block-size: calc(var(--space-8) * 3.1);
+}
+
+.verse-identity__titlerow {
+  line-height: 1.1;
+}
+
+.verse-identity__symbol {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-start: 0;
+  inline-size: calc(var(--space-8) * 3.1);
+  block-size: calc(var(--space-8) * 3.1);
+  font-size: calc(var(--text-xl) * 2);
+}
+
+.verse-identity__titlerow {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-3);
+}
+
+/* Ticker visually dominant + TikTok-style misregistration: white main glyphs (yellow-on-yellow
+   reads too harsh) + cyan upper-left/magenta lower-right 0.06em offsets */
+/* Ticker visual dominance: font size owned by this class; the text effect/font family/colors come
+   from the shared .ax-glitch-text class */
+.verse-identity__ticker {
+  font-size: var(--text-num-lg);
+}
+
+.verse-identity h1 {
+  font-size: var(--text-lg);
+  color: var(--color-text);
+}
+
+.verse-identity__badges {
+  margin-inline-start: auto;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+/* Chains label: small mono data-font text + cyan functional signal (distinguished from the gray tone
+   of the description body; short label compliant — cyan forbidden over large areas) */
+.verse-identity__chains {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-5);
+  color: var(--or-cyan);
+  font-family: var(--font-data);
+  font-size: var(--text-sm);
+}
+
+.verse-identity__chains span {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+/* align-self end: the container's min-height reserves the symbol block, and the default
+   stretch would distribute the leftover across rows and float this row mid-hero — pin it
+   to the container bottom so chains/socials sit flush with the symbol's bottom edge */
+.verse-identity__footrow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  flex-wrap: wrap;
+  align-self: end;
+}
+
+.verse-identity__chains img {
+  display: block;
+}
+
+.verse-identity__chain {
+  position: relative;
+  display: inline-flex;
+}
+
+/* A landed chain icon is the view-chain switch (click = that chain's copy of the verse):
+   pointer affordance plus a hairline ring on hover/focus. The chain currently rendered
+   carries a 2px stage-brand ring at rest — --stage-color comes from the ancestor
+   .verse-hero[data-stage] (genesis yellow / locked magenta / unlocked cyan / refund orange).
+   The ring is 2px, not 1px: a 1px circle outline at this radius ghosts out under fractional
+   zoom / device-pixel scales, and the stage color keeps selection on the same signal
+   language as the hero's stage rule. */
+.verse-identity__chain[data-switch='ready'] {
+  cursor: pointer;
+  border-radius: 50%;
+}
+
+.verse-identity__chain[data-switch='ready']:hover,
+.verse-identity__chain[data-switch='ready']:focus-visible {
+  outline: 1px solid var(--color-text-secondary);
+  outline-offset: 2px;
+}
+
+.verse-identity__chain[aria-current='true']:not(:has(.verse-identity__chain-pulse)) {
+  border-radius: 50%;
+  outline: 2px solid var(--stage-color, var(--or-cyan));
+  outline-offset: 2px;
+}
+
+/* Chain still landing: spinner badge pinned ON the logo's top-right corner (Material badge
+   convention: anchored inside the anchor's bounding box, overlapping it — not floating
+   outside) with a 2px page-background cutout ring so the arc reads as sitting on top of the
+   logo instead of colliding with it. Same spin as the tx three-step strip; disappears the
+   moment that chain reports live. */
+.verse-identity__chain-pulse {
+  position: absolute;
+  inset-block-start: -1px;
+  inset-inline-end: -1px;
+  inline-size: 8px;
+  block-size: 8px;
+  border: 1.5px solid var(--or-cyan);
+  border-block-start-color: transparent;
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px var(--color-bg);
+  animation: tx-spin 0.9s linear infinite;
+}
+
+/* "Spoke chains" doubles as the status dialog trigger while a deployment is running; the
+   idle state stays a plain label (no button, no hover). */
+.verse-identity__spoke-label {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+}
+
+button.verse-identity__spoke-label:hover {
+  color: var(--color-text);
+}
+
+/* Description follows the name row closely. Measure pinned to the space scale (512px ≈ 70
+   Latin / 32 CJK chars per line) instead of ch — ch counts the "0" glyph, which underestimates
+   real lowercase runs (~90+ chars at 68ch) and strains the 45–75-char comfortable range.
+   Paragraph breaks are the author's, so they are honoured (pre-line) and the four-line budget the
+   measure promises is held by a clamp: a value arrived at through some other writer (an older
+   launch, a chain-side edit) can carry any number of breaks, and the hero must not grow with them. */
+.verse-identity__desc {
+  display: -webkit-box;
+  max-inline-size: calc(var(--space-8) * 8);
+  overflow: hidden;
+  white-space: pre-line;
+  color: var(--color-text-secondary);
+  -webkit-line-clamp: 4;
+  -webkit-box-orient: vertical;
+}
+
+.verse-identity__socials {
+  display: flex;
+  gap: var(--space-1);
+}
+
+.verse-identity__socials a {
+  display: inline-flex;
+  padding: var(--space-1);
+  border: 1px solid var(--color-border);
+  color: var(--color-text-secondary);
+}
+
+.verse-identity__socials a:hover {
+  border-color: var(--or-cyan);
+  color: var(--or-cyan);
+}
+
+.verse-identity__socials svg {
+  inline-size: var(--space-4);
+}
+
+/* ── Verse share group ──────────────────
+   Single gift button = the share button itself (the gift doubles as share):
+   hero's top-right corner (the titlerow badge slot, which carries no stage badges);
+   borderless ghost icon button — hover shows a random promotional-tone bubble, click opens the
+   share dialog; looping shake draws attention — a deliberate exception to the motion contract's
+   infinite decorative-animation ban (reduced-motion stops the shake automatically via the
+   no-preference wrapper;
+   no glow, pure 2.5px displacement) */
+.verse-share {
+  display: flex;
+  align-items: center;
+}
+
+.verse-share__button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-1);
+  border: 0;
+  background: transparent;
+}
+
+.verse-share__button svg {
+  inline-size: var(--space-4);
+}
+
+.verse-share__button {
+  /* Stage primary color (yellow/magenta/cyan follow data-stage) —
+    source = the ancestor .verse-hero[data-stage]'s --stage-color (same-source mapping as the
+    economy card) */
+  color: var(--stage-color, var(--color-text-secondary));
+}
+
+.verse-share__button:hover {
+  color: color-mix(in srgb, var(--stage-color, var(--color-text-secondary)) 72%, var(--color-text));
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .verse-share__button {
+    animation: 1.5s infinite ease-in-out verse-share-shake;
+  }
+}
+
+.verse-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-6);
+  margin-block-start: var(--space-3);
+}
+
+.verse-stats dt {
+  color: var(--color-text-secondary);
+  font-size: var(--text-sm);
+}
+
+.verse-stats dd {
+  font-size: var(--text-md);
+}
+
+.threshold-panel {
+  display: grid;
+  grid-template-columns: minmax(15rem, 0.65fr) minmax(0, 1.35fr);
+  gap: var(--space-6);
+  margin-block-start: var(--space-4);
+  padding: var(--space-5);
+  border: 1px solid var(--color-border-signal);
+  clip-path: var(--clip-chamfer-card);
+  background: var(--color-surface-kpi);
+}
+
+.threshold-panel__intro h2 {
+  max-inline-size: 26ch;
+  font-size: var(--text-lg);
+}
+
+.threshold-panel__intro p {
+  max-inline-size: 55ch;
+  margin-block-start: var(--space-2);
+  color: var(--color-text-secondary);
+}
+
+/* Fast Genesis status line: follows the intro copy by default, switches to the cyan functional
+   signal once the threshold is reached */
+.threshold-panel__fast[data-reached='true'] {
+  color: var(--or-cyan);
+}
+
+.threshold-panel__intro dl {
+  margin-block: var(--space-4) 0;
+}
+
+.threshold-panel__intro dt {
+  color: var(--color-text-secondary);
+  font-size: var(--text-sm);
+}
+
+.threshold-panel__intro dd {
+  margin: var(--space-1) 0 0;
+  color: var(--accent-primary);
+  font-family: var(--font-num);
+  font-size: var(--text-num-lg);
+  font-variant-numeric: tabular-nums;
+}
+
+.threshold-panel__meters {
+  display: grid;
+  align-content: center;
+  gap: var(--space-5);
+}
+
+.verse-workbench {
+  display: grid;
+  grid-template-columns: minmax(0, 1.22fr) minmax(calc(var(--space-8) * 4.6), 0.78fr);
+  align-items: start;
+  gap: var(--space-4);
+  margin-block-start: var(--space-4);
+}
+
+/* Key stats card: right column below CurrentAction; card padding space-3, copy one tier down,
+   whitespace space-2 */
+.stats-panel {
+  padding: var(--space-3);
+  clip-path: var(--clip-chamfer-panel);
+}
+
+.stats-panel .section-heading {
+  padding-block-end: var(--space-2);
+}
+
+.stats-panel .section-heading h2 {
+  font-size: var(--text-md);
+}
+
+.stats-panel .verse-stats {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2) var(--space-3);
+  margin-block-start: var(--space-2);
+}
+
+.stats-panel .verse-stats dt {
+  font-size: var(--text-sm);
+}
+
+.stats-panel .verse-stats dd {
+  font-size: var(--text-sm);
+}
+
+/* Refund settlement panel: the detail page's sole action surface in the refund state (replacing the
+   workbench/pools/generic timeline) */
+.refund-settle {
+  display: grid;
+  gap: var(--space-4);
+  margin-block-start: var(--space-4);
+  padding: var(--space-5);
+  border: 1px solid var(--color-border-signal);
+  background: var(--color-surface);
+  clip-path: var(--clip-chamfer-card-bevel);
+  justify-items: start;
+}
+
+.refund-settle h2 {
+  color: var(--color-text);
+  font-family: var(--font-display);
+  font-size: var(--text-xl);
+  letter-spacing: var(--display-tracking);
+}
+
+.refund-settle__participations {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: var(--space-6);
+  width: 100%;
+  margin: 0;
+  padding-block-end: var(--space-4);
+  border-block-end: 1px solid var(--color-border);
+}
+
+.refund-settle__participations dt {
+  color: var(--color-text-secondary);
+  font-size: var(--text-xs);
+}
+
+.refund-settle__participations dd {
+  margin: var(--space-1) 0 0;
+  font-family: var(--font-num);
+  font-size: var(--text-lg);
+  font-variant-numeric: tabular-nums;
+}
+
+.refund-settle__total {
+  margin-inline-start: auto;
+  padding-inline-start: var(--space-6);
+  border-inline-start: 1px solid var(--color-border);
+}
+
+.refund-settle__total dd {
+  color: var(--accent-primary);
+}
+
+.refund-settle__empty {
+  color: var(--color-text-secondary);
+}
+
+/* The failed tier keeps the panel frame so the state holds the tab's footprint instead of
+   collapsing to a bare line (the other tiers vanished: nothing to claim = no tab at all) */
+.claim-center__empty {
+  display: grid;
+  justify-items: center;
+  text-align: center;
+  padding: var(--space-7) var(--space-5);
+  border: 1px solid var(--color-border);
+  background: var(--color-surface-inset);
+  clip-path: var(--clip-chamfer-card-bevel);
+}
+
+.claim-center__empty {
+  margin: 0;
+  color: var(--color-text-tertiary);
+}
+
+.claim-cards {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.claim-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  padding: var(--space-4) var(--space-5);
+  border: 1px solid var(--color-border);
+  background-color: var(--color-surface-inset);
+  clip-path: var(--clip-chamfer-card-bevel);
+  transition:
+    background-color var(--motion-fast) var(--ease-out),
+    border-color var(--motion-fast) var(--ease-out);
+}
+
+/* State spine: 2px top rail clipped by the chamfer into an inset tick — cyan while the
+   card holds a live claim, border-strength while the position only accrues. A filled
+   rect keeps one solid color across fractional DPR (the mottled-alpha-border trap) */
+.claim-card::before {
+  content: '';
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline: 0;
+  block-size: var(--line-accent);
+  background: var(--color-border-strong);
+}
+
+.claim-card[data-ready='true']::before {
+  background: var(--or-cyan);
+}
+
+.claim-card:hover {
+  border-color: var(--color-border-signal);
+  background-color: var(--color-surface-raised);
+}
+
+.claim-card__head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.claim-card__title {
+  font-family: var(--font-display);
+  font-size: var(--text-base);
+  font-weight: var(--font-weight-semibold);
+  letter-spacing: 0.02em;
+}
+
+/* Unlocking chip: live-pulse dot + caption label, FastBadge border family sized down
+   to the head row */
+.claim-card__status {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-block-size: calc(var(--space-4) + var(--space-2));
+  padding-inline: var(--space-2);
+  border: 1px solid var(--color-border-strong);
+  clip-path: var(--clip-chamfer-bevel);
+  background: var(--color-surface-raised);
+  color: var(--or-cyan);
+  font-size: var(--text-xs);
+  letter-spacing: var(--label-tracking);
+  text-transform: uppercase;
+}
+
+.claim-card__readout {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--space-3);
+}
+
+.claim-card__primary {
+  display: grid;
+  gap: var(--space-1);
+  justify-items: start;
+  min-inline-size: 0;
+  /* Stretch across the readout row so the leg grid's right bookend reaches the card's
+     right edge (content-sizing would collapse the grid to its own width and strand the
+     second column mid-card); basis auto keeps the preorder hero at its content width —
+     it shares the row with the total column and must not wrap its ticker */
+  flex: 1 1 auto;
+}
+
+/* Co-primary total readout: right-anchored beside the claimable hero at the same tier —
+   the pol-twin head's market-column grammar (label row + value row, rows level) */
+.claim-card__total {
+  display: grid;
+  gap: var(--space-1);
+  justify-items: end;
+  margin-inline-start: auto;
+  text-align: right;
+}
+
+.claim-card__amount {
+  margin: 0;
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-2);
+  font-family: var(--font-num);
+  font-variant-numeric: tabular-nums;
+  font-size: var(--text-num-lg);
+  /* Medium, not semibold: the 22px hero at semibold overpowers the card head — the same
+     call the POL balance readout made (`.pol-card__amount`) */
+  font-weight: var(--font-weight-medium);
+}
+
+/* Unit rides in the ticker voice — the site's white display-face symbol treatment with
+   the single-cyan misregistration echo (`ax-ticker`). Tickers take --text-md beside
+   amounts (the swap-chip call: the condensed face reads small at a matched size and
+   must hold its own as the row's co-primary) */
+.claim-card__unit {
+  font-size: var(--text-md);
+}
+
+/* Leg grid: two readouts share a row, spread as ledger bookends (the single stacked column
+   wasted card width, and the "+" ledger prefix read as noise): each row's first leg anchors
+   the left card edge, the second anchors the right — the preorder card's claimable/total
+   column grammar. Each cell keeps its leg's ≈$ row locked inside, so the pair reads as one
+   unit and can never drift to a neighbour leg. No hero/extra split on the face —
+   equal-basis legs as grid cells, display order preserved (meme → uAsset → POL → PT,
+   non-zero first) */
+.claim-card__legs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2) var(--space-3);
+  /* The primary's justify-items:start (for its label) would shrink-to-fit this grid and
+     strand the right bookend mid-card — stretch back across the row */
+  justify-self: stretch;
+}
+
+.claim-card__leg {
+  display: grid;
+  gap: var(--space-1);
+  justify-items: start;
+  min-inline-size: 0;
+}
+
+.claim-card__leg:nth-child(even) {
+  justify-items: end;
+  text-align: right;
+}
+
+/* Per-leg USD reference row: the swap field's ≈$ voice at card scale — secondary data
+   line under each token amount, bound to it by the cell's own space-1 gap (the leg pair
+   reads as one unit inside its grid cell). The YT card's row carries the ⊙ nominal tip
+   inline (SettingsTip/create-info) */
+.claim-card__usd {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--color-text-secondary);
+  font-family: var(--font-data);
+  font-variant-numeric: tabular-nums;
+  font-size: var(--text-xs);
+}
+
+/* Sweep decision meta (fee-distribution card): hairline ledger rows above the note —
+   gray label left, mono value right (the unlock meter's row grammar at note scale) */
+.claim-card__meta {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2);
+  margin: 0;
+  padding-block: var(--space-1);
+  border-block-start: 1px solid var(--color-border);
+  font-family: var(--font-data);
+  font-variant-numeric: tabular-nums;
+  font-size: var(--text-sm);
+  color: var(--color-text);
+}
+
+/* Meta-row label + inline ⊙ (the settle-row label grammar: icon at the label's type tier) */
+.dao-fee-label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+/* Fee-settlement confirm body: one row per flow (reading order
+   amount → symbol → destination; a token feeding two destinations gets two rows).
+   Geometry matches the ledger confirm (everything flush on the shell's content rail):
+   no body inset, no plate frame, rows and the lead/reward lines share one left edge with
+   the Network-fee band (the shell gets `flush` for custom bodies) and the action buttons;
+   hairline row rules span that same rail. The row is a 4-column grid so amounts, symbols
+   and destinations line up across rows. */
+.fee-settle-confirm {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.fee-settle-confirm__lead {
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-size: var(--text-sm);
+}
+
+.fee-settle-confirm__flows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* One flow row: token (amount + symbol) on the LEFT rail, destination on the RIGHT rail,
+   a hairline between them carrying a soft light sweep. The sweep is a single narrow
+   gradient travelling on the compositor (transform/opacity only, eased) — no dashed-line
+   choppiness, no constant glow: structure signal at the panel's restraint level. */
+.fee-settle-confirm__flow {
+  display: grid;
+  grid-template-columns: auto minmax(var(--space-6), 1fr) auto;
+  align-items: center;
+  gap: var(--space-3);
+  min-block-size: var(--row-height);
+}
+
+.fee-settle-confirm__flow + .fee-settle-confirm__flow {
+  border-block-start: 1px solid var(--color-border);
+}
+
+.fee-settle-confirm__token {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  min-inline-size: 0;
+}
+
+.fee-settle-confirm__amount {
+  font-family: var(--font-data);
+  font-variant-numeric: tabular-nums;
+  font-size: var(--text-sm);
+  color: var(--color-text);
+}
+
+.fee-settle-confirm__symbol {
+  font-family: var(--font-data);
+  font-size: var(--text-sm);
+  white-space: nowrap;
+}
+
+/* Flow rail: a travelling shuttle of light. Two fixes over the
+   rectangle band: (1) the wave is shaped by an elliptical radial gradient, so it tapers to
+   points at both ends — a spindle, not a bar; (2) the rail is masked to transparent at both
+   ends, so the wave fades in and out of the rail instead of being clipped into a hard
+   vertical edge when it enters or exits (that clip was the "square background" at the
+   start/end). Motion is constant speed (linear) and fully crosses the rail. */
+.fee-settle-confirm__wire {
+  position: relative;
+  overflow: hidden;
+  block-size: 8px;
+  mask-image: linear-gradient(90deg, transparent, #000 10%, #000 90%, transparent);
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 10%, #000 90%, transparent);
+}
+
+/* Shuttle: wide, low ellipse — both ends taper to a point, no straight edge anywhere */
+.fee-settle-confirm__wire::before {
+  content: '';
+  position: absolute;
+  inset-block: 1px;
+  inset-inline-start: 0;
+  inline-size: 46%;
+  background: radial-gradient(
+    ellipse 50% 50% at 50% 50%,
+    color-mix(in srgb, var(--or-cyan) 82%, transparent),
+    color-mix(in srgb, var(--or-cyan) 38%, transparent) 55%,
+    transparent 100%
+  );
+  transform: translateX(-100%);
+  animation: fee-wire-flow 3.2s linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .fee-settle-confirm__wire::before {
+    animation: none;
+    display: none;
+  }
+}
+
+.fee-settle-confirm__dest {
+  display: inline-flex;
+  align-items: center;
+  justify-self: end;
+  gap: var(--space-1);
+  min-inline-size: 0;
+  font-size: var(--text-sm);
+  color: var(--color-text-secondary);
+  white-space: nowrap;
+}
+
+/* Fallback rows (no amount readable): destination names only, same rail */
+.fee-settle-confirm__plain-row {
+  padding-block: var(--space-2);
+  font-size: var(--text-sm);
+  color: var(--color-text-secondary);
+}
+
+.fee-settle-confirm__plain-row + .fee-settle-confirm__plain-row {
+  border-block-start: 1px solid var(--color-border);
+}
+
+.fee-settle-confirm__reward {
+  margin: 0;
+  padding-block-start: var(--space-2);
+  border-block-start: 1px solid var(--color-border);
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-3);
+  font-size: var(--text-sm);
+}
+
+.fee-settle-confirm__reward-label {
+  color: var(--color-text-secondary);
+}
+
+.fee-settle-confirm__reward-value {
+  font-family: var(--font-data);
+  font-variant-numeric: tabular-nums;
+  font-size: var(--text-md);
+  color: var(--or-cyan);
+}
+
+/* Vesting ledger: hairline-ruled label/value rows under the readout — the unlock meter
+   reads as a labeled instrument (label row + track), claimed-to-date as the cumulative
+   ledger line */
+.claim-card__vest {
+  display: grid;
+  gap: var(--space-3);
+  align-content: start;
+  padding-block-start: var(--space-3);
+  border-block-start: 1px solid var(--color-border);
+}
+
+.claim-card__meter {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.claim-card__meter-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.claim-card__meter-track {
+  display: block;
+  block-size: 3px;
+  background: var(--color-border-strong);
+  overflow: hidden;
+}
+
+.claim-card__meter-pct {
+  font-family: var(--font-data);
+  font-variant-numeric: tabular-nums;
+  font-size: var(--text-sm);
+  color: var(--color-text);
+}
+
+/* Pin-to-bottom across equal-height cards regardless of optional blocks (vesting block
+   only exists on the preorder card); the mechanism note rides as fine print directly
+   above the action — the docket's terms-over-the-signature line */
+.claim-card__actions {
+  margin-block-start: auto;
+  display: grid;
+  gap: var(--space-2);
+}
+
+.claim-card__note {
+  margin: 0;
+  font-size: var(--text-xs);
+  line-height: 1.5;
+  color: var(--color-text-tertiary);
+}
+
+.claim-card__cta {
+  justify-self: stretch;
+}
+
+/* Tab count badge (cyan functional signal; FastBadge border family, count-sized) */
+.claim-tab-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-inline-start: var(--space-2);
+  min-inline-size: calc(var(--space-4) + var(--space-2));
+  padding-inline: var(--space-1);
+  border: 1px solid var(--color-border-strong);
+  clip-path: var(--clip-chamfer-bevel);
+  background: var(--color-surface-inset);
+  color: var(--or-cyan);
+  font-size: var(--text-xs);
+}
+
+/* Monospace gives the decimal point a full character cell, so 738.007 opens a gap on
+   BOTH sides of the dot. Pulling the cell in at both margins closes it to a real decimal
+   mark — the single biggest "loose mono" tell at ledger size */
+.claim-confirm__amount-dot {
+  margin-inline: -0.06em;
+}
+
+/* The K/M/B is a unit, not a digit, but it keeps the figure's face, size and weight: the
+   separation is tracking only (+0.06em after the last digit). A size or face jump reads
+   louder than the hierarchy needs — the number stays one object */
+.claim-confirm__amount-tier {
+  margin-inline-start: 0.06em;
+  letter-spacing: 0.06em;
+}
+
+/* Trade desk persistent area: chart/table left (large) + Swap right */
+.verse-desk {
+  display: grid;
+  /* Side column tracks 29% of the desk width (the 0.9/3.1 split this layout always used),
+    clamped between a 320px floor (amount input + token chip stay usable; the original 204px
+    floor crushed the field rows) and a 480px cap (ultrawide gives the extra width to the
+    chart, not the swap card). fr cannot mix with lengths inside min()/max(), so the clamp
+    carries the elasticity */
+  grid-template-columns: minmax(0, 1fr) clamp(
+      calc(var(--space-8) * 5),
+      29%,
+      calc(var(--space-8) * 7.5)
+    );
+  gap: var(--space-4);
+  margin-block-start: var(--space-4);
+  align-items: stretch;
+}
+
+.verse-desk__main {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.token-strip__row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+
+.token-strip__symbol {
+  font-family: var(--font-data);
+  font-size: var(--text-lg, 1.125rem);
+  letter-spacing: 0.04em;
+}
+
+.token-strip__chips {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+
+.token-strip__chips div {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--space-1);
+  padding: 2px var(--space-2);
+  border: 1px solid var(--color-border-signal);
+  background: var(--color-surface-inset);
+  position: relative; /* Positioning anchor for the enlarged hit area: button::before uses this
+                       pill as its containing block to cover the whole pill */
+  clip-path: var(--clip-chamfer);
+}
+
+/* Hover/touch hit area = the whole pill (the trigger sits inside dd — ::before expands,
+   same precedent as .create-info; the button stays static, the pseudo-element's containing block =
+   the position:relative pill shell above) */
+.token-strip__chips dd button::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+
+/* Keyboard focus signal: trigger = the focusable button inside dd (otherwise Tab can't reach it);
+   the chamfer clip-path clips the outline (same precedent as create-logo__box), the focus cyan goes
+   through the pill's border channel;
+   :has(:focus-visible) is keyboard-scoped (mouse-click focus doesn't light cyan), same semantics as
+   the `.create-identity__logo:has(.sr-only:focus-visible)` precedent */
+.token-strip__chips div:has(dd button:focus-visible) {
+  border-color: var(--or-cyan);
+}
+
+/* Hover bubble content: full name/full value/calculation basis */
+.token-strip__tip {
+  display: grid;
+  gap: 2px;
+  font-size: 12px;
+}
+
+.token-strip__tip i {
+  font-style: normal;
+  font-family: var(--font-data);
+  font-variant-numeric: tabular-nums;
+}
+
+.token-strip__chips dt {
+  color: var(--color-text-secondary);
+  font-size: var(--text-xs, 0.75rem);
+}
+
+.token-strip__chips dd {
+  font-family: var(--font-data);
+  font-variant-numeric: tabular-nums;
+  /* Value 14px (same basis as the CA pill precedent,
+    same value as the mobile dd) */
+  font-size: var(--text-sm);
+}
+
+/* Price subscript zero (PriceValue): ordinary digits at a smaller size on a lowered
+   baseline, so the glyph stays in the design font — U+2080-2089 is absent from every
+   self-hosted face, and a Unicode subscript codepoint falls back to a platform font.
+   em-relative so the same class serves the 22px price hero and the 11px chart legend. */
+.price-sub {
+  font-size: 0.62em;
+  line-height: 1;
+  position: relative;
+  top: 0.22em;
+  margin-inline: 0.04em 0.02em;
+  letter-spacing: 0;
+}
+
+.token-strip__price {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  /* Display-tier amount row: body face (tabular by default) — mono stays on addresses
+     and small table figures (--font-num role) */
+  font-family: var(--font-num);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Price reads at the shared numeric-readout tier (same token as the balance/KPI large
+   numbers), not the page-display tier */
+.token-strip__price strong {
+  font-size: var(--text-num-lg);
+  font-weight: var(--font-weight-semibold);
+}
+
+/* Price currency sign shrunk and demoted to secondary color; no trailing-zero
+   gray display — price formatting follows fmtPrice market conventions */
+.token-strip__price-sign {
+  font-size: 0.62em;
+  font-weight: var(--font-weight-regular);
+  color: var(--color-text-secondary);
+}
+
+.token-strip__price-sign {
+  margin-inline-end: 2px;
+}
+
+.token-strip__price [data-trend='up'] {
+  color: var(--color-success);
+}
+
+.token-strip__price [data-trend='down'] {
+  color: var(--color-danger);
+}
+
+/* K-line (granularity tabs after Binance; 1m/5m/15m marked "syncing"; unframed
+   inside the card) */
+.candle-chart {
+  display: grid;
+  /* Column track minmax(0,1fr): once the chart container is in flow, the canvas's intrinsic width
+    pushes minimum width along the content chain,
+    so when the viewport narrows the container can't shrink and ResizeObserver gets no event (canvas
+    stuck at the last width → horizontal overflow);
+    a shrinkable track + removing the plot's automatic min width lets shrinking actually propagate
+    (companion to the mobile legend moved out of the canvas) */
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: var(--space-2);
+  min-block-size: 0;
+}
+
+/* Price + CA + granularity buttons on one row: price → CA right next to
+   it, granularity buttons flush right */
+.candle-chart__bar,
+.candle-chart__row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  flex-wrap: wrap;
+}
+
+/* Arrangement: CA sits right after the price on the left, the
+   granularity group rides flush right via its own auto margin; no auto-centering — a centered
+   CA orphans onto its own wrapped line when the bar runs out of width */
+.candle-chart__granularity {
+  margin-inline-start: auto;
+}
+@media (min-width: 1274px) {
+  .candle-chart__bar {
+    flex-wrap: nowrap;
+  }
+
+  .candle-chart__row {
+    display: contents;
+  }
+
+  .candle-chart__row > .token-strip__price {
+    flex: 1 1 0;
+  }
+
+  .candle-chart__row > .token-strip__copy {
+    flex: 0 0 auto;
+  }
+
+  .candle-chart__granularity {
+    flex: 1 1 0;
+    justify-content: flex-end;
+    margin-inline-start: 0;
+  }
+}
+
+/* Plot area elastically absorbs height (when the two cards are equal height the K-line fills
+   vertically, min 240 preserves proportions);
+   legend = OHLC/Vol/MA hover readouts (isomorphic to DexScreener), holder = Lightweight Charts
+   container */
+.candle-chart__plot {
+  position: relative;
+  min-inline-size: 0;
+  min-block-size: 240px;
+}
+
+.candle-chart__holder {
+  position: absolute;
+  inset: 0;
+}
+
+.candle-chart__legend {
+  position: absolute;
+  inset-block-start: 0px;
+  inset-inline-start: 4px;
+  z-index: 1;
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-2);
+  pointer-events: none;
+  font-family: var(--font-data);
+  font-variant-numeric: tabular-nums;
+  font-size: 11px;
+  color: var(--color-text-secondary);
+}
+
+.candle-chart__legend b {
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-text);
+}
+
+.candle-chart__legend i {
+  font-style: normal;
+  color: var(--color-text);
+}
+
+.candle-chart__legend i[data-trend='up'] {
+  color: var(--color-success);
+}
+
+.candle-chart__legend i[data-trend='down'] {
+  color: var(--color-danger);
+}
+
+.candle-chart__legend .candle-chart__ma--0 i {
+  color: var(--or-cyan);
+}
+
+.candle-chart__legend .candle-chart__ma--1 i {
+  color: var(--accent-echo);
+}
+
+.candle-chart__legend .candle-chart__ma--2 i {
+  color: var(--color-text-secondary);
+}
+
+@media (max-width: 48rem) {
+  .candle-chart__plot {
+    display: flex;
+    flex-direction: column;
+    min-block-size: 320px;
+  }
+
+  .candle-chart__legend {
+    position: static;
+    margin-block-end: var(--space-1);
+  }
+
+  .candle-chart__holder {
+    position: relative;
+    inset: auto;
+    flex: 1;
+    min-block-size: 0;
+  }
+}
+
+.candle-chart__granularity[data-slot='toggle-group'] {
+  gap: 2px;
+}
+
+.candle-chart__granularity [data-slot='toggle-group-item'] {
+  min-block-size: 28px;
+  padding-inline: var(--space-1);
+  font-family: var(--font-data);
+}
+
+.candle-chart__granularity [data-slot='toggle-group-item'][data-pressed] {
+  color: var(--accent-primary);
+  box-shadow: inset 0 -2px 0 var(--accent-primary);
+}
+
+.candle-chart__empty {
+  display: grid;
+  place-items: center;
+  min-block-size: 240px;
+  color: var(--color-text-secondary);
+}
+
+.swap-panel__head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding-block-end: var(--space-1);
+}
+
+.swap-panel__head h2 {
+  margin: 0;
+  font-family: var(--font-body);
+  font-size: var(--text-title);
+  font-weight: var(--font-weight-medium);
+  color: var(--color-text-secondary);
+  letter-spacing: 0.015em;
+}
+
+/* Token chip (input/output side tokens clickable to open the selection dialog) — ghost
+   bordered button:
+   resting cold-gray border, turns cyan on hover/focus (same language as the settings gear), arrow
+   hints clickability */
+.swap-panel__token--select {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--color-border);
+  background: transparent;
+  color: var(--color-text);
+  font: inherit;
+  cursor: pointer;
+  transition:
+    border-color var(--motion-fast) var(--ease-out),
+    color var(--motion-fast) var(--ease-out);
+}
+
+.swap-panel__token--select:hover,
+.swap-panel__token--select:focus-visible {
+  border-color: var(--or-cyan);
+  color: var(--or-cyan);
+}
+
+/* Direction flip: borderless bare symbol, line-masked by a same-color-as-card background; resting
+   gray (avoiding an all-cyan screen), turns cyan + 180° only on hover/focus */
+.swap-panel__flip {
+  justify-self: center;
+  margin-block: calc(-1 * var(--space-1));
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-1);
+  border: 0;
+  background: var(--color-surface);
+  color: var(--color-text-secondary);
+  position: relative;
+  z-index: 1;
+  transition:
+    color var(--motion-fast) var(--ease-out),
+    transform var(--motion-base) var(--ease-out);
+}
+
+.swap-panel__flip:hover,
+.swap-panel__flip:focus-visible {
+  color: var(--or-cyan);
+  transform: rotate(180deg);
+}
+
+/* Rate row inversion: value + flip button on one row (shared by Swap/Mint POL); button = cyan
+   functional-signal ghost icon. The rate row never folds: label + rate + flip stay on one
+   line (the ≤640px wrap fallback is lifted for this row) — the value ellipsizes at the tail
+   instead of wrapping to a second line */
+.swap-panel__rate {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  flex: 1;
+  min-inline-size: 0;
+  justify-content: flex-end;
+}
+
+.swap-panel__rate [data-numeric] {
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.swap-panel__rate-flip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2px;
+  border: 0;
+  background: transparent;
+  color: var(--or-cyan);
+  cursor: pointer;
+}
+
+.swap-panel__rate-flip:hover:not(:disabled) {
+  color: var(--color-text);
+}
+
+/* Flash rate value: the short-symbol composite (1 YT ≈ N POL (≈ $X)) fits one line; the
+   clamp stays as burst defense at extreme scales. */
+.swap-panel__rate-value {
+  display: block;
+  min-inline-size: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* ── Verse share dialog ─────────────────────────────────────────────
+   1:1 with the information hierarchy of jasonrale/Outrun-Frontend memeverse-social-share:
+   title row (magenta-echo gift graphic + info rebate explanation) / project card (monogram thumb
+   slot + symbol
+   large type + name + two-line-clamped description + JOIN US magenta badge) / bottom two buttons
+   (Copy link = yellow primary
+   CTA, Share on X = neutral outline — one primary CTA per viewport). Visuals reskinned to the token
+   system:
+   the reference's purple-pink-blue gradient and rounded pills do not enter this site */
+.verse-share-pop {
+  /* 460 tier: at the 420 tier the project card's meta column got squeezed to
+    183px by the 40% thumb; widened to let the right column breathe */
+  max-inline-size: min(460px, 94vw);
+}
+
+.verse-share-card__title {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+/* Gift graphic = the hint glyph itself: doubles as the tooltip trigger for
+   the rebate explanation
+   (info symbol retired); color = stage primary color (data-stage hangs on
+   DialogContent,
+   the dialog portal holds its own --stage-color via the shared stage group); hover brightening same
+   as the hero button */
+.verse-share-card__gift {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-1);
+  border: 0;
+  background: transparent;
+  /* fallback = magenta (the pre-stage-color brand color): when data-stage has no source (e.g. stale
+    HMR DOM),
+    var() fails and falls back to inherited white — this floor guarantees the color is never white in
+    any context */
+  color: var(--stage-color, var(--accent-echo));
+}
+
+.verse-share-card__gift:hover {
+  color: color-mix(in srgb, var(--stage-color, var(--accent-echo)) 72%, var(--color-text));
+}
+
+/* Project card = quiet recessed plate: a
+   magazine pull-quote-style content container —
+   inset solid fill + hairline border, no chamfer, no pseudo-elements, exits the material group
+   (a "box-in-box
+   dual material" would be the root of this dialog's clutter). The dialog's visual expression
+   collapses into a single ambient lamp on the shell
+   (see the scope rule below): a single-material panel + smooth two-color light, zero competition
+   from the inner card */
+.verse-share-card {
+  display: flex;
+  gap: var(--space-4);
+  /* stretch: thumb height = right column height (the square's side
+    follows the text area's height,
+    eliminating the blank below the thumb); width derived from height via aspect-ratio */
+  align-items: stretch;
+  padding: var(--space-4);
+  /* Premium dark trio (tokenized after studying Linear/Vercel recipes):
+    (1) low-intensity vertical gradient inside the panel (raised → surface mixed 12% toward the deep
+        magenta tier — the bottom echoes the shell ambient lamp's hue, no banding or light
+        pollution); (2) gradient border (border-strong on top, border below,
+        the double background-clip technique); (3) lit top edge 1px (--scanline-white token) */
+  border: 1px solid transparent;
+  background:
+    linear-gradient(
+        180deg,
+        var(--color-surface-raised),
+        color-mix(in srgb, var(--color-surface) 88%, var(--logo-magenta-dark) 12%)
+      )
+      padding-box,
+    linear-gradient(180deg, var(--color-border-strong), var(--color-border)) border-box;
+  box-shadow: inset 0 1px 0 var(--scanline-white);
+}
+
+.verse-share-card__thumb {
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  align-self: stretch;
+  aspect-ratio: 1;
+  background: linear-gradient(160deg, var(--color-surface-raised), var(--color-surface-inset) 80%);
+  border: 1px solid var(--color-border);
+  box-shadow: inset 0 1px 0 var(--scanline-white);
+  color: var(--color-text-secondary);
+  font-family: var(--font-display);
+  font-size: var(--text-xl);
+  font-weight: var(--font-weight-semibold);
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
+.verse-share-card__meta {
+  display: grid;
+  gap: var(--space-2);
+  min-inline-size: 0;
+}
+
+/* Brand wordmark finished asset (no recolor/stretch/crop): kicker slot 96px wide (~88% of the
+   108.8px topbar wordmark),
+   letter logo (not the symbol) */
+.verse-share-card__logo {
+  display: block;
+  inline-size: var(--space-9);
+  block-size: auto;
+}
+
+/* symbol + name on one row: baseline-aligned, name's bottom edge flush with the
+   symbol's;
+   flex-wrap fallback: when the meta column lacks the minimum width for one row, the name wraps below
+   the symbol (wraps inside the card,
+   must not push past the card edge) — at the 460 tier meta = 198px, already zero-margin critical for
+   an SWHL-grade name */
+.verse-share-card__idrow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-3);
+  min-inline-size: 0;
+}
+
+.verse-share-card__symbol {
+  font-family: var(--font-display);
+  font-size: var(--text-xl);
+  font-weight: var(--font-weight-bold);
+  letter-spacing: 0.015em;
+  /* Magenta 0.06em offset echo: the Logo "misregistered backing plate" language applied at text
+    level (same as .empty-state h1,
+    the 28px tier ≈1.7px lands within the 1–2px contract; hard-offset duplicate, not a glow) */
+  text-shadow: var(--echo-magenta);
+}
+
+.verse-share-card__name {
+  font-style: normal;
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-text-secondary);
+}
+
+/* Same field as the hero description, same authoring: keep the paragraph breaks and let the
+   two-line clamp cap the card (share surfaces stay compact, the hero is the reading surface) */
+.verse-share-card__desc {
+  margin: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+  color: var(--color-text-secondary);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+/* JOIN US pill: magenta-echo badge layer (chrome badges are exempt from the layered
+   jurisdiction);
+   tinted fill one tier up */
+.verse-share-card__cta {
+  justify-self: start;
+  padding: var(--space-1) var(--space-3);
+  border: 1px solid color-mix(in srgb, var(--accent-echo) 45%, transparent);
+  background: color-mix(in srgb, var(--accent-echo) 12%, transparent);
+  font-size: var(--text-xs);
+  font-weight: var(--font-weight-semibold);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--accent-echo);
+}
+@media (max-width: 30rem) {
+  .verse-share-card {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    grid-template-areas:
+      'thumb logo'
+      'thumb idrow'
+      'desc desc'
+      'cta cta';
+    column-gap: var(--space-4);
+    row-gap: var(--space-2);
+    align-items: center;
+  }
+
+  .verse-share-card__meta {
+    display: contents;
+  }
+
+  .verse-share-card__thumb {
+    grid-area: thumb;
+    /* Overrides the base stretch: when idrow wraps onto two lines the right column exceeds 96px;
+      without this the thumb would stretch into a vertical rectangle */
+    align-self: center;
+    inline-size: var(--space-9);
+  }
+
+  .verse-share-card__logo {
+    grid-area: logo;
+  }
+
+  .verse-share-card__idrow {
+    grid-area: idrow;
+  }
+
+  .verse-share-card__desc {
+    grid-area: desc;
+  }
+
+  .verse-share-card__cta {
+    grid-area: cta;
+  }
+}
+
+.verse-share-card__actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-2);
+}
+
+.verse-share-card__actions [data-slot='button'] {
+  justify-content: center;
+}
+
+.verse-share-card__x svg {
+  /* Brand icon at lucide's spec to avoid baseline misalignment */
+  inline-size: var(--space-4);
+}
+
+/* Section label (Supply): same language as the field head row */
+.pol-mint__label {
+  margin-block-end: calc(-1 * var(--space-2));
+  color: var(--color-text-secondary);
+  font-size: var(--text-xs, 0.75rem);
+}
+/* Search row: the input uses the global bridge skin (!important), icon overlaid on top (same
+   precedent as .create-suffix) */
+.token-select__search {
+  position: relative;
+}
+
+.token-select__search [data-slot='input'] {
+  /* Room for the icon = left offset space-3 + icon 14px + breathing room space-3 (38px total);
+    do not use var(--space-8) — that tier at this scale = 64px, which would leave a gap more than
+    twice as wide between icon and text */
+  padding-inline-start: calc(2 * var(--space-3) + 14px) !important;
+}
+
+.token-select__search > svg {
+  position: absolute;
+  inset-block-start: 50%;
+  inset-inline-start: var(--space-3);
+  transform: translateY(-50%);
+  color: var(--color-text-tertiary);
+  pointer-events: none;
+}
+
+.token-select__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: var(--space-1);
+  max-block-size: min(320px, 50vh);
+  overflow-y: auto;
+}
+
+.token-select__row {
+  /* Fill the row width: a button's default shrink-to-content would break the 1fr middle column and
+    pack the balance against the symbol */
+  inline-size: 100%;
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-2);
+  text-align: start;
+  border: 1px solid transparent;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.token-select__row:hover,
+.token-select__row:focus-visible {
+  border-color: var(--or-cyan);
+}
+
+/* The selected row carries the hover treatment the moment the dialog opens (the current pick
+   reads at a glance) and yields it only when the pointer/keyboard focus lands on ANOTHER row
+   — hovering the selected row itself changes nothing (its own hover paints the same cyan) */
+.token-select__row[data-selected='true'] {
+  border-color: var(--or-cyan);
+}
+
+.token-select__list:has(
+    .token-select__row:hover:not([data-selected='true']),
+    .token-select__row:focus-visible:not([data-selected='true'])
+  )
+  .token-select__row[data-selected='true'] {
+  border-color: transparent;
+}
+
+/* Unwired pair rows (onchain builds): listed but not pickable — muted, no hover invitation */
+.token-select__row[data-unavailable='true'],
+.token-select__row[data-unavailable='true']:hover,
+.token-select__row[data-unavailable='true']:focus-visible {
+  border-color: var(--color-border);
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.token-select__row[data-selected='true'] strong {
+  color: var(--or-cyan);
+}
+
+.token-select__id {
+  display: grid;
+  gap: 2px;
+  min-inline-size: 0;
+}
+
+.token-select__id span {
+  color: var(--color-text-secondary);
+  font-size: 12px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.token-select__balance {
+  font-family: var(--font-data);
+  font-variant-numeric: tabular-nums;
+}
+
+.token-select__empty {
+  margin: 0;
+  padding: var(--space-3);
+  color: var(--color-text-secondary);
+  text-align: center;
+}
+
+/* Panel title bar (the four-tab card panels have no ax-echo-bar signature line,
+   body face only)
+   Body 16px/500/text-secondary — not display 600, which on CJK reads as a heavy block */
+.panel-title {
+  margin: 0;
+  padding-block-end: var(--space-2);
+  font-family: var(--font-body);
+  font-size: var(--text-base);
+  font-weight: var(--font-weight-medium);
+  color: var(--color-text-secondary);
+  letter-spacing: 0.02em;
+}
+
+.panel-subtitle {
+  margin: 0 0 var(--space-2);
+  color: var(--color-text-secondary);
+  font-size: 12px;
+  font-weight: var(--font-weight-semibold);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+/* KPI chips (KPI-band language: 12px diagonal double chamfer + divider-separated cells)
+   — used by each tab's overview stats row (Liquidity TVL/volume, POL valuation, Vault readouts, DAO
+   counts)
+   — chips evenly fill the row (content-width left packing leaves a blank right half)
+   — no top-edge cyan inset light — stacked with the border on the same side as
+   a double stroke, anti-aliasing
+   on non-integer DPR smeared it into 2-3 cyan bands (edge looked thick and bright); single stroke
+   per side */
+.liquidity-panel__overview,
+.vault-panel__stats,
+.dao-panel__stats,
+.cycle-card__stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(108px, 1fr));
+  gap: var(--space-2);
+}
+
+.liquidity-panel__overview > div,
+.vault-panel__stats > div,
+.dao-panel__stats > div,
+.cycle-card__stats > div {
+  display: grid;
+  gap: 2px;
+  justify-items: start;
+  min-inline-size: 108px;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-border-signal);
+  background: var(--color-surface-inset);
+  clip-path: var(--clip-chamfer-card);
+}
+
+.liquidity-panel__overview dt,
+.vault-panel__stats dt,
+.dao-panel__stats dt,
+.cycle-card__stats dt {
+  color: var(--color-text-secondary);
+  font-size: var(--text-xs);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.liquidity-panel__overview dd,
+.vault-panel__stats dd,
+.dao-panel__stats dd,
+.cycle-card__stats dd {
+  /* KPI counts site-wide pinned to one tier --text-md (same source as .pf-kpi strong, no 15/18
+    coexistence) */
+  font-size: var(--text-md);
+  font-family: var(--font-data);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Yield Vault overview / DAO overview + cycle card values slightly shrunk to 16px:
+   these three are exceptions to the site-wide "pinned one tier" KPI count tier,
+   normalized with each one's mobile hairline-row dd 16) */
+.vault-panel__stats dd,
+.dao-panel__stats dd,
+.cycle-card__stats dd {
+  font-size: var(--text-base);
+}
+
+.liquidity-panel {
+  display: grid;
+  gap: var(--space-4);
+}
+
+/* Title bottom margin zeroed: panel-title's built-in 8px bottom padding stacked on the grid gap
+   made the title 16px from the overview chips above and 24px from the pool cards below —
+   asymmetric; zeroed it's 16px both ways
+   (same precedent as the vault/dao header rows' .panel-title bottom margin zeroed) */
+.liquidity-panel .panel-title {
+  padding-block-end: 0;
+}
+
+/* The two overview chips split the row evenly (otherwise a large blank right half);
+   hero-band padding/gap: the four-pool total is the tab's headline readout —
+   the shared chip base (8px/2px) leaves a full-width band feeling hollow */
+.liquidity-panel__overview > div {
+  flex: 1 1 0;
+  gap: var(--space-1);
+  padding-block: var(--space-3);
+}
+
+/* Hero readout steps up to the KPI readout tier (foundations --text-num-lg);
+   the site-wide 18px KPI pin stays the other tabs' caliber (vault/dao precedent
+   of per-panel exceptions) */
+.liquidity-panel__overview dd {
+  font-family: var(--font-num);
+  font-size: var(--text-num-lg);
+  font-variant-numeric: tabular-nums;
+}
+
+.liquidity-panel__pools {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3);
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+/* Pool card = two compact rows (~105px tall; a three-section vertical layout runs ~179px, too large
+   for the row):
+   head row = glyph plate ⇢ pair ⇢ APR inline readout; second row = TVL/24h volume stacked cells (KPI grammar) ⇢
+   equal-width dual buttons at right.
+   Also avoids three layout ailments: stat cells are not squeezed into wrapping (APR moved to the head row so only two cells remain), the four cards are always
+   equal height,
+   dual buttons equal width (1fr tracks take the wider); ≤640px three sections stack vertically (the
+   two-row horizontal ~341px inner width doesn't fit).
+   Geometry joins the KPI/feature-card family: 12px double-diagonal chamfer (was a single 8px
+   top-right corner — one-off corner grammar next to the pol-card and the overview chips);
+   padding evens out to space-4 so the hairline head row breathes */
+.pool-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  /* Two-row base: the my-liquidity track is only minted when the row actually renders
+     (client-side, positions only) — an always-present empty `mine` area would still
+     contribute its two surrounding row-gaps to every positionless card */
+  grid-template-areas:
+    'head head'
+    'stats actions';
+  column-gap: var(--space-3);
+  row-gap: var(--space-2);
+  padding: var(--space-4);
+  border: 1px solid var(--color-border);
+  background-color: var(--color-surface-inset);
+  clip-path: var(--clip-chamfer-card);
+  transition:
+    background-color var(--motion-fast) var(--ease-out),
+    border-color var(--motion-fast) var(--ease-out);
+}
+
+.pool-card:hover {
+  border-color: var(--color-border-signal);
+  background-color: var(--color-surface-raised);
+}
+
+/* Head row: glyph plate + pair left, APR decision readout inline right (LP's first-look metric; same 16px,
+   hierarchy by font size/position not weight); hairline under the row structures the sparse state
+   (live verses render TVL alone — without it the card reads as two floating rows; cycle-card
+   head-row hairline precedent); wrap is the narrow-card fallback (≤350px inner: APR drops a line,
+   the pair never breaks — see __pair) */
+.pool-card__head {
+  grid-area: head;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-3);
+  padding-block-end: var(--space-2);
+  border-block-end: 1px solid var(--color-border);
+}
+
+.pool-card__pair {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-family: var(--font-display);
+  font-size: var(--text-md);
+  font-weight: var(--font-weight-semibold);
+  letter-spacing: 0.03em;
+  /* Symbols never soft-wrap: inline-flex items shrink to min-content, and the
+     hyphen in PT-/POL- symbols is a break opportunity — 390px squeezed
+     PT-PEPE2/POL-PEPE2 into a four-line stack */
+  white-space: nowrap;
+}
+
+/* Dimmed pair separator: keeps the slash as punctuation, not a glyph peer */
+.pool-card__pair-sep {
+  color: var(--color-text-tertiary);
+}
+
+/* Pool-type letter plate (pol-glyph anatomy): identity hue keyed to the traded
+   derivative family via [data-pool] — the four cards were otherwise identical
+   boxes; main pool stays neutral (trades the memecoin itself, no assigned hue) */
+.pool-card__glyph {
+  display: inline-grid;
+  place-items: center;
+  min-inline-size: 38px;
+  padding-inline: var(--space-2);
+  block-size: 26px;
+  font-family: var(--font-data);
+  font-size: 11px;
+  font-weight: var(--font-weight-semibold);
+  letter-spacing: 0.08em;
+  color: var(--color-text-secondary);
+  /* text-shadow inherits: the pair symbol's misregistration echo would bleed
+     into these letter plates (they are not symbols) — pin it off here */
+  text-shadow: none;
+  border: 1px solid var(--color-border-strong);
+  background: color-mix(in srgb, var(--color-text-tertiary) 7%, transparent);
+  clip-path: var(--clip-chamfer);
+}
+
+.pool-card[data-pool='pol-uasset'] .pool-card__glyph {
+  color: var(--or-cyan);
+  border-color: var(--color-border-signal-strong);
+  background: color-mix(in srgb, var(--or-cyan) 6%, transparent);
+}
+
+.pool-card[data-pool='pt-uasset'] .pool-card__glyph {
+  color: var(--accent-primary);
+  border-color: var(--color-border-accent);
+  background: color-mix(in srgb, var(--accent-primary) 6%, transparent);
+}
+
+.pool-card[data-pool='pt-pol'] .pool-card__glyph {
+  color: var(--accent-echo);
+  border-color: color-mix(in srgb, var(--accent-echo) 36%, transparent);
+  background: color-mix(in srgb, var(--accent-echo) 6%, transparent);
+}
+
+/* Pair symbol misregistration echo (the letter plates are NOT symbols — they
+   keep their own rules above): per-pool identity hue, hard 1px chip tier —
+   main pool has no hue so it takes the only three-color echo; the duo token
+   self-scales with the text (0.08em ≈ 1.44px at this 18px tier) */
+.pool-card[data-pool='main'] .pool-card__pair {
+  text-shadow: var(--echo-duo);
+}
+
+.pool-card[data-pool='pol-uasset'] .pool-card__pair {
+  text-shadow: var(--echo-cyan);
+}
+
+.pool-card[data-pool='pt-uasset'] .pool-card__pair {
+  text-shadow: var(--echo-yellow);
+}
+
+.pool-card[data-pool='pt-pol'] .pool-card__pair {
+  text-shadow: var(--echo-magenta-px);
+}
+
+.pool-card__apr {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+}
+
+.pool-card__apr-label {
+  color: var(--color-text-tertiary);
+  font-size: var(--text-xs);
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.pool-card__apr-value {
+  font-family: var(--font-data);
+  font-variant-numeric: tabular-nums;
+  font-size: var(--text-base);
+  font-weight: var(--font-weight-regular);
+  white-space: nowrap;
+}
+
+/* 池/我的 face toggle (head-row right wing, renders only when the wallet holds this pool's
+   LP): a two-segment switch that flips the stats zone between the pool face (TVL/24h) and
+   the mine face (≈$ valuation/pool share) — both faces ride the same stat-cell anatomy, so
+   the switch never changes the card's geometry. Quiet functional-control language: hairline
+   group, cyan = the active signal (link/focus hue, not a CTA fill), segmented divider */
+.pool-card__face-toggle {
+  display: inline-flex;
+  border: 1px solid var(--color-border-strong);
+  background: color-mix(in srgb, var(--color-text-tertiary) 5%, transparent);
+  clip-path: var(--clip-chamfer);
+}
+
+.pool-card__face-opt {
+  min-block-size: 24px;
+  padding-inline: var(--space-2);
+  color: var(--color-text-tertiary);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.pool-card__face-opt + .pool-card__face-opt {
+  border-inline-start: 1px solid var(--color-border);
+}
+
+.pool-card__face-opt[data-active='true'] {
+  color: var(--or-cyan);
+  background: color-mix(in srgb, var(--or-cyan) 8%, transparent);
+}
+
+/* Second-row data: two cells natural width (not stretched — the right half is reserved for the dual
+   buttons), hairline divider between cells
+   (symmetric 12px on both sides of the line — asymmetric padding hugs the
+   left value's last stroke) */
+.pool-card__stats {
+  grid-area: stats;
+  display: flex;
+  gap: var(--space-3);
+  align-self: center;
+  margin: 0;
+}
+
+.pool-card__stats > div {
+  display: grid;
+  gap: var(--space-1);
+  min-inline-size: 0;
+}
+
+.pool-card__stats > div + div {
+  padding-inline-start: var(--space-3);
+  border-inline-start: 1px solid var(--color-border);
+}
+
+.pool-card__stats dt {
+  color: var(--color-text-tertiary);
+  font-size: var(--text-xs);
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.pool-card__stats dd {
+  margin: 0;
+  font-family: var(--font-data);
+  font-variant-numeric: tabular-nums;
+  /* 16px: the card's only always-on readout (live verses render TVL alone) —
+     14px read as a caption next to the 18px pair */
+  font-size: var(--text-base);
+  white-space: nowrap;
+}
+
+/* Pool card second-row right-wing actions: Add/Remove equal-width dual buttons (1fr dual tracks
+   take the wider, eliminating the 62/92 mismatch),
+   group flush to the row's end; height stays at the 32px mid tier */
+.pool-card__actions {
+  grid-area: actions;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2);
+  align-self: center;
+  margin-inline-start: auto;
+}
+
+/* Tokenization "split terminal" (terminal-grade finish)
+   Layout = POL asset card ⇢ dividing seam (Y split symbol) ⇢ PT/YT derivative cards; <1024px falls
+   back to single column, seam turns horizontal */
+.pol-panel {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.pol-panel__grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  gap: var(--space-2);
+  /* Both cards take their natural content height (forcing equal height
+    would stretch blank space inside a card,
+    e.g. after claiming the genesis YT the claim card disappears and the other side gets stretched);
+    the dividing seam still stretches full height */
+  align-items: start;
+}
+
+/* Dual cards: chamfered body (diagonal double chamfer = the KPI chip family) + cyan tinted border
+   (no top-edge cyan inset light: a double stroke stacked on the same side as
+   the border, smeared into bands on non-integer DPR) */
+.pol-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border: 1px solid var(--color-border-signal);
+  background: var(--color-surface-inset);
+  clip-path: var(--clip-chamfer-card);
+}
+
+/* Card head: letter plate + display-face symbol + corner tag */
+.pol-card__head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.pol-glyph {
+  display: inline-grid;
+  place-items: center;
+  inline-size: 38px;
+  block-size: 26px;
+  font-family: var(--font-data);
+  font-size: 11px;
+  font-weight: var(--font-weight-semibold);
+  letter-spacing: 0.08em;
+  color: var(--or-cyan);
+  border: 1px solid var(--color-border-signal-strong);
+  background: color-mix(in srgb, var(--or-cyan) 6%, transparent);
+  clip-path: var(--clip-chamfer);
+}
+
+.pol-glyph--pt {
+  /* PT = brand-yellow identity plate (one color per token: POL cyan/PT
+    yellow/YT magenta;
+    the yellow tinted border reuses the lifecycle card's --color-border-accent, not CTA yellow) */
+  color: var(--accent-primary);
+  border-color: var(--color-border-accent);
+  background: color-mix(in srgb, var(--accent-primary) 6%, transparent);
+}
+
+.pol-glyph--yt {
+  color: var(--accent-echo);
+  border-color: color-mix(in srgb, var(--accent-echo) 36%, transparent);
+  background: color-mix(in srgb, var(--accent-echo) 6%, transparent);
+}
+
+.pol-card__symbol {
+  font-family: var(--font-display);
+  font-size: var(--text-md);
+  letter-spacing: 0.03em;
+}
+
+.pol-card__tag {
+  margin-inline-start: auto;
+  padding: 2px var(--space-2);
+  color: var(--color-text-tertiary);
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  border: 1px solid var(--color-border);
+}
+
+/* Balance primary readout: 18px mono medium (--text-md) — 22px semibold
+   overpowered the card head; medium keeps the readout quiet next to it */
+.pol-label {
+  color: var(--color-text-secondary);
+  font-size: var(--text-xs);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.pol-card__balance {
+  display: grid;
+  gap: 2px;
+}
+
+.pol-card__amount {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-2);
+  font-family: var(--font-data);
+  font-variant-numeric: tabular-nums;
+  font-size: var(--text-md);
+  font-weight: var(--font-weight-medium);
+}
+
+/* Valuation trails the balance on the same line: one size smaller in
+   secondary color, the whole segment never wraps */
+.pol-card__est {
+  color: var(--color-text-tertiary);
+  font-family: var(--font-data);
+  font-variant-numeric: tabular-nums;
+  font-size: var(--text-sm);
+  font-weight: var(--font-weight-regular);
+  white-space: nowrap;
+}
+
+/* Market price ↔ nominal value gauge "deviation comparison": a comparison of two prices
+   (measure vs target, bullet-chart semantics), not a slider — the design language is a track
+   wholesale;
+   craft assets: raised-face instrument box (chamfered; no top-edge cyan inset light —
+   same-side double stroke smears into bands on non-integer DPR)
+   + primary/secondary dual readouts + KPI-chip-style Δ readout plate */
+.pol-gauge {
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+  background: var(--color-surface-raised);
+  clip-path: var(--clip-chamfer);
+}
+
+.pol-gauge__row {
+  display: flex;
+  align-items: end;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-3);
+  flex-wrap: wrap;
+}
+
+/* Legend = vertical stack (label row + value row): market = primary readout 16px, nominal =
+   secondary 14px, hierarchy is the design */
+.pol-gauge__legend {
+  display: grid;
+  gap: 2px;
+}
+
+.pol-gauge__legend-label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--color-text-secondary);
+  font-size: var(--text-xs);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+/* Label tick bar: same color and language as the value marks/datum */
+.pol-gauge__legend-label::before {
+  content: '';
+  inline-size: 3px;
+  block-size: 10px;
+  flex-shrink: 0;
+}
+
+.pol-gauge__legend--market .pol-gauge__legend-label::before {
+  background: var(--or-cyan);
+}
+
+.pol-gauge__legend--nominal .pol-gauge__legend-label::before {
+  background: var(--accent-echo);
+}
+
+.pol-gauge__value {
+  font-family: var(--font-data);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0;
+}
+
+.pol-gauge__value--market {
+  font-size: var(--text-base);
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-text);
+}
+
+/* Δ readout plate = KPI chip language (chamfer + cyan tinted border): dt micro-annotation on top,
+   trend-colored mono value below;
+   pinned to the row head's top-right, decoupled from geometry (even a small gap has room to
+   live) */
+.pol-gauge__readout {
+  display: grid;
+  justify-items: end;
+  gap: 2px;
+  padding: 5px var(--space-2) 4px;
+  border: 1px solid color-mix(in srgb, var(--or-cyan) 28%, var(--color-border));
+  background: var(--color-surface-raised);
+  clip-path: var(--clip-chamfer);
+}
+
+.pol-gauge__readout em {
+  font-style: normal;
+  font-size: var(--text-xs);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--color-text-secondary);
+}
+
+.pol-gauge__readout strong {
+  font-family: var(--font-data);
+  font-variant-numeric: tabular-nums;
+  font-size: var(--text-xs);
+  font-weight: var(--font-weight-semibold);
+}
+
+.pol-gauge__readout[data-trend='down'] strong {
+  color: var(--color-danger);
+}
+
+.pol-gauge__readout[data-trend='up'] strong {
+  color: var(--color-success);
+}
+
+/* Deviation-comparison axis (a comparison of two prices (measure vs
+   target, bullet-chart semantics),
+   not a slider): recessed scale groove + deviation bar (0 → market, the
+   ink of |Δ|) + market value mark (cyan) +
+   nominal datum (magenta baseline symbol, at 0). End labels −D%/0/+D% are the scale basis, no
+   anonymous graduations; out-of-range widens the domain and updates the end labels in step */
+.pol-gauge__axis {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  block-size: 40px;
+}
+
+.pol-gauge__scale {
+  margin-block-start: auto;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  font-family: var(--font-data);
+  font-variant-numeric: tabular-nums;
+  font-size: 10px;
+  letter-spacing: 0.04em;
+  color: var(--color-text-tertiary);
+}
+
+.pol-gauge__scale > span:first-child {
+  justify-self: start;
+}
+
+.pol-gauge__scale > span:last-child {
+  justify-self: end;
+}
+
+.pol-gauge__axis::before {
+  content: '';
+  position: absolute;
+  inset-inline: 0;
+  top: 8px;
+  block-size: 8px;
+  background: var(--color-surface-inset);
+  border: 1px solid var(--color-border);
+  /* Recessed feel: dark inner line on the top edge suppressing light + slightly bright ridge on the
+    bottom edge */
+  box-shadow:
+    inset 0 1px 0 rgb(0 0 0 / 50%),
+    inset 0 -1px 0 color-mix(in srgb, white 6%, transparent);
+}
+
+/* Deviation bar: tinted fill between datum(0) and the market value mark — the ink of the gap, its
+   length always = |Δ| (small gap = short bar, structure never breaks);
+   always cyan (= market identity), trend color is carried only by the readout plate, avoiding two
+   colors shouting over each other */
+.pol-gauge__span {
+  position: absolute;
+  top: 9px;
+  block-size: 6px;
+  background: color-mix(in srgb, var(--or-cyan) 20%, transparent);
+}
+
+/* Market value mark 8×14 (a readout head, not a graspable slider thumb): cyan tinted chamfered
+   piece, midline on the groove's center */
+.pol-gauge__mark {
+  position: absolute;
+  top: 5px;
+  translate: -50% 0;
+  inline-size: 8px;
+  block-size: 14px;
+  background: color-mix(in srgb, var(--or-cyan) 16%, var(--color-surface-raised));
+  border: 1px solid color-mix(in srgb, var(--or-cyan) 48%, transparent);
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--or-cyan) 28%, transparent);
+  clip-path: polygon(2px 0, 100% 0, 100% calc(100% - 2px), calc(100% - 2px) 100%, 0 100%, 0 2px);
+}
+
+/* Nominal datum = cartographic baseline symbol (the target side of the comparison language, 0 =
+   parity): 1px vertical rod + 7px wide 1px serifs on both ends */
+.pol-gauge__datum {
+  position: absolute;
+  top: 3px;
+  translate: -50% 0;
+  inline-size: 1px;
+  block-size: 18px;
+  background: var(--accent-echo);
+}
+
+.pol-gauge__datum::before,
+.pol-gauge__datum::after {
+  content: '';
+  position: absolute;
+  inset-inline: -3px;
+  block-size: 1px;
+  background: var(--accent-echo);
+}
+
+.pol-gauge__datum::before {
+  top: 0;
+}
+
+.pol-gauge__datum::after {
+  bottom: 0;
+}
+
+/* Action area: pinned to the card bottom */
+.pol-card__actions {
+  margin-block-start: auto;
+  display: grid;
+  gap: var(--space-2);
+  padding-block-start: var(--space-3);
+  border-block-start: 1px solid var(--color-border);
+}
+
+.pol-card__btns {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+
+/* POL card action buttons equal-width, stretched full (terminal full-row buttons); the converter
+   row = direction symbol + equation + naturally-sized buttons */
+.pol-card__btns > button {
+  flex: 1 1 auto;
+}
+
+/* Dividing seam: hairline—Y split symbol—hairline, encoding POL→PT+YT */
+.pol-seam {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+  /* After the cards stopped being equal height the seam still stretches full height (covers the
+    two-card row height) */
+  align-self: stretch;
+}
+
+.pol-seam__line {
+  flex: 1;
+  inline-size: 1px;
+  background: var(--color-border-strong);
+}
+
+.pol-seam__glyph {
+  display: grid;
+  place-items: center;
+  inline-size: 28px;
+  block-size: 28px;
+  color: var(--or-cyan);
+  border: 1px solid var(--color-border-signal-strong);
+  background: var(--color-surface-inset);
+  clip-path: var(--clip-chamfer);
+}
+
+.pol-seam__glyph svg {
+  inline-size: 14px;
+  block-size: 14px;
+}
+
+/* PT/YT twin wells: full-width vertical stacking — side-by-side wells are only ~174px wide,
+   multi-leg readouts get forced to wrap, and bottom-pinned alignment stretches dead white space in
+   the short wells. Each well = raised-face instrument box
+   (surface-raised + hairline + diagonal double chamfer) stacked full-width vertically: identity head
+   + ledger rows (label left/legs right) +
+   dollar echo; wells = pure readout symmetry with no in-well buttons,
+   actions unified in a full-width area below the well group */
+.pol-twin {
+  display: grid;
+  gap: var(--space-3);
+}
+
+/* Equation bridge head: the mechanism equation promoted to the well group's head —
+   explains at a glance the two wells' USD equivalence and why the three actions exist,
+   pairing with the left seam's Y-shape as "symbol left, formula right"; ⊙ carries the splitNote
+   gloss */
+.pol-twin__equation {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  margin: 0;
+  color: var(--color-text-tertiary);
+  font-family: var(--font-data);
+  font-variant-numeric: tabular-nums;
+  font-size: var(--text-xs);
+  letter-spacing: 0.02em;
+}
+
+.pol-twin__well {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+  background: var(--color-surface-raised);
+  clip-path: var(--clip-chamfer);
+}
+
+/* Well group full-width action area: three buttons truly equal width — the
+   `> button` base rule is flex:1 1 auto
+   (content base width + shared leftover, so width varies with label length); equal width needs
+   flex-basis:0;
+   plus min-width:0 to remove the min-content floor of the long label (Flash Swap), otherwise its
+   minimum content width
+   breaks the even split (measured 117/113/113) */
+.pol-card[data-token='pt-yt'] .pol-card__btns > button {
+  flex: 1 1 0;
+  min-inline-size: 0;
+}
+
+/* locked bar: Flash Swap slightly wider than Split/Merge — equal thirds leave the longest label
+   visually cramped while the short labels float in padding; a mild flex-grow skew re-balances
+   without going full label-proportional; the unlocked bar (Redeem PT/YT) stays equal-width */
+.pol-card[data-token='pt-yt'] .pol-card__btns[data-stage='locked'] > button:first-child {
+  flex-grow: 1.6;
+}
+
+/* Well top-edge identity tick: PT = brand yellow / YT = magenta (magenta within the 1px echo control) —
+   badge color runs through for scannability;
+   the open-corner double chamfer naturally truncates the top line's left starting segment, forming
+   the "inset tick" shape */
+.pol-twin__well[data-token='pt'] {
+  border-block-start-color: color-mix(in srgb, var(--accent-primary) 55%, transparent);
+}
+
+.pol-twin__well[data-token='yt'] {
+  border-block-start-color: color-mix(in srgb, var(--accent-echo) 55%, transparent);
+}
+
+.pol-twin__head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.pol-twin__id {
+  display: grid;
+  gap: 2px;
+  min-inline-size: 0;
+}
+
+/* Head market column: price row aligns with the symbol row, Compare (market vs nominal Δ%) row
+   with the name row — same row heights + 2px gap as .pol-twin__id keeps the rows level;
+   right-anchored, price = the well head's co-primary readout */
+.pol-twin__market {
+  display: grid;
+  gap: 2px;
+  margin-inline-start: auto;
+  justify-items: end;
+}
+
+.pol-twin__price {
+  font-size: var(--text-sm);
+  color: var(--color-text);
+}
+
+.pol-twin__compare {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--space-1);
+  color: var(--color-text-tertiary);
+  font-size: var(--text-xs);
+}
+
+/* Δ% trend color: same success/danger pairing as the gauge readout and token-strip price */
+.pol-twin__compare [data-trend='up'] {
+  color: var(--color-success);
+}
+
+.pol-twin__compare [data-trend='down'] {
+  color: var(--color-danger);
+}
+
+.pol-twin__symbol {
+  font-family: var(--font-data);
+  font-size: var(--text-sm);
+}
+
+/* Symbol misregistration echo per token identity: PT = white glyphs + brand-yellow backing
+   plate, YT = white + magenta — the .verse-share-card__symbol backing-plate language at chip
+   scale; hard 1px offset keeps the 14px tier inside the 1–2px echo contract (0.06em here is
+   sub-pixel), no blur = registration fault, not glow */
+.pol-twin__well[data-token='pt'] .pol-twin__symbol {
+  text-shadow: var(--echo-yellow);
+}
+
+.pol-twin__well[data-token='yt'] .pol-twin__symbol {
+  text-shadow: var(--echo-magenta-px);
+}
+
+.pol-twin__desc {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--color-text-tertiary);
+  font-size: var(--text-xs);
+}
+
+/* Ledger row: label left, multiple legs right (quotation convention); 14px mono guarantees the
+   longest two-leg row fits on one line,
+   overlong leg groups wrap neatly at the right edge */
+.pol-twin__quote {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+}
+
+/* Ledger row label = nominal value + ⊙ (reuses the POL gauge legend language —
+   inline-flex + gap
+   carries the ⊙ spacing; the value returns to a pure number, the unit basis carried by the well
+   identity, one semantic center per line) */
+.pol-twin__quote .pol-label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.pol-twin__legs {
+  display: flex;
+  align-items: baseline;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+  font-family: var(--font-data);
+  font-variant-numeric: tabular-nums;
+  font-size: var(--text-sm);
+  font-weight: var(--font-weight-semibold);
+}
+
+/* Secondary leg (+ uAsset leg): same tier and color as the primary leg — the two legs are on an
+   equal-redemption basis
+   ("1 YT = how much Memecoin + how much uAsset"); no secondary-color one-tier-down
+   hierarchy */
+.pol-twin__leg-extra {
+  color: inherit;
+}
+
+/* Balance row: hairline top edge + label-left/value-right ledger convention (label takes
+   .pol-label's secondary gray; the value returns to the mono readout tier of .pol-twin__legs) */
+.pol-twin__balance {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+  padding-block-start: var(--space-2);
+  border-block-start: 1px solid var(--color-border);
+}
+
+.pol-twin__balance-value {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--space-1);
+  font-family: var(--font-data);
+  font-variant-numeric: tabular-nums;
+  font-size: var(--text-sm);
+  font-weight: var(--font-weight-semibold);
+}
+
+@media (max-width: 1023px) {
+  .pol-panel__grid {
+    grid-template-columns: 1fr;
+    gap: var(--space-3);
+  }
+
+  .pol-seam {
+    flex-direction: row;
+  }
+
+  .pol-seam__line {
+    flex: 1;
+    inline-size: auto;
+    block-size: 1px;
+  }
+}
+
+.vault-panel {
+  display: grid;
+  gap: var(--space-4);
+}
+
+/* Header rhythm aligned with DAO (the two cards' header spacing match):
+   head+stats moved into the __overview section (gap-3 same as .dao-overview),
+   panel top spacing space-4, see the [data-tab='vault'] override below */
+.vault-overview {
+  display: grid;
+  gap: var(--space-3);
+}
+
+/* Title row three-column paradigm shared by vault/dao: title left nowrap, contract address centered
+   15px, LIVE ON stacked block
+   right-aligned;
+   vault address has no prefix, dao address carries the "Governor:" prefix */
+.vault-panel__head,
+.dao-panel__head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.vault-panel__head .panel-title,
+.dao-panel__head .panel-title {
+  padding-block-end: 0;
+  white-space: nowrap;
+}
+
+/* Empty state: no contract address to sit in the center column, so the header keeps only
+   title + the deploy-target chain anchored right (two columns instead of three). */
+.vault-panel__head[data-pending],
+.dao-panel__head[data-pending] {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.vault-panel__head-vault,
+.dao-panel__head-governor {
+  justify-self: center;
+  font-size: 15px;
+}
+
+/* LIVE ON label stacked above the chain name (not inline),
+   two lines right-aligned, label font smaller (10px) */
+.vault-panel__head-live,
+.dao-panel__head-live {
+  justify-self: end;
+  text-align: end;
+}
+
+.vault-panel__head-live dt,
+.dao-panel__head-live dt {
+  color: var(--color-text-secondary);
+  font-size: 10px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.vault-panel__head-live dd,
+.dao-panel__head-live dd {
+  margin: 0;
+  font-size: 15px;
+}
+
+/* Total staked value = hoverable USD hint (dashed underline, same hint language as
+   .term-gloss): button semantics keep keyboard reach, the bubble uses the global
+   [data-slot='tooltip-content'] skin; hover/focus/open turns cyan.
+   The dash is a pseudo-element gradient, not text-decoration: the UA dash pattern restarts
+   per glyph run and reads as uneven; the gradient keeps one 4/4 rhythm across the value. */
+.vault-panel__stat-trigger {
+  --stat-hint-line: var(--color-text-tertiary);
+  position: relative;
+  padding: 0;
+  border: none;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-variant-numeric: inherit;
+}
+
+.vault-panel__stat-trigger::after {
+  content: '';
+  position: absolute;
+  inset-inline: 0;
+  inset-block-end: -2px;
+  block-size: 1px;
+  background-image: repeating-linear-gradient(
+    to right,
+    var(--stat-hint-line) 0 4px,
+    transparent 4px 8px
+  );
+}
+
+/* The site-wide button:enabled pointer rule outranks the class selector; the hint gesture
+   needs the trigger-specific selector (same fix as .fast-badge) */
+.vault-panel__stat-trigger[data-slot='tooltip-trigger'] {
+  cursor: help;
+}
+
+.vault-panel__stat-trigger:hover,
+.vault-panel__stat-trigger:focus-visible,
+.vault-panel__stat-trigger[data-popup-open] {
+  --stat-hint-line: var(--or-cyan);
+  color: var(--or-cyan);
+}
+
+/* Staking APR window switch: the KPI label itself is the menu trigger (caret marks it), so the
+   chip keeps one voice with the other stats; the popup reuses the locale-menu surface family */
+.vault-apr__trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 0;
+  border: none;
+  background: none;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  transition: color var(--motion-fast) var(--ease-out);
+}
+
+.vault-apr__trigger:hover,
+.vault-apr__trigger:focus-visible,
+.vault-apr__trigger[data-popup-open] {
+  color: var(--or-cyan);
+}
+
+.vault-apr__trigger svg[data-size='14'] {
+  transition: rotate var(--motion-fast) var(--ease-out);
+}
+
+.vault-apr__trigger[data-popup-open] svg[data-size='14'] {
+  rotate: 180deg;
+}
+
+.vault-apr__content {
+  min-inline-size: 8.5rem;
+  padding: var(--space-1);
+  border: 1px solid var(--color-border-signal-strong);
+  background: var(--color-surface-navigation);
+  box-shadow: var(--shadow-header);
+  font-family: var(--font-body);
+}
+
+.vault-apr__item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  min-block-size: calc(var(--control-height) - var(--space-2));
+  padding-inline: var(--space-3);
+  color: var(--color-text);
+  font-family: var(--font-data);
+  font-size: var(--text-sm);
+  cursor: pointer;
+}
+
+.vault-apr__item:hover,
+.vault-apr__item[data-highlighted] {
+  background: var(--color-surface-inset);
+  outline: 1px solid var(--or-cyan);
+  outline-offset: -1px;
+}
+
+.vault-apr__item[data-selected='true'] {
+  color: var(--or-cyan);
+}
+
+@media (max-width: 30rem) {
+  .vault-panel__head,
+  .dao-panel__head {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: var(--space-2) var(--space-3);
+  }
+
+  .vault-panel__head-vault,
+  .dao-panel__head-governor {
+    justify-self: end;
+    text-align: end;
+  }
+
+  .vault-panel__head-live,
+  .dao-panel__head-live {
+    grid-column: 1 / -1;
+    justify-self: start;
+    text-align: start;
+  }
+}
+
+/* Redemption status lists (folded into the action card's tabs —
+   Pending tab = waiting entries with a per-second countdown, Withdraw head = Ready to Withdraw
+   badge).
+   Row = left block (amount mono + date secondary) and right block status:
+   waiting = yellow plain-text countdown (borderless per the demo); matured = success-bordered badge.
+   The Pending list caps at four rows and scrolls in place (site scrollbars are hidden by design,
+   so the status head's count is the overflow affordance) */
+.vault-card__list {
+  /* Status rows sit one 8px-grid step above the table grade: the two-line block + status
+     line need the extra breathing room */
+  --status-row-height: calc(var(--row-height) + var(--space-1));
+  display: grid;
+  gap: var(--space-1);
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.vault-card__list--scroll {
+  max-block-size: calc(var(--status-row-height) * 4 + var(--space-1) * 3);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.vault-card__status-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2);
+  margin-block-end: var(--space-2);
+}
+
+/* panel-subtitle ships an 8px bottom margin; the head row owns the spacing */
+.vault-card__status-head .panel-subtitle {
+  margin: 0;
+}
+
+.vault-card__status-count {
+  color: var(--color-text-secondary);
+  font-family: var(--font-data);
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.vault-card__list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  min-block-size: var(--status-row-height);
+  padding: var(--space-1) var(--space-3);
+  border: 1px solid var(--color-border);
+  background: var(--color-surface-inset);
+  transition:
+    background-color var(--motion-fast) var(--ease-out),
+    box-shadow var(--motion-fast) var(--ease-out);
+}
+
+.vault-card__list li:hover {
+  background: var(--color-surface-raised);
+  box-shadow: inset 2px 0 0 var(--or-cyan);
+}
+
+.vault-card__list-main {
+  display: grid;
+  gap: 2px;
+  min-inline-size: 0;
+  /* Two-line block; the 48px row floor absorbs the slack, so the scroll cap shows whole rows */
+  line-height: 1.35;
+}
+
+/* Amount = the row's primary readout, one tier below body (mono per the numeric rule) */
+.vault-card__list-main strong,
+.vault-card__list [data-numeric] {
+  font-family: var(--font-data);
+  font-variant-numeric: tabular-nums;
+}
+
+.vault-card__list-main strong {
+  /* One step under the body tier keeps the amount from dominating the two-line row */
+  font-size: calc(var(--text-sm) - 1px);
+  font-weight: var(--font-weight-semibold);
+}
+
+.vault-card__list-main span {
+  color: var(--color-text-secondary);
+  font-size: var(--text-xs);
+}
+
+.vault-card__list [data-state='waiting'] {
+  /* Status keeps its own line on the right: wrapping "remaining" onto a second line squeezes
+     the amount/date block instead of the countdown */
+  flex: none;
+  color: var(--color-warning);
+  font-size: var(--text-xs);
+  letter-spacing: 0.05em;
+  text-align: end;
+  white-space: nowrap;
+}
+
+.vault-card__list [data-state='ready'] {
+  flex: none;
+  padding: 1px var(--space-2);
+  border: 1px solid color-mix(in srgb, var(--color-success) 40%, transparent);
+  color: var(--color-success);
+  font-size: 11px;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+/* Yield Vault action card (demo.outrun.build/memeverse layout):
+   two columns (.vault-actions) — left column Stake permanent,
+   right column Redeem/Withdraw
+   tab switching; the single-card material tier unchanged (signal border + card chamfer; no cyan top
+   light — same-side double
+   stroke smears into bands on non-integer DPR); internal fields/details/CTA reuse the
+   .swap-panel__* primitives (in-card network chip removed, connecting a network = the header chain
+   selector as
+   the sole entry) */
+.vault-card {
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border: 1px solid var(--color-border-signal);
+  background: var(--color-surface-inset);
+  clip-path: var(--clip-chamfer-card);
+}
+
+.vault-card__bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+}
+
+/* Action card two columns: the three-tab single-card full width would stretch
+   the narrow swap-card primitives to ~1100px,
+   content sparse and stretched; Stake permanent left column + Redeem/Withdraw tab-switch
+   right column.
+   Column ratio/breakpoint follow the POL tab precedent (.pol-panel__grid, <1024px falls
+   back to single column; that grid now sits at 1:1, this group keeps 1.15:0.85 — the
+   Stake column is the content-heavy one);
+   the two cards keep natural heights, no forced equality */
+.vault-actions {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
+  gap: var(--space-4);
+  align-items: start;
+}
+
+/* Left column Stake card head = static label (non-interactive): replicates the right column
+   switcher's active-item look
+   (active-color text + 2px bottom indicator), height aligned to --control-height */
+.vault-card__bar-label {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: var(--control-height);
+  padding-inline: var(--space-2);
+  color: var(--accent-primary);
+  font-size: var(--text-sm, 0.875rem);
+  font-weight: var(--font-weight-medium);
+  box-shadow: inset 0 -2px 0 var(--accent-primary);
+}
+@media (max-width: 1023px) {
+  .vault-actions {
+    grid-template-columns: 1fr;
+    gap: var(--space-3);
+  }
+}
+
+.vault-actions__bar [data-slot='toggle-group-item'] {
+  min-block-size: var(--control-height);
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  color: var(--color-text-secondary) !important;
+}
+
+.vault-actions__bar [data-slot='toggle-group-item'][data-pressed] {
+  color: var(--accent-primary) !important;
+  box-shadow: inset 0 -2px 0 var(--accent-primary);
+}
+
+/* Cross-chain staking banner (connected chain ≠ governance chain + Stake): cyan = functional
+   signal, tinted border + a touch of cyan fill */
+.vault-card__banner {
+  display: grid;
+  gap: 2px;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid color-mix(in srgb, var(--or-cyan) 35%, transparent);
+  background: color-mix(in srgb, var(--or-cyan) 7%, var(--color-surface-inset));
+}
+
+.vault-card__banner-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+}
+
+.vault-card__banner-head svg {
+  color: var(--or-cyan);
+}
+
+.vault-card__banner-head strong {
+  font-size: var(--text-sm, 0.875rem);
+  letter-spacing: 0.02em;
+}
+
+.vault-card__banner-head span {
+  color: var(--color-text-secondary);
+  font-size: var(--text-xs, 0.75rem);
+}
+
+.vault-card__banner > p:last-child {
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-size: var(--text-xs, 0.75rem);
+}
+
+/* Delegate option inside the Details rows (folded into the detail rows, keeping the demo's
+   two-card rhythm) */
+.vault-card__delegate {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+
+.vault-actions__delegate-option {
+  padding: 2px var(--space-3);
+  border: 1px solid var(--color-border);
+  background: transparent;
+  color: var(--color-text-secondary);
+  font-size: var(--text-xs, 0.75rem);
+  cursor: pointer;
+}
+
+.vault-actions__delegate-option[data-selected='true'] {
+  border-color: var(--or-cyan);
+  color: var(--or-cyan);
+}
+
+/* DAO — three sections (overview/current/previous)
+   stacked full-width, cycle data switched from the
+   30px row-height hairline dl row list to a KPI chip grid (label above, value below);
+   buttons: Finalize moved up into the current section's head, Claim into the "claimable rewards"
+   chip, Tally merged into the overview's 4th chip.
+   Texture layering throughout: light/dark layering (cycle card surface /
+   chips inset / banner raised,
+   three tiers in place), cyan-border subtraction (read-only chips cold gray), type slope (banner 22px
+   KPI tier / Governor 13px /
+   labels three-level color / cycle number stat-meta 12px), chamfer unified (cycle card all single
+   top-right chamfer), head-row hairline,
+   spacing-group rhythm (overview gap-4, note hugging the banner 8px) — details in the comments at
+   each rule */
+.dao-panel {
+  display: grid;
+  gap: var(--space-4);
+}
+
+/* Yield Vault / DAO empty state: both contracts deploy with governance-chain settlement, so
+   the tab can render ahead of them. A quiet inset well (claim-center__empty frame language)
+   holds the tab footprint; the hollow cyan mark is a pending signal, not a live pulse. */
+.pending-deployment {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: var(--space-3);
+  min-block-size: calc(var(--space-8) * 2);
+  padding: var(--space-6) var(--space-5);
+  border: 1px solid var(--color-border);
+  background: var(--color-surface-inset);
+  text-align: center;
+  clip-path: var(--clip-chamfer-card-bevel);
+}
+
+.pending-deployment__status {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+  color: var(--color-text);
+  font-family: var(--font-data);
+  font-size: var(--text-sm);
+  font-weight: var(--font-weight-medium);
+  letter-spacing: var(--label-tracking);
+  text-transform: uppercase;
+}
+
+.outrun-site[lang='zh-CN'] .pending-deployment__status {
+  letter-spacing: normal;
+}
+
+.pending-deployment__mark {
+  inline-size: var(--space-2);
+  block-size: var(--space-2);
+  border: 1px solid var(--or-cyan);
+  rotate: 45deg;
+}
+
+.pending-deployment__note {
+  margin: 0;
+  max-inline-size: 48ch;
+  color: var(--color-text-secondary);
+  font-size: var(--text-base);
+  line-height: 1.6;
+  text-wrap: pretty;
+}
+
+.dao-overview {
+  display: grid;
+  gap: var(--space-3);
+}
+
+/* Texture refinement:
+   (1) Governor address = metadata, not a core readout; 14px lets the title own the head row
+   (2) Cyan-border subtraction — read-only chips demoted to cold-gray borders; cyan tinted reserved
+   for clickable detail chips (__hit)/banner/current card container
+   (3) Chip labels demoted to tertiary color, widening the "label dark, value bright" contrast
+   (the dao overview head row has no hairline — it reads superfluous; only the cycle card head row
+   keeps it) */
+.dao-panel__head-governor {
+  font-size: 14px;
+}
+
+.dao-panel__stats > div,
+.cycle-card__stats > div {
+  border-color: var(--color-border);
+}
+
+/* KPI chip cell content centered as a whole (DAO card, Liquidity
+   overview and Yield Vault overview alike) — labels/values horizontally centered;
+   the shared base's justify-items:start untouched,
+   text-align as a fallback centers wrapped text in narrow cells too;
+   padding keeps the shared base's space-2/space-3 (tighter vertical/horizontal padding reads too
+   tight); only centering landed */
+.liquidity-panel__overview > div,
+.vault-panel__stats > div,
+.dao-panel__stats > div,
+.cycle-card__stats > div {
+  justify-items: center;
+  text-align: center;
+}
+
+.cycle-card__stats > div.cycle-card__hit {
+  border-color: var(--color-border-signal);
+}
+
+.dao-panel__stats dt,
+.cycle-card__stats dt {
+  color: var(--color-text-tertiary);
+}
+
+/* Cycle number/date = metadata chip: value 15→12px, same tier as stat-sub (money chips keep 15px
+   primary/secondary) */
+.stat-meta {
+  font-size: 12px;
+}
+
+/* ⊙ bubble beside the Tally chip label (the note sits outside cell space) */
+.dao-panel__tally-label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+/* Cactus full logo (mark + wordmark side by side) — the official
+   CACTUS-black.svg
+   inlined, currentColor follows the button text color; the title is plain text without the logo.
+   At the xs button tier the logo is 14px (proportional to the smaller button) */
+.dao-panel__tally-logo {
+  block-size: 14px;
+  inline-size: auto;
+  /* Disabled-state button text color = tertiary (darker); the brand logo brightened to body text
+    color */
+  color: var(--color-text);
+}
+
+.stat-sub {
+  color: var(--color-text-secondary);
+  font-size: 11px;
+}
+
+/* Vote-count unit shares the mono numeral's type family (the original sans 11px mix read as two
+   systems) */
+.stat-unit {
+  color: var(--color-text-secondary);
+  font-family: var(--font-data);
+  font-size: 12px;
+}
+
+/* >>> dynamic glyph (cyan functional-signal badge; three chevrons flowing — hints a data-type
+   fund-detail entry,
+   not added to the primary-action button; params = a single SVG with three paths:
+   advance 9/character width 6 (stroke gap ~2.1px), rendered 19.25×11, chevron true height ~8.25px /
+   stroke 2,
+   butt/miter sharp corners; clickable detail = functional signal via --or-cyan (no magenta echo);
+   sits right-aligned on the dt title row */
+.dao-dots {
+  display: block;
+  margin-inline-start: auto;
+  inline-size: 19.25px;
+  block-size: 11px;
+  color: var(--or-cyan);
+}
+
+.dao-dots path {
+  animation: dao-dots-flow 1.2s infinite;
+}
+
+.dao-dots path:nth-of-type(2) {
+  animation-delay: 0.2s;
+}
+
+.dao-dots path:nth-of-type(3) {
+  animation-delay: 0.4s;
+}
+
+/* Detail-entry chip: the title row's label and >>> grouped and centered (all DAO card cells
+   centered —
+   not the "title row full width, label left / >>> right" two-end layout: under
+   shrink-to-fit dao-dots'
+   margin-inline-start:auto has no leftover space to consume, so it naturally centers with the group) */
+.cycle-card__hit > dt {
+  justify-self: center;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+/* Clickable chip (fund-detail entry): whole card clickable, hover lights the border; falls back to a
+   plain chip when no asset composition exists */
+.cycle-card__hit {
+  cursor: pointer;
+  transition: border-color var(--motion-fast) var(--ease-out);
+}
+
+.cycle-card__hit:hover {
+  border-color: var(--color-border-signal-strong);
+}
+
+/* DAO fund-detail dialog (after demo.outrun.build/memeverse/26: title + Total Value + asset rows;
+   hero readout band + allocation bars + entrance motion; dividers yield
+   to the allocation bars' rhythm) */
+.dao-fund-pop {
+  max-inline-size: min(420px, 92vw);
+  display: grid;
+  gap: var(--space-3);
+}
+
+/* Bottom edge pulled up to match the title's top gap, symmetric around the
+   breakdown list; +2px compensates the title's larger line-box half-leading
+   (17px title vs 12px note at lh 1.55) so the visual gaps read equal */
+.dao-fund-pop .pol-mint {
+  padding-block-end: calc(var(--space-4) + 2px);
+}
+
+/* Entrance: raised fade-in (transform auto-degrades under the global reduced-motion strategy) */
+.dao-fund-pop[data-slot='dialog-content'] {
+  transition:
+    opacity var(--motion-base) var(--ease-out),
+    transform var(--motion-base) var(--ease-out);
+}
+
+.dao-fund-pop[data-slot='dialog-content'][data-starting-style],
+.dao-fund-pop[data-slot='dialog-content'][data-ending-style] {
+  opacity: 0;
+  transform: translateY(8px) scale(0.985);
+}
+
+/* Total-value readout band: label + 20px mono large number + asset-count meta; the top-edge cyan
+   light seep echoes the card face's rainy-night material */
+.dao-fund-pop__hero {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--color-border-signal);
+  background:
+    linear-gradient(180deg, color-mix(in srgb, var(--or-cyan) 5%, transparent), transparent 62%),
+    var(--color-surface-inset);
+}
+
+.dao-fund-pop__hero-main {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.dao-fund-pop__hero-main span {
+  color: var(--color-text-secondary);
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.dao-fund-pop__hero-main strong {
+  font-family: var(--font-num);
+  /* 20px `--text-lg` large number */
+  font-size: var(--text-lg);
+  font-variant-numeric: tabular-nums;
+}
+
+.dao-fund-pop__hero-meta {
+  padding-block-end: 2px;
+  color: var(--color-text-secondary);
+  font-family: var(--font-data);
+  /* 12px token tier (above bare 11px) */
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.dao-fund-pop__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+}
+
+.dao-fund-pop__list li {
+  display: grid;
+  gap: var(--space-2);
+  padding-block: var(--space-2) var(--space-3);
+}
+
+.dao-fund-pop__list li:last-child {
+  padding-block-end: var(--space-1);
+}
+
+.dao-fund-pop__row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.dao-fund-pop__glyph {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  inline-size: 26px;
+  block-size: 26px;
+  border: 1px solid var(--color-border-signal);
+  background: var(--color-surface-inset);
+  color: var(--color-text-secondary);
+  font-family: var(--font-data);
+  font-size: 12px;
+  text-transform: uppercase;
+  clip-path: var(--clip-chamfer-card);
+}
+
+.dao-fund-pop__token {
+  display: grid;
+  gap: 2px;
+}
+
+.dao-fund-pop__token strong {
+  font-size: 13px;
+}
+
+.dao-fund-pop__token em,
+.dao-fund-pop__qty em {
+  font-style: normal;
+  color: var(--color-text-secondary);
+  font-size: 11px;
+}
+
+.dao-fund-pop__qty {
+  margin-inline-start: auto;
+  display: grid;
+  gap: 2px;
+  text-align: end;
+  font-family: var(--font-data);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Allocation bar: a 2px lightweight dialect of ProgressMeter's language (cyan-filled data bar);
+   the track starts aligned with the glyph badge column; the % readout is fixed-width right-aligned to
+   keep track tails flush */
+.dao-fund-pop__share {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding-inline-start: calc(26px + var(--space-3));
+}
+
+.dao-fund-pop__track {
+  flex: 1;
+  block-size: 2px;
+  background: var(--color-border);
+}
+
+.dao-fund-pop__share em {
+  font-style: normal;
+  min-inline-size: 32px;
+  text-align: end;
+  color: var(--color-text-secondary);
+  font-family: var(--font-data);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Allowlist basis footnote: details = the governance-registered token registry; unregistered assets
+   stay off the books */
+.dao-fund-pop__note {
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-size: 12px;
+}
+
+.stat-flag {
+  color: var(--or-cyan);
+  font-size: 11px;
+}
+
+/* Value + action button on one row inside the chip: Claim rewards and its
+   dollar value on the same row
+   (a vertical layout stretches the chip tall with oversized whitespace above/below); wraps
+   back to two rows when too narrow;
+   all DAO card cells centered — value and button centered as a group,
+   no space-between two-end layout */
+.stat-action {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+}
+
+/* In-chip action button compact tier: the global 40px control height would stretch the chip to 77px
+   (siblings 60px),
+   so within the chip's scope it shrinks to 28px/12px type — the site-level control height unchanged.
+   Note: the global [data-slot='button'] has min-block-size 40px !important; sm/xs h-28/h-24 are all
+   propped up — the compact tier must use a higher-priority !important to beat min-block-size.
+   Enter Cactus / Finalize buttons share this tier;
+   padding = sm's native px-2.5=10px; Claim keeps space-3;
+   Enter Cactus font size goes its own way at 15px = the same tier as the first three chips' dd
+   values, height still 28px;
+   this tier applies site-wide on the DAO basis: Liquidity pool card Add
+   Liquidity, POL card
+   Mint/Redeem, converter Split/Merge, Claim YT all join — in-card secondary actions
+   unified;
+   the primary CTA (swap-panel__cta yellow button 40px) and the vault tab tabs untouched;
+   28px is too small for large cards unconstrained by chips (POL terminal card,
+   pool cards) — a mid tier
+   32px (control-height−space-2) split out — in-chip (DAO/Claim) stays 28px */
+.stat-action [data-slot='button'],
+.dao-panel__tally [data-slot='button'],
+.cycle-card__settle [data-slot='button'] {
+  min-block-size: calc(var(--control-height) - var(--space-3)) !important;
+}
+
+/* In-card action mid tier 32px: large cards unconstrained by KPI chips (POL terminal card,
+   Liquidity pool card rows) —
+   28px reads small inside large cards; with the DAO chip 28px and the
+   primary CTA 40px
+   this makes three tiers: chip secondary 28 / large-card secondary 32 / primary action 40 */
+.pool-card [data-slot='button'],
+.pol-card__btns [data-slot='button'] {
+  min-block-size: calc(var(--control-height) - var(--space-2)) !important;
+}
+
+.cycle-card__settle [data-slot='button'] {
+  font-size: 12px !important;
+}
+
+/* Claim Rewards button 13px (the adjacent value stays
+   15px, preserving the hierarchy) */
+.stat-action [data-slot='button'] {
+  font-size: 13px !important;
+}
+
+/* Tally "enter" button type tier same as the KPI values in its row:
+   aligned to dao-panel__stats dd — var(--text-base)/regular weight/body white; no font-medium,
+   white overrides the outline skin's secondary gray (equal specificity to the
+   `[data-slot='button'][data-variant='outline']` baseline, later file order wins;
+   the hover power-up cyan is still taken over by the
+   `[data-slot='button'][data-variant='outline']:hover` rule) */
+.dao-panel__tally [data-slot='button'] {
+  font-size: var(--text-base) !important;
+  font-weight: var(--font-weight-regular) !important;
+  color: var(--color-text) !important;
+}
+
+.stat-action [data-slot='button'] {
+  padding-inline: var(--space-3) !important;
+}
+
+/* ⊙ bubble beside the claimable-rewards label: claimWindowNote folded into the bubble, outside
+   layout space
+   (tallyNote same paradigm; no panel-note copy at the card bottom); ⊙ 12px,
+   matching the dt type tier */
+.cycle-card__claim-label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.dao-panel__cycles {
+  display: grid;
+  gap: var(--space-4);
+}
+
+/* Container raised to surface (same tier as the panel base, border as the divider), chips stay inset
+   and read as "in-card wells" (an inset container would be
+   the same color as the chips with zero hierarchy);
+   chamfer unified: single top-right chamfer applies to all cycle cards (two corner grammars —
+   current chamfered/previous square — read as different objects),
+   current/previous identity carried by border color (cyan = in progress, gray = archived) */
+.cycle-card {
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
+  clip-path: var(--clip-chamfer-panel);
+}
+
+.cycle-card[data-current] {
+  border-color: var(--color-border-signal);
+}
+
+/* Cycle card head-row three-column paradigm (same as dao/vault head rows):
+   title left,
+   Incentivizer address centered, Finalize button right; no cycle-duration copy;
+   the previous card's head is title only (no date span), the
+   first column suffices */
+.cycle-card__head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  padding-block-end: var(--space-3);
+  border-block-end: 1px solid var(--color-border);
+}
+
+.cycle-card__head-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-2) var(--space-3);
+}
+
+/* Head-row vertical alignment: panel-subtitle ships with an 8px bottom margin, and grid
+   align-items:center centers the
+   margin box, so the title floats ~4px above the Incentivizer/Finalize midline — zeroed for
+   alignment
+   (the vault/dao head rows handle the same issue by zeroing panel-title's bottom
+   margin) */
+.cycle-card__head-meta .panel-subtitle {
+  margin: 0;
+  /* Title unified to 12px with the label tier (vault-actions' subtitle,
+    same base class, untouched) */
+  font-size: var(--text-xs);
+}
+
+.cycle-card__head-incentivizer {
+  grid-column: 2;
+  justify-self: center;
+  color: var(--color-text-secondary);
+}
+
+/* Incentivizer: label = panel-subtitle's same font tier (consistent with Current cycle incentive);
+   no mono on the parent (the address chip token-strip__copy carries its own
+   --font-data, unaffected) */
+.cycle-card__head-label {
+  font-size: 12px;
+  font-weight: var(--font-weight-semibold);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+/* Settlement window banner (the trigger-settlement button renders only when the cycle end time has
+   passed and
+   settlement hasn't happened): cyan tinted functional-signal strip (same anatomy as the vault
+   cross-chain banner — cyan = an actionable functional
+   signal); finalizeNote lives in the ⊙ bubble after the button, not the banner body, button placed
+   right;
+   title type slope follows the vault banner tier (14px) */
+.cycle-card__settle {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid color-mix(in srgb, var(--or-cyan) 35%, transparent);
+  background: color-mix(in srgb, var(--or-cyan) 7%, var(--color-surface-inset));
+}
+
+.cycle-card__settle-copy strong {
+  font-size: var(--text-sm);
+  letter-spacing: 0.02em;
+}
+
+/* Trigger-settlement button text = panel-subtitle's font tier (600/0.08em/uppercase, 12px) */
+.cycle-card__settle [data-slot='button'] {
+  font-weight: var(--font-weight-semibold);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+/* Cycle chips fixed 3 columns (reference page 2 rows × 3 columns), degrades on narrow screens;
+   ≤640px mobile tier merges into the hairline row language (see the "Verse detail page mobile
+   rework" DAO block at the end of the file) */
+.cycle-card__stats {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+/* Current-cycle claimable estimate banner (the reference page's same emphasis row): raised = the
+   brightest surface on the page, reserved for the money value */
+.cycle-card__banner {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  /* Vertical padding 10px (slightly reduced height; horizontal
+    untouched) */
+  padding: 10px var(--space-4);
+  border: 1px solid var(--color-border-signal-strong);
+  background: var(--color-surface-raised);
+  clip-path: var(--clip-chamfer-panel);
+}
+
+.cycle-card__banner span {
+  color: var(--color-text-secondary);
+  font-size: var(--text-xs);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.cycle-card__banner strong {
+  font-family: var(--font-data);
+  /* 16px, level with the chips' dd (emphasis carried by weight/band instead) */
+  font-size: 16px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* The note hugs the banner/stats area it explains (8px), not homogenized with section spacing */
+.cycle-card > .panel-note {
+  margin-block-start: calc(var(--space-2) - var(--space-3));
+}
+@media (max-width: 860px) {
+  .cycle-card__stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 1024px) {
+  /* .verse-desk deliberately absent: the desk keeps its two columns down to 54rem (wallet
+    side-panel squeeze; stacking at 1024px read as a breakage — see the 54rem block) */
+
+  .liquidity-panel__pools {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 640px) {
+  .pool-card {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas:
+      'head'
+      'stats'
+      'actions';
+    row-gap: var(--space-3);
+  }
+
+  .pool-card__actions {
+    margin-inline-start: 0;
+  }
+  .verse-identity {
+    gap: var(--space-2);
+  }
+
+  .verse-identity__titlerow {
+    flex-wrap: wrap;
+  }
+
+  /* No badge row left-anchor override: the container holds no stage badges; it holds
+     FastBadge + the share group — the top-right-corner semantics apply at all tiers, the base
+     margin-auto right push stays;
+     when wrapping, the share group hangs right with its line */
+  .threshold-panel {
+    padding: var(--space-4);
+  }
+
+  .threshold-panel__intro dl {
+    margin-block: var(--space-2) var(--space-3);
+  }
+
+  .threshold-panel__intro dl > div {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--space-3);
+    padding-block: var(--space-2);
+    border-block-start: 1px solid var(--color-border);
+  }
+
+  .threshold-panel__intro dd {
+    margin: 0;
+  }
+
+  .threshold-panel__meters {
+    gap: var(--space-4);
+    padding-block-start: var(--space-4);
+    border-block-start: 1px solid var(--color-border);
+  }
+  .stats-panel .verse-stats {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+    margin-block-start: var(--space-2);
+  }
+
+  .stats-panel .verse-stats > div {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3);
+    padding: var(--space-2) 0;
+    border-block-end: 1px solid var(--color-border);
+  }
+
+  .stats-panel .verse-stats > div:last-child {
+    border-block-end: 0;
+  }
+
+  .stats-panel .verse-stats dt {
+    font-size: var(--text-sm);
+  }
+
+  .stats-panel .verse-stats dd {
+    font-size: var(--text-base);
+  }
+
+  .trade-chart {
+    gap: var(--space-5);
+  }
+  .token-strip__price strong {
+    font-size: var(--text-num-lg);
+  }
+  .token-strip__symbol {
+    display: none;
+  }
+
+  .token-strip__chips {
+    /* .token-strip__row is a flex-wrap row: dl as a flex item shrinks to content width (188px) by
+      default,
+      this declaration forces it to claim the full row */
+    flex: 1 1 100%;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-2);
+  }
+
+  .token-strip__chips div {
+    display: grid;
+    gap: 2px;
+    align-content: center;
+    padding: var(--space-2) var(--space-3);
+  }
+
+  .token-strip__chips div:last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+  }
+
+  .token-strip__chips dt {
+    font-size: 11px;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+  }
+
+  .token-strip__chips dd {
+    font-size: var(--text-sm);
+  }
+  .candle-chart {
+    gap: var(--space-3);
+  }
+
+  .candle-chart__bar {
+    flex-wrap: wrap;
+    row-gap: var(--space-2);
+  }
+
+  .candle-chart__row {
+    flex-basis: 100%;
+    /* Price + CA on one line, adapting with width: at ≥~354px viewports
+      (content width ≥298px)
+      they naturally share the line; narrower, wrap falls back to CA on its own line — nowrap would
+      make 298px the whole card's min-content
+      hard floor, and when the viewport's content width is insufficient it breaks the column width
+      and triggers page-wide horizontal scroll */
+  }
+
+  .candle-chart__row .token-strip__copy {
+    margin-inline: 0;
+    margin-inline-start: auto;
+    /* CA pill 14px (slightly smaller, proportional to the price on the same
+      line) */
+    font-size: var(--text-sm);
+  }
+
+  /* Price-change readout 14px (primary/secondary vs the
+    price at the same position) */
+  .token-strip__price [data-trend] {
+    font-size: var(--text-sm);
+  }
+
+  .candle-chart__granularity {
+    flex: 1 1 100%;
+    margin-inline-start: 0;
+  }
+
+  .candle-chart__granularity [data-slot='toggle-group-item'] {
+    flex: 1;
+    min-block-size: var(--control-height);
+  }
+
+  /* Hairline row family narrow-screen fallback: when label + value don't fit, the value wraps whole
+    to the next line (no floor propping) */
+  .stats-panel .verse-stats > div,
+  .refund-settle__participations > div,
+  .threshold-panel__intro dl > div {
+    flex-wrap: wrap;
+  }
+
+  /* Claim cards drop to a single column on phones (the pool-card grid does the same —
+     a half-width card cannot host the hero number + vesting block) */
+  .claim-cards {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .pool-card__stats {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    inline-size: 100%;
+  }
+  .pol-card__tag {
+    display: none;
+  }
+  .vault-panel__stats {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+
+  .vault-panel__stats > div {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--space-2) var(--space-3);
+    padding: var(--space-2) 0;
+    border: 0;
+    background: none;
+    clip-path: none;
+    text-align: start;
+  }
+
+  .vault-panel__stats > div + div {
+    border-block-start: 1px solid var(--color-border);
+  }
+
+  .vault-panel__stats dt {
+    font-size: var(--text-sm);
+    letter-spacing: normal;
+    text-transform: none;
+  }
+
+  .vault-panel__stats dd {
+    font-size: var(--text-base);
+    white-space: nowrap;
+  }
+  .pool-card__actions [data-slot='button'] {
+    min-block-size: var(--control-height);
+  }
+  .participation-form [type='submit'],
+  .refund-settle [data-slot='button'] {
+    min-block-size: calc(var(--control-height) + var(--space-2)) !important;
+  }
+  .refund-settle__participations {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+
+  .refund-settle__participations > div {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--space-3);
+    padding: var(--space-2) 0;
+  }
+
+  .refund-settle__participations > div + div {
+    border-block-start: 1px solid var(--color-border);
+  }
+
+  .refund-settle__participations dt {
+    font-size: var(--text-sm);
+  }
+
+  .refund-settle__participations dd {
+    margin: 0;
+    font-size: var(--text-base);
+  }
+
+  .refund-settle__total {
+    margin-inline: 0;
+    padding-inline: 0;
+    border-inline-start: 0;
+  }
+
+  .refund-settle__total dd {
+    font-size: var(--text-lg);
+  }
+  .dao-panel__stats,
+  .cycle-card__stats {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+
+  .dao-panel__stats > div,
+  .cycle-card__stats > div {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2) var(--space-3);
+    padding: var(--space-2) 0;
+    border: 0;
+    background: none;
+    clip-path: none;
+    text-align: start;
+  }
+
+  .dao-panel__stats > div + div,
+  .cycle-card__stats > div + div {
+    border-block-start: 1px solid var(--color-border);
+  }
+
+  .dao-panel__stats dt,
+  .cycle-card__stats dt {
+    color: var(--color-text-secondary);
+    font-size: var(--text-sm);
+    letter-spacing: normal;
+    text-transform: none;
+  }
+
+  .dao-panel__stats dd,
+  .cycle-card__stats dd {
+    margin-inline-start: auto;
+    font-size: var(--text-base);
+    white-space: nowrap;
+  }
+
+  /* Cycle number raised to the 16px value tier with the row language (originally the stat-meta
+    12px chip tier; the stat-sub date keeps its small inline size) */
+  .cycle-card__stats dd.stat-meta {
+    font-size: var(--text-base);
+  }
+
+  /* Detail-entry row: whole-row hit area + press feedback (hover covers narrow desktop windows;
+    raised same language as the vault list rows) */
+  .cycle-card__hit {
+    transition: background-color var(--motion-fast) var(--ease-out);
+  }
+
+  .cycle-card__hit:hover,
+  .cycle-card__hit:active {
+    background: var(--color-surface-raised);
+  }
+
+  /* Detail row (treasury/unclaimed) dt promotes its content: label and value, »> on one flex row —
+    value auto right-anchored,
+    »> bringing up the rear; »>'s base rule ships with margin-inline-start:auto, and sharing the
+    leftover space evenly with dd's auto margin
+    would hang the value mid-row (label…value…»> three-segment dead zone reads
+    broken) —
+    the auto removed so value + »> right-anchor as a group. The claimable row already exited
+    whole-row triggering (the button is the trigger, »> inside the button),
+    using a normal row wrap: label+⊙ row / value+button row */
+  .cycle-card__hit > dt {
+    display: contents;
+  }
+
+  .cycle-card__hit dd {
+    order: 2;
+  }
+
+  .cycle-card__hit .dao-dots {
+    order: 3;
+    align-self: center;
+    margin-inline-start: 0;
+  }
+
+  /* Claimable row ⊙ bubble (larger, moved left): the space-3 row gap is too
+    open for label+⊙ —
+    tightened to the 4px tier with a negative margin; CJK glyphs' ink sits low, making the ⊙ center
+    float visually, dropped 1px for optical centering */
+  .cycle-card__claim-label .create-info {
+    margin-inline-start: calc(var(--space-1) - var(--space-3));
+    translate: 0 calc(var(--space-1) / 4);
+  }
+
+  /* Claim value + button group right-packed (value and button on the same row; button at the 32px
+    tier, see below) */
+  .stat-action {
+    justify-content: flex-end;
+  }
+
+  /* Cycle card head two rows: title full-width, next row Incentivizer left (the settlement button
+    moved into the banner, not permanent) */
+  .cycle-card__head {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-2) var(--space-3);
+  }
+
+  .cycle-card__head-meta {
+    grid-column: 1 / -1;
+  }
+
+  .cycle-card__head-incentivizer {
+    grid-column: 1;
+    justify-self: start;
+  }
+
+  /* In-card action button mobile tier (40px too big on phones): the 28px desktop tier
+    rises to the 32px
+    in-card mid tier (control-height−space-2, same tier as the POL terminal card/pool cards;
+    !important counters the desktop 28px tier, equal specificity and later file order wins);
+    the settlement banner button same tier (32px touch) */
+  .dao-panel__tally [data-slot='button'],
+  .cycle-card__settle [data-slot='button'],
+  .stat-action [data-slot='button'] {
+    min-block-size: calc(var(--control-height) - var(--space-2)) !important;
+  }
+}
+@media (max-width: 30rem) {
+  .candle-chart__row {
+    flex-direction: column;
+    align-items: center;
+    gap: var(--space-2);
+  }
+
+  .candle-chart__row .token-strip__copy {
+    margin-inline-start: 0;
+  }
+}
+
+.participation-form {
+  display: grid;
+  gap: var(--space-4);
+  /* The card's own padding already provides whitespace (panel top whitespace
+    tightened); the form-head spacing does not stack */
+}
+
+.participation-form [data-slot='field-legend'] {
+  display: none;
+}
+
+/* ⊙ info trigger in the cap-row FieldDescription: the trigger button's
+   synthesized baseline floats the icon above the surrounding text; sink it
+   back onto the line (same -2px tuning as the .swap-panel__details dt
+   .create-info precedent). Equal inline margins both sides — the box needs
+   real air next to the label and the colon; glyph bearings alone leave it
+   glued to both neighbours */
+.participation-form .create-info {
+  margin-inline: calc(var(--space-1) * 0.75);
+  vertical-align: -2px;
+}
+
+/* Pay asset + amount side by side (one row each wastes too much space;
+   two equal-width columns) */
+.participation-duo {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-3);
+  align-items: start;
+}
+
+/* Staking path three cells on one row: source/participating asset/amount,
+   the amount column widest */
+.participation-trio {
+  display: grid;
+  grid-template-columns: 1fr 1fr 2fr;
+  gap: var(--space-3);
+  align-items: start;
+}
+
+/* Amount field label row: label left, balance/Max right (row structure reuses
+   .swap-panel__balance/__max);
+   the balance row enlarged to 13px + secondary (no 13px token tier, bare-px convention); Max
+   button at --text-xs (12px); both scoped to the genesis panel only, no spillover;
+   label and balance row baseline-aligned (align-items: baseline) — the two sides differ in font
+   size/weight/family (numbers = --font-data mono),
+   box centering must leave ~0.35px glyph-height delta; baseline alignment is independent of font
+   metrics (the line-height theory was a misdiagnosis) */
+.participation-field-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.participation-field-head .swap-panel__balance {
+  color: var(--color-text-secondary);
+  font-size: 13px;
+}
+
+.participation-field-head .swap-panel__max {
+  font-size: var(--text-xs, 0.75rem);
+}
+
+.participation-toggle {
+  inline-size: 100% !important;
+  border: 1px solid var(--color-border-strong);
+  border-radius: 0 !important;
+  overflow: hidden;
+}
+
+.participation-toggle [data-slot='toggle-group-item'] {
+  min-block-size: var(--control-height);
+  flex: 1;
+  border: 0 !important;
+  border-inline-end: 1px solid var(--color-border-strong) !important;
+  border-radius: 0 !important;
+  background: var(--color-surface-inset) !important;
+  color: var(--color-text-secondary) !important;
+}
+
+.participation-toggle [data-slot='toggle-group-item']:last-child {
+  border-inline-end: 0 !important;
+}
+
+.participation-toggle [data-slot='toggle-group-item'][data-pressed] {
+  box-shadow: inset 0 2px 0 var(--accent-primary);
+  background: var(--color-surface-raised) !important;
+  color: var(--accent-primary) !important;
+}
+
+.participation-toggle--routes {
+  display: grid !important;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.participation-toggle--routes [data-slot='toggle-group-item'] {
+  /* Route segment box at the 44px table row tier (--row-height) */
+  min-block-size: var(--row-height);
+  white-space: normal;
+}
+
+/* Top-level mode switch: tab style (borderless, transparent background, active = yellow text +
+   yellow underline), the bottom line doubles as a divider (the ax-echo-bar signature line anchors
+   below it) — distinguished from the route segment box */
+.participation-toggle--mode {
+  border: 0 !important;
+  border-block-end: 1px solid var(--color-border);
+  border-radius: 0 !important;
+  background: transparent !important;
+  overflow: visible;
+}
+
+.participation-toggle--mode [data-slot='toggle-group-item'] {
+  min-block-size: var(--control-height);
+  border: 0 !important;
+  background: transparent !important;
+  color: var(--color-text-secondary) !important;
+  /* Items split ⅓ of the row each; on narrow screens long English labels like "Standard genesis"
+    don't fit, so wrapping is allowed to prevent truncation (base class is nowrap, same approach as
+    --routes) */
+  white-space: normal;
+}
+
+.participation-toggle--mode [data-slot='toggle-group-item'][data-pressed] {
+  box-shadow: inset 0 -2px 0 var(--accent-primary);
+  background: transparent !important;
+  color: var(--accent-primary) !important;
+}
+
+/* The sole payable asset (raised uAsset etc.) is a fixed value; no selector rendered */
+.participation-fixed-asset {
+  display: flex;
+  align-items: center;
+  min-block-size: var(--control-height);
+  padding-inline: var(--space-3);
+  border: 1px solid var(--color-border);
+  background: var(--color-surface-inset);
+  color: var(--color-text-secondary);
+  font-family: var(--font-data);
+}
+
+.participation-review {
+  display: grid;
+  gap: var(--space-4);
+  padding-block-start: var(--space-4);
+}
+
+.participation-review dl {
+  margin: 0;
+  border-block-start: 1px solid var(--color-border);
+}
+
+.participation-review dl > div {
+  display: flex;
+  min-block-size: var(--row-height);
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  border-block-end: 1px solid var(--color-border);
+}
+
+.participation-review dt {
+  color: var(--color-text-secondary);
+}
+
+.participation-review dd {
+  margin: 0;
+  color: var(--color-text);
+}
+
+/* Dual CTA on 1fr twin tracks = equal width, full-row span centers the pair
+   (pf-card/pool-card __actions syntax) */
+.participation-review__actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3);
+}
+
+/* Review dialog body (inline card → smaller popup; figures render as
+   hairline LEDGER ROWS, not floating numbers — label left secondary / mono value right); the
+   shell head already separates, so the inline card's top padding is zeroed */
+.participation-review--dialog {
+  padding-block-start: 0;
+}
+
+.participation-review__rows {
+  border-block-start: 1px solid var(--color-border);
+}
+
+.participation-review__row {
+  display: flex;
+  min-block-size: var(--row-height);
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  border-block-end: 1px solid var(--color-border);
+}
+
+.participation-review__row > span:first-child {
+  color: var(--color-text-secondary);
+}
+
+/* Value cell: the figure plus, when the leg converts through the PSM, its derived fee as a
+   subordinate second line — both right-aligned on the ledger's single value axis, so the pair
+   reads as one item and the label column keeps one left edge (receipt convention: a derived
+   cost hugs the figure it comes from; peer rows would repeat the same label and lose the
+   attribution) */
+.participation-review__value {
+  display: grid;
+  gap: var(--space-1);
+  justify-items: end;
+  text-align: end;
+}
+
+/* Rows carrying a value stack grow with their content: the label rides the amount line
+   (top-aligned) and the fee hangs below it, with block padding keeping the pair off the
+   row divider instead of letting it sit flush against the rule */
+.participation-review__row:has(.participation-review__fee) {
+  min-block-size: 0;
+  padding-block: var(--space-2);
+  align-items: start;
+}
+
+.participation-review__fee {
+  color: var(--color-text-tertiary);
+  font-size: var(--text-xs);
+  font-weight: normal;
+  line-height: 1.35;
+}
+
+/* Parameter rows (borrow rate): peer height and order, muted value — cyan stays reserved
+   for the enter-genesis amounts (cyan = receive/enter signal) */
+.participation-review__row--muted > span:last-child {
+  color: var(--color-text-secondary);
+}
+
+/* Review figures wear the data face (mono, tabular) — inheriting the body sans here read
+   as plain UI text, same fix as the claim-confirm ledger */
+.participation-review__value,
+.participation-review__row > span:last-child {
+  font-family: var(--font-data);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Row-value color coding: enter-genesis values cyan (functional/receive signal; yellow
+   reserved for the CTA and the you-pay readout), you-pay total brand yellow + semibold
+   (token semantics "key readouts") */
+.participation-review__row--genesis > span:last-child {
+  color: var(--accent-link);
+}
+
+.participation-review__row--pay > span:last-child {
+  color: var(--accent-primary);
+  font-weight: var(--font-weight-semibold);
+}
+
+/* You-pay group label mirrors its yellow value — the two groups are color-coded end to end
+   (enter-genesis: cyan label + cyan rows; you-pay: yellow label + yellow row), mirroring the
+   enter-genesis precedent of title-and-values sharing the signal color */
+.participation-review__group--pay .participation-review__group-label {
+  color: var(--accent-primary);
+}
+
+/* Review header meta strip: mode + pay asset context line; in the wallet-review stage the
+   deal amounts join it (echo while the grouped body is hidden) */
+.participation-review__meta {
+  margin: var(--space-1) 0 0;
+  color: var(--color-text-secondary);
+  font-size: var(--text-sm);
+}
+
+/* Unwired-route note (review dialog): states why the primary CTA cannot execute instead of
+   leaving a silently dead Confirm — same secondary strip as the meta line above the actions */
+.participation-review__note {
+  margin: var(--space-2) 0 0;
+  color: var(--color-text-secondary);
+  font-size: var(--text-sm);
+}
+
+.registration-spread__hint {
+  color: var(--color-text-secondary);
+  font-size: var(--text-sm);
+}
+/* Single-CTA states (confirmed / unwired route): one button fills the same track the
+   confirm pair occupies, so the action row stays aligned across states */
+.participation-review__actions--single {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+/* Review screen grouped rows (participation-panel; rows grouped into pay / enter
+   genesis sections + total;
+   create-form's review still uses the flat dl style above) */
+.participation-review__group {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.participation-review__group-label {
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-size: var(--text-xs);
+  font-weight: var(--font-weight-semibold);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+/* Enter-genesis group title and values both cyan (the two groups' titles
+   distinguished by color; group order = enter genesis first, you pay after) */
+.participation-review__group--genesis .participation-review__group-label {
+  color: var(--accent-link);
+}
+
+.workbench-secondary {
+  display: grid;
+  gap: var(--space-4);
+}
+
+/* Icon + title on one row */
+.action-panel__head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.action-panel__icon {
+  display: grid;
+  /* Box 32px; the inner glyph stays --text-md, not
+    shrunk */
+  inline-size: var(--space-6);
+  block-size: var(--space-6);
+  place-items: center;
+  border: 1px solid var(--or-cyan);
+  color: var(--or-cyan);
+}
+
+/* Icon follows the stage color (same tokens as stage-badge: genesis yellow / locked magenta /
+   unlocked cyan / refund orange) */
+.action-panel__icon[data-stage='genesis'] {
+  border-color: var(--accent-primary);
+  color: var(--accent-primary);
+}
+
+.action-panel__icon[data-stage='locked'] {
+  border-color: var(--accent-echo);
+  color: var(--accent-echo);
+}
+
+.action-panel__icon[data-stage='refund'] {
+  border-color: var(--color-warning);
+  color: var(--color-warning);
+}
+
+.action-panel__icon svg {
+  inline-size: var(--text-md);
+}
+
+/* Stage-advance CTA pending label: the deadline countdown lives in the button (the stats
+   card carries no deadline row), urgency bands shared with the rest of the site
+   (<72h warning / <24h danger). The outline bridge pins text color with !important, so the
+   tone selectors repeat that weight; border and fill stay the outline language. */
+.advance-countdown[data-tone='warning'] {
+  color: var(--color-warning) !important;
+}
+
+.advance-countdown[data-tone='danger'] {
+  color: var(--color-danger) !important;
+}
+
+.distribution-action {
+  padding-block-start: var(--space-3);
+  border-block-start: 1px solid var(--color-border);
+}
+
+@media (max-width: 68rem) {
+  .verse-workbench {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 54rem) {
+  /* Trade desk stacks only here — the shell sidebar collapses at this same boundary, so the
+    two-column desk keeps working through the wallet side-panel squeeze (MetaMask side panel
+    costs ~20rem of viewport and is toggled constantly; stacking at 68rem read as a breakage) */
+  .verse-desk {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .verse-hero,
+  .threshold-panel {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .verse-identity {
+    padding-inline-start: calc(var(--space-8) + var(--space-4));
+    min-block-size: var(--space-8);
+  }
+
+  .verse-identity__symbol {
+    inline-size: var(--space-8);
+    block-size: var(--space-8);
+    /* A 64px slot with a 56px glyph would overflow the row box and overpower the 22px ticker's
+      identity hierarchy — converged half a tier to 42px */
+    font-size: calc(var(--text-xl) * 1.5);
+  }
+
+  .threshold-panel__intro,
+  .threshold-panel__meters {
+    min-inline-size: 0;
+  }
+}
+
+@media (max-width: 30rem) {
+  /* The right push is already carried by the ≤54rem chain button's margin-auto (three buttons
+    equally spaced);
+    no repeated margin-auto on the actions area here — it would reinsert the elastic gap between
+    language|wallet */
+
+  .verse-identity {
+    align-items: flex-start;
+  }
+
+  .participation-toggle--routes {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .participation-toggle--routes [data-slot='toggle-group-item'] {
+    border-inline-end: 0 !important;
+    border-block-end: 1px solid var(--color-border-strong) !important;
+  }
+
+  .participation-toggle--routes [data-slot='toggle-group-item']:last-child {
+    border-block-end: 0 !important;
+  }
+
+  /* Ledger rows keep their two columns at every width (a receipt's label/value pairing is the
+     scannable form; stacking turns the summary into a vertical list). Only the flat dl style
+     used by the create-form review still stacks. */
+  .participation-review dl > div {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+  .participation-duo,
+  .participation-trio {
+    grid-template-columns: 1fr;
+  }
+
+  .participation-review__actions {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 18.75rem) {
+  /* K-line granularity buttons: seven labeled buttons' min-content totals ~244px — drop the font one
+    tier + tighten padding (still ≥40px tall for touch);
+    max uses 100vw as a definite value to clamp (percentages are ignored as auto when the parent's
+    intrinsic size is being computed, failing to clamp); when it doesn't fit
+    the group scrolls horizontally (the segmented control's standard fallback, not propping the card
+    width) */
+  .candle-chart__granularity[data-slot='toggle-group'] {
+    gap: 0;
+    max-inline-size: calc(100vw - (var(--space-4) * 2 + var(--space-8)));
+    overflow-x: auto;
+  }
+
+  .candle-chart__granularity [data-slot='toggle-group-item'] {
+    flex: 0 0 auto;
+    padding-inline: 2px;
+    font-size: var(--text-sm);
+  }
+
+  /* Genesis mode three-segment buttons (Standard/Leverage/Preorder at 16px total ~251px) — drop the
+    font one tier
+    to keep single-line equal splits */
+  .participation-toggle--mode [data-slot='toggle-group-item'] {
+    font-size: var(--text-sm);
+  }
+}
+
+/* Settlement-window ⊙ bubble narrow variant —
+   the global 256px reduced to 192px; equal specificity, later file order beats the global block
+   above */
+.cycle-card__settle-tip {
+  max-inline-size: calc(var(--space-8) * 3);
+}
+
+.ref-discount-val {
+  color: var(--color-success);
+}
+
+/* Dual-table horizontal scroll yields to ledger rows (same primitive): breakpoint =
+   measured fit boundary — ref-tx's min 700px fits fully
+   at ≥788px viewports (the 860 tablet tier keeps the tuned table), ≤49rem (784px) switches to
+   ledger rows */
+
+/* Pending rows' mobile two-row layout (after adding the icon, a
+   single row's four zones squeeze the amount between
+   identity and button — wallet transaction-history convention instead: first row = icon +
+   identity left, amount two lines right-anchored (isomorphic to ref-mrow's
+   lead + right anchor); second row = Claim right-aligned on the amount's side — clear attribution,
+   each row breathing properly) */
+
+/* Ultra-narrow fallback ≤20rem (the 320px tier): three columns can't fit "BNB Smart Chain" + two-line
+   amount + button,
+   generic wrapping restored (the button's second row falls back left); dividers and the last row's
+   bottom padding kept */
+
+/* Mobile ≤30rem (claim buttons fill the whole
+   row, the batch row and
+   UUSD footer re-laid-out): claim rows = ref-pending's same two-row anatomy (icon +
+   identity + amount on one row,
+   Claim spread across the next row — the base class 30rem block's two-column areas fights this
+   scope's desktop four-column override,
+   so (0,2,0) here takes over both columns+areas); the batch row and footer action bar stack
+   vertically (identity/explanation
+   on top, buttons spread below), all three actions unified to the full-row basis; hairlines added
+   between rows, same
+   grammar as ref-pending after its fold */
+.participation-review--dialog {
+  transition:
+    opacity 110ms var(--ease-out),
+    transform 110ms var(--ease-out);
+}
+
+.participation-review--dialog[data-leaving='true'] {
+  opacity: 0;
+  transform: translateY(calc(-1 * var(--space-1)));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .participation-review--dialog {
+    transition: none;
+  }
+}
+
+/* The fee row continues the ledger above it: pull it into the review grid's 16px gap so
+   the hairline rhythm reads as one block (visual gap ≈ 4px). */
+.participation-review--dialog > .gas-row {
+  margin-block-start: calc(-1 * var(--space-3));
+}
