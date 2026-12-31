@@ -184,6 +184,10 @@ export function proxy(request: NextRequest) {
 
 export const config = {
   // fonts/ = CJK font subset artifacts (public/**, must load via their exact URLs, no locale
-  // rewrite)
-  matcher: ['/((?!_next/static|_next/image|favicon.ico|.*\\.png$|.*\\.ico$|.*\\.svg$|fonts/).*)'],
+  // rewrite). API handlers return JSON or empty responses and never need a document nonce; the
+  // collector answers 204/405. They stay out of the proxy so page CSP/nonce assembly is not paid
+  // per API call. Any future route that serves HTML must re-enter the proxy or ship its own policy.
+  matcher: [
+    '/((?!_next/static|_next/image|favicon.ico|.*\\.png$|.*\\.ico$|.*\\.svg$|fonts/|api/|api$|csp-report/|csp-report$).*)',
+  ],
 };
