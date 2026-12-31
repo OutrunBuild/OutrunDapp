@@ -230,10 +230,16 @@ const BUILD_OUTPUT_ROOTS = new Set(['.next', 'node_modules', 'vendor']);
 const SITE_ASSET = /^\/?(?:_next|fonts|app:\/\/_next)\//;
 const SYNTHETIC = /^<[^>]*>$/;
 
+type NodeProcessLike = { cwd?: () => string };
+
 function checkoutRoot(): string | undefined {
-  if (typeof process === 'undefined' || typeof process.cwd !== 'function') return undefined;
+  // `process.cwd` is a Node API that Turbopack flags when this shared sanitizer is pulled into
+  // the Edge instrumentation graph. Read it through globalThis at runtime; Node exposes it,
+  // Edge/browser bundles get undefined and fall through to the segment rule.
+  const nodeProcess = (globalThis as { process?: NodeProcessLike }).process;
+  if (typeof nodeProcess?.cwd !== 'function') return undefined;
   try {
-    const cwd = process.cwd();
+    const cwd = nodeProcess.cwd();
     if (typeof cwd !== 'string') return undefined;
     const normalized = cwd.replace(/\\/g, '/').replace(/\/+$/, '');
     return normalized.length > 1 ? normalized : undefined;
