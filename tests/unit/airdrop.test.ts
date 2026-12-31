@@ -1531,6 +1531,8 @@ describe('req.airdrop.server-boundary', () => {
 
   it('caches config for five seconds with single-flight and resets cleanly', async () => {
     let configCalls = 0;
+    let now = 1_000_000;
+    vi.spyOn(Date, 'now').mockImplementation(() => now);
     const configGateControl: { release?: () => void } = {};
     const configGate = new Promise<void>((resolve) => {
       configGateControl.release = resolve;
@@ -1557,24 +1559,39 @@ describe('req.airdrop.server-boundary', () => {
     await getAirdropAccount(ACCOUNT);
     expect(configCalls).toBe(1);
 
-    resetAirdropConfigCache();
-    await getAirdropAccount(ACCOUNT);
-    expect(configCalls).toBe(2);
+    const cachedRoute = await getAirdropConfigRoute(
+      new Request('http://localhost/api/airdrop/config', {
+        headers: { 'x-forwarded-for': '203.0.113.10' },
+      }),
+    );
+    expect(cachedRoute.status).toBe(200);
+    expect(configCalls).toBe(1);
 
-    // The public /config route remains uncached on every request.
-    const routeOne = await getAirdropConfigRoute(
-      new Request('http://localhost/api/airdrop/config', {
-        headers: { 'x-forwarded-for': '203.0.113.11' },
-      }),
-    );
-    const routeTwo = await getAirdropConfigRoute(
-      new Request('http://localhost/api/airdrop/config', {
-        headers: { 'x-forwarded-for': '203.0.113.12' },
-      }),
-    );
+    resetAirdropConfigCache();
+    const [routeOne, routeTwo] = await Promise.all([
+      getAirdropConfigRoute(
+        new Request('http://localhost/api/airdrop/config', {
+          headers: { 'x-forwarded-for': '203.0.113.11' },
+        }),
+      ),
+      getAirdropConfigRoute(
+        new Request('http://localhost/api/airdrop/config', {
+          headers: { 'x-forwarded-for': '203.0.113.12' },
+        }),
+      ),
+    ]);
     expect(routeOne.status).toBe(200);
     expect(routeTwo.status).toBe(200);
-    expect(configCalls).toBe(4);
+    expect(configCalls).toBe(2);
+
+    now += 5_001;
+    const expiredRoute = await getAirdropConfigRoute(
+      new Request('http://localhost/api/airdrop/config', {
+        headers: { 'x-forwarded-for': '203.0.113.13' },
+      }),
+    );
+    expect(expiredRoute.status).toBe(200);
+    expect(configCalls).toBe(3);
   });
 
   it('does not cache failed config fetches', async () => {

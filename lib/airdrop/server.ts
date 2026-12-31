@@ -254,7 +254,7 @@ export function resetAirdropConfigCache(): void {
   configCacheGeneration += 1;
 }
 
-async function getCachedAirdropConfig(): Promise<AirdropConfig> {
+export async function getCachedAirdropConfig(ctx?: AirdropProxyContext): Promise<AirdropConfig> {
   const env = loadAirdropServerEnv();
   const key = configCacheKey(env);
   if (cachedConfig !== null && cachedConfig.key === key && cachedConfig.expiresAt > Date.now()) {
@@ -264,7 +264,7 @@ async function getCachedAirdropConfig(): Promise<AirdropConfig> {
     return inflightConfig.promise;
   }
   const generation = configCacheGeneration;
-  const promise = fetchAirdropConfigFromUpstream(env).then((value) => {
+  const promise = fetchAirdropConfigFromUpstream(env, ctx).then((value) => {
     if (generation === configCacheGeneration) {
       cachedConfig = { key, expiresAt: Date.now() + CONFIG_CACHE_TTL_MS, value };
     }
