@@ -459,6 +459,13 @@ async function retryDeliveries(): Promise<void> {
   if (deliveryRetryInFlight) return
   deliveryRetryInFlight = true
   try {
+    await retryDeliveriesOnce(account)
+  } finally {
+    deliveryRetryInFlight = false
+  }
+}
+
+async function retryDeliveriesOnce(account: string): Promise<void> {
   const candidates = records.filter(
     (record) =>
       record.account === account &&
@@ -547,9 +554,6 @@ async function retryDeliveries(): Promise<void> {
     notify()
   }
   scheduleDeliveryRetry()
-  } finally {
-    deliveryRetryInFlight = false
-  }
 }
 
 type LaneGroup = {
