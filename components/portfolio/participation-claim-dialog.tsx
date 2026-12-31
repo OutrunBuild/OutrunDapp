@@ -60,6 +60,7 @@ export function ParticipationClaimDialog({
   intent,
   onSuccess,
   onDismiss,
+  onStale,
 }: {
   locale: Locale
   open: boolean
@@ -67,6 +68,8 @@ export function ParticipationClaimDialog({
   /** Fired once the claim write is confirmed (outcome === 'confirmed' on both wallet routes) */
   onSuccess: () => void
   onDismiss: () => void
+  /** Fired when a click-time preflight finds the ledger already consumed; refresh the tile list. */
+  onStale?: () => void
 }) {
   const copy = getCopy(locale).portfolio.participations
   const common = getCopy(locale).common
@@ -78,10 +81,12 @@ export function ParticipationClaimDialog({
   const [resolving, setResolving] = useState(false)
   const [resolveFailed, setResolveFailed] = useState(false)
   const [armed, setArmed] = useState(false)
+  const [reviewLegs, setReviewLegs] = useState(intent?.legs ?? [])
 
   useEffect(() => {
     if (!open || intent == null) return
     let cancelled = false
+    setReviewLegs(intent.legs)
     void (async () => {
       const provider = getActiveEip1193Provider()
       if (provider == null || account == null) {
@@ -176,11 +181,48 @@ export function ParticipationClaimDialog({
             })),
           )
         }
+        // One-shot claim legs are the only ones a stale participation list can over-arm.
+        // Probe the exact calldata at click time; drop legs already consumed elsewhere.
+        const verifyLegs =
+          intent.kind === 'yt' ||
+          intent.kind === 'initial-yt' ||
+          intent.kind === 'leveraged-yt' ||
+          intent.kind === 'preorder'
+        let freshLedgerLegs = intent.legs
+        if (verifyLegs && legs.length > 0) {
+          const results = await Promise.all(
+            legs.map(async (leg) => {
+              try {
+                await session.client.call({
+                  account,
+                  to: leg.target,
+                  data: leg.callData,
+                  value: leg.value,
+                })
+                return true
+              } catch {
+                return false
+              }
+            }),
+          )
+          const kept = legs.filter((_, index) => results[index] === true)
+          if (intent.kind === 'yt') {
+            freshLedgerLegs = intent.legs.filter((_, index) => results[index] === true)
+          } else if (kept.length === 0) {
+            freshLedgerLegs = []
+          }
+          legs = kept
+        }
         if (cancelled) return
         if (legs.length === 0) {
+          if (verifyLegs && onStale) {
+            onStale()
+            return
+          }
           setResolveFailed(true)
           return
         }
+        setReviewLegs(freshLedgerLegs)
         setResolving(false)
         setArmed(true)
         // Refresh only once the write is actually confirmed: for embedded wallets request()
@@ -230,7 +272,7 @@ export function ParticipationClaimDialog({
     ? {
         kind: 'ledger' as const,
         nameplate: { title: intent.label },
-        legs: intent.legs.map((leg) => ({ symbol: leg.symbol, amount: leg.amount })),
+        legs: reviewLegs.map((leg) => ({ symbol: leg.symbol, amount: leg.amount })),
       }
     : { kind: 'custom' as const, content: null }
 
@@ -264,7 +306,7 @@ export function ParticipationClaimDialog({
         title={copy.claimDoneTitle}
         lead={copy.claimDoneLead}
         accent={copy.claimTile}
-        rows={intent?.legs.map((leg) => ({ label: leg.symbol, value: leg.amount })) ?? []}
+        rows={reviewLegs.map((leg) => ({ label: leg.symbol, value: leg.amount }))}
         txHash={receipt?.hash}
         txChainId={receipt?.chainId}
         receiptLogs={receipt?.logs ?? null}

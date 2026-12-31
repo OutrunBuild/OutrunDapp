@@ -2161,6 +2161,10 @@ function AccountParticipations({
             setReadNonce((nonce) => nonce + 1)
           }}
           onDismiss={() => setClaimIntent(null)}
+          onStale={() => {
+            setClaimIntent(null)
+            setReadNonce((nonce) => nonce + 1)
+          }}
         />
       )}
       <div className="pf-participations__groups">

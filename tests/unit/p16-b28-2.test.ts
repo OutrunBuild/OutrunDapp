@@ -39,7 +39,7 @@ const SESSION = {
     uAsset: '0x' + '77'.repeat(20),
     pol: '0x' + '88'.repeat(20),
   },
-  client: { multicall: vi.fn() },
+  client: { multicall: vi.fn(), call: vi.fn(async () => ({})) },
   reader: {},
 };
 
@@ -126,6 +126,31 @@ describe('ParticipationClaimDialog onSuccess timing', () => {
     expect(options?.onOutcome).toBeTypeOf('function');
     act(() => options?.onOutcome?.('confirmed'));
     expect(onSuccess).toHaveBeenCalledTimes(1);
+  });
+
+  it('closes a stale one-shot claim after click-time preflight and asks the host to rescan', async () => {
+    const onStale = vi.fn();
+    const call = vi.fn(async () => {
+      throw new Error('already claimed');
+    });
+    const originalCall = SESSION.client.call;
+    SESSION.client.call = call;
+    try {
+      render(
+        createElement(ParticipationClaimDialog, {
+          locale: 'en' as never,
+          open: true,
+          intent: INTENT,
+          onSuccess: () => undefined,
+          onDismiss: () => undefined,
+          onStale,
+        }),
+      );
+      await waitFor(() => expect(onStale).toHaveBeenCalledTimes(1));
+      expect(H.request).not.toHaveBeenCalled();
+    } finally {
+      SESSION.client.call = originalCall;
+    }
   });
 
   it.each(['failed', 'cancelled', 'pending'])(
