@@ -20,6 +20,9 @@ import type { ParticipationClaimIntent } from '../../components/portfolio/partic
 
 const A = '0x0000000000000000000000000000000000000001';
 const B = '0x0000000000000000000000000000000000000002';
+const UASSET = '0x0000000000000000000000000000000000000003';
+const MEMECOIN = '0x0000000000000000000000000000000000000004';
+const POL_TOKEN = '0x0000000000000000000000000000000000000005';
 const CHAIN = 11155111;
 const wallet = { source: 'real', connected: true, address: A };
 const candidates: ParticipationCandidate[] = [
@@ -38,6 +41,7 @@ const candidates: ParticipationCandidate[] = [
 let gate: Promise<void> | null = null;
 const scans = vi.fn();
 const scanBatches: string[][] = [];
+let failMemeTuple = false;
 
 vi.mock('../../components/global/use-account-center', () => ({ useAccountCenter: () => wallet }));
 vi.mock('../../lib/web3/browser-rpc', () => ({ browserReadChainIds: () => [CHAIN] }));
@@ -58,6 +62,14 @@ vi.mock('../../components/global/wallet-provider-reader', () => ({
           normalYTClaimed: false,
           balanceOf: 10n ** 18n,
         };
+        if (!failMemeTuple) {
+          const tuple = Array(16).fill(0n);
+          tuple[4] = UASSET;
+          tuple[5] = 2n;
+          tuple[7] = MEMECOIN;
+          tuple[8] = POL_TOKEN;
+          values.getMemeverseByVerseId = tuple;
+        }
         return contracts.map(({ functionName }) =>
           functionName in values
             ? { status: 'success', result: values[functionName] }
@@ -82,6 +94,7 @@ afterEach(() => {
   wallet.address = A;
   wallet.connected = true;
   gate = null;
+  failMemeTuple = false;
   publishLiveParticipations(false);
 });
 
@@ -183,6 +196,14 @@ describe('live participation scope', () => {
         (batch) => batch.includes('userGenesisData') && batch.includes('getMemeverseByVerseId'),
       ),
     ).toBe(true);
+  });
+
+  it('falls back to getUAssetByVerseId when the launcher tuple read fails', async () => {
+    failMemeTuple = true;
+    scanBatches.length = 0;
+    render(zone());
+    await screen.findByRole('button', { name: copy.expandEntitlements });
+    expect(scanBatches.some((batch) => batch.includes('getUAssetByVerseId'))).toBe(true);
   });
 
   it('does not leave presence on teardown or let a late scan restore it', async () => {
