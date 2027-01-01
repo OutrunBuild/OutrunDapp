@@ -13,11 +13,11 @@
 | state.wallet.connecting | 连接中 Connecting | 显式点击等待钱包岛时顶栏占位、连接 CTA 忙碌；就绪后钱包列表弹层+选中 spinner。chunk 失败或 7s 超时→state.data.error，可关闭或重新加载；后台预热不进入 state.wallet.connecting | wallet-control / connect-wallet-cta / account-center-provider / wallet-selector-dialog |
 | state.account.external-eoa | 普通外部 EOA | `Standard wallet`+升级引导（交易前一次性）；能力提示非阻断 | account-menu / account-dialog |
 | state.account.embedded-eoa | Privy embedded EOA | 同 state.account.external-eoa 语义，来源标注 `Outrun wallet`（命名走 §2 术语） | account-menu / account-dialog |
-| state.account.enabling | 智能账户启用中（Authorization requested/signed、Delegation pending） | 步骤化文案+钱包内签名指引；期间 Swap 禁用原因显示 | account-menu / account-dialog |
-| state.account.delegated | 已启用 Kernel delegated | `Smart account ready`+逐链徽章；交易中心走 Type-4 流程 | account-menu / account-dialog + tx-status |
-| state.account.unsupported-delegation | Unsupported delegation | 黄警示+`Replace to trade`；不提供继续入口（§14） | account-menu / account-dialog |
+| state.account.enabling | 智能账户启用中（Authorization requested/signed、Delegation pending） | 随首次写操作在动作弹窗与钱包内无感推进；账户弹窗不展开九态 | action-dialogs / tx-status |
+| state.account.delegated | 已启用 Kernel delegated | 默认执行常态，后续写操作直接进入 Type-4 流程；账户弹窗不常驻显示状态徽章 | tx-status |
+| state.account.unsupported-delegation | Unsupported delegation | 写操作行内警示并引导替换或切换账户，不提供继续入口（§14） | action-dialogs / tx-status |
 | state.wallet.wrong-network | 错误网络 | 触发器警示+网络对照说明+切换确认 | chain-selector-dialog |
-| state.account.changing-delegation | 替换/撤销委托中 | 步骤化状态+旧新实现对照 | account-menu / account-dialog |
+| state.account.changing-delegation | 替换/撤销委托中 | 架构层内部状态；写操作行内引导替换，账户弹窗不设撤销面板 | action-dialogs / tx-status |
 
 ## 2. 交易与签名流程（§1 + §7）
 
@@ -27,10 +27,10 @@
 | state.transaction.authorizing | Awaiting authorization（7702 授权签名） | 钱包指引文案；首启含授权含义说明（§14：目标实现/链/权限） |
 | state.transaction.simulating | Simulating Type-4 transaction | 禁用提交；失败→解码错误+恢复（调参/重试/取消），禁止发送（§7） |
 | state.transaction.signing | Awaiting transaction signature | 明确与 state.transaction.authorizing 区分（两步签名各自可见） |
-| state.transaction.submitting / state.transaction.confirming | Submitted / Confirming | hash+浏览器链接+gas；Pending>2min 提示（§13） |
-| state.transaction.succeeded | Confirmed | 成功回执入场（`.tx-success`）+结果摘要 |
-| state.transaction.reverted | Reverted | 错误解码+恢复动作；明确「Swap 失败≠账户未启用」（§6.3） |
-| state.transaction.replaced | Replaced / Cancelled | 终态说明+去向 |
+| state.transaction.submitting / state.transaction.confirming | Submitted / Confirming | 进度弹窗 hash+浏览器链接；同步写入账户弹窗「最近交易」进行中行，顶栏账户钮显示在途计数 |
+| state.transaction.succeeded | Confirmed | 成功回执入场（`.tx-success`）+结果摘要；账户弹窗「最近交易」更新为已确认行与浏览器链接 |
+| state.transaction.reverted | Reverted | 错误解码+恢复动作；明确「Swap 失败≠账户未启用」（§6.3）；账户弹窗「最近交易」保留失败行与解码原因 |
+| state.transaction.replaced | Replaced / Cancelled | 终态说明+去向；已广播后被替换/取消记入最近交易，签名前用户拒签不污染历史 |
 | state.transaction.rejected | User rejected（拒签） | 非错误语气：「Request cancelled in your wallet」+重试入口 |
 | state.transaction.source-confirmed | 跨链发送完成（源腿） | 源链回执即收尾进 Confirmed；Bridge 纯转账随后自动打开跨链状态弹窗；到账移入「最近到账」历史（24h/5 条，含目的链送达交易链接）；窗口关着时只出站内通知，不弹窗（`components/design-system/contracts/global.md` §48）；测试网与主网都由 LayerZero 官方 DVN 自动投递（§7） |
 | state.transaction.insufficient-gas | gas 不足 | 签名前阻断（§6.4）+原生币补充入口 |

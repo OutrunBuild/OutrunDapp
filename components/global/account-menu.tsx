@@ -1,6 +1,6 @@
 'use client'
 
-import { CircleUserRound, LogOut, PieChart, User } from 'lucide-react'
+import { CircleUserRound, LoaderCircle, LogOut, PieChart, User } from 'lucide-react'
 import { useState } from 'react'
 import Link from 'next/link'
 import { useAccount, useConnections, useDisconnect } from 'wagmi'
@@ -23,6 +23,7 @@ import { AccountDialog } from './account-dialog'
 import { getCopy } from './copy'
 import { localePath } from './routes'
 import { formatHex } from './signal-ui'
+import { usePendingTxCount } from './tx-activity'
 
 /**
  * Connected account menu: the top-bar identity button opens a dropdown
@@ -61,6 +62,17 @@ export function AccountMenu({
     (activeAddress ? formatHex(activeAddress) : display || copy.common.connect)
   // X handles render without the @ prefix, top bar and dialog alike.
   const label = rawLabel.replace(/^@/, '')
+  const pendingCount = usePendingTxCount(activeAddress ?? null)
+  const pendingLabel =
+    pendingCount > 0
+      ? copy.wallet.activity.pendingBadge.replace('{count}', String(pendingCount))
+      : null
+  const triggerAriaLabel =
+    pendingCount > 0
+      ? copy.wallet.activity.pendingAria
+          .replace('{label}', label)
+          .replace('{count}', String(pendingCount))
+      : label
 
   const leave = (): void => {
     setMenuOpen(false)
@@ -110,15 +122,26 @@ export function AccountMenu({
       <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
         <DropdownMenuTrigger
           className="wallet-control ax-ghost-cta"
-          aria-label={label}
+          aria-label={triggerAriaLabel}
+          data-pending={pendingCount > 0 ? 'true' : undefined}
         >
-          <CircleUserRound data-icon="inline-start" aria-hidden="true" />
+          {pendingCount > 0 ? (
+            <LoaderCircle
+              data-icon="inline-start"
+              className="wallet-control__spinner"
+              aria-hidden="true"
+            />
+          ) : (
+            <CircleUserRound data-icon="inline-start" aria-hidden="true" />
+          )}
           <span
             className="wallet-control__connected"
-            data-label={identity?.name ? 'name' : undefined}
-            data-script={/[\u3400-\u9FFF\uF900-\uFAFF]/.test(label) ? 'cjk' : undefined}
+            data-label={pendingCount > 0 ? 'pending' : identity?.name ? 'name' : undefined}
+            data-script={
+              pendingCount === 0 && /[\u3400-\u9FFF\uF900-\uFAFF]/.test(label) ? 'cjk' : undefined
+            }
           >
-            <span>{label}</span>
+            <span data-numeric={pendingCount > 0 ? '' : undefined}>{pendingLabel ?? label}</span>
           </span>
         </DropdownMenuTrigger>
         <DropdownMenuContent className="locale-menu__content" data-testid="account-menu">
@@ -128,6 +151,12 @@ export function AccountMenu({
           >
             <User data-icon="inline-start" aria-hidden="true" className="size-4" />
             <span>{copy.wallet.select.account}</span>
+            {pendingCount > 0 ? (
+              <span className="account-menu__badge" data-numeric aria-hidden="true">
+                <span className="ax-signal-dot" />
+                {pendingCount}
+              </span>
+            ) : null}
           </DropdownMenuItem>
           <DropdownMenuLinkItem
             className="locale-menu__item account-menu__item"

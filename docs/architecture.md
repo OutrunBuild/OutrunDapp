@@ -243,7 +243,7 @@ Privy 负责登录、连接、linked wallets 和活动钱包选择。`useWalletA
 
 外部 EOA 直接在原地址启用 delegation，不创建新账户、不迁移资产。Kernel 只作为挂载到该 EOA 的执行代码。每个钱包品牌和版本必须通过 authorization 签名与 Type-4 发送能力检测；能力不满足时保留读取功能并提示升级钱包，Privy embedded EOA 作为用户主动选择的独立账户入口。
 
-> **实现状态**：能力门未接线——纯函数 `resolveWriteCapability`（按 §6.5 站位分档，`lib/web3/account.ts`）与九态机已就位并有单测，但 `AccountCenter` 不投影能力结果，CTA 门控只看 `connected`；`dispatchAccount` / `reportProviderLimitation` 在真实实现中均为 no-op（写流程虽派发 account 事件，但不落到九态机）。`components/global/copy.ts` 的 `wallet.account` 已含 `authTitle` / `authBody`（启用智能账户文案），但 `callsUnsupported` 是 5792/钱包不支持时的提示；主动 capability 探测与 UI 接线未实现。
+> **实现状态**：纯函数 `resolveWriteCapability`（按 §6.5 站位分档，`lib/web3/account.ts`）与九态机保留在底层执行/测试模型中；由于 Memeverse 写操作依赖智能账户或钱包批量调用能力，前端保持 EIP-7702 启用过程对用户无感，账户弹窗不常驻展示智能账户状态或九态展开，仅在写操作遇到不兼容委托或钱包能力不足时行内引导（`components/global/copy.ts` 的 `wallet.account.callsUnsupported`）。
 
 连接钱包不等于启用智能账户。账户状态固定为：
 
@@ -274,7 +274,7 @@ Hook.endAccountSession
 
 禁止使用 Kernel `TRY_EXEC`。任一调用失败必须使整个 batch 回退。Router 看到的 `msg.sender`、Hook 记录的 active principal、token payer、Permit2 owner、费用归属地址和输出账户必须是同一个 delegated EOA 地址。
 
-EIP-7702 delegation 启用和首笔 Swap 是两个独立的用户可见状态。授权处理可能在后续执行失败时仍然生效，因此 UI 不得把“Swap 失败”解释为“智能账户未启用”。账户页必须显示当前链 delegation、实现地址、codehash、启用交易和撤销/替换入口。
+EIP-7702 delegation 启用和首笔 Swap 是两个独立的用户可见状态。授权处理可能在后续执行失败时仍然生效，因此 UI 不得把“Swap 失败”解释为“智能账户未启用”。账户弹窗保持轻量化，不展示逐链 delegation 矩阵、实现地址、codehash 或撤销入口；启用与不兼容委托替换均由写操作流程行内承接，失败归因由交易错误文案区分。
 
 authorization 使用当前目标 chainId，禁止使用 `chainId = 0` 的通用授权。六条链分别维护 delegation 状态和实现 codehash。
 
@@ -315,7 +315,7 @@ Type-4 交易由活动 EOA 支付目标链原生 gas。交易中心在签名前�
 
 > **实现状态**：发现组与 WalletConnect 行未实现——登录面只有 X / Google / MetaMask 三行（`components/global/wallet-selector-dialog.tsx` 的 `rows`），EIP-6963 发现收窄为 MetaMask 单钱包（同文件 `useMetamaskProvider`）。多钱包发现组未接线；连接面固定为上述三行。
 
-所有写操作使用统一交易中心，状态固定为：
+所有写操作通过统一交易中心执行器（`useTxCenter`）流转，内部状态固定为：
 
 ```text
 Preparing…
@@ -330,6 +330,8 @@ Reverted
 Replaced
 Cancelled
 ```
+
+用户侧交易反馈采用轻量化承载，不设独立重型交易中心面板：实时进度与回执落在各写流程弹窗（`TxConfirmDialog` / `TxProgressDialog` / `TxSuccessDialog`），历史与在途回看内嵌在账户弹窗（`AccountDialog` 的「最近交易」，按钱包地址隔离持久化至多 20 条已完成记录，展示操作语义、链名、三态结果、解码错误与区块浏览器链接），有在途交易时顶栏账户按钮显示在途计数并在下拉菜单的账户项显示信号徽章。
 
 每笔交易在签名前显示目标链、活动账户、目标合约、函数语义、输入、最小输出、费用、gas 支付方和授权变化，并按执行账户进入对应 simulation 路径。
 
