@@ -121,6 +121,7 @@ const governance: GovernanceState = {
   cycleEndsAt: '2026-01-01T00:00:00Z',
   finalized: false,
   claimWindowEndsAt: null,
+  currentCycleRewardPoolUsd: null,
   governorAddress: '0x7777777777777777777777777777777777777777',
   incentivizerAddress: INCENTIVIZER,
   delegates: null,

@@ -50,7 +50,7 @@ UI 验收必须满足以下条件：
 - 同时提供中文和英文内容，禁止只验证一种语言后推断另一种语言可用。
 - 覆盖未连接、连接中、错误网络、普通 EOA、智能账户启用中、已启用智能账户、授权、签名、提交、确认、成功、失败、Loading…、Empty 和 Error 状态。
 - 所有主流程可点击完成，禁止静态拼图、空按钮、占位页面和 lorem 文本。
-- 指标与 verse 页面只有链上数据路径（RPC + 各链 subgraph），统一经 `lib/data/site-data.ts` 取数，客户端组件经 `lib/data` 的在册面（`'use server'` action 模块与 client-safe 纯模块，名单以 `eslint.config.mjs` 的 allowlist 为准）取数。不存在通用第二数据源、构建开关或静态快照；`/airdrop` 是唯一例外，经同仓 `/api/airdrop/*` 服务端路由读取 Claim API（§9.3）。
+- 指标与 verse 页面只有链上数据路径（RPC + 各链 subgraph），统一经 `lib/data/site-data.ts` 取数，客户端组件经 `lib/data` 的在册面（`'use server'` action 模块与 client-safe 纯模块，名单以 `eslint.config.mjs` 的 allowlist 为准）取数。不存在通用第二数据源、构建开关或静态快照；唯一例外是两条同仓服务端路由：`/api/airdrop/*` 读取 Claim API（§9.3），`/api/upload/logo` 把创建页裁剪后的 token logo 写入 R2 并返回其 HTTPS URL 作为注册 `uri`（§9.4）。
 - 设计真相固定在 `PRODUCT.md`、`DESIGN.md`、设计 token、页面 brief 与组件契约中。
 
 Coding Agent 必须应用仓库内 `frontend-design`、`impeccable`、`web-design-guidelines` 和 `vercel-react-best-practices`：`frontend-design` 固定品牌视觉，`impeccable` 管理设计文档与成品质量，`web-design-guidelines` 检查可访问性和交互，`vercel-react-best-practices` 约束生产 React 实现。
@@ -64,7 +64,7 @@ URL 方案：zh 路径带 `/zh` 前缀；en 为无前缀 canonical（`proxy.ts` 
 | `/`                     | 产品落地页       | Hero 定位（双模块闭环）、营销口径指标证据带、双引擎卡、机制入门与生命周期教育、进入产品 CTA；无个性化摘要 |
 | `/memeverse/explore`    | Memeverse 发现   | Verse 列表（阶段 tab：创世中默认/锁定中/已解锁，不跨阶段混排）、阶段内排序、治理链/资产族/创世模式过滤、搜索、参与规模 |
 | `/memeverse/launch`     | 创建 Memeverse   | 注册参数、symbol 校验、多链选择、费用报价、提交和跨链注册状态                         |
-| `/memeverse/[verseId]`  | Verse 详情单页   | 头卡+判定面板（双门槛/Fast Genesis）+参与面板（Genesis/Preorder/退款/领取）+交易台持久区（统计条/K 线/Swap）+五标签 `?tab=liquidity\|pol\|vault\|dao\|claim`（流动性与 LP、POL 铸造/赎回与拆合、收益库赎回、DAO 治理、领取中心；DAO 的提案创建/执行外置 Cactus 外链卡，站内不建创建表单；阶段推进/费分发/治理结算均为 permissionless 手动触发，无 keeper） |
+| `/memeverse/[verseId]`  | Verse 详情单页   | 头卡+判定面板（双门槛/Fast Genesis）+参与面板（Genesis/Preorder/退款/领取）+交易台持久区（统计条/K 线/Swap）+五标签 `?tab=liquidity\|pol\|vault\|dao\|claim`（流动性与 LP、POL 铸造/赎回与拆合、收益库赎回、DAO 治理、领取中心；DAO 治理工具形态待定（Cactus 弃用中，站内不建创建表单；提案列表/站内投票当前不提供；周期结算与激励领取链上直写）；阶段推进/费分发/治理结算均为 permissionless 手动触发，无 keeper） |
 | `/portfolio`            | 统一资产与活动   | 六链余额、uAsset/SY 资产（行内跨链 BridgeDialog/面值兑换/存入储蓄入口）、CDP 仓位与债务赎回（open-term，`redeem` 唯一减借）、USR 储蓄（suToken）、GenesisCredit、Genesis/POL/PT/YT 凭证、待领取项、跨链在途/滞留提醒（跨链发起并入本页，无独立 bridge 页；交易历史归全局交易中心） |
 | `/referral`             | 推荐返佣         | 邀请链接（/ref/短码样式）、返佣 KPI（累计/待领/人数/档位）、逐币种领取、绑定与让利分账说明、流水与朋友表 |
 | `/faucet`               | 测试网水龙头     | 三 mock 代币领取（逐 token 24h 冷却/批量）、Get UUSD（PSM 面值 1:1）、生息资产直达创世入口 |
@@ -396,6 +396,10 @@ Memeverse 动态部署的 Memecoin、POL、PT、YT、YieldVault 和 Governor 使
 ### 9.3 Claim API（唯一获准的非链上业务数据源）
 
 Season 1 空投资格、链锁、Solana 绑定与 Voucher 授权由独立 Claim API 提供，它是本仓唯一获准的非链上业务数据源；§9.2 的只读 Metrics API 只承载链上读数的派生索引。浏览器不得直接访问 Claim API，也不得持有其 Bearer token：`/airdrop` 客户端只请求同仓 Next.js 服务端路由 `/api/airdrop/*`，服务端路由从仅服务端可读的 `CLAIM_API_URL`、`CLAIM_API_TOKEN`、`CLAIM_APP_DOMAIN`、`CLAIM_ENVIRONMENT`（必填且必须等于当前部署环境；测试网=`testnet`）、`BACKEND_CF_ACCESS_CLIENT_ID` 和 `BACKEND_CF_ACCESS_CLIENT_SECRET` 读取配置，附加 `Authorization: Bearer` 与 `CF-Access-Client-Id` / `CF-Access-Client-Secret` 调用 Claim API，再按严格运行时 schema 校验响应后返回。生产 Claim API VPS 只监听回环地址，由本机 `cloudflared` 通过 Cloudflare Tunnel + Access 暴露给 Vercel 服务端；浏览器不得获得 Access 或 Bearer token。服务端不透传上游 URL、token、堆栈或内部错误细节，只透传稳定的错误码与 requestId；`/airdrop` 的领取链清单只来自 `GET /api/airdrop/config` 返回的 `claimChains`，不复制地址、启用状态或读取全局链选择器。公开资格查询不返回 `bound`、绑定地址或 Voucher；EVM 钱包签 `AirdropAccountLookup` 后调用 `/api/airdrop/accounts/vouchers`，Phantom 签固定文本后调用 `/api/airdrop/solana/lookup`。Vercel 生产设置 `AIRDROP_TRUST_CLOUDFLARE=false`，并在 Staging 用真实请求头核验后配置准确的 `AIRDROP_TRUSTED_PROXY_HOPS`（初始候选 1），以可信代理链解析客户端地址再转发给 Claim API；若部署层改用 Cloudflare 前置 Vercel，再单独启用 `AIRDROP_TRUST_CLOUDFLARE=true` 并重新验收。所有代理路由按可信客户端地址共享限流桶，全局额度按 `airdrop:global:read` 与 `airdrop:global:write` 分离，公开读流量不能耗尽写请求额度；生产必须配置 Upstash Redis，跨 Vercel 实例计数，Redis 不可用时写路由和私有查询返回 503。链上成功一律以钱包 provider 的交易回执、`MerkleClaimed`/`VoucherClaimed` 事件和 `claimed`/`usedVoucher` 回读为准，随后上报 txHash 并以 Claim API 返回的 finalized 状态更新为已领取。领取交易由当前 EOA 直接调用 GenesisCreditDistributor，不启用 EIP-7702 智能账户流程。
+
+### 9.4 Token-logo 上传中转（R2）
+
+创建页 `/memeverse/launch` 的 logo 裁剪输出经同仓服务端路由 `POST /api/upload/logo` 写入 Cloudflare R2，返回的 HTTPS URL 作为注册 `uri` 随交易上链（合约只校验 `uri` 非空且 ≤512 字节，不限制前缀，`https://` URL 合法）。服务端从仅服务端可读的 `R2_ACCOUNT_ID`、`R2_ACCESS_KEY_ID`、`R2_SECRET_ACCESS_KEY`、`R2_BUCKET_NAME`、`R2_PUBLIC_BASE_URL`（可选 `R2_ENDPOINT`）读取配置，用 `aws4fetch` 以 AWS SigV4 签名 R2 的 S3 PutObject 调用；对象键按内容哈希（`token-logos/<sha256>.<ext>`）寻址，相同字节不重复写入。路由先按字节上限（2 MiB）截断读取请求体，再按 magic bytes 校验图片类型（PNG/JPEG/WebP，拒绝 SVG 与其他），然后存储；缺失 R2 配置、存储上游错误或共享限流后端不可用时一律 fail-closed（503/502），浏览器拿到失败态并提供重试。R2 PUT 以 8 秒总截止时间 + 最多 1 次重试（内容寻址键幂等）封顶上游等待，浏览器上传 15 秒超时同样落入失败态并可重试。返回 URL 经 `logoUriOk` 二次校验（HTTPS、无凭据、≤512 字节）才会进入注册载荷；裁剪确认后、成功的 `uri` 落地前 Launch 保持禁用（上传中与失败态）。上传写入按可信客户端地址共享限流桶（`LOGO_UPLOAD_*`），复用 `/airdrop` 同一套信任代理与 Redis 后端，写路由在 Redis 不可用时返回 503。R2 域名不在 CSP `img-src` 白名单中：本轮只把 URL 写入链上 `uri`，不在 verse/发现/持仓页渲染该图（渲染面另立需求），因此 `img-src` 保持不变。
 
 ## 10. UI 与可访问性标准
 

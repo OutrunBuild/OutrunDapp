@@ -159,7 +159,7 @@ function wireGov(verseId: bigint, treasury?: { tokens: string[]; balances: bigin
     },
   );
   graphMock.getGovernanceStatus.mockResolvedValue(
-    ok({ finalized: false, proposalTotal: 3, proposalActive: 1 }),
+    ok({ finalized: false, proposalTotal: 3, proposalActive: 1, activeDelegates: null }),
   );
 }
 

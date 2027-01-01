@@ -86,6 +86,9 @@
 | state.page.navigating | 站内导航进行中 |
 | state.page.result | 页面级结果与后续操作 |
 | state.network.testnet | 部署环境身份=testnet 的持久标识（构建身份驱动、无切换控件） |
+| state.create.logo-uploading | token logo 上传中（裁剪确认后；预览已展示，Launch 仍禁用，显示「上传中」） |
+| state.create.logo-uploaded | token logo 已持久化到 R2，返回的 HTTPS URL 作为注册 uri（Launch 解锁、报价重算） |
+| state.create.logo-upload-failed | token logo 上传失败（R2 配置/上游/限流/超时 fail-closed）；保留裁剪 blob，Launch 仍禁用，失败态提供重试 |
 
 ## Airdrop 页面状态
 

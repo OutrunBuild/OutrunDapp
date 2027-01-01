@@ -20,12 +20,18 @@ import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 
 const SCRIPT = join(process.cwd(), 'scripts/push-range-checks.sh');
-// Isolate the fixture from the developer's git config (signing, hooks path, default branch).
+// Isolate the fixture from the developer's git config (signing, hooks path, default branch) and
+// from the repository-selection variables a hook inherits: `git push` from a linked worktree
+// exports GIT_DIR, so the throwaway repos and the script under test must resolve the fixture,
+// not the caller's worktree.
 const GIT_ENV = {
   ...process.env,
   GIT_CONFIG_GLOBAL: '/dev/null',
   GIT_CONFIG_SYSTEM: '/dev/null',
   GIT_CONFIG_NOSYSTEM: '1',
+  GIT_DIR: undefined,
+  GIT_WORK_TREE: undefined,
+  GIT_INDEX_FILE: undefined,
 };
 const NULL_SHA = '0'.repeat(40);
 const WEB3 = 'lib/web3/example.ts';
@@ -108,6 +114,7 @@ function run(work: string, localSha: string, remoteSha: string) {
     cwd: work,
     encoding: 'utf8',
     input: refLine(localSha, remoteSha),
+    env: GIT_ENV,
   });
 }
 
@@ -119,7 +126,7 @@ function runGate(fx: ReturnType<typeof fixture>, localSha: string, remoteSha: st
     encoding: 'utf8',
     input: refLine(localSha, remoteSha),
     env: {
-      ...process.env,
+      ...GIT_ENV,
       PATH: `${bin}:${process.env.PATH}`,
       GATE_STUB_LOG: gateLog,
       GATE_STUB_EXIT: String(exit),
@@ -187,6 +194,7 @@ describe('push-range-checks', () => {
         cwd: work,
         encoding: 'utf8',
         input: 'n\n',
+        env: GIT_ENV,
       });
       expect(result.stdout).toContain('push anyway');
       expect(result.status).toBe(1);
@@ -200,6 +208,7 @@ describe('push-range-checks', () => {
       cwd: work,
       encoding: 'utf8',
       input: 'y\n',
+      env: GIT_ENV,
     });
     expect(result.stdout).toContain('push anyway');
     expect(result.status).toBe(0);

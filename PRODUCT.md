@@ -66,7 +66,7 @@ Outrun DApp 是 Memeverse 与 OutStake 的统一客户端。Memeverse 承担 Mem
 | `liquidity` | 交易与流动性 | Swap、加池铸 POL、领取 LP 费 | 动态费率；参考价不等于保证成交；LP 分成恒 65/35，推荐让利只从协议份额切（source-map source.memeverse.referral） |
 | `pol` | 杠杆创世 | 付息放大创世份额、POL 铸造与赎回、split/merge、YT Flash Swap | 损失上限为利息；无清算、无预言机；创世失败利息全额退；完整退出为六步，须在 24 小时保护窗内完成 |
 | `vault` | 收益库 | 解锁期赎回系列 | 兑换与赎回口径以组件契约为准 |
-| `dao` | 治理 | 查看国库、触发结算、领取周期激励 | 提案创建与执行外链 Cactus；提案列表与站内投票当前不提供；周期与门槛读链显示实际值；启动期不能提案 |
+| `dao` | 治理 | 查看国库、触发结算、领取周期激励 | 提案列表与站内投票当前不提供；治理工具形态待定（Cactus 弃用中，工具入口保持禁用）；周期与划拨比例读链显示实际值 |
 | `claim` | 领取 | 领取 YT、辅助池分成、LP 费、预购已解锁份额；触发费用结算 | 已解锁预购份额须主动领取；领到 LP/POL/PT/YT 不等于完成本金退出；结算触发可选自付跨链费换 0.25% 执行奖励 |
 
 - 业务口径见 `docs/page-briefs/product-intent.md:43-81`；界面用词见 `docs/page-briefs/glossary.md`。
@@ -118,7 +118,7 @@ Outrun DApp 是 Memeverse 与 OutStake 的统一客户端。Memeverse 承担 Mem
 
 - 独立 OutStake 品牌页，以及 `/outstake`、`/outstake/[market]`、`/positions`、`/bridge`、`/account` 路由（`docs/architecture.md:74`）。
 - 通知中心；待办提醒由 `/portfolio` 可行动区与操作完成 toast 承接（`docs/page-briefs/global-interactions.md:37-39`）。
-- DAO 提案创建与执行；站内不建创建表单，外链 Cactus；提案列表与站内投票当前不提供（`docs/page-briefs/product-intent.md:70`）。
+- DAO 提案创建与执行（治理工具形态待定，Cactus 弃用中）；提案列表与站内投票当前不提供（`docs/page-briefs/product-intent.md:70`）。
 - POLend 代付入口；合约保留 `genesisUser` 能力，前端不提供（`docs/page-briefs/product-intent.md:66`）。
 - 赞助或服务端中继的跨链重试；仅允许用户自付的开放 `lzReceive` 调用（`AGENTS.md:97`）。
 - 第二数据源、预置数据或构建开关；阶段推进、费分发与治理结算均为 permissionless 手动触发，无 keeper（`AGENTS.md:52`、`docs/architecture.md:67`）。

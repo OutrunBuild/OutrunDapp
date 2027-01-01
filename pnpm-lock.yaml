@@ -205,10 +205,10 @@ importers:
         version: 1.10.0(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@privy-io/react-auth':
         specifier: 3.53.1
-        version: 3.53.1(@solana-program/system@0.10.0(@solana/kit@5.5.1(typescript@vendor+typescript-bridge)))(@solana-program/token@0.9.0(@solana/kit@5.5.1(typescript@vendor+typescript-bridge)))(@solana/kit@5.5.1(typescript@vendor+typescript-bridge))(@stripe/stripe-js@1.54.2)(@types/react@19.3.4)(debug@4.4.3(supports-color@8.1.1))(encoding@0.1.13)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(supports-color@8.1.1)(typescript@vendor+typescript-bridge)(use-sync-external-store@1.4.0(react@19.3.1))(zod@4.6.7)
+        version: 3.53.1(@solana-program/system@0.10.0(@solana/kit@5.5.1(typescript@vendor+typescript-bridge)))(@solana-program/token@0.9.0(@solana/kit@5.5.1(typescript@vendor+typescript-bridge)))(@solana/kit@5.5.1(typescript@vendor+typescript-bridge))(@stripe/stripe-js@1.54.2)(@types/react@19.3.4)(aws4fetch@1.0.20)(debug@4.4.3(supports-color@8.1.1))(encoding@0.1.13)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(supports-color@8.1.1)(typescript@vendor+typescript-bridge)(use-sync-external-store@1.4.0(react@19.3.1))(zod@4.6.7)
       '@privy-io/wagmi':
         specifier: 4.0.20
-        version: 4.0.20(9fc2f231db45a4d47574e61821f25129)
+        version: 4.0.20(fcbc887e7a29523397190da67c3d71fb)
       '@sentry/nextjs':
         specifier: 11.28.0
         version: 11.28.0(next@16.5.3(@opentelemetry/api@1.9.1)(@playwright/test@1.66.1)(@types/node@26.6.12)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react@19.3.1)(vite@8.4.4(@types/node@26.6.12)(jiti@2.7.0)(yaml@2.8.4))
@@ -227,6 +227,9 @@ importers:
       '@wallet-standard/app':
         specifier: 1.1.1
         version: 1.1.1
+      aws4fetch:
+        specifier: 1.0.20
+        version: 1.0.20
       class-variance-authority:
         specifier: 0.7.1
         version: 0.7.1
@@ -265,7 +268,7 @@ importers:
         version: 2.58.14(typescript@vendor+typescript-bridge)(zod@4.6.7)
       wagmi:
         specifier: 3.7.12
-        version: 3.7.12(@safe-global/safe-apps-provider@0.18.6(typescript@vendor+typescript-bridge)(zod@4.6.7))(@safe-global/safe-apps-sdk@9.1.0(typescript@vendor+typescript-bridge)(zod@4.6.7))(@tanstack/query-core@5.108.8)(@tanstack/react-query@5.108.8(@types/react@19.3.4)(react@19.3.1))(@types/react@19.3.4)(@walletconnect/ethereum-provider@2.26.0(@types/react@19.3.4)(@x402/core@2.34.0)(@x402/evm@2.34.0(typescript@vendor+typescript-bridge))(debug@4.4.3(supports-color@8.1.1))(encoding@0.1.13)(react@19.3.1)(supports-color@8.1.1)(typescript@vendor+typescript-bridge)(use-sync-external-store@1.4.0(react@19.3.1))(zod@4.6.7))(react@19.3.1)(typescript@vendor+typescript-bridge)(viem@2.58.14(typescript@vendor+typescript-bridge)(zod@4.6.7))
+        version: 3.7.12(@safe-global/safe-apps-provider@0.18.6(typescript@vendor+typescript-bridge)(zod@4.6.7))(@safe-global/safe-apps-sdk@9.1.0(typescript@vendor+typescript-bridge)(zod@4.6.7))(@tanstack/query-core@5.108.8)(@tanstack/react-query@5.108.8(@types/react@19.3.4)(react@19.3.1))(@types/react@19.3.4)(@walletconnect/ethereum-provider@2.26.0(@types/react@19.3.4)(@x402/core@2.34.0)(@x402/evm@2.34.0(typescript@vendor+typescript-bridge))(aws4fetch@1.0.20)(debug@4.4.3(supports-color@8.1.1))(encoding@0.1.13)(react@19.3.1)(supports-color@8.1.1)(typescript@vendor+typescript-bridge)(use-sync-external-store@1.4.0(react@19.3.1))(zod@4.6.7))(react@19.3.1)(typescript@vendor+typescript-bridge)(viem@2.58.14(typescript@vendor+typescript-bridge)(zod@4.6.7))
       zod:
         specifier: 4.6.7
         version: 4.6.7
@@ -2929,6 +2932,9 @@ packages:
   available-typed-arrays@1.0.7:
     resolution: {integrity: sha512-wvUjBtSGN7+7SjNpq/9M2Tg350UZD3q62IFZLbRAR1bSMlCo1ZaeW+BJ+D090e4hIIZLBcTDWe4Mh4jvUDajzQ==}
     engines: {node: '>= 0.4'}
+
+  aws4fetch@1.0.20:
+    resolution: {integrity: sha512-/djoAN709iY65ETD6LKCtyyEI04XIBP5xVvfmNxsEP0uJB5tyaGBztSryRr4HqMStr9R06PisQE7m9zDTXKu6g==}
 
   axe-core@4.14.1:
     resolution: {integrity: sha512-FHfa+lmNjQZfJz1q8wKqIDwC6DExcHt/pkjNQb09a3NPjCKg2rhu5qb2S4r76ASyFNNtuFooJpZe37OgudVGtQ==}
@@ -6764,7 +6770,7 @@ snapshots:
 
   '@privy-io/popup@0.0.6': {}
 
-  '@privy-io/react-auth@3.53.1(@solana-program/system@0.10.0(@solana/kit@5.5.1(typescript@vendor+typescript-bridge)))(@solana-program/token@0.9.0(@solana/kit@5.5.1(typescript@vendor+typescript-bridge)))(@solana/kit@5.5.1(typescript@vendor+typescript-bridge))(@stripe/stripe-js@1.54.2)(@types/react@19.3.4)(debug@4.4.3(supports-color@8.1.1))(encoding@0.1.13)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(supports-color@8.1.1)(typescript@vendor+typescript-bridge)(use-sync-external-store@1.4.0(react@19.3.1))(zod@4.6.7)':
+  '@privy-io/react-auth@3.53.1(@solana-program/system@0.10.0(@solana/kit@5.5.1(typescript@vendor+typescript-bridge)))(@solana-program/token@0.9.0(@solana/kit@5.5.1(typescript@vendor+typescript-bridge)))(@solana/kit@5.5.1(typescript@vendor+typescript-bridge))(@stripe/stripe-js@1.54.2)(@types/react@19.3.4)(aws4fetch@1.0.20)(debug@4.4.3(supports-color@8.1.1))(encoding@0.1.13)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(supports-color@8.1.1)(typescript@vendor+typescript-bridge)(use-sync-external-store@1.4.0(react@19.3.1))(zod@4.6.7)':
     dependencies:
       '@base-org/account': 1.1.1(@types/react@19.3.4)(react@19.3.1)(typescript@vendor+typescript-bridge)(use-sync-external-store@1.4.0(react@19.3.1))(zod@4.6.7)
       '@base-ui/react': 1.10.0(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -6789,8 +6795,8 @@ snapshots:
       '@stripe/crypto': 1.1.3(@stripe/stripe-js@1.54.2)
       '@tanstack/react-virtual': 3.14.17(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@wallet-standard/app': 1.1.1
-      '@walletconnect/ethereum-provider': 2.26.0(@types/react@19.3.4)(@x402/core@2.34.0)(@x402/evm@2.34.0(typescript@vendor+typescript-bridge))(debug@4.4.3(supports-color@8.1.1))(encoding@0.1.13)(react@19.3.1)(supports-color@8.1.1)(typescript@vendor+typescript-bridge)(use-sync-external-store@1.4.0(react@19.3.1))(zod@4.6.7)
-      '@walletconnect/universal-provider': 2.26.0(encoding@0.1.13)(typescript@vendor+typescript-bridge)(zod@4.6.7)
+      '@walletconnect/ethereum-provider': 2.26.0(@types/react@19.3.4)(@x402/core@2.34.0)(@x402/evm@2.34.0(typescript@vendor+typescript-bridge))(aws4fetch@1.0.20)(debug@4.4.3(supports-color@8.1.1))(encoding@0.1.13)(react@19.3.1)(supports-color@8.1.1)(typescript@vendor+typescript-bridge)(use-sync-external-store@1.4.0(react@19.3.1))(zod@4.6.7)
+      '@walletconnect/universal-provider': 2.26.0(aws4fetch@1.0.20)(encoding@0.1.13)(typescript@vendor+typescript-bridge)(zod@4.6.7)
       '@x402/core': 2.34.0
       '@x402/evm': 2.34.0(typescript@vendor+typescript-bridge)
       eventemitter3: 5.0.4
@@ -6864,12 +6870,12 @@ snapshots:
 
   '@privy-io/urls@0.0.6': {}
 
-  '@privy-io/wagmi@4.0.20(9fc2f231db45a4d47574e61821f25129)':
+  '@privy-io/wagmi@4.0.20(fcbc887e7a29523397190da67c3d71fb)':
     dependencies:
-      '@privy-io/react-auth': 3.53.1(@solana-program/system@0.10.0(@solana/kit@5.5.1(typescript@vendor+typescript-bridge)))(@solana-program/token@0.9.0(@solana/kit@5.5.1(typescript@vendor+typescript-bridge)))(@solana/kit@5.5.1(typescript@vendor+typescript-bridge))(@stripe/stripe-js@1.54.2)(@types/react@19.3.4)(debug@4.4.3(supports-color@8.1.1))(encoding@0.1.13)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(supports-color@8.1.1)(typescript@vendor+typescript-bridge)(use-sync-external-store@1.4.0(react@19.3.1))(zod@4.6.7)
+      '@privy-io/react-auth': 3.53.1(@solana-program/system@0.10.0(@solana/kit@5.5.1(typescript@vendor+typescript-bridge)))(@solana-program/token@0.9.0(@solana/kit@5.5.1(typescript@vendor+typescript-bridge)))(@solana/kit@5.5.1(typescript@vendor+typescript-bridge))(@stripe/stripe-js@1.54.2)(@types/react@19.3.4)(aws4fetch@1.0.20)(debug@4.4.3(supports-color@8.1.1))(encoding@0.1.13)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(supports-color@8.1.1)(typescript@vendor+typescript-bridge)(use-sync-external-store@1.4.0(react@19.3.1))(zod@4.6.7)
       react: 19.3.1
       viem: 2.58.14(typescript@vendor+typescript-bridge)(zod@4.6.7)
-      wagmi: 3.7.12(@safe-global/safe-apps-provider@0.18.6(typescript@vendor+typescript-bridge)(zod@4.6.7))(@safe-global/safe-apps-sdk@9.1.0(typescript@vendor+typescript-bridge)(zod@4.6.7))(@tanstack/query-core@5.108.8)(@tanstack/react-query@5.108.8(@types/react@19.3.4)(react@19.3.1))(@types/react@19.3.4)(@walletconnect/ethereum-provider@2.26.0(@types/react@19.3.4)(@x402/core@2.34.0)(@x402/evm@2.34.0(typescript@vendor+typescript-bridge))(debug@4.4.3(supports-color@8.1.1))(encoding@0.1.13)(react@19.3.1)(supports-color@8.1.1)(typescript@vendor+typescript-bridge)(use-sync-external-store@1.4.0(react@19.3.1))(zod@4.6.7))(react@19.3.1)(typescript@vendor+typescript-bridge)(viem@2.58.14(typescript@vendor+typescript-bridge)(zod@4.6.7))
+      wagmi: 3.7.12(@safe-global/safe-apps-provider@0.18.6(typescript@vendor+typescript-bridge)(zod@4.6.7))(@safe-global/safe-apps-sdk@9.1.0(typescript@vendor+typescript-bridge)(zod@4.6.7))(@tanstack/query-core@5.108.8)(@tanstack/react-query@5.108.8(@types/react@19.3.4)(react@19.3.1))(@types/react@19.3.4)(@walletconnect/ethereum-provider@2.26.0(@types/react@19.3.4)(@x402/core@2.34.0)(@x402/evm@2.34.0(typescript@vendor+typescript-bridge))(aws4fetch@1.0.20)(debug@4.4.3(supports-color@8.1.1))(encoding@0.1.13)(react@19.3.1)(supports-color@8.1.1)(typescript@vendor+typescript-bridge)(use-sync-external-store@1.4.0(react@19.3.1))(zod@4.6.7))(react@19.3.1)(typescript@vendor+typescript-bridge)(viem@2.58.14(typescript@vendor+typescript-bridge)(zod@4.6.7))
 
   '@react-aria/focus@3.22.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
     dependencies:
@@ -6903,11 +6909,11 @@ snapshots:
       - utf-8-validate
       - zod
 
-  '@reown/appkit-controllers@1.8.19(@types/react@19.3.4)(encoding@0.1.13)(react@19.3.1)(typescript@vendor+typescript-bridge)(zod@4.6.7)':
+  '@reown/appkit-controllers@1.8.19(@types/react@19.3.4)(aws4fetch@1.0.20)(encoding@0.1.13)(react@19.3.1)(typescript@vendor+typescript-bridge)(zod@4.6.7)':
     dependencies:
       '@reown/appkit-common': 1.8.19(typescript@vendor+typescript-bridge)(zod@4.6.7)
       '@reown/appkit-wallet': 1.8.19(typescript@vendor+typescript-bridge)
-      '@walletconnect/universal-provider': 2.23.7(encoding@0.1.13)(typescript@vendor+typescript-bridge)(zod@4.6.7)
+      '@walletconnect/universal-provider': 2.23.7(aws4fetch@1.0.20)(encoding@0.1.13)(typescript@vendor+typescript-bridge)(zod@4.6.7)
       valtio: 2.1.7(@types/react@19.3.4)(react@19.3.1)
       viem: 2.58.14(typescript@vendor+typescript-bridge)(zod@4.6.7)
     transitivePeerDependencies:
@@ -6940,12 +6946,12 @@ snapshots:
       - utf-8-validate
       - zod
 
-  '@reown/appkit-pay@1.8.19(@types/react@19.3.4)(@x402/core@2.34.0)(@x402/evm@2.34.0(typescript@vendor+typescript-bridge))(debug@4.4.3(supports-color@8.1.1))(encoding@0.1.13)(react@19.3.1)(supports-color@8.1.1)(typescript@vendor+typescript-bridge)(use-sync-external-store@1.4.0(react@19.3.1))(zod@4.6.7)':
+  '@reown/appkit-pay@1.8.19(@types/react@19.3.4)(@x402/core@2.34.0)(@x402/evm@2.34.0(typescript@vendor+typescript-bridge))(aws4fetch@1.0.20)(debug@4.4.3(supports-color@8.1.1))(encoding@0.1.13)(react@19.3.1)(supports-color@8.1.1)(typescript@vendor+typescript-bridge)(use-sync-external-store@1.4.0(react@19.3.1))(zod@4.6.7)':
     dependencies:
       '@reown/appkit-common': 1.8.19(typescript@vendor+typescript-bridge)(zod@4.6.7)
-      '@reown/appkit-controllers': 1.8.19(@types/react@19.3.4)(encoding@0.1.13)(react@19.3.1)(typescript@vendor+typescript-bridge)(zod@4.6.7)
-      '@reown/appkit-ui': 1.8.19(@types/react@19.3.4)(encoding@0.1.13)(react@19.3.1)(typescript@vendor+typescript-bridge)(zod@4.6.7)
-      '@reown/appkit-utils': 1.8.19(@types/react@19.3.4)(@x402/core@2.34.0)(@x402/evm@2.34.0(typescript@vendor+typescript-bridge))(debug@4.4.3(supports-color@8.1.1))(encoding@0.1.13)(react@19.3.1)(supports-color@8.1.1)(typescript@vendor+typescript-bridge)(use-sync-external-store@1.4.0(react@19.3.1))(valtio@2.1.7(@types/react@19.3.4)(react@19.3.1))(zod@4.6.7)
+      '@reown/appkit-controllers': 1.8.19(@types/react@19.3.4)(aws4fetch@1.0.20)(encoding@0.1.13)(react@19.3.1)(typescript@vendor+typescript-bridge)(zod@4.6.7)
+      '@reown/appkit-ui': 1.8.19(@types/react@19.3.4)(aws4fetch@1.0.20)(encoding@0.1.13)(react@19.3.1)(typescript@vendor+typescript-bridge)(zod@4.6.7)
+      '@reown/appkit-utils': 1.8.19(@types/react@19.3.4)(@x402/core@2.34.0)(@x402/evm@2.34.0(typescript@vendor+typescript-bridge))(aws4fetch@1.0.20)(debug@4.4.3(supports-color@8.1.1))(encoding@0.1.13)(react@19.3.1)(supports-color@8.1.1)(typescript@vendor+typescript-bridge)(use-sync-external-store@1.4.0(react@19.3.1))(valtio@2.1.7(@types/react@19.3.4)(react@19.3.1))(zod@4.6.7)
       lit: 3.3.0
       valtio: 2.1.7(@types/react@19.3.4)(react@19.3.1)
     transitivePeerDependencies:
@@ -6991,13 +6997,13 @@ snapshots:
     dependencies:
       buffer: 6.0.3
 
-  '@reown/appkit-scaffold-ui@1.8.19(@types/react@19.3.4)(@x402/core@2.34.0)(@x402/evm@2.34.0(typescript@vendor+typescript-bridge))(debug@4.4.3(supports-color@8.1.1))(encoding@0.1.13)(react@19.3.1)(supports-color@8.1.1)(typescript@vendor+typescript-bridge)(use-sync-external-store@1.4.0(react@19.3.1))(valtio@2.1.7(@types/react@19.3.4)(react@19.3.1))(zod@4.6.7)':
+  '@reown/appkit-scaffold-ui@1.8.19(@types/react@19.3.4)(@x402/core@2.34.0)(@x402/evm@2.34.0(typescript@vendor+typescript-bridge))(aws4fetch@1.0.20)(debug@4.4.3(supports-color@8.1.1))(encoding@0.1.13)(react@19.3.1)(supports-color@8.1.1)(typescript@vendor+typescript-bridge)(use-sync-external-store@1.4.0(react@19.3.1))(valtio@2.1.7(@types/react@19.3.4)(react@19.3.1))(zod@4.6.7)':
     dependencies:
       '@reown/appkit-common': 1.8.19(typescript@vendor+typescript-bridge)(zod@4.6.7)
-      '@reown/appkit-controllers': 1.8.19(@types/react@19.3.4)(encoding@0.1.13)(react@19.3.1)(typescript@vendor+typescript-bridge)(zod@4.6.7)
-      '@reown/appkit-pay': 1.8.19(@types/react@19.3.4)(@x402/core@2.34.0)(@x402/evm@2.34.0(typescript@vendor+typescript-bridge))(debug@4.4.3(supports-color@8.1.1))(encoding@0.1.13)(react@19.3.1)(supports-color@8.1.1)(typescript@vendor+typescript-bridge)(use-sync-external-store@1.4.0(react@19.3.1))(zod@4.6.7)
-      '@reown/appkit-ui': 1.8.19(@types/react@19.3.4)(encoding@0.1.13)(react@19.3.1)(typescript@vendor+typescript-bridge)(zod@4.6.7)
-      '@reown/appkit-utils': 1.8.19(@types/react@19.3.4)(@x402/core@2.34.0)(@x402/evm@2.34.0(typescript@vendor+typescript-bridge))(debug@4.4.3(supports-color@8.1.1))(encoding@0.1.13)(react@19.3.1)(supports-color@8.1.1)(typescript@vendor+typescript-bridge)(use-sync-external-store@1.4.0(react@19.3.1))(valtio@2.1.7(@types/react@19.3.4)(react@19.3.1))(zod@4.6.7)
+      '@reown/appkit-controllers': 1.8.19(@types/react@19.3.4)(aws4fetch@1.0.20)(encoding@0.1.13)(react@19.3.1)(typescript@vendor+typescript-bridge)(zod@4.6.7)
+      '@reown/appkit-pay': 1.8.19(@types/react@19.3.4)(@x402/core@2.34.0)(@x402/evm@2.34.0(typescript@vendor+typescript-bridge))(aws4fetch@1.0.20)(debug@4.4.3(supports-color@8.1.1))(encoding@0.1.13)(react@19.3.1)(supports-color@8.1.1)(typescript@vendor+typescript-bridge)(use-sync-external-store@1.4.0(react@19.3.1))(zod@4.6.7)
+      '@reown/appkit-ui': 1.8.19(@types/react@19.3.4)(aws4fetch@1.0.20)(encoding@0.1.13)(react@19.3.1)(typescript@vendor+typescript-bridge)(zod@4.6.7)
+      '@reown/appkit-utils': 1.8.19(@types/react@19.3.4)(@x402/core@2.34.0)(@x402/evm@2.34.0(typescript@vendor+typescript-bridge))(aws4fetch@1.0.20)(debug@4.4.3(supports-color@8.1.1))(encoding@0.1.13)(react@19.3.1)(supports-color@8.1.1)(typescript@vendor+typescript-bridge)(use-sync-external-store@1.4.0(react@19.3.1))(valtio@2.1.7(@types/react@19.3.4)(react@19.3.1))(zod@4.6.7)
       '@reown/appkit-wallet': 1.8.19(typescript@vendor+typescript-bridge)
       lit: 3.3.0
     transitivePeerDependencies:
@@ -7040,11 +7046,11 @@ snapshots:
       - valtio
       - zod
 
-  '@reown/appkit-ui@1.8.19(@types/react@19.3.4)(encoding@0.1.13)(react@19.3.1)(typescript@vendor+typescript-bridge)(zod@4.6.7)':
+  '@reown/appkit-ui@1.8.19(@types/react@19.3.4)(aws4fetch@1.0.20)(encoding@0.1.13)(react@19.3.1)(typescript@vendor+typescript-bridge)(zod@4.6.7)':
     dependencies:
       '@phosphor-icons/webcomponents': 2.1.5
       '@reown/appkit-common': 1.8.19(typescript@vendor+typescript-bridge)(zod@4.6.7)
-      '@reown/appkit-controllers': 1.8.19(@types/react@19.3.4)(encoding@0.1.13)(react@19.3.1)(typescript@vendor+typescript-bridge)(zod@4.6.7)
+      '@reown/appkit-controllers': 1.8.19(@types/react@19.3.4)(aws4fetch@1.0.20)(encoding@0.1.13)(react@19.3.1)(typescript@vendor+typescript-bridge)(zod@4.6.7)
       '@reown/appkit-wallet': 1.8.19(typescript@vendor+typescript-bridge)
       lit: 3.3.0
       qrcode: 1.5.3
@@ -7078,15 +7084,15 @@ snapshots:
       - utf-8-validate
       - zod
 
-  '@reown/appkit-utils@1.8.19(@types/react@19.3.4)(@x402/core@2.34.0)(@x402/evm@2.34.0(typescript@vendor+typescript-bridge))(debug@4.4.3(supports-color@8.1.1))(encoding@0.1.13)(react@19.3.1)(supports-color@8.1.1)(typescript@vendor+typescript-bridge)(use-sync-external-store@1.4.0(react@19.3.1))(valtio@2.1.7(@types/react@19.3.4)(react@19.3.1))(zod@4.6.7)':
+  '@reown/appkit-utils@1.8.19(@types/react@19.3.4)(@x402/core@2.34.0)(@x402/evm@2.34.0(typescript@vendor+typescript-bridge))(aws4fetch@1.0.20)(debug@4.4.3(supports-color@8.1.1))(encoding@0.1.13)(react@19.3.1)(supports-color@8.1.1)(typescript@vendor+typescript-bridge)(use-sync-external-store@1.4.0(react@19.3.1))(valtio@2.1.7(@types/react@19.3.4)(react@19.3.1))(zod@4.6.7)':
     dependencies:
       '@reown/appkit-common': 1.8.19(typescript@vendor+typescript-bridge)(zod@4.6.7)
-      '@reown/appkit-controllers': 1.8.19(@types/react@19.3.4)(encoding@0.1.13)(react@19.3.1)(typescript@vendor+typescript-bridge)(zod@4.6.7)
+      '@reown/appkit-controllers': 1.8.19(@types/react@19.3.4)(aws4fetch@1.0.20)(encoding@0.1.13)(react@19.3.1)(typescript@vendor+typescript-bridge)(zod@4.6.7)
       '@reown/appkit-polyfills': 1.8.19
       '@reown/appkit-wallet': 1.8.19(typescript@vendor+typescript-bridge)
       '@wallet-standard/wallet': 1.1.0
       '@walletconnect/logger': 3.0.2
-      '@walletconnect/universal-provider': 2.23.7(encoding@0.1.13)(typescript@vendor+typescript-bridge)(zod@4.6.7)
+      '@walletconnect/universal-provider': 2.23.7(aws4fetch@1.0.20)(encoding@0.1.13)(typescript@vendor+typescript-bridge)(zod@4.6.7)
       valtio: 2.1.7(@types/react@19.3.4)(react@19.3.1)
       viem: 2.58.14(typescript@vendor+typescript-bridge)(zod@4.6.7)
     optionalDependencies:
@@ -7145,17 +7151,17 @@ snapshots:
       - typescript
       - utf-8-validate
 
-  '@reown/appkit@1.8.19(@types/react@19.3.4)(@x402/core@2.34.0)(@x402/evm@2.34.0(typescript@vendor+typescript-bridge))(debug@4.4.3(supports-color@8.1.1))(encoding@0.1.13)(react@19.3.1)(supports-color@8.1.1)(typescript@vendor+typescript-bridge)(use-sync-external-store@1.4.0(react@19.3.1))(zod@4.6.7)':
+  '@reown/appkit@1.8.19(@types/react@19.3.4)(@x402/core@2.34.0)(@x402/evm@2.34.0(typescript@vendor+typescript-bridge))(aws4fetch@1.0.20)(debug@4.4.3(supports-color@8.1.1))(encoding@0.1.13)(react@19.3.1)(supports-color@8.1.1)(typescript@vendor+typescript-bridge)(use-sync-external-store@1.4.0(react@19.3.1))(zod@4.6.7)':
     dependencies:
       '@reown/appkit-common': 1.8.19(typescript@vendor+typescript-bridge)(zod@4.6.7)
-      '@reown/appkit-controllers': 1.8.19(@types/react@19.3.4)(encoding@0.1.13)(react@19.3.1)(typescript@vendor+typescript-bridge)(zod@4.6.7)
-      '@reown/appkit-pay': 1.8.19(@types/react@19.3.4)(@x402/core@2.34.0)(@x402/evm@2.34.0(typescript@vendor+typescript-bridge))(debug@4.4.3(supports-color@8.1.1))(encoding@0.1.13)(react@19.3.1)(supports-color@8.1.1)(typescript@vendor+typescript-bridge)(use-sync-external-store@1.4.0(react@19.3.1))(zod@4.6.7)
+      '@reown/appkit-controllers': 1.8.19(@types/react@19.3.4)(aws4fetch@1.0.20)(encoding@0.1.13)(react@19.3.1)(typescript@vendor+typescript-bridge)(zod@4.6.7)
+      '@reown/appkit-pay': 1.8.19(@types/react@19.3.4)(@x402/core@2.34.0)(@x402/evm@2.34.0(typescript@vendor+typescript-bridge))(aws4fetch@1.0.20)(debug@4.4.3(supports-color@8.1.1))(encoding@0.1.13)(react@19.3.1)(supports-color@8.1.1)(typescript@vendor+typescript-bridge)(use-sync-external-store@1.4.0(react@19.3.1))(zod@4.6.7)
       '@reown/appkit-polyfills': 1.8.19
-      '@reown/appkit-scaffold-ui': 1.8.19(@types/react@19.3.4)(@x402/core@2.34.0)(@x402/evm@2.34.0(typescript@vendor+typescript-bridge))(debug@4.4.3(supports-color@8.1.1))(encoding@0.1.13)(react@19.3.1)(supports-color@8.1.1)(typescript@vendor+typescript-bridge)(use-sync-external-store@1.4.0(react@19.3.1))(valtio@2.1.7(@types/react@19.3.4)(react@19.3.1))(zod@4.6.7)
-      '@reown/appkit-ui': 1.8.19(@types/react@19.3.4)(encoding@0.1.13)(react@19.3.1)(typescript@vendor+typescript-bridge)(zod@4.6.7)
-      '@reown/appkit-utils': 1.8.19(@types/react@19.3.4)(@x402/core@2.34.0)(@x402/evm@2.34.0(typescript@vendor+typescript-bridge))(debug@4.4.3(supports-color@8.1.1))(encoding@0.1.13)(react@19.3.1)(supports-color@8.1.1)(typescript@vendor+typescript-bridge)(use-sync-external-store@1.4.0(react@19.3.1))(valtio@2.1.7(@types/react@19.3.4)(react@19.3.1))(zod@4.6.7)
+      '@reown/appkit-scaffold-ui': 1.8.19(@types/react@19.3.4)(@x402/core@2.34.0)(@x402/evm@2.34.0(typescript@vendor+typescript-bridge))(aws4fetch@1.0.20)(debug@4.4.3(supports-color@8.1.1))(encoding@0.1.13)(react@19.3.1)(supports-color@8.1.1)(typescript@vendor+typescript-bridge)(use-sync-external-store@1.4.0(react@19.3.1))(valtio@2.1.7(@types/react@19.3.4)(react@19.3.1))(zod@4.6.7)
+      '@reown/appkit-ui': 1.8.19(@types/react@19.3.4)(aws4fetch@1.0.20)(encoding@0.1.13)(react@19.3.1)(typescript@vendor+typescript-bridge)(zod@4.6.7)
+      '@reown/appkit-utils': 1.8.19(@types/react@19.3.4)(@x402/core@2.34.0)(@x402/evm@2.34.0(typescript@vendor+typescript-bridge))(aws4fetch@1.0.20)(debug@4.4.3(supports-color@8.1.1))(encoding@0.1.13)(react@19.3.1)(supports-color@8.1.1)(typescript@vendor+typescript-bridge)(use-sync-external-store@1.4.0(react@19.3.1))(valtio@2.1.7(@types/react@19.3.4)(react@19.3.1))(zod@4.6.7)
       '@reown/appkit-wallet': 1.8.19(typescript@vendor+typescript-bridge)
-      '@walletconnect/universal-provider': 2.23.7(encoding@0.1.13)(typescript@vendor+typescript-bridge)(zod@4.6.7)
+      '@walletconnect/universal-provider': 2.23.7(aws4fetch@1.0.20)(encoding@0.1.13)(typescript@vendor+typescript-bridge)(zod@4.6.7)
       bs58: 6.0.0
       semver: 7.8.6
       valtio: 2.1.7(@types/react@19.3.4)(react@19.3.1)
@@ -8315,14 +8321,14 @@ snapshots:
 
   '@vitest/spy@5.1.2': {}
 
-  '@wagmi/connectors@8.2.5(@safe-global/safe-apps-provider@0.18.6(typescript@vendor+typescript-bridge)(zod@4.6.7))(@safe-global/safe-apps-sdk@9.1.0(typescript@vendor+typescript-bridge)(zod@4.6.7))(@wagmi/core@3.6.10(@tanstack/query-core@5.108.8)(@types/react@19.3.4)(react@19.3.1)(typescript@vendor+typescript-bridge)(use-sync-external-store@1.4.0(react@19.3.1))(viem@2.58.14(typescript@vendor+typescript-bridge)(zod@4.6.7)))(@walletconnect/ethereum-provider@2.26.0(@types/react@19.3.4)(@x402/core@2.34.0)(@x402/evm@2.34.0(typescript@vendor+typescript-bridge))(debug@4.4.3(supports-color@8.1.1))(encoding@0.1.13)(react@19.3.1)(supports-color@8.1.1)(typescript@vendor+typescript-bridge)(use-sync-external-store@1.4.0(react@19.3.1))(zod@4.6.7))(typescript@vendor+typescript-bridge)(viem@2.58.14(typescript@vendor+typescript-bridge)(zod@4.6.7))':
+  '@wagmi/connectors@8.2.5(@safe-global/safe-apps-provider@0.18.6(typescript@vendor+typescript-bridge)(zod@4.6.7))(@safe-global/safe-apps-sdk@9.1.0(typescript@vendor+typescript-bridge)(zod@4.6.7))(@wagmi/core@3.6.10(@tanstack/query-core@5.108.8)(@types/react@19.3.4)(react@19.3.1)(typescript@vendor+typescript-bridge)(use-sync-external-store@1.4.0(react@19.3.1))(viem@2.58.14(typescript@vendor+typescript-bridge)(zod@4.6.7)))(@walletconnect/ethereum-provider@2.26.0(@types/react@19.3.4)(@x402/core@2.34.0)(@x402/evm@2.34.0(typescript@vendor+typescript-bridge))(aws4fetch@1.0.20)(debug@4.4.3(supports-color@8.1.1))(encoding@0.1.13)(react@19.3.1)(supports-color@8.1.1)(typescript@vendor+typescript-bridge)(use-sync-external-store@1.4.0(react@19.3.1))(zod@4.6.7))(typescript@vendor+typescript-bridge)(viem@2.58.14(typescript@vendor+typescript-bridge)(zod@4.6.7))':
     dependencies:
       '@wagmi/core': 3.6.10(@tanstack/query-core@5.108.8)(@types/react@19.3.4)(react@19.3.1)(typescript@vendor+typescript-bridge)(use-sync-external-store@1.4.0(react@19.3.1))(viem@2.58.14(typescript@vendor+typescript-bridge)(zod@4.6.7))
       viem: 2.58.14(typescript@vendor+typescript-bridge)(zod@4.6.7)
     optionalDependencies:
       '@safe-global/safe-apps-provider': 0.18.6(typescript@vendor+typescript-bridge)(zod@4.6.7)
       '@safe-global/safe-apps-sdk': 9.1.0(typescript@vendor+typescript-bridge)(zod@4.6.7)
-      '@walletconnect/ethereum-provider': 2.26.0(@types/react@19.3.4)(@x402/core@2.34.0)(@x402/evm@2.34.0(typescript@vendor+typescript-bridge))(debug@4.4.3(supports-color@8.1.1))(encoding@0.1.13)(react@19.3.1)(supports-color@8.1.1)(typescript@vendor+typescript-bridge)(use-sync-external-store@1.4.0(react@19.3.1))(zod@4.6.7)
+      '@walletconnect/ethereum-provider': 2.26.0(@types/react@19.3.4)(@x402/core@2.34.0)(@x402/evm@2.34.0(typescript@vendor+typescript-bridge))(aws4fetch@1.0.20)(debug@4.4.3(supports-color@8.1.1))(encoding@0.1.13)(react@19.3.1)(supports-color@8.1.1)(typescript@vendor+typescript-bridge)(use-sync-external-store@1.4.0(react@19.3.1))(zod@4.6.7)
       typescript: link:vendor/typescript-bridge
 
   '@wagmi/core@3.6.10(@tanstack/query-core@5.108.8)(@types/react@19.3.4)(react@19.3.1)(typescript@vendor+typescript-bridge)(use-sync-external-store@1.4.0(react@19.3.1))(viem@2.58.14(typescript@vendor+typescript-bridge)(zod@4.6.7))':
@@ -8350,21 +8356,21 @@ snapshots:
     dependencies:
       '@wallet-standard/base': 1.1.1
 
-  '@walletconnect/core@2.23.7(typescript@vendor+typescript-bridge)(zod@4.6.7)':
+  '@walletconnect/core@2.23.7(aws4fetch@1.0.20)(typescript@vendor+typescript-bridge)(zod@4.6.7)':
     dependencies:
       '@walletconnect/heartbeat': 1.2.2
       '@walletconnect/jsonrpc-provider': 1.0.14
       '@walletconnect/jsonrpc-types': 1.0.4
       '@walletconnect/jsonrpc-utils': 1.0.8
       '@walletconnect/jsonrpc-ws-connection': 1.0.16
-      '@walletconnect/keyvaluestorage': 1.1.1
+      '@walletconnect/keyvaluestorage': 1.1.1(aws4fetch@1.0.20)
       '@walletconnect/logger': 3.0.2
       '@walletconnect/relay-api': 1.0.11
       '@walletconnect/relay-auth': 1.1.0
       '@walletconnect/safe-json': 1.0.2
       '@walletconnect/time': 1.0.2
-      '@walletconnect/types': 2.23.7
-      '@walletconnect/utils': 2.23.7(typescript@vendor+typescript-bridge)(zod@4.6.7)
+      '@walletconnect/types': 2.23.7(aws4fetch@1.0.20)
+      '@walletconnect/utils': 2.23.7(aws4fetch@1.0.20)(typescript@vendor+typescript-bridge)(zod@4.6.7)
       '@walletconnect/window-getters': 1.0.1
       es-toolkit: 1.54.0
       events: 3.3.0
@@ -8394,21 +8400,21 @@ snapshots:
       - utf-8-validate
       - zod
 
-  '@walletconnect/core@2.26.0(typescript@vendor+typescript-bridge)(zod@4.6.7)':
+  '@walletconnect/core@2.26.0(aws4fetch@1.0.20)(typescript@vendor+typescript-bridge)(zod@4.6.7)':
     dependencies:
       '@walletconnect/heartbeat': 1.2.2
       '@walletconnect/jsonrpc-provider': 1.0.14
       '@walletconnect/jsonrpc-types': 1.0.4
       '@walletconnect/jsonrpc-utils': 1.0.8
       '@walletconnect/jsonrpc-ws-connection': 1.0.16
-      '@walletconnect/keyvaluestorage': 1.1.1
+      '@walletconnect/keyvaluestorage': 1.1.1(aws4fetch@1.0.20)
       '@walletconnect/logger': 3.0.2
       '@walletconnect/relay-api': 1.0.11
       '@walletconnect/relay-auth': 1.1.0
       '@walletconnect/safe-json': 1.0.2
       '@walletconnect/time': 1.0.2
-      '@walletconnect/types': 2.26.0
-      '@walletconnect/utils': 2.26.0(typescript@vendor+typescript-bridge)(zod@4.6.7)
+      '@walletconnect/types': 2.26.0(aws4fetch@1.0.20)
+      '@walletconnect/utils': 2.26.0(aws4fetch@1.0.20)(typescript@vendor+typescript-bridge)(zod@4.6.7)
       '@walletconnect/window-getters': 1.0.1
       es-toolkit: 1.54.0
       events: 3.3.0
@@ -8442,14 +8448,14 @@ snapshots:
     dependencies:
       tslib: 1.14.1
 
-  '@walletconnect/ethereum-provider@2.26.0(@types/react@19.3.4)(@x402/core@2.34.0)(@x402/evm@2.34.0(typescript@vendor+typescript-bridge))(debug@4.4.3(supports-color@8.1.1))(encoding@0.1.13)(react@19.3.1)(supports-color@8.1.1)(typescript@vendor+typescript-bridge)(use-sync-external-store@1.4.0(react@19.3.1))(zod@4.6.7)':
+  '@walletconnect/ethereum-provider@2.26.0(@types/react@19.3.4)(@x402/core@2.34.0)(@x402/evm@2.34.0(typescript@vendor+typescript-bridge))(aws4fetch@1.0.20)(debug@4.4.3(supports-color@8.1.1))(encoding@0.1.13)(react@19.3.1)(supports-color@8.1.1)(typescript@vendor+typescript-bridge)(use-sync-external-store@1.4.0(react@19.3.1))(zod@4.6.7)':
     dependencies:
-      '@reown/appkit': 1.8.19(@types/react@19.3.4)(@x402/core@2.34.0)(@x402/evm@2.34.0(typescript@vendor+typescript-bridge))(debug@4.4.3(supports-color@8.1.1))(encoding@0.1.13)(react@19.3.1)(supports-color@8.1.1)(typescript@vendor+typescript-bridge)(use-sync-external-store@1.4.0(react@19.3.1))(zod@4.6.7)
+      '@reown/appkit': 1.8.19(@types/react@19.3.4)(@x402/core@2.34.0)(@x402/evm@2.34.0(typescript@vendor+typescript-bridge))(aws4fetch@1.0.20)(debug@4.4.3(supports-color@8.1.1))(encoding@0.1.13)(react@19.3.1)(supports-color@8.1.1)(typescript@vendor+typescript-bridge)(use-sync-external-store@1.4.0(react@19.3.1))(zod@4.6.7)
       '@walletconnect/jsonrpc-types': 1.0.4
-      '@walletconnect/keyvaluestorage': 1.1.1
-      '@walletconnect/types': 2.26.0
-      '@walletconnect/universal-provider': 2.26.0(encoding@0.1.13)(typescript@vendor+typescript-bridge)(zod@4.6.7)
-      '@walletconnect/utils': 2.26.0(typescript@vendor+typescript-bridge)(zod@4.6.7)
+      '@walletconnect/keyvaluestorage': 1.1.1(aws4fetch@1.0.20)
+      '@walletconnect/types': 2.26.0(aws4fetch@1.0.20)
+      '@walletconnect/universal-provider': 2.26.0(aws4fetch@1.0.20)(encoding@0.1.13)(typescript@vendor+typescript-bridge)(zod@4.6.7)
+      '@walletconnect/utils': 2.26.0(aws4fetch@1.0.20)(typescript@vendor+typescript-bridge)(zod@4.6.7)
       events: 3.3.0
     transitivePeerDependencies:
       - '@azure/app-configuration'
@@ -8537,11 +8543,11 @@ snapshots:
       - bufferutil
       - utf-8-validate
 
-  '@walletconnect/keyvaluestorage@1.1.1':
+  '@walletconnect/keyvaluestorage@1.1.1(aws4fetch@1.0.20)':
     dependencies:
       '@walletconnect/safe-json': 1.0.2
       idb-keyval: 6.3.0
-      unstorage: 1.17.5(idb-keyval@6.3.0)
+      unstorage: 1.17.5(aws4fetch@1.0.20)(idb-keyval@6.3.0)
     transitivePeerDependencies:
       - '@azure/app-configuration'
       - '@azure/cosmos'
@@ -8583,16 +8589,16 @@ snapshots:
     dependencies:
       tslib: 1.14.1
 
-  '@walletconnect/sign-client@2.23.7(typescript@vendor+typescript-bridge)(zod@4.6.7)':
+  '@walletconnect/sign-client@2.23.7(aws4fetch@1.0.20)(typescript@vendor+typescript-bridge)(zod@4.6.7)':
     dependencies:
-      '@walletconnect/core': 2.23.7(typescript@vendor+typescript-bridge)(zod@4.6.7)
+      '@walletconnect/core': 2.23.7(aws4fetch@1.0.20)(typescript@vendor+typescript-bridge)(zod@4.6.7)
       '@walletconnect/events': 1.0.1
       '@walletconnect/heartbeat': 1.2.2
       '@walletconnect/jsonrpc-utils': 1.0.8
       '@walletconnect/logger': 3.0.2
       '@walletconnect/time': 1.0.2
-      '@walletconnect/types': 2.23.7
-      '@walletconnect/utils': 2.23.7(typescript@vendor+typescript-bridge)(zod@4.6.7)
+      '@walletconnect/types': 2.23.7(aws4fetch@1.0.20)
+      '@walletconnect/utils': 2.23.7(aws4fetch@1.0.20)(typescript@vendor+typescript-bridge)(zod@4.6.7)
       events: 3.3.0
     transitivePeerDependencies:
       - '@azure/app-configuration'
@@ -8619,14 +8625,14 @@ snapshots:
       - utf-8-validate
       - zod
 
-  '@walletconnect/sign-client@2.26.0(typescript@vendor+typescript-bridge)(zod@4.6.7)':
+  '@walletconnect/sign-client@2.26.0(aws4fetch@1.0.20)(typescript@vendor+typescript-bridge)(zod@4.6.7)':
     dependencies:
-      '@walletconnect/core': 2.26.0(typescript@vendor+typescript-bridge)(zod@4.6.7)
+      '@walletconnect/core': 2.26.0(aws4fetch@1.0.20)(typescript@vendor+typescript-bridge)(zod@4.6.7)
       '@walletconnect/jsonrpc-utils': 1.0.8
       '@walletconnect/logger': 3.0.2
       '@walletconnect/time': 1.0.2
-      '@walletconnect/types': 2.26.0
-      '@walletconnect/utils': 2.26.0(typescript@vendor+typescript-bridge)(zod@4.6.7)
+      '@walletconnect/types': 2.26.0(aws4fetch@1.0.20)
+      '@walletconnect/utils': 2.26.0(aws4fetch@1.0.20)(typescript@vendor+typescript-bridge)(zod@4.6.7)
       events: 3.3.0
     transitivePeerDependencies:
       - '@azure/app-configuration'
@@ -8657,12 +8663,12 @@ snapshots:
     dependencies:
       tslib: 1.14.1
 
-  '@walletconnect/types@2.23.7':
+  '@walletconnect/types@2.23.7(aws4fetch@1.0.20)':
     dependencies:
       '@walletconnect/events': 1.0.1
       '@walletconnect/heartbeat': 1.2.2
       '@walletconnect/jsonrpc-types': 1.0.4
-      '@walletconnect/keyvaluestorage': 1.1.1
+      '@walletconnect/keyvaluestorage': 1.1.1(aws4fetch@1.0.20)
       '@walletconnect/logger': 3.0.2
       events: 3.3.0
     transitivePeerDependencies:
@@ -8686,12 +8692,12 @@ snapshots:
       - ioredis
       - uploadthing
 
-  '@walletconnect/types@2.26.0':
+  '@walletconnect/types@2.26.0(aws4fetch@1.0.20)':
     dependencies:
       '@walletconnect/events': 1.0.1
       '@walletconnect/heartbeat': 1.2.2
       '@walletconnect/jsonrpc-types': 1.0.4
-      '@walletconnect/keyvaluestorage': 1.1.1
+      '@walletconnect/keyvaluestorage': 1.1.1(aws4fetch@1.0.20)
       '@walletconnect/logger': 3.0.2
       events: 3.3.0
     transitivePeerDependencies:
@@ -8715,18 +8721,18 @@ snapshots:
       - ioredis
       - uploadthing
 
-  '@walletconnect/universal-provider@2.23.7(encoding@0.1.13)(typescript@vendor+typescript-bridge)(zod@4.6.7)':
+  '@walletconnect/universal-provider@2.23.7(aws4fetch@1.0.20)(encoding@0.1.13)(typescript@vendor+typescript-bridge)(zod@4.6.7)':
     dependencies:
       '@walletconnect/events': 1.0.1
       '@walletconnect/jsonrpc-http-connection': 1.0.8(encoding@0.1.13)
       '@walletconnect/jsonrpc-provider': 1.0.14
       '@walletconnect/jsonrpc-types': 1.0.4
       '@walletconnect/jsonrpc-utils': 1.0.8
-      '@walletconnect/keyvaluestorage': 1.1.1
+      '@walletconnect/keyvaluestorage': 1.1.1(aws4fetch@1.0.20)
       '@walletconnect/logger': 3.0.2
-      '@walletconnect/sign-client': 2.23.7(typescript@vendor+typescript-bridge)(zod@4.6.7)
-      '@walletconnect/types': 2.23.7
-      '@walletconnect/utils': 2.23.7(typescript@vendor+typescript-bridge)(zod@4.6.7)
+      '@walletconnect/sign-client': 2.23.7(aws4fetch@1.0.20)(typescript@vendor+typescript-bridge)(zod@4.6.7)
+      '@walletconnect/types': 2.23.7(aws4fetch@1.0.20)
+      '@walletconnect/utils': 2.23.7(aws4fetch@1.0.20)(typescript@vendor+typescript-bridge)(zod@4.6.7)
       es-toolkit: 1.54.0
       events: 3.3.0
     transitivePeerDependencies:
@@ -8755,18 +8761,18 @@ snapshots:
       - utf-8-validate
       - zod
 
-  '@walletconnect/universal-provider@2.26.0(encoding@0.1.13)(typescript@vendor+typescript-bridge)(zod@4.6.7)':
+  '@walletconnect/universal-provider@2.26.0(aws4fetch@1.0.20)(encoding@0.1.13)(typescript@vendor+typescript-bridge)(zod@4.6.7)':
     dependencies:
       '@walletconnect/events': 1.0.1
       '@walletconnect/jsonrpc-http-connection': 1.0.8(encoding@0.1.13)
       '@walletconnect/jsonrpc-provider': 1.0.14
       '@walletconnect/jsonrpc-types': 1.0.4
       '@walletconnect/jsonrpc-utils': 1.0.8
-      '@walletconnect/keyvaluestorage': 1.1.1
+      '@walletconnect/keyvaluestorage': 1.1.1(aws4fetch@1.0.20)
       '@walletconnect/logger': 3.0.2
-      '@walletconnect/sign-client': 2.26.0(typescript@vendor+typescript-bridge)(zod@4.6.7)
-      '@walletconnect/types': 2.26.0
-      '@walletconnect/utils': 2.26.0(typescript@vendor+typescript-bridge)(zod@4.6.7)
+      '@walletconnect/sign-client': 2.26.0(aws4fetch@1.0.20)(typescript@vendor+typescript-bridge)(zod@4.6.7)
+      '@walletconnect/types': 2.26.0(aws4fetch@1.0.20)
+      '@walletconnect/utils': 2.26.0(aws4fetch@1.0.20)(typescript@vendor+typescript-bridge)(zod@4.6.7)
       es-toolkit: 1.54.0
       events: 3.3.0
     transitivePeerDependencies:
@@ -8795,7 +8801,7 @@ snapshots:
       - utf-8-validate
       - zod
 
-  '@walletconnect/utils@2.23.7(typescript@vendor+typescript-bridge)(zod@4.6.7)':
+  '@walletconnect/utils@2.23.7(aws4fetch@1.0.20)(typescript@vendor+typescript-bridge)(zod@4.6.7)':
     dependencies:
       '@msgpack/msgpack': 3.1.3
       '@noble/ciphers': 1.3.0
@@ -8803,13 +8809,13 @@ snapshots:
       '@noble/hashes': 1.8.0
       '@scure/base': 1.2.6
       '@walletconnect/jsonrpc-utils': 1.0.8
-      '@walletconnect/keyvaluestorage': 1.1.1
+      '@walletconnect/keyvaluestorage': 1.1.1(aws4fetch@1.0.20)
       '@walletconnect/logger': 3.0.2
       '@walletconnect/relay-api': 1.0.11
       '@walletconnect/relay-auth': 1.1.0
       '@walletconnect/safe-json': 1.0.2
       '@walletconnect/time': 1.0.2
-      '@walletconnect/types': 2.23.7
+      '@walletconnect/types': 2.23.7(aws4fetch@1.0.20)
       '@walletconnect/window-getters': 1.0.1
       '@walletconnect/window-metadata': 1.0.1
       blakejs: 1.2.1
@@ -8839,7 +8845,7 @@ snapshots:
       - uploadthing
       - zod
 
-  '@walletconnect/utils@2.26.0(typescript@vendor+typescript-bridge)(zod@4.6.7)':
+  '@walletconnect/utils@2.26.0(aws4fetch@1.0.20)(typescript@vendor+typescript-bridge)(zod@4.6.7)':
     dependencies:
       '@msgpack/msgpack': 3.1.3
       '@noble/ciphers': 1.3.0
@@ -8847,12 +8853,12 @@ snapshots:
       '@noble/hashes': 1.8.0
       '@scure/base': 1.2.6
       '@walletconnect/jsonrpc-utils': 1.0.8
-      '@walletconnect/keyvaluestorage': 1.1.1
+      '@walletconnect/keyvaluestorage': 1.1.1(aws4fetch@1.0.20)
       '@walletconnect/logger': 3.0.2
       '@walletconnect/relay-api': 1.0.11
       '@walletconnect/relay-auth': 1.1.0
       '@walletconnect/time': 1.0.2
-      '@walletconnect/types': 2.26.0
+      '@walletconnect/types': 2.26.0(aws4fetch@1.0.20)
       '@walletconnect/window-getters': 1.0.1
       '@walletconnect/window-metadata': 1.0.1
       blakejs: 1.2.1
@@ -9046,6 +9052,8 @@ snapshots:
   available-typed-arrays@1.0.7:
     dependencies:
       possible-typed-array-names: 1.1.0
+
+  aws4fetch@1.0.20: {}
 
   axe-core@4.14.1: {}
 
@@ -11486,7 +11494,7 @@ snapshots:
 
   universalify@2.0.1: {}
 
-  unstorage@1.17.5(idb-keyval@6.3.0):
+  unstorage@1.17.5(aws4fetch@1.0.20)(idb-keyval@6.3.0):
     dependencies:
       anymatch: 3.1.3
       chokidar: 5.0.0
@@ -11497,6 +11505,7 @@ snapshots:
       ofetch: 1.5.1
       ufo: 1.6.4
     optionalDependencies:
+      aws4fetch: 1.0.20
       idb-keyval: 6.3.0
 
   uri-js@4.4.1:
@@ -11612,10 +11621,10 @@ snapshots:
 
   wabt@1.0.24: {}
 
-  wagmi@3.7.12(@safe-global/safe-apps-provider@0.18.6(typescript@vendor+typescript-bridge)(zod@4.6.7))(@safe-global/safe-apps-sdk@9.1.0(typescript@vendor+typescript-bridge)(zod@4.6.7))(@tanstack/query-core@5.108.8)(@tanstack/react-query@5.108.8(@types/react@19.3.4)(react@19.3.1))(@types/react@19.3.4)(@walletconnect/ethereum-provider@2.26.0(@types/react@19.3.4)(@x402/core@2.34.0)(@x402/evm@2.34.0(typescript@vendor+typescript-bridge))(debug@4.4.3(supports-color@8.1.1))(encoding@0.1.13)(react@19.3.1)(supports-color@8.1.1)(typescript@vendor+typescript-bridge)(use-sync-external-store@1.4.0(react@19.3.1))(zod@4.6.7))(react@19.3.1)(typescript@vendor+typescript-bridge)(viem@2.58.14(typescript@vendor+typescript-bridge)(zod@4.6.7)):
+  wagmi@3.7.12(@safe-global/safe-apps-provider@0.18.6(typescript@vendor+typescript-bridge)(zod@4.6.7))(@safe-global/safe-apps-sdk@9.1.0(typescript@vendor+typescript-bridge)(zod@4.6.7))(@tanstack/query-core@5.108.8)(@tanstack/react-query@5.108.8(@types/react@19.3.4)(react@19.3.1))(@types/react@19.3.4)(@walletconnect/ethereum-provider@2.26.0(@types/react@19.3.4)(@x402/core@2.34.0)(@x402/evm@2.34.0(typescript@vendor+typescript-bridge))(aws4fetch@1.0.20)(debug@4.4.3(supports-color@8.1.1))(encoding@0.1.13)(react@19.3.1)(supports-color@8.1.1)(typescript@vendor+typescript-bridge)(use-sync-external-store@1.4.0(react@19.3.1))(zod@4.6.7))(react@19.3.1)(typescript@vendor+typescript-bridge)(viem@2.58.14(typescript@vendor+typescript-bridge)(zod@4.6.7)):
     dependencies:
       '@tanstack/react-query': 5.108.8(@types/react@19.3.4)(react@19.3.1)
-      '@wagmi/connectors': 8.2.5(@safe-global/safe-apps-provider@0.18.6(typescript@vendor+typescript-bridge)(zod@4.6.7))(@safe-global/safe-apps-sdk@9.1.0(typescript@vendor+typescript-bridge)(zod@4.6.7))(@wagmi/core@3.6.10(@tanstack/query-core@5.108.8)(@types/react@19.3.4)(react@19.3.1)(typescript@vendor+typescript-bridge)(use-sync-external-store@1.4.0(react@19.3.1))(viem@2.58.14(typescript@vendor+typescript-bridge)(zod@4.6.7)))(@walletconnect/ethereum-provider@2.26.0(@types/react@19.3.4)(@x402/core@2.34.0)(@x402/evm@2.34.0(typescript@vendor+typescript-bridge))(debug@4.4.3(supports-color@8.1.1))(encoding@0.1.13)(react@19.3.1)(supports-color@8.1.1)(typescript@vendor+typescript-bridge)(use-sync-external-store@1.4.0(react@19.3.1))(zod@4.6.7))(typescript@vendor+typescript-bridge)(viem@2.58.14(typescript@vendor+typescript-bridge)(zod@4.6.7))
+      '@wagmi/connectors': 8.2.5(@safe-global/safe-apps-provider@0.18.6(typescript@vendor+typescript-bridge)(zod@4.6.7))(@safe-global/safe-apps-sdk@9.1.0(typescript@vendor+typescript-bridge)(zod@4.6.7))(@wagmi/core@3.6.10(@tanstack/query-core@5.108.8)(@types/react@19.3.4)(react@19.3.1)(typescript@vendor+typescript-bridge)(use-sync-external-store@1.4.0(react@19.3.1))(viem@2.58.14(typescript@vendor+typescript-bridge)(zod@4.6.7)))(@walletconnect/ethereum-provider@2.26.0(@types/react@19.3.4)(@x402/core@2.34.0)(@x402/evm@2.34.0(typescript@vendor+typescript-bridge))(aws4fetch@1.0.20)(debug@4.4.3(supports-color@8.1.1))(encoding@0.1.13)(react@19.3.1)(supports-color@8.1.1)(typescript@vendor+typescript-bridge)(use-sync-external-store@1.4.0(react@19.3.1))(zod@4.6.7))(typescript@vendor+typescript-bridge)(viem@2.58.14(typescript@vendor+typescript-bridge)(zod@4.6.7))
       '@wagmi/core': 3.6.10(@tanstack/query-core@5.108.8)(@types/react@19.3.4)(react@19.3.1)(typescript@vendor+typescript-bridge)(use-sync-external-store@1.4.0(react@19.3.1))(viem@2.58.14(typescript@vendor+typescript-bridge)(zod@4.6.7))
       react: 19.3.1
       use-sync-external-store: 1.4.0(react@19.3.1)

@@ -90,6 +90,7 @@ const ROOT_ENTITIES: Record<string, string> = {
   participationClaims: 'ParticipationClaim',
   referralRebates: 'ReferralRebate',
   governanceCycles: 'GovernanceCycle',
+  vaultVoteStats: 'VaultVoteStats',
   governanceProposals: 'GovernanceProposal',
   verseStageChanges: 'VerseStageChange',
   vaultActivities: 'VaultActivity',

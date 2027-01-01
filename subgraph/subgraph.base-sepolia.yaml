@@ -284,6 +284,7 @@ dataSources:
       - GovernorDeployment
       - Verse
       - Vault
+      - VaultVoteStats
       abis:
         - name: ProxyDeployer
           file: ./abis/MemeverseProxyDeployer.json
@@ -602,10 +603,15 @@ templates:
       - Vault
       - VaultRateHour
       - VaultRateDay
+      - VaultDelegation
+      - VaultDelegateWeight
+      - VaultVoteStats
       abis:
         - name: MemecoinYieldVault
           file: ../contracts/abi/v1-rc8/MemecoinYieldVault.json
       eventHandlers:
+      - event: Transfer(indexed address,indexed address,uint256)
+        handler: handleVaultTransfer
       - event: Deposit(indexed address,indexed address,uint256,uint256)
         handler: handleVaultDeposit
       - event: Withdraw(indexed address,indexed address,indexed address,uint256,uint256)

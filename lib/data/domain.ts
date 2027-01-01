@@ -350,7 +350,15 @@ export type GovernanceState = {
    *  unreadable (fault/unconfigured) — the settle banner and cycle chip degrade, never masquerade
    *  as "not finalized" */
   finalized: boolean | null;
+  /** Earliest possible close of the previous cycle's claim window = current cycle endTime: the
+   *  next permissionless finalize can close it at/after that time (no upper bound while the
+   *  cycle is unfinalized). null = unreadable */
   claimWindowEndsAt: string | null;
+  /** Current-cycle reward pool USD if finalized now: (current treasury balance + previous-cycle
+   *  unclaimed reward balance) × rewardRatio over registered reward tokens, zero when the cycle
+   *  has no votes (contract finalize rule). null = ratio unreadable or any eligible held token
+   *  unpriced — never a partial pool */
+  currentCycleRewardPoolUsd: number | null;
   governorAddress: string | null;
   incentivizerAddress: string | null;
   delegates: number | null;
@@ -370,6 +378,8 @@ export type GovernanceState = {
     treasuryAssets: GovernanceAsset[] | null;
     /** Unclaimed previous-cycle rewards USD (null=pricing unavailable -> row not rendered) */
     remainingRewards: number | null;
+    /** Previous-cycle reward pool composition (priced rows; null = no readable/priced pool) */
+    rewardAssets: GovernanceAsset[] | null;
     totalVotes: number;
   } | null;
   /** Governor's proposal totals (subgraph read). null = subgraph unreadable — the proposals row
