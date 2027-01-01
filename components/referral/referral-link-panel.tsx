@@ -12,7 +12,7 @@ import { getCopy } from '../global/copy'
 import { useCopy } from '../global/use-copy'
 import type { ReferralCodeErrorReason, ReferralCodeState } from './use-referral-code'
 
-export type ReferralShortCodeAction = {
+export type ReferralCreateAction = {
   state: ReferralCodeState
   onCreate: () => void
 }
@@ -49,97 +49,104 @@ function shortCodeErrorCopy(
  * - The URL display splits into three segments: scheme / host (shrinks into an ellipsis) / path
  *   (/ref/shortcode never truncated) — the middle segment truncates so the shortcode is not
  *   squeezed out at narrow viewports; copying always writes the full url
- * - When `shortCodeAction` is provided and no short code exists yet, renders a secondary outline
- *   button below the well so users can opt into a gas-free EIP-712 short code while keeping the
- *   fallback `?ref=<address>` link immediately copyable.
+ * - Links only ever carry a short code. Without `url` (no code yet) the well is replaced by the
+ *   yellow primary "Create Short Link" action (gas-free EIP-712 signature) with a hint and a
+ *   nearby retryable error; while the code is loading or the service is unconfigured the panel
+ *   renders nothing (null slot).
  */
 export function ReferralLinkPanel({
   locale,
   url,
-  shortCodeAction,
+  create,
 }: {
   locale: Locale
-  url: string
-  shortCodeAction?: ReferralShortCodeAction
+  url?: string
+  create?: ReferralCreateAction
 }) {
   const copy = getCopy(locale).referral
   const { copied, copy: copyUrl } = useCopy()
 
-  const schemeEnd = url.indexOf('://')
-  const pathStart = url.indexOf('/', schemeEnd === -1 ? 0 : schemeEnd + 3)
-  const scheme = schemeEnd === -1 ? '' : url.slice(0, schemeEnd + 3)
-  const host = url.slice(
+  const fullUrl = url ?? ''
+  const schemeEnd = fullUrl.indexOf('://')
+  const pathStart = fullUrl.indexOf('/', schemeEnd === -1 ? 0 : schemeEnd + 3)
+  const scheme = schemeEnd === -1 ? '' : fullUrl.slice(0, schemeEnd + 3)
+  const host = fullUrl.slice(
     schemeEnd === -1 ? 0 : schemeEnd + 3,
-    pathStart === -1 ? url.length : pathStart,
+    pathStart === -1 ? fullUrl.length : pathStart,
   )
-  const path = pathStart === -1 ? '' : url.slice(pathStart)
+  const path = pathStart === -1 ? '' : fullUrl.slice(pathStart)
 
-  const onCopy = () => copyUrl(url)
+  const onCopy = () => copyUrl(fullUrl)
 
-  const shortState = shortCodeAction?.state
-  const showShortCodeRow =
-    shortState !== undefined &&
-    (shortState.status === 'uncreated' ||
-      shortState.status === 'signing' ||
-      shortState.status === 'submitting' ||
-      shortState.status === 'error')
-  const shortBusy =
-    shortState?.status === 'signing' || shortState?.status === 'submitting'
-  const shortBusyLabel =
-    shortState?.status === 'signing' ? copy.signingShortLink : copy.creatingShortLink
-  const shortIdleLabel =
-    shortState?.status === 'error' ? copy.retryShortLink : copy.createShortLink
+  const createState = create?.state
+  const showCreate =
+    !url &&
+    createState !== undefined &&
+    (createState.status === 'uncreated' ||
+      createState.status === 'signing' ||
+      createState.status === 'submitting' ||
+      createState.status === 'error')
+  if (!url && !showCreate) return null
+  const createBusy = createState?.status === 'signing' || createState?.status === 'submitting'
+  const createBusyLabel =
+    createState?.status === 'signing' ? copy.signingShortLink : copy.creatingShortLink
+  const createIdleLabel =
+    createState?.status === 'error' ? copy.retryShortLink : copy.createShortLink
 
   return (
     <section className="action-panel ref-link" aria-labelledby="ref-link-title">
       <h2 className="ref-link__title" id="ref-link-title">
         {copy.linkLabel}
       </h2>
-      <div className="ref-link__url" data-numeric>
-        <span className="ref-link__url-text">
-          {scheme ? <span className="ref-link__url-scheme">{scheme}</span> : null}
-          <span className="ref-link__url-host">{host}</span>
-          {path ? <span className="ref-link__url-tail">{path}</span> : null}
-        </span>
-        <button
-          type="button"
-          className="ref-link__copy"
-          aria-label={copy.copyLink}
-          title={copy.copyLink}
-          data-copied={copied ? 'true' : undefined}
-          onClick={onCopy}
-        >
-          {copied ? (
-            <Check size={18} aria-hidden="true" />
-          ) : (
-            <Copy size={18} aria-hidden="true" />
-          )}
-        </button>
-      </div>
-      <Button type="button" variant="default" className="ref-link__cta" onClick={onCopy}>
-        {copied ? <Check size={16} aria-hidden="true" /> : <Copy size={16} aria-hidden="true" />}
-        {copied ? copy.copied : copy.copyLink}
-      </Button>
-      {showShortCodeRow && shortCodeAction ? (
+      {url ? (
+        <>
+          <div className="ref-link__url" data-numeric>
+            <span className="ref-link__url-text">
+              {scheme ? <span className="ref-link__url-scheme">{scheme}</span> : null}
+              <span className="ref-link__url-host">{host}</span>
+              {path ? <span className="ref-link__url-tail">{path}</span> : null}
+            </span>
+            <button
+              type="button"
+              className="ref-link__copy"
+              aria-label={copy.copyLink}
+              title={copy.copyLink}
+              data-copied={copied ? 'true' : undefined}
+              onClick={onCopy}
+            >
+              {copied ? (
+                <Check size={18} aria-hidden="true" />
+              ) : (
+                <Copy size={18} aria-hidden="true" />
+              )}
+            </button>
+          </div>
+          <Button type="button" variant="default" className="ref-link__cta" onClick={onCopy}>
+            {copied ? <Check size={16} aria-hidden="true" /> : <Copy size={16} aria-hidden="true" />}
+            {copied ? copy.copied : copy.copyLink}
+          </Button>
+        </>
+      ) : null}
+      {showCreate && create ? (
         <div className="ref-link__short">
           <Button
             type="button"
-            variant="outline"
-            size="sm"
-            disabled={shortBusy}
-            {...ctaBusyProps(shortBusy)}
-            onClick={shortCodeAction.onCreate}
+            variant="default"
+            className="ref-link__create"
+            disabled={createBusy}
+            {...ctaBusyProps(createBusy)}
+            onClick={create.onCreate}
           >
-            {shortBusy ? (
-              <CtaBusyLabel locale={locale} action={shortBusyLabel} />
+            {createBusy ? (
+              <CtaBusyLabel locale={locale} action={createBusyLabel} />
             ) : (
-              shortIdleLabel
+              createIdleLabel
             )}
           </Button>
           <p className="ref-link__short-hint">{copy.shortLinkHint}</p>
-          {shortState.status === 'error' ? (
+          {createState?.status === 'error' ? (
             <FieldError className="ref-link__short-error">
-              {shortCodeErrorCopy(copy, shortState.code)}
+              {shortCodeErrorCopy(copy, createState.code)}
             </FieldError>
           ) : null}
         </div>

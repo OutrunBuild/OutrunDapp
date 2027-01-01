@@ -642,10 +642,9 @@ const en = {
       signingShortLink: 'Waiting for signature',
       creatingShortLink: 'Creating short link',
       retryShortLink: 'Retry Short Link',
-      shortLinkHint:
-        'Sign once (gas-free) to generate a permanent short link that hides your wallet address.',
+      shortLinkHint: 'Sign once (gas-free) to create your permanent invite link.',
       shortLinkErrors: {
-        userRejected: 'Signature cancelled. Your address link still works.',
+        userRejected: 'Signature cancelled. Try again when ready.',
         wrongNetwork: 'Switch to a supported network to sign.',
         rateLimited: 'Too many requests. Try again shortly.',
         unavailable: 'Short link service is temporarily unavailable.',
@@ -2125,9 +2124,9 @@ const zh: typeof en = {
       signingShortLink: '等待钱包签名',
       creatingShortLink: '正在生成短链接',
       retryShortLink: '重试生成短链接',
-      shortLinkHint: '免 Gas 签名一次即可生成永久短链接，分享时不暴露钱包地址。',
+      shortLinkHint: '免 Gas 签名一次，即可生成你的永久邀请链接。',
       shortLinkErrors: {
-        userRejected: '已取消签名，仍可复制当前地址链接。',
+        userRejected: '已取消签名，可随时重试。',
         wrongNetwork: '请切换到支持的网络后签名。',
         rateLimited: '请求过于频繁，请稍后再试。',
         unavailable: '短链接服务暂不可用，请稍后重试。',

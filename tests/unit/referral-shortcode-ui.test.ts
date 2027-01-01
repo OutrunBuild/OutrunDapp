@@ -33,8 +33,8 @@ function HookHarness({ address }: { address: Hex }) {
     createElement('span', { 'data-testid': 'code' }, code ?? ''),
     createElement(ReferralLinkPanel, {
       locale: 'en',
-      url: code ? `https://outrun.build/ref/${code}` : `https://outrun.build/?ref=${address}`,
-      shortCodeAction: {
+      url: code ? `https://outrun.build/ref/${code}` : undefined,
+      create: {
         state,
         onCreate: () => void createShortCode(),
       },
@@ -55,7 +55,7 @@ describe('req.referral.short-code', () => {
     resetReferralCodeClientCache();
   });
 
-  it('shows fallback address link + outline Create Short Link button until signed, then switches to /ref/<CODE>', async () => {
+  it('shows only the yellow Create Short Link action (no link, no address) until signed, then switches to /ref/<CODE>', async () => {
     const requestMock = vi.fn(async ({ method }: { method: string }) => {
       if (method === 'eth_chainId') return '0xaa36a7';
       if (method === 'eth_signTypedData_v4') return SIGNATURE;
@@ -95,7 +95,8 @@ describe('req.referral.short-code', () => {
     await waitFor(() => {
       expect(screen.getByTestId('status').textContent).toBe('uncreated');
     });
-    expect(screen.getByText(`/?ref=${ACCOUNT}`)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Copy Link' })).toBeNull();
+    expect(document.body.textContent).not.toContain('0x');
 
     fireEvent.click(screen.getByRole('button', { name: 'Create Short Link' }));
 
@@ -111,7 +112,7 @@ describe('req.referral.short-code', () => {
     );
   });
 
-  it('surfaces localized error and retry button on wallet signature rejection without hiding fallback link', async () => {
+  it('surfaces localized error and retry button on wallet signature rejection', async () => {
     providerMock.getActive.mockReturnValue({
       request: vi.fn(async ({ method }: { method: string }) => {
         if (method === 'eth_chainId') return '0xaa36a7';
@@ -143,17 +144,16 @@ describe('req.referral.short-code', () => {
     await waitFor(() => {
       expect(screen.getByTestId('status').textContent).toBe('error');
     });
-    expect(screen.getByText('Signature cancelled. Your address link still works.')).toBeTruthy();
+    expect(screen.getByText('Signature cancelled. Try again when ready.')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Retry Short Link' })).toBeTruthy();
-    expect(screen.getByText(`/?ref=${ACCOUNT}`)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Copy Link' })).toBeNull();
   });
 
   it('renders bilingual zh copy for uncreated and error states cleanly', () => {
     render(
       createElement(ReferralLinkPanel, {
         locale: 'zh',
-        url: `https://outrun.build/?ref=${ACCOUNT}`,
-        shortCodeAction: {
+        create: {
           state: { status: 'error', code: 'rate-limited', retryable: true },
           onCreate: () => {},
         },
@@ -164,7 +164,7 @@ describe('req.referral.short-code', () => {
     expect(getStoredReferrer()).toBeNull();
   });
 
-  it('silently degrades without rendering Create button when referral API is unconfigured', async () => {
+  it('renders nothing while loading or when the referral API is unconfigured', async () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
       new Response(
         JSON.stringify({
@@ -184,6 +184,7 @@ describe('req.referral.short-code', () => {
       expect(screen.getByTestId('status').textContent).toBe('unavailable');
     });
     expect(screen.queryByRole('button', { name: 'Create Short Link' })).toBeNull();
-    expect(screen.getByText(`/?ref=${ACCOUNT}`)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Copy Link' })).toBeNull();
+    expect(document.querySelector('.ref-link')).toBeNull();
   });
 });

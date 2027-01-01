@@ -156,7 +156,7 @@
       "id": "surface.referral",
       "kind": "route",
       "path": "/referral",
-      "responsibility": "推荐返佣：邀请链接生成（8 位 Crockford Base32 永久短码 /ref/<CODE>，未建码回退 ?ref=<address>）、返佣 KPI（累计收益/待领/朋友数/档位）、逐币种待领与领取入口、运作方式说明（绑定与档位让利分账）、返佣流水与被推荐朋友表",
+      "responsibility": "推荐返佣：邀请链接生成（8 位 Crockford Base32 永久短码 /ref/<CODE>，未建码展示生成短链接主行动，不提供地址链接）、返佣 KPI（累计收益/待领/朋友数/档位）、逐币种待领与领取入口、运作方式说明（绑定与档位让利分账）、返佣流水与被推荐朋友表",
       "dynamicParams": [],
       "sources": [
         "source.memeverse.referral",
@@ -175,7 +175,7 @@
           "claimRebate(currency, recipient)（逐币 pull，无批量）与 setReferrerDiscountBps(discountBps)（0..1500 bps，直调 Registry）"
         ]
       },
-      "note": "机制细节台账与行为契约见 components/design-system/contracts/pages.md §32；推荐返佣规则以 Memeverse referral spec 为准（source-map source.memeverse.referral）；推荐短码经 /api/referral/code 与 /api/referral/resolve/[code] 代理 OutrunBackend（PostgreSQL + 每日 R2 灾备），由钱包零 Gas EIP-712 签名生成永久 8 位 Crockford Base32 短码（<origin>/ref/<CODE>），未建码或未配置时回退 <origin>/?ref=<address>；/ref/<code> 落地路由支持短码校验重定向 ?ref=<CODE>（不暴露原始地址）与 0x 地址兼容重定向，web3-providers 捕获 ?ref 与 /ref 并将短码异步解析入 localStorage，swap-live-quote 经 quoteSwapWithReferrer 报价并降级 quoteSwap，swap-panel 经 encodeReferralHookData 透传 v1 hookData 均已接线",
+      "note": "机制细节台账与行为契约见 components/design-system/contracts/pages.md §32；推荐返佣规则以 Memeverse referral spec 为准（source-map source.memeverse.referral）；推荐短码经 /api/referral/code 与 /api/referral/resolve/[code] 代理 OutrunBackend（PostgreSQL + 每日 R2 灾备），由钱包零 Gas EIP-712 签名生成永久 8 位 Crockford Base32 短码（<origin>/ref/<CODE>），未建码时不提供链接（先签名建码）、未配置时不渲染；/ref/<code> 落地路由只支持短码校验重定向 ?ref=<CODE>，不接受地址，web3-providers 捕获 ?ref 与 /ref 并将短码异步解析入 localStorage，swap-live-quote 经 quoteSwapWithReferrer 报价并降级 quoteSwap，swap-panel 经 encodeReferralHookData 透传 v1 hookData 均已接线",
       "spec": "components/design-system/contracts/pages.md#32"
     },
     {

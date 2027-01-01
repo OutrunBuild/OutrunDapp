@@ -5,7 +5,10 @@ export const REFERRAL_STORAGE_KEY = 'outrun:referrer:v1';
 /** Strict 8-character Crockford Base32 short code (excludes I, L, O, U). */
 export const REFERRAL_SHORT_CODE_PATTERN = /^[0-9A-HJKMNP-TV-Z]{8}$/;
 
-/** Parse and validate a candidate EVM referrer address. Rejects invalid syntax and zero address. */
+/**
+ * Parse and validate an EVM referrer address (stored attribution and server payloads only —
+ * shared links never carry addresses). Rejects invalid syntax and the zero address.
+ */
 export function parseReferrerParam(raw: string | null | undefined): Hex | null {
   if (!raw) return null;
   const trimmed = raw.trim();
@@ -26,32 +29,10 @@ export function parseReferralShortCode(raw: string | null | undefined): string |
   return candidate;
 }
 
-/** Extract a referrer address from `?ref=0x...` or `/ref/0x...` URL parts. */
-export function extractReferrerFromLocation(search: string, pathname = ''): Hex | null {
-  if (search) {
-    const params = new URLSearchParams(search);
-    const fromQuery = parseReferrerParam(params.get('ref'));
-    if (fromQuery) return fromQuery;
-  }
-  const match = pathname.match(/\/ref\/(0x[0-9a-fA-F]{40})(?:\/|$)/);
-  if (match?.[1]) {
-    return parseReferrerParam(match[1]);
-  }
-  return null;
-}
-
-/** Extract an 8-character referral short code from `?ref=<CODE>` or `/ref/<CODE>` URL parts. */
-export function extractReferralShortCodeFromLocation(search: string, pathname = ''): string | null {
-  if (search) {
-    const params = new URLSearchParams(search);
-    const fromQuery = parseReferralShortCode(params.get('ref'));
-    if (fromQuery) return fromQuery;
-  }
-  const match = pathname.match(/\/ref\/([^/?#]+)(?:\/|$)/);
-  if (match?.[1]) {
-    return parseReferralShortCode(match[1]);
-  }
-  return null;
+/** Extract an 8-character referral short code from the `?ref=<CODE>` query. */
+export function extractReferralShortCodeFromLocation(search: string): string | null {
+  if (!search) return null;
+  return parseReferralShortCode(new URLSearchParams(search).get('ref'));
 }
 
 /** Read the stored referrer address from browser localStorage, excluding self-referral. */
@@ -88,37 +69,6 @@ export function clearStoredReferrer(): void {
   }
 }
 
-/**
- * Capture `?ref=0x...` or `/ref/0x...` from the current browser URL into localStorage.
- * First-touch by default: an already-stored valid referrer is preserved unless `overwrite: true`
- * is passed, preventing drive-by referral links from hijacking attribution.
- */
-export function captureReferrerFromUrl(
-  search = typeof window !== 'undefined' ? window.location.search : '',
-  pathname = typeof window !== 'undefined' ? window.location.pathname : '',
-  options?: { overwrite?: boolean },
-): Hex | null {
-  const found = extractReferrerFromLocation(search, pathname);
-  if (!found) return null;
-  const existing = getStoredReferrer();
-  if (existing && !options?.overwrite) return existing;
-  storeReferrer(found);
-  return found;
-}
-
-/** Build a shareable referral URL carrying `?ref=<address>`, preserving existing query params. */
-export function buildReferralUrl(baseUrl: string, referrer: string): string {
-  const valid = parseReferrerParam(referrer);
-  if (!valid || !baseUrl) return baseUrl;
-  try {
-    const url = new URL(baseUrl);
-    url.searchParams.set('ref', valid);
-    return url.toString();
-  } catch {
-    return baseUrl;
-  }
-}
-
 /** Build a canonical short referral entry URL (`<origin>/ref/<CODE>`). */
 export function buildReferralShortUrl(origin: string, code: string): string {
   const normalized = parseReferralShortCode(code);
@@ -127,24 +77,22 @@ export function buildReferralShortUrl(origin: string, code: string): string {
 }
 
 /**
- * Build a shareable page URL carrying `?ref=<CODE>` when a short code is available, falling back
- * to `?ref=<address>` when no short code exists.
+ * Build a shareable page URL carrying `?ref=<CODE>`. Without a short code the URL carries no
+ * referral parameter (an inherited `ref` is dropped so a visitor's own share never re-shares
+ * someone else's code).
  */
 export function buildVerseReferralUrl(
   baseUrl: string,
-  referrerAddress: string,
-  shortCode?: string | null,
+  shortCode: string | null | undefined,
 ): string {
   if (!baseUrl) return baseUrl;
-  const normalizedCode = parseReferralShortCode(shortCode);
-  if (normalizedCode) {
-    try {
-      const url = new URL(baseUrl);
-      url.searchParams.set('ref', normalizedCode);
-      return url.toString();
-    } catch {
-      return baseUrl;
-    }
+  try {
+    const url = new URL(baseUrl);
+    const normalizedCode = parseReferralShortCode(shortCode);
+    if (normalizedCode) url.searchParams.set('ref', normalizedCode);
+    else url.searchParams.delete('ref');
+    return url.toString();
+  } catch {
+    return baseUrl;
   }
-  return buildReferralUrl(baseUrl, referrerAddress);
 }

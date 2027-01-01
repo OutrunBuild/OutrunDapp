@@ -59,8 +59,10 @@ describe('/ref/[code] landing redirect', () => {
     expect(await redirectTarget('QNW1RREX')).toBe('/');
   });
 
-  it('keeps the legacy 0x address redirect without calling the backend', async () => {
-    expect(await redirectTarget(ACCOUNT)).toBe(`/?ref=${ACCOUNT}`);
+  it('does not honour wallet-address links: they fall back to home without calling the backend', async () => {
+    resolveWith(null);
+    expect(await redirectTarget(ACCOUNT)).toBe('/');
+    expect(await redirectTarget(ACCOUNT.toLowerCase())).toBe('/');
     expect(mocks.lookup).not.toHaveBeenCalled();
   });
 });

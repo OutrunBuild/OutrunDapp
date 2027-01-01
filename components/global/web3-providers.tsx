@@ -6,7 +6,6 @@ import { Suspense, useEffect, type ReactNode } from 'react';
 import type { Locale } from '@/lib/data/types';
 import { isWeb3Configured } from '@/lib/web3/active-provider';
 import {
-  captureReferrerFromUrl,
   extractReferralShortCodeFromLocation,
   getStoredReferrer,
   parseReferrerParam,
@@ -19,9 +18,9 @@ import { WalletIslandBoundary } from './wallet-island-boundary';
 import { WalletRuntimeProvider } from './use-privy-wallet';
 
 /**
- * Captures `?ref=0x...`, `/ref/0x...`, `?ref=<CODE>`, or `/ref/<CODE>` on initial load and SPA
- * navigations. Short codes resolve asynchronously through `/api/referral/resolve/<code>` and
- * obey first-touch persistence without exposing the referrer's raw address in the URL bar.
+ * Captures `?ref=<CODE>` on initial load and SPA navigations. The short code resolves
+ * asynchronously through `/api/referral/resolve/<code>` and obeys first-touch persistence; links
+ * never carry a referrer address.
  */
 function ReferralUrlCapture() {
   const pathname = usePathname();
@@ -29,12 +28,9 @@ function ReferralUrlCapture() {
   const search = searchParams ? searchParams.toString() : '';
 
   useEffect(() => {
-    const formattedSearch = search ? `?${search}` : '';
-    const direct = captureReferrerFromUrl(formattedSearch, pathname ?? '');
-    if (direct) return;
     if (getStoredReferrer() !== null) return;
 
-    const shortCode = extractReferralShortCodeFromLocation(formattedSearch, pathname ?? '');
+    const shortCode = extractReferralShortCodeFromLocation(search ? `?${search}` : '');
     if (!shortCode) return;
 
     const controller = new AbortController();
