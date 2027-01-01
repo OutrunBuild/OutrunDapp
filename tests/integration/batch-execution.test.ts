@@ -74,7 +74,9 @@ const CHAIN: Chain = WALLET_CHAINS.find((chain) => chain.id === TEST_CHAIN_ID) ?
 const repo = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 
 function deploymentOf(chainId: number): Record<string, Hex> {
-  const raw = JSON.parse(readFileSync(join(repo, 'deployments', `${chainId}.json`), 'utf8'));
+  const raw = JSON.parse(
+    readFileSync(join(repo, 'deployments', 'testnet', `${chainId}.json`), 'utf8'),
+  );
   return Object.fromEntries(
     Object.entries(raw.contracts as Record<string, string>).map(([k, v]) => [k, v as Hex]),
   );

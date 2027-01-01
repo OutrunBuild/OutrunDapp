@@ -138,7 +138,9 @@ function deploymentOf(chainId: number): {
   kernel: string;
   kernelCodehash: string;
 } {
-  const raw = JSON.parse(readFileSync(join(repo, 'deployments', `${chainId}.json`), 'utf8'));
+  const raw = JSON.parse(
+    readFileSync(join(repo, 'deployments', 'testnet', `${chainId}.json`), 'utf8'),
+  );
   const checksumRecord = (record: Record<string, string>): Record<string, string> =>
     Object.fromEntries(Object.entries(record).map(([key, value]) => [key, getAddress(value)]));
   return {
