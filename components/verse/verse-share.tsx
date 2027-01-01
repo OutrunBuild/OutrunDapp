@@ -4,8 +4,9 @@ import { useContext, useState } from 'react'
 import { Check, Gift, Link2 } from 'lucide-react'
 
 import type { Verse, Locale } from '@/lib/data/site-data'
-import { buildReferralUrl } from '@/lib/web3/referral-storage'
+import { buildVerseReferralUrl } from '@/lib/web3/referral-storage'
 
+import { useReferralCode } from '../referral/use-referral-code'
 import { XIcon } from '../global/brand-icons'
 import { BrandWordmark } from '../global/brand-wordmark'
 import { getCopy } from '../global/copy'
@@ -36,8 +37,11 @@ export function VerseShare({ locale, verse }: { locale: Locale; verse: Verse }) 
   const { copied, copy: copyToClipboard, reset: resetCopied } = useCopy()
 
   const baseUrl = typeof window === 'undefined' ? '' : window.location.href
+  const referralCode = useReferralCode(center?.connected ? center.address : null)
   const shareUrl =
-    center?.connected && center.address ? buildReferralUrl(baseUrl, center.address) : baseUrl
+    center?.connected && center.address
+      ? buildVerseReferralUrl(baseUrl, center.address, referralCode.code)
+      : baseUrl
   const tweet = copy.shareTweets[tweetIndex]?.replaceAll('{symbol}', verse.symbol) ?? ''
 
   return (

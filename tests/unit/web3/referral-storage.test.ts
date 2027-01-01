@@ -6,11 +6,15 @@ import { swapRouterAbi } from '@/lib/web3/abis';
 import { encodeReferralHookData } from '@/lib/web3/referral-math';
 import {
   REFERRAL_STORAGE_KEY,
+  buildReferralShortUrl,
   buildReferralUrl,
+  buildVerseReferralUrl,
   captureReferrerFromUrl,
   clearStoredReferrer,
+  extractReferralShortCodeFromLocation,
   extractReferrerFromLocation,
   getStoredReferrer,
+  parseReferralShortCode,
   parseReferrerParam,
 } from '@/lib/web3/referral-storage';
 import { buildSwapPlan } from '@/components/verse/swap-plan';
@@ -65,6 +69,33 @@ describe('referral-storage', () => {
     expect(buildReferralUrl('https://outrun.network/memeverse/1?tab=swap', REFERRER)).toBe(
       `https://outrun.network/memeverse/1?tab=swap&ref=${REFERRER}`,
     );
+  });
+
+  it('validates 8-char Crockford Base32 short codes and keeps them disjoint from 0x addresses', () => {
+    expect(parseReferralShortCode('k9x2m7p4')).toBe('K9X2M7P4');
+    expect(parseReferralShortCode('  01234567  ')).toBe('01234567');
+    // Ambiguous Crockford characters I, L, O, U are rejected
+    expect(parseReferralShortCode('K9X2I7P4')).toBeNull();
+    expect(parseReferralShortCode('K9X2L7P4')).toBeNull();
+    expect(parseReferralShortCode('K9X2O7P4')).toBeNull();
+    expect(parseReferralShortCode('K9X2U7P4')).toBeNull();
+    // EVM addresses never parse as short codes, and short codes never parse as EVM addresses
+    expect(parseReferralShortCode(REFERRER)).toBeNull();
+    expect(parseReferrerParam('K9X2M7P4')).toBeNull();
+
+    expect(extractReferralShortCodeFromLocation('?ref=k9x2m7p4')).toBe('K9X2M7P4');
+    expect(extractReferralShortCodeFromLocation('', '/ref/k9x2m7p4')).toBe('K9X2M7P4');
+    expect(extractReferralShortCodeFromLocation(`?ref=${REFERRER}`)).toBeNull();
+
+    expect(buildReferralShortUrl('https://outrun.network/', 'k9x2m7p4')).toBe(
+      'https://outrun.network/ref/K9X2M7P4',
+    );
+    expect(
+      buildVerseReferralUrl('https://outrun.network/memeverse/1?tab=swap', REFERRER, 'k9x2m7p4'),
+    ).toBe('https://outrun.network/memeverse/1?tab=swap&ref=K9X2M7P4');
+    expect(
+      buildVerseReferralUrl('https://outrun.network/memeverse/1?tab=swap', REFERRER, null),
+    ).toBe(`https://outrun.network/memeverse/1?tab=swap&ref=${REFERRER}`);
   });
 
   it('forwards referral hookData through buildSwapPlan into router calldata', () => {

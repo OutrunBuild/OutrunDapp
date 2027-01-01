@@ -191,6 +191,7 @@ export async function VerseTradeDesk({
           reserveBalance={null}
           pol={pol}
           viewChain={verse.chainId}
+          launchFeeWindow={trade.launchFeeWindow ?? null}
         />
       </div>
     </section>

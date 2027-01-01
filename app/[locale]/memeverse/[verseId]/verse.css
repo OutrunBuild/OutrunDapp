@@ -4525,10 +4525,6 @@ button.verse-identity__spoke-label:hover {
   max-inline-size: calc(var(--space-8) * 3);
 }
 
-.ref-discount-val {
-  color: var(--color-success);
-}
-
 /* Dual-table horizontal scroll yields to ledger rows (same primitive): breakpoint =
    measured fit boundary — ref-tx's min 700px fits fully
    at ≥788px viewports (the 860 tablet tier keeps the tuned table), ≤49rem (784px) switches to

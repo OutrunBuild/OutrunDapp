@@ -50,7 +50,7 @@ UI 验收必须满足以下条件：
 - 同时提供中文和英文内容，禁止只验证一种语言后推断另一种语言可用。
 - 覆盖未连接、连接中、错误网络、普通 EOA、智能账户启用中、已启用智能账户、授权、签名、提交、确认、成功、失败、Loading…、Empty 和 Error 状态。
 - 所有主流程可点击完成，禁止静态拼图、空按钮、占位页面和 lorem 文本。
-- 指标与 verse 页面只有链上数据路径（RPC + 各链 subgraph），统一经 `lib/data/site-data.ts` 取数，客户端组件经 `lib/data` 的在册面（`'use server'` action 模块与 client-safe 纯模块，名单以 `eslint.config.mjs` 的 allowlist 为准）取数。不存在通用第二数据源、构建开关或静态快照；唯一例外是两条同仓服务端路由：`/api/airdrop/*` 读取 Claim API（§9.3），`/api/upload/logo` 把创建页裁剪后的 token logo 写入 R2 并返回其 HTTPS URL 作为注册 `uri`（§9.4）。
+- 指标与 verse 页面只有链上数据路径（RPC + 各链 subgraph），统一经 `lib/data/site-data.ts` 取数，客户端组件经 `lib/data` 的在册面（`'use server'` action 模块与 client-safe 纯模块，名单以 `eslint.config.mjs` 的 allowlist 为准）取数。不存在通用第二数据源、构建开关或静态快照；例外限于三条同仓服务端路由：`/api/airdrop/*` 读取 Claim API（§9.3），`/api/upload/logo` 把创建页裁剪后的 token logo 写入 R2 并返回其 HTTPS URL 作为注册 `uri`（§9.4），`/api/referral/*` 代理 OutrunBackend Referral Short-Code API 读写永久短码映射（§9.5）。
 - 设计真相固定在 `PRODUCT.md`、`DESIGN.md`、设计 token、页面 brief 与组件契约中。
 
 Coding Agent 必须应用仓库内 `frontend-design`、`impeccable`、`web-design-guidelines` 和 `vercel-react-best-practices`：`frontend-design` 固定品牌视觉，`impeccable` 管理设计文档与成品质量，`web-design-guidelines` 检查可访问性和交互，`vercel-react-best-practices` 约束生产 React 实现。
@@ -402,6 +402,10 @@ Season 1 空投资格、链锁、Solana 绑定与 Voucher 授权由独立 Claim 
 ### 9.4 Token-logo 上传中转（R2）
 
 创建页 `/memeverse/launch` 的 logo 裁剪输出经同仓服务端路由 `POST /api/upload/logo` 写入 Cloudflare R2，返回的 HTTPS URL 作为注册 `uri` 随交易上链（合约只校验 `uri` 非空且 ≤512 字节，不限制前缀，`https://` URL 合法）。服务端从仅服务端可读的 `R2_ACCOUNT_ID`、`R2_ACCESS_KEY_ID`、`R2_SECRET_ACCESS_KEY`、`R2_BUCKET_NAME`、`R2_PUBLIC_BASE_URL`（可选 `R2_ENDPOINT`）读取配置，用 `aws4fetch` 以 AWS SigV4 签名 R2 的 S3 PutObject 调用；对象键按内容哈希（`token-logos/<sha256>.<ext>`）寻址，相同字节不重复写入。路由先按字节上限（2 MiB）截断读取请求体，再按 magic bytes 校验图片类型（PNG/JPEG/WebP，拒绝 SVG 与其他），然后存储；缺失 R2 配置、存储上游错误或共享限流后端不可用时一律 fail-closed（503/502），浏览器拿到失败态并提供重试。R2 PUT 以 8 秒总截止时间 + 最多 1 次重试（内容寻址键幂等）封顶上游等待，浏览器上传 15 秒超时同样落入失败态并可重试。返回 URL 经 `logoUriOk` 二次校验（HTTPS、无凭据、≤512 字节）才会进入注册载荷；裁剪确认后、成功的 `uri` 落地前 Launch 保持禁用（上传中与失败态）。上传写入按可信客户端地址共享限流桶（`LOGO_UPLOAD_*`），复用 `/airdrop` 同一套信任代理与 Redis 后端，写路由在 Redis 不可用时返回 503。R2 域名不在 CSP `img-src` 白名单中：本轮只把 URL 写入链上 `uri`，不在 verse/发现/持仓页渲染该图（渲染面另立需求），因此 `img-src` 保持不变。
+
+### 9.5 推荐短码映射与 R2 灾备（经 OutrunBackend Referral API）
+
+推荐页 `/referral` 与 `VerseShare` 支持 8 位 Crockford Base32 永久随机短码（`^[0-9A-HJKMNP-TV-Z]{8}$`，与 `0x` EVM 地址空间正交，每地址一码永久绑定），避免分享链接直接暴露钱包地址。浏览器不直连 Postgres 或上游服务，只请求同仓服务端路由：`GET/POST /api/referral/code` 与 `GET /api/referral/resolve/[code]`；服务端路由从仅服务端可读的 `REFERRAL_API_URL`、`REFERRAL_API_TOKEN`、`REFERRAL_APP_DOMAIN`、`BACKEND_CF_ACCESS_CLIENT_ID` 和 `BACKEND_CF_ACCESS_CLIENT_SECRET` 读取配置，经 Cloudflare Tunnel + Access 调用 OutrunBackend 回环服务（`127.0.0.1:4178`，`/v1/referral/*`），跨仓线协议固定在 `contracts/outrun-backend/referral-api.json`。建码需钱包签署零 Gas EIP-712 `CreateReferralCode`（`domain: { name: 'OutrunReferral', version: '1', chainId }`，完整签名载荷落库并随 OutrunBackend 每日 R2 快照离线自证归属）；写路由复用可信代理与 Upstash Redis 限流并在 Redis 不可用时 fail-closed 返回 503；解析路由使用进程内正缓存（不缓存 404）并对 200 返回 `Cache-Control: public, max-age=3600`。未建码或上游未配置时静默降级为 `?ref=<address>`，不阻断分享；`/ref/<CODE>` 落地页验证短码存在后重定向至本地化首页 `?ref=<CODE>`，由 `ReferralUrlCapture` 异步解析并按 first-touch 写入 `localStorage`。
 
 ## 10. UI 与可访问性标准
 
