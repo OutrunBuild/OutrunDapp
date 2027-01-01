@@ -84,6 +84,7 @@ export function handleRegisterMemeverse(event: RegisterMemeverse): void {
   verse.registeredTx = event.transaction.hash;
   verse.totalGenesisFunds = zero();
   verse.totalLeveragedInterest = zero();
+  verse.totalCreditInterest = zero();
   verse.totalLeveragedDebt = zero();
   verse.totalPreorderFunds = zero();
   verse.participantCount = 0;

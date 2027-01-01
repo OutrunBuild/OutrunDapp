@@ -270,6 +270,7 @@ test('registration seeds totalLeveragedDebt at zero', () => {
   begin();
   registerVerse(DAY0);
   assert.fieldEquals('Verse', verseRowId(), 'totalLeveragedDebt', '0');
+  assert.fieldEquals('Verse', verseRowId(), 'totalCreditInterest', '0');
 });
 
 test('leveraged genesis stores the borrowed principal POLend reports, not the interest paid', () => {
@@ -278,11 +279,13 @@ test('leveraged genesis stores the borrowed principal POLend reports, not the in
   mockLeveragedDebt(TEN_E18);
   leveragedGenesis(DAY0.plus(HOUR), ONE_E18);
   assert.fieldEquals('Verse', verseRowId(), 'totalLeveragedInterest', ONE_E18.toString());
+  assert.fieldEquals('Verse', verseRowId(), 'totalCreditInterest', '0');
   assert.fieldEquals('Verse', verseRowId(), 'totalLeveragedDebt', TEN_E18.toString());
   // Credit-funded interest borrows the same way: the view is re-read after the credit event.
   mockLeveragedDebt(THIRTY_E18);
   leveragedGenesisWithCredit(DAY0.plus(HOUR.times(BigInt.fromI32(2))), TWO_E18);
   assert.fieldEquals('Verse', verseRowId(), 'totalLeveragedInterest', THREE_E18.toString());
+  assert.fieldEquals('Verse', verseRowId(), 'totalCreditInterest', TWO_E18.toString());
   assert.fieldEquals('Verse', verseRowId(), 'totalLeveragedDebt', THIRTY_E18.toString());
 });
 
