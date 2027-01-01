@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from 'next';
 import { cookies } from 'next/headers';
+import { Analytics } from '@vercel/analytics/next';
 
 import { productFontClassName } from '@/components/design-system/fonts';
 import { FontPreloadLinks } from '@/components/design-system/font-preload';
@@ -92,6 +93,7 @@ export default async function RootLayout({
             hung at the end of the shell, dialog portals (mounted on body, z-50) painted above it and missed the film; at body level
             z-overlay covers all content including dialogs, so pages and dialogs share one film */}
         <div className="ax-scanlines" aria-hidden="true" />
+        <Analytics />
       </body>
     </html>
   );
