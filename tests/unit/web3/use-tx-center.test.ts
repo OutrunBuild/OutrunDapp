@@ -12,7 +12,15 @@ import { createElement } from 'react';
 import type { Hex } from 'viem';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import {
+  __resetTxActivityStoreForTest,
+  useTxActivity,
+} from '../../../components/global/tx-activity';
 import { useTxCenter, type WriteFlow } from '../../../components/global/use-tx-center';
+import {
+  TX_ACTIVITY_JOURNAL_KEY,
+  type TxActivityRecord,
+} from '../../../lib/web3/tx-activity-journal';
 import type { ExecDeps, WriteOutcome, WriteSpec } from '../../../lib/web3/tx-executor';
 
 const H = vi.hoisted(() => ({
@@ -123,6 +131,8 @@ function renderFlow(): () => WriteFlow {
 describe('use-tx-center post-write refresh gate', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    window.localStorage.removeItem(TX_ACTIVITY_JOURNAL_KEY);
+    __resetTxActivityStoreForTest();
     H.refreshFetch.mockImplementation(async () => ({ ok: true }));
     vi.stubGlobal('fetch', H.refreshFetch);
     H.runDirect.mockImplementation(
@@ -313,5 +323,56 @@ describe('use-tx-center post-write refresh gate', () => {
     });
     await waitFor(() => expect(H.routerRefresh).toHaveBeenCalledTimes(1));
     expectRefreshBeforeReRender();
+  });
+
+  it('records confirmed and failed writes in tx-activity and discards pre-broadcast rejections', async () => {
+    let activity: readonly TxActivityRecord[] = [];
+    let flow: WriteFlow | null = null;
+    function Harness(): null {
+      flow = useTxCenter();
+      activity = useTxActivity(H.EOA);
+      return null;
+    }
+    render(createElement(Harness));
+
+    // 1. Confirmed write with hash
+    H.runDirect.mockImplementationOnce(async (_spec: WriteSpec, deps: ExecDeps) => {
+      deps.dispatch({ type: 'tx-signed', hash: H.HASH_FIRST });
+      deps.dispatch({ type: 'receipt-success', hash: H.HASH_FIRST });
+      return 'confirmed';
+    });
+    await act(async () => {
+      await flow!.executeSession(writeSpec());
+    });
+    expect(activity).toHaveLength(1);
+    expect(activity[0]?.status).toBe('confirmed');
+    expect(activity[0]?.txHash).toBe(H.HASH_FIRST);
+    expect(activity[0]?.action).toBe('faucet-claim');
+
+    // 2. Pre-broadcast user rejection is discarded rather than stored as a failure
+    H.runDirect.mockImplementationOnce(async (_spec: WriteSpec, deps: ExecDeps) => {
+      deps.dispatch({ type: 'user-rejected' });
+      return 'cancelled';
+    });
+    await act(async () => {
+      flow!.reset();
+      await flow!.executeSession(writeSpec());
+    });
+    expect(activity).toHaveLength(1);
+
+    // 3. Reverted write records failed status + errorKind + hash
+    H.runDirect.mockImplementationOnce(async (_spec: WriteSpec, deps: ExecDeps) => {
+      deps.dispatch({ type: 'tx-signed', hash: H.HASH_FIRST });
+      deps.dispatch({ type: 'tx-reverted', kind: 'reverted', hash: H.HASH_FIRST });
+      return 'failed';
+    });
+    await act(async () => {
+      flow!.reset();
+      await flow!.executeSession(writeSpec());
+    });
+    expect(activity).toHaveLength(2);
+    expect(activity[0]?.status).toBe('failed');
+    expect(activity[0]?.errorKind).toBe('reverted');
+    expect(activity[0]?.txHash).toBe(H.HASH_FIRST);
   });
 });

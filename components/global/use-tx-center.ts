@@ -37,7 +37,14 @@ import {
   type SignedAuthorization,
 } from '@/lib/web3/type4-pipeline';
 import { detectCodeCapability } from '@/lib/web3/account';
+import { classifyTxAction, isTxHash, sanitizeTxSummary } from '@/lib/web3/tx-activity-journal';
 
+import {
+  attachTxActivityHash,
+  discardTxActivity,
+  settleTxActivity,
+  startTxActivity,
+} from './tx-activity';
 import { useAccountCenter } from './use-account-center'
 import { usePageChain } from './page-chain-provider';
 import { useWalletAuthorization, useWalletList } from './use-privy-wallet';
@@ -213,18 +220,65 @@ export function useTxCenter(): WriteFlow {
       runningRef.current = true;
       setRunning(true);
       const seq = runSeqRef.current;
+      const activityId = startTxActivity({
+        account: address,
+        chainId: spec.expectedChainId,
+        action: classifyTxAction(spec),
+        summary: sanitizeTxSummary(spec.review?.inputs),
+      });
+      let activitySettled = false;
+      let activityHasHash = false;
+      const dispatchWithActivity = (event: TxEvent): void => {
+        dispatch(event);
+        if (event.type === 'tx-signed' || event.type === 'source-confirmed') {
+          if (isTxHash(event.hash)) {
+            activityHasHash = true;
+            attachTxActivityHash(activityId, event.hash);
+          }
+        } else if (event.type === 'receipt-success') {
+          activitySettled = true;
+          settleTxActivity(activityId, { status: 'confirmed', txHash: event.hash });
+        } else if (event.type === 'tx-reverted') {
+          activitySettled = true;
+          settleTxActivity(activityId, {
+            status: 'failed',
+            txHash: event.hash,
+            errorKind: event.kind,
+          });
+        } else if (event.type === 'simulation-failed') {
+          activitySettled = true;
+          settleTxActivity(activityId, { status: 'failed', errorKind: event.kind });
+        } else if (event.type === 'tx-replaced') {
+          activitySettled = true;
+          settleTxActivity(activityId, {
+            status: 'failed',
+            txHash: event.hash,
+            errorKind: 'replaced',
+          });
+        } else if (event.type === 'user-rejected') {
+          activitySettled = true;
+          if (activityHasHash) {
+            settleTxActivity(activityId, { status: 'failed', errorKind: 'replaced' });
+          } else {
+            discardTxActivity(activityId);
+          }
+        } else if (event.type === 'wallet-unsupported') {
+          activitySettled = true;
+          discardTxActivity(activityId);
+        }
+      };
       const deps: ExecDeps = {
         provider,
         eoa: address as Hex,
         chain: resolved.config.viemChain,
-        dispatch,
+        dispatch: dispatchWithActivity,
         dispatchAccount: center.dispatchAccount,
         reportProviderLimitation: center.reportProviderLimitation,
         signAuthorization: signType4Authorization,
         readReceiptByHash,
         isStale: () => seq !== runSeqRef.current,
       };
-      let outcome: WriteOutcome;
+      let outcome: WriteOutcome = 'failed';
       try {
         switch (routeWrite(spec, kind)) {
           case 'direct':
@@ -240,10 +294,19 @@ export function useTxCenter(): WriteFlow {
             outcome = await runSession(spec, deps);
             break;
           case 'unsupported':
-            dispatch({ type: 'wallet-unsupported' });
+            dispatchWithActivity({ type: 'wallet-unsupported' });
             outcome = 'unsupported';
         }
       } finally {
+        if (!activitySettled) {
+          if (outcome === 'confirmed') {
+            settleTxActivity(activityId, { status: 'confirmed' });
+          } else if ((outcome === 'cancelled' || outcome === 'unsupported') && !activityHasHash) {
+            discardTxActivity(activityId);
+          } else if (outcome !== 'pending') {
+            settleTxActivity(activityId, { status: 'failed', errorKind: 'unknown' });
+          }
+        }
         runningRef.current = false;
         setRunning(false);
         // The send moved the nonce / balance / allowance: any fee or spec prewarmed for a

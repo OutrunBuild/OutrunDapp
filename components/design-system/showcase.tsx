@@ -8,6 +8,7 @@ import { OutrunShell } from '../global/app-shell'
 import { getCopy } from '../global/copy'
 import { localePath } from '../global/routes'
 import { ProgressMeter, SectionHeading, StageBadge } from '../global/signal-ui'
+import { TxActivitySpecimen } from './tx-activity-specimen'
 
 const STAGES: readonly VerseStage[] = ['genesis', 'locked', 'unlocked', 'refund']
 
@@ -49,6 +50,8 @@ const COPY = {
     empty: '空态',
     emptyTitle: '这里还没有信号',
     emptyBody: '空态也要给出下一步。',
+    activity: '账户与最近交易',
+    activityDesc: '顶栏在途指示、菜单实时徽章与账户弹窗内嵌台账。',
     back: '回到 Explore',
     guide: '规范入口：docs/design-system/README.md',
     progress: '创世进度',
@@ -73,6 +76,8 @@ const COPY = {
     empty: 'Empty state',
     emptyTitle: 'No signal here yet',
     emptyBody: 'Even empty states offer a next step.',
+    activity: 'Account and recent activity',
+    activityDesc: 'Topbar pending indicator, menu live badge, and embedded account ledger.',
     back: 'Back to Explore',
     guide: 'Spec entry: docs/design-system/README.md',
     progress: 'Genesis progress',
@@ -214,6 +219,11 @@ export function DesignSystemShowcase({ locale }: { locale: Locale }) {
             {t.back}
           </Button>
         </div>
+      </section>
+
+      <section className="ds-section" aria-labelledby="ds-activity">
+        <SectionHeading id="ds-activity" title={t.activity} description={t.activityDesc} />
+        <TxActivitySpecimen locale={locale} />
       </section>
 
       <p className="ds-guide">{t.guide}</p>

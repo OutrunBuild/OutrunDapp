@@ -25,8 +25,9 @@
 
 ### surface.transaction-center 交易中心
 
-- **交易状态统一承载=各流程动作弹窗（ActionDialogShell）+ 三步状态条 TxStatus**（无独立交易中心面板；state.transaction.authorizing、交易签名至终态（见状态矩阵）；state.account.enabling 智能账户启用中展开视图以动作弹窗为主承载）：报价冻结→确认→签名→提交→确认→成功/失败；**签名前显示预计 gas（EIP-1559 三档 slow/market/fast，Chainlink nativeUsdFeed 估价）、原生币余额与不足补充入口；余额不足禁止请求 authorization 与签名**（§6.4）
-- 交易卡类型（UI 名）：批量交易（机制：Kernel batch）/ 首次启用+交易（机制：Type-4 带授权列表）/ 跨链发送 / **直签单笔（EOA 免审阅直发钱包——`routeWrite` 按钱包分派：内嵌钱包 Kernel type-4、外部钱包 EIP-5792 `wallet_sendCalls`）**。跨链卡内嵌阶段组件，**按交易类型区分**：纯转账（uAsset/创世积分）=两阶段（发送→到账）；质押类跨链=三阶段（发送→到账→落位，落位=份额到账）；「查看消息详情」=surface.message-details 跨链消息详情
+- **交易状态统一承载=各流程动作弹窗（ActionDialogShell / TxConfirmDialog / TxProgressDialog / TxSuccessDialog）+ 账户弹窗内嵌「最近交易」（`AccountDialog` → `TxActivityList`）+ 顶栏账户钮在途指示（`AccountMenu`）**（不设独立重型交易中心面板；账户面不展开 7702 九态、委托矩阵、codehash 或撤销入口；state.transaction.authorizing、交易签名至终态（见状态矩阵）与 state.account.enabling 均由动作弹窗承接）：报价冻结→确认→签名→提交→确认→成功/失败；**签名前显示预计 gas（EIP-1559 三档 slow/market/fast，Chainlink nativeUsdFeed 估价）、原生币余额与不足补充入口；余额不足禁止请求 authorization 与签名**（§6.4）
+- 最近交易活动（`AccountDialog`）：按钱包地址隔离保存在浏览器本地（每地址最多保留 20 条已结算记录，在途记录不因上限淘汰；跨标签页合并；刷新后对带哈希的在途记录自动对账回执；签名前用户拒签不记为失败）；每条仅展示用户可理解的语义——操作名、可选简明摘要、链徽与链名、三态结果（进行中/已确认/失败+可读错误原因）、相对时间与区块浏览器链接；支持清空已完成历史（保留在途项）。有在途交易时顶栏钱包按钮原地切换为定宽在途提示并在下拉菜单「账户」项显示实时计数徽章。
+- 交易卡类型（UI 名）：批量交易（机制：Kernel batch）/ 首次启用+交易（机制：Type-4 带授权列表）/ 跨链发送 / **直签单笔（EOA 免审阅直发钱包——`routeWrite` 按钱包分派：内嵌钱包 Kernel type-4、外部钱包 EIP-5792 `wallet_sendCalls`）**。跨链纯转账在途阶段由 Portfolio 跨链状态弹窗承载（surface.message-details）。
 - 错误模型：嵌套 revert 统一解码到恢复动作（§6.3）；「Swap 失败≠智能账户未启用」（§6.3）
 - 草稿纪律：拒签保留表单草稿（state.transaction.rejected）；环境切换不存在（独立 origin 部署）
 
@@ -43,7 +44,7 @@
 
 - `/{locale}` 路径切换（zh/en，默认 en）；切换保留当前页面路径与查询参数；语言状态进 URL 非 cookie（可分享）；切换后整页单语渲染
 
-> surface.transaction-center 状态流转已接 useTxCenter 真实写路径（Kernel type-4 直签 + EIP-1559 gas 三档 + 免审阅直发）；独立「交易中心」面板形态未实装。
+> surface.transaction-center 状态流转已接 `useTxCenter` 真实写路径（Kernel type-4 直签 + EIP-1559 gas 三档 + 免审阅直发），并以轻量形态落地于各流程动作弹窗、`AccountDialog` 最近交易与顶栏在途指示，不设独立交易中心面板。
 
 ## 状态承载汇总
 
