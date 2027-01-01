@@ -12,10 +12,10 @@
 | state.wallet.connecting Connecting | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ●(surface.wallet-selector) |
 | **state.wallet.wrong-network Wrong network** | – | – | ● | ● | ● | ● | ● | ● | ●(surface.chain-selector) |
 | state.account.connected-eoa Connected EOA | – | – | ○ | ●（三分支行内引导） | ●（EF 首次写） | ○ | ○ | – | ○ |
-| state.account.enabling Smart enabling（surface.transaction-center 主承载；九态展开=架构层子机，账户面待实装） | – | – | ○ | ○ | ○ | ○ | ○ | – | ●(surface.transaction-center) |
+| state.account.enabling Smart enabling（surface.transaction-center 主承载；九态展开=架构层内部子机，账户面不展开） | – | – | ○ | ○ | ○ | ○ | ○ | – | ●(surface.transaction-center) |
 | **state.account.delegated Kernel delegated** | – | ○ | ○ | ○ | ○ | ○ | ○ | – | ●（各写操作行内状态） |
 | state.transaction.authorizing Authorization | – | – | ○ | ○ | ○ | ○ | ○ | – | ●(surface.transaction-center) |
-| state.transaction.signing、state.transaction.submitting、state.transaction.confirming、state.transaction.succeeded、state.transaction.failed 交易状态 | – | – | ○ | ○ | ○ | ○ | ○ | ●（claimMerkle/claimVoucher 直调与 pending） | ●(surface.transaction-center) |
+| state.transaction.signing、state.transaction.submitting、state.transaction.confirming、state.transaction.succeeded、state.transaction.failed 交易状态 | – | – | ○ | ○ | ○ | ○ | ○ | ●（claimMerkle/claimVoucher 直调与 pending） | ●(surface.transaction-center：动作弹窗 + AccountDialog 最近交易 + 顶栏在途指示) |
 | state.message.transit、state.message.delayed、state.message.stuck、state.message.untracked、state.message.arrived 跨链消息 | – | – | – | – | ●（卡片按钮 + 状态弹窗） | – | – | – | ○(surface.message-details) |
 | state.data.loading Loading… | ●（导航 CTA busy 面） | ● | ● | ● | ● | ● | ● | ● | ○ |
 | state.data.empty Empty | ● | ● | – | ● | ● | ●（无推荐记录空态） | ●（无可领） | ●（无资格/无绑定/无 Voucher） | – |
