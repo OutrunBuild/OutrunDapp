@@ -38,6 +38,9 @@ type Verse @entity(immutable: false) {
   # depositer/user addresses across genesis + preorder + leveraged legs) ---
   totalGenesisFunds: BigInt!
   totalLeveragedInterest: BigInt!
+  # GenesisCredit-funded slice of totalLeveragedInterest (POLend.totalCreditInterest);
+  # excluded when deriving real-funds launch progress.
+  totalCreditInterest: BigInt!
   # Leveraged principal borrowed into genesis = the contract's own getTotalLeveragedDebt
   # (totalLeveragedInterest × 1e18 ÷ interestRate, credit-funded interest included). The
   # leveraged-genesis handlers read POLend's getLeveragedDebtInfo instead of recomputing, so the

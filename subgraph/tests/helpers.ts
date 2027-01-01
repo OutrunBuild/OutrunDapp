@@ -143,6 +143,7 @@ export function seedVerse(verseId: BigInt): void {
   verse.registeredTx = Bytes.fromHexString('0x00');
   verse.totalGenesisFunds = BigInt.fromI32(0);
   verse.totalLeveragedInterest = BigInt.fromI32(0);
+  verse.totalCreditInterest = BigInt.fromI32(0);
   verse.totalLeveragedDebt = BigInt.fromI32(0);
   verse.totalPreorderFunds = BigInt.fromI32(0);
   verse.participantCount = 0;
