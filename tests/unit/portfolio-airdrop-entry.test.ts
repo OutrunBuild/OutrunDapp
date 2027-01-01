@@ -15,7 +15,7 @@ afterEach(() => {
 });
 
 describe('PortfolioPageIntro airdrop entry', () => {
-  it('links to /airdrop in en and /zh/airdrop in zh without reading the Claim API', () => {
+  it('links to /airdrop in en and /zh/airdrop in zh without reading the Airdrop API', () => {
     const view = render(createElement(PortfolioPageIntro, { locale: 'en' }));
     const link = view.container.querySelector('[data-portfolio-airdrop-link]');
     expect(link?.getAttribute('href')).toBe('/airdrop');

@@ -92,7 +92,7 @@
 
 ## Airdrop 页面状态
 
-`/airdrop` 复用上面的全局状态名；页面特有失败通过 `data-error-code` 暴露 Claim API 稳定错误码（如 `CHAIN_LOCK_CONFLICT`、`TX_PENDING`、`VOUCHER_ALREADY_USED`），不扩展全局状态枚举。
+`/airdrop` 复用上面的全局状态名；页面特有失败通过 `data-error-code` 暴露 Airdrop API 稳定错误码（如 `CHAIN_LOCK_CONFLICT`、`TX_PENDING`、`VOUCHER_ALREADY_USED`），不扩展全局状态枚举。
 
 ## 与视觉/组件层的关系
 

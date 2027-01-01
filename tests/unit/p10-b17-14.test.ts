@@ -17,7 +17,7 @@ vi.mock('@sentry/nextjs', () => sentry);
 vi.mock('@/lib/airdrop/route', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../lib/airdrop/route')>()),
   enforceAirdropRateLimit: async () => {
-    throw new TypeError('unexpected claim proxy failure');
+    throw new TypeError('unexpected airdrop proxy failure');
   },
 }));
 
@@ -43,7 +43,7 @@ describe('airdrop error response server-side trace', () => {
 
     expect(response.status).toBe(500);
     expect(body).toMatchObject({
-      error: { code: 'INTERNAL_ERROR', message: 'Unexpected claim proxy error' },
+      error: { code: 'INTERNAL_ERROR', message: 'Unexpected airdrop proxy error' },
       requestId: 'req-trace-1',
     });
     expect(response.headers.get('x-request-id')).toBe('req-trace-1');
@@ -63,6 +63,6 @@ describe('airdrop error response server-side trace', () => {
 
     expect(traces.length).toBeGreaterThan(0);
     expect(rendered).toContain('req-trace-1');
-    expect(rendered).toContain('unexpected claim proxy failure');
+    expect(rendered).toContain('unexpected airdrop proxy failure');
   });
 });

@@ -1168,10 +1168,10 @@ async function expectRateLimited(fn: () => Promise<void>) {
 
 describe('req.airdrop.server-boundary', () => {
   const envKeys = [
-    'CLAIM_API_URL',
-    'CLAIM_API_TOKEN',
-    'CLAIM_APP_DOMAIN',
-    'CLAIM_ENVIRONMENT',
+    'AIRDROP_API_URL',
+    'AIRDROP_API_TOKEN',
+    'AIRDROP_APP_DOMAIN',
+    'AIRDROP_ENVIRONMENT',
     'AIRDROP_PROXY_RATE_LIMIT_MAX',
     'AIRDROP_PROXY_RATE_WINDOW_MS',
     'AIRDROP_PROXY_GLOBAL_RATE_LIMIT_MAX',
@@ -1182,10 +1182,10 @@ describe('req.airdrop.server-boundary', () => {
   beforeEach(() => {
     saved = {};
     for (const key of envKeys) saved[key] = process.env[key];
-    process.env.CLAIM_API_URL = 'http://127.0.0.1:4177';
-    process.env.CLAIM_API_TOKEN = 'x'.repeat(40);
-    process.env.CLAIM_APP_DOMAIN = APP_DOMAIN;
-    process.env.CLAIM_ENVIRONMENT = 'testnet';
+    process.env.AIRDROP_API_URL = 'http://127.0.0.1:4177';
+    process.env.AIRDROP_API_TOKEN = 'x'.repeat(40);
+    process.env.AIRDROP_APP_DOMAIN = APP_DOMAIN;
+    process.env.AIRDROP_ENVIRONMENT = 'testnet';
     delete process.env.AIRDROP_PROXY_RATE_LIMIT_MAX;
     delete process.env.AIRDROP_PROXY_RATE_WINDOW_MS;
     delete process.env.AIRDROP_PROXY_GLOBAL_RATE_LIMIT_MAX;
@@ -1205,14 +1205,14 @@ describe('req.airdrop.server-boundary', () => {
     resetAirdropConfigCache();
   });
 
-  it('requires HTTPS for non-loopback Claim API URLs in production', () => {
+  it('requires HTTPS for non-loopback Airdrop API URLs in production', () => {
     vi.stubEnv('NODE_ENV', 'production');
     try {
-      process.env.CLAIM_API_URL = 'http://claim.internal:4177';
+      process.env.AIRDROP_API_URL = 'http://claim.internal:4177';
       expect(() => loadAirdropServerEnv()).toThrow(/must use HTTPS in production/);
-      process.env.CLAIM_API_URL = 'https://claim.internal:4177';
+      process.env.AIRDROP_API_URL = 'https://claim.internal:4177';
       expect(loadAirdropServerEnv().baseUrl).toBe('https://claim.internal:4177');
-      process.env.CLAIM_API_URL = 'http://127.0.0.1:4177';
+      process.env.AIRDROP_API_URL = 'http://127.0.0.1:4177';
       expect(loadAirdropServerEnv().baseUrl).toBe('http://127.0.0.1:4177');
     } finally {
       vi.unstubAllEnvs();
@@ -1223,7 +1223,7 @@ describe('req.airdrop.server-boundary', () => {
     const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
       expect((init?.headers as Record<string, string>).authorization).toBe(
-        `Bearer ${process.env.CLAIM_API_TOKEN}`,
+        `Bearer ${process.env.AIRDROP_API_TOKEN}`,
       );
       if (url.endsWith('/v1/airdrop/config')) {
         return new Response(JSON.stringify(configFixture()), {
@@ -1241,7 +1241,7 @@ describe('req.airdrop.server-boundary', () => {
     expect(config.claimChains.map((chain) => chain.chainId)).toEqual([11155111, 84532]);
     const account = await getAirdropAccount(ACCOUNT);
     expect(account.claimable).toBe(true);
-    expect(JSON.stringify(config)).not.toContain(process.env.CLAIM_API_TOKEN);
+    expect(JSON.stringify(config)).not.toContain(process.env.AIRDROP_API_TOKEN);
 
     const response = await getAirdropConfigRoute(
       new Request('http://localhost/api/airdrop/config', {
@@ -1306,7 +1306,7 @@ describe('req.airdrop.server-boundary', () => {
     const envelope = airdropErrorResponse(upstreamError);
     expect(envelope.status).toBe(429);
     expect(envelope.headers?.['retry-after']).toBe('3');
-    expect(JSON.stringify(envelope.body)).not.toContain(process.env.CLAIM_API_TOKEN!);
+    expect(JSON.stringify(envelope.body)).not.toContain(process.env.AIRDROP_API_TOKEN!);
     expect(JSON.stringify(envelope.body)).not.toContain('127.0.0.1:4177');
 
     vi.stubGlobal(
@@ -1316,9 +1316,9 @@ describe('req.airdrop.server-boundary', () => {
     const networkError = await getAirdropConfig().catch((error: unknown) => error);
     expect(networkError).toMatchObject({ code: 'RPC_UNAVAILABLE', status: 503 });
     expect((networkError as Error).message).not.toContain('127.0.0.1:4177');
-    expect((networkError as Error).message).not.toContain(process.env.CLAIM_API_TOKEN!);
+    expect((networkError as Error).message).not.toContain(process.env.AIRDROP_API_TOKEN!);
 
-    delete process.env.CLAIM_API_TOKEN;
+    delete process.env.AIRDROP_API_TOKEN;
     await expect(getAirdropConfig()).rejects.toMatchObject({
       code: 'CONFIG_MISMATCH',
       status: 503,
@@ -2561,7 +2561,7 @@ describe('req.airdrop.server-boundary', () => {
     });
   });
 
-  it('keeps Claim API env/token references out of client modules', () => {
+  it('keeps Airdrop API env/token references out of client modules', () => {
     const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
     for (const file of [
       'lib/airdrop/client.ts',
@@ -2570,9 +2570,9 @@ describe('req.airdrop.server-boundary', () => {
       'components/airdrop/airdrop-client.tsx',
     ]) {
       const text = readFileSync(path.join(root, file), 'utf8');
-      expect(text, file).not.toContain('CLAIM_API_URL');
-      expect(text, file).not.toContain('CLAIM_API_TOKEN');
-      expect(text, file).not.toContain('CLAIM_APP_DOMAIN');
+      expect(text, file).not.toContain('AIRDROP_API_URL');
+      expect(text, file).not.toContain('AIRDROP_API_TOKEN');
+      expect(text, file).not.toContain('AIRDROP_APP_DOMAIN');
     }
   });
 });

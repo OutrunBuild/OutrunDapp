@@ -58,16 +58,16 @@ describe('check-server-bundle', () => {
     expect(result.stderr).toContain('SUBGRAPH_ENDPOINT_');
   });
 
-  it('fails on Claim API env names in client chunks', () => {
+  it('fails on Airdrop API env names in client chunks', () => {
     const root = fixture({
       'claim.js':
-        'process.env.CLAIM_API_URL; process.env.CLAIM_API_TOKEN; process.env.CLAIM_APP_DOMAIN;',
+        'process.env.AIRDROP_API_URL; process.env.AIRDROP_API_TOKEN; process.env.AIRDROP_APP_DOMAIN;',
     });
     const result = run(root);
     expect(result.status).toBe(1);
-    expect(result.stderr).toContain('CLAIM_API_URL');
-    expect(result.stderr).toContain('CLAIM_API_TOKEN');
-    expect(result.stderr).toContain('CLAIM_APP_DOMAIN');
+    expect(result.stderr).toContain('AIRDROP_API_URL');
+    expect(result.stderr).toContain('AIRDROP_API_TOKEN');
+    expect(result.stderr).toContain('AIRDROP_APP_DOMAIN');
   });
 
   it('fails on R2 credential env names in client chunks', () => {
