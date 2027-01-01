@@ -187,4 +187,112 @@ describe('req.referral.short-code', () => {
     expect(screen.queryByRole('button', { name: 'Copy Link' })).toBeNull();
     expect(document.querySelector('.ref-link')).toBeNull();
   });
+
+  it('surfaces a retryable error when the initial lookup fails instead of hiding the card', async () => {
+    providerMock.getActive.mockReturnValue({
+      request: vi.fn(async ({ method }: { method: string }) => {
+        if (method === 'eth_chainId') return '0xaa36a7';
+        if (method === 'eth_signTypedData_v4') return SIGNATURE;
+        throw new Error(`unexpected ${method}`);
+      }),
+    });
+
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(new Response('{}', { status: 503 }))
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            configured: true,
+            code: null,
+            address: ACCOUNT,
+            createdAt: null,
+            appDomain: 'outrun.build',
+            allowedChainIds: [11155111],
+          }),
+          { status: 200 },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            code: 'QNW1RREX',
+            address: ACCOUNT,
+            createdAt: '2027-01-01T00:00:00.000000Z',
+            created: true,
+          }),
+          { status: 201 },
+        ),
+      );
+
+    render(createElement(HookHarness, { address: ACCOUNT }));
+    await waitFor(() => {
+      expect(screen.getByTestId('status').textContent).toBe('error');
+    });
+    expect(screen.getByText('Short link service is temporarily unavailable.')).toBeTruthy();
+    const retry = screen.getByRole('button', { name: 'Retry Short Link' });
+    expect(document.querySelector('.ref-link')).not.toBeNull();
+
+    fireEvent.click(retry);
+    await waitFor(() => {
+      expect(screen.getByTestId('status').textContent).toBe('ready');
+    });
+    expect(screen.getByText('/ref/QNW1RREX')).toBeTruthy();
+    expect(fetchSpy).toHaveBeenCalledTimes(3);
+  });
+
+  it('keeps the create button lit and single-flight while the signature is pending', async () => {
+    let releaseSign!: (value: string) => void;
+    const signGate = new Promise<string>((resolve) => {
+      releaseSign = resolve;
+    });
+    const requestMock = vi.fn(async ({ method }: { method: string }) => {
+      if (method === 'eth_chainId') return '0xaa36a7';
+      if (method === 'eth_signTypedData_v4') return signGate;
+      throw new Error(`unexpected ${method}`);
+    });
+    providerMock.getActive.mockReturnValue({ request: requestMock });
+
+    vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            configured: true,
+            code: null,
+            address: ACCOUNT,
+            createdAt: null,
+            appDomain: 'outrun.build',
+            allowedChainIds: [11155111],
+          }),
+          { status: 200 },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ code: 'QNW1RREX', address: ACCOUNT, created: true }), {
+          status: 201,
+        }),
+      );
+
+    render(createElement(HookHarness, { address: ACCOUNT }));
+    await waitFor(() => {
+      expect(screen.getByTestId('status').textContent).toBe('uncreated');
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Create Short Link' }));
+    await waitFor(() => {
+      expect(screen.getByTestId('status').textContent).toBe('signing');
+    });
+    const busy = screen.getByRole('button', { name: /Waiting for signature/i });
+    expect(busy.getAttribute('aria-busy')).toBe('true');
+    expect(busy.getAttribute('aria-disabled')).toBe('true');
+    expect((busy as HTMLButtonElement).disabled).toBe(false);
+    fireEvent.click(busy);
+    releaseSign(SIGNATURE);
+    await waitFor(() => {
+      expect(screen.getByTestId('status').textContent).toBe('ready');
+    });
+    expect(
+      requestMock.mock.calls.filter(([arg]) => arg.method === 'eth_signTypedData_v4'),
+    ).toHaveLength(1);
+  });
 });

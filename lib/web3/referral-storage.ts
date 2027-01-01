@@ -93,6 +93,14 @@ export function buildVerseReferralUrl(
     else url.searchParams.delete('ref');
     return url.toString();
   } catch {
-    return baseUrl;
+    // Unparsable base: strip `ref` at string level so an inherited address can never leak.
+    let stripped = baseUrl;
+    while (/([?&])ref=[^&#]*/i.test(stripped)) {
+      stripped = stripped.replace(/([?&])ref=[^&#]*/i, '$1');
+    }
+    return stripped
+      .replace(/\?&/g, '?')
+      .replace(/&{2,}/g, '&')
+      .replace(/[?&](?=$|#)/, '');
   }
 }

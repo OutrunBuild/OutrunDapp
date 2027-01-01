@@ -39,6 +39,7 @@ interface CachedAccountCode {
 const accountCodeCache = new Map<string, CachedAccountCode>();
 const inFlightLookups = new Map<string, Promise<CachedAccountCode | null>>();
 const listeners = new Set<() => void>();
+const creatingKeys = new Set<string>();
 
 function notifyListeners(): void {
   for (const listener of listeners) listener();
@@ -145,7 +146,13 @@ export function useReferralCode(
       setState({ status: 'loading' });
       void fetchAccountCode(normalized).then((loaded) => {
         if (loaded === null) {
-          setState((prev) => (prev.status === 'loading' ? { status: 'unavailable' } : prev));
+          // Lookup failed (network, 429, 503): surface a retryable error instead of hiding the
+          // invite card as if the service were unconfigured.
+          setState((prev) =>
+            prev.status === 'loading'
+              ? { status: 'error', code: 'unavailable', retryable: true }
+              : prev,
+          );
         }
       });
     }
@@ -155,107 +162,114 @@ export function useReferralCode(
   }, [normalized, cacheKey]);
 
   const createShortCode = useCallback(async () => {
-    if (!normalized || !cacheKey) return;
-    let cached = accountCodeCache.get(cacheKey);
-    if (!cached) {
-      cached = (await fetchAccountCode(normalized)) ?? undefined;
-    }
-    if (!cached || !cached.configured || !cached.appDomain) {
-      setState({ status: 'error', code: 'unavailable', retryable: true });
-      return;
-    }
-    if (cached.code) {
-      setState({ status: 'ready', code: cached.code });
-      return;
-    }
-
-    const provider = getActiveEip1193Provider();
-    if (!provider) {
-      setState({ status: 'error', code: 'unavailable', retryable: true });
-      return;
-    }
-
-    setState({ status: 'signing' });
-    let chainId: number;
+    const account = normalized
+    const key = cacheKey
+    if (!account || !key || creatingKeys.has(key)) return
+    creatingKeys.add(key)
     try {
-      chainId = await readReferralProviderChainId(provider);
-      if (cached.allowedChainIds.length > 0 && !cached.allowedChainIds.includes(chainId)) {
-        const target = cached.allowedChainIds[0]!;
-        const switched = options?.ensureAllowedChain
-          ? await options.ensureAllowedChain(target)
-          : false;
-        if (!switched) {
-          setState({ status: 'error', code: 'wrong-network', retryable: true });
-          return;
-        }
-        chainId = await readReferralProviderChainId(provider);
-        if (!cached.allowedChainIds.includes(chainId)) {
-          setState({ status: 'error', code: 'wrong-network', retryable: true });
-          return;
-        }
+      let cached = accountCodeCache.get(key)
+      if (!cached) {
+        cached = (await fetchAccountCode(account)) ?? undefined
       }
-    } catch {
-      setState({ status: 'error', code: 'wrong-network', retryable: true });
-      return;
-    }
+      if (!cached || !cached.configured || !cached.appDomain) {
+        setState({ status: 'error', code: 'unavailable', retryable: true })
+        return
+      }
+      if (cached.code) {
+        setState({ status: 'ready', code: cached.code });
+        return;
+      }
 
-    const nonce = randomBytes32Hex();
-    const deadline = Math.floor(Date.now() / 1000) + REFERRAL_DEFAULT_DEADLINE_TTL_SECONDS;
-    let signature: Hex;
-    try {
-      signature = await signCreateReferralCode(provider, {
-        appDomain: cached.appDomain,
-        account: getAddress(normalized),
-        chainId,
-        nonce,
-        deadline,
-      });
-    } catch (error) {
-      if (error instanceof ReferralSignError && error.code === 'user-rejected') {
-        setState({ status: 'error', code: 'user-rejected', retryable: true });
-      } else if (error instanceof ReferralSignError && error.code === 'wrong-network') {
-        setState({ status: 'error', code: 'wrong-network', retryable: true });
-      } else {
+      const provider = getActiveEip1193Provider();
+      if (!provider) {
         setState({ status: 'error', code: 'unavailable', retryable: true });
+        return;
       }
-      return;
-    }
 
-    setState({ status: 'submitting' });
-    try {
-      const response = await fetch('/api/referral/code', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({
-          account: getAddress(normalized),
+      setState({ status: 'signing' });
+      let chainId: number;
+      try {
+        chainId = await readReferralProviderChainId(provider);
+        if (cached.allowedChainIds.length > 0 && !cached.allowedChainIds.includes(chainId)) {
+          const target = cached.allowedChainIds[0]!;
+          const switched = options?.ensureAllowedChain
+            ? await options.ensureAllowedChain(target)
+            : false;
+          if (!switched) {
+            setState({ status: 'error', code: 'wrong-network', retryable: true });
+            return;
+          }
+          chainId = await readReferralProviderChainId(provider);
+          if (!cached.allowedChainIds.includes(chainId)) {
+            setState({ status: 'error', code: 'wrong-network', retryable: true });
+            return;
+          }
+        }
+      } catch {
+        setState({ status: 'error', code: 'wrong-network', retryable: true });
+        return;
+      }
+
+      const nonce = randomBytes32Hex();
+      const deadline = Math.floor(Date.now() / 1000) + REFERRAL_DEFAULT_DEADLINE_TTL_SECONDS;
+      let signature: Hex;
+      try {
+        signature = await signCreateReferralCode(provider, {
           appDomain: cached.appDomain,
+          account: getAddress(account),
           chainId,
-          action: REFERRAL_CREATE_ACTION,
           nonce,
           deadline,
-          signature,
-        }),
-      });
-      if (response.status === 429) {
-        setState({ status: 'error', code: 'rate-limited', retryable: true });
+        });
+      } catch (error) {
+        if (error instanceof ReferralSignError && error.code === 'user-rejected') {
+          setState({ status: 'error', code: 'user-rejected', retryable: true });
+        } else if (error instanceof ReferralSignError && error.code === 'wrong-network') {
+          setState({ status: 'error', code: 'wrong-network', retryable: true });
+        } else {
+          setState({ status: 'error', code: 'unavailable', retryable: true });
+        }
         return;
       }
-      if (!response.ok) {
+
+      setState({ status: 'submitting' });
+      try {
+        const response = await fetch('/api/referral/code', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({
+            account: getAddress(account),
+            appDomain: cached.appDomain,
+            chainId,
+            action: REFERRAL_CREATE_ACTION,
+            nonce,
+            deadline,
+            signature,
+          }),
+        });
+        if (response.status === 429) {
+          setState({ status: 'error', code: 'rate-limited', retryable: true });
+          return;
+        }
+        if (!response.ok) {
+          setState({ status: 'error', code: 'unavailable', retryable: true });
+          return;
+        }
+        const payload = (await response.json()) as { code?: unknown };
+        const code =
+          typeof payload.code === 'string' ? parseReferralShortCode(payload.code) : null;
+        if (!code) {
+          setState({ status: 'error', code: 'unavailable', retryable: true });
+          return;
+        }
+        accountCodeCache.set(key, { ...cached, code });
+        setState({ status: 'ready', code });
+        notifyListeners();
+      } catch {
         setState({ status: 'error', code: 'unavailable', retryable: true });
-        return;
       }
-      const payload = (await response.json()) as { code?: unknown };
-      const code =
-        typeof payload.code === 'string' ? parseReferralShortCode(payload.code) : null;
-      if (!code) {
-        setState({ status: 'error', code: 'unavailable', retryable: true });
-        return;
-      }
-      accountCodeCache.set(cacheKey, { ...cached, code });
-      setState({ status: 'ready', code });
-      notifyListeners();
-    } catch {
-      setState({ status: 'error', code: 'unavailable', retryable: true });
+    } finally {
+      creatingKeys.delete(key)
     }
   }, [normalized, cacheKey, options]);
 

@@ -82,6 +82,22 @@ describe('referral-storage', () => {
     for (const input of [REFERRER, OTHER_REFERRER, 'k9x2m7p4', '', undefined]) {
       expect(buildVerseReferralUrl('https://outrun.network/', input)).not.toContain('0x');
     }
+    // Unparsable (relative) base: inherited ref is still stripped
+    expect(
+      buildVerseReferralUrl(
+        '/memeverse/1?ref=0x1111111111111111111111111111111111111111&tab=swap',
+        null,
+      ),
+    ).toBe('/memeverse/1?tab=swap');
+    expect(
+      buildVerseReferralUrl(
+        '/memeverse/1?tab=swap&ref=0x1111111111111111111111111111111111111111',
+        null,
+      ),
+    ).toBe('/memeverse/1?tab=swap');
+    expect(
+      buildVerseReferralUrl('/memeverse/1?ref=0x1111111111111111111111111111111111111111', null),
+    ).toBe('/memeverse/1');
   });
 
   it('forwards referral hookData through buildSwapPlan into router calldata', () => {
