@@ -51,7 +51,7 @@
 
 **交易台+Liquidity 标签（`?tab=liquidity`）**
 - 目标用户：P3（结算）、P1（买入）、LP 角色（lifecycle.md:71）
-- 用户任务：公开交易（Swap）；加池铸 POL 赚手续费；理解费率构成
+- 用户任务：公开交易（Swap）；加池铸 POL 赚手续费；看懂动态费率与开池衰减期
 - 完成定义：成交/流动性建立；报价纪律——参考价≠保证成交（source.outrunbook.memeverse-yt-flash-swap:71）
 - 最重要的一个决策：**是否接受当前动态费率成交**——回归均衡交易付基础费，制造波动交易承担动态费（source.outrunbook.memeverse-hook:39-40）；开池 50%→1% 15 分钟衰减（:46-56）
 - 前置：智能账户门槛（hook.md:73）；界面只说「授权」（Permit2 不上 UI）
