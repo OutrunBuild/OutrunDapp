@@ -38,10 +38,7 @@ export function VerseShare({ locale, verse }: { locale: Locale; verse: Verse }) 
 
   const baseUrl = typeof window === 'undefined' ? '' : window.location.href
   const referralCode = useReferralCode(center?.connected ? center.address : null)
-  const shareUrl =
-    center?.connected && center.address
-      ? buildVerseReferralUrl(baseUrl, center.address, referralCode.code)
-      : baseUrl
+  const shareUrl = buildVerseReferralUrl(baseUrl, referralCode.code)
   const tweet = copy.shareTweets[tweetIndex]?.replaceAll('{symbol}', verse.symbol) ?? ''
 
   return (
