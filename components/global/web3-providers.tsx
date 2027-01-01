@@ -1,6 +1,6 @@
 'use client';
 
-import { usePathname, useSearchParams } from 'next/navigation';
+import { useSearchParams } from 'next/navigation';
 import { Suspense, useEffect, type ReactNode } from 'react';
 
 import type { Locale } from '@/lib/data/types';
@@ -23,7 +23,6 @@ import { WalletRuntimeProvider } from './use-privy-wallet';
  * never carry a referrer address.
  */
 function ReferralUrlCapture() {
-  const pathname = usePathname();
   const searchParams = useSearchParams();
   const search = searchParams ? searchParams.toString() : '';
 
@@ -53,7 +52,7 @@ function ReferralUrlCapture() {
     return () => {
       controller.abort();
     };
-  }, [pathname, search]);
+  }, [search]);
 
   return null;
 }

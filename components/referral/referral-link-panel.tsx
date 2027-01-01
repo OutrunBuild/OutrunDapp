@@ -133,7 +133,6 @@ export function ReferralLinkPanel({
             type="button"
             variant="default"
             className="ref-link__create"
-            disabled={createBusy}
             {...ctaBusyProps(createBusy)}
             onClick={create.onCreate}
           >
