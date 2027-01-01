@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import type { Hex } from 'viem';
 
 import { getClientChainConfig } from '@/lib/web3/chains';
+import { requireWritableChain } from '@/lib/web3/capability-guard';
 import { getBrowserReadClient } from '@/lib/web3/browser-rpc';
 import type { ReceiptLogView } from '@/lib/web3/transfer-receipt';
 import {
@@ -188,6 +189,14 @@ export function useTxCenter(): WriteFlow {
         return 'failed';
       }
       if (runningRef.current) return 'pending';
+      // Active-environment write gate: a spec for a chain outside the current environment
+      // (or one whose manifest did not certify `write`) fails closed before any wallet call.
+      try {
+        requireWritableChain(spec.expectedChainId);
+      } catch {
+        dispatch({ type: 'tx-reverted', kind: 'wrong-network' });
+        return 'failed';
+      }
       // Route on the chain the spec was assembled for, not the cached wallet chainId: that
       // cache is what lags behind an in-wallet switch, and routing on it would hand a batch
       // built for one chain to a wallet sitting on another. Preparation verified the provider

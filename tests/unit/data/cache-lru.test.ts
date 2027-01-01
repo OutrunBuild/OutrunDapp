@@ -7,7 +7,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { buildGraphRepository } from '../../../lib/data/graph/graph-repository';
 import type { GraphPort, GraphResponse } from '../../../lib/data/graph/graph-port';
 import type { VerseSummaryView } from '../../../lib/data/graph/graph-repository';
-import { resolveOutrunChain } from '../../../lib/web3/chains';
+import { resolveOutrunChain } from '../../../lib/web3/chains.server';
 
 const GRAPH_ENV = {
   ALCHEMY_KEY_ARB_SEPOLIA: 'k',

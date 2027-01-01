@@ -10,7 +10,7 @@
 |---|---|---|---|---|---|---|---|---|---|
 | state.wallet.disconnected Disconnected | ● | ● | ● | ● | ● | ● | ● | ● | ●(surface.wallet-selector) |
 | state.wallet.connecting Connecting | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ●(surface.wallet-selector) |
-| **state.wallet.wrong-network Wrong network** | – | – | ● | ● | ● | ● | ● | ● | ●(surface.network-mode/surface.chain-selector) |
+| **state.wallet.wrong-network Wrong network** | – | – | ● | ● | ● | ● | ● | ● | ●(surface.chain-selector) |
 | state.account.connected-eoa Connected EOA | – | – | ○ | ●（三分支行内引导） | ●（EF 首次写） | ○ | ○ | – | ○ |
 | state.account.enabling Smart enabling（surface.transaction-center 主承载；九态展开=架构层子机，账户面待实装） | – | – | ○ | ○ | ○ | ○ | ○ | – | ●(surface.transaction-center) |
 | **state.account.delegated Kernel delegated** | – | ○ | ○ | ○ | ○ | ○ | ○ | – | ●（各写操作行内状态） |
@@ -29,7 +29,7 @@
 | state.account.embedded-eoa Embedded EOA | – | – | ○ | ○ | ○ | ○ | ○ | ○ | ●(surface.wallet-selector) |
 | state.account.unsupported-delegation Unsupported delegation | – | – | ○ | ●（state.account.connected-eoa 语境三分支：先替换行内引导） | ○ | ○ | ○ | – | – |
 
-无冲突检查：同一状态跨页语义一致（state.wallet.wrong-network=禁写+切换引导；state.data.index-lag=静默降级（无可见状态）且余额/授权/回执恒 RPC；state.transaction.rejected=草稿保留；环境切换清空——surface.network-mode 规则优先，见 global-interactions surface.transaction-center 草稿纪律）；state.account.enabling 九态展开为架构层词汇（state-catalog §D），页面与组件共享 state-catalog 中的标识。
+无冲突检查：同一状态跨页语义一致（state.wallet.wrong-network=禁写+切换引导；state.data.index-lag=静默降级（无可见状态）且余额/授权/回执恒 RPC；state.transaction.rejected=草稿保留；环境由部署 origin 固定（无站内切换，独立 origin 部署））；state.account.enabling 九态展开为架构层词汇（state-catalog §D），页面与组件共享 state-catalog 中的标识。
 
 ## 验收抽查行（可观察动作→期望结果）
 

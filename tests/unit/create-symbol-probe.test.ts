@@ -200,7 +200,7 @@ const SPOKE_REGISTRAR = (
     readFileSync(
       path.resolve(
         path.dirname(fileURLToPath(import.meta.url)),
-        `../../deployments/${SPOKE_CHAINS[0]!.chainId}.json`,
+        `../../deployments/testnet/${SPOKE_CHAINS[0]!.chainId}.json`,
       ),
       'utf8',
     ),
@@ -796,13 +796,13 @@ describe('launch gate (disabled state mirrors the handler guard)', () => {
 // follows the PAGE chain when its deployment table carries a venue, and the wallet is
 // aligned silently at submission (useEnsureExecutionChain) — no switch prompt.
 describe('cross-chain launch (submit chain follows the page chain)', () => {
-  // deployments/11155111.json MemeverseRegistrationCenter — the real hub table the venue branch reads
+  // deployments/testnet/11155111.json MemeverseRegistrationCenter — the real hub table the venue branch reads
   const CENTER = (
     JSON.parse(
       readFileSync(
         path.resolve(
           path.dirname(fileURLToPath(import.meta.url)),
-          '../../deployments/11155111.json',
+          '../../deployments/testnet/11155111.json',
         ),
         'utf8',
       ),

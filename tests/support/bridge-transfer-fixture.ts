@@ -1,6 +1,6 @@
 // Standard Bridge transfer fixtures: a source-chain receipt (one PacketSent + one burn leg) and
 // the send shape a BridgeDialog hands over. Arbitrum Sepolia -> Base Sepolia; UAsset.UETH has the
-// same address on all three testnets (deployments/*.json), so the fixture doubles as the
+// same address on all three testnets (deployments/testnet/*.json), so the fixture doubles as the
 // destination OApp identity.
 import { encodeAbiParameters, encodeEventTopics, type Hex } from 'viem';
 

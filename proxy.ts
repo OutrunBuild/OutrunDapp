@@ -5,6 +5,7 @@
 import { NextResponse, type NextRequest } from 'next/server';
 
 import cspOrigins from './docs/security/csp-origins.json';
+import { browserGraphOrigins, browserRpcOrigins } from './lib/web3/environment';
 import {
   CSP_COLLECTOR_PATH,
   cspCollectorUrl,
@@ -51,8 +52,15 @@ function cspHeader(nonce: string, dev: boolean, origin: string): string {
 
   const directives = cspOrigins.directives as Record<string, string[]>;
   // Deduplicated: a runtime origin (the project ingest host from the DSN) may already be registered.
+  const environmentOrigins = [...browserRpcOrigins(), ...browserGraphOrigins()];
   const join = (key: string, extra: string[] = []): string =>
-    [...new Set([...directives[key], ...extra])].join(' ');
+    [
+      ...new Set([
+        ...directives[key],
+        ...(key === 'connect-src' ? environmentOrigins : []),
+        ...extra,
+      ]),
+    ].join(' ');
   const ingest = sentryIngestOrigin(serverDsn());
   const collector = cspCollectorUrl(origin);
   return [

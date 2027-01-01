@@ -81,8 +81,8 @@ vi.mock('@/lib/data/site-data', async (importOriginal) => {
   };
 });
 
-vi.mock('@/lib/web3/chains', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@/lib/web3/chains')>();
+vi.mock('@/lib/web3/chains.server', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/web3/chains.server')>();
   return {
     ...actual,
     getChainConfig: (chainId: number) => {

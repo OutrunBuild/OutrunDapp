@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createPublicClient } from 'viem';
 import { arbitrumSepolia } from 'viem/chains';
 
-import { TESTNET_CHAIN_IDS } from '../../lib/web3/chains';
+import { activeChainIds } from '../../lib/web3/environment';
 import {
   browserReadChainIds,
   browserRpcOrigins,
@@ -17,13 +17,13 @@ import { parseRpcRequest, rpcError, rpcResult } from '../support/rpc-stub';
 describe('browser RPC endpoint table', () => {
   it('carries exactly the deployed testnet chains', () => {
     expect([...browserReadChainIds()].sort((a, b) => a - b)).toEqual(
-      [...TESTNET_CHAIN_IDS].sort((a, b) => a - b),
+      [...activeChainIds()].sort((a, b) => a - b),
     );
   });
 
   it("names one chain's endpoints in failover order and nothing outside the table", () => {
     const origins = browserRpcOrigins();
-    for (const chainId of TESTNET_CHAIN_IDS) {
+    for (const chainId of activeChainIds()) {
       const urls = browserRpcUrls(chainId);
       expect(urls.length).toBeGreaterThan(0);
       expect(urls.every((url) => origins.includes(new URL(url).origin))).toBe(true);

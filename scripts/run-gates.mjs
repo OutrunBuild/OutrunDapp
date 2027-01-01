@@ -26,6 +26,7 @@ function runGate(gate) {
   return new Promise((resolve) => {
     const child = spawn(gate.argv[0], gate.argv.slice(1), {
       cwd: repo,
+      env: { ...process.env, OUTRUN_ENVIRONMENT: process.env.OUTRUN_ENVIRONMENT ?? 'testnet' },
       stdio: ['ignore', 'pipe', 'pipe'],
     });
     let output = '';

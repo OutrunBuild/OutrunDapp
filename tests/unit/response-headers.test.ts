@@ -6,11 +6,13 @@
 // page render would catch.
 import { describe, expect, it } from 'vitest';
 import { createRequire } from 'node:module';
+import { PHASE_DEVELOPMENT_SERVER } from 'next/constants';
 
-import nextConfig from '../../next.config';
+import configForPhase from '../../next.config';
 
 type HeaderRule = { source: string; headers: { key: string; value: string }[] };
 
+const nextConfig = configForPhase(PHASE_DEVELOPMENT_SERVER);
 const rules = (await nextConfig.headers?.()) as HeaderRule[] | undefined;
 const require = createRequire(import.meta.url);
 const { getPathMatch } = require('next/dist/shared/lib/router/utils/path-match') as {

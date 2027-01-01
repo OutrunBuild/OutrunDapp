@@ -62,8 +62,9 @@ describe.skipIf(!seeded)(
   'vault stake batch fork execution (seed-integration-vault-verse.sh)',
   () => {
     const deployment = ANVIL_URL
-      ? (JSON.parse(readFileSync(join(repo, 'deployments', `${TEST_CHAIN_ID}.json`), 'utf8'))
-          .contracts as Record<string, Hex>)
+      ? (JSON.parse(
+          readFileSync(join(repo, 'deployments', 'testnet', `${TEST_CHAIN_ID}.json`), 'utf8'),
+        ).contracts as Record<string, Hex>)
       : ({} as Record<string, Hex>);
     const transport = http(ANVIL_URL || 'http://127.0.0.1:1');
     const publicClient = createPublicClient({ chain: CHAIN, transport });
@@ -100,7 +101,10 @@ describe.skipIf(!seeded)(
 
     beforeAll(async () => {
       const launcher = deployment.MemeverseLauncher;
-      expect(launcher, `deployments/${TEST_CHAIN_ID}.json must carry the launcher`).toBeDefined();
+      expect(
+        launcher,
+        `deployments/testnet/${TEST_CHAIN_ID}.json must carry the launcher`,
+      ).toBeDefined();
       vault = await read<Hex>(launcher as Hex, launcherAbi, 'getYieldVaultByVerseId', [verseId]);
       memecoin = await read<Hex>(vault, yieldVaultAbi, 'asset');
     });

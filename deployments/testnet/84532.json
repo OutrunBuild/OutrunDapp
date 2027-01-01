@@ -1,18 +1,19 @@
 {
-  "chainId": 11155111,
+  "chainId": 84532,
   "environment": "testnet",
   "rpc": {
-    "primary": "https://eth-sepolia.g.alchemy.com/v2/${ALCHEMY_KEY_ETHEREUM_SEPOLIA}",
-    "fallback": "https://sepolia.infura.io/v3/${INFURA_KEY_ETHEREUM_SEPOLIA}"
+    "primary": "https://base-sepolia.g.alchemy.com/v2/${ALCHEMY_KEY_BASE_SEPOLIA}",
+    "fallback": "https://base-sepolia.infura.io/v3/${INFURA_KEY_BASE_SEPOLIA}"
   },
-  "explorer": "https://sepolia.etherscan.io",
-  "layerZeroEid": 40161,
+  "explorer": "https://sepolia.basescan.org",
+  "layerZeroEid": 40245,
   "finalityPolicy": {
     "safeBlockLag": 12
   },
   "contracts": {
     "MemeverseLauncher": "0x75907C3bda491390ad36E2779465c6014CE7587e",
-    "MemeverseFeePreviewReader": "0xdf9AcAAc70251Bdba632F0d772dd1eB4fBb6Bd1C",
+    "MemeverseRegistrarOmnichain": "0x5c7E99489f4cB56A22d3bdDd1404Bf2f6f8CC300",
+    "MemeverseFeePreviewReader": "0x67C9D99497BA4c580D7b0AA03674fA94a5598CA7",
     "POLend": "0x4Fb0f973E9377f95922BA3C79f93636908bd5E4A",
     "POLSplitter": "0x940ce541dD5E35FF037fC5B534939EeD755a7E6c",
     "MemeverseSwapRouter": "0xBa7C76fF95e9F8F13B652fBAa6C3D664B1ED25Db",
@@ -27,8 +28,7 @@
     "MemeverseOmnichainInteroperation": "0x7e177af6E8d0E5B684621adfEF04b98317cF2d01",
     "MemeverseProxyDeployer": "0x329719BCe0498ab8395149cb39277F8015D49E05",
     "OutrunRouter": "0x2d75A7a87232efb69A1BAF7d452BFB88D0073679",
-    "OutrunStakingPosition.UETH": "0x1f88d48e3a86BFed0880769ab4F4b9bF584E0fe7",
-    "OutrunStakingPosition.UUSD": "0xF3eF67511238c3cA127e0C48A50661B773C4975b",
+    "OutrunStakingPosition.aUSDC(AaveV3)": "0x0cEf2AE0CE173a1A75115E24ac498FbE2A843360",
     "OutrunStakingPosition.aUSDC": "0x80AB4183cBF282748548575049D9F3AE9bb88976",
     "OutrunStakingPosition.sUSDS": "0x3D9B8C08F9beb3c1A1Cd56842BB8a4DD40CBA44F",
     "OutrunPSM.UBNB": "0x53F0999434aCF9f8519E5C12E2106353d31e4401",
@@ -46,20 +46,19 @@
     "MockAUSDC": "0x1E1d1448C1f33fF52A78aF095f36eA6D60690D96",
     "MockOutrunAUSDCSY": "0x76E63bf961667395e033Df0B4D81cde4a9259D10",
     "MockOutrunSUSDSSY": "0x81646730E6D3E5c22E2e5CBc28c28078aD8915b1",
-    "OutrunWstETHSY": "0xD2e1d5264fbBD599b115899AA18960f065155dc9",
-    "OutrunStakedUSDeSY": "0xE385090398FceA8C7c8a85fE686C2B18847276b6",
-    "MemeverseRegistrationCenter": "0x7f82d1D9191FB8926a94c315001aC0Ae06d3A374",
+    "OutrunAaveV3SY": "0x2D632b77ac66c004b38aa19835DDbbA9b7bf71b9",
     "GenesisCredit.UUSD": "0x7ee6BF30b4F09c7bD3A368C5000b399683FD67F3",
     "GenesisCreditDistributor": "0xd0d87a2e44181F4f78326aF86270764E2ffd827d",
-    "UniswapV4PoolManager": "0xE03A1074c86CFeDd5C142C4F04F1a1536e203543"
+    "UniswapV4PoolManager": "0x05E73354cFDd6745C338b50BcFDfA3Aa6fA03408"
   },
-  "deploymentBlock": 12434790,
+  "deploymentBlock": 78010136,
   "abiVersion": "v1-rc8",
   "implementationCodehashes": {
     "0x9F798011669B6909aBc50f03167E8A4E43103D86": "0x3d2b4d926e1d549bd59a83363667e5c4fbd88b030beaf587142b8a191d9beb02",
+    "0xd1a6941A3B6368616355B9021F4EB6Ac5A17a945": "0xbbfd8e2e757e7f081659f279df95d1634dae7dfb2f8ca61f13bc80a02a660df0",
     "0x05338De9684D16C100d57668f9A0234589c47A0D": "0x67f75715b66dd9a6604f0815fcca4816baab71b0f43905d944f4e57a1d5033ac",
     "0xf68e9d3183148c867bA312703FFdbF137187b77B": "0xe1592248fb330c758313dada0221b1d9af9a61b98d294cda490b0a8bd9bd14c8",
-    "0x82254c0d4AD6e53290C854f89CE88F4a3EbaE9CE": "0x7bb2010c1fa17ec922db1444b4c0309ed59de0be27ee79cf5ff2c6267a014c9e",
+    "0x82254c0d4AD6e53290C854f89CE88F4a3EbaE9CE": "0xea245f704669b80b34429efa591c1d74671ca8d34412d375490cbd6780d9359f",
     "0x184C9B312dD235991D8FE62184B7363b9e6E3b7B": "0x3e7a8cf1bea998ee2cfacd6d2c5a94bff3317877a6a3c1cfa8b5accb0fc9522d",
     "0x0CFA086280D873507FB0D9b8c890F751B1c32f62": "0x5f56797d78dd81f4ecfa248d492d3e44695c2efd439781198e1b81b1e6ca70dd",
     "0x5E830C5E5D9693C4861B36CD49fCFFb408855994": "0x535be04d010dba5a0f398208e177e51381bb20d1d246164496284e5a6e1d2a84",
@@ -68,8 +67,7 @@
     "0xadeCFD50f2b235cA802189F82Ae55C023a811D2a": "0x679f098196e29fd46bd3a13e1e8f7b276e830edbd9a83630a0f7935bd23fcd76",
     "0x4965d5Fa18CEd759643b61A5d913870c0084ec8F": "0xe3f587b67c1c81b2ec4bf4a92c4406bdebe5245dc30af65dfd6a3c991616502b",
     "0xf2051899126d9E85B48FcC301dec1c186091a069": "0xe29fd7c1b9541ec0bc14f4e90be5546a508fefd69a4f61e6553a12e71273fcec",
-    "0xC4163feef2BF547438d3CAcc7401eF2ef29aBA15": "0x906c58033bd2136cf4c3b5071986055ccddd507965924914df237e41467a039e",
-    "0x474fA2C998Ff97F2ECDD734771b8436902c2920b": "0x455af0e0cf3b10bf614b643b5d0ee1c3a3fa7e54e5521fccc15a62b2a1f0ac55",
+    "0x8b1c6057E413c6E2A0B760707e734744175735F3": "0xc56c9affb982f97e0ead620e38f689bd64462e9652a59f92e35b085d1b0414b4",
     "0x17FbaaF12529Aa9C76c978F1FC5cEACd1c5EdBcE": "0x9660f16a9f0164f266ba222718cd0d5111e9d4bed408306856812896a2d09a4f",
     "0xe1C742EC0b50bD552A92AaE09Da7132dD8866822": "0x99bdfa12d479dccc2e6633d9bf8c110fb3c3782e0822b7e31eb07df1e13cc972",
     "0x493348F70B77BecEdC8DB057273c93BBc471Cf66": "0xdc8c45d05ed6f4da90d6ee45df7bcc1fbb92d9eeac63ea595fa83e7809fdd298",
@@ -83,17 +81,14 @@
     "0x72Fd344a70B84477667523DebAe710fC9B3ae7d5": "0xe63888b8c74d5c2648f7d8bb86ecb3f0b55c49d9d04e047620a536a6506771bf",
     "0xD000c086B80E6906eDA619Fff0CD043f40AFffC9": "0xe41b972234f0bda766f7a9ef0d283dcbdfd2dc56bcbaeec9fab895194548ad9f",
     "0xbDb37a3E276d310960AEfC96Fd05501931fA77fE": "0xa45e5334d6f276304d804c6817095f39ea7be9c2984d0d70da26b856cd3f7e83",
-    "0x9D1B87E4cB20200E30b8854623463Ff98E0137F8": "0x05be68a4fb5d5387d9d1d1607007c575950e44d949cab9e2fd9fd704d28360bd",
-    "0xc595281050360b3776Ce630cDF7A4b96836dCb46": "0xbdd463eb8505cef99d0fd94897a4a0005ba7c22415166a2ade9d0302063ac742",
-    "0xB56bF38222a213913659DE4786A2E253D69C2b4a": "0xb80631526ecaade5a490f8968cd21b5aaf53dadba11ba228c506bffab0bffd95"
+    "0x68148Ad5Cd827081A6d5ba5756fe7cfe4F742F6B": "0x25cb0c81d5e8e282bdadedf313afe9c51e244088778a0e69d4d0a2dbde47fd0c"
   },
   "kernel7702Implementation": "0xd6CEDDe84be40893d153Be9d467CD6aD37875b28",
-  "kernel7702Codehash": "0x1cacd781072bcb657a6306afd074049f35d0a9d7f50eccda9b12bdd00c636995",
+  "kernel7702Codehash": "0x0b7b78a4c39a523ebfc23394a547dffd0b9eb0276740e8ce59b6b87287ded3af",
   "eip7702TxType": "0x04",
   "authorizationPolicy": "chain-specific",
   "gasPaymentPolicy": "user-pays-native",
-  "subgraphEndpoint": "${SUBGRAPH_ENDPOINT_ETHEREUM_SEPOLIA}",
-  "nativeUsdFeed": "0x694AA1769357215DE4FAC081bf1f309aDC325306",
+  "subgraphEndpoint": "${SUBGRAPH_ENDPOINT_BASE_SEPOLIA}",
   "features": [
     "swap",
     "genesis",
@@ -108,5 +103,6 @@
     "cdp",
     "bridge",
     "crossChainStaking"
-  ]
+  ],
+  "browserRpc": ["https://base-sepolia-rpc.publicnode.com", "https://sepolia.base.org"]
 }

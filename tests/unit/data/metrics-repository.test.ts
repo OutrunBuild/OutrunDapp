@@ -21,7 +21,7 @@ import {
   type MetricsPool,
   type RankedVerseParams,
 } from '../../../lib/data/metrics-repository';
-import { resolveOutrunChain } from '../../../lib/web3/chains';
+import { resolveOutrunChain } from '../../../lib/web3/chains.server';
 import { sampleVerse } from '../../support/verse';
 
 const CHAIN = 421614;

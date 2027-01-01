@@ -63,6 +63,12 @@ export default tseslint.config(
                 'value-importing raw @/lib/data server modules is forbidden in components: use the site-data facade, a "use server" action module, or import type only (AGENTS.md data boundary, spec §13)',
               allowTypeImports: true,
             },
+            {
+              regex: '^(?:@/lib/web3/chains|(?:/[^/]+)*/lib/web3/chains)\\.server$',
+              message:
+                'client components must not import the server-only chain config resolver; use @/lib/web3/chains or @/lib/web3/environment',
+              allowTypeImports: true,
+            },
           ],
         },
       ],

@@ -31,6 +31,11 @@ export const DELIVERY = [
     why: 'Node/pnpm exact pins',
   },
   {
+    id: 'manifest',
+    argv: ['node', 'scripts/check-environment-manifests.mjs'],
+    why: 'environment topology/deployments/network.json consistency + cross-env rejection',
+  },
+  {
     id: 'abi',
     argv: ['node', 'scripts/check-abi-manifest.mjs'],
     why: 'ABI manifest schema/SHA256/EIP-55 cross-consistency, offline',

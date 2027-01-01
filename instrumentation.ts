@@ -1,6 +1,7 @@
 import type { Instrumentation } from 'next';
 
 import { serverDsn } from '@/lib/monitoring/csp-report';
+import { assertRuntimeEnvironment } from '@/lib/web3/chains.server';
 import { SERVER_INTEGRATIONS, outboundOptions } from '@/lib/monitoring/sdk-options';
 
 // Server-side monitoring. Without a DSN the SDK is never imported: nothing is created, nothing
@@ -11,6 +12,7 @@ let captureRequestError: Instrumentation.onRequestError | null = null;
 
 export async function register() {
   if (process.env.NEXT_RUNTIME !== 'nodejs') return;
+  assertRuntimeEnvironment();
   const dsn = serverDsn();
   if (!dsn) return;
   const Sentry = await import('@sentry/nextjs');

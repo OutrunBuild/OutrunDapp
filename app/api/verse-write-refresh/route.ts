@@ -1,5 +1,5 @@
 import { refreshVerseAfterWrite } from '@/lib/data/write-refresh';
-import { CHAIN_IDS } from '@/lib/web3/chains';
+import { activeChainIds } from '@/lib/web3/environment';
 import { parseVerseIdParam } from '@/lib/web3/verse-id';
 
 // Post-write convergence trigger. Runs the same orchestration the old bound Server Action
@@ -77,7 +77,7 @@ export async function POST(request: Request) {
   if (digits == null) return badRequest('invalid verseId');
   const verseId = digits.replace(/^0+(?=\d)/, '');
   const { chainId, txHash, stageOnly } = record;
-  if (typeof chainId !== 'number' || !(CHAIN_IDS as readonly number[]).includes(chainId)) {
+  if (typeof chainId !== 'number' || !activeChainIds().includes(chainId)) {
     return badRequest('invalid chainId');
   }
   if (txHash != null && (typeof txHash !== 'string' || !TX_HASH_PATTERN.test(txHash))) {

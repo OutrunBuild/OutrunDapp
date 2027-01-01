@@ -1,13 +1,13 @@
 import type { ReactNode } from 'react'
-import { getChainConfig } from '@/lib/web3/chains'
 
-import type {
-  CdpPosition,
-  Locale,
-  ParticipationRow,
-  PortfolioAction,
-  UsrSavings,
-  VaultRow,
+import {
+  getBrowserGraphEndpoints,
+  type CdpPosition,
+  type Locale,
+  type ParticipationRow,
+  type PortfolioAction,
+  type UsrSavings,
+  type VaultRow,
 } from '@/lib/data/site-data'
 
 import { ConnectWalletCta, ExploreCta } from '../global/connect-wallet-cta'
@@ -71,13 +71,9 @@ export function portfolioConnectedView({
 }: PortfolioConnectedViewProps): ReactNode {
   // Only public Studio queries are browser-readable under the CSP. Keep gateway URLs
   // server-side; null falls back to the existing RPC-only CDP discovery path.
-  const graphEndpoints: GraphEndpoints = {}
-  for (const { chainId } of chains) {
-    const resolved = getChainConfig(chainId)
-    const endpoint = resolved.status === 'ok' ? resolved.config.subgraphEndpoint : null
-    graphEndpoints[chainId] = endpoint && /^https:\/\/api\.studio\.thegraph\.com\/query\/\d+\/[\w-]+\/(?:version\/)?[\w.-]+\/?$/.test(endpoint)
-      ? endpoint : null
-  }
+  const graphEndpoints: GraphEndpoints = getBrowserGraphEndpoints(
+    chains.map((chain) => chain.chainId),
+  )
   return (
     <PortfolioLedgerProvider
       usdPrices={usdPrices}

@@ -7,7 +7,7 @@
 
 import { getOnchainRepository } from '@/lib/data/repository';
 import { getGraphRepository, type VerseSummaryView } from '@/lib/data/graph/graph-repository';
-import { TESTNET_CHAIN_IDS } from '@/lib/web3/chains';
+import { activeChainIds } from '@/lib/web3/environment';
 import { isEvmAddress } from '@/lib/web3/evm-address';
 import { parseVerseIdParam, verseIdFromDetail } from '@/lib/web3/verse-id';
 import { getVerseLockedAt, getVerseUnlockedAt } from './onchain-source';
@@ -31,7 +31,7 @@ export async function readVerseTitle(verseId: string): Promise<string | null> {
   if (id == null) return null;
   const graph = getGraphRepository();
   const details = await Promise.all(
-    TESTNET_CHAIN_IDS.map(async (chainId) => ({
+    activeChainIds().map(async (chainId) => ({
       chainId,
       result: await graph.getVerseDetail(chainId, id),
     })),
@@ -58,7 +58,7 @@ export async function readGenesisFundsByChain(input: {
     !validAccount(input?.account) ||
     parseVerseIdParam(input.verseId) == null ||
     !Array.isArray(input.chains) ||
-    input.chains.length > TESTNET_CHAIN_IDS.length
+    input.chains.length > activeChainIds().length
   )
     return {};
   const rpc = getOnchainRepository();

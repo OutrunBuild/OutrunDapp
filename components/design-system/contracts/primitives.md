@@ -32,10 +32,10 @@
 | 方面 | 契约 |
 |---|---|
 | 用途 | **页面链切换入口之一**（页面链模型：全站唯一链概念=页面链，钱包静默跟随）。触发器显示页面链（`usePageChain`），点击选项 `setPageChain`（页面数据/钱包随之）；**首页/发现页/推荐页/设计系统页不渲染**（纯展示页无交易可切），**Portfolio 也不渲染**（全链页：Bridge From/To、Mint 链芯片、CDP/USR/Exit 行所在链各自选链），其余有交易页面的导航栏都有 |
-| 结构 | 触发器（链图标+链名，无徽章）→ 列表（三测试网平列，无分组；壳层过滤 `deployments/*.json` 测试网子集传入） |
-| 行为 | 选择=`setPageChain(chainId)`（即时、本地、无 RPC 等待——钱包跟随由 PageChainProvider 静默完成，用户无感）；页面链持久化 `outrun:page-chain`（跨页/刷新保留）；详情页由镜像件同步进 `?chain=`。规划口径（未实装）：生产六链分组（主网/测试网） |
+| 结构 | 触发器（链图标+链名，无徽章）→ 列表（当前环境清单链集平列，无分组；由 `environments/<env>/network.json` 传入） |
+| 行为 | 选择=`setPageChain(chainId)`（即时、本地、无 RPC 等待——钱包跟随由 PageChainProvider 静默完成，用户无感）；页面链持久化 `outrun:page-chain`（跨页/刷新保留）；详情页由镜像件同步进 `?chain=`。环境由部署 origin 决定（测试网 `testnet.<domain>` / 主网 apex），无六链分组 |
 | 状态 | default/hover/focus；当前链行=行尾 Check 图标+`data-active`（active 行 `--or-cyan`）。无恢复期占位/切链 spinner/state.wallet.wrong-network 错链警示（页面链永远是本地已知值，无等待窗口） |
-| aria | 原生 button 语义列表（DOM 焦点，无 listbox/option 语义）；弹窗可达名=sr-only DialogTitle（`common.switchChain`）；触发器自身可达名=`common.switchChain` · 当前链名（与可见性解耦：≤54rem 折叠为纯图标、`__trigger-current` display:none 时仍播报；链不在候选集时退化为裸 `common.switchChain`，不播报占位「—」）；触发器 `aria-expanded` 由 Dialog 原语注入；规划口径（未实装）：测试网徽章文本化（非纯色块） |
+| aria | 原生 button 语义列表（DOM 焦点，无 listbox/option 语义）；弹窗可达名=sr-only DialogTitle（`common.switchChain`）；触发器自身可达名=`common.switchChain` · 当前链名（与可见性解耦：≤54rem 折叠为纯图标、`__trigger-current` display:none 时仍播报；链不在候选集时退化为裸 `common.switchChain`，不播报占位「—」）；触发器 `aria-expanded` 由 Dialog 原语注入；测试网标识文本化（state.network.testnet，仅测试网环境） |
 
 ## 4. TokenPair（代币对展示）
 

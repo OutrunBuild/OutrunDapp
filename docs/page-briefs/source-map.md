@@ -17,12 +17,12 @@
 | 证据 | 值/路径 | 校验 |
 |---|---|---|
 | ZeroDev Kernel V3.3 tag commit | `cd697c7e21715d015e0643af22310a99aa17433b`（`v3.3`） | `docs/architecture/kernel-v3.3-evidence.md`（sha256 `01e0ebc67c9e9662…`） |
-| CSP origin 注册表 | `docs/security/csp-origins.json` | sha256 `4b236352fe87ab4f…`（当前 version 7：`runtimeOrigins` 登记监控项目 ingest 槽与 `/csp-report` 中转；`directives` 只含 `proxy.ts` 实际消费的 connect/frame/child 三组，其余指令以 `proxy.ts` 为唯一所有者；重算） |
-| 唯一架构真相 | `docs/architecture.md` | sha256 `83720eaf40e1833d…`（现行架构正文；重算） |
+| CSP origin 注册表 | `docs/security/csp-origins.json` | sha256 `c59317d8099c096d…`（当前 version 8：`runtimeOrigins` 登记监控项目 ingest 槽与 `/csp-report` 中转；`directives` 只含共享静态 infra 的 connect/frame/child 三组，环境 RPC/公开 graph origin 由 `proxy.ts` 从活动 public manifest 追加，其余指令以 `proxy.ts` 为唯一所有者；重算） |
+| 唯一架构真相 | `docs/architecture.md` | sha256 `3f86bdc93a77513b…`（现行架构正文；重算） |
 | Claim API 边界 | `docs/architecture.md` §9.3 | 浏览器只经 Dapp 服务端 `/api/airdrop/*` 访问 Claim API；`/airdrop` brief = `airdrop.md` |
 | pnpm-lock | `pnpm-lock.yaml` | `docs/page-briefs/pnpm-lock.sha256`（重出=`scripts/write-file-hash.mjs`；CI=`check-lock-hash.mjs`） |
 | ABI 冻结 manifest | `contracts/abi/v1-rc8/manifest.json`（40 份 ABI + 三链合约/codehash/Kernel） | sha256 `7032629fe91ce953…`（CI=check-abi-manifest.mjs；版本目录取 `scripts/deployment-schema.mjs` 的 `CURRENT_ABI_VERSION`；重算） |
-| deployments 链配置 | `deployments/{11155111,84532,421614}.json` | sha256 `23b22e0538848e47…`(11155111)/`4392bb2b74a5df0d…`(84532)/`08189bd6aeb11417…`(421614)（重算） |
+| deployments 链配置 | `deployments/testnet/{11155111,84532,421614}.json` | sha256 `5ebb90440ba875c8…`(11155111)/`05e80448e4859ab8…`(84532)/`fdc12ec52f8a700e…`(421614)（重算） |
 
 上表在仓文件（CSP 注册表、architecture、ABI manifest、deployments）改动后，在同一改动里把对应哈希重算为工作树文件 sha256 的前 16 位（`sha256sum <file> | cut -c1-16`）；登记值与文件不一致即登记过期。
 

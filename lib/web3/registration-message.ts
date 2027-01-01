@@ -11,13 +11,13 @@ import { encodeAbiParameters, type AbiParameter, type Hex } from 'viem';
 // whenever LayerZero prices moved during delivery and sticks the packet with the fee burned;
 // overage only settles as center dust (owner-swept). Live-tested on testnet: delivery
 // with the headroomed drop lands (EXP1), delivery without value reverts InsufficientLzFee (EXP2) —
-// the drop MUST ride as the lzReceive msg.value. Magnitude: the same-shape quoteSend sampled 8×
-// across a 2.5-minute window drifted 1.0001× (0.01%), so 1.1× leaves a ~1000× margin over the
-// observed minute-scale drift while paying less dust than the earlier 1.2×. Re-calibrate from
-// real drift statistics before mainnet. Single source for the form's quoted drop and its
-// submit-time re-quote — keep one magnitude, not two.
-export const REGISTRATION_VALUE_HEADROOM_NUM = 11n;
-export const REGISTRATION_VALUE_HEADROOM_DEN = 10n;
+// the drop MUST ride as the lzReceive msg.value. Magnitude is per-environment manifest data
+// (`registrationValueHeadroom`), calibrated from live quote drift before each environment
+// publishes; single source for the form's quoted drop and its submit-time re-quote.
+import { registrationValueHeadroom } from './environment';
+
+export const REGISTRATION_VALUE_HEADROOM_NUM = registrationValueHeadroom().num;
+export const REGISTRATION_VALUE_HEADROOM_DEN = registrationValueHeadroom().den;
 
 const memeverseParamComponents: readonly AbiParameter[] = [
   { type: 'string' },

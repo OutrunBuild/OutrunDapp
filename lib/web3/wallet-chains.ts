@@ -1,16 +1,20 @@
-// Wallet-available chains: testnets only (§26 chainset). Mainnets stay structurally
-// undeployed until their deployment certification round — listing them here makes the
-// embedded wallet default to mainnet (mainnet.rpc.privy.systems 400) and breaks switching.
-//
-// Its own module so chain-preference can validate stored ids without pulling in the
-// provider registry (and so tests that mock the registry do not have to mirror it).
+// Wallet-available chains derive from the active environment manifest chainIds. The viem chain
+// definitions are identity metadata (names, native currency); which chains are listed comes
+// from the build-time environment, never a hardcoded network list. Privy stays enabled in every
+// environment (Preview included); each environment owns its own Privy App ID.
 import type { Chain } from 'viem';
-import { arbitrumSepolia, baseSepolia, sepolia } from 'viem/chains';
 
-// Every chain surface renders `viemChain.name`, and viem's Sepolia entry says only
-// "Sepolia". The site names the chain in full — "Ethereum Sepolia", matching the network
-// name used across the deployment docs and the other two entries ("Arbitrum Sepolia" /
-// "Base Sepolia") — so pickers, gates and the wallet add-chain prompt all carry that name.
-export const ETH_SEPOLIA: Chain = { ...sepolia, name: 'Ethereum Sepolia' };
+import { activeChainIds } from './environment';
+import { viemChainForId } from './viem-chains';
 
-export const WALLET_CHAINS = [arbitrumSepolia, baseSepolia, ETH_SEPOLIA] as const;
+export { ETH_SEPOLIA } from './viem-chains';
+
+export const WALLET_CHAINS: readonly Chain[] = activeChainIds().map((chainId) => {
+  const chain = viemChainForId(chainId);
+  if (!chain) throw new Error(`outrun: active manifest chain ${chainId} has no viem chain`);
+  return chain;
+});
+
+export function walletChainById(chainId: number): Chain | null {
+  return WALLET_CHAINS.find((chain) => chain.id === chainId) ?? null;
+}

@@ -27,7 +27,7 @@ Outrun DApp 是 Memeverse 与 OutStake 的统一客户端。Memeverse 承担 Mem
 | 详情页 | 单页承载五个标签域（§4） |
 | 数据 | 唯一数据源为链上（RPC + 各链 subgraph）；页面经 `lib/data/site-data.ts` 取数，无第二数据源、构建开关或预置数据快照（`AGENTS.md:52`） |
 | 语言 | en / zh；每页单语渲染，默认 en，zh 带 `/zh` 前缀（`docs/page-briefs/surfaces.json:2-10`） |
-| 网络 | 链集与地址以 `deployments/*.json` 为唯一来源，不写死；主网/测试网独立模式尚未提供（`docs/page-briefs/global-interactions.md:8-12`） |
+| 网络 | 环境=部署实例身份（Production mainnet / Staging·Preview testnet `testnet.<domain>`）；链集与地址以 `environments/<env>/network.json` 与 `deployments/<env>/*.json` 为唯一来源，不写死（`docs/page-briefs/global-interactions.md:8-12`） |
 | 准入 | 创建 Verse 无门槛、无特权（`OB:memeverse/README.md:25`） |
 
 ## 2. 用户与任务
@@ -86,7 +86,7 @@ Outrun DApp 是 Memeverse 与 OutStake 的统一客户端。Memeverse 承担 Mem
 
 | ID | 交互面 | 现行形态 |
 | --- | --- | --- |
-| surface.network-mode | 主网 / 测试网 | 未提供独立模式切换；链选择器固定列部署链集，并持续显示测试网标识 |
+| 部署环境身份（非交互） | 主网 / 测试网 | 环境由部署 origin/构建身份决定，无站内切换控件；链选择器列当前环境清单链集；测试网环境持续显示测试网标识 |
 | surface.chain-selector | 链选择器 | 切换页面链，钱包静默跟随；不写 URL、不切数据源；信息页不渲染 |
 | surface.wallet-selector | 钱包选择器 | Privy 连接、活动账户选择；承载连接与错误态（能力检测未接线） |
 | surface.transaction-center | 交易中心 | 逻辑承载面；当前由各流程动作弹窗 `ActionDialogShell` 与三步状态条 `TxStatus` 实现，无独立面板 |

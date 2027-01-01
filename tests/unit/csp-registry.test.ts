@@ -3,6 +3,7 @@ import { NextRequest, type NextResponse } from 'next/server';
 
 import cspOrigins from '../../docs/security/csp-origins.json';
 import { browserRpcOrigins } from '../../lib/web3/browser-rpc';
+import { browserGraphOrigins } from '../../lib/web3/environment';
 import { proxy } from '../../proxy';
 
 // Registry scope lock: docs/security/csp-origins.json carries only the directive groups
@@ -85,7 +86,6 @@ const INFRA_ORIGINS = new Set([
   'wss://www.walletlink.org',
   'https://*.rpc.privy.systems',
   'https://explorer-api.walletconnect.com',
-  'https://api.studio.thegraph.com',
 ]);
 
 describe('CSP origin registry scope', () => {
@@ -103,13 +103,19 @@ describe('CSP origin registry scope', () => {
     expect(Object.keys(directives).sort()).toEqual([...CONSUMED].sort());
   });
 
-  // The registry groups reach the response as written, and nothing joins them on the way out: an
-  // origin appended in proxy.ts would widen frame-src/child-src/connect-src while the registry
-  // stays clean. The Sentry cases below lock the one runtime addition, connect-src's ingest origin.
-  it('emits every registered group verbatim in the response CSP', () => {
+  // frame/child groups reach the response as written; connect-src is the static shared-infra
+  // registry plus the active environment manifest's browser RPC + public graph origins.
+  it('emits every registered group plus the manifest-derived connect origins', () => {
     const emitted = policy(plainPolicy());
-    for (const key of CONSUMED) {
-      expect(emitted[key]).toEqual(directives[key]);
+    expect(emitted['frame-src']).toEqual(directives['frame-src']);
+    expect(emitted['child-src']).toEqual(directives['child-src']);
+    expect(emitted['connect-src']).toEqual([
+      ...directives['connect-src'],
+      ...browserRpcOrigins(),
+      ...browserGraphOrigins(),
+    ]);
+    for (const origin of browserRpcOrigins()) {
+      expect(emitted['connect-src']).toContain(origin);
     }
   });
 
@@ -184,7 +190,7 @@ describe('CSP origin registry scope', () => {
   // header). Derived from the endpoint table, never hand copied: a copied list once covered
   // four of six endpoints.
   it('registers every browser read-channel endpoint origin', () => {
-    const registered = new Set(directives['connect-src']);
+    const registered = new Set(policy(plainPolicy())['connect-src']);
     const origins = browserRpcOrigins();
     expect(origins.length).toBeGreaterThan(0);
     for (const origin of origins) {
@@ -194,12 +200,13 @@ describe('CSP origin registry scope', () => {
 
   // The other direction: a registry RPC origin no endpoint dials is a dead allowlist entry —
   // what a chain retirement leaves behind when it does not reach the registry.
-  it('carries no RPC origin outside the endpoint table', () => {
+  it('carries no RPC origin outside the endpoint table or declared graph origins', () => {
     const endpoints = new Set(browserRpcOrigins());
-    for (const entry of directives['connect-src']) {
+    const graphs = new Set(browserGraphOrigins());
+    for (const entry of policy(plainPolicy())['connect-src']) {
       expect(
-        endpoints.has(entry) || INFRA_ORIGINS.has(entry),
-        `${entry} is neither a browser RPC endpoint nor named infrastructure`,
+        endpoints.has(entry) || graphs.has(entry) || INFRA_ORIGINS.has(entry),
+        `${entry} is neither a browser RPC endpoint, graph origin, nor named infrastructure`,
       ).toBe(true);
     }
   });

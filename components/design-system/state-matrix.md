@@ -48,7 +48,7 @@
 | state.protocol.undeployed | Undeployed（未部署） | 结构化 `Not available on this chain yet`（禁零地址/占位地址，§5） |
 | state.data.index-lag | Index lag（subgraph 索引滞后） | 历史类区块空态 `Syncing — history unavailable in this snapshot`（唯一现役位=蜡烛图空态）；聚合数字由数据层等索引追平后收敛（写后刷新管线），界面不做「以链上读值为准」类提示 |
 | state.page.result | 成功/失败终态（页面级） | 结果区+后续动作 |
-| state.network.testnet | 测试网模式 | 持续可见测试网标识（§5） |
+| state.network.testnet | 部署环境身份=testnet | 持续可见测试网标识（构建身份驱动、无切换控件，§5） |
 
 ## 4. 路由 × 状态适用表（组件层视图）
 

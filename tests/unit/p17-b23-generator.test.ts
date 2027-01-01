@@ -144,7 +144,7 @@ function sandbox(options: {
 }) {
   const root = mkdtempSync(join(tmpdir(), 'p17-gen-'));
   mkdirSync(join(root, 'scripts'), { recursive: true });
-  mkdirSync(join(root, 'deployments'), { recursive: true });
+  mkdirSync(join(root, 'deployments', 'testnet'), { recursive: true });
   mkdirSync(join(root, 'contracts', 'abi', 'v1-rc8'), { recursive: true });
   symlinkSync(join(ROOT, 'node_modules'), join(root, 'node_modules'), 'dir');
   for (const file of ['generate-deployment-artifacts.mjs', 'deployment-schema.mjs'])
@@ -159,16 +159,8 @@ function sandbox(options: {
   writeFileSync(fullPath, JSON.stringify(options.full ?? buildFull()));
   writeFileSync(shaPath, options.shaText ?? `${actualShaLines().join('\n')}\n`);
   const scriptPath = join(root, 'scripts', 'generate-deployment-artifacts.mjs');
-  const source = readFileSync(scriptPath, 'utf8');
-  const patched = source
-    .replaceAll("'/tmp/outrun-deploy-full.json'", JSON.stringify(fullPath))
-    .replaceAll("'/tmp/outrun-abi-sha256.txt'", JSON.stringify(shaPath));
-  expect(patched, 'script input paths must be redirected into the sandbox').not.toBe(source);
-  expect(patched).not.toContain("'/tmp/outrun-deploy-full.json'");
-  expect(patched).not.toContain("'/tmp/outrun-abi-sha256.txt'");
-  writeFileSync(scriptPath, patched);
   const tracked = [
-    ...CHAINS.map((id) => join(root, 'deployments', `${id}.json`)),
+    ...CHAINS.map((id) => join(root, 'deployments', 'testnet', `${id}.json`)),
     join(root, 'contracts', 'abi', 'v1-rc8', 'manifest.json'),
   ];
   if (options.sentinel) for (const file of tracked) writeFileSync(file, SENTINEL);
@@ -176,6 +168,15 @@ function sandbox(options: {
     cwd: root,
     encoding: 'utf8',
     timeout: 60_000,
+    env: {
+      ...process.env,
+      OUTRUN_ENVIRONMENT: 'testnet',
+      OUTRUN_DEPLOY_SWEEP: fullPath,
+      OUTRUN_ABI_SHA256_FILE: shaPath,
+      MEMEVERSE_COMMIT: MANIFEST.memeverseCommit,
+      OUTSTAKE_COMMIT: MANIFEST.outstakeCommit,
+      KERNEL_TAG_COMMIT: MANIFEST.kernelTagCommit,
+    },
   });
   const snapshot = () =>
     Object.fromEntries(

@@ -3,7 +3,7 @@
 // structural typing hid the mismatch, so the genesis Fast/Normal mode filter was silently
 // dropped on the keyword-search path and every live/derived fallback page.
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import deploy from '../../deployments/11155111.json';
+import deploy from '../../deployments/testnet/11155111.json';
 import { getAddress } from 'viem';
 
 const UUSD = getAddress(deploy.contracts['UAsset.UUSD']);

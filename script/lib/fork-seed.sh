@@ -3,7 +3,7 @@
 # Sourced after RPC, CHAIN_ID, CAST and REPO are set; functions only, no top-level actions.
 
 address_of() {
-  node -e "const d=require('${REPO}/deployments/${CHAIN_ID}.json');process.stdout.write(d.contracts['$1']??'')"
+  node -e "const d=require('${REPO}/deployments/testnet/${CHAIN_ID}.json');process.stdout.write(d.contracts['$1']??'')"
 }
 
 load_required_contracts() {
@@ -13,7 +13,7 @@ load_required_contracts() {
   UUSD=$(address_of 'UAsset.UUSD')
   PSM=$(address_of 'OutrunPSM.UUSD')
   for pair in "MemeverseLauncher:$LAUNCHER" "Faucet:$FAUCET" "MockUSDC:$USDC" "UAsset.UUSD:$UUSD" "OutrunPSM.UUSD:$PSM"; do
-    [ -n "${pair#*:}" ] || { echo "deployments/${CHAIN_ID}.json lacks ${pair%%:*}"; exit 1; }
+    [ -n "${pair#*:}" ] || { echo "deployments/testnet/${CHAIN_ID}.json lacks ${pair%%:*}"; exit 1; }
   done
 }
 
