@@ -1,18 +1,20 @@
 'use client'
 
-import { useId, useState } from 'react'
+import { useEffect, useId, useState } from 'react'
 import { useParams } from 'next/navigation'
 import { ArrowLeftRight, ArrowUpDown } from 'lucide-react'
 import { formatUnits, type Hex } from 'viem'
 import { toBaseUnits } from '@/lib/web3/base-units'
 
 import type {
+  LaunchFeeWindow,
   Locale,
   PolPosition,
 } from '@/lib/data/site-data'
 import { buildSessionWrite } from '@/lib/web3/session-actions'
 
 import { getCopy } from '../global/copy'
+import { InfoTip } from '../global/info-tip'
 import { useAccountCenter } from '../global/use-account-center'
 import { useTxCenter, useClearOnConfirmed, type WriteSpec } from '../global/use-tx-center'
 import { useTxConfirm, TxConfirmDialog, type ConfirmReview } from '../global/tx-confirm-dialog'
@@ -46,6 +48,7 @@ import { FieldError } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { SwapTokenSelectDialog, type SwapTokenOption } from './swap-token-select-dialog'
 import { buildSwapPlan, swapApprovalLegs, swapFeeBps } from './swap-plan'
+import { formatSwapFeeTip, msUntilLaunchFeeDecayEnds } from './swap-fee-tip'
 import { encodeReferralHookData } from '@/lib/web3/referral-math'
 import { cardAmountValid, exceedsSwapLimit } from './swap-amount'
 import {
@@ -137,6 +140,7 @@ export function SwapPanel({
   reserveBalance,
   pol,
   viewChain,
+  launchFeeWindow = null,
 }: {
   locale: Locale
   /** The verse's memecoin ticker */
@@ -165,6 +169,8 @@ export function SwapPanel({
   /** Detail page view chain: the single chain for the balance probe, the live quote and the
    *  submission (the wallet is silently aligned to it at submit time) */
   viewChain: number
+  /** Opening-fee decay schedule read on-chain from the hook (null = unreadable or disabled). */
+  launchFeeWindow?: LaunchFeeWindow | null
 }) {
   const copy = getCopy(locale).verseDesk
   const common = getCopy(locale).common
@@ -198,6 +204,40 @@ export function SwapPanel({
   const [slippageText, setSlippageText] = useState('0.5')
   const [deadlineText, setDeadlineText] = useState('10')
   const [rateInverted, setRateInverted] = useState(false)
+  const [openingDecayActive, setOpeningDecayActive] = useState(false)
+  const launchTs = launchFeeWindow?.launchTimestamp ?? null
+  const decaySec = launchFeeWindow?.decayDurationSeconds ?? null
+  const startBps = launchFeeWindow?.startFeeBps ?? null
+  const minBps = launchFeeWindow?.minFeeBps ?? null
+  useEffect(() => {
+    if (launchTs == null || decaySec == null || startBps == null || minBps == null) {
+      setOpeningDecayActive(false)
+      return
+    }
+    const schedule: LaunchFeeWindow = {
+      launchTimestamp: launchTs,
+      decayDurationSeconds: decaySec,
+      startFeeBps: startBps,
+      minFeeBps: minBps,
+    }
+    // Cap each setTimeout step at signed 32-bit max (~24.85d) so an owner-configured long
+    // decayDurationSeconds never overflows into a 1ms timeout, and re-check Date.now() on wake.
+    const MAX_TIMEOUT_MS = 2_147_483_647
+    let id: ReturnType<typeof setTimeout> | undefined
+    const sync = () => {
+      const remainingMs = msUntilLaunchFeeDecayEnds(schedule, Date.now())
+      if (remainingMs == null) {
+        setOpeningDecayActive(false)
+        return
+      }
+      setOpeningDecayActive(true)
+      id = setTimeout(sync, Math.min(remainingMs, MAX_TIMEOUT_MS))
+    }
+    sync()
+    return () => {
+      if (id !== undefined) clearTimeout(id)
+    }
+  }, [launchTs, decaySec, startBps, minBps])
   useClearOnConfirmed(tx.display, () => setAmount(''))
 
   // Shared pre-signature confirmation: embedded wallets review here, external wallets
@@ -433,24 +473,23 @@ export function SwapPanel({
     if (impact > 0 && impactText === '0.00') impactText = '<0.01'
   }
   // Fee rate = one row for the whole transaction, as a percentage of the card's input token.
-  // The router fee comes from the same quoteSwap preview execution runs; on a reserve leg the
-  // PSM face-value fee rides along (already converted by the quote layer). Without a live quote
-  // there is no honest rate to print (dynamic fee → '--' slot).
+  // The router fee comes from the same quoteSwap / quoteSwapWithReferrer preview execution runs
+  // (already net of any active referral discount); on a reserve leg the PSM face-value fee rides
+  // along (already converted by the quote layer). Without a live quote there is no honest rate
+  // to print (dynamic fee → '--' slot).
   const feeBpsTotal =
     liveUsable && liveQuote != null
       ? swapFeeBps({ quote: liveQuote, cardInBase: toBaseUnits(amount, liveQuote.cardDecimalsIn) })
       : null
   const swapFeeText =
     feeBpsTotal != null ? `${formatPercent(feeBpsTotal / 100, locale, 2)}%` : null
-  const referralDiscountText =
-    liveUsable && liveQuote != null && (liveQuote.referralDiscountAmount ?? 0n) > 0n
-      ? (() => {
-          const dec = liveQuote.protocolFeeOnInput ? liveQuote.decimalsIn : liveQuote.decimalsOut
-          const sym = liveQuote.protocolFeeOnInput ? sellToken.symbol : buyToken.symbol
-          const val = Number(formatUnits(liveQuote.referralDiscountAmount ?? 0n, dec))
-          return val > 0 ? `-${fmtTokenAmount(val, locale)} ${sym}` : null
-        })()
-      : null
+  const swapFeeTip = formatSwapFeeTip({
+    locale,
+    memeTokenId: memeId,
+    launchFeeWindow,
+    openingDecayActive,
+    copy,
+  })
 
   type SwapPrepared = { spec: WriteSpec; snapshot: SwapSnapshot }
 
@@ -882,17 +921,12 @@ export function SwapPanel({
           <dd data-numeric>{liveMinReceived ?? '--'}</dd>
         </div>
         <div>
-          <dt>{copy.swapFee}</dt>
+          <dt>
+            {copy.swapFee}
+            <InfoTip text={swapFeeTip} />
+          </dt>
           <dd data-numeric>{swapFeeText ?? '--'}</dd>
         </div>
-        {referralDiscountText != null ? (
-          <div>
-            <dt>{copy.referralDiscount}</dt>
-            <dd data-numeric className="ref-discount-val">
-              {referralDiscountText}
-            </dd>
-          </div>
-        ) : null}
       </dl>
       <DialogCta
         locale={locale}

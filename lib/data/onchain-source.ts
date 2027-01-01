@@ -2662,6 +2662,9 @@ type VersePoolComposition = {
    *  MARGINAL price. The full-range reserve ratio cannot stand in: a 1:1-seeded pool keeps
    *  ratio exactly 1 whatever the tick price, which collapses the YT identity to 0. */
   flashPtPolDust: number | null;
+  /** Main-pool opening-fee decay window (hook `poolLaunchTimestamp` + `defaultLaunchFeeConfig`);
+   *  all four pools launch in one settlement tx, so one read covers the verse. */
+  launchFeeWindow: import('./domain').LaunchFeeWindow | null;
 };
 
 /** Governance contracts (vault/governor/incentivizer) off the Verse row. The row is rewritten
@@ -2740,6 +2743,12 @@ async function readVersePoolComposition(
       }
       return null;
     });
+  const mainPoolId = poolIdOf(hookPoolKey(tokens.memecoin, tokens.uAsset, hook as Hex));
+  const launchFeeWindowPromise = (
+    rpc().getPoolLaunchFeeWindow?.(chainId, hook, mainPoolId) ?? Promise.resolve(null)
+  )
+    .then((result) => (result ? unwrap(result) : null))
+    .catch(() => null);
   const legsPromise = Promise.all(
     (Object.keys(POOL_SIDES) as PoolKind[]).map(async (kind) => {
       const [baseKind, quoteKind] = POOL_SIDES[kind];
@@ -2757,7 +2766,7 @@ async function readVersePoolComposition(
       return { kind, supply, amountBase: amounts[0], amountQuote: amounts[1] };
     }),
   );
-  const [metaRaw, polSupplyRaw, flashDust, legs] = await Promise.all([
+  const [metaRaw, polSupplyRaw, flashDust, legs, launchFeeWindow] = await Promise.all([
     metaPromise.then((result) => {
       if (unwrap(result)) onMetadata?.(tokens);
       return result;
@@ -2765,6 +2774,7 @@ async function readVersePoolComposition(
     polSupplyPromise,
     flashDustPromise,
     legsPromise,
+    launchFeeWindowPromise,
   ]);
   const meta = unwrap(metaRaw);
   if (!meta) return null;
@@ -2778,7 +2788,7 @@ async function readVersePoolComposition(
     flashDust.estimatedUserOutputAmount > 0n
       ? Number(flashDust.estimatedUserOutputAmount) / Number(flashDust.estimatedUserInputAmount)
       : null;
-  return { chainId, tokens, decimals, polSupply, legs, flashPtPolDust };
+  return { chainId, tokens, decimals, polSupply, legs, flashPtPolDust, launchFeeWindow };
 }
 
 /** Display price of one pool from the composition legs (quote per base). Shared by the trade
@@ -2968,6 +2978,7 @@ function buildVerseTrade(
     candles: isFineDefault ? [] : initialCandles,
     fineCandles,
     ...(candleContext ? { candleContext } : {}),
+    ...(comp.launchFeeWindow ? { launchFeeWindow: comp.launchFeeWindow } : {}),
     tokenStats: {
       price: priceMeme,
       change24h: null,

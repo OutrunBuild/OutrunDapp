@@ -190,13 +190,8 @@ export type SwapQuoteContext = {
 export type SwapQuoteValue = {
   /** quoteSwap.estimatedUserOutputAmount (raw units of tokenOut) */
   out: bigint
+  /** Effective pool fee in bps (net of any active referral discount). */
   feeBps: bigint
-  /** Active friend referral discount from quoteSwap / quoteSwapWithReferrer (0n when none). */
-  referralDiscountAmount?: bigint
-  /** Referrer rebate from quoteSwap / quoteSwapWithReferrer (0n when none). */
-  referralRebateAmount?: bigint
-  /** True when the protocol fee (and referral discount) is denominated in pool input currency. */
-  protocolFeeOnInput?: boolean
   /** Pool spot (display tokenOut per tokenIn) read in the SAME pass as the quote — the
    *  price-impact reference shares the quote's clock, never the page-load age. null = the
    *  spot leg failed or the pool is empty; only the impact row degrades. */
@@ -429,6 +424,7 @@ export async function fetchSwapQuote(ctx: SwapQuoteContext, eoa: Hex): Promise<S
   const swapOut = quote.estimatedUserOutputAmount
   // Router fee in POOL-INPUT currency. Exact-in charges the LP leg on the input; when the
   // protocol leg settles on the output it is converted back at this quote's own rate.
+  // `estimatedProtocolFeeAmount` is already net of `referralDiscountAmount` (HookLens:178).
   const routerFeePoolIn =
     quote.estimatedLpFeeAmount +
     (quote.protocolFeeOnInput
@@ -436,11 +432,40 @@ export async function fetchSwapQuote(ctx: SwapQuoteContext, eoa: Hex): Promise<S
       : swapOut > 0n
         ? (quote.estimatedProtocolFeeAmount * poolAmountIn) / swapOut
         : 0n)
+  // Effective pool fee bps (net of any active referral discount). When the protocol fee settles
+  // on the output (`protocolFeeOnInput = false`), the core swap actually exchanges
+  // `coreInput = poolAmountIn - estimatedLpFeeAmount` into `coreGrossOutput = swapOut +
+  // estimatedProtocolFeeAmount` (OrdinarySwapMath.deriveFinalSettlement:544-558). Converting
+  // output-side fees through that true core rate cancels the LP survival factor identically at
+  // every fee level (including 50% opening decay), whereas `poolAmountIn / swapOut` inflates
+  // output fees by `1 / (1 - totalFee)`.
+  let effectiveFeeBps = quote.feeBps
+  if (quote.referralDiscountAmount != null && quote.referralDiscountAmount > 0n) {
+    if (quote.protocolFeeOnInput) {
+      const netFee = quote.estimatedLpFeeAmount + quote.estimatedProtocolFeeAmount
+      const grossFee = netFee + quote.referralDiscountAmount
+      if (grossFee > 0n) {
+        effectiveFeeBps = (quote.feeBps * netFee + grossFee / 2n) / grossFee
+      }
+    } else {
+      const coreInput =
+        poolAmountIn > quote.estimatedLpFeeAmount
+          ? poolAmountIn - quote.estimatedLpFeeAmount
+          : 0n
+      const coreGrossOutput = swapOut + quote.estimatedProtocolFeeAmount
+      if (coreInput > 0n && coreGrossOutput > 0n) {
+        const netProtocolIn = (quote.estimatedProtocolFeeAmount * coreInput) / coreGrossOutput
+        const discountIn = (quote.referralDiscountAmount * coreInput) / coreGrossOutput
+        const netFee = quote.estimatedLpFeeAmount + netProtocolIn
+        const grossFee = netFee + discountIn
+        if (grossFee > 0n) {
+          effectiveFeeBps = (quote.feeBps * netFee + grossFee / 2n) / grossFee
+        }
+      }
+    }
+  }
   const base = {
-    feeBps: quote.feeBps,
-    referralDiscountAmount: quote.referralDiscountAmount ?? 0n,
-    referralRebateAmount: quote.referralRebateAmount ?? 0n,
-    protocolFeeOnInput: quote.protocolFeeOnInput,
+    feeBps: effectiveFeeBps,
     spotOutPerIn,
     decimalsIn: ctx.decimalsIn,
     decimalsOut: ctx.decimalsOut,

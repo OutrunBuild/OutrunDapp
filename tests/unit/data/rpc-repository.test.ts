@@ -837,4 +837,51 @@ describe('partial-revert isolation via multicallSettled', () => {
     ]);
     expect(allFailed.status).toBe('unavailable');
   });
+
+  it('returns ok(null) instead of throwing when defaultLaunchFeeConfig returns a malformed or out-of-range tuple', async () => {
+    const makeRepo = (ts: unknown, config: unknown) => {
+      const port = new StubPort();
+      port.enqueue('poolLaunchTimestamp', ts);
+      port.enqueue('defaultLaunchFeeConfig', config);
+      return buildRpcRepository(
+        () => port,
+        (chainId) => resolveOutrunChain(chainId, RPC_ENV),
+      );
+    };
+
+    // Truncated tuple must degrade safely rather than throwing BigInt('undefined').
+    const truncated = await makeRepo(1_700_000_000n, [5000n]).getPoolLaunchFeeWindow!(
+      11155111,
+      '0x00000000000000000000000000000000000000ff',
+      '0x0000000000000000000000000000000000000000000000000000000000000001',
+    );
+    expect(truncated.status).toBe('ok');
+    if (truncated.status === 'ok') expect(truncated.data).toBeNull();
+
+    // Out-of-range bps (> 10000) degrades to null.
+    const invalidBps = await makeRepo(1_700_000_000n, [12_000n, 100n, 900n])
+      .getPoolLaunchFeeWindow!(
+      11155111,
+      '0x00000000000000000000000000000000000000ff',
+      '0x0000000000000000000000000000000000000000000000000000000000000001',
+    );
+    expect(invalidBps.status).toBe('ok');
+    if (invalidBps.status === 'ok') expect(invalidBps.data).toBeNull();
+
+    // Valid on-chain schedule parses cleanly.
+    const valid = await makeRepo(1_700_000_000n, [5000n, 100n, 900n]).getPoolLaunchFeeWindow!(
+      11155111,
+      '0x00000000000000000000000000000000000000ff',
+      '0x0000000000000000000000000000000000000000000000000000000000000001',
+    );
+    expect(valid).toEqual({
+      status: 'ok',
+      data: {
+        launchTimestamp: 1_700_000_000,
+        decayDurationSeconds: 900,
+        startFeeBps: 5000,
+        minFeeBps: 100,
+      },
+    });
+  });
 });
