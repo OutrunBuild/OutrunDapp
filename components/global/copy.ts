@@ -1028,7 +1028,12 @@ const en = {
       priceImpact: 'Price impact',
       minReceived: 'Min. received',
       swapFee: 'Fee rate',
-      referralDiscount: 'Referral discount',
+      swapFeeTipDynamic:
+        'Dynamic fee. Trades that bring the price back toward equilibrium pay only the base fee, while trades that add volatility or heavy price impact pay a higher rate.',
+      swapFeeTipStatic:
+        'Base fee only. This pool does not charge dynamic volatility or impact fees.',
+      swapFeeTipOpening:
+        'Opening decay is active: the minimum fee drops from {start}% to {min}% over the first {minutes} min after launch.',
       settingsTitle: 'Swap Settings',
       maxSlippage: 'Max. slippage',
       marketCapFull: 'Market Cap',
@@ -2427,7 +2432,12 @@ const zh: typeof en = {
       priceImpact: '价格影响',
       minReceived: '最低到账',
       swapFee: '兑换费率',
-      referralDiscount: '推荐折扣',
+      swapFeeTipDynamic:
+        '动态费率。推动价格回归均衡的交易只收基础费，加剧波动或大幅冲击价格的交易费率会随之上调。',
+      swapFeeTipStatic:
+        '基础费率。该池不启用动态加费，常态下按基础费率收取。',
+      swapFeeTipOpening:
+        '当前处于开池衰减期，开池后 {minutes} 分钟内最低费率将从 {start}% 逐步降至 {min}%。',
       settingsTitle: '兑换设置',
       maxSlippage: '最大滑点',
       marketCapFull: '市值',
