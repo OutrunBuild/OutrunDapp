@@ -55,7 +55,7 @@ async function proxyRequest<T>(
     });
     text = await response.text();
   } catch {
-    throw new AirdropClientError('RPC_UNAVAILABLE', 503, 'Claim service is unavailable');
+    throw new AirdropClientError('RPC_UNAVAILABLE', 503, 'Airdrop service is unavailable');
   }
   let parsed: unknown;
   try {

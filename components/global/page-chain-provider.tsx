@@ -30,7 +30,7 @@ function isPageChain(chainId: number): boolean {
   return activeChainIds().includes(chainId);
 }
 
-/** /airdrop has no page-chain scope: its claim chain comes from the Claim API config and the lock. */
+/** /airdrop has no page-chain scope: its claim chain comes from the Airdrop API config and the lock. */
 function isNoPageChainPath(pathname: string | null): boolean {
   if (pathname === null) return false;
   const path = stripZhPrefix(pathname);

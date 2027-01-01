@@ -20,7 +20,7 @@ meta:
 
 ## 主路径摘要
 
-应用覆盖 8 条产品路由（另含 `/design-system` 工具页）、双语响应式与全部页面状态，栈为 Next.js 16、React 19、TypeScript、Tailwind CSS、shadcn/ui、TanStack Query、wagmi 3、viem、Privy 和 Kernel V3.3。Privy 接入 embedded EOA 及外部 EOA；目标外部钱包为 MetaMask、OKX Wallet、Coinbase Wallet、WalletConnect，当前实现仅 MetaMask 单钱包（外部钱包支持面的实现状态见 §7）。Memeverse 写操作由 EOA 发送 EIP-7702 Type-4，在 Kernel 中原子执行 `approval? → beginAccountSession → Router → endAccountSession`；gas 由用户支付。数据走直接 RPC、六链 The Graph、OutrunBackend 只读指标 API，以及仅 `/airdrop` 使用的 Claim API（§9.2、§9.3）；ABI 从固定合约 commit 冻结，测试含 Vitest、Playwright、Anvil fork 和测试网，生产前端部署在 Vercel，后端服务通过 Cloudflare Tunnel + Access 仅供 Vercel 服务端访问。
+应用覆盖 8 条产品路由（另含 `/design-system` 工具页）、双语响应式与全部页面状态，栈为 Next.js 16、React 19、TypeScript、Tailwind CSS、shadcn/ui、TanStack Query、wagmi 3、viem、Privy 和 Kernel V3.3。Privy 接入 embedded EOA 及外部 EOA；目标外部钱包为 MetaMask、OKX Wallet、Coinbase Wallet、WalletConnect，当前实现仅 MetaMask 单钱包（外部钱包支持面的实现状态见 §7）。Memeverse 写操作由 EOA 发送 EIP-7702 Type-4，在 Kernel 中原子执行 `approval? → beginAccountSession → Router → endAccountSession`；gas 由用户支付。数据走直接 RPC、六链 The Graph、OutrunBackend 只读指标 API，以及仅 `/airdrop` 使用的 Airdrop API（§9.2、§9.3）；ABI 从固定合约 commit 冻结，测试含 Vitest、Playwright、Anvil fork 和测试网，生产前端部署在 Vercel，后端服务通过 Cloudflare Tunnel + Access 仅供 Vercel 服务端访问。
 
 ## 1. 产品目标与术语
 
@@ -50,7 +50,7 @@ UI 验收必须满足以下条件：
 - 同时提供中文和英文内容，禁止只验证一种语言后推断另一种语言可用。
 - 覆盖未连接、连接中、错误网络、普通 EOA、智能账户启用中、已启用智能账户、授权、签名、提交、确认、成功、失败、Loading…、Empty 和 Error 状态。
 - 所有主流程可点击完成，禁止静态拼图、空按钮、占位页面和 lorem 文本。
-- 指标与 verse 页面只有链上数据路径（RPC + 各链 subgraph），统一经 `lib/data/site-data.ts` 取数，客户端组件经 `lib/data` 的在册面（`'use server'` action 模块与 client-safe 纯模块，名单以 `eslint.config.mjs` 的 allowlist 为准）取数。不存在通用第二数据源、构建开关或静态快照；例外限于三条同仓服务端路由：`/api/airdrop/*` 读取 Claim API（§9.3），`/api/upload/logo` 把创建页裁剪后的 token logo 写入 R2 并返回其 HTTPS URL 作为注册 `uri`（§9.4），`/api/referral/*` 代理 OutrunBackend Referral Short-Code API 读写永久短码映射（§9.5）。
+- 指标与 verse 页面只有链上数据路径（RPC + 各链 subgraph），统一经 `lib/data/site-data.ts` 取数，客户端组件经 `lib/data` 的在册面（`'use server'` action 模块与 client-safe 纯模块，名单以 `eslint.config.mjs` 的 allowlist 为准）取数。不存在通用第二数据源、构建开关或静态快照；例外限于三条同仓服务端路由：`/api/airdrop/*` 读取 Airdrop API（§9.3），`/api/upload/logo` 把创建页裁剪后的 token logo 写入 R2 并返回其 HTTPS URL 作为注册 `uri`（§9.4），`/api/referral/*` 代理 OutrunBackend Referral Short-Code API 读写永久短码映射（§9.5）。
 - 设计真相固定在 `PRODUCT.md`、`DESIGN.md`、设计 token、页面 brief 与组件契约中。
 
 Coding Agent 必须应用仓库内 `frontend-design`、`impeccable`、`web-design-guidelines` 和 `vercel-react-best-practices`：`frontend-design` 固定品牌视觉，`impeccable` 管理设计文档与成品质量，`web-design-guidelines` 检查可访问性和交互，`vercel-react-best-practices` 约束生产 React 实现。
@@ -68,7 +68,7 @@ URL 方案：zh 路径带 `/zh` 前缀；en 为无前缀 canonical（`proxy.ts` 
 | `/portfolio`            | 统一资产与活动   | 六链余额、uAsset/SY 资产（行内跨链 BridgeDialog/面值兑换/存入储蓄入口）、CDP 仓位与债务赎回（open-term，`redeem` 唯一减借）、USR 储蓄（suToken）、GenesisCredit、Genesis/POL/PT/YT 凭证、待领取项、跨链在途/滞留提醒（跨链发起并入本页，无独立 bridge 页；交易历史归全局交易中心） |
 | `/referral`             | 推荐返佣         | 邀请链接（/ref/短码样式）、返佣 KPI（累计/待领/人数/档位）、逐币种领取、绑定与让利分账说明、流水与朋友表 |
 | `/faucet`               | 测试网水龙头     | 三 mock 代币领取（逐 token 24h 冷却/批量）、Get UUSD（PSM 面值 1:1）、生息资产直达创世入口 |
-| `/airdrop`              | Season 1 空投领取 | EVM 资格查询、领取链确认与永久链锁、EIP-712 选链意图与 `claimMerkle`；Phantom 资格查询、EVM + Phantom 双签绑定、Voucher 授权与 `claimVoucher`；只展示 Claim API 启用的 11155111/84532 测试网领取链 |
+| `/airdrop`              | Season 1 空投领取 | EVM 资格查询、领取链确认与永久链锁、EIP-712 选链意图与 `claimMerkle`；Phantom 资格查询、EVM + Phantom 双签绑定、Voucher 授权与 `claimVoucher`；只展示 Airdrop API 启用的 11155111/84532 测试网领取链 |
 
 全局交互面包含部署环境身份（无站内切换）、链选择器（钱包链切换）、钱包选择器、交易中心、跨链消息详情、通知中心和中英文切换。跨链消息详情由交易中心承载；通知中心当前不提供——待办提醒由 `/portfolio` 可行动区与操作完成 toast 承接。全局交互面与页面一并进入 UI 验收。
 
@@ -395,9 +395,9 @@ Memeverse 动态部署的 Memecoin、POL、PT、YT、YieldVault 和 Governor 使
 
 发现页排序列表与首页跨链聚合基数的主读取路径是 OutrunBackend 维护的 Postgres 排名表：`verse_totals` 存 verse 级全链聚合值，`verse_metrics` 只存逐链排序键与卡片数值，两者都是链上读数的派生索引，可由 backfill 从链上重建、不持有独立口径，冲突以链上/子图为准。生产前端部署在 Vercel，Dapp 不直接连接 Postgres：Next.js 服务端 repository（`lib/data/metrics-repository.ts`）通过仅服务端可读的 `OUTRUN_METRICS_API_URL`、`OUTRUN_METRICS_API_TOKEN`、`BACKEND_CF_ACCESS_CLIENT_ID` 和 `BACKEND_CF_ACCESS_CLIENT_SECRET` 调用 OutrunBackend 只读 Metrics API；上游请求携带 `Authorization: Bearer` 与 `CF-Access-Client-Id` / `CF-Access-Client-Secret`。API 以只读数据库角色读取 `verse_metrics`、`verse_totals`、`sync_state`、`service_heartbeat`，返回受限 JSON 与不透明游标。Vercel 生产环境不得配置 `DATABASE_URL`；本地测试和自托管回退才可使用只读本地/测试连接。Dapp 服务端保留 10 s 页缓存、last-good 页缓存和请求去重，subgraph 只承担关键词搜索（≤1000 行窗口）、卡片展示字段补齐与降级档。降级阶梯为 `metrics API → graph（仅关键词搜索）→ live → none`：live 完整分页使用子图原生时间戳键 `createtime`/`endtime`/`unlocktime` 的 O(1) `(field, id)` keyset 游标，派生排序含全链 `participants` 在 <1000 行窗口内两阶段轻量排序并按页补卡，live 游标采用会话粘滞避免翻页中途跨引擎切换导致顺序漂移，刷新首页恢复 API 档；命中 1000 行上限时服务端重定向规范 URL 至 `createtime`、在游标内持久化 `cap` 标记并由排序下拉框禁用派生项。除坏输入（SQLSTATE 22xxx）与语句超时外的 API/数据库失败首次即开熔断，等待 30 s 后放行恰好一个探针；语句超时（`statement_timeout`，SQLSTATE 57014）只降级当页，连续 3 次且期间没有语句完成才同样开熔断。Metrics API 内部沿用只读池参数（`max: 2`、`statement_timeout` 5 s、`query_timeout` 6 s、`connection_timeout` 1 s）并执行回填完成与 worker 心跳闸门；回填未完成或心跳陈旧时 API 返回不可用，Dapp 进入 Graph/live 降级。Dapp 侧 fallback 游标继续使用 `CURSOR_SECRET`，Metrics API 返回的游标由 Backend 自己的密钥签名并保持不透明，不得由浏览器解释。各档静默降级（不显示用户可见横幅，结构化日志记 `{source, reason, ageMs}`），判定与配置口径以代码读取点为准（`lib/data/metrics-repository.ts` 的 `OUTRUN_METRICS_MODE`/`OUTRUN_METRICS_API_URL`/`METRICS_STALE_MS`、`lib/data/recompute.ts` 的 `OUTRUN_RECOMPUTE_URL`/`RECOMPUTE_TOKEN`）。写后刷新通过 `OUTRUN_RECOMPUTE_URL`、`RECOMPUTE_TOKEN` 和 Cloudflare Access 服务令牌调用 OutrunBackend 重算端点，默认只允许本地/自托管回环地址，Vercel 生产不得硬编码 `http://127.0.0.1:4176/recompute`。浏览器只查询当前用户必须实时读取的数据，页面同时读取 Graph `_meta.block.number` 和 RPC 最新安全块，subgraph 索引落后时同样静默降级；余额、授权、账户代码和交易最终结果始终以 RPC 为准。当前代码仍保留本地/测试直连 Postgres 的适配器，接入 Vercel 生产前必须完成 Metrics API 适配并移除生产 `DATABASE_URL`。
 
-### 9.3 Claim API（唯一获准的非链上业务数据源）
+### 9.3 Airdrop API（唯一获准的非链上业务数据源）
 
-Season 1 空投资格、链锁、Solana 绑定与 Voucher 授权由独立 Claim API 提供，它是本仓唯一获准的非链上业务数据源；§9.2 的只读 Metrics API 只承载链上读数的派生索引。浏览器不得直接访问 Claim API，也不得持有其 Bearer token：`/airdrop` 客户端只请求同仓 Next.js 服务端路由 `/api/airdrop/*`，服务端路由从仅服务端可读的 `CLAIM_API_URL`、`CLAIM_API_TOKEN`、`CLAIM_APP_DOMAIN`、`CLAIM_ENVIRONMENT`（必填且必须等于当前部署环境；测试网=`testnet`）、`BACKEND_CF_ACCESS_CLIENT_ID` 和 `BACKEND_CF_ACCESS_CLIENT_SECRET` 读取配置，附加 `Authorization: Bearer` 与 `CF-Access-Client-Id` / `CF-Access-Client-Secret` 调用 Claim API，再按严格运行时 schema 校验响应后返回。生产 Claim API VPS 只监听回环地址，由本机 `cloudflared` 通过 Cloudflare Tunnel + Access 暴露给 Vercel 服务端；浏览器不得获得 Access 或 Bearer token。服务端不透传上游 URL、token、堆栈或内部错误细节，只透传稳定的错误码与 requestId；`/airdrop` 的领取链清单只来自 `GET /api/airdrop/config` 返回的 `claimChains`，不复制地址、启用状态或读取全局链选择器。公开资格查询不返回 `bound`、绑定地址或 Voucher；EVM 钱包签 `AirdropAccountLookup` 后调用 `/api/airdrop/accounts/vouchers`，Phantom 签固定文本后调用 `/api/airdrop/solana/lookup`。Vercel 生产设置 `AIRDROP_TRUST_CLOUDFLARE=false`，并在 Staging 用真实请求头核验后配置准确的 `AIRDROP_TRUSTED_PROXY_HOPS`（初始候选 1），以可信代理链解析客户端地址再转发给 Claim API；若部署层改用 Cloudflare 前置 Vercel，再单独启用 `AIRDROP_TRUST_CLOUDFLARE=true` 并重新验收。所有代理路由按可信客户端地址共享限流桶，全局额度按 `airdrop:global:read` 与 `airdrop:global:write` 分离，公开读流量不能耗尽写请求额度；生产必须配置 Upstash Redis，跨 Vercel 实例计数，Redis 不可用时写路由和私有查询返回 503。链上成功一律以钱包 provider 的交易回执、`MerkleClaimed`/`VoucherClaimed` 事件和 `claimed`/`usedVoucher` 回读为准，随后上报 txHash 并以 Claim API 返回的 finalized 状态更新为已领取。领取交易由当前 EOA 直接调用 GenesisCreditDistributor，不启用 EIP-7702 智能账户流程。
+Season 1 空投资格、链锁、Solana 绑定与 Voucher 授权由独立 Airdrop API 提供，它是本仓唯一获准的非链上业务数据源；§9.2 的只读 Metrics API 只承载链上读数的派生索引。浏览器不得直接访问 Airdrop API，也不得持有其 Bearer token：`/airdrop` 客户端只请求同仓 Next.js 服务端路由 `/api/airdrop/*`，服务端路由从仅服务端可读的 `AIRDROP_API_URL`、`AIRDROP_API_TOKEN`、`AIRDROP_APP_DOMAIN`、`AIRDROP_ENVIRONMENT`（必填且必须等于当前部署环境；测试网=`testnet`）、`BACKEND_CF_ACCESS_CLIENT_ID` 和 `BACKEND_CF_ACCESS_CLIENT_SECRET` 读取配置，附加 `Authorization: Bearer` 与 `CF-Access-Client-Id` / `CF-Access-Client-Secret` 调用 Airdrop API，再按严格运行时 schema 校验响应后返回。生产 Airdrop API VPS 只监听回环地址，由本机 `cloudflared` 通过 Cloudflare Tunnel + Access 暴露给 Vercel 服务端；浏览器不得获得 Access 或 Bearer token。服务端不透传上游 URL、token、堆栈或内部错误细节，只透传稳定的错误码与 requestId；`/airdrop` 的领取链清单只来自 `GET /api/airdrop/config` 返回的 `claimChains`，不复制地址、启用状态或读取全局链选择器。公开资格查询不返回 `bound`、绑定地址或 Voucher；EVM 钱包签 `AirdropAccountLookup` 后调用 `/api/airdrop/accounts/vouchers`，Phantom 签固定文本后调用 `/api/airdrop/solana/lookup`。Vercel 生产设置 `AIRDROP_TRUST_CLOUDFLARE=false`，并在 Staging 用真实请求头核验后配置准确的 `AIRDROP_TRUSTED_PROXY_HOPS`（初始候选 1），以可信代理链解析客户端地址再转发给 Airdrop API；若部署层改用 Cloudflare 前置 Vercel，再单独启用 `AIRDROP_TRUST_CLOUDFLARE=true` 并重新验收。所有代理路由按可信客户端地址共享限流桶，全局额度按 `airdrop:global:read` 与 `airdrop:global:write` 分离，公开读流量不能耗尽写请求额度；生产必须配置 Upstash Redis，跨 Vercel 实例计数，Redis 不可用时写路由和私有查询返回 503。链上成功一律以钱包 provider 的交易回执、`MerkleClaimed`/`VoucherClaimed` 事件和 `claimed`/`usedVoucher` 回读为准，随后上报 txHash 并以 Airdrop API 返回的 finalized 状态更新为已领取。领取交易由当前 EOA 直接调用 GenesisCreditDistributor，不启用 EIP-7702 智能账户流程。
 
 ### 9.4 Token-logo 上传中转（R2）
 
@@ -473,13 +473,13 @@ GitHub Actions 是唯一 CI。所有 PR 必须通过：
 | 环境                    | 网络             | 用途                                                                                     |
 | ----------------------- | ---------------- | ---------------------------------------------------------------------------------------- |
 | Preview                 | 测试网           | Vercel PR Preview：视觉、交互和基础 smoke；Deployment Protection，只使用测试网密钥；OUTRUN_ENVIRONMENT=testnet，Privy 保持启用（OAuth 允许 origin 登记到测试网 App 白名单） |
-| Staging                 | 三条测试网       | Vercel Staging：稳定域名 `testnet.<domain>`，OUTRUN_ENVIRONMENT=testnet；真实测试网合约、Privy、Kernel、Graph、Claim API 全链路 |
+| Staging                 | 三条测试网       | Vercel Staging：稳定域名 `testnet.<domain>`，OUTRUN_ENVIRONMENT=testnet；真实测试网合约、Privy、Kernel、Graph、Airdrop API 全链路 |
 | Production              | 三条主网         | Vercel Production：受保护主分支构建，apex 域名，OUTRUN_ENVIRONMENT=mainnet；主网三链全部通过写就绪认证前不产出 mainnet 清单、构建 fail-closed |
 | Self-hosted migration   | 按环境           | 可选 Cloudflare + Dapp VPS（Nginx/Caddy → `next start`），与 Vercel 使用同一构建和环境契约 |
 
-生产部署只从受保护主分支产生。Preview 使用 Vercel PR Preview，Staging 使用 Vercel Staging 和稳定的 staging 域名，两者只连接测试网 Claim API、只读 Metrics API 和测试网基础设施，不得持有生产 Claim API token、生产 Cloudflare Access 服务令牌或生产数据库凭据。生产环境变量、域名、钱包配置、后端 URL 和 Access 服务令牌与 Preview、Staging 完全隔离。
+生产部署只从受保护主分支产生。Preview 使用 Vercel PR Preview，Staging 使用 Vercel Staging 和稳定的 staging 域名，两者只连接测试网 Airdrop API、只读 Metrics API 和测试网基础设施，不得持有生产 Airdrop API token、生产 Cloudflare Access 服务令牌或生产数据库凭据。生产环境变量、域名、钱包配置、后端 URL 和 Access 服务令牌与 Preview、Staging 完全隔离。
 
-Vercel 服务端是 Claim API、只读 Metrics API 和写后重算端点的唯一调用方。三个后端入口都通过 Cloudflare Tunnel 暴露，并由 Cloudflare Access 服务令牌和各自的应用级 token 双重鉴权；Claim API 与 Metrics API 使用 `Authorization: Bearer`，recompute 使用 `x-recompute-token`。浏览器永远拿不到这些 token。Vercel 生产环境不得配置 `DATABASE_URL`，发现页指标只能经 `OUTRUN_METRICS_API_URL` 调用 OutrunBackend Metrics API 获取。后端 VPS 不开放 80/443 等公网入站端口，Claim API 继续绑定回环地址，Signer Service 仅允许 Claim API 通过私有网络和 mTLS 访问。
+Vercel 服务端是 Airdrop API、只读 Metrics API 和写后重算端点的唯一调用方。三个后端入口都通过 Cloudflare Tunnel 暴露，并由 Cloudflare Access 服务令牌和各自的应用级 token 双重鉴权；Airdrop API 与 Metrics API 使用 `Authorization: Bearer`，recompute 使用 `x-recompute-token`。浏览器永远拿不到这些 token。Vercel 生产环境不得配置 `DATABASE_URL`，发现页指标只能经 `OUTRUN_METRICS_API_URL` 调用 OutrunBackend Metrics API 获取。后端 VPS 不开放 80/443 等公网入站端口，Airdrop API 继续绑定回环地址，Signer Service 仅允许 Airdrop API 通过私有网络和 mTLS 访问。
 
 Vercel 使用平台支持的 Node.js `26.x`，构建证据记录实际 `process.version`；pnpm 固定 `12.30.1` 并执行 frozen install，平台默认安装不满足时使用 `node scripts/bootstrap-pnpm.mjs` 作为 Install Command。由于 §14 的每请求 CSP nonce 强制所有页面动态渲染，Vercel 会为每个 HTML 请求执行函数，不能使用 ISR、PPR、静态 HTML 或 CDN 整页缓存；动态函数的用量和费用必须纳入上线预算。Preview 与 Staging 同样接受动态渲染，不开启生产 Sentry DSN，Preview 无法设置固定 `APP_ORIGIN` 时不得把 CSP 上报发到生产域名。
 
@@ -541,7 +541,7 @@ CSP 违规报告走同源中转：浏览器的 `report-to` / `report-uri` 指向
 
 - 对应页面通过设计验收，桌面和移动无布局重叠或文本溢出。
 - 中文和英文内容完整。
-- 只使用真实测试网/主网数据；生产路径除 `/airdrop` 的 Claim API 审核快照外只用链上读数，不使用预置演示数据。
+- 只使用真实测试网/主网数据；生产路径除 `/airdrop` 的 Airdrop API 审核快照外只用链上读数，不使用预置演示数据。
 - 正常、Loading…、Empty、Error、暂停、错误网络和拒签状态完整。
 - 写操作包含正确执行上下文的 Type-4 simulation、交易审阅、明确 authorization/transaction 签名阶段和最终结果。
 - ABI、地址、codehash 和起始块来自冻结 manifest。
@@ -586,7 +586,7 @@ CSP 违规报告走同源中转：浏览器的 `report-to` / `report-uri` 指向
 | The Graph Studio/Network |                         100,000 查询/月免费档起 |
 | GitHub Actions           |            公共仓免费；私有仓按 GitHub 账户额度 |
 
-基线平台成本为 Vercel 前端、Cloudflare 后端入口以及 Claim API、Signer Service、Metrics VPS 和托管 Postgres 等后端资源；Type-4 交易由用户支付 gas，Privy、RPC、Graph 和 CI 超额费用按实际流量增加。
+基线平台成本为 Vercel 前端、Cloudflare 后端入口以及 Airdrop API、Signer Service、Metrics VPS 和托管 Postgres 等后端资源；Type-4 交易由用户支付 gas，Privy、RPC、Graph 和 CI 超额费用按实际流量增加。
 
 ## 18. 版本与维护证据
 

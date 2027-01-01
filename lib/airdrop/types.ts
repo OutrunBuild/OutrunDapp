@@ -442,7 +442,7 @@ export const airdropErrorEnvelopeSchema = z.object({
   requestId: z.string().min(1),
 });
 
-/** Server-validated config must agree with the Claim API deployment domain/environment. */
+/** Server-validated config must agree with the Airdrop API deployment domain/environment. */
 export function validateConfigAgainstServer(
   config: AirdropConfig,
   server: { appDomain: string; environment: string },

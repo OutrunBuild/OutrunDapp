@@ -207,7 +207,7 @@
       "id": "surface.airdrop",
       "kind": "route",
       "path": "/airdrop",
-      "responsibility": "Season 1 测试网空投领取：EVM 资格查询、领取链确认与链锁、claimMerkle、Solana Phantom 资格与双签绑定、Voucher 授权与 claimVoucher；Claim API 仅经本仓服务端访问",
+      "responsibility": "Season 1 测试网空投领取：EVM 资格查询、领取链确认与链锁、claimMerkle、Solana Phantom 资格与双签绑定、Voucher 授权与 claimVoucher；Airdrop API 仅经本仓服务端访问",
       "dynamicParams": [],
       "sources": [
         "docs/architecture.md#9",
@@ -223,7 +223,7 @@
           "claimVoucher"
         ]
       },
-      "note": "只开放 Claim API 返回的 enabled 链（11155111、84532）；不显示 421614、97 或主网领取链；不提供自定义收款地址、跨链桥、改绑或合并 Voucher",
+      "note": "只开放 Airdrop API 返回的 enabled 链（11155111、84532）；不显示 421614、97 或主网领取链；不提供自定义收款地址、跨链桥、改绑或合并 Voucher",
       "spec": "airdrop.md"
     },
     {
