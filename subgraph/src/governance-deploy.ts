@@ -6,7 +6,7 @@
 // the real contracts (the registration-time zero addresses index nothing).
 import { BigInt } from '@graphprotocol/graph-ts';
 import { DeployGovernorAndIncentivizer, DeployYieldVault } from '../generated/ProxyDeployer/ProxyDeployer';
-import { GovernorDeployment, Verse, Vault } from '../generated/schema';
+import { GovernorDeployment, Verse, Vault, VaultVoteStats } from '../generated/schema';
 import {
   GovernanceCycleIncentivizer as GovernanceCycleIncentivizerTemplate,
   MemecoinDaoGovernor as MemecoinDaoGovernorTemplate,
@@ -35,6 +35,15 @@ export function handleDeployYieldVault(event: DeployYieldVault): void {
   vault.startRate14d = ratePar();
   vault.startRate30d = ratePar();
   vault.save();
+  // Delegation aggregate row exists from deploy (0 active delegates) so a DAO snapshot can
+  // distinguish "indexed, no delegates yet" from "not indexed" (absent row -> null -> chip hides).
+  const voteStats = new VaultVoteStats(
+    chainId() + '-' + event.params.yieldVault.toHexString() + '-vote-stats',
+  );
+  voteStats.chainId = chainIdInt();
+  voteStats.vault = event.params.yieldVault;
+  voteStats.activeDelegateCount = 0;
+  voteStats.save();
   MemecoinYieldVaultTemplate.create(event.params.yieldVault);
 }
 

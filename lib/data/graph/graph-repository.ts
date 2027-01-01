@@ -474,15 +474,24 @@ export interface GraphOnchainRepository {
   getDeployedVerseIds(
     chainId: number,
   ): Promise<DataResult<{ verseIds: string[]; complete: boolean }>>;
-  /** DAO tab sidecar: one cycle's finalized status (RPC has no view for it) and the governor's
-   *  proposal counts. Cycle not yet indexed → finalized=false (the tab's own timing hides the
-   *  finalize button until endTime anyway). */
+  /** DAO tab sidecar: one cycle's finalized status (RPC has no view for it), the governor's
+   *  proposal counts and (when a vault is passed) the vault's active-delegate count (delegatee
+   *  addresses with nonzero delegated voting shares, self-delegation included). Cycle not yet
+   *  indexed → finalized=false; absent/unindexed vault stats → activeDelegates=null, never 0. */
   getGovernanceStatus(
     chainId: number,
     governor: string,
     incentivizer: string,
     cycleId: bigint,
-  ): Promise<DataResult<{ finalized: boolean; proposalTotal: number; proposalActive: number }>>;
+    vault?: string | null,
+  ): Promise<
+    DataResult<{
+      finalized: boolean;
+      proposalTotal: number;
+      proposalActive: number;
+      activeDelegates: number | null;
+    }>
+  >;
   /** Authoritative locked-at (settlement) timestamp for one verse, from the stage-change log.
    *  Null = not locked yet, chain not configured, or graph failure — the caller degrades,
    *  never fabricates. */
@@ -1497,7 +1506,40 @@ class GraphRepository implements GraphOnchainRepository {
     governor: string,
     incentivizer: string,
     cycleId: bigint,
-  ): Promise<DataResult<{ finalized: boolean; proposalTotal: number; proposalActive: number }>> {
+    vault?: string | null,
+  ): Promise<
+    DataResult<{
+      finalized: boolean;
+      proposalTotal: number;
+      proposalActive: number;
+      activeDelegates: number | null;
+    }>
+  > {
+    const vaultStatsId = vault != null ? `${chainId}-${vault.toLowerCase()}-vote-stats` : null;
+    const baseVars = { incentivizer, cycleId: String(cycleId), governor };
+    if (vaultStatsId != null) {
+      const r = await this.querySilently<{
+        governanceCycles: Array<{ status: string }>;
+        governanceProposals: Array<{ status: string }>;
+        vaultVoteStats: { activeDelegateCount: number } | null;
+      }>(
+        chainId,
+        `query GovernanceStatus($incentivizer: Bytes!, $cycleId: BigInt!, $governor: Bytes!, $vaultStatsId: ID!) {
+          governanceCycles(first: 1, where: { incentivizer: $incentivizer, cycleId: $cycleId }) { status }
+          governanceProposals(first: 1000, where: { governor: $governor }) { status }
+          vaultVoteStats(id: $vaultStatsId) { activeDelegateCount }
+          ${META_FRAGMENT}
+        }`,
+        { ...baseVars, vaultStatsId },
+      );
+      if (r.status !== 'ok') return r;
+      return ok({
+        finalized: r.data.governanceCycles[0]?.status === 'finalized',
+        proposalTotal: r.data.governanceProposals.length,
+        proposalActive: r.data.governanceProposals.filter((row) => row.status === 'active').length,
+        activeDelegates: r.data.vaultVoteStats?.activeDelegateCount ?? null,
+      });
+    }
     const r = await this.querySilently<{
       governanceCycles: Array<{ status: string }>;
       governanceProposals: Array<{ status: string }>;
@@ -1508,13 +1550,14 @@ class GraphRepository implements GraphOnchainRepository {
         governanceProposals(first: 1000, where: { governor: $governor }) { status }
         ${META_FRAGMENT}
       }`,
-      { incentivizer, cycleId: String(cycleId), governor },
+      baseVars,
     );
     if (r.status !== 'ok') return r;
     return ok({
       finalized: r.data.governanceCycles[0]?.status === 'finalized',
       proposalTotal: r.data.governanceProposals.length,
       proposalActive: r.data.governanceProposals.filter((row) => row.status === 'active').length,
+      activeDelegates: null,
     });
   }
 

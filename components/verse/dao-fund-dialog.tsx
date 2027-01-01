@@ -1,6 +1,7 @@
 import type { Locale, GovernanceAsset } from '@/lib/data/site-data'
 
-import { Dialog, DialogTrigger } from '@/components/ui/dialog'
+import { Button } from '@/components/ui/button'
+import { Dialog, DialogClose, DialogTrigger } from '@/components/ui/dialog'
 
 import { getCopy } from '../global/copy'
 import { ActionDialogShell } from '../global/action-dialogs'
@@ -42,12 +43,20 @@ export function DaoFundDialog({
   title,
   totalUsd,
   assets,
+  actionLabel,
+  onAction,
+  showRegisteredNote = true,
   children,
 }: {
   locale: Locale
   title: string
   totalUsd: number
   assets: GovernanceAsset[]
+  /** Claimable variant: bottom CTA inside the dialog (closes the dialog then runs the action) */
+  actionLabel?: string
+  onAction?: () => void
+  /** Claimable variant omits the treasury registered-token whitelist note */
+  showRegisteredNote?: boolean
   children?: React.ReactNode
 }) {
   const copy = getCopy(locale).verseDesk
@@ -108,11 +117,21 @@ export function DaoFundDialog({
               )
             })}
           </ul>
+          {actionLabel ? (
+            <DialogClose
+              render={<Button className="swap-panel__cta" type="button" />}
+              onClick={onAction}
+            >
+              {actionLabel}
+            </DialogClose>
+          ) : null}
           {/* Whitelist-scope footnote: the breakdown only
               covers the governance-registered token registry —
               treasury balances read treasuryTokenList; unregistered tokens held
               by the Governor stay off the ledger and are not shown. */}
-          <p className="dao-fund-pop__note">{copy.registeredAssetsNote}</p>
+          {showRegisteredNote ? (
+            <p className="dao-fund-pop__note">{copy.registeredAssetsNote}</p>
+          ) : null}
       </ActionDialogShell>
     </Dialog>
   )

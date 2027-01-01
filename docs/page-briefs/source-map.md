@@ -18,7 +18,7 @@
 |---|---|---|
 | ZeroDev Kernel V3.3 tag commit | `cd697c7e21715d015e0643af22310a99aa17433b`（`v3.3`） | `docs/architecture/kernel-v3.3-evidence.md`（sha256 `01e0ebc67c9e9662…`） |
 | CSP origin 注册表 | `docs/security/csp-origins.json` | sha256 `4b236352fe87ab4f…`（当前 version 7：`runtimeOrigins` 登记监控项目 ingest 槽与 `/csp-report` 中转；`directives` 只含 `proxy.ts` 实际消费的 connect/frame/child 三组，其余指令以 `proxy.ts` 为唯一所有者；重算） |
-| 唯一架构真相 | `docs/architecture.md` | sha256 `b09e239360454051…`（现行架构正文；重算） |
+| 唯一架构真相 | `docs/architecture.md` | sha256 `83720eaf40e1833d…`（现行架构正文；重算） |
 | Claim API 边界 | `docs/architecture.md` §9.3 | 浏览器只经 Dapp 服务端 `/api/airdrop/*` 访问 Claim API；`/airdrop` brief = `airdrop.md` |
 | pnpm-lock | `pnpm-lock.yaml` | `docs/page-briefs/pnpm-lock.sha256`（重出=`scripts/write-file-hash.mjs`；CI=`check-lock-hash.mjs`） |
 | ABI 冻结 manifest | `contracts/abi/v1-rc8/manifest.json`（40 份 ABI + 三链合约/codehash/Kernel） | sha256 `7032629fe91ce953…`（CI=check-abi-manifest.mjs；版本目录取 `scripts/deployment-schema.mjs` 的 `CURRENT_ABI_VERSION`；重算） |

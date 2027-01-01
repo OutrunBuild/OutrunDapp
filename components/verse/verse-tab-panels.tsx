@@ -10,7 +10,12 @@ import { Info } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
-import { CactusLogo } from './cactus-logo'
+import {
+  DaoAccountProvider,
+  DaoClaimRewardSlot,
+  DaoEstClaimableBanner,
+  DaoYourVotesSlot,
+} from './dao-account-live'
 import { PolBalanceLive, PtYtBalanceLive } from './pol-balance-live'
 import { CopyAddress } from '../global/copy-address'
 import { DaoDots, DaoFundDialog } from './dao-fund-dialog'
@@ -747,7 +752,20 @@ export function DaoPanel({
   }
 
   return (
-    <div className="dao-panel">
+    <DaoAccountProvider
+      locale={locale}
+      verseId={verse.id}
+      governanceChain={verse.governanceChain}
+      incentivizerAddress={governance.incentivizerAddress}
+      currentCycleId={governance.cycleNumber}
+      cycleEndsAt={governance.cycleEndsAt}
+      currentTotalVotes={governance.currentCycleVotes?.total ?? null}
+      lastTotalVotes={governance.lastCycle?.totalVotes ?? null}
+      remainingRewardsUsd={governance.lastCycle?.remainingRewards ?? null}
+      lastCycleRewardAssets={governance.lastCycle?.rewardAssets ?? null}
+      currentCycleRewardPoolUsd={governance.currentCycleRewardPoolUsd ?? null}
+    >
+      <div className="dao-panel">
       <section className="dao-overview">
         <header className="dao-panel__head">
           <h3 className="panel-title">{copy.daoTitle.replace('{symbol}', verse.symbol)}</h3>
@@ -766,7 +784,15 @@ export function DaoPanel({
         <dl className="dao-panel__stats" data-numeric>
           {governance.delegates != null ? (
             <div>
-              <dt>{copy.delegates}</dt>
+              <dt>
+                {copy.delegates}
+                <Tooltip>
+                  <TooltipTrigger className="create-info" aria-label={copy.delegatesNote}>
+                    <Info aria-hidden="true" />
+                  </TooltipTrigger>
+                  <TooltipContent>{copy.delegatesNote}</TooltipContent>
+                </Tooltip>
+              </dt>
               <dd>{formatAmount(governance.delegates, locale)}</dd>
             </div>
           ) : null}
@@ -801,9 +827,10 @@ export function DaoPanel({
               </Tooltip>
             </dt>
             <dd>
+              {/* Governance-tool form is undecided — neutral placeholder, disabled until the
+                  tool exists; no fabricated href. */}
               <Button variant="outline" size="sm" disabled>
                 {copy.tallyEnter}
-                <CactusLogo className="dao-panel__tally-logo" />
               </Button>
             </dd>
           </div>
@@ -898,24 +925,11 @@ export function DaoPanel({
                     <span className="stat-unit">{copy.votesUnit}</span>
                   </dd>
                 </div>
-                <div>
-                  <dt>{copy.cycleYourVotes}</dt>
-                  <dd>
-                    {'--'}{' '}
-                    <span className="stat-unit">{copy.votesUnit}</span>
-                  </dd>
-                </div>
+                <DaoYourVotesSlot cycle="current" />
               </>
             ) : null}
           </dl>
-          {governance.currentCycleVotes ? (
-            <div className="cycle-card__banner" data-numeric>
-              <span>{copy.estClaimable}</span>
-              <strong>
-                {'--'}
-              </strong>
-            </div>
-          ) : null}
+          {governance.currentCycleVotes ? <DaoEstClaimableBanner /> : null}
         </section>
 
         {governance.lastCycle ? (
@@ -948,40 +962,14 @@ export function DaoPanel({
                   <span className="stat-unit">{copy.votesUnit}</span>
                 </dd>
               </div>
-              <div>
-                <dt>{copy.cycleYourVotes}</dt>
-                <dd>
-                  {'--'}{' '}
-                  <span className="stat-unit">{copy.votesUnit}</span>
-                </dd>
-              </div>
-              {/* Claimable row: account legs are not carried on the governance snapshot
-                  (probe-owned client-side), so the amount slots and the claim button
-                  render their disabled placeholder state */}
-              <div>
-                <dt className="cycle-card__claim-label">
-                  {copy.yourClaimable}
-                  <Tooltip>
-                    <TooltipTrigger className="create-info" aria-label={copy.claimWindowNote}>
-                      <Info aria-hidden="true" />
-                    </TooltipTrigger>
-                    <TooltipContent>{copy.claimWindowNote}</TooltipContent>
-                  </Tooltip>
-                </dt>
-                <dd className="stat-action">
-                  {'--'}
-                  {(
-                    <Button variant="outline" size="sm" disabled>
-                      {copy.claimRewards}
-                    </Button>
-                  )}
-                </dd>
-              </div>
+              <DaoYourVotesSlot cycle="last" />
+              <DaoClaimRewardSlot />
             </dl>
           </section>
         ) : null}
       </div>
       <SourceRef value="docs/page-briefs/source-map.md#source.memeverse.governance" />
-    </div>
+      </div>
+    </DaoAccountProvider>
   )
 }

@@ -6,6 +6,7 @@ import {
   DelegateChanged,
   Deposit,
   RedeemRequest,
+  Transfer,
   Withdraw,
 } from '../generated/templates/MemecoinYieldVault/MemecoinYieldVault';
 import {
@@ -22,6 +23,7 @@ import {
   handleVaultDelegateChanged,
   handleVaultDeposit,
   handleVaultRedeemRequest,
+  handleVaultTransfer,
   handleVaultWithdraw,
 } from '../src/tokens';
 import { Address, BigInt, Bytes, ethereum } from '@graphprotocol/graph-ts';
@@ -249,14 +251,45 @@ export function redeemRequestEvent(vault: Address, lockedAssets: BigInt, at: Big
 }
 
 export function delegateEvent(vault: Address, at: BigInt): void {
+  delegateChangedEvent(vault, YIELD_SOURCE, VAULT2, VAULT, at);
+}
+
+export function delegateChangedEvent(
+  vault: Address,
+  delegator: Address,
+  fromDelegate: Address,
+  toDelegate: Address,
+  at: BigInt,
+): void {
   stampAndFire<DelegateChanged>(
     [
-      new ethereum.EventParam('delegator', ethereum.Value.fromAddress(YIELD_SOURCE)),
-      new ethereum.EventParam('fromDelegate', ethereum.Value.fromAddress(VAULT2)),
-      new ethereum.EventParam('toDelegate', ethereum.Value.fromAddress(VAULT)),
+      new ethereum.EventParam('delegator', ethereum.Value.fromAddress(delegator)),
+      new ethereum.EventParam('fromDelegate', ethereum.Value.fromAddress(fromDelegate)),
+      new ethereum.EventParam('toDelegate', ethereum.Value.fromAddress(toDelegate)),
     ],
     vault,
     at,
     handleVaultDelegateChanged,
+  );
+}
+
+/** ERC-20 Transfer on the vault: deposit mints (from = zero), withdraw/redeem burns
+ *  (to = zero), share transfers move between holders. */
+export function transferEvent(
+  vault: Address,
+  from: Address,
+  to: Address,
+  value: BigInt,
+  at: BigInt,
+): void {
+  stampAndFire<Transfer>(
+    [
+      new ethereum.EventParam('from', ethereum.Value.fromAddress(from)),
+      new ethereum.EventParam('to', ethereum.Value.fromAddress(to)),
+      new ethereum.EventParam('value', ethereum.Value.fromUnsignedBigInt(value)),
+    ],
+    vault,
+    at,
+    handleVaultTransfer,
   );
 }

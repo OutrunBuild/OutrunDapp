@@ -510,6 +510,22 @@ export function finalizeCurrentCycleCall(incentivizer: Hex): BatchExecution {
   };
 }
 
+/** Cycle reward claim (DAO panel): GovernanceCycleIncentivizer.claimReward pays the caller's
+ *  pro-rata share of the immediately previous cycle only into msg.sender — no parameters, no
+ *  receiver override (governance-yield-details §8/§8.1). Reverts NoRewardsToClaim when the
+ *  caller cast no votes in that cycle. */
+export function claimRewardCall(incentivizer: Hex): BatchExecution {
+  return {
+    target: incentivizer,
+    value: 0n,
+    callData: encodeFunctionData({
+      abi: incentivizerAbi,
+      functionName: 'claimReward',
+      args: [],
+    }),
+  };
+}
+
 /** LP-fee claim: fees crystallize to the msg.sender's LP position only — the recipient is a
  *  forwarding address, never an alternative owner (Hook: "Fee ownership is derived strictly
  *  from msg.sender"). */

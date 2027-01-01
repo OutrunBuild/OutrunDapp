@@ -364,7 +364,7 @@ export interface OnchainRepository {
     vault: string,
   ): Promise<DataResult<{ totalAssets: bigint; assetsPerShareBase: bigint }>>;
   /** Governance cycle snapshot off the incentivizer: current + previous cycle timing/votes,
-   *  treasury balances and the remaining reward pool in two dependent rounds. */
+   *  treasury balances, the remaining reward pool and the live reward-token registry/ratio. */
   getGovernanceSnapshot(
     chainId: number,
     incentivizer: string,
@@ -377,6 +377,7 @@ export interface OnchainRepository {
       treasury: { tokens: string[]; balances: bigint[] };
       previousTreasury: { tokens: string[]; balances: bigint[] } | null;
       rewards: { tokens: string[]; amounts: bigint[] };
+      metaData: { rewardRatio: bigint; rewardTokenList: string[] } | null;
     }>
   >;
 }
@@ -1227,6 +1228,7 @@ class RpcOnchainRepository implements OnchainRepository {
       treasury: { tokens: string[]; balances: bigint[] };
       previousTreasury: { tokens: string[]; balances: bigint[] } | null;
       rewards: { tokens: string[]; amounts: bigint[] };
+      metaData: { rewardRatio: bigint; rewardTokenList: string[] } | null;
     }>
   > {
     const c = this.chain(chainId);
@@ -1235,10 +1237,18 @@ class RpcOnchainRepository implements OnchainRepository {
       c.data.port.multicall([
         spec(incentivizer, incentivizerAbi, 'currentCycleId'),
         spec(incentivizer, incentivizerAbi, 'CYCLE_DURATION'),
+        spec(incentivizer, incentivizerAbi, 'metaData'),
       ]),
     );
     if (head.status !== 'ok') return head;
     const [cycleId, duration] = head.data as [bigint, bigint];
+    // metaData = (currentCycleId, rewardRatio, governor, treasuryTokenList, rewardTokenList);
+    // keep the live ratio + registered reward list the finalize rule reads.
+    const metaTuple = asTupleArray(head.data[2]);
+    const metaData = {
+      rewardRatio: BigInt(String(metaTuple[1])),
+      rewardTokenList: (metaTuple[4] as string[] | undefined) ?? [],
+    };
     const cycle = (id: bigint) => spec(incentivizer, incentivizerAbi, 'cycleInfo', [id]);
     const body = await this.guard(() =>
       c.data.port.multicall([
@@ -1280,6 +1290,7 @@ class RpcOnchainRepository implements OnchainRepository {
       treasury: listPair(rows[hasPrevious ? 2 : 1]),
       previousTreasury: hasPrevious ? listPair(rows[3]) : null,
       rewards: rewardPair(rows[hasPrevious ? 4 : 2]),
+      metaData,
     });
   }
 }

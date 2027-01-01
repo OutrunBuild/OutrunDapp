@@ -1294,13 +1294,15 @@ const en = {
       governorLabel: 'Governor',
       incentivizer: 'Incentivizer',
       liveIn: 'Live on',
-      delegates: 'Delegates',
+      delegates: 'Active delegates',
+      delegatesNote:
+        'Delegate addresses currently holding voting power (self-delegation counts).',
       proposals: 'Proposals',
       activeCount: '{n} active',
       votingPower: 'Total voting power',
-      tallyCard: 'Cactus',
-      tallyEnter: 'Enter',
-      tallyNote: 'Creating and executing proposals happens on Cactus.',
+      tallyCard: 'Governance tool',
+      tallyEnter: 'Pending',
+      tallyNote: 'Governance tooling is not finalized yet. Creating and executing proposals is not available here.',
       cycleTitle: 'Current Cycle Incentive',
       // Row value #N = a cycle identifier, not "the current cycle" itself — the label is
       // Cycle ID;
@@ -1332,6 +1334,7 @@ const en = {
       lastCycleChip: 'Cycle ID',
       remainingRewards: 'Remaining rewards',
       yourClaimable: 'Your rewards claimable',
+      claimableDetailsTitle: 'Claimable Rewards',
       claimRewards: 'Claim Rewards',
       treasuryDetailsTitle: 'Current Treasury Details',
       lastTreasuryDetailsTitle: 'Last Treasury Details',
@@ -1340,6 +1343,8 @@ const en = {
       registeredAssetsNote: 'Only assets registered by governance are shown.',
       claimWindowNote:
         "Last cycle’s rewards can be claimed before the current cycle ends. Unclaimed amounts roll into the treasury at settlement and are not reissued.",
+      claimWindowNoteDated:
+        'The current cycle can be settled after {date}. Rewards stay claimable until settlement. Unclaimed rewards roll into the treasury at settlement and are not reissued.',
     },
     create: {
       titleLead: 'Consensus',
@@ -2664,13 +2669,14 @@ const zh: typeof en = {
       governorLabel: '治理合约',
       incentivizer: '激励合约',
       liveIn: '部署于',
-      delegates: '委托地址',
+      delegates: '活跃受托地址',
+      delegatesNote: '当前持有票权的受托地址数（自委托也算）。',
       proposals: '提案',
       activeCount: '{n} 进行中',
       votingPower: '总投票权',
-      tallyCard: 'Cactus',
-      tallyEnter: '进入',
-      tallyNote: '创建与执行提案在 Cactus 完成。',
+      tallyCard: '治理',
+      tallyEnter: '待定',
+      tallyNote: '治理方式待定，暂不支持创建或执行提案。',
       cycleTitle: '当期周期激励',
       // Row value #N = a cycle identifier — the label is Cycle ID;
       // both cards share the same field name
@@ -2698,6 +2704,7 @@ const zh: typeof en = {
       lastCycleChip: '周期 ID',
       remainingRewards: '未领取奖励',
       yourClaimable: '你的可领奖励',
+      claimableDetailsTitle: '可领奖励',
       claimRewards: '领取奖励',
       treasuryDetailsTitle: '当期国库明细',
       lastTreasuryDetailsTitle: '上期国库明细',
@@ -2705,6 +2712,7 @@ const zh: typeof en = {
       assetsLabel: '项资产',
       registeredAssetsNote: '仅显示经治理注册的白名单资产。',
       claimWindowNote: '当前周期内可领取上一周期的奖励。结算时未领部分并入国库，不再补发。',
+      claimWindowNoteDated: '当前周期结束（{date}）后可结算。结算前可领取上一周期奖励，结算时未领部分并入国库，不再补发。',
     },
     create: {
       titleLead: '共识',

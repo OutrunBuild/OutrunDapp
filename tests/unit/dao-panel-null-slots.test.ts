@@ -6,12 +6,30 @@
 // The future-date leg (finalized=false, cycleEndsAt ahead) pins the
 // "Ends on" chip branch the contrast cases alone leave unpinned.
 import { createElement } from 'react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { renderToString } from 'react-dom/server';
 
 import { DaoPanel } from '../../components/verse/verse-tab-panels';
 import type { GovernanceState } from '@/lib/data/site-data';
 import { sampleVerse } from '../support/verse';
+
+// The panel mounts the account-leg provider (client surface); SSR-only rendering needs the
+// account-center context mounted by the web3 shell — harness source keeps the account slots
+// in their read-only placeholder state.
+vi.mock('@/components/global/use-account-center', () => ({
+  useAccountCenter: () => ({
+    source: 'harness',
+    connected: false,
+    address: null,
+    connectAction: () => undefined,
+    switchChainAction: async () => true,
+    switchChainError: null,
+    clearSwitchChainError: () => undefined,
+    sessionRestoring: false,
+    reportProviderLimitation: () => undefined,
+    dispatchAccount: () => undefined,
+  }),
+}));
 
 const verse = sampleVerse({ stage: 'locked' });
 
@@ -23,6 +41,7 @@ const GOV_NULL: GovernanceState = {
   cycleEndsAt: null,
   finalized: null,
   claimWindowEndsAt: null,
+  currentCycleRewardPoolUsd: null,
   governorAddress: null,
   incentivizerAddress: null,
   delegates: null,

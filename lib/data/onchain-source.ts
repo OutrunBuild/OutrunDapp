@@ -3359,7 +3359,7 @@ export async function getGovernanceState(
   // Only the governance query needs the cycle id. Pricing must not wait for its round trip.
   const [status, uAssetUsd, comp] = await Promise.all([
     graph()
-      .getGovernanceStatus(viewChainId, governor, incentivizer, gov.snapshot.currentCycleId)
+      .getGovernanceStatus(viewChainId, governor, incentivizer, gov.snapshot.currentCycleId, vault)
       .then(unwrap),
     getAssetUsdPrice(verse.raiseAsset),
     cachedConfig(`verse-trade-${viewChainId}-${verse.id}`, () =>
@@ -3368,6 +3368,14 @@ export async function getGovernanceState(
   ]);
   const priceMeme = comp ? poolPriceOf(comp, 'main') : null;
   const metaOf = new Map((gov.meta ?? []).map((row) => [row.address.toLowerCase(), row]));
+  const unitUsdOf = (token: string): number | null => {
+    if (!metaOf.has(token.toLowerCase())) return null;
+    return token.toLowerCase() === view.uAsset.toLowerCase()
+      ? uAssetUsd
+      : priceMeme != null && uAssetUsd != null
+        ? priceMeme * uAssetUsd
+        : null;
+  };
   const toPricedAssets = (
     tokens: readonly string[],
     balances: readonly bigint[],
@@ -3384,12 +3392,7 @@ export async function getGovernanceState(
       const balance = balances[index];
       if (!meta || balance == null || balance <= 0n) return;
       const amount = Number(balance) / 10 ** meta.decimals;
-      const usdEach =
-        token.toLowerCase() === view.uAsset.toLowerCase()
-          ? uAssetUsd
-          : priceMeme != null && uAssetUsd != null
-            ? priceMeme * uAssetUsd
-            : null;
+      const usdEach = unitUsdOf(token);
       if (usdEach == null) {
         unpricedHolding = true;
         return;
@@ -3409,6 +3412,48 @@ export async function getGovernanceState(
     ? toPricedAssets(gov.snapshot.previousTreasury.tokens, gov.snapshot.previousTreasury.balances)
     : { rows: null, usdTotal: null };
   const totalVotes = Number(gov.snapshot.current.totalVotes) / 1e18;
+  // Live reward ratio + registered reward-token list off metaData(); a missing field degrades the
+  // chip/estimate to null instead of failing the whole snapshot.
+  const rewardRatioRaw = gov.snapshot.metaData?.rewardRatio ?? null;
+  const rewardRatioBps = rewardRatioRaw != null ? Number(rewardRatioRaw) : null;
+  const rewardTokenList = gov.snapshot.metaData?.rewardTokenList ?? null;
+  // Current-cycle reward pool if finalized now: finalize allocates only registered reward tokens
+  // with a positive treasury balance, at rewardRatio (governance-yield-details §8). Any eligible
+  // held token without a price makes the USD pool unknown — never a partial pool.
+  let currentCycleRewardPoolUsd: number | null = null;
+  if (rewardRatioBps != null && rewardTokenList != null) {
+    if (totalVotes <= 0) {
+      // Contract finalize allocates nothing while the current cycle has no votes.
+      currentCycleRewardPoolUsd = 0;
+    } else {
+      const rewardTokens = new Set(rewardTokenList.map((token) => token.toLowerCase()));
+      // finalize rolls the previous cycle's unclaimed reward balances into this cycle's treasury
+      // before applying rewardRatio (GovernanceCycleIncentivizerUpgradeable.finalizeCurrentCycle).
+      const prevRewardsByToken = new Map(
+        gov.snapshot.rewards.tokens.map((token, index) => [
+          token.toLowerCase(),
+          gov.snapshot.rewards.amounts[index] ?? 0n,
+        ]),
+      );
+      let pool = 0;
+      let complete = true;
+      gov.snapshot.treasury.tokens.forEach((token, index) => {
+        const key = token.toLowerCase();
+        if (!rewardTokens.has(key)) return;
+        const balance =
+          (gov.snapshot.treasury.balances[index] ?? 0n) + (prevRewardsByToken.get(key) ?? 0n);
+        if (balance <= 0n) return;
+        const meta = metaOf.get(key);
+        const unit = unitUsdOf(token);
+        if (!meta || unit == null) {
+          complete = false;
+          return;
+        }
+        pool += (Number(balance) / 10 ** meta.decimals) * unit * (rewardRatioBps / 10000);
+      });
+      currentCycleRewardPoolUsd = complete ? pool : null;
+    }
+  }
   return {
     cycleNumber: String(gov.snapshot.currentCycleId),
     cycleDurationDays: Number(gov.snapshot.cycleDurationSecs) / 86_400,
@@ -3416,13 +3461,14 @@ export async function getGovernanceState(
     // Subgraph failure → null (degrade, never fabricate); query-ok-but-unindexed still reads
     // false per the getGovernanceStatus contract
     finalized: status?.finalized ?? null,
-    claimWindowEndsAt: null,
+    claimWindowEndsAt: iso(gov.snapshot.current.endTime),
+    currentCycleRewardPoolUsd,
     governorAddress: governor,
     incentivizerAddress: incentivizer,
-    delegates: null,
+    delegates: status?.activeDelegates ?? null,
     totalVotingPower: gov.votingShares != null ? Number(gov.votingShares) / 1e18 : null,
     treasuryUAsset: treasury.usdTotal,
-    rewardRatioBps: null,
+    rewardRatioBps,
     cumulativeIncentivePool: rewards.usdTotal,
     treasuryAssets: treasury.rows,
     currentCycleVotes: { total: totalVotes },
@@ -3432,6 +3478,7 @@ export async function getGovernanceState(
           treasuryUAsset: previousTreasury.usdTotal,
           treasuryAssets: previousTreasury.rows,
           remainingRewards: rewards.usdTotal,
+          rewardAssets: rewards.rows,
           totalVotes: Number(gov.snapshot.previous.totalVotes) / 1e18,
         }
       : null,

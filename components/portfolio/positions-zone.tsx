@@ -6,8 +6,8 @@
  * (stakeForGenesis atomic open + redeem); savings = OutrunUSRVaultUpgradeable (deposit/withdraw
  * + usrRate/accrualIndex); yield vault = Memeverse MemecoinYieldVault (requestRedeem →
  * REDEEM_DELAY → redeem/withdraw to claim back; **no incentive feature on the vault** — periodic
- * incentives belong to GovernanceCycleIncentivizerUpgradeable.claimReward and appear only in the
- * (1) to-do aggregation card). Vault row actions deep-link to the verse vault tab (Memeverse
+ * incentives belong to GovernanceCycleIncentivizerUpgradeable.claimReward and are claimed on the
+ * verse page's DAO tab). Vault row actions deep-link to the verse vault tab (Memeverse
  * domain actions live on the verse page).
  *
  * All-chain (brief portfolio.md §3): rows arrive from every landed

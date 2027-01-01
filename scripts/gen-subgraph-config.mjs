@@ -238,7 +238,7 @@ const STATIC_SOURCES = [
       ['DeployYieldVault', 'handleDeployYieldVault'],
       ['DeployGovernorAndIncentivizer', 'handleDeployGovernorAndIncentivizer'],
     ],
-    ['GovernorDeployment', 'Verse', 'Vault'],
+    ['GovernorDeployment', 'Verse', 'Vault', 'VaultVoteStats'],
   ],
 ];
 
@@ -306,14 +306,24 @@ const TEMPLATE_SOURCES = [
     'MemecoinYieldVault',
     'src/tokens.ts',
     [
+      ['Transfer', 'handleVaultTransfer'],
       ['Deposit', 'handleVaultDeposit'],
       ['Withdraw', 'handleVaultWithdraw'],
       ['RedeemRequest', 'handleVaultRedeemRequest'],
       ['DelegateChanged', 'handleVaultDelegateChanged'],
       ['AccumulateYields', 'handleVaultAccumulateYields'],
     ],
-    // Vault + rate buckets are the APR precompute state folded by the accrual handler
-    ['VaultActivity', 'Vault', 'VaultRateHour', 'VaultRateDay'],
+    // Vault + rate buckets are the APR precompute state folded by the accrual handler;
+    // the three delegation rows back the DAO overview's active-delegate count.
+    [
+      'VaultActivity',
+      'Vault',
+      'VaultRateHour',
+      'VaultRateDay',
+      'VaultDelegation',
+      'VaultDelegateWeight',
+      'VaultVoteStats',
+    ],
   ],
   [
     'MemecoinDaoGovernor',

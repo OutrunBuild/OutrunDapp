@@ -8,10 +8,20 @@ import {
   DelegateChanged,
   Deposit,
   RedeemRequest,
+  Transfer,
   Withdraw,
 } from '../generated/templates/MemecoinYieldVault/MemecoinYieldVault';
-import { ParticipationClaim, Vault, VaultActivity, VaultRateDay, VaultRateHour } from '../generated/schema';
-import { BigInt, Bytes, ethereum } from '@graphprotocol/graph-ts';
+import {
+  ParticipationClaim,
+  Vault,
+  VaultActivity,
+  VaultDelegation,
+  VaultDelegateWeight,
+  VaultRateDay,
+  VaultRateHour,
+  VaultVoteStats,
+} from '../generated/schema';
+import { Address, BigInt, Bytes, ethereum } from '@graphprotocol/graph-ts';
 import { chainId, chainIdInt, ratePar, scopedId } from './utils';
 
 export function handleSplit(event: Split): void {
@@ -108,12 +118,127 @@ export function handleVaultRedeemRequest(event: RedeemRequest): void {
   e.save();
 }
 
+function voteStatsId(vault: Address): string {
+  return chainId() + '-' + vault.toHexString() + '-vote-stats';
+}
+
+function delegationId(vault: Address, account: Address): string {
+  return chainId() + '-' + vault.toHexString() + '-' + account.toHexString();
+}
+
+function delegateWeightId(vault: Address, delegatee: Bytes): string {
+  return chainId() + '-' + vault.toHexString() + '-' + delegatee.toHexString();
+}
+
+function loadOrCreateVoteStats(vault: Address): VaultVoteStats {
+  const id = voteStatsId(vault);
+  let row = VaultVoteStats.load(id);
+  if (row === null) {
+    row = new VaultVoteStats(id);
+    row.chainId = chainIdInt();
+    row.vault = vault;
+    row.activeDelegateCount = 0;
+  }
+  return row;
+}
+
+function adjustDelegateWeight(vault: Address, delegatee: Bytes, delta: BigInt): void {
+  const zero = BigInt.fromI32(0);
+  if (delegatee.equals(Address.zero()) || delta.equals(zero)) return;
+  const id = delegateWeightId(vault, delegatee);
+  let weight = VaultDelegateWeight.load(id);
+  if (weight === null) {
+    weight = new VaultDelegateWeight(id);
+    weight.chainId = chainIdInt();
+    weight.vault = vault;
+    weight.delegatee = delegatee;
+    weight.shares = zero;
+  }
+  const before = weight.shares;
+  let after = before.plus(delta);
+  if (after.lt(zero)) after = zero;
+  weight.shares = after;
+  weight.save();
+  if (before.equals(zero) && after.gt(zero)) {
+    const stats = loadOrCreateVoteStats(vault);
+    stats.activeDelegateCount = stats.activeDelegateCount + 1;
+    stats.save();
+  } else if (before.gt(zero) && after.equals(zero)) {
+    const stats = loadOrCreateVoteStats(vault);
+    stats.activeDelegateCount = stats.activeDelegateCount - 1;
+    stats.save();
+  }
+}
+
+function changeShareBalance(vault: Address, account: Address, delta: BigInt): void {
+  const zero = BigInt.fromI32(0);
+  if (account.equals(Address.zero()) || delta.equals(zero)) return;
+  const id = delegationId(vault, account);
+  let row = VaultDelegation.load(id);
+  if (row === null) {
+    row = new VaultDelegation(id);
+    row.chainId = chainIdInt();
+    row.vault = vault;
+    row.delegator = account;
+    row.delegatee = Address.zero();
+    row.shares = zero;
+  }
+  const before = row.shares;
+  let after = before.plus(delta);
+  if (after.lt(zero)) after = zero;
+  const applied = after.minus(before);
+  row.shares = after;
+  row.save();
+  if (!applied.equals(zero) && !row.delegatee.equals(Address.zero())) {
+    adjustDelegateWeight(vault, row.delegatee, applied);
+  }
+}
+
+export function handleVaultTransfer(event: Transfer): void {
+  const from = event.params.from;
+  const to = event.params.to;
+  if (from.equals(to)) return;
+  const value = event.params.value;
+  if (!from.equals(Address.zero())) {
+    changeShareBalance(event.address, from, BigInt.fromI32(0).minus(value));
+  }
+  if (!to.equals(Address.zero())) {
+    changeShareBalance(event.address, to, value);
+  }
+}
+
 export function handleVaultDelegateChanged(event: DelegateChanged): void {
   const e = writeVault('delegate-changed', event);
   e.owner = event.params.delegator;
   e.fromDelegate = event.params.fromDelegate;
   e.toDelegate = event.params.toDelegate;
   e.save();
+
+  const vault = event.address;
+  const delegator = event.params.delegator;
+  const fromDelegate = event.params.fromDelegate;
+  const toDelegate = event.params.toDelegate;
+  const id = delegationId(vault, delegator);
+  let row = VaultDelegation.load(id);
+  if (row === null) {
+    row = new VaultDelegation(id);
+    row.chainId = chainIdInt();
+    row.vault = vault;
+    row.delegator = delegator;
+    row.delegatee = Address.zero();
+    row.shares = BigInt.fromI32(0);
+  }
+  const shares = row.shares;
+  if (!fromDelegate.equals(toDelegate) && shares.gt(BigInt.fromI32(0))) {
+    if (!fromDelegate.equals(Address.zero())) {
+      adjustDelegateWeight(vault, fromDelegate, BigInt.fromI32(0).minus(shares));
+    }
+    if (!toDelegate.equals(Address.zero())) {
+      adjustDelegateWeight(vault, toDelegate, shares);
+    }
+  }
+  row.delegatee = toDelegate;
+  row.save();
 }
 
 export function handleVaultAccumulateYields(event: AccumulateYields): void {
