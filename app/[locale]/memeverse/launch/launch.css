@@ -188,6 +188,19 @@
   object-fit: cover;
 }
 
+/* Upload-in-flight readout overlays the preview: the relay is fast, so this is a transient
+   label rather than a spinner — Launch stays gated until the persisted url lands. */
+.create-logo__status {
+  position: absolute;
+  inset-inline: 0;
+  inset-block-end: 0;
+  padding: var(--space-1) var(--space-2);
+  background: var(--color-surface-inset);
+  color: var(--color-text-secondary);
+  font-size: var(--text-xs);
+  text-align: center;
+}
+
 /* Logo crop station: shell reuses ActionDialogShell (.pol-mint-pop + .pol-mint card +
    ax-glow-card, standard pol-mint__title head) at the narrower .logo-crop-pop width. Body =
    fixed 1:1 crop stage + continuous zoom slider (Twitter-crop pattern); foot = cancel/confirm

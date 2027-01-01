@@ -190,7 +190,7 @@ describe('logoMinEdgeOk (input floor; the crop station handles the upper end by 
 
 describe('registrationInputsOk (submit gate)', () => {
   const base = {
-    hasLogo: true,
+    logoUri: 'https://cdn.example.com/token-logos/a.webp',
     name: 'Moon Verse',
     symbol: 'MOON',
     desc: 'A memeverse',
@@ -204,7 +204,7 @@ describe('registrationInputsOk (submit gate)', () => {
   });
 
   it('rejects on each gate independently', () => {
-    expect(registrationInputsOk({ ...base, hasLogo: false })).toBe(false);
+    expect(registrationInputsOk({ ...base, logoUri: null })).toBe(false);
     expect(registrationInputsOk({ ...base, name: '' })).toBe(false);
     expect(registrationInputsOk({ ...base, symbol: '' })).toBe(false);
     expect(registrationInputsOk({ ...base, desc: '' })).toBe(false);
