@@ -21,7 +21,7 @@
 | 滑点与下限 | **分语境预填默认值**（常态 0.5%；开池衰减期预填更高默认——低默认会连环 revert），可改；最低到账数量+截止时间（未设拒绝执行）保留。**口径：费率不额外吃滑点**——费在输入侧一次扣除、报价即费后到账量、无 fee-on-fee（swap-flow.md:49-66 一次选费+费后 delta 结算；uniswap-v4.md:70），滑点阈值作用于费后报价，覆盖的是报价→执行间的价格漂移与动态费状态漂移（动态费=per-address/per-pool state，重入防护即为此——swap-flow.md:159,243） |
 | 快捷金额 | Max 按钮（余额全部快捷填入）。Half 按钮=未实装规范项 |
 | 流动性面板 | **四池选择器**（主池 Memecoin/uAsset 默认；POL/uAsset、PT/uAsset、PT/POL 可选）+ 加池/移除（Router `addLiquidity/removeLiquidity`，池无关，min 保护+deadline——source.memeverse.uniswap-v4/source.memeverse.hook：`beforeAddLiquidityLogic` 仅要求经 Router，不限池）；LP 份额与累计费用（费用领取=Hook `claimFeesCore` 执行入口；余额预览=Router `previewClaimableFees` 只读——swap-integration.md:189-196）；分成说明 LP 恒 65/35（推荐让利只从协议份额切——source-map source.memeverse.referral） |
-| 推荐返佣 | 链接携带与折扣展示：`web3-providers` 全局捕获 `?ref=`/`/ref/` 入 `localStorage`，`verse-share` 分享附带 `?ref=<address>`，未绑定时 `swap-live-quote` 经 `quoteSwapWithReferrer` 报价（降级 `quoteSwap`）、`swap-panel` 展示推荐折扣并经 `encodeReferralHookData` 透传 v1 `hookData`；完整机制与链接短码待拍板状态见 `surface.referral` 与 `components/design-system/contracts/pages.md` §32 |
+| 推荐返佣 | 链接携带与折扣展示：`web3-providers` 全局捕获 `?ref=`/`/ref/`（支持 8 位短码经 `/api/referral/resolve/[code]` 异步解析与 `0x` 地址直写）入 `localStorage`，`verse-share` 分享优先附带 `?ref=<CODE>`（无短码回退 `?ref=<address>`），未绑定时 `swap-live-quote` 经 `quoteSwapWithReferrer` 报价（降级 `quoteSwap`）、`swap-panel` 展示推荐折扣并经 `encodeReferralHookData` 透传 v1 `hookData`；完整机制与短码契约见 `surface.referral` 与 `components/design-system/contracts/pages.md` §32 |
 | 代币统计条 | 市值/流动性/24h 成交量/持有人数/总供应（Graph+主池价计算）——memecoin 交易信任信号 |
 | 合约地址 | CA 地址+复制按钮（图表区下方） |
 | K 线图 | Memecoin/uAsset 主池价格 K 线（OHLC）：`OutrunBackend` 独立 `candle` lane 每 30s 按 `swapKey` 键集分页与整分钟边界回扫拉取 Subgraph 主池 `PoolSwap`，单事务对账写入 `verse_candle_1m`（30 天滚窗）与 `verse_candle_1h`（永久归档，含 `uasset_decimals`），经 `CandleRepository`（有界倒序索引扫描、步长对齐 `before`、规范化 `limit`、只返回真实非空桶）+ `GET /api/verses/[chainId]/[verseId]/candles` 分页提供；7 档粒度切换（`1m/5m/15m/1h/4h/1d/1w`，初始粒度按开池时长自适应 `<6h→1m` / `6h-3d→15m` / `>3d→1h`）+ 向左滚动服务端分页；保护窗 `[unlockedAt, +24h)` 由 SSR 权威下发并以 `ProtectionWindowPrimitive` 二分插值半透明竖带标注；每 10s 浏览器只读 RPC 通过 `series.update()` 增量刷新当前最后一根蜡烛并每 30s 静默合并服务端权威尾桶（`prefers-reduced-motion` 与活跃保护窗内停用）；无数据时不渲染蜡烛 |
@@ -37,7 +37,7 @@
 
 ## 4. URL 状态
 
-交易台=详情页持久区（locked/unlocked 态自动可见）；流动性=`?tab=liquidity`；`?ref=<address>`（推荐人地址全局捕获入 `localStorage`，分享自动附带）；`?input=…`（输入预填）=未实装规范项；分享还原 tab。
+交易台=详情页持久区（locked/unlocked 态自动可见）；流动性=`?tab=liquidity`；`?ref=<CODE>|<address>`（推荐短码或地址全局捕获入 `localStorage`，分享自动附带）；`?input=…`（输入预填）=未实装规范项；分享还原 tab。
 
 ## 5. 文案键
 

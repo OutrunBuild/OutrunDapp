@@ -588,6 +588,18 @@ const en = {
       linkLabel: 'Referral Link',
       copyLink: 'Copy Link',
       copied: 'Copied',
+      createShortLink: 'Create Short Link',
+      signingShortLink: 'Waiting for signature',
+      creatingShortLink: 'Creating short link',
+      retryShortLink: 'Retry Short Link',
+      shortLinkHint:
+        'Sign once (gas-free) to generate a permanent short link that hides your wallet address.',
+      shortLinkErrors: {
+        userRejected: 'Signature cancelled. Your address link still works.',
+        wrongNetwork: 'Switch to a supported network to sign.',
+        rateLimited: 'Too many requests. Try again shortly.',
+        unavailable: 'Short link service is temporarily unavailable.',
+      },
       statsLabel: 'Your Referral Stats',
       stats: {
         earned: 'Total Earned',
@@ -2004,6 +2016,17 @@ const zh: typeof en = {
       linkLabel: '推荐链接',
       copyLink: '复制链接',
       copied: '已复制',
+      createShortLink: '生成短链接',
+      signingShortLink: '等待钱包签名',
+      creatingShortLink: '正在生成短链接',
+      retryShortLink: '重试生成短链接',
+      shortLinkHint: '免 Gas 签名一次即可生成永久短链接，分享时不暴露钱包地址。',
+      shortLinkErrors: {
+        userRejected: '已取消签名，仍可复制当前地址链接。',
+        wrongNetwork: '请切换到支持的网络后签名。',
+        rateLimited: '请求过于频繁，请稍后再试。',
+        unavailable: '短链接服务暂不可用，请稍后重试。',
+      },
       statsLabel: '你的返佣数据',
       stats: {
         earned: '累计收益',
