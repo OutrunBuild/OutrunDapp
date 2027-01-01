@@ -13,7 +13,7 @@
  *   alert — it rides a Data-surface panel under the cards and is claimed in place.
  *
  * Matured vault withdrawals live in the vault table's redeem column and cycle incentives on
- * the verse page's claim center; neither is a to-do.
+ * the verse page's DAO tab; neither is a to-do.
  *
  * All-chain (brief portfolio.md §3): rows arrive from every landed chain, each carrying its
  * chain, and the verse links carry `?chain=` so the verse page opens where the funds are.

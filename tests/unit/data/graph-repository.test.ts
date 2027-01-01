@@ -165,8 +165,9 @@ class StubGraphPort implements GraphPort {
     if (document.includes('query GovernanceStatus(')) {
       return {
         data: {
-          governanceCycles: [{ status: 'active' }],
+          governanceCycles: [{ status: 'started' }],
           governanceProposals: [{ status: 'active' }, { status: 'executed' }],
+          vaultVoteStats: { activeDelegateCount: 12 },
         } as unknown as T,
         meta: { block: { number: this.metaBlock, hasIndexingErrors: false } },
       };
@@ -1100,6 +1101,29 @@ describe('⑤ list-path query shapes', () => {
     expect(present.status).toBe('ok');
     expect(port.requests[0]!.document).toContain('VersePresence');
     expect(port.requests[0]!.document).not.toContain('totalGenesisFunds');
+  });
+
+  it('reads the vault active-delegate aggregate only when a vault is supplied', async () => {
+    const { repo, port } = setup();
+    const withVault = await repo.getGovernanceStatus(421614, '0xGOv', '0xInc', 2n, '0xVAULT');
+    expect(withVault.status).toBe('ok');
+    if (withVault.status === 'ok') {
+      expect(withVault.data).toEqual({
+        finalized: false,
+        proposalTotal: 2,
+        proposalActive: 1,
+        activeDelegates: 12,
+      });
+    }
+    const query = port.requests[0]!;
+    expect(query.document).toContain('vaultVoteStats(id: $vaultStatsId)');
+    expect(query.variables.vaultStatsId).toBe('421614-0xvault-vote-stats');
+
+    const withoutVault = await repo.getGovernanceStatus(421614, '0xGOv', '0xInc', 3n);
+    expect(withoutVault.status).toBe('ok');
+    if (withoutVault.status === 'ok') expect(withoutVault.data.activeDelegates).toBeNull();
+    expect(port.requests[1]!.document).not.toContain('vaultVoteStats');
+    expect(port.requests[1]!.variables).not.toHaveProperty('vaultStatsId');
   });
 
   it('invalidateLists drops the chain list cache so the next read refetches', async () => {

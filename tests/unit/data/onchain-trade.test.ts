@@ -723,6 +723,7 @@ describe('getGovernanceState onchain', () => {
         },
         previousTreasury: opts?.noPrevious ? null : { tokens: [UUSD], balances: [1_000n * E] },
         rewards: { tokens: [MEMECOIN], amounts: [200_000_000n * E] },
+        metaData: { rewardRatio: 2500n, rewardTokenList: [MEMECOIN] },
       }),
     );
     rpcMock.getTokenTotalSupply.mockResolvedValue(ok(42_000_000n * E));
@@ -750,7 +751,7 @@ describe('getGovernanceState onchain', () => {
       },
     );
     graphMock.getGovernanceStatus.mockResolvedValue(
-      ok({ finalized: false, proposalTotal: 3, proposalActive: 1 }),
+      ok({ finalized: false, proposalTotal: 3, proposalActive: 1, activeDelegates: 7 }),
     );
   }
 
@@ -795,7 +796,73 @@ describe('getGovernanceState onchain', () => {
     // previous treasury = 1000 UUSD (par 1); remaining rewards = 2e8 meme at main-pool 0.005
     expect(gov!.lastCycle!.treasuryUAsset).toBeCloseTo(1_000, 0);
     expect(gov!.lastCycle!.remainingRewards).toBeCloseTo(1_000_000, 0);
+    expect(gov!.lastCycle!.rewardAssets).toEqual([
+      expect.objectContaining({ symbol: 'OSMK', usdValue: expect.any(Number) }),
+    ]);
     expect(gov!.proposalCount).toEqual({ total: 3, active: 1 });
+    expect(gov!.delegates).toBe(7);
+    expect(graphMock.getGovernanceStatus).toHaveBeenCalledWith(
+      11155111,
+      GOVERNOR,
+      INCENTIVIZER,
+      3n,
+      VAULT,
+    );
+  });
+
+  it('maps reward ratio, claim-window earliest close and the priced current reward pool', async () => {
+    // wireGov: current treasury = 2,000 UUSD + 500,000,000 MEMECOIN, previous cycle unclaimed
+    // rewards = 200,000,000 MEMECOIN; reward ratio 25%, registered reward tokens = [MEMECOIN];
+    // memecoin price = 1000/200000 = 0.005 USD. finalize rolls previous rewards into treasury
+    // before applying the ratio: (500,000,000 + 200,000,000) × 0.005 × 0.25 = 875,000 USD.
+    wireGov(9395n);
+    const adapter = await import('../../../lib/data/onchain-source');
+    const gov = await adapter.getGovernanceState('9395');
+    expect(gov!.rewardRatioBps).toBe(2500);
+    expect(gov!.currentCycleRewardPoolUsd).toBeCloseTo(875_000, 0);
+    const endSecs = 1_790_000_000n + 90n * 86_400n;
+    expect(gov!.claimWindowEndsAt).toBe(new Date(Number(endSecs) * 1000).toISOString());
+  });
+
+  it('computes a zero current reward pool when the cycle has no votes', async () => {
+    wireGov(9396n);
+    rpcMock.getGovernanceSnapshot.mockResolvedValue(
+      ok({
+        currentCycleId: 3n,
+        cycleDurationSecs: 90n * 86_400n,
+        current: {
+          startTime: 1_790_000_000n,
+          endTime: 1_790_000_000n + 90n * 86_400n,
+          totalVotes: 0n,
+        },
+        previous: {
+          startTime: 1_790_000_000n - 90n * 86_400n,
+          endTime: 1_790_000_000n,
+          totalVotes: 115n * E,
+        },
+        treasury: {
+          tokens: [UUSD, MEMECOIN],
+          balances: [2_000n * E, 500_000_000n * E],
+        },
+        previousTreasury: { tokens: [UUSD], balances: [1_000n * E] },
+        rewards: { tokens: [MEMECOIN], amounts: [200_000_000n * E] },
+        metaData: { rewardRatio: 2500n, rewardTokenList: [MEMECOIN] },
+      }),
+    );
+    const adapter = await import('../../../lib/data/onchain-source');
+    const gov = await adapter.getGovernanceState('9396');
+    expect(gov!.rewardRatioBps).toBe(2500);
+    expect(gov!.currentCycleRewardPoolUsd).toBe(0);
+  });
+
+  it('nulls the current reward pool when an eligible held reward token is unpriced', async () => {
+    wireGov(9394n);
+    // Meme pricing dead → the reward-eligible MEMECOIN leg has no USD price.
+    rpcMock.getPoolLpSupply.mockResolvedValue(unavailable);
+    const adapter = await import('../../../lib/data/onchain-source');
+    const gov = await adapter.getGovernanceState('9394');
+    expect(gov!.rewardRatioBps).toBe(2500);
+    expect(gov!.currentCycleRewardPoolUsd).toBeNull();
   });
 
   it('cycle 0 has no previous cycle row', async () => {
@@ -875,5 +942,6 @@ describe('getGovernanceState onchain', () => {
     expect(gov!.cycleNumber).toBe('3');
     expect(gov!.finalized).toBeNull();
     expect(gov!.proposalCount).toBeNull();
+    expect(gov!.delegates).toBeNull();
   });
 });

@@ -502,6 +502,7 @@ describe('getGovernanceSnapshot (hasPrevious row indexing)', () => {
     const p = port(11155111);
     p.enqueue('currentCycleId', 0n);
     p.enqueue('CYCLE_DURATION', 86_400n);
+    p.enqueue('metaData', [0n, 2500n, '0xgov', ['0xt0'], ['0xr0']]);
     // body = [cycleInfo(0), getTreasuryBalances(0), getRemainingClaimableRewards]
     p.enqueue('cycleInfo', [11n, 22n, 33n]);
     p.enqueue('getTreasuryBalances', [['0xt0'], [7n]]);
@@ -518,6 +519,7 @@ describe('getGovernanceSnapshot (hasPrevious row indexing)', () => {
         treasury: { tokens: ['0xt0'], balances: [7n] },
         previousTreasury: null,
         rewards: { tokens: ['0xr0'], amounts: [9n] },
+        metaData: { rewardRatio: 2500n, rewardTokenList: ['0xr0'] },
       },
     });
   });
@@ -527,6 +529,7 @@ describe('getGovernanceSnapshot (hasPrevious row indexing)', () => {
     const p = port(11155111);
     p.enqueue('currentCycleId', 2n);
     p.enqueue('CYCLE_DURATION', 86_400n);
+    p.enqueue('metaData', [2n, 3000n, '0xgov', ['0xcur'], ['0xrw']]);
     // body = [cycleInfo(2), cycleInfo(1), treasury(2), treasury(1), rewards]
     p.enqueue('cycleInfo', [100n, 200n, 300n]);
     p.enqueue('cycleInfo', [10n, 20n, 30n]);
@@ -543,6 +546,7 @@ describe('getGovernanceSnapshot (hasPrevious row indexing)', () => {
         treasury: { tokens: ['0xcur'], balances: [5n] },
         previousTreasury: { tokens: ['0xprev'], balances: [6n] },
         rewards: { tokens: ['0xrw'], amounts: [7n] },
+        metaData: { rewardRatio: 3000n, rewardTokenList: ['0xrw'] },
       },
     });
   });

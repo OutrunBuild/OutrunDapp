@@ -3149,18 +3149,6 @@ button.verse-identity__spoke-label:hover {
   gap: var(--space-1);
 }
 
-/* Cactus full logo (mark + wordmark side by side) — the official
-   CACTUS-black.svg
-   inlined, currentColor follows the button text color; the title is plain text without the logo.
-   At the xs button tier the logo is 14px (proportional to the smaller button) */
-.dao-panel__tally-logo {
-  block-size: 14px;
-  inline-size: auto;
-  /* Disabled-state button text color = tertiary (darker); the brand logo brightened to body text
-    color */
-  color: var(--color-text);
-}
-
 .stat-sub {
   color: var(--color-text-secondary);
   font-size: 11px;
@@ -3896,6 +3884,28 @@ button.verse-identity__spoke-label:hover {
   .refund-settle__total dd {
     font-size: var(--text-lg);
   }
+
+  /* Claimable estimate banner keeps its label-left / value-right row on phones: the long
+     uppercase English label (11px + 0.06em tracking) wrapped the money value onto a second line
+     under the label; at mobile the label drops uppercase/tracking at the hairline-row tier and
+     the value stays pinned right */
+  .cycle-card__banner {
+    flex-wrap: nowrap;
+    gap: var(--space-2);
+    padding-inline: var(--space-3);
+  }
+
+  .cycle-card__banner span {
+    flex: 1 1 auto;
+    min-inline-size: 0;
+    letter-spacing: normal;
+    text-transform: none;
+  }
+
+  .cycle-card__banner strong {
+    flex: 0 0 auto;
+  }
+
   .dao-panel__stats,
   .cycle-card__stats {
     grid-template-columns: minmax(0, 1fr);

@@ -534,6 +534,37 @@ type VaultActivity @entity(immutable: true) {
   tx: Bytes!
 }
 
+# --- Yield vault vote delegation state (DAO overview "active delegates") ----------------
+# DelegateChanged moves a delegator's current share balance between delegatees; ERC-20
+# Transfer on the vault moves shares (deposit mint / withdraw & redeem burn / share transfer)
+# and therefore moves the share weight of both accounts' current delegatees. Keeping both in
+# one mutable pass lets the DAO overview read the number of delegatee addresses with nonzero
+# delegated shares (self-delegation included) in a single lookup.
+
+type VaultDelegation @entity(immutable: false) {
+  id: ID! # {chainId}-{vault}-{delegator}
+  chainId: Int!
+  vault: Bytes!
+  delegator: Bytes!
+  delegatee: Bytes! # zero address = no delegate set
+  shares: BigInt! # current vault share balance
+}
+
+type VaultDelegateWeight @entity(immutable: false) {
+  id: ID! # {chainId}-{vault}-{delegatee}
+  chainId: Int!
+  vault: Bytes!
+  delegatee: Bytes!
+  shares: BigInt! # delegated share balance currently assigned to this delegatee
+}
+
+type VaultVoteStats @entity(immutable: false) {
+  id: ID! # {chainId}-{vault}-vote-stats
+  chainId: Int!
+  vault: Bytes!
+  activeDelegateCount: Int! # delegatee addresses whose delegated shares > 0
+}
+
 # --- Yield vault APR precompute (mapping-maintained window samples) --------------------------
 # The MemecoinYieldVault template maintains one hot row + per-hour/day closing share prices so
 # realized-return windows never scan the unbounded VaultActivity log: every read is an id

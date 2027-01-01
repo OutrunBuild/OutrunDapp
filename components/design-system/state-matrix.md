@@ -62,7 +62,7 @@
 | `/memeverse/[verseId]`（liquidity tab） | 交易与签名全流程（动态费率分解）· state.account.external-eoa 升级引导 · state.protocol.undeployed · 池卡 池/我的 双面切换（未连接/未落定/零仓=无切换钮恒池面；我的面估值腿独立降级，component-contract §47） |
 | `/memeverse/[verseId]`（pol tab） | state.transaction.authorizing/state.transaction.simulating/state.transaction.signing（会话包裹）· state.data.empty/state.data.index-lag |
 | `/memeverse/[verseId]`（vault tab） | 异步两步赎回状态 · 委托状态 · 上限 5 笔提示 |
-| `/memeverse/[verseId]`（dao tab） | 提案四态 · 领取窗口倒计时 · 启动期禁提 |
+| `/memeverse/[verseId]`（dao tab） | 周期结算/领取直写（提案列表与站内投票当前不提供） |
 | `/portfolio` | 嵌入动线四线（铸造/PSM/USR/赎回）各自状态 · 跨链 BridgeDialog 发起及消息状态（state-catalog.md「跨链消息」） · 卡片右上角跨链状态按钮与弹窗 · state.page.navigating（连接全空态的 Explore 钮）· state.data.empty/state.protocol.paused/state.data.index-lag · 密度 state.transaction.preparing 局部 |
 | `/referral` | state.wallet.disconnected · state.data.empty（无推荐记录/无待领） · 逐币种待领领取 state.transaction.authorizing/state.transaction.simulating · 链接生成/复制反馈 |
 | `/faucet` | state.wallet.disconnected · state.data.empty（无可领） · 冷却中态（ClaimTooSoon 行内） · batchClaim 原子失败回滚 · UUSD 兑换（PSM quote 态） · state.network.testnet |
