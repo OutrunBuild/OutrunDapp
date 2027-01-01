@@ -190,6 +190,18 @@ beforeAll(() => {
   vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation((callback) =>
     callback(new Blob(['logo'], { type: 'image/webp' })),
   );
+  // Token-logo upload relay: the crop is POSTed to /api/upload/logo and the returned HTTPS url
+  // becomes the registration uri; stub a success so the Launch gate opens.
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({ url: 'https://cdn.example.com/token-logos/logo-click.webp' }),
+          { headers: { 'content-type': 'application/json' } },
+        ),
+    ),
+  );
 });
 
 installClickPathHooks(H, {

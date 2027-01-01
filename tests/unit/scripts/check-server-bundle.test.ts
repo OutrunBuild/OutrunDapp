@@ -70,6 +70,16 @@ describe('check-server-bundle', () => {
     expect(result.stderr).toContain('CLAIM_APP_DOMAIN');
   });
 
+  it('fails on R2 credential env names in client chunks', () => {
+    const root = fixture({
+      'r2.js': 'process.env.R2_ACCESS_KEY_ID; process.env.R2_SECRET_ACCESS_KEY;',
+    });
+    const result = run(root);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain('R2_ACCESS_KEY_ID');
+    expect(result.stderr).toContain('R2_SECRET_ACCESS_KEY');
+  });
+
   it('fails on a template literal that evaluates a server env var', () => {
     // The broad `\$\{[^}]*\}` placeholder matcher would erase this expression entirely; the
     // narrowed matcher must not.

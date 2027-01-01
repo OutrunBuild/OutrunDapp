@@ -37,7 +37,7 @@ describe('readSymbolAvailable', () => {
 
 describe('registrationInputsOk (symbol occupancy term)', () => {
   const base = {
-    hasLogo: true,
+    logoUri: 'https://cdn.example.com/token-logos/a.webp',
     name: 'Moon Verse',
     symbol: 'MOON',
     desc: 'A memeverse',
