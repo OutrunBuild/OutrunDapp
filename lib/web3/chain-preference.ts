@@ -1,9 +1,9 @@
 // Last chain the user picked in the header selector, remembered across reloads.
 //
 // The Privy embedded wallet has no chain of its own: every session rebuild starts at
-// the configured `defaultChain` (Sepolia), so without this marker a reload drops
-// the user's Base/Arbitrum choice back to the default. External wallets keep their
-// chain wallet-side and never need this value.
+// the environment's default chain, so without this marker a reload drops the user's
+// pick back to that default. External wallets keep their chain wallet-side and never
+// need this value. Allowed ids come from the active environment manifest.
 import { WALLET_CHAINS } from './wallet-chains';
 
 const KEY = 'outrun:wallet-chain';

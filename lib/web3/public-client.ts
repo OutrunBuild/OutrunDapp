@@ -6,7 +6,7 @@
 import 'server-only';
 
 import { createPublicClient, fallback, http, type PublicClient } from 'viem';
-import { getChainConfig } from './chains';
+import { getChainConfig } from './chains.server';
 import { redactingTransport } from './redact';
 import { healthGatedTransport, shouldThrow } from './rpc-health';
 

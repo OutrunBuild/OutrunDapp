@@ -4,13 +4,13 @@
     {
       "id": "hub-chain",
       "question": "Which chain id is the registration hub, and what is that chain called?",
-      "evidence": "lib/web3/chain-ids.ts:7",
+      "evidence": "environments/testnet/topology.json:4",
       "groups": [["11155111"], ["ethereum sepolia|sepolia"]]
     },
     {
       "id": "testnet-set",
       "question": "Which chain ids make up the active testnet set?",
-      "evidence": "lib/web3/chain-ids.ts:5",
+      "evidence": "environments/testnet/topology.json:3",
       "groups": [["421614"], ["84532"], ["11155111"]]
     },
     {

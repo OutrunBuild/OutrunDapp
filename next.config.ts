@@ -1,4 +1,39 @@
 import type { NextConfig } from 'next';
+import { PHASE_PRODUCTION_BUILD } from 'next/constants';
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+// Build-time guard: the active environment manifest snapshot must exist and its public/server
+// halves must carry one digest (scripts/sync-environment.mjs produces both atomically).
+function assertActiveEnvironmentSnapshot(phase: string): void {
+  const dir = join(process.cwd(), 'environments', 'active');
+  const pub = join(dir, 'public.ts');
+  const srv = join(dir, 'server.ts');
+  if (!existsSync(pub) || !existsSync(srv)) {
+    throw new Error(
+      'environments/active is missing: run scripts/sync-environment.mjs with OUTRUN_ENVIRONMENT',
+    );
+  }
+  const publicSource = readFileSync(pub, 'utf8');
+  const digest = (text: string, file: string) => {
+    const match = /MANIFEST_DIGEST = "([0-9a-f]{64})"/.exec(text);
+    if (!match) throw new Error(`${file} carries no manifest digest`);
+    return match[1];
+  };
+  if (digest(publicSource, pub) !== digest(readFileSync(srv, 'utf8'), srv)) {
+    throw new Error('active public/server environment manifest digest mismatch');
+  }
+  const active = /ACTIVE_ENVIRONMENT = "(mainnet|testnet)"/.exec(publicSource)?.[1];
+  if (!active) throw new Error('active public manifest carries no environment identity');
+  if (phase === PHASE_PRODUCTION_BUILD) {
+    const requested = process.env.OUTRUN_ENVIRONMENT?.trim();
+    if (requested !== active) {
+      throw new Error(
+        `OUTRUN_ENVIRONMENT=${requested ?? '<unset>'} does not match active snapshot ${active}; run scripts/sync-environment.mjs first`,
+      );
+    }
+  }
+}
 
 const API_FALLBACK_CSP =
   "default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; sandbox";
@@ -89,4 +124,7 @@ const nextConfig: NextConfig = {
   },
 };
 
-export default nextConfig;
+export default function config(phase: string): NextConfig {
+  assertActiveEnvironmentSnapshot(phase);
+  return nextConfig;
+}

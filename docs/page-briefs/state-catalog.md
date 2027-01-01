@@ -85,7 +85,7 @@
 | state.action.preparing | 用户操作至确认弹窗就绪 |
 | state.page.navigating | 站内导航进行中 |
 | state.page.result | 页面级结果与后续操作 |
-| state.network.testnet | 测试网环境 |
+| state.network.testnet | 部署环境身份=testnet 的持久标识（构建身份驱动、无切换控件） |
 
 ## Airdrop 页面状态
 

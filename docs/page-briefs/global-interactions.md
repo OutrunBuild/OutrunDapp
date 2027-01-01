@@ -5,15 +5,16 @@
 
 ## 面板清单与规范
 
-### surface.network-mode 主网/测试网模式（当前未实装）
+### 部署环境身份（environment，无切换控件）
 
-- 切换控件不在线上：现行链选择器（surface.chain-selector）固定列**部署链集**（按 `deployments/*.json` 动态，不写死；当前=三测试链），测试网标识持续显示（§5）
-- 模式实装后：生产域名默认只显示三条主网，测试网由显式模式开启；**切换清空当前交易草稿与目标链，禁止跨环境复用签名或报价**（§5）
-- 状态：独立于钱包链（与 state.wallet.wrong-network Wrong network 联动呈现）
+- 环境是**部署实例身份**，不是站内模式：Production 构建 mainnet（apex 域名）；Staging 与 PR Preview 构建 testnet（`testnet.<domain>`）；`OUTRUN_ENVIRONMENT` 缺失/非法时构建失败（§5/§12）
+- 站点不提供主网/测试网切换控件，不跨 origin 共享会话/草稿/签名：测试网与主网是两个 origin，隔离由浏览器 origin + chainId 绑定成立
+- 测试网构建持续显示测试网标识（state.network.testnet）；主网站点不提供测试网入口链接
+- 环境与钱包链独立（不改变 state.wallet.wrong-network 的页面链模型）
 
 ### surface.chain-selector 链选择器（钱包链切换）
 
-- 链集=deployments 动态读取（不写死，当前=三测试链）；切换=切页面链（`usePageChain`，钱包静默跟随），不写 URL、不切数据源（登记于 component-contract.md）；discovery 的 `?chain=` 过滤归该页自有下拉，与本选择器独立；跨链操作（Portfolio BridgeDialog）源/目标链独立于本选择器
+- 链集=当前环境清单 `environments/<env>/network.json` 的链集（不写死；testnet=三测试链，mainnet=三主链）；切换=切页面链（`usePageChain`，钱包静默跟随），不写 URL、不切数据源（登记于 component-contract.md）；discovery 的 `?chain=` 过滤归该页自有下拉，与本选择器独立；跨链操作（Portfolio BridgeDialog）源/目标链独立于本选择器
 - 不渲染面：首页、发现页、推荐页、设计系统页（纯展示/自有链过滤），以及 `/portfolio`（全链页；Bridge From/To、Mint 链芯片、行所在链写操作各自选链）
 - 未部署内容（state.protocol.undeployed）在选择器中禁用+说明
 
@@ -27,7 +28,7 @@
 - **交易状态统一承载=各流程动作弹窗（ActionDialogShell）+ 三步状态条 TxStatus**（无独立交易中心面板；state.transaction.authorizing、交易签名至终态（见状态矩阵）；state.account.enabling 智能账户启用中展开视图以动作弹窗为主承载）：报价冻结→确认→签名→提交→确认→成功/失败；**签名前显示预计 gas（EIP-1559 三档 slow/market/fast，Chainlink nativeUsdFeed 估价）、原生币余额与不足补充入口；余额不足禁止请求 authorization 与签名**（§6.4）
 - 交易卡类型（UI 名）：批量交易（机制：Kernel batch）/ 首次启用+交易（机制：Type-4 带授权列表）/ 跨链发送 / **直签单笔（EOA 免审阅直发钱包——`routeWrite` 按钱包分派：内嵌钱包 Kernel type-4、外部钱包 EIP-5792 `wallet_sendCalls`）**。跨链卡内嵌阶段组件，**按交易类型区分**：纯转账（uAsset/创世积分）=两阶段（发送→到账）；质押类跨链=三阶段（发送→到账→落位，落位=份额到账）；「查看消息详情」=surface.message-details 跨链消息详情
 - 错误模型：嵌套 revert 统一解码到恢复动作（§6.3）；「Swap 失败≠智能账户未启用」（§6.3）
-- 草稿纪律：环境切换清空草稿；拒签保留表单草稿（state.transaction.rejected）
+- 草稿纪律：拒签保留表单草稿（state.transaction.rejected）；环境切换不存在（独立 origin 部署）
 
 ### surface.message-details 跨链消息详情（承载于 surface.transaction-center）
 
@@ -46,7 +47,7 @@
 
 ## 状态承载汇总
 
-state.wallet.disconnected/state.wallet.connecting→surface.wallet-selector；state.wallet.wrong-network→surface.network-mode/surface.chain-selector 联动各页写操作；state.transaction.authorizing、交易签名至终态（见状态矩阵）→surface.transaction-center；跨链三阶段→surface.message-details；state.transaction.rejected→surface.transaction-center 草稿纪律。各页面 rendered-here 状态见各 brief §6；交叉可观察性由 [state-coverage-matrix.md](state-coverage-matrix.md) 统一证明。
+state.wallet.disconnected/state.wallet.connecting→surface.wallet-selector；state.wallet.wrong-network→surface.chain-selector 联动各页写操作；state.transaction.authorizing、交易签名至终态（见状态矩阵）→surface.transaction-center；跨链三阶段→surface.message-details；state.transaction.rejected→surface.transaction-center 草稿纪律。各页面 rendered-here 状态见各 brief §6；交叉可观察性由 [state-coverage-matrix.md](state-coverage-matrix.md) 统一证明。
 
 ### req.page.error-recovery
 
@@ -54,4 +55,4 @@ state.wallet.disconnected/state.wallet.connecting→surface.wallet-selector；st
 
 ## 数据场景
 
-`normal`/`tx-failure`/`user-rejected`/`wrong-network`；交易全状态推进与卡型以各交易流程的实际状态为准；gas 不足拦截=surface.transaction-center 签名前规则（实装验证）；环境切换清空草稿/locale 切换保路径=surface.network-mode/surface.locale-switcher 行为规则（e2e 断言）。
+`normal`/`tx-failure`/`user-rejected`/`wrong-network`；交易全状态推进与卡型以各交易流程的实际状态为准；gas 不足拦截=surface.transaction-center 签名前规则（实装验证）；环境由部署 origin 固定（无站内切换）/locale 切换保路径=部署环境身份/surface.locale-switcher 行为规则（e2e 断言）。

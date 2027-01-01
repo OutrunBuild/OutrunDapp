@@ -100,7 +100,10 @@ describe.skipIf(!seeded)(
 
     beforeAll(async () => {
       const launcher = deployment.MemeverseLauncher;
-      expect(launcher, `deployments/${TEST_CHAIN_ID}.json must carry the launcher`).toBeDefined();
+      expect(
+        launcher,
+        `deployments/testnet/${TEST_CHAIN_ID}.json must carry the launcher`,
+      ).toBeDefined();
       vault = await read<Hex>(launcher as Hex, launcherAbi, 'getYieldVaultByVerseId', [verseId]);
       memecoin = await read<Hex>(vault, yieldVaultAbi, 'asset');
     });

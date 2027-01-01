@@ -1,4 +1,6 @@
 import type { Metadata } from 'next';
+import { notFound } from 'next/navigation';
+import { hasEnvironmentCapability } from '@/lib/web3/environment';
 
 import { FaucetPage } from '@/components/faucet/faucet-page';
 import { getCopy } from '@/components/global/copy';
@@ -15,6 +17,7 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 export default async function LocalizedFaucet() {
+  if (!hasEnvironmentCapability('faucet')) notFound();
   const locale = await getDisplayLocale();
   return <FaucetPage locale={locale} />;
 }

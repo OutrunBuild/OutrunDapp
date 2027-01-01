@@ -9,7 +9,8 @@
 // never a fabricated number, never "available".
 
 import { getPublicClient } from '@/lib/web3/public-client';
-import { getChainConfig, REGISTRATION_HUB_CHAIN_ID } from '@/lib/web3/chains';
+import { getChainConfig } from '@/lib/web3/chains.server';
+import { hubChainId } from '@/lib/web3/environment';
 import type { Hex } from 'viem';
 import { registrationCenterAbi } from '@/lib/web3/abis';
 import {
@@ -17,7 +18,7 @@ import {
   type RegistrationQuoteShape,
 } from '@/lib/web3/registration-message';
 
-const REGISTRATION_HUB = REGISTRATION_HUB_CHAIN_ID;
+const REGISTRATION_HUB = hubChainId();
 
 /** Hub-side fan-out cost (native base units, string-serialized) that `registration()` will
  *  demand as msg.value for this target set (MemeverseRegistrationCenterUpgradeable.sol:248-253,

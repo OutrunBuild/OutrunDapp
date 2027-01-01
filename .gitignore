@@ -107,3 +107,9 @@ subgraph/tests/.bin/
 subgraph/tests/.latest.json
 subgraph/tests/build/
 subgraph/tests/out/
+
+# Generated active environment manifest snapshot (scripts/sync-environment.mjs)
+environments/active/
+
+# Vercel CLI local link state
+.vercel

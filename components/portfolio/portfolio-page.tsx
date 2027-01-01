@@ -96,9 +96,7 @@ export async function PortfolioPage({ locale }: { locale: Locale }) {
     getParticipationRows(),
     getPortfolioVerseHeads(),
   ])
-  const chains = allChains
-    .filter((chain) => chain.env === 'testnet')
-    .map((chain) => ({ chainId: chain.chainId, name: chain.name }))
+  const chains = allChains.map((chain) => ({ chainId: chain.chainId, name: chain.name }))
   const assets: AssetRowView[] = await Promise.all(
     walletAssets.map(async (asset) => ({
       ...asset,

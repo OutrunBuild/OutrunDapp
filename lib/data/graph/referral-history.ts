@@ -1,6 +1,7 @@
 import { formatUnits, isAddress } from 'viem';
 
-import { getChainConfig, type OutrunChainConfig } from '../../web3/chains';
+import { getChainConfig } from '../../web3/chains.server';
+import type { OutrunChainConfig } from '../../web3/chains';
 import { LruMap } from '../lru-map';
 import { createHttpGraphPort, type GraphPort } from './graph-port';
 import { uAssetSymbolEntries } from '../uasset-symbol';

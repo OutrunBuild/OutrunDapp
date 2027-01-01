@@ -6,6 +6,7 @@ import { Compass, Droplets, Gift, Home, PieChart, Users } from 'lucide-react'
 import { ChainSelectorDialog } from './chain-selector-dialog'
 
 import { getChains, getConnectedAccount, type Locale, type ChainInfo } from '@/lib/data/site-data'
+import { hasEnvironmentCapability } from '@/lib/web3/environment'
 
 import { BrandWordmark } from './brand-wordmark'
 import { getCopy } from './copy'
@@ -37,10 +38,10 @@ const navItems = [
   // referral: joins the primary nav in both the sidebar
   // and the mobile bottom bar; the mobile bottom bar renders all available items
   { key: 'referral', href: '/referral', icon: Users, available: true },
-  // faucet: testnet faucet page; sidebar + mobile bottom bar follow all
-  // available items (5 slots)
-  { key: 'faucet', href: '/faucet', icon: Droplets, available: true },
-  { key: 'airdrop', href: '/airdrop', icon: Gift, available: true },
+  // faucet / airdrop are environment capabilities: declared only by environments that
+  // carry the backing surface (testnet today), absent from the mainnet manifest.
+  { key: 'faucet', href: '/faucet', icon: Droplets, available: true, requiresEnvCapability: 'faucet' },
+  { key: 'airdrop', href: '/airdrop', icon: Gift, available: true, requiresEnvCapability: 'airdrop' },
 ] as const
 
 // Portfolio is an account page (a bare login CTA before a wallet is connected): the sidebar and the
@@ -50,7 +51,11 @@ const portfolioNavItem = { key: 'portfolio', href: '/portfolio', icon: PieChart,
 
 // What a nav surface renders: the available entries, plus Portfolio once it is reachable
 function shellNavItems(portfolioReachable: boolean) {
-  const items = navItems.filter((item) => item.available)
+  const items = navItems.filter((item) => {
+    if (!item.available) return false
+    const capability = 'requiresEnvCapability' in item ? item.requiresEnvCapability : null
+    return capability == null || hasEnvironmentCapability(capability)
+  })
   return portfolioReachable ? [...items, portfolioNavItem] : items
 }
 
@@ -212,8 +217,8 @@ export async function OutrunShell({
   children,
 }: ShellProps) {
   const copy = getCopy(locale)
-  // View-chain selector exposes only the 3 testnets (no mainnet options).
-  const chains = (await getChains()).filter((c) => c.env === 'testnet')
+  // Active environment manifest is the only chain source (testnet or mainnet build).
+  const chains = await getChains()
 
   if (current === 'home') {
     return (

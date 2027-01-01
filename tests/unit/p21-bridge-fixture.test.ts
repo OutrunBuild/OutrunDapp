@@ -21,10 +21,10 @@ const ANVIL_DEV_KEY_0 =
 
 function deployedUeth(chainId: number): string {
   const raw = JSON.parse(
-    readFileSync(resolve(process.cwd(), 'deployments', `${chainId}.json`), 'utf8'),
+    readFileSync(resolve(process.cwd(), 'deployments', 'testnet', `${chainId}.json`), 'utf8'),
   ) as { contracts: Record<string, string> };
   const address = raw.contracts['UAsset.UETH'];
-  expect(address, `deployments/${chainId}.json declares UAsset.UETH`).toBeDefined();
+  expect(address, `deployments/testnet/${chainId}.json declares UAsset.UETH`).toBeDefined();
   return address;
 }
 
@@ -44,7 +44,7 @@ describe('bridge-transfer-fixture identities', () => {
     for (const chainId of TESTNET_CHAINS) {
       expect(
         UASSET_UETH.toLowerCase(),
-        `fixture UASSET_UETH vs deployments/${chainId}.json UAsset.UETH`,
+        `fixture UASSET_UETH vs deployments/testnet/${chainId}.json UAsset.UETH`,
       ).toBe(deployedUeth(chainId).toLowerCase());
     }
   });

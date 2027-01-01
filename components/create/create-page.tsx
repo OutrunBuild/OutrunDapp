@@ -14,9 +14,8 @@ import {
 
 export async function CreatePage({ locale }: { locale: Locale }) {
   const [displayAccount, assets] = await Promise.all([getDisplayAccount(), getAssets()])
-  // Launch offers the deployed testnets — the same three chains the header chain selector
-  // lists; the undeployed mainnets are structurally unlaunchable (lib/web3/chains.ts)
-  const chains = (await getChains()).filter((chain) => chain.env === 'testnet')
+  // Launch offers the active environment's chains — the same set the header selector lists.
+  const chains = await getChains()
   const config = await getCreateConfig()
   const occupiedSymbols = await getOccupiedSymbols()
   const copy = getCopy(locale)
@@ -37,9 +36,9 @@ export async function CreatePage({ locale }: { locale: Locale }) {
         locale={locale}
         assets={assets}
         chains={chains}
-        /* Full six-chain list (incl. testnet stand-ins): the quote looks up the origin chain's
-           native symbol by the wallet's connected chain */
-        walletChains={await getChains()}
+        /* Active-environment chain list: the quote looks up the origin chain's native symbol
+           by the wallet's connected chain */
+        walletChains={chains}
         config={config}
         occupiedSymbols={occupiedSymbols}
       />

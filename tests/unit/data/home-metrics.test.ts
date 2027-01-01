@@ -36,10 +36,10 @@ const priceMock = vi.hoisted(() => ({ readNativeUsdPrice: vi.fn(async () => 3000
 vi.mock('@/lib/web3/native-price', () => priceMock);
 
 const E = 10n ** 18n;
-// Follow deployments/421614.json so fixtures never drift from the deployed addresses.
+// Follow deployments/testnet/421614.json so fixtures never drift from the deployed addresses.
 const UASSET = (() => {
   const contracts = JSON.parse(
-    readFileSync(new URL('../../../deployments/421614.json', import.meta.url), 'utf8'),
+    readFileSync(new URL('../../../deployments/testnet/421614.json', import.meta.url), 'utf8'),
   ).contracts as Record<string, string>;
   return {
     UETH: contracts['UAsset.UETH'],

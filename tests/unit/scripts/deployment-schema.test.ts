@@ -11,9 +11,13 @@ import { chainConfigSchema } from '../../../scripts/deployment-schema.mjs';
 const ROOT = resolve(fileURLToPath(new URL('../../..', import.meta.url)));
 
 describe('chainConfigSchema nativeUsdFeed coverage', () => {
-  const sepolia = JSON.parse(readFileSync(join(ROOT, 'deployments', '11155111.json'), 'utf8'));
-  const arbitrum = JSON.parse(readFileSync(join(ROOT, 'deployments', '421614.json'), 'utf8'));
-  const base = JSON.parse(readFileSync(join(ROOT, 'deployments', '84532.json'), 'utf8'));
+  const sepolia = JSON.parse(
+    readFileSync(join(ROOT, 'deployments', 'testnet', '11155111.json'), 'utf8'),
+  );
+  const arbitrum = JSON.parse(
+    readFileSync(join(ROOT, 'deployments', 'testnet', '421614.json'), 'utf8'),
+  );
+  const base = JSON.parse(readFileSync(join(ROOT, 'deployments', 'testnet', '84532.json'), 'utf8'));
 
   it('keeps nativeUsdFeed on chains that declare a feed and accepts its absence on Base', () => {
     expect(sepolia.nativeUsdFeed).toBeTruthy();

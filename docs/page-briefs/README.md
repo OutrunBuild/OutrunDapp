@@ -28,7 +28,7 @@
 |---|---|
 | 页面路由 ×8 | `/`、`/memeverse/explore`、`/memeverse/launch`、`/memeverse/[verseId]`（单页五标签 liquidity/pol/vault/dao/claim）、`/portfolio`、`/referral`、`/faucet`、`/airdrop` |
 | 内部工具页 ×1 | `/design-system`（不进导航，e2e 基线承载页） |
-| 全局交互面 ×1 | 主网/测试网、链选择器（钱包链切换）、钱包选择器、交易中心、跨链消息详情、通知中心（当前不提供）、locale 切换 |
+| 全局交互面 ×1 | 部署环境身份（由部署 origin 决定，无站内切换）、链选择器（钱包链切换）、钱包选择器、交易中心、跨链消息详情、通知中心（当前不提供）、locale 切换 |
 | 嵌入型资产动线 ×4 | surface.genesis-stake 创世质押铸 uAsset · surface.psm PSM 面值兑换 · surface.usr USR 储蓄 · surface.cdp CDP 仓位管理与债务赎回 |
 
 ## 文档地图

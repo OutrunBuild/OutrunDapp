@@ -3,7 +3,7 @@
 // ① manifest.json passes the Zod schema; ② every contracts/abi/<abiVersion>/*.json hashes to the
 // sha256 registered in the manifest (and vice versa — no unregistered ABI files);
 // ③ all addresses in both artifact kinds are exact EIP-55 (via schema helpers);
-// ④ deployments/{chainId}.json cross-checks against the manifest (addresses, deployment
+// ④ deployments/<env>/{chainId}.json cross-checks against the manifest (addresses, deployment
 // blocks, abiVersion, kernel codehash, implementation codehashes);
 // ⑤ no plaintext API-key patterns in manifest/deployments;
 // ⑥ subgraph manifests' handlers are exported by their mapping sources;
@@ -32,6 +32,16 @@ import { chainConfigSchema, CURRENT_ABI_VERSION, manifestSchema } from './deploy
 const REPO = fileURLToPath(new URL('.', import.meta.url)) + '../';
 const problems = [];
 const fail = (msg) => problems.push(msg);
+
+function deploymentPath(chainId) {
+  const matches = ['testnet', 'mainnet']
+    .map((env) => `deployments/${env}/${chainId}.json`)
+    .filter((rel) => existsSync(join(REPO, rel)));
+  if (matches.length > 1) {
+    fail(`deployments: chain ${chainId} appears in multiple environments`);
+  }
+  return matches[0] ?? null;
+}
 
 // The release directory is a property of the artifact set, not of this script: read the
 // manifest from the current release and locate its ABI directory from the version it declares.
@@ -64,19 +74,23 @@ for (const name of Object.keys(registered)) {
 // ③ addresses in manifest are covered by the schema (exact EIP-55 refine); deployments next.
 const chainIds = mParse.success ? Object.keys(manifest.chains) : [];
 for (const chainId of chainIds) {
-  const file = join(REPO, 'deployments', `${chainId}.json`);
+  const rel = deploymentPath(chainId);
+  if (!rel) {
+    fail(`deployments/<env>/${chainId}.json missing`);
+    continue;
+  }
   let config;
   try {
-    config = JSON.parse(readFileSync(file, 'utf8'));
+    config = JSON.parse(readFileSync(join(REPO, rel), 'utf8'));
   } catch {
-    fail(`deployments/${chainId}.json missing or unparsable`);
+    fail(`${rel} missing or unparsable`);
     continue;
   }
   // ① (deployments side) + ③ exact EIP-55 via schema refine
   const cParse = chainConfigSchema.safeParse(config);
   if (!cParse.success) {
     fail(
-      `deployments/${chainId}.json schema: ${cParse.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ')}`,
+      `${rel} schema: ${cParse.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ')}`,
     );
     continue;
   }
@@ -147,7 +161,7 @@ for (const chainId of chainIds) {
 // ⑤ plaintext key patterns (alchemy v2/infura v3 hex keys) anywhere in the artifacts
 for (const file of [
   `contracts/abi/${manifest.abiVersion}/manifest.json`,
-  ...chainIds.map((c) => `deployments/${c}.json`),
+  ...chainIds.map((c) => deploymentPath(c)).filter(Boolean),
 ]) {
   const text = readFileSync(join(REPO, file), 'utf8');
   if (/\/v2\/[0-9a-f]{32}/.test(text) || /\/v3\/[0-9a-f]{32}/.test(text))

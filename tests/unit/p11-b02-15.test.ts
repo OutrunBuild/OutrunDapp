@@ -11,7 +11,9 @@ import { fileURLToPath } from 'node:url';
 import { getAddress } from 'viem';
 
 const repo = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
-const deployment = JSON.parse(readFileSync(join(repo, 'deployments/11155111.json'), 'utf8'));
+const deployment = JSON.parse(
+  readFileSync(join(repo, 'deployments/testnet/11155111.json'), 'utf8'),
+);
 
 process.env.ALCHEMY_KEY_ETHEREUM_SEPOLIA ??= 'test-key';
 process.env.INFURA_KEY_ETHEREUM_SEPOLIA ??= 'test-key';

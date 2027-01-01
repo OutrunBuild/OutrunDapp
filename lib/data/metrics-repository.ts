@@ -1026,8 +1026,8 @@ export function createMetricsRepository(deps: MetricsRepositoryDeps): MetricsRep
 
   async function expectedChains(): Promise<readonly number[]> {
     if (deps.expectedChainIds) return deps.expectedChainIds;
-    const { TESTNET_CHAIN_IDS } = await import('@/lib/web3/chains');
-    return TESTNET_CHAIN_IDS;
+    const { activeChainIds } = await import('@/lib/web3/environment');
+    return activeChainIds();
   }
 
   /** Worker liveness: a stopped heartbeat past the hard-stale window means the derived index is

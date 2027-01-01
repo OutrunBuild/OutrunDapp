@@ -248,14 +248,14 @@
       "id": "surface.global",
       "kind": "global-surface",
       "path": null,
-      "responsibility": "全局交互面（非 URL 路由）：主网/测试网模式、链选择器（页面链切换，钱包静默跟随；信息页隐藏）、钱包选择器、交易中心、跨链消息详情、通知中心（当前不提供）、中英文切换",
+      "responsibility": "全局交互面（非 URL 路由）：部署环境身份（由 origin/构建身份决定，无站内切换）、链选择器（页面链切换，钱包静默跟随；信息页隐藏）、钱包选择器、交易中心、跨链消息详情、通知中心（当前不提供）、中英文切换",
       "dynamicParams": [],
       "sources": [
         "docs/architecture.md#2",
         "docs/architecture.md#5",
         "docs/architecture.md#7"
       ],
-      "note": "草稿清空、错误网络禁写、用户动作触发弹窗；不得伪装成额外路由；不得写死地址/ABI",
+      "note": "错误网络禁写、用户动作触发弹窗；环境切换不存在（独立 origin）；不得伪装成额外路由；不得写死地址/ABI",
       "spec": "global-interactions.md"
     },
     {

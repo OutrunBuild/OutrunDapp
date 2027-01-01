@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 
 import { buildGraphRepository } from '../../../lib/data/graph/graph-repository';
 import type { GraphPort } from '../../../lib/data/graph/graph-port';
-import { resolveOutrunChain } from '../../../lib/web3/chains';
+import { resolveOutrunChain } from '../../../lib/web3/chains.server';
 import { poolFeeApr7d } from '../../../lib/data/onchain-source';
 
 const ENV = {

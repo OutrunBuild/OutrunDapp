@@ -3,7 +3,7 @@
 // registered, and an unreadable chain must degrade to "not yet" rather than a fabricated true.
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import sepoliaDeploy from '../../../deployments/11155111.json';
+import sepoliaDeploy from '../../../deployments/testnet/11155111.json';
 
 const chainState = vi.hoisted(() => ({
   read: vi.fn(async (_args: unknown): Promise<unknown> => 0n),
@@ -15,8 +15,8 @@ vi.mock('@/lib/web3/public-client', () => ({
     chainState.deployed.has(chainId) ? { readContract: chainState.read } : null,
 }));
 
-vi.mock('@/lib/web3/chains', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@/lib/web3/chains')>();
+vi.mock('@/lib/web3/chains.server', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/web3/chains.server')>();
   return {
     ...actual,
     getChainConfig: (chainId: number) =>
@@ -106,12 +106,12 @@ describe('readRegistrationSpread', () => {
       true,
       true,
       true,
-      true,
-      true,
-      true,
+      false,
+      false,
+      false,
       false,
     ]);
-    expect(chainState.read).toHaveBeenCalledTimes(6);
+    expect(chainState.read).toHaveBeenCalledTimes(3);
   });
 
   it('caches a landed chain on the 30s config tier and retries unlanded chains', async () => {

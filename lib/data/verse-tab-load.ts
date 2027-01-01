@@ -22,7 +22,7 @@ import {
   type VerseTrade,
 } from '@/lib/data/site-data';
 
-import { TESTNET_CHAIN_IDS } from '@/lib/web3/chains';
+import { activeChainIds } from '@/lib/web3/environment';
 import { parseVerseIdParam } from '@/lib/web3/verse-id';
 
 export type VerseTabKey = 'liquidity' | 'pol' | 'vault' | 'dao' | 'claim';
@@ -58,8 +58,7 @@ export function parseVerseTabRequest(value: unknown): VerseTabRequest | null {
   if (digits == null) return null;
   const verseId = digits.replace(/^0+(?=\d)/, '');
   const { chainId, stage } = record;
-  if (typeof chainId !== 'number' || !(TESTNET_CHAIN_IDS as readonly number[]).includes(chainId))
-    return null;
+  if (typeof chainId !== 'number' || !activeChainIds().includes(chainId)) return null;
   if (stage !== undefined && stage !== 'locked' && stage !== 'unlocked') return null;
   if (record.locale !== 'en' && record.locale !== 'zh') return null;
   let initialView: 'withdraw' | undefined;

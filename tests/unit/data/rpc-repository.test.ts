@@ -6,7 +6,8 @@
 import { describe, expect, it } from 'vitest';
 import { isAddress } from 'viem';
 import { buildRpcRepository } from '../../../lib/data/repository';
-import { REGISTRATION_HUB_CHAIN_ID, resolveOutrunChain } from '../../../lib/web3/chains';
+import { hubChainId } from '../../../lib/web3/environment';
+import { resolveOutrunChain } from '../../../lib/web3/chains.server';
 import type {
   ContractCallSpec,
   ContractLogSpec,
@@ -298,7 +299,7 @@ describe('surface.referral referral snapshot', () => {
 describe('surface.launch registration preview', () => {
   it('routes the symbol gate to the registration hub chain', async () => {
     const { repo, port } = setup();
-    const p = port(REGISTRATION_HUB_CHAIN_ID); // the hub testnet carrying MemeverseRegistrationCenter
+    const p = port(hubChainId()); // the hub testnet carrying MemeverseRegistrationCenter
     p.enqueue('previewRegistration', true);
     p.enqueue('minDurationDays', 3n);
     p.enqueue('maxDurationDays', 30n);
@@ -306,7 +307,7 @@ describe('surface.launch registration preview', () => {
     expect(r).toEqual({
       status: 'ok',
       data: {
-        hubChainId: REGISTRATION_HUB_CHAIN_ID,
+        hubChainId: hubChainId(),
         symbolAvailable: true,
         minDurationDays: 3,
         maxDurationDays: 30,
@@ -472,7 +473,7 @@ describe('structured unavailable states (never throws, never falls back)', () =>
     const { repo, port } = setup();
     port(1); // port provisioned, but chain 1 resolves structurally undeployed
     const r = await repo.getFaucetStatus(1, USER);
-    expect(r).toMatchObject({ status: 'unavailable', reason: 'undeployed' });
+    expect(r).toMatchObject({ status: 'unavailable', reason: 'not-configured' });
   });
 
   it('rpc-error when the transport fails', async () => {
@@ -571,7 +572,7 @@ describe('getStakeSources (family binding + preview degradation)', () => {
   it('keeps only the requested family and nulls a failed preview leg', async () => {
     const { repo, port } = setup();
     const p = port(11155111);
-    // deployment order in deployments/11155111.json: UETH, UUSD, aUSDC, sUSDS
+    // deployment order in deployments/testnet/11155111.json: UETH, UUSD, aUSDC, sUSDS
     p.enqueue('uAsset', UETH, UUSD, UUSD, UUSD);
     p.enqueue('SY', SY_UETH, SY_UUSD, SY_AUSDC, SY_SUSDS);
     // kept sources in deployment order: UUSD, aUSDC, sUSDS (the UETH-family row is filtered out)

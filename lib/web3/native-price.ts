@@ -1,6 +1,6 @@
 // Chainlink native/USD read for the in-app gas control.
 // Client-side through the wallet provider (no RPC keys on the client path, §14); the
-// feed address is a deployment-manifest fact (deployments/{chainId}.json -> nativeUsdFeed).
+// feed address is a deployment-manifest fact (deployments/<env>/{chainId}.json -> nativeUsdFeed).
 // Staleness is enforced here, not in the UI: a stale or non-positive round reads as
 // "no price" and the USD line simply does not render.
 import { parseAbi, type Hex, type PublicClient } from 'viem';

@@ -7,11 +7,11 @@ import {
   normalizeCandleLimit,
 } from '@/lib/data/candle-repository';
 import type { CandleGranularity } from '@/lib/data/domain';
-import { TESTNET_CHAIN_IDS } from '@/lib/web3/chain-ids';
+import { activeChainIds } from '@/lib/web3/environment';
 
 export const dynamic = 'force-dynamic';
 
-const ALLOWED_CHAINS = new Set<number>(TESTNET_CHAIN_IDS);
+const ALLOWED_CHAINS = new Set<number>(activeChainIds());
 const UINT_RE = /^\d+$/;
 
 function parseOptionalPositiveInt(raw: string | null): number | undefined | null {

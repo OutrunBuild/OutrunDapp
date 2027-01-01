@@ -58,15 +58,16 @@ import { cachedSwr } from '@/lib/data/swr-cache';
 import { uAssetSymbolEntries } from '@/lib/data/uasset-symbol';
 import { canonicalViewOf } from '@/lib/data/canonical-view';
 import { LruMap } from '@/lib/data/lru-map';
+import { executionChainId, type EnvLookup } from '@/lib/web3/chains';
+import { getChainConfig, resolveOutrunChain } from '@/lib/web3/chains.server';
 import {
-  CHAIN_IDS,
-  MAINNET_CHAIN_IDS,
-  REGISTRATION_HUB_CHAIN_ID,
-  executionChainId,
-  getChainConfig,
-  resolveOutrunChain,
-  type EnvLookup,
-} from '@/lib/web3/chains';
+  activeChainIds,
+  activeEnvironment,
+  browserGraphOrigins,
+  hubChainId,
+  PUBLIC_MANIFEST,
+} from '@/lib/web3/environment';
+import { viemChainForId } from '@/lib/web3/viem-chains';
 import { getPublicClient } from '@/lib/web3/public-client';
 import { verseIdFromDetail } from '@/lib/web3/verse-id';
 import { readNativeUsdPrice } from '@/lib/web3/native-price';
@@ -92,10 +93,8 @@ export { PROTECTION_WINDOW_MS };
 
 const rpc = () => getOnchainRepository();
 const graph = () => getGraphRepository();
-const TESTNETS = (CHAIN_IDS as readonly number[]).filter(
-  (id) => !(MAINNET_CHAIN_IDS as readonly number[]).includes(id),
-);
-const REGISTRATION_HUB = REGISTRATION_HUB_CHAIN_ID;
+const TESTNETS = activeChainIds();
+const REGISTRATION_HUB = hubChainId();
 const E18 = 1e18;
 /** Date's representable range is ±8.64e15 ms. A graph row outside it is dirty data and
  *  toISOString() would throw out of the row projection (one bad row killing the whole
@@ -360,7 +359,11 @@ function deployedAssets(): Asset[] {
       if (!key.startsWith('UAsset.')) continue;
       const symbol = key.slice('UAsset.'.length);
       if (!bySymbol.has(symbol)) {
-        bySymbol.set(symbol, { id: addr, symbol, sourceRef: `deployments/${chainId}.json#${key}` });
+        bySymbol.set(symbol, {
+          id: addr,
+          symbol,
+          sourceRef: `deployments/${activeEnvironment}/${chainId}.json#${key}`,
+        });
       }
     }
   }
@@ -2324,18 +2327,46 @@ export async function getAssets(): Promise<Asset[]> {
   return deployedAssets();
 }
 
-export async function getChains(): Promise<ChainInfo[]> {
-  return CHAIN_IDS.map((chainId) => {
+/** Browser-readable public graph endpoints for the given chains: only an endpoint whose origin
+ *  the active environment manifest explicitly allows reaches the browser (gateway URLs stay
+ *  server-only and resolve to null). */
+export function getBrowserGraphEndpoints(
+  chainIds: readonly number[],
+): Record<number, string | null> {
+  const allowed = browserGraphOrigins();
+  const endpoints: Record<number, string | null> = {};
+  for (const chainId of chainIds) {
     const resolved = getChainConfig(chainId);
-    const config = resolved.status === 'ok' ? resolved.config : null;
+    const endpoint = resolved.status === 'ok' ? resolved.config.subgraphEndpoint : null;
+    let parsed: URL | null = null;
+    try {
+      parsed = endpoint ? new URL(endpoint) : null;
+    } catch {
+      parsed = null;
+    }
+    endpoints[chainId] =
+      parsed &&
+      allowed.includes(parsed.origin) &&
+      parsed.username === '' &&
+      parsed.password === '' &&
+      parsed.search === '' &&
+      parsed.hash === ''
+        ? endpoint
+        : null;
+  }
+  return endpoints;
+}
+
+export async function getChains(): Promise<ChainInfo[]> {
+  return activeChainIds().map((chainId) => {
+    const chain = PUBLIC_MANIFEST.chains[String(chainId)];
+    const viemChain = viemChainForId(chainId);
     return {
       chainId,
-      name: config?.viemChain.name ?? String(chainId),
-      env: (MAINNET_CHAIN_IDS as readonly number[]).includes(chainId)
-        ? ('mainnet' as const)
-        : ('testnet' as const),
-      nativeSymbol: config?.viemChain.nativeCurrency.symbol ?? '',
-      sourceRef: 'lib/web3/chains.ts',
+      name: viemChain?.name ?? String(chainId),
+      env: chain?.environment ?? activeEnvironment,
+      nativeSymbol: viemChain?.nativeCurrency.symbol ?? '',
+      sourceRef: 'lib/web3/environment.ts',
     };
   });
 }
@@ -2457,7 +2488,11 @@ function contractAsset(key: string, execChainId?: number): Asset | null {
       // term "SYM(Credit)" — a bare family symbol would collide with the uAsset in the
       // credit route's balance lookups (walletBalances is keyed by symbol)
       const symbol = key.startsWith('GenesisCredit.') ? `${family}(Credit)` : family;
-      return { id: addr, symbol, sourceRef: `deployments/${chainId}.json#${key}` };
+      return {
+        id: addr,
+        symbol,
+        sourceRef: `deployments/${activeEnvironment}/${chainId}.json#${key}`,
+      };
     }
   }
   return null;

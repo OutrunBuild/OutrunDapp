@@ -11,7 +11,8 @@
 // with no degraded/stale marker anywhere in the payload. The indexed-vs-target comparison that
 // can delay a read lives only in the post-write freshness gate (write-refresh-core), never on
 // the aggregate read path: an unreadable index head does not take aggregates down with it.
-import { getChainConfig, type ResolvedChain } from '../../web3/chains';
+import { getChainConfig } from '../../web3/chains.server';
+import type { ResolvedChain } from '../../web3/chains';
 import type { DataResult } from '../repository';
 import { createHttpGraphPort, type GraphPort } from './graph-port';
 import { readSeed, writeSeed, deleteSeedsMatching } from '../persisted-swr';

@@ -7,6 +7,7 @@ import { z } from 'zod';
 import { serverDsn } from '../monitoring/csp-report';
 import { scrubText } from '../monitoring/sanitize-event';
 import { isEvmAddress } from '@/lib/web3/evm-address';
+import { activeEnvironment } from '@/lib/web3/environment';
 
 import {
   airdropAccountSchema,
@@ -104,11 +105,14 @@ export function loadAirdropServerEnv(): ServerEnv {
   const baseUrl = process.env.CLAIM_API_URL?.trim() ?? '';
   const token = process.env.CLAIM_API_TOKEN?.trim() ?? '';
   const appDomain = process.env.CLAIM_APP_DOMAIN?.trim() ?? '';
-  const environmentRaw = process.env.CLAIM_ENVIRONMENT?.trim() || 'testnet';
+  const environmentRaw = process.env.CLAIM_ENVIRONMENT?.trim() ?? '';
   if (baseUrl.length === 0 || token.length === 0 || appDomain.length === 0) {
     throw configMismatch('Claim service is not configured');
   }
-  if (environmentRaw !== 'testnet') {
+  if (environmentRaw.length === 0) {
+    throw configMismatch('Claim service environment is not configured');
+  }
+  if (environmentRaw !== 'testnet' || activeEnvironment !== 'testnet') {
     throw configMismatch('Claim service environment is invalid');
   }
   let parsed: URL;
