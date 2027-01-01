@@ -28,6 +28,9 @@ const FORBIDDEN_MARKERS = [
   'CLAIM_API_URL',
   'CLAIM_API_TOKEN',
   'CLAIM_APP_DOMAIN',
+  // R2 object-store credentials stay server-only (lib/storage/r2-logo-store.ts reads them).
+  'R2_ACCESS_KEY_ID',
+  'R2_SECRET_ACCESS_KEY',
 ];
 
 /** Bundle text files only: images/fonts are binary and cannot carry an env name meaningfully. */

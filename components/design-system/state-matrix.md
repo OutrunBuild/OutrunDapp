@@ -57,7 +57,7 @@
 | `/` | state.wallet.disconnected/state.account.external-eoa/state.account.delegated · state.data.loading/state.page.navigating/state.data.empty/state.data.error · state.network.testnet |
 | 404（`app/not-found.tsx`） | state.page.navigating（返回首页 CTA） |
 | `/memeverse/explore` | state.wallet.disconnected · state.data.loading/state.page.navigating/state.data.empty/state.data.error/state.data.index-lag · state.data.index-unavailable · 搜索空结果 |
-| `/memeverse/launch` | 表单校验态 · state.transaction.authorizing/state.transaction.simulating · state.protocol.paused（暂停期创建禁用） · state.page.navigating（注册进度弹窗的查看跳转） |
+| `/memeverse/launch` | 表单校验态 · state.create.logo-uploading/state.create.logo-uploaded/state.create.logo-upload-failed（裁剪→上传 R2→返回 uri，上传中/失败时 Launch 禁用，失败可重试） · state.transaction.authorizing/state.transaction.simulating · state.protocol.paused（暂停期创建禁用） · state.page.navigating（注册进度弹窗的查看跳转） |
 | `/memeverse/[verseId]` | VerseStage 四态 · 领取矩阵 · state.account.delegated 前置 · state.protocol.paused/state.protocol.undeployed · state.data.error（数据源全链不可读→路由 error 面，component-contract §49） · state.page.navigating（交易成功弹窗的后续链接） |
 | `/memeverse/[verseId]`（liquidity tab） | 交易与签名全流程（动态费率分解）· state.account.external-eoa 升级引导 · state.protocol.undeployed · 池卡 池/我的 双面切换（未连接/未落定/零仓=无切换钮恒池面；我的面估值腿独立降级，component-contract §47） |
 | `/memeverse/[verseId]`（pol tab） | state.transaction.authorizing/state.transaction.simulating/state.transaction.signing（会话包裹）· state.data.empty/state.data.index-lag |

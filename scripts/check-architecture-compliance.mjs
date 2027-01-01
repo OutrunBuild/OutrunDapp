@@ -62,6 +62,9 @@ const ALLOWLIST = {
     'lightweight-charts': '5.4.0',
     // logo crop station (Launch form): headless interactive crop, no styling opinions of its own
     'react-easy-crop': '6.2.5',
+    // token-logo upload relay (app/api/upload/logo): AWS SigV4 signer for the R2 PutObject call,
+    // no aws-sdk client tree; aws4fetch alone (~65KB) signs and dispatches one fetch
+    aws4fetch: '1.0.20',
     // web3 runtime (viem 2.58.14 satisfies @privy-io/wagmi 4.0.20 peer ^2.57.8)
     wagmi: '3.7.12',
     viem: '2.58.14',

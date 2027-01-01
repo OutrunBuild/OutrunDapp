@@ -85,6 +85,7 @@ import {
   REGISTRATION_VALUE_HEADROOM_NUM,
   type RegistrationQuoteShape,
 } from '@/lib/web3/registration-message'
+import { uploadLogoBlob } from '@/lib/storage/logo'
 import { createPublicClient, custom, type Chain, type Hex } from 'viem'
 
 const LogoCropDialog = dynamic(
@@ -165,13 +166,15 @@ export function fill(template: string, values: Record<string, string>) {
   return template.replace(/\{(\w+)\}/g, (match, key: string) => values[key] ?? match)
 }
 
-/** Registration `uri` payload. The contract rejects an empty one (InvalidLength, verified on the
- *  deployed hub) but treats it as opaque external info (source.memeverse.registration: written back via
- *  setExternalInfo) — no uploader exists yet, so a deterministic per-symbol placeholder rides
- *  until the metadata scheme is decided. */
-export function registrationUri(symbol: string): string {
-  return `urn:outrun:verse:${symbol.trim()}`
-}
+/** Token-logo upload sub-state (§state-matrix): a crop confirm kicks the relay; the returned
+ *  HTTPS URL is the registration `uri` that rides on-chain. `failed` keeps the cropped blob so
+ *  the retry button re-POSTs it without re-opening the picker; a new pick aborts the in-flight
+ *  upload and owns the state from there. */
+type LogoUploadState =
+  | { kind: 'idle' }
+  | { kind: 'uploading' }
+  | { kind: 'success'; uri: string }
+  | { kind: 'failed' }
 
 /** Live read handle for the governance exec chain. Client chain reads ride the active wallet
  *  provider (§2.3) — client chain configs carry no RPC endpoints — so the fee quote and the
@@ -262,6 +265,7 @@ function buildRegistrationShape(input: {
   name: string
   symbol: string
   desc: string
+  uri: string
   website: string
   xHandle: string
   discord: string
@@ -273,7 +277,7 @@ function buildRegistrationShape(input: {
   return {
     name: input.name.trim(),
     symbol: input.symbol.trim(),
-    uri: registrationUri(input.symbol),
+    uri: input.uri,
     desc: input.desc.trim(),
     communities: buildCommunities(input.website, input.xHandle, input.discord, input.telegram),
     omnichainIds: input.omnichainIds,
@@ -340,10 +344,11 @@ export function communitiesInputsOk(
   )
 }
 
-/** Submit-time registration gate: trimmed identity fields, byte limits, symbol occupancy and
- *  the duration window (the same predicate the CTA and the submit handler read). */
+/** Submit-time registration gate: a persisted token-logo uri, trimmed identity fields, byte
+ *  limits, symbol occupancy and the duration window (the same predicate the CTA and the submit
+ *  handler read). */
 export function registrationInputsOk(input: {
-  hasLogo: boolean
+  logoUri: string | null
   name: string
   symbol: string
   desc: string
@@ -356,7 +361,7 @@ export function registrationInputsOk(input: {
   config: { minDurationDays: number; maxDurationDays: number } | null
 }): boolean {
   return (
-    input.hasLogo &&
+    input.logoUri != null &&
     input.name.length >= 1 &&
     byteLength(input.name) <= NAME_SYMBOL_MAX_BYTES &&
     input.symbol.length >= 1 &&
@@ -481,6 +486,16 @@ export function CreateForm({
     imageUrl: string
   } | null>(null)
   const logoCropRef = useRef<{ source: LogoCropSource; imageUrl: string } | null>(null)
+  // The cropped preview (object URL) is independent from the persisted uri: the preview can show
+  // while the upload is in flight or has failed. logoBlobRef holds the last cropped blob so the
+  // failed state can retry without re-opening the picker.
+  const [logoUpload, setLogoUpload] = useState<LogoUploadState>({ kind: 'idle' })
+  const logoBlobRef = useRef<Blob | null>(null)
+  const logoUploadAbortRef = useRef<AbortController | null>(null)
+  const logoUri = logoUpload.kind === 'success' ? logoUpload.uri : null
+  // Crop confirmed but no uri persisted yet (in flight or failed): Launch stays parked until the
+  // success state lands; the failure surface owns the retry action.
+  const logoUploadPending = logoUpload.kind === 'uploading' || logoUpload.kind === 'failed'
   const [name, setName] = useState('')
   const [symbol, setSymbol] = useState('')
   const [desc, setDesc] = useState('')
@@ -560,6 +575,7 @@ export function CreateForm({
   // and no-ops — every other path releases through clearLogoCrop
   useEffect(
     () => () => {
+      logoUploadAbortRef.current?.abort()
       const crop = logoCropRef.current
       if (crop) {
         URL.revokeObjectURL(crop.imageUrl)
@@ -587,6 +603,8 @@ export function CreateForm({
   const numericDuration = Number(duration || 0)
 
   const logoInvalid = invalid && logoUrl == null
+  const logoFieldInvalid =
+    logoInvalid || logoReject != null || logoUpload.kind === 'failed'
   const nameInvalid =
     nameBytes > NAME_SYMBOL_MAX_BYTES || ((nameTouched || invalid) && nameBytes < 1)
   // Occupancy is judged on the raw value: value-driven like the byte limit, reported during typing;
@@ -680,9 +698,10 @@ export function CreateForm({
   // One predicate for both launch-gate halves: the submit button's disabled state and
   // startLaunch's first-line guard must not drift apart (a diverged pair leaves either a
   // dead button or a click that silently no-ops). tx.active keeps the button parked while a
-  // write is staged/running/holding a terminal state, until a dialog close resets the flow.
+  // write is staged/running/holding a terminal state, until a dialog close resets the flow;
+  // logoUploadPending parks it from crop confirm until the persisted uri lands.
   const executionReady = quoteOnSubmitChain && govChainOption != null
-  const launchGated = !executionReady || resolving || tx.active
+  const launchGated = !executionReady || resolving || tx.active || logoUploadPending
   // The click's chain reads up to the review card: Launch says it is preparing while they run.
   const launchBusy = arming || resolving || confirm.preparing
   // Wallet parked on a chain without a venue (mainnet, or an undeployed table): the fee block is
@@ -731,6 +750,7 @@ export function CreateForm({
           name,
           symbol,
           desc,
+          uri: logoUri ?? '',
           website,
           xHandle,
           discord,
@@ -795,6 +815,7 @@ export function CreateForm({
     telegram,
     fast,
     numericDuration,
+    logoUri,
   ])
 
   // Live symbol occupancy (page brief: symbol 占用校验=RPC 实时防抖): re-probe the hub whenever the
@@ -843,9 +864,9 @@ export function CreateForm({
       !arming &&
       !confirm.preparing &&
       !confirm.open &&
-      logoUrl != null &&
+      logoUri != null &&
       registrationInputsOk({
-        hasLogo: logoUrl != null,
+        logoUri,
         name: name.trim(),
         symbol: symbol.trim(),
         desc: desc.trim(),
@@ -856,7 +877,7 @@ export function CreateForm({
       }) &&
       communitiesInputsOk(website, xHandle, discord, telegram),
     account: center.address as string | null,
-    draftKey: `${submitChainId}:${govChain}:${selectedChainIds.join(',')}:${fundType}:${name}:${symbol}:${desc}:${website}:${xHandle}:${discord}:${telegram}:${duration}:${fast}`,
+    draftKey: `${submitChainId}:${govChain}:${selectedChainIds.join(',')}:${fundType}:${name}:${symbol}:${desc}:${website}:${xHandle}:${discord}:${telegram}:${duration}:${fast}:${logoUri ?? ''}`,
     chainId: submitChainId,
     provider: activeProvider,
     build: async () => {
@@ -901,6 +922,7 @@ export function CreateForm({
       name,
       symbol,
       desc,
+      uri: logoUri ?? '',
       website,
       xHandle,
       discord,
@@ -1120,6 +1142,28 @@ export function CreateForm({
     setLogoCrop(null)
   }
 
+  function runLogoUpload(blob: Blob) {
+    // A newer pick retires this run: abort its fetch and let the continuation bail by the
+    // aborted signal, so a stale success/failure can never clobber the newer state.
+    logoUploadAbortRef.current?.abort()
+    const controller = new AbortController()
+    logoUploadAbortRef.current = controller
+    setLogoUpload({ kind: 'uploading' })
+    void uploadLogoBlob(blob, controller.signal).then((result) => {
+      if (controller.signal.aborted) return
+      if (result.status === 'ok') {
+        setLogoUpload({ kind: 'success', uri: result.uri })
+      } else {
+        setLogoUpload({ kind: 'failed' })
+      }
+    })
+  }
+
+  function retryLogoUpload() {
+    const blob = logoBlobRef.current
+    if (blob) runLogoUpload(blob)
+  }
+
   function acceptCroppedLogo(blob: Blob) {
     // Create the object URL once before the state write, never inside the updater: React
     // StrictMode/concurrent replay can re-invoke updaters and leak the discarded URL. The
@@ -1127,6 +1171,10 @@ export function CreateForm({
     const nextUrl = URL.createObjectURL(blob)
     setLogoUrl(nextUrl)
     clearLogoCrop()
+    // The cropped blob is the upload payload: persist it for retry, then relay it to R2. The
+    // returned HTTPS URL becomes the registration uri; until it lands, Launch stays gated.
+    logoBlobRef.current = blob
+    runLogoUpload(blob)
   }
 
   function cropFailed() {
@@ -1148,7 +1196,7 @@ export function CreateForm({
     // Enter submits too: a second submit must stop HERE. Further down this handler bumps the
     // resolve epoch, which retires the round already in flight — the launch would be silently
     // undone and nothing would open.
-    if (arming || resolving || confirm.preparing || confirm.open) return
+    if (arming || resolving || confirm.preparing || confirm.open || logoUploadPending) return
     // Whitespace-only is not valid input: trim first, then test emptiness, write the cleaned value
     // back to state (review page/success dialog draw from the same source as validation)
     const cleanName = name.trim()
@@ -1158,7 +1206,7 @@ export function CreateForm({
     setSymbol(cleanSymbol)
     setDesc(cleanDesc)
     const ok = registrationInputsOk({
-      hasLogo: logoUrl != null,
+      logoUri,
       name: cleanName,
       symbol: cleanSymbol,
       desc: cleanDesc,
@@ -1229,6 +1277,10 @@ export function CreateForm({
     clearLogoCrop()
     setLogoUrl(null)
     setLogoReject(null)
+    logoUploadAbortRef.current?.abort()
+    logoUploadAbortRef.current = null
+    logoBlobRef.current = null
+    setLogoUpload({ kind: 'idle' })
     if (logoInputRef.current) logoInputRef.current.value = ''
     setName('')
     setSymbol('')
@@ -1448,7 +1500,7 @@ export function CreateForm({
               <div className="create-identity">
                 <Field
                   className="create-identity__logo"
-                  data-invalid={logoInvalid || logoReject ? true : undefined}
+                  data-invalid={logoFieldInvalid ? true : undefined}
                 >
                   <FieldLabel htmlFor="create-logo">
                     {copy.create.logoLabel}
@@ -1466,6 +1518,9 @@ export function CreateForm({
                           <span>{copy.create.logoChoose}</span>
                         </>
                       )}
+                      {logoUpload.kind === 'uploading' ? (
+                        <span className="create-logo__status">{copy.create.logoUploading}</span>
+                      ) : null}
                     </label>
                   </div>
                   <input
@@ -1479,8 +1534,8 @@ export function CreateForm({
                     /* aria-label pins the name: overrides the multi-label concatenation so screen
                        readers announce only the field name, without the target box copy */
                     aria-label={copy.create.logoLabel}
-                    aria-invalid={logoInvalid || logoReject ? true : undefined}
-                    aria-describedby={logoInvalid || logoReject ? logoErrorId : undefined}
+                    aria-invalid={logoFieldInvalid ? true : undefined}
+                    aria-describedby={logoFieldInvalid ? logoErrorId : undefined}
                     onChange={(event) => pickLogo(event.target.files?.[0])}
                   />
                   {logoReject ? (
@@ -1492,6 +1547,17 @@ export function CreateForm({
                           : logoReject === 'encode'
                             ? copy.create.logoEncodeFailed
                             : copy.create.logoUnsupported}
+                    </FieldError>
+                  ) : logoUpload.kind === 'failed' ? (
+                    <FieldError id={logoErrorId}>
+                      {copy.create.logoUploadFailed}{' '}
+                      <button
+                        type="button"
+                        className="login__retry"
+                        onClick={retryLogoUpload}
+                      >
+                        {copy.create.logoUploadRetry}
+                      </button>
                     </FieldError>
                   ) : logoInvalid ? (
                     <FieldError id={logoErrorId}>{copy.create.logoRequired}</FieldError>

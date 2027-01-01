@@ -15,7 +15,7 @@
 
 | 组件 | 职责 |
 |---|---|
-| 基本信息表单 | 名称/symbol（格式校验：source.memeverse.registration 规则读链校验，冲突实时提示）/描述/图片（必填——上传为必选项，提交校验+`required` 语义）/**社交链接选填**（Website/X/Telegram——详情与列表展示位；链上元数据是否容纳标 `pending-manifest`，暂存前端/索引层） |
+| 基本信息表单 | 名称/symbol（格式校验：source.memeverse.registration 规则读链校验，冲突实时提示）/描述/图片（必填——裁剪后经 `/api/upload/logo` 持久化到 R2，返回的 HTTPS URL 作为注册 `uri` 上链；上传成功前 Launch 禁用，失败可重试；合约只校验 `uri` 非空且 ≤512 字节）/**社交链接选填**（Website/X/Telegram——详情与列表展示位；链上元数据是否容纳标 `pending-manifest`，暂存前端/索引层） |
 | 链选择 | 多链启动选择器（六链限 §5）+ 治理链单选（必选其一）。治理链 = 注册参数 `omnichainIds[0]`（YieldVault/Governor 落点，`MemeverseLauncherUpgradeable.sol:292`／`MemeverseLaunchImpl.sol:352`），不约束提交交易所在链；提交链 = 钱包所在且部署表带 venue 的链（`registration()` 与 `registerAtCenter()` 均无发起链检查） |
 | 参数表单 | 创世时长（1–3 天=注册中心 min/maxDurationDays 读链值）、Fast Genesis 开关（机制=快速创世：默认关闭；开启=任一门槛达标即可提前结束创世，无需等到截止——state-machines:33-35/lifecycle.md:52-54；UI 命名 Fast Genesis，glossary B；链上字段 `genesis.fastGenesis`）。**初始定价/最低成功额度不渲染**：非注册参数（source.memeverse.registration §3），OB lifecycle.md:22 张力登记 source-map §6 对账区 |
 | 费用报价卡 | 注册费用+多链部署费（source.memeverse.registration 费用口径；**报价结构以 spec 为准，字段依赖冻结 ABI 后确认的标 `pending-manifest`**） |
@@ -25,7 +25,10 @@
 
 ## 3. 数据依赖
 
-symbol/名称占用校验=RPC（实时防抖）；费用报价=RPC（参数联动刷新）；跨链注册状态=RPC 事件+Graph（RSC 轮询降级）。
+symbol/名称占用校验=RPC（实时防抖）；费用报价=RPC（参数联动刷新，`uri` 落地后重算报价）；跨链注册状态=RPC 事件+Graph（RSC 轮询降级）；token logo 上传=同仓 `POST /api/upload/logo`（写 R2，返回 HTTPS URL 作为注册 `uri`，失败态可重试，R2 配置缺失或存储错误时 503/502 fail-closed）。
+
+### req.create.logo-upload
+裁剪确认后，token logo 必须经 `POST /api/upload/logo` 上传到 R2 并返回一个 HTTPS URL，该 URL 作为注册 `uri` 进入 `registration()` 载荷（合约只校验 `uri` 非空且 ≤512 字节，不限制前缀）。路由按 magic bytes 只接受 PNG/JPEG/WebP、按 2 MiB 上限截断请求体，拒绝 SVG 与非法类型（415/413）；相同字节按内容哈希（`token-logos/<sha256>.<ext>`）不重复写入。返回的 URL 经 `logoUriOk` 二次校验（HTTPS、无凭据、≤512 字节），校验失败不得提交；裁剪确认后，Launch 在成功的 `uri` 落地前保持禁用（上传中与失败态）。R2 配置缺失、存储上游错误或共享限流后端不可用时路由 fail-closed（503/502），前端展示失败态并提供重试。R2 PUT 设 8 秒总截止时间（幂等键下最多重试 1 次），浏览器上传 15 秒超时后同样进入失败态并可重试。上传写入按可信客户端地址共享限流桶（`LOGO_UPLOAD_*`），与 `/airdrop` 共用代理信任与 Redis 后端。
 
 ## 4. URL 状态
 

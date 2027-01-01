@@ -153,6 +153,8 @@ const CONFIG: CreateConfig = {
 // time keeps that window exact: a loaded host cannot starve the timers, and every wait below
 // advances the clock explicitly instead of racing wall time.
 const DEBOUNCE_MS = 400;
+// The token-logo upload relay returns this HTTPS url; it rides the registration uri on-chain.
+const LOGO_UPLOAD_URL = 'https://cdn.example.com/token-logos/logo-moon.webp';
 
 /** Advances the fake clock and drains the work it wakes: advanceTimersByTimeAsync awaits each
  *  timer's promise chain, and act flushes the renders those updates schedule. The default 0
@@ -273,6 +275,10 @@ vi.mock('react-easy-crop', () => ({
 let decodedLogoSize: { width: number; height: number } | null = { width: 512, height: 512 };
 // Flipped per-test to stage an encode failure (both toBlob attempts return null).
 let logoEncodeOk = true;
+// Relay controls: `uploadGate` holds the POST in flight (uploading-state assertions);
+// `uploadStatus` flips the relay outcome between success and fail-closed for retry coverage.
+let uploadGate: Promise<void> | null = null;
+let uploadStatus = 200;
 // Module-level so the rect-mapping assertion can inspect what the crop pipeline drew.
 const drawImageMock = vi.fn();
 let createdLogoUrls: string[] = [];
@@ -304,6 +310,23 @@ beforeAll(() => {
     (callback: (blob: Blob | null) => void) =>
       callback(logoEncodeOk ? new Blob(['logo'], { type: 'image/webp' }) : null),
   );
+  // Token-logo upload relay: the form POSTs the crop to /api/upload/logo and rides the returned
+  // HTTPS url as the registration uri. Stub a successful relay so the Launch gate opens; tests
+  // can hold or fail it through the mutable relay controls above.
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => {
+      if (uploadGate) await uploadGate;
+      return uploadStatus === 200
+        ? new Response(JSON.stringify({ url: LOGO_UPLOAD_URL }), {
+            headers: { 'content-type': 'application/json' },
+          })
+        : new Response(JSON.stringify({ error: 'storage_unavailable' }), {
+            status: uploadStatus,
+            headers: { 'content-type': 'application/json' },
+          });
+    }),
+  );
 });
 
 beforeEach(() => {
@@ -311,6 +334,8 @@ beforeEach(() => {
   vi.useFakeTimers();
   decodedLogoSize = { width: 512, height: 512 };
   logoEncodeOk = true;
+  uploadGate = null;
+  uploadStatus = 200;
   createdLogoUrls = [];
   revokedLogoUrls = [];
   drawImageMock.mockClear();
@@ -654,10 +679,11 @@ describe('spoke-origin launch (governance chain without the hub)', () => {
     // tx msg.value = the registrar quote (delivery fee + the native drop, one payment) × 11/10
     // — the signing-window headroom; the endpoint refunds the unused excess to the sender
     expect(spec.value).toBe(9900000000000000n);
-    // the uri placeholder rides the payload (InvalidLength guards an empty one on-chain)
-    expect(
-      spec.calls.some((call) => call.callData.includes(toHex('urn:outrun:verse:MOON').slice(2))),
-    ).toBe(true);
+    // the persisted logo url (R2) rides the payload as the registration uri; the contract only
+    // enforces a non-empty length, and an https url is well inside the 512-byte budget
+    expect(spec.calls.some((call) => call.callData.includes(toHex(LOGO_UPLOAD_URL).slice(2)))).toBe(
+      true,
+    );
     expect(screen.queryByText(/the request failed/i)).toBeNull();
   });
 
@@ -1063,5 +1089,40 @@ describe('logo crop pipeline (input floors, dialog handoff)', () => {
     expect(staticValueImports).not.toContain('./logo-crop-dialog');
     expect(staticValueImports).not.toContain('react-easy-crop');
     expect(sourceText).toMatch(/dynamic\(\s*\(\)\s*=>\s*import\(['"]\.\/logo-crop-dialog['"]\)/);
+  });
+});
+
+describe('logo upload gate (Launch parked until the persisted uri lands)', () => {
+  const launchButton = () => screen.getByRole<HTMLButtonElement>('button', { name: 'Launch' });
+
+  it('disables Launch while the upload is in flight and unlocks when the uri lands', async () => {
+    let release!: () => void;
+    uploadGate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const { container } = renderForm();
+
+    await fillForm(container, 'MOON');
+    expect(container.querySelector('.create-logo__status')).toBeTruthy();
+    expect(launchButton().disabled).toBe(true);
+
+    release();
+    await settle();
+    expect(container.querySelector('.create-logo__status')).toBeNull();
+    expect(launchButton().disabled).toBe(false);
+  });
+
+  it('keeps Launch disabled on a failed upload until the retry succeeds', async () => {
+    uploadStatus = 503;
+    const { container } = renderForm();
+
+    await fillForm(container, 'MOON');
+    expect(screen.getByText('Logo upload failed. Try again.')).toBeTruthy();
+    expect(launchButton().disabled).toBe(true);
+
+    uploadStatus = 200;
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await settle();
+    expect(launchButton().disabled).toBe(false);
   });
 });
