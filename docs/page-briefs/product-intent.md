@@ -88,11 +88,11 @@
 
 ### surface.referral `/referral` 推荐返佣
 - 目标用户：全部用户（推荐人视角）
-- 用户任务：看返佣 KPI（累计收益/待领/朋友数/档位）；逐币种领取待领返佣；看懂绑定、让利分账与流水；邀请链接形态**待拍板**（链上无 code 注册表，生产映射未实现——绑定只在该链首次公开 swap 写入一次，前端可以把链接里的推荐人地址带进 swap 的 hookData：带有效地址的那一笔按它归因）
+- 用户任务：看返佣 KPI（累计收益/待领/朋友数/档位）；按当前档位调节被推荐人折扣分账（`setReferrerDiscountBps`）；逐币种领取待领返佣；看懂绑定、让利分账与返佣流水/朋友表；邀请链接短码形态**待拍板**（链上无独立 code 注册表，现行分享链接为 `?ref=<address>`，`/ref/<code>` 校验地址后重定向至 `?ref=`，由客户端捕获并在该链未绑定时的 swap 透传 hookData）
 - 完成定义：claimRebate 到账（逐币 pull，无批量；领取入口在 Registry）
-- 最重要的一个决策：**领哪个币种的待领返佣**
-- 机制依据（source-map source.memeverse.referral，Memeverse referral spec）：每一笔公开 swap 按交易数据（hookData）前 20 字节的有效推荐人地址归因，没带有效地址才用绑定；绑定只在该链首次公开 swap 写入一次、之后任何路径不改（另有 registrar 预绑，关系按链独立；合约没有跨链通道，用户在其它链的绑定靠前端在该链的首笔 swap 带上邀请链接里的推荐人地址）；档位由推荐人的活跃被推荐人数决定（30 天 epoch，T2=15 人、T3=50 人），总让利为总费的 5%/10%/15%；推荐人把让利的一部分设为被推荐人折扣（下限 0/2.5%/5%），其余为推荐返佣；LP 恒 65%、总费率不降；返佣 730 天、折扣 365 天，从被推荐人该链首笔起算；in-kind 逐币种累积不进国库；PT/POL 不参与。当前前端/subgraph 仍接旧 hook API（referrerRebateBps 默认 1000bps、pendingRebateOf——单层无绑定/自推荐合法的旧机制），链上被推荐人明细暂无事件源（Friends 表为空），待对齐新 Registry 接口（新事件含被推荐人地址）
-- 行为契约：components/design-system/contracts/pages.md §32；`/ref/<code>` 落地路由与 swap 侧 ref 接线不在本期
+- 最重要的一个决策：**领哪个币种的待领返佣**（以及如何分配档位让利给被推荐人折扣）
+- 机制依据（source-map source.memeverse.referral，Memeverse referral spec）：每一笔公开 swap 按交易数据（hookData）携带的 v1 推荐信封（`abi.encodePacked(uint8(1), referrer)`）有效推荐人地址归因，没带有效地址才用绑定；绑定只在该链首次公开 swap 写入一次、之后任何路径不改（另有 registrar 预绑，关系按链独立；合约没有跨链通道，用户在其它链的绑定靠前端在该链的首笔 swap 带上邀请链接里的推荐人地址）；档位由推荐人的活跃被推荐人数决定（30 天 epoch，T2=15 人、T3=50 人），总让利为总费的 5%/10%/15%；推荐人把让利的一部分设为被推荐人折扣（下限 0/2.5%/5%），其余为推荐返佣；LP 恒 65%、总费率不降；返佣 730 天、折扣 365 天，从被推荐人该链首笔起算；in-kind 逐币种累积不进国库；PT/POL 不参与。前端与 subgraph 对接 `MemeverseReferralRegistry`（客户端直读档位/活跃人数/分账/待领并直调 `claimRebate`/`setReferrerDiscountBps`，subgraph 索引 Registry 事件经 `/api/referral-history` 渲染返佣流水与朋友表，数据依赖见 `surfaces.json` `surface.referral`）
+- 行为契约：components/design-system/contracts/pages.md §32（含 `/ref/<code>` 落地重定向、全局 ref 捕获与 swap 侧报价/hookData 透传）
 
 ### surface.faucet `/faucet` 测试网水龙头
 - 目标用户：测试网参与者

@@ -156,7 +156,7 @@
       "id": "surface.referral",
       "kind": "route",
       "path": "/referral",
-      "responsibility": "推荐返佣：邀请链接生成（/ref/<短码> 样式）、返佣 KPI（累计收益/待领/朋友数/档位）、逐币种待领与领取入口、运作方式说明（绑定与档位让利分账）、返佣流水与被推荐朋友表",
+      "responsibility": "推荐返佣：邀请链接生成（现行 ?ref=<address>，/ref/<code> 落地重定向；短码待拍板）、返佣 KPI（累计收益/待领/朋友数/档位）、逐币种待领与领取入口、运作方式说明（绑定与档位让利分账）、返佣流水与被推荐朋友表",
       "dynamicParams": [],
       "sources": [
         "source.memeverse.referral",
