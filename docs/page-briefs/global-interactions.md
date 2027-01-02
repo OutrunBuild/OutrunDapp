@@ -15,13 +15,19 @@
 ### surface.chain-selector 链选择器（钱包链切换）
 
 - 链集=当前环境清单 `environments/<env>/network.json` 的链集（不写死；testnet=三测试链，mainnet=三主链）；切换=切页面链（`usePageChain`，钱包静默跟随），不写 URL、不切数据源（登记于 component-contract.md）；discovery 的 `?chain=` 过滤归该页自有下拉，与本选择器独立；跨链操作（Portfolio BridgeDialog）源/目标链独立于本选择器
-- 不渲染面：首页、发现页、推荐页、设计系统页（纯展示/自有链过滤），以及 `/portfolio`（全链页；Bridge From/To、Mint 链芯片、行所在链写操作各自选链）
+- 不渲染面：首页、发现页、推荐页、设计系统页、法律文档页与访问受限页（`/terms`、`/privacy`、`/risk`、`/restricted`，纯展示/自有链过滤），以及 `/portfolio`（全链页；Bridge From/To、Mint 链芯片、行所在链写操作各自选链）
 - 未部署内容（state.protocol.undeployed）在选择器中禁用+说明
 
 ### surface.wallet-selector 钱包选择器
 
 - Privy 登录/连接/linked wallets/活动钱包选择（§6.2）；External/Embedded EOA 形态（§11.2）；能力检测未接线（§6.2 实现状态）
 - 承载 state.wallet.disconnected/state.wallet.connecting 及连接错误态
+- 登录选项列表下方展示 Clickwrap 提示（`.login__legal`），指向 `/terms`、`/privacy`、`/risk` 且新标签打开，不中断登录流程
+
+### 全局写前合规确认门控
+
+- 由 `Web3Providers` 挂载的 `ComplianceGateProvider` 单例弹窗（`ComplianceAckDialog`）承载 `state.compliance.unaccepted` → `state.compliance.prompting` → `state.compliance.accepted` 状态机，拦截全站所有链上写操作（`useTxConfirm` / `useTxCenter`、`components/airdrop/`）与客户端钱包签名（`components/referral/use-referral-code.ts`）
+- 按条款版本号持久化至 `localStorage`（隐私模式内存保活，弹窗前重读支持多标签同步），取消确认时保留表单草稿且不触发钱包签名；详细需求见 [legal.md](legal.md)
 
 ### surface.transaction-center 交易中心
 

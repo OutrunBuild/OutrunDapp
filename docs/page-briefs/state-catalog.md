@@ -89,6 +89,9 @@
 | state.create.logo-uploading | token logo 上传中（裁剪确认后；预览已展示，Launch 仍禁用，显示「上传中」） |
 | state.create.logo-uploaded | token logo 已持久化到 R2，返回的 HTTPS URL 作为注册 uri（Launch 解锁、报价重算） |
 | state.create.logo-upload-failed | token logo 上传失败（R2 配置/上游/限流/超时 fail-closed）；保留裁剪 blob，Launch 仍禁用，失败态提供重试 |
+| state.compliance.unaccepted | 当前条款版本尚未确认（首次写/签或条款版本升级后），链上写与钱包签名被门控拦截 |
+| state.compliance.prompting | 合规确认弹窗打开（等待用户勾选两项必选确认并提交，并发请求复用同一待决弹窗） |
+| state.compliance.accepted | 当前条款版本已确认（写入 localStorage 或隐私模式内存保活），后续写/签自动放行 |
 
 ## Airdrop 页面状态
 

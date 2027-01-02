@@ -227,6 +227,74 @@
       "spec": "airdrop.md"
     },
     {
+      "id": "surface.terms",
+      "kind": "route",
+      "path": "/terms",
+      "responsibility": "服务条款：中英双语条款正文（英文为唯一具法律约束力文本）、非托管前端界定、未审计合约与测试网声明、合格用户与受限辖区、免责与 SIAC 仲裁条款",
+      "dynamicParams": [],
+      "sources": [
+        "docs/architecture.md#2"
+      ],
+      "dataDependencies": {
+        "graph": [],
+        "rpc": [],
+        "tx": []
+      },
+      "note": "纯只读法律文档页；复用 OutrunShell（current 省略）与三页互跳标签条；ChainSelectorDialog 在本路由隐藏",
+      "spec": "legal.md#1"
+    },
+    {
+      "id": "surface.privacy",
+      "kind": "route",
+      "path": "/privacy",
+      "responsibility": "隐私政策：数据最小化原则、Privy/OAuth 嵌入式钱包、Cloudflare Turnstile 与边缘防护、Sentry/CSP 上报、必需本地存储、IP 限流、R2 公开存储与公链不可变性披露",
+      "dynamicParams": [],
+      "sources": [
+        "docs/architecture.md#2"
+      ],
+      "dataDependencies": {
+        "graph": [],
+        "rpc": [],
+        "tx": []
+      },
+      "note": "纯只读法律文档页；与 surface.terms 共享 LegalDocumentPage 双栏目录与正文壳层；ChainSelectorDialog 在本路由隐藏",
+      "spec": "legal.md#2"
+    },
+    {
+      "id": "surface.risk",
+      "kind": "route",
+      "path": "/risk",
+      "responsibility": "风险披露：首条明示智能合约未审计与全损风险，逐条披露 EIP-7702 委托、Memecoin 波动与 365 天锁仓、POL/PT/YT 分层、杠杆创世、质押与异步赎回、uAsset/PSM/USR 及跨链治理风险",
+      "dynamicParams": [],
+      "sources": [
+        "docs/architecture.md#2"
+      ],
+      "dataDependencies": {
+        "graph": [],
+        "rpc": [],
+        "tx": []
+      },
+      "note": "纯只读法律文档页；页头带警示横幅与三页互跳标签条；ChainSelectorDialog 在本路由隐藏",
+      "spec": "legal.md#3"
+    },
+    {
+      "id": "surface.restricted",
+      "kind": "route",
+      "path": "/restricted",
+      "responsibility": "访问受限页：面向受限司法辖区或网络出口展示 HTTP 451 受限说明，声明仅托管前端限制访问、公链合约保持无许可，并提供法律文档只读链接",
+      "dynamicParams": [],
+      "sources": [
+        "docs/architecture.md#2"
+      ],
+      "dataDependencies": {
+        "graph": [],
+        "rpc": [],
+        "tx": []
+      },
+      "note": "独立极简隔离壳层；x-compliance-restricted 命中时 RootLayout 跳过挂载 Web3Providers；语言切换仅使用原生 <a> 链接",
+      "spec": "legal.md#4"
+    },
+    {
       "id": "surface.design-system",
       "kind": "internal",
       "path": "/design-system",

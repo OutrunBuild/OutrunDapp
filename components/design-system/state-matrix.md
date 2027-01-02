@@ -49,6 +49,9 @@
 | state.data.index-lag | Index lag（subgraph 索引滞后） | 历史类区块空态 `Syncing — history unavailable in this snapshot`（唯一现役位=蜡烛图空态）；聚合数字由数据层等索引追平后收敛（写后刷新管线），界面不做「以链上读值为准」类提示 |
 | state.page.result | 成功/失败终态（页面级） | 结果区+后续动作 |
 | state.network.testnet | 部署环境身份=testnet | 持续可见测试网标识（构建身份驱动、无切换控件，§5） |
+| state.compliance.unaccepted | 合规未确认 | 当前条款版本未确认；触发链上写或客户端钱包签名时拦截并打开 `ComplianceAckDialog` |
+| state.compliance.prompting | 合规确认弹窗中 | 弹窗展示 3 条风险与辖区要点及两项必选复选框；未全勾选时黄主钮禁用，并发写请求复用同一待决弹窗；取消返回 `state.compliance.unaccepted` 并保留草稿 |
+| state.compliance.accepted | 合规已确认 | 当前条款版本已写入 `localStorage`（隐私模式内存保活），后续写/签自动放行；版本号升级后自动回落重弹 |
 
 ## 4. 路由 × 状态适用表（组件层视图）
 
@@ -66,6 +69,10 @@
 | `/portfolio` | 嵌入动线四线（铸造/PSM/USR/赎回）各自状态 · 跨链 BridgeDialog 发起及消息状态（state-catalog.md「跨链消息」） · 卡片右上角跨链状态按钮与弹窗 · state.page.navigating（连接全空态的 Explore 钮）· state.data.empty/state.protocol.paused/state.data.index-lag · 密度 state.transaction.preparing 局部 |
 | `/referral` | state.wallet.disconnected · state.data.empty（无推荐记录/无待领） · 逐币种待领领取 state.transaction.authorizing/state.transaction.simulating · 链接生成/复制反馈 |
 | `/faucet` | state.wallet.disconnected · state.data.empty（无可领） · 冷却中态（ClaimTooSoon 行内） · batchClaim 原子失败回滚 · UUSD 兑换（PSM quote 态） · state.network.testnet |
+| `/terms` | state.wallet.disconnected · state.data.error（纯只读法律文档页，顶栏保留连接入口，隐藏链选择器） |
+| `/privacy` | state.wallet.disconnected · state.data.error（纯只读法律文档页，顶栏保留连接入口，隐藏链选择器） |
+| `/risk` | state.wallet.disconnected · state.data.error（纯只读法律文档页，警示横幅 + 顶栏保留连接入口，隐藏链选择器） |
+| `/restricted` | state.data.error（独立极简隔离壳层，跳过 Web3Providers，纯 `<a>` 语言切换） |
 
 ## 5. 状态文案规范
 
