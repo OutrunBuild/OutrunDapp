@@ -77,22 +77,20 @@ export async function LegalDocumentPage({
         </section>
 
         <div className="legal-layout">
-          <aside className="legal-toc">
-            <nav aria-labelledby="legal-toc-title">
-              <h2 id="legal-toc-title" className="legal-toc__title">
-                {copy.compliance.tocLabel}
-              </h2>
-              <ol className="legal-toc__list">
-                {doc.sections.map((section) => (
-                  <li key={section.id}>
-                    <a className="legal-toc__link" href={`#${section.id}`}>
-                      {section.heading}
-                    </a>
-                  </li>
-                ))}
-              </ol>
-            </nav>
-          </aside>
+          <nav className="legal-toc" aria-labelledby="legal-toc-title">
+            <h2 id="legal-toc-title" className="legal-toc__title">
+              {copy.compliance.tocLabel}
+            </h2>
+            <ol className="legal-toc__list">
+              {doc.sections.map((section) => (
+                <li key={section.id}>
+                  <a className="legal-toc__link" href={`#${section.id}`}>
+                    {section.heading}
+                  </a>
+                </li>
+              ))}
+            </ol>
+          </nav>
 
           <article className="legal-article" aria-labelledby="legal-doc-title">
             {doc.sections.map((section) => (

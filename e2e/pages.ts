@@ -15,6 +15,10 @@ export const PAGES: SmokePage[] = [
   { name: 'faucet', path: '/faucet' },
   { name: 'airdrop', path: '/airdrop' },
   { name: 'design-system', path: '/design-system' },
+  { name: 'terms', path: '/terms' },
+  { name: 'privacy', path: '/privacy' },
+  { name: 'risk', path: '/risk' },
+  { name: 'restricted', path: '/restricted' },
 ];
 
 // zh variants are derived from the en table so the two cannot drift: the [locale] segment has

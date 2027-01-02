@@ -154,7 +154,11 @@ describe('req.compliance.legal-reachability', () => {
         expect(activeTabs[0]?.getAttribute('href')).toBe(`${prefix}${LEGAL_PATHS[kind]}`);
         expect(activeTabs[0]?.getAttribute('data-active')).toBe('true');
 
-        // TOC anchor links match rendered section ids 1:1
+        // TOC is a direct <nav> landmark (no nested <aside> inside <main>) and matches section ids 1:1
+        expect(doc.querySelector('main aside')).toBeNull();
+        expect(
+          doc.querySelector('nav.legal-toc[aria-labelledby="legal-toc-title"]'),
+        ).not.toBeNull();
         const tocHrefs = Array.from(doc.querySelectorAll('.legal-toc a')).map((a) =>
           a.getAttribute('href'),
         );
@@ -219,7 +223,11 @@ describe('req.compliance.legal-reachability', () => {
       const langLink = doc.querySelector(`a.restricted-lang[href="${otherHref}"]`);
       expect(langLink?.textContent).toBe(notice.switchLocaleLabel);
 
-      // Brand wordmark + chamfered card copy
+      // Brand wordmark + standalone header/main/h1 landmarks + chamfered card copy
+      expect(doc.querySelector('header.restricted-header')).not.toBeNull();
+      expect(doc.querySelector('main.restricted-main h1#restricted-title')?.textContent).toBe(
+        notice.title,
+      );
       expect(doc.querySelector('img[src*="BRAND-01-wordmark"]')).not.toBeNull();
       const card = doc.querySelector('.restricted-card');
       expect(card?.textContent).toContain(notice.title);

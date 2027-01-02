@@ -19,6 +19,10 @@ const EXPECTED_EN = [
   { name: 'faucet', path: '/faucet' },
   { name: 'airdrop', path: '/airdrop' },
   { name: 'design-system', path: '/design-system' },
+  { name: 'terms', path: '/terms' },
+  { name: 'privacy', path: '/privacy' },
+  { name: 'risk', path: '/risk' },
+  { name: 'restricted', path: '/restricted' },
 ];
 
 const EXPECTED_ZH = [
@@ -30,6 +34,10 @@ const EXPECTED_ZH = [
   { name: 'zh-faucet', path: '/zh/faucet' },
   { name: 'zh-airdrop', path: '/zh/airdrop' },
   { name: 'zh-design-system', path: '/zh/design-system' },
+  { name: 'zh-terms', path: '/zh/terms' },
+  { name: 'zh-privacy', path: '/zh/privacy' },
+  { name: 'zh-risk', path: '/zh/risk' },
+  { name: 'zh-restricted', path: '/zh/restricted' },
 ];
 
 // Static pages under app/[locale], mapped to public paths. Dynamic segments are excluded (the
