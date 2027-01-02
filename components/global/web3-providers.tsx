@@ -12,6 +12,7 @@ import {
   storeReferrer,
 } from '@/lib/web3/referral-storage';
 
+import { ComplianceGateProvider } from '@/components/compliance/compliance-gate-provider';
 import { AccountCenterProvider } from './account-center-provider';
 import { PageChainProvider } from './page-chain-provider';
 import { WalletIslandBoundary } from './wallet-island-boundary';
@@ -80,17 +81,19 @@ export function Web3Providers({
       <Suspense fallback={null}>
         <ReferralUrlCapture />
       </Suspense>
-      <AccountCenterProvider locale={locale} initialSessionHint={configured && initialSessionHint}>
-        <WalletRuntimeProvider>
-          <PageChainProvider>{children}</PageChainProvider>
-          {configured ? (
-            <WalletIslandBoundary
-              locale={locale}
-              initialSessionHint={Boolean(initialSessionHint)}
-            />
-          ) : null}
-        </WalletRuntimeProvider>
-      </AccountCenterProvider>
+      <ComplianceGateProvider locale={locale}>
+        <AccountCenterProvider locale={locale} initialSessionHint={configured && initialSessionHint}>
+          <WalletRuntimeProvider>
+            <PageChainProvider>{children}</PageChainProvider>
+            {configured ? (
+              <WalletIslandBoundary
+                locale={locale}
+                initialSessionHint={Boolean(initialSessionHint)}
+              />
+            ) : null}
+          </WalletRuntimeProvider>
+        </AccountCenterProvider>
+      </ComplianceGateProvider>
     </>
   );
 }
