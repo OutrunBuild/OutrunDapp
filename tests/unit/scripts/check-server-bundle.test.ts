@@ -81,6 +81,18 @@ describe('check-server-bundle', () => {
     expect(result.stderr).toContain('BACKEND_CF_ACCESS_CLIENT_SECRET');
   });
 
+  it('fails on Metrics API client env names and CURSOR_SECRET in client chunks', () => {
+    const root = fixture({
+      'metrics.js':
+        'process.env.OUTRUN_METRICS_API_URL; process.env.OUTRUN_METRICS_API_TOKEN; process.env.CURSOR_SECRET;',
+    });
+    const result = run(root);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain('OUTRUN_METRICS_API_URL');
+    expect(result.stderr).toContain('OUTRUN_METRICS_API_TOKEN');
+    expect(result.stderr).toContain('CURSOR_SECRET');
+  });
+
   it('fails on R2 credential env names in client chunks', () => {
     const root = fixture({
       'r2.js': 'process.env.R2_ACCESS_KEY_ID; process.env.R2_SECRET_ACCESS_KEY;',
