@@ -396,10 +396,11 @@ const en = {
         //     jump to the verse page;
         //     redeemMemecoinLiquidity has two paths — POL→LP 1:1 / unwrap splits
         //     memecoin+uAsset) ——
-        exitTitle: 'Exit POL',
-        exitModeLp: 'Redeem to LP',
-        exitModeSplit: 'Split to {m} + {u}',
-        exitReceive: 'You receive',
+        exitTitle: 'Full Exit',
+        exitBody: 'Exit all LP, PT, POL and YT positions for this Verse in one transaction and receive uAsset plus the memecoin. Your minimum payout is checked on-chain.',
+        exitWarning: 'Receiving LP, POL, PT or YT is not the same as exiting your uAsset principal.',
+        exitNothingToExit: 'Nothing left to exit for this position.',
+        exitPrepareFailed: 'Could not prepare the exit. Nothing was submitted. Try again.',
         exitCta: 'Exit now',
         exitDoneTitle: 'Exit Success',
         exitDoneLead: 'Exit ',
@@ -407,8 +408,8 @@ const en = {
         exitMinReceived: 'Min received',
         exitMaxSlippage: 'Max slippage',
         exitSettingsTitle: 'Exit Settings',
-        exitSlippageTip: 'If the pool ratio moves against you by more than this percent, the split reverts.',
-        exitDeadlineTip: 'If the split stays pending longer than this, it reverts.',
+        exitSlippageTip: 'If the pool ratio moves against you by more than this percent, the exit reverts.',
+        exitDeadlineTip: 'If the exit stays pending longer than this, it reverts.',
       },
       assets: {
         title: 'Assets & Cross-Chain',
@@ -1815,10 +1816,11 @@ const zh: typeof en = {
         deadlineWithin: '{t}后截止',
         ctaProtection: '去退出',
         // —— Protection-window Exit dialog (keys mirror the en section) ——
-        exitTitle: '退出 POL',
-        exitModeLp: '赎回为 LP',
-        exitModeSplit: '拆成 {m} + {u}',
-        exitReceive: '获得',
+        exitTitle: '完整退出',
+        exitBody: '一笔交易退出本 Verse 的全部 LP、PT、POL 与 YT 仓位，收到 uAsset 与该 Memecoin。链上会校验你的最低到账。',
+        exitWarning: '领到 LP、POL、PT 或 YT 不等于完成 uAsset 本金退出。',
+        exitNothingToExit: '该仓位没有可退出的内容。',
+        exitPrepareFailed: '无法准备退出，尚未提交任何交易，请重试。',
         exitCta: '退出',
         exitDoneTitle: '退出成功',
         exitDoneLead: '退出',
@@ -1826,8 +1828,8 @@ const zh: typeof en = {
         exitMinReceived: '最少获得',
         exitMaxSlippage: '最大滑点',
         exitSettingsTitle: '退出设置',
-        exitSlippageTip: '若池子比例向不利方向变动超过该比例，拆分会回退。',
-        exitDeadlineTip: '若拆分在此时长内未完成确认，将回退。',
+        exitSlippageTip: '若池子比例向不利方向变动超过该比例，退出将回退。',
+        exitDeadlineTip: '若退出在此时长内未完成确认，将回退。',
       },
       assets: {
         title: '资产与跨链',

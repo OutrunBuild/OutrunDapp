@@ -78,7 +78,7 @@ const subgraphFreshnessFixture = () => {
   symlinkSync(join(repo, 'node_modules'), join(root, 'node_modules'), 'dir');
   cpSync(join(repo, 'deployments'), join(root, 'deployments'), { recursive: true });
   mkdirSync(join(root, 'contracts', 'abi'), { recursive: true });
-  cpSync(join(repo, 'contracts', 'abi', 'v1-rc8'), join(root, 'contracts', 'abi', 'v1-rc8'), {
+  cpSync(join(repo, 'contracts', 'abi', 'v1-rc9'), join(root, 'contracts', 'abi', 'v1-rc9'), {
     recursive: true,
   });
   mkdirSync(join(root, 'subgraph'), { recursive: true });
@@ -944,7 +944,9 @@ describe('contract gates (design bare values / contrast / design docs / architec
     expect(output).toContain('numeric-input contract OK');
     const carriers = /(\d+) carrier\(s\)/.exec(output);
     expect(carriers).not.toBeNull();
-    expect(Number(carriers?.[1])).toBeGreaterThanOrEqual(30);
+    // The one-call ProtectionExitDialog removed the two `.numeric-input` receive-box
+    // carriers (plain `[data-numeric]` spans remain, which this gate does not count).
+    expect(Number(carriers?.[1])).toBeGreaterThanOrEqual(28);
   });
   it('check-numeric-input-contract: a carrier without the attribute fails the gate', () => {
     // className sits after the arrow-function prop on purpose: a scanner that ends the tag at

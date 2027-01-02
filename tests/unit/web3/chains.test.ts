@@ -70,12 +70,12 @@ describe('six-chain registry snapshot', () => {
     expect(arb.finalityPolicy).toEqual({ safeBlockLag: 24 });
     expect(arb.contracts).toMatchObject({
       status: 'deployed',
-      abiVersion: 'v1-rc8',
+      abiVersion: 'v1-rc9',
       deploymentBlock: 342076954,
     });
     expect(
       Object.keys(arb.contracts.status === 'deployed' ? arb.contracts.addresses : {}),
-    ).toHaveLength(35);
+    ).toHaveLength(36);
     expect(arb.eip7702TxType).toBe('0x04');
     expect(arb.authorizationPolicy).toBe('chain-specific');
     expect(arb.gasPaymentPolicy).toBe('user-pays-native');
@@ -93,13 +93,13 @@ describe('six-chain registry snapshot', () => {
     const sepChain = okConfig(11155111);
     expect(
       Object.keys(sepChain.contracts.status === 'deployed' ? sepChain.contracts.addresses : {}),
-    ).toHaveLength(41);
+    ).toHaveLength(42);
     expect(sepChain.finalityPolicy).toEqual({ safeBlockLag: 12 });
 
     const baseChain = okConfig(84532);
     expect(
       Object.keys(baseChain.contracts.status === 'deployed' ? baseChain.contracts.addresses : {}),
-    ).toHaveLength(39);
+    ).toHaveLength(40);
     expect(baseChain.finalityPolicy).toEqual({ safeBlockLag: 12 });
   });
 

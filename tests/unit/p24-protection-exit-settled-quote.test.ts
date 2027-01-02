@@ -1,8 +1,7 @@
 // @vitest-environment jsdom
-// Split-mode ProtectionExitDialog settles on the router quote read at click time. The live
-// quote hook can drift (or be stale) while the click's session/quote reads run; the confirm
-// rows and the staged review must show the same quote the calldata floors were built from,
-// never the pre-click live/reference values.
+// The one-call ProtectionExitDialog settles on the router quotes read at click time: the
+// confirm review and the staged end-to-end minimum both come from the same click-time plan,
+// never from stale or pre-click display references.
 import {
   CLICK,
   VERSE_ADDRESSES,
@@ -12,22 +11,24 @@ import {
   silentComponentsMock,
   txCenterMock,
   txSuccessGateMock,
-  verseRegistryRoute,
 } from '../support/click-path';
+import { E18, protectionExitRoutes } from '../support/protection-exit';
 import { sampleVerse } from '../support/verse';
 import { createElement } from 'react';
+import type { ReactElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { formatUnits } from 'viem';
 
 import { setActiveEip1193Provider } from '../../lib/web3/active-provider';
-import { erc20ReadAbi, swapRouterAbi } from '../../lib/web3/abis';
 import { getCopy } from '../../components/global/copy';
 import { ProtectionExitDialog } from '../../components/portfolio/protection-exit-dialog';
+import { formatAmount } from '../../components/global/signal-ui';
 
 const H = vi.hoisted(() => ({
   request: vi.fn(async (_spec: unknown) => undefined),
-  liveQuote: { base: 10, quote: 20 } as { base: number; quote: number } | null,
   review: null as unknown,
+  reviseLabel: null as string | null,
 }));
 
 vi.mock('@/components/global/use-account-center', () => accountCenterMock());
@@ -36,8 +37,9 @@ vi.mock('@/components/global/page-chain-provider', () => ({
 }));
 vi.mock('@/components/global/use-tx-center', () => txCenterMock());
 vi.mock('@/components/global/tx-confirm-dialog', () => ({
-  TxConfirmDialog: (props: { review?: unknown }) => {
+  TxConfirmDialog: (props: { review?: unknown; reviseLabel?: string }) => {
     H.review = props.review;
+    H.reviseLabel = props.reviseLabel ?? null;
     return null;
   },
   useTxConfirm: () => ({
@@ -52,17 +54,12 @@ vi.mock('@/components/global/use-tx-success', () => txSuccessGateMock());
 vi.mock('@/components/global/tx-progress-dialog', () => silentComponentsMock('TxProgressDialog'));
 vi.mock('@/components/global/tx-success-dialog', () => silentComponentsMock('TxSuccessDialog'));
 vi.mock('next/navigation', () => ({ useParams: () => ({}) }));
-vi.mock('@/components/verse/pool-remove-quote', () => ({
-  usePoolRemoveQuote: () => ({ quote: H.liveQuote }),
-}));
 vi.mock('@/lib/web3/chains', () => chainConfigMock(VERSE_ADDRESSES));
-
-const E = 10n ** 18n;
 
 beforeEach(() => {
   H.request.mockClear();
-  H.liveQuote = { base: 10, quote: 20 };
   H.review = null;
+  H.reviseLabel = null;
 });
 
 afterEach(() => {
@@ -70,14 +67,9 @@ afterEach(() => {
   setActiveEip1193Provider(null);
 });
 
-describe('ProtectionExitDialog split review settles on the click quote', () => {
-  it('replaces the live quote with the click-time router quote in the receive box and review', async () => {
-    const chain = clickPathChain(CLICK.CHAIN, [
-      verseRegistryRoute(),
-      { abi: erc20ReadAbi, name: 'decimals', result: 18 },
-      { abi: erc20ReadAbi, name: 'allowance', result: 10n ** 30n },
-      { abi: swapRouterAbi, name: 'quoteExactAmountsForLiquidity', result: [2n * E, 4n * E] },
-    ]);
+describe('ProtectionExitDialog review settles on the click-time plan', () => {
+  it('builds both the receive legs and the minimum from the click-time quotes', async () => {
+    const chain = clickPathChain(CLICK.CHAIN, protectionExitRoutes());
     setActiveEip1193Provider(chain.provider as never);
     const action = getCopy('en').portfolio.action;
 
@@ -95,33 +87,41 @@ describe('ProtectionExitDialog split review settles on the click quote', () => {
       }),
     );
     fireEvent.click(screen.getByRole('button', { name: 'Open exit' }));
-    fireEvent.click(
-      await screen.findByRole('button', {
-        name: action.exitModeSplit.replace('{m}', 'SMPL').replace('{u}', 'UUSD'),
-      }),
-    );
-    fireEvent.change(await screen.findByLabelText(`${action.exitTitle} POL-SMPL`), {
-      target: { value: '1' },
-    });
-
-    // Before the click the live quote drives the receive box.
-    expect(screen.getByLabelText(`${action.exitReceive} SMPL`).textContent).toContain('10');
-    expect(screen.getByLabelText(`${action.exitReceive} UUSD`).textContent).toContain('20');
-
+    const dialog = await screen.findByRole('dialog');
+    await chain.idle();
     fireEvent.click(screen.getByRole('button', { name: action.exitCta }));
     await waitFor(() => expect(H.request).toHaveBeenCalledTimes(1));
     await chain.idle();
 
-    // The click quote (2 memecoin / 4 UUSD) now wins over the stale live quote.
+    // Default routes: each quote leg returns (2e18, 4e18), previewPTToUAsset returns 5e18,
+    // balances are 1e18 per token:
+    //   totalPt = 1 + 2 + 2 = 5 → ptUAssetOut = 5
+    //   uAssetOut = 4 + 4 + 5 + 4 = 17; memecoinOut = 2
+    const uAssetOut = 17n * E18;
+    const memecoinOut = 2n * E18;
+    const minU = (uAssetOut * 9950n) / 10000n;
+    const minM = (memecoinOut * 9950n) / 10000n;
+    const fmt = (value: bigint) => formatAmount(Number(formatUnits(value, 18)), 'en');
+    const expectedMin = `${fmt(minU)} UUSD + ${fmt(minM)} SMPL`;
+
     await waitFor(() => {
-      expect(screen.getByLabelText(`${action.exitReceive} SMPL`).textContent).toContain('2');
-      expect(screen.getByLabelText(`${action.exitReceive} UUSD`).textContent).toContain('4');
+      const review = H.review as {
+        kind?: string;
+        legs?: Array<{ symbol?: string; amount?: string }>;
+        rows?: Array<{ label?: string; value?: ReactElement<{ children?: string }> }>;
+      } | null;
+      expect(review?.kind).toBe('ledger');
+      expect(review?.legs).toEqual([
+        { symbol: 'UUSD', amount: fmt(uAssetOut) },
+        { symbol: 'SMPL', amount: fmt(memecoinOut) },
+      ]);
+      expect(review?.rows?.[0]?.label).toBe(action.exitMinReceived);
+      expect(review?.rows?.[0]?.value?.props.children).toBe(expectedMin);
     });
-    const review = H.review as {
-      output?: Array<{ amount: string; symbol?: string }>;
-      min?: { value: string };
-    };
-    expect(review.output?.map((leg) => leg.amount)).toEqual(['2', '4']);
-    expect(review.min?.value).toBe('1.99 SMPL + 3.98 UUSD');
+    expect(H.reviseLabel).toBe(getCopy('en').common.back);
+
+    const spec = H.request.mock.calls[0]?.[0] as { minOutput?: string };
+    expect(spec.minOutput).toBe(expectedMin);
+    expect(dialog).toBeTruthy();
   });
 });

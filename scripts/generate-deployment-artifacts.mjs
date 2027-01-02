@@ -18,7 +18,7 @@ const REPO = fileURLToPath(new URL('.', import.meta.url)) + '../';
 const full = JSON.parse(readFileSync('/tmp/outrun-deploy-full.json', 'utf8'));
 
 const COMMITS = {
-  memeverse: '4da2f96f9162c50101825bec55f8283ee4590258',
+  memeverse: '054a4fadab868f9d2d251905656e854a965fee56',
   outstake: '498b8878a863fe6693ed9d11015ef92995408694',
   kernel: 'cd697c7e21715d015e0643af22310a99aa17433b',
 };
@@ -227,6 +227,10 @@ function manifestContracts(chain) {
     MemeverseYTFlashSwapRouter: deployedEntry({
       abi: 'MemeverseYTFlashSwapRouter',
       row: row(chain, 'MemeverseYTFlashSwapRouter'),
+    }),
+    MemeverseExitHelper: deployedEntry({
+      abi: 'MemeverseExitHelper',
+      row: row(chain, 'MemeverseExitHelper'),
     }),
     MemeverseUniswapHookLens: deployedEntry({
       abi: 'MemeverseUniswapHookLens',

@@ -17,10 +17,14 @@ import {
   preorderTotalFundsSlot,
   preorderVestingDurationSlot,
 } from '../../lib/web3/claim-slots';
+import { CURRENT_ABI_VERSION } from '../../scripts/deployment-schema.mjs';
 
 const repoRoot = fileURLToPath(new URL('../..', import.meta.url));
 const launcherAbi = JSON.parse(
-  readFileSync(`${repoRoot}/contracts/abi/v1-rc8/MemeverseLauncherUpgradeable.json`, 'utf8'),
+  readFileSync(
+    `${repoRoot}/contracts/abi/${CURRENT_ABI_VERSION}/MemeverseLauncherUpgradeable.json`,
+    'utf8',
+  ),
 );
 const MULTICALL3 = '0xca11bde05977b3631167028862be2a173976ca11';
 const MULTICALL3_ABI = parseAbi([

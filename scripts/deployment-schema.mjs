@@ -72,9 +72,10 @@ export const ABI_VERSIONS = [
   'v1-rc6',
   'v1-rc7',
   'v1-rc8',
+  'v1-rc9',
 ];
 // The release backed by the current deployment tables.
-export const CURRENT_ABI_VERSION = 'v1-rc8';
+export const CURRENT_ABI_VERSION = 'v1-rc9';
 
 export const manifestSchema = z.object({
   abiVersion: z.enum(ABI_VERSIONS),

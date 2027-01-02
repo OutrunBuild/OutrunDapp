@@ -10,7 +10,7 @@
 | OutStake | `ecc67c14d91884039a271452f5628fbd66bc4725` | `docs(deployment): wrapper tier mechanism is FOUNDRY_PROFILE=tN profiles (not --optimizer-runs CLI)` |
 | OutrunBook | main `d8f167ff1a90e481df39ca390dac92a7e8abf0a8`（zh 分支 `9ee861d` 同步） | `docs(memeverse): document post-launch POL supply entries — mintPOLToken from Locked, redeemMemecoinLiquidity from Unlocked` |
 
-> **复核口径**：Memeverse 与 OutStake 条目的行号引用以 §1 基线为准，行内 @ 提交优先。基线推进时，以「登记时点→基线」的变更文件清单与全部引用求交集：未变文件的引用成立，变更文件逐锚点重核。ABI 冻结来源以 `contracts/abi/v1-rc8/manifest.json` 的 `memeverseCommit`/`outstakeCommit` 为准；§1 是机制 spec 的行号复核基线，两者职责不同。
+> **复核口径**：Memeverse 与 OutStake 条目的行号引用以 §1 基线为准，行内 @ 提交优先。基线推进时，以「登记时点→基线」的变更文件清单与全部引用求交集：未变文件的引用成立，变更文件逐锚点重核。ABI 冻结来源以 `contracts/abi/v1-rc9/manifest.json` 的 `memeverseCommit`/`outstakeCommit` 为准；§1 是机制 spec 的行号复核基线，两者职责不同。
 
 ## 2. Kernel / CSP / 架构证据
 
@@ -21,8 +21,8 @@
 | 唯一架构真相 | `docs/architecture.md` | sha256 `83720eaf40e1833d…`（现行架构正文；重算） |
 | Claim API 边界 | `docs/architecture.md` §9.3 | 浏览器只经 Dapp 服务端 `/api/airdrop/*` 访问 Claim API；`/airdrop` brief = `airdrop.md` |
 | pnpm-lock | `pnpm-lock.yaml` | `docs/page-briefs/pnpm-lock.sha256`（重出=`scripts/write-file-hash.mjs`；CI=`check-lock-hash.mjs`） |
-| ABI 冻结 manifest | `contracts/abi/v1-rc8/manifest.json`（40 份 ABI + 三链合约/codehash/Kernel） | sha256 `7032629fe91ce953…`（CI=check-abi-manifest.mjs；版本目录取 `scripts/deployment-schema.mjs` 的 `CURRENT_ABI_VERSION`；重算） |
-| deployments 链配置 | `deployments/{11155111,84532,421614}.json` | sha256 `23b22e0538848e47…`(11155111)/`4392bb2b74a5df0d…`(84532)/`08189bd6aeb11417…`(421614)（重算） |
+| ABI 冻结 manifest | `contracts/abi/v1-rc9/manifest.json`（41 份 ABI + 三链合约/codehash/Kernel） | sha256 `a3ce0e9a0107c633…`（CI=check-abi-manifest.mjs；版本目录取 `scripts/deployment-schema.mjs` 的 `CURRENT_ABI_VERSION`；重算） |
+| deployments 链配置 | `deployments/{11155111,84532,421614}.json` | sha256 `49073bebc4d4bca1…`(11155111)/`fb666ee352b65dcd…`(84532)/`4f540d2efa11e88b…`(421614)（重算） |
 
 上表在仓文件（CSP 注册表、architecture、ABI manifest、deployments）改动后，在同一改动里把对应哈希重算为工作树文件 sha256 的前 16 位（`sha256sum <file> | cut -c1-16`）；登记值与文件不一致即登记过期。
 
@@ -57,6 +57,7 @@
 | source.memeverse.layerzero | `docs/spec/interoperation/layerzero-oapp-oft.md` | LayerZero OApp/OFT（surface.message-details、surface.portfolio） |
 | source.memeverse.genesis | `docs/spec/polend/genesis.md` | 杠杆 Genesis/payer-user 分离（surface.verse Vault/参与面板） |
 | source.memeverse.credit-distributor | `src/credit/GenesisCreditDistributor.sol` @ `4da2f96f9162c50101825bec55f8283ee4590258` | Season 1 空投领取合约：`claimMerkle`/`claimVoucher`、`claimed`/`usedVoucher` 回读、`MerkleClaimed`/`VoucherClaimed` 事件（surface.airdrop） |
+| source.memeverse.exit-helper | `src/verse/MemeverseExitHelper.sol` @ `1748e9439f6d249ba34b9ff107c4942000ee1187` | 保护期一键退出外围：拉取三辅助池 LP/PT/POL、撤池、PT/POL 兑付与端到端最小输出；POL 先授权 Launcher proxy 烧销、零预览 PT dust 退回调用者（surface.portfolio 保护期 Exit） |
 | source.memeverse.hook | `src/swap/MemeverseUniswapHookUpgradeable.sol` | Hook 行为（surface.verse Liquidity）；基线 commit 的 referral 仍是旧机制（`claimRebate`/`pendingRebateOf`/`setReferrerRebateBps`）；删旧与按笔归因/Registry 记账在 Memeverse 工作区（未入 §1 基线；referral spec §13.2/§20；不登记行号） |
 | source.memeverse.glossary | `docs/GLOSSARY.md` @ `ff28c7d549ab803f8e48e0807a2c26575980e553` | Referral 词条（Referrer/Referee/Binding/firstTradeAt/Rebate/Discount，正文均指向 source.memeverse.referral 对应章节；Rebate in-kind 逐币累积不进国库=§8/§10、referrer=hookData 前 20 字节 packed=§3/§5；surface.referral）。词条与推荐返佣规格共用行内基线 |
 | source.memeverse.referral | `docs/spec/referral/README.md` @ `ff28c7d549ab803f8e48e0807a2c26575980e553` | 推荐返佣唯一真源（surface.referral、surface.verse Liquidity 分成说明）：绑定状态机 §4、按笔归因/首笔绑定/hookData §5、registrar §6、活跃/档位/epoch §7、分账/折扣/期限 §8、四路径资金流 §9、账本/领取 §10、按链独立（不含跨链同步）§11、Lens §12、接口/事件 §13/§14。该项使用行内独立规格基线，合约实现单独核验 |

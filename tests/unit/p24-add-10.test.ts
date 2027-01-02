@@ -1,9 +1,8 @@
 // @vitest-environment jsdom
-// Repro (add-10): ProtectionExitDialog split mode runs the on-chain unwrap with the
-// user-selected transaction deadline (deadlineText, default 10 minutes), but stages the
-// WriteSpec with a hardcoded now + 3600s. The confirm window expires on spec.deadline
-// (tx-confirm-dialog.tsx:245-259), so with the default settings the review stays open 50
-// minutes past the contract deadline and can submit an already-expired call.
+// Repro (add-10): the exit stages WriteSpec.deadline with a hardcoded now + 3600s while the
+// on-chain exitProtection call carries deadlineText (default 10 minutes). The confirm window
+// expires on spec.deadline (tx-confirm-dialog.tsx:245-259), so with the default settings the
+// review outlives the on-chain deadline and can submit an already-expired call.
 import {
   CLICK,
   VERSE_ADDRESSES,
@@ -14,23 +13,20 @@ import {
   txCenterMock,
   txConfirmMock,
   txSuccessGateMock,
-  verseRegistryRoute,
 } from '../support/click-path';
+import { protectionExitRoutes } from '../support/protection-exit';
 import { sampleVerse } from '../support/verse';
 import { createElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { decodeFunctionData, type Hex } from 'viem';
 
 import { setActiveEip1193Provider } from '../../lib/web3/active-provider';
-import { erc20ReadAbi, launcherAbi, swapRouterAbi } from '../../lib/web3/abis';
+import { exitHelperAbi } from '../../lib/web3/abis';
 import { getCopy } from '../../components/global/copy';
 import { ProtectionExitDialog } from '../../components/portfolio/protection-exit-dialog';
 
-const H = vi.hoisted(() => ({
-  request: vi.fn(async (_spec: unknown) => undefined),
-  onRequest: null as null | (() => void),
-}));
+const H = vi.hoisted(() => ({ request: vi.fn(async (_spec: unknown) => undefined) }));
 
 vi.mock('@/components/global/use-account-center', () => accountCenterMock());
 vi.mock('@/components/global/page-chain-provider', () => ({
@@ -42,50 +38,25 @@ vi.mock('@/components/global/use-tx-success', () => txSuccessGateMock());
 vi.mock('@/components/global/tx-progress-dialog', () => silentComponentsMock('TxProgressDialog'));
 vi.mock('@/components/global/tx-success-dialog', () => silentComponentsMock('TxSuccessDialog'));
 vi.mock('next/navigation', () => ({ useParams: () => ({}) }));
-vi.mock('@/components/verse/pool-remove-quote', () => ({
-  usePoolRemoveQuote: () => ({ quote: null }),
-}));
 vi.mock('@/lib/web3/chains', () => chainConfigMock(VERSE_ADDRESSES));
 
-const E = 10n ** 18n;
-
-beforeEach(() => {
-  H.request.mockClear();
-  H.request.mockImplementation(async () => {
-    H.onRequest?.();
-  });
-});
-
+beforeEach(() => H.request.mockClear());
 afterEach(() => {
   cleanup();
   setActiveEip1193Provider(null);
-  H.onRequest = null;
 });
 
-function redeemDeadlineFromCalldata(callData: Hex): bigint {
-  const overload = (launcherAbi as readonly unknown[]).filter(
-    (entry) =>
-      typeof entry === 'object' &&
-      entry !== null &&
-      (entry as { type?: unknown }).type === 'function' &&
-      (entry as { name?: unknown }).name === 'redeemMemecoinLiquidity' &&
-      ((entry as { inputs?: unknown }).inputs as readonly unknown[]).length === 6,
-  );
-  const decoded = decodeFunctionData({
-    abi: overload as typeof launcherAbi,
-    data: callData,
-  });
-  return (decoded.args as readonly unknown[] | undefined)?.[5] as bigint;
+function exitDeadlineFromCalldata(callData: Hex): bigint {
+  const decoded = decodeFunctionData({ abi: exitHelperAbi, data: callData });
+  const limits = (decoded.args as readonly unknown[] | undefined)?.[2] as
+    { deadline?: bigint } | undefined;
+  if (typeof limits?.deadline !== 'bigint') throw new Error('exitProtection deadline missing');
+  return limits.deadline;
 }
 
-describe('add-10: split-mode exit confirm deadline matches the on-chain deadline', () => {
+describe('add-10: exit confirm deadline matches the on-chain deadline', () => {
   it('stages WriteSpec.deadline from deadlineText (10 min default), not now + 3600', async () => {
-    const chain = clickPathChain(CLICK.CHAIN, [
-      verseRegistryRoute(),
-      { abi: erc20ReadAbi, name: 'decimals', result: 18 },
-      { abi: erc20ReadAbi, name: 'allowance', result: 10n ** 30n },
-      { abi: swapRouterAbi, name: 'quoteExactAmountsForLiquidity', result: [2n * E, 4n * E] },
-    ]);
+    const chain = clickPathChain(CLICK.CHAIN, protectionExitRoutes());
     setActiveEip1193Provider(chain.provider as never);
     const action = getCopy('en').portfolio.action;
 
@@ -103,18 +74,10 @@ describe('add-10: split-mode exit confirm deadline matches the on-chain deadline
       }),
     );
     fireEvent.click(screen.getByRole('button', { name: 'Open exit' }));
-    fireEvent.click(
-      await screen.findByRole('button', {
-        name: action.exitModeSplit.replace('{m}', 'SMPL').replace('{u}', 'UUSD'),
-      }),
-    );
-    fireEvent.change(await screen.findByLabelText(`${action.exitTitle} POL-SMPL`), {
-      target: { value: '1' },
-    });
     const dialog = await screen.findByRole('dialog');
     await chain.idle();
     const before = Math.floor(Date.now() / 1000);
-    fireEvent.click(within(dialog).getByRole('button', { name: action.exitCta }));
+    fireEvent.click(screen.getByRole('button', { name: action.exitCta }));
     await waitFor(() => expect(H.request).toHaveBeenCalledTimes(1));
     const after = Math.floor(Date.now() / 1000);
 
@@ -122,11 +85,11 @@ describe('add-10: split-mode exit confirm deadline matches the on-chain deadline
       deadline: number;
       calls: { target: string; callData: Hex }[];
     };
-    const redeem = spec.calls.find(
-      (call) => call.target.toLowerCase() === CLICK.LAUNCHER.toLowerCase(),
+    const helperCall = spec.calls.find(
+      (call) => call.target.toLowerCase() === CLICK.HELPER.toLowerCase(),
     );
-    expect(redeem).toBeDefined();
-    const chainDeadline = Number(redeemDeadlineFromCalldata(redeem!.callData));
+    expect(helperCall).toBeDefined();
+    const chainDeadline = Number(exitDeadlineFromCalldata(helperCall!.callData));
 
     // The contract deadline follows the default 10-minute setting.
     expect(chainDeadline).toBeGreaterThanOrEqual(before + 600);
@@ -134,8 +97,8 @@ describe('add-10: split-mode exit confirm deadline matches the on-chain deadline
 
     // The staged spec must expire with the call it carries (tx-confirm-dialog closes the
     // window on spec.deadline), otherwise the window outlives the on-chain deadline.
-    // Allow a one-second wall-clock tick between the two derivations; the bug is 3000s.
-    expect(Math.abs(spec.deadline - chainDeadline)).toBeLessThanOrEqual(1);
-    expect(spec.deadline).toBeLessThanOrEqual(after + 601);
+    expect(spec.deadline).toBe(chainDeadline);
+    expect(spec.deadline).toBeLessThanOrEqual(after + 600);
+    expect(dialog).toBeTruthy();
   });
 });

@@ -5,6 +5,7 @@
 import { encodeFunctionData, type Hex } from 'viem';
 
 import { erc20ReadAbi } from './abis/erc20-read';
+import { exitHelperAbi } from './abis/exit-helper';
 import { faucetAbi } from './abis/faucet';
 import { hookAbi } from './abis/hook';
 import { incentivizerAbi } from './abis/incentivizer';
@@ -447,6 +448,51 @@ export function claimPreorderCall(launcher: Hex, verseId: bigint): BatchExecutio
   };
 }
 
+/** One-call full protection-window exit via MemeverseExitHelper: pulls the caller's auxiliary
+ *  LP shares, PT and POL, removes the three auxiliary pools, redeems PT/POL, and forwards the
+ *  resulting uAsset/memecoin to the caller after the end-to-end minimum check. Claims and YT
+ *  redemption are user-context legs that ride the same batch before this action. */
+export function exitProtectionCall(
+  helper: Hex,
+  input: {
+    verseId: bigint;
+    amounts: {
+      polUAssetLp: bigint;
+      ptUAssetLp: bigint;
+      ptPolLp: bigint;
+      pt: bigint;
+      pol: bigint;
+    };
+    minUAssetOut: bigint;
+    minMemecoinOut: bigint;
+    deadline: bigint;
+  },
+): BatchExecution {
+  return {
+    target: helper,
+    value: 0n,
+    callData: encodeFunctionData({
+      abi: exitHelperAbi,
+      functionName: 'exitProtection',
+      args: [
+        input.verseId,
+        {
+          polUAssetLp: input.amounts.polUAssetLp,
+          ptUAssetLp: input.amounts.ptUAssetLp,
+          ptPolLp: input.amounts.ptPolLp,
+          pt: input.amounts.pt,
+          pol: input.amounts.pol,
+        },
+        {
+          minUAssetOut: input.minUAssetOut,
+          minMemecoinOut: input.minMemecoinOut,
+          deadline: input.deadline,
+        },
+      ],
+    }),
+  };
+}
+
 /** One-shot initial-YT claim (SettlementImpl: totalNormalClaimableYT × userFund ÷ totalNormalFunds). */
 export function claimNormalYTCall(launcher: Hex, verseId: bigint): BatchExecution {
   return {
@@ -468,6 +514,19 @@ export function claimNormalFeesCall(launcher: Hex, verseId: bigint): BatchExecut
     callData: encodeFunctionData({
       abi: launcherAbi,
       functionName: 'claimNormalFees',
+      args: [verseId],
+    }),
+  };
+}
+
+/** Auxiliary-pool LP + normal residual claim (one-shot, flips `isRedeemed` on the launcher). */
+export function redeemAuxiliaryLiquidityCall(launcher: Hex, verseId: bigint): BatchExecution {
+  return {
+    target: launcher,
+    value: 0n,
+    callData: encodeFunctionData({
+      abi: launcherAbi,
+      functionName: 'redeemAuxiliaryLiquidity',
       args: [verseId],
     }),
   };
