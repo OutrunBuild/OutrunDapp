@@ -8,6 +8,7 @@ import {
   useMemo,
   useReducer,
   useRef,
+  useState,
   type ReactNode,
 } from 'react';
 
@@ -41,6 +42,11 @@ const DEFAULT_COMPLIANCE_GATE: ComplianceGateContextValue = {
 
 const ComplianceGateContext = createContext<ComplianceGateContextValue>(DEFAULT_COMPLIANCE_GATE);
 
+const INITIAL_COMPLIANCE_ACK_STATE: ComplianceAckState = createInitialComplianceAckState(
+  null,
+  LEGAL_TERMS_VERSION,
+);
+
 interface PendingGate {
   promise: Promise<boolean>;
   resolve: (accepted: boolean) => void;
@@ -53,14 +59,11 @@ export function ComplianceGateProvider({
   locale: Locale;
   children: ReactNode;
 }) {
-  const [state, dispatch] = useReducer(reduceComplianceAck, undefined, () =>
-    createInitialComplianceAckState(readStoredLegalAck(), LEGAL_TERMS_VERSION),
-  );
+  // Server render carries no storage; hydrate deterministically and sync localStorage on mount.
+  const [state, dispatch] = useReducer(reduceComplianceAck, INITIAL_COMPLIANCE_ACK_STATE);
+  const [priorVersion, setPriorVersion] = useState<string | null>(null);
   const stateRef = useRef<ComplianceAckState>(state);
   const pendingRef = useRef<PendingGate | null>(null);
-  const priorVersionRef = useRef<string | null>(
-    state.status === 'unaccepted' ? state.storedVersion : null,
-  );
 
   useEffect(() => {
     stateRef.current = state;
@@ -81,6 +84,19 @@ export function ComplianceGateProvider({
   }, []);
 
   useEffect(() => {
+    const stored = readStoredLegalAck();
+    if (!stored || !isCurrentLegalAck(stored, LEGAL_TERMS_VERSION)) return;
+    applyEvent({
+      type: 'SYNC_ACCEPTED',
+      version: stored.version,
+      acceptedAt: stored.acceptedAt,
+      persisted: true,
+    });
+    setPriorVersion(null);
+    settlePending(true);
+  }, [applyEvent, settlePending]);
+
+  useEffect(() => {
     if (typeof window === 'undefined') return;
     const onStorage = (event: StorageEvent) => {
       if (event.key !== null && event.key !== LEGAL_ACK_STORAGE_KEY) return;
@@ -92,6 +108,7 @@ export function ComplianceGateProvider({
         acceptedAt: record.acceptedAt,
         persisted: true,
       });
+      setPriorVersion(null);
       settlePending(true);
     };
     window.addEventListener('storage', onStorage);
@@ -120,6 +137,7 @@ export function ComplianceGateProvider({
         acceptedAt: stored.acceptedAt,
         persisted: true,
       });
+      setPriorVersion(null);
       settlePending(true);
       return Promise.resolve(true);
     }
@@ -128,7 +146,7 @@ export function ComplianceGateProvider({
       return pendingRef.current.promise;
     }
 
-    priorVersionRef.current = stored ? stored.version : null;
+    setPriorVersion(stored ? stored.version : null);
 
     let resolvePending!: (accepted: boolean) => void;
     const promise = new Promise<boolean>((resolve) => {
@@ -168,6 +186,7 @@ export function ComplianceGateProvider({
       persisted,
     });
     if (next.status === 'accepted') {
+      setPriorVersion(null);
       settlePending(true);
     }
   }, [applyEvent, settlePending]);
@@ -175,6 +194,7 @@ export function ComplianceGateProvider({
   const handleDismiss = useCallback(() => {
     if (stateRef.current.status !== 'prompting') return;
     applyEvent({ type: 'DISMISS' });
+    setPriorVersion(null);
     settlePending(false);
   }, [applyEvent, settlePending]);
 
@@ -187,7 +207,7 @@ export function ComplianceGateProvider({
   );
 
   const isPrompting = state.status === 'prompting';
-  const updatedFromVersion = isPrompting ? (state.storedVersion ?? priorVersionRef.current) : null;
+  const updatedFromVersion = isPrompting ? priorVersion : null;
 
   return (
     <ComplianceGateContext.Provider value={contextValue}>

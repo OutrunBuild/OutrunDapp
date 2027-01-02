@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { createElement } from 'react';
+import { createElement, useLayoutEffect } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('next/navigation', () => ({
@@ -325,5 +325,122 @@ describe('ComplianceGateProvider and ComplianceAckDialog', () => {
 
     fireEvent.click(within(dialog).getByRole('button', { name: '取消' }));
     await expect(gatePromise).resolves.toBe(false);
+  });
+
+  it('starts deterministically as unaccepted for SSR parity, hydrates via mount effect, and resolves ensureAccepted synchronously before effect runs', async () => {
+    window.localStorage.setItem(
+      LEGAL_ACK_STORAGE_KEY,
+      JSON.stringify({ version: LEGAL_TERMS_VERSION, acceptedAt: '2027-01-02T09:00:00.000Z' }),
+    );
+
+    const observedStatuses: ComplianceGateContextValue['status'][] = [];
+    function StatusRecorderProbe(): null {
+      const gate = useComplianceGate();
+      latestGate = gate;
+      observedStatuses.push(gate.status);
+      return null;
+    }
+
+    render(
+      createElement(ComplianceGateProvider, {
+        locale: 'en',
+        children: createElement(StatusRecorderProbe),
+      }),
+    );
+
+    expect(observedStatuses[0]).toBe('unaccepted');
+    expect(latestGate?.status).toBe('accepted');
+    expect(screen.queryByRole('dialog')).toBeNull();
+
+    // Even before the parent mount useEffect runs (during a child useLayoutEffect),
+    // ensureAccepted() re-reads localStorage synchronously and resolves true without prompting.
+    cleanup();
+    let statusBeforeEarlyCall: ComplianceGateContextValue['status'] | undefined;
+    let earlyPromise: Promise<boolean> | undefined;
+    let dialogOpenDuringEarlyCall = false;
+
+    function EarlyCallerProbe(): null {
+      const gate = useComplianceGate();
+      latestGate = gate;
+      useLayoutEffect(() => {
+        statusBeforeEarlyCall = gate.status;
+        earlyPromise = gate.ensureAccepted();
+        dialogOpenDuringEarlyCall = document.querySelector('[role="dialog"]') !== null;
+      }, []);
+      return null;
+    }
+
+    render(
+      createElement(ComplianceGateProvider, {
+        locale: 'en',
+        children: createElement(EarlyCallerProbe),
+      }),
+    );
+
+    expect(statusBeforeEarlyCall).toBe('unaccepted');
+    expect(dialogOpenDuringEarlyCall).toBe(false);
+    await expect(earlyPromise).resolves.toBe(true);
+    expect(latestGate?.status).toBe('accepted');
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('does not show a stale updatedFromVersion banner after localStorage is cleared', async () => {
+    window.localStorage.setItem(
+      LEGAL_ACK_STORAGE_KEY,
+      JSON.stringify({ version: '0.9', acceptedAt: '2026-01-01T00:00:00.000Z' }),
+    );
+
+    renderProvider('en');
+    expect(latestGate?.status).toBe('unaccepted');
+
+    // Clear storage between mount and ensureAccepted(): must NOT show a stale banner.
+    window.localStorage.clear();
+
+    let firstPromise!: Promise<boolean>;
+    act(() => {
+      firstPromise = latestGate!.ensureAccepted();
+    });
+
+    let dialog = screen.getByRole('dialog');
+    expect(within(dialog).queryByRole('status')).toBeNull();
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await expect(firstPromise).resolves.toBe(false);
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+
+    // Show stale banner once, dismiss, then clear storage: subsequent prompt must not retain the old banner.
+    window.localStorage.setItem(
+      LEGAL_ACK_STORAGE_KEY,
+      JSON.stringify({ version: '0.9', acceptedAt: '2026-01-01T00:00:00.000Z' }),
+    );
+
+    let secondPromise!: Promise<boolean>;
+    act(() => {
+      secondPromise = latestGate!.ensureAccepted();
+    });
+
+    dialog = screen.getByRole('dialog');
+    expect(within(dialog).getByRole('status').textContent).toContain('0.9');
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await expect(secondPromise).resolves.toBe(false);
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+
+    window.localStorage.clear();
+
+    let thirdPromise!: Promise<boolean>;
+    act(() => {
+      thirdPromise = latestGate!.ensureAccepted();
+    });
+
+    dialog = screen.getByRole('dialog');
+    expect(within(dialog).queryByRole('status')).toBeNull();
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await expect(thirdPromise).resolves.toBe(false);
   });
 });
