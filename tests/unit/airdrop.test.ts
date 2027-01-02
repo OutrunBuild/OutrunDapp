@@ -1172,6 +1172,8 @@ describe('req.airdrop.server-boundary', () => {
     'AIRDROP_API_TOKEN',
     'AIRDROP_APP_DOMAIN',
     'AIRDROP_ENVIRONMENT',
+    'BACKEND_CF_ACCESS_CLIENT_ID',
+    'BACKEND_CF_ACCESS_CLIENT_SECRET',
     'AIRDROP_PROXY_RATE_LIMIT_MAX',
     'AIRDROP_PROXY_RATE_WINDOW_MS',
     'AIRDROP_PROXY_GLOBAL_RATE_LIMIT_MAX',
@@ -1190,6 +1192,8 @@ describe('req.airdrop.server-boundary', () => {
     delete process.env.AIRDROP_PROXY_RATE_WINDOW_MS;
     delete process.env.AIRDROP_PROXY_GLOBAL_RATE_LIMIT_MAX;
     delete process.env.AIRDROP_TRUSTED_PROXY_HOPS;
+    delete process.env.BACKEND_CF_ACCESS_CLIENT_ID;
+    delete process.env.BACKEND_CF_ACCESS_CLIENT_SECRET;
     resetAirdropRateLimit();
     resetAirdropConfigCache();
   });
@@ -1222,9 +1226,10 @@ describe('req.airdrop.server-boundary', () => {
   it('proxies with a server-only bearer token and validates returned config/account responses', async () => {
     const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
-      expect((init?.headers as Record<string, string>).authorization).toBe(
-        `Bearer ${process.env.AIRDROP_API_TOKEN}`,
-      );
+      const headers = init?.headers as Record<string, string>;
+      expect(headers.authorization).toBe(`Bearer ${process.env.AIRDROP_API_TOKEN}`);
+      expect(headers['CF-Access-Client-Id']).toBeUndefined();
+      expect(headers['CF-Access-Client-Secret']).toBeUndefined();
       if (url.endsWith('/v1/airdrop/config')) {
         return new Response(JSON.stringify(configFixture()), {
           status: 200,
@@ -1252,6 +1257,29 @@ describe('req.airdrop.server-boundary', () => {
     expect(response.headers.get('access-control-allow-origin')).toBeNull();
     const body = (await response.json()) as AirdropConfig;
     expect(body.tokenSymbol).toBe('crUUSD');
+  });
+
+  it('sends Cloudflare Access service token headers when configured and rejects an incomplete pair', async () => {
+    process.env.BACKEND_CF_ACCESS_CLIENT_ID = 'cf-access-id';
+    process.env.BACKEND_CF_ACCESS_CLIENT_SECRET = 'cf-access-secret';
+    const seen: Record<string, string>[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        seen.push(init?.headers as Record<string, string>);
+        if (String(input).endsWith('/v1/airdrop/config')) {
+          return new Response(JSON.stringify(configFixture()), { status: 200 });
+        }
+        return new Response(JSON.stringify(accountFixture()), { status: 200 });
+      }),
+    );
+    await getAirdropConfig();
+    expect(seen[0]?.['CF-Access-Client-Id']).toBe('cf-access-id');
+    expect(seen[0]?.['CF-Access-Client-Secret']).toBe('cf-access-secret');
+    expect(seen[0]?.authorization).toBe(`Bearer ${process.env.AIRDROP_API_TOKEN}`);
+
+    delete process.env.BACKEND_CF_ACCESS_CLIENT_SECRET;
+    expect(() => loadAirdropServerEnv()).toThrow(/Cloudflare Access credentials are incomplete/);
   });
 
   it('fails closed on config mismatch, invalid schemas, upstream errors and missing env', async () => {

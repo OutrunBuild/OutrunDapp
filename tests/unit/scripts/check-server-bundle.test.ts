@@ -70,6 +70,17 @@ describe('check-server-bundle', () => {
     expect(result.stderr).toContain('AIRDROP_APP_DOMAIN');
   });
 
+  it('fails on Cloudflare Access service token env names in client chunks', () => {
+    const root = fixture({
+      'access.js':
+        'process.env.BACKEND_CF_ACCESS_CLIENT_ID; process.env.BACKEND_CF_ACCESS_CLIENT_SECRET;',
+    });
+    const result = run(root);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain('BACKEND_CF_ACCESS_CLIENT_ID');
+    expect(result.stderr).toContain('BACKEND_CF_ACCESS_CLIENT_SECRET');
+  });
+
   it('fails on R2 credential env names in client chunks', () => {
     const root = fixture({
       'r2.js': 'process.env.R2_ACCESS_KEY_ID; process.env.R2_SECRET_ACCESS_KEY;',
