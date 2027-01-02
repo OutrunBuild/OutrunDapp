@@ -46,7 +46,7 @@ function fixture(list: Record<string, string[]>): string {
     }),
   );
   writeFileSync(join(tmp, 'list.json'), JSON.stringify(list));
-  mkdirSync(join(tmp, 'contracts', 'abi', 'v1-rc8'), { recursive: true });
+  mkdirSync(join(tmp, 'contracts', 'abi', 'v1-rc9'), { recursive: true });
   return tmp;
 }
 
@@ -62,7 +62,7 @@ function runExport(tmp: string) {
       '--repo',
       'repo',
       '--version',
-      'v1-rc8',
+      'v1-rc9',
     ],
     { cwd: tmp, encoding: 'utf8' },
   );
@@ -73,20 +73,20 @@ describe('export-abi rerun idempotency and flat-name layout', () => {
     const tmp = fixture({ repo: ['Foo'] });
     const first = runExport(tmp);
     expect(first.status, first.stdout + first.stderr).toBe(0);
-    expect(existsSync(join(tmp, 'contracts', 'abi', 'v1-rc8', 'Foo.json'))).toBe(true);
+    expect(existsSync(join(tmp, 'contracts', 'abi', 'v1-rc9', 'Foo.json'))).toBe(true);
 
     const second = runExport(tmp);
     expect(second.status, second.stdout + second.stderr).toBe(0);
-    expect(second.stdout).toContain('contracts/abi/v1-rc8/Foo.json');
+    expect(second.stdout).toContain('contracts/abi/v1-rc9/Foo.json');
     expect(second.stdout).not.toContain('/repo/');
-    expect(existsSync(join(tmp, 'contracts', 'abi', 'v1-rc8', 'repo', 'Foo.json'))).toBe(false);
+    expect(existsSync(join(tmp, 'contracts', 'abi', 'v1-rc9', 'repo', 'Foo.json'))).toBe(false);
   });
 
   it('refuses to overwrite an existing release file with different bytes', () => {
     const tmp = fixture({ repo: ['Foo'] });
     const first = runExport(tmp);
     expect(first.status, first.stdout + first.stderr).toBe(0);
-    const flat = join(tmp, 'contracts', 'abi', 'v1-rc8', 'Foo.json');
+    const flat = join(tmp, 'contracts', 'abi', 'v1-rc9', 'Foo.json');
     const before = readFileSync(flat, 'utf8');
 
     writeFileSync(
@@ -99,7 +99,7 @@ describe('export-abi rerun idempotency and flat-name layout', () => {
     expect(second.status, second.stdout + second.stderr).not.toBe(0);
     expect(second.stderr, second.stderr).toMatch(/immutable/i);
     expect(readFileSync(flat, 'utf8')).toBe(before);
-    expect(existsSync(join(tmp, 'contracts', 'abi', 'v1-rc8', 'repo', 'Foo.json'))).toBe(false);
+    expect(existsSync(join(tmp, 'contracts', 'abi', 'v1-rc9', 'repo', 'Foo.json'))).toBe(false);
   });
 
   it('rejects a list file that assigns the same contract name to two repos', () => {
@@ -107,8 +107,8 @@ describe('export-abi rerun idempotency and flat-name layout', () => {
     const r = runExport(tmp);
     expect(r.status, r.stdout + r.stderr).not.toBe(0);
     expect(r.stdout + r.stderr).toMatch(/shared/i);
-    expect(existsSync(join(tmp, 'contracts', 'abi', 'v1-rc8', 'Foo.json'))).toBe(false);
-    expect(existsSync(join(tmp, 'contracts', 'abi', 'v1-rc8', 'repo', 'Foo.json'))).toBe(false);
+    expect(existsSync(join(tmp, 'contracts', 'abi', 'v1-rc9', 'Foo.json'))).toBe(false);
+    expect(existsSync(join(tmp, 'contracts', 'abi', 'v1-rc9', 'repo', 'Foo.json'))).toBe(false);
   });
 
   it('fails closed on duplicate artifact names with conflicting ABIs', () => {
@@ -123,7 +123,7 @@ describe('export-abi rerun idempotency and flat-name layout', () => {
     const r = runExport(tmp);
     expect(r.status, r.stdout + r.stderr).not.toBe(0);
     expect(r.stderr).toMatch(/conflicting duplicate artifacts for Foo/);
-    expect(existsSync(join(tmp, 'contracts', 'abi', 'v1-rc8', 'Foo.json'))).toBe(false);
+    expect(existsSync(join(tmp, 'contracts', 'abi', 'v1-rc9', 'Foo.json'))).toBe(false);
   });
 
   it('flat output is verifiable by check-abi-manifest', () => {
@@ -144,9 +144,9 @@ describe('export-abi rerun idempotency and flat-name layout', () => {
       .pop()!
       .replace(/\.json$/, '');
     writeFileSync(
-      join(tmp, 'contracts', 'abi', 'v1-rc8', 'manifest.json'),
+      join(tmp, 'contracts', 'abi', 'v1-rc9', 'manifest.json'),
       JSON.stringify({
-        abiVersion: 'v1-rc8',
+        abiVersion: 'v1-rc9',
         memeverseCommit: 'a'.repeat(40),
         outstakeCommit: 'b'.repeat(40),
         kernelTagCommit: 'c'.repeat(40),

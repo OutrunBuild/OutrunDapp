@@ -68,10 +68,10 @@ describe('active environment registry', () => {
     expect(arb.finalityPolicy).toEqual({ safeBlockLag: 24 });
     expect(arb.contracts).toMatchObject({
       status: 'deployed',
-      abiVersion: 'v1-rc8',
+      abiVersion: 'v1-rc9',
       deploymentBlock: 342076954,
     });
-    expect(Object.keys(arb.contracts.addresses)).toHaveLength(35);
+    expect(Object.keys(arb.contracts.addresses)).toHaveLength(36);
     expect(arb.eip7702TxType).toBe('0x04');
     expect(arb.authorizationPolicy).toBe('chain-specific');
     expect(arb.gasPaymentPolicy).toBe('user-pays-native');
@@ -89,10 +89,10 @@ describe('active environment registry', () => {
     expect(arb.capabilities).toContain('read');
 
     const sep = okConfig(11155111);
-    expect(Object.keys(sep.contracts.addresses)).toHaveLength(41);
+    expect(Object.keys(sep.contracts.addresses)).toHaveLength(42);
     expect(sep.finalityPolicy).toEqual({ safeBlockLag: 12 });
     const base = okConfig(84532);
-    expect(Object.keys(base.contracts.addresses)).toHaveLength(39);
+    expect(Object.keys(base.contracts.addresses)).toHaveLength(40);
     expect(base.finalityPolicy).toEqual({ safeBlockLag: 12 });
   });
 

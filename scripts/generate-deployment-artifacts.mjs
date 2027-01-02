@@ -253,6 +253,10 @@ function manifestContracts(chain) {
       abi: 'MemeverseYTFlashSwapRouter',
       row: row(chain, 'MemeverseYTFlashSwapRouter'),
     }),
+    MemeverseExitHelper: deployedEntry({
+      abi: 'MemeverseExitHelper',
+      row: row(chain, 'MemeverseExitHelper'),
+    }),
     MemeverseUniswapHookLens: deployedEntry({
       abi: 'MemeverseUniswapHookLens',
       row: row(chain, 'MemeverseUniswapHookLens'),

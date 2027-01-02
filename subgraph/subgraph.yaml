@@ -26,7 +26,7 @@ dataSources:
       - ParticipationClaim
       abis:
         - name: Launcher
-          file: ../contracts/abi/v1-rc8/MemeverseLauncherUpgradeable.json
+          file: ../contracts/abi/v1-rc9/MemeverseLauncherUpgradeable.json
       eventHandlers:
       - event: RegisterMemeverse(indexed uint256,(string,string,string,string,address,uint8,bool,address,address,address,address,address,uint128,uint128,uint32[]))
         handler: handleRegisterMemeverse
@@ -69,7 +69,7 @@ dataSources:
       - ParticipationClaim
       abis:
         - name: Polend
-          file: ../contracts/abi/v1-rc8/POLendUpgradeable.json
+          file: ../contracts/abi/v1-rc9/POLendUpgradeable.json
       eventHandlers:
       - event: LeveragedGenesis(indexed uint256,indexed address,indexed address,uint256)
         handler: handleLeveragedGenesis
@@ -99,7 +99,7 @@ dataSources:
       - ParticipationClaim
       abis:
         - name: PolSplitter
-          file: ../contracts/abi/v1-rc8/POLSplitterUpgradeable.json
+          file: ../contracts/abi/v1-rc9/POLSplitterUpgradeable.json
       eventHandlers:
       - event: Split(indexed uint256,indexed address,uint256,uint256,uint256)
         handler: handleSplit
@@ -127,7 +127,7 @@ dataSources:
       - PoolFee
       abis:
         - name: Hook
-          file: ../contracts/abi/v1-rc8/MemeverseUniswapHookUpgradeable.json
+          file: ../contracts/abi/v1-rc9/MemeverseUniswapHookUpgradeable.json
       eventHandlers:
       - event: PoolInitialized(indexed bytes32,indexed address,indexed address,address,bool)
         handler: handlePoolInitialized
@@ -164,7 +164,7 @@ dataSources:
       - ReferralSplitUpdate
       abis:
         - name: ReferralRegistry
-          file: ../contracts/abi/v1-rc8/MemeverseReferralRegistryUpgradeable.json
+          file: ../contracts/abi/v1-rc9/MemeverseReferralRegistryUpgradeable.json
       eventHandlers:
       - event: ReferralBound(indexed address,indexed address,uint64)
         handler: handleReferralBound
@@ -218,7 +218,7 @@ dataSources:
       - YTFlashSwap
       abis:
         - name: YTFlashSwapRouter
-          file: ../contracts/abi/v1-rc8/MemeverseYTFlashSwapRouter.json
+          file: ../contracts/abi/v1-rc9/MemeverseYTFlashSwapRouter.json
       eventHandlers:
       - event: YTFlashSwapPOLForYT(indexed uint256,indexed address,indexed address,uint256,uint256,address)
         handler: handleYTFlashSwapPOLForYT
@@ -240,7 +240,7 @@ dataSources:
       - LayerZeroMessage
       abis:
         - name: Interoperation
-          file: ../contracts/abi/v1-rc8/MemeverseOmnichainInteroperation.json
+          file: ../contracts/abi/v1-rc9/MemeverseOmnichainInteroperation.json
       eventHandlers:
       - event: OmnichainMemecoinStaking(indexed bytes32,indexed address,address,indexed address,uint256,uint256,uint256)
         handler: handleInteroperationStaking
@@ -260,7 +260,7 @@ dataSources:
       - LayerZeroMessage
       abis:
         - name: Staker
-          file: ../contracts/abi/v1-rc8/OmnichainMemecoinStakerUpgradeable.json
+          file: ../contracts/abi/v1-rc9/OmnichainMemecoinStakerUpgradeable.json
       eventHandlers:
       - event: OmnichainMemecoinStakingProcessed(indexed bytes32,indexed address,indexed address,address,uint256)
         handler: handleStakingProcessed
@@ -284,7 +284,7 @@ dataSources:
       - SymbolRegistration
       abis:
         - name: RegistrationCenter
-          file: ../contracts/abi/v1-rc8/MemeverseRegistrationCenterUpgradeable.json
+          file: ../contracts/abi/v1-rc9/MemeverseRegistrationCenterUpgradeable.json
       eventHandlers:
       - event: Registration(indexed uint256,(string,string,string,string,string[],uint256,uint32[],address,bool))
         handler: handleRegistration
@@ -329,7 +329,7 @@ dataSources:
       - PsmSwap
       abis:
         - name: PsmUbnb
-          file: ../contracts/abi/v1-rc8/OutrunPSMUpgradeable.json
+          file: ../contracts/abi/v1-rc9/OutrunPSMUpgradeable.json
       eventHandlers:
       - event: SwapMintForUAsset(indexed address,indexed address,uint256,uint256,uint256)
         handler: handlePsmMintUbnb
@@ -351,7 +351,7 @@ dataSources:
       - PsmSwap
       abis:
         - name: PsmUeth
-          file: ../contracts/abi/v1-rc8/OutrunPSMUpgradeable.json
+          file: ../contracts/abi/v1-rc9/OutrunPSMUpgradeable.json
       eventHandlers:
       - event: SwapMintForUAsset(indexed address,indexed address,uint256,uint256,uint256)
         handler: handlePsmMintUeth
@@ -373,7 +373,7 @@ dataSources:
       - PsmSwap
       abis:
         - name: PsmUusd
-          file: ../contracts/abi/v1-rc8/OutrunPSMUpgradeable.json
+          file: ../contracts/abi/v1-rc9/OutrunPSMUpgradeable.json
       eventHandlers:
       - event: SwapMintForUAsset(indexed address,indexed address,uint256,uint256,uint256)
         handler: handlePsmMintUusd
@@ -395,7 +395,7 @@ dataSources:
       - UsrVaultActivity
       abis:
         - name: UsrVaultUbnb
-          file: ../contracts/abi/v1-rc8/OutrunUSRVaultUpgradeable.json
+          file: ../contracts/abi/v1-rc9/OutrunUSRVaultUpgradeable.json
       eventHandlers:
       - event: Deposit(indexed address,indexed address,uint256,uint256)
         handler: handleUsrDepositUbnb
@@ -417,7 +417,7 @@ dataSources:
       - UsrVaultActivity
       abis:
         - name: UsrVaultUeth
-          file: ../contracts/abi/v1-rc8/OutrunUSRVaultUpgradeable.json
+          file: ../contracts/abi/v1-rc9/OutrunUSRVaultUpgradeable.json
       eventHandlers:
       - event: Deposit(indexed address,indexed address,uint256,uint256)
         handler: handleUsrDepositUeth
@@ -439,7 +439,7 @@ dataSources:
       - UsrVaultActivity
       abis:
         - name: UsrVaultUusd
-          file: ../contracts/abi/v1-rc8/OutrunUSRVaultUpgradeable.json
+          file: ../contracts/abi/v1-rc9/OutrunUSRVaultUpgradeable.json
       eventHandlers:
       - event: Deposit(indexed address,indexed address,uint256,uint256)
         handler: handleUsrDepositUusd
@@ -462,7 +462,7 @@ dataSources:
       - CdpPosition
       abis:
         - name: StakingPositionUeth
-          file: ../contracts/abi/v1-rc8/OutrunStakingPositionUpgradeable.json
+          file: ../contracts/abi/v1-rc9/OutrunStakingPositionUpgradeable.json
       eventHandlers:
       - event: Stake(indexed uint256,indexed address,uint256,uint256)
         handler: handleCdpStakeUeth
@@ -487,7 +487,7 @@ dataSources:
       - CdpPosition
       abis:
         - name: StakingPositionUusd
-          file: ../contracts/abi/v1-rc8/OutrunStakingPositionUpgradeable.json
+          file: ../contracts/abi/v1-rc9/OutrunStakingPositionUpgradeable.json
       eventHandlers:
       - event: Stake(indexed uint256,indexed address,uint256,uint256)
         handler: handleCdpStakeUusd
@@ -512,7 +512,7 @@ dataSources:
       - CdpPosition
       abis:
         - name: StakingPositionAusdc
-          file: ../contracts/abi/v1-rc8/OutrunStakingPositionUpgradeable.json
+          file: ../contracts/abi/v1-rc9/OutrunStakingPositionUpgradeable.json
       eventHandlers:
       - event: Stake(indexed uint256,indexed address,uint256,uint256)
         handler: handleCdpStakeAusdc
@@ -537,7 +537,7 @@ dataSources:
       - CdpPosition
       abis:
         - name: StakingPositionSusds
-          file: ../contracts/abi/v1-rc8/OutrunStakingPositionUpgradeable.json
+          file: ../contracts/abi/v1-rc9/OutrunStakingPositionUpgradeable.json
       eventHandlers:
       - event: Stake(indexed uint256,indexed address,uint256,uint256)
         handler: handleCdpStakeSusds
@@ -561,7 +561,7 @@ dataSources:
       - LayerZeroMessage
       abis:
         - name: UAssetUeth
-          file: ../contracts/abi/v1-rc8/OutrunUniversalAssetsUpgradeable.json
+          file: ../contracts/abi/v1-rc9/OutrunUniversalAssetsUpgradeable.json
       eventHandlers:
       - event: OFTSent(indexed bytes32,uint32,indexed address,uint256,uint256)
         handler: handleUAssetOftSentUeth
@@ -583,7 +583,7 @@ dataSources:
       - LayerZeroMessage
       abis:
         - name: UAssetUusd
-          file: ../contracts/abi/v1-rc8/OutrunUniversalAssetsUpgradeable.json
+          file: ../contracts/abi/v1-rc9/OutrunUniversalAssetsUpgradeable.json
       eventHandlers:
       - event: OFTSent(indexed bytes32,uint32,indexed address,uint256,uint256)
         handler: handleUAssetOftSentUusd
@@ -605,7 +605,7 @@ dataSources:
       - LayerZeroMessage
       abis:
         - name: UAssetUbnb
-          file: ../contracts/abi/v1-rc8/OutrunUniversalAssetsUpgradeable.json
+          file: ../contracts/abi/v1-rc9/OutrunUniversalAssetsUpgradeable.json
       eventHandlers:
       - event: OFTSent(indexed bytes32,uint32,indexed address,uint256,uint256)
         handler: handleUAssetOftSentUbnb
@@ -627,7 +627,7 @@ templates:
       - LayerZeroMessage
       abis:
         - name: Memecoin
-          file: ../contracts/abi/v1-rc8/Memecoin.json
+          file: ../contracts/abi/v1-rc9/Memecoin.json
       eventHandlers:
       - event: OFTSent(indexed bytes32,uint32,indexed address,uint256,uint256)
         handler: handleMemecoinOftSent
@@ -653,7 +653,7 @@ templates:
       - VaultVoteStats
       abis:
         - name: MemecoinYieldVault
-          file: ../contracts/abi/v1-rc8/MemecoinYieldVault.json
+          file: ../contracts/abi/v1-rc9/MemecoinYieldVault.json
       eventHandlers:
       - event: Transfer(indexed address,indexed address,uint256)
         handler: handleVaultTransfer
@@ -682,7 +682,7 @@ templates:
       - GovernanceVote
       abis:
         - name: MemecoinDaoGovernor
-          file: ../contracts/abi/v1-rc8/MemecoinDaoGovernorUpgradeable.json
+          file: ../contracts/abi/v1-rc9/MemecoinDaoGovernorUpgradeable.json
       eventHandlers:
       - event: ProposalCreated(uint256,address,address[],uint256[],string[],bytes[],uint256,uint256,string)
         handler: handleProposalCreated
@@ -710,7 +710,7 @@ templates:
       - TreasuryActivity
       abis:
         - name: GovernanceCycleIncentivizer
-          file: ../contracts/abi/v1-rc8/GovernanceCycleIncentivizerUpgradeable.json
+          file: ../contracts/abi/v1-rc9/GovernanceCycleIncentivizerUpgradeable.json
       eventHandlers:
       - event: CycleStarted(indexed uint128,uint128,uint128,address[],uint256[])
         handler: handleCycleStarted

@@ -42,7 +42,7 @@ function fixture(): string {
     }),
   );
   writeFileSync(join(tmp, 'list.json'), JSON.stringify({ repo: ['Foo'] }));
-  mkdirSync(join(tmp, 'contracts', 'abi', 'v1-rc8'), { recursive: true });
+  mkdirSync(join(tmp, 'contracts', 'abi', 'v1-rc9'), { recursive: true });
   return tmp;
 }
 
@@ -66,23 +66,23 @@ function runExport(tmp: string, versionArgs: string[]) {
 describe('export-abi --version validation', () => {
   it('rejects an unregistered ABI version and creates no release directory', () => {
     const tmp = fixture();
-    const r = runExport(tmp, ['--version', 'v1-rc9']);
+    const r = runExport(tmp, ['--version', 'v1-rc99']);
     expect(r.status, r.stdout + r.stderr).not.toBe(0);
-    expect(existsSync(join(tmp, 'contracts', 'abi', 'v1-rc9'))).toBe(false);
+    expect(existsSync(join(tmp, 'contracts', 'abi', 'v1-rc99'))).toBe(false);
   });
 
   it('rejects a missing --version value instead of silently targeting CURRENT_ABI_VERSION', () => {
     const tmp = fixture();
     const r = runExport(tmp, ['--version']);
     expect(r.status, r.stdout + r.stderr).not.toBe(0);
-    expect(existsSync(join(tmp, 'contracts', 'abi', 'v1-rc8', 'Foo.json'))).toBe(false);
+    expect(existsSync(join(tmp, 'contracts', 'abi', 'v1-rc9', 'Foo.json'))).toBe(false);
   });
 
   it('writes the flat ABI file for a registered version', () => {
     const tmp = fixture();
-    const r = runExport(tmp, ['--version', 'v1-rc8']);
+    const r = runExport(tmp, ['--version', 'v1-rc9']);
     expect(r.status, r.stdout + r.stderr).toBe(0);
-    expect(existsSync(join(tmp, 'contracts', 'abi', 'v1-rc8', 'Foo.json'))).toBe(true);
-    expect(r.stdout).toContain('contracts/abi/v1-rc8/Foo.json');
+    expect(existsSync(join(tmp, 'contracts', 'abi', 'v1-rc9', 'Foo.json'))).toBe(true);
+    expect(r.stdout).toContain('contracts/abi/v1-rc9/Foo.json');
   });
 });

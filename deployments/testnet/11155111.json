@@ -51,10 +51,11 @@
     "MemeverseRegistrationCenter": "0x7f82d1D9191FB8926a94c315001aC0Ae06d3A374",
     "GenesisCredit.UUSD": "0x7ee6BF30b4F09c7bD3A368C5000b399683FD67F3",
     "GenesisCreditDistributor": "0xd0d87a2e44181F4f78326aF86270764E2ffd827d",
-    "UniswapV4PoolManager": "0xE03A1074c86CFeDd5C142C4F04F1a1536e203543"
+    "UniswapV4PoolManager": "0xE03A1074c86CFeDd5C142C4F04F1a1536e203543",
+    "MemeverseExitHelper": "0x1aa804A87C169c851D9140192B69E5b64A466a51"
   },
   "deploymentBlock": 12434790,
-  "abiVersion": "v1-rc8",
+  "abiVersion": "v1-rc9",
   "implementationCodehashes": {
     "0x9F798011669B6909aBc50f03167E8A4E43103D86": "0x3d2b4d926e1d549bd59a83363667e5c4fbd88b030beaf587142b8a191d9beb02",
     "0x05338De9684D16C100d57668f9A0234589c47A0D": "0x67f75715b66dd9a6604f0815fcca4816baab71b0f43905d944f4e57a1d5033ac",

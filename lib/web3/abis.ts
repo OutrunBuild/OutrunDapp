@@ -1,4 +1,4 @@
-// Frozen ABI registry (contracts/abi/v1-rc8/, governed by manifest.json + check-abi-manifest in CI).
+// Frozen ABI registry (contracts/abi/v1-rc9/, governed by manifest.json + check-abi-manifest in CI).
 // Only the ABIs the RPC data layer and the transaction pipeline call are imported.
 // The generic ERC20 read ABI is the frozen MockUSDC ABI (balanceOf/allowance/decimals/symbol/
 // totalSupply are chain-standard); ERC20 approve calldata for session batches reuses it.
@@ -21,6 +21,7 @@ export { stakingPositionAbi } from './abis/staking-position';
 // Stage-6 write path (Kernel session batches + Router entries + Permit2).
 export { kernelAbi } from './abis/kernel';
 export { swapRouterAbi } from './abis/swap-router';
+export { exitHelperAbi } from './abis/exit-helper';
 export { ytFlashRouterAbi } from './abis/yt-flash-router';
 export { outrunRouterAbi } from './abis/outrun-router';
 export { polendAbi } from './abis/polend';

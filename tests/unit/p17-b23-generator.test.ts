@@ -19,7 +19,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
 const ROOT = resolve(fileURLToPath(new URL('../..', import.meta.url)));
-const ABI_DIR = join(ROOT, 'contracts', 'abi', 'v1-rc8');
+const ABI_DIR = join(ROOT, 'contracts', 'abi', 'v1-rc9');
 const MANIFEST = JSON.parse(readFileSync(join(ABI_DIR, 'manifest.json'), 'utf8'));
 const SENTINEL = '{"sentinel":true}\n';
 const CHAINS = ['11155111', '84532', '421614'];
@@ -132,7 +132,7 @@ function actualShaLines() {
       const hash = createHash('sha256')
         .update(readFileSync(join(ABI_DIR, file)))
         .digest('hex');
-      return `sha256 ${hash}  contracts/abi/v1-rc8/${file}`;
+      return `sha256 ${hash}  contracts/abi/v1-rc9/${file}`;
     });
 }
 
@@ -145,14 +145,14 @@ function sandbox(options: {
   const root = mkdtempSync(join(tmpdir(), 'p17-gen-'));
   mkdirSync(join(root, 'scripts'), { recursive: true });
   mkdirSync(join(root, 'deployments', 'testnet'), { recursive: true });
-  mkdirSync(join(root, 'contracts', 'abi', 'v1-rc8'), { recursive: true });
+  mkdirSync(join(root, 'contracts', 'abi', 'v1-rc9'), { recursive: true });
   symlinkSync(join(ROOT, 'node_modules'), join(root, 'node_modules'), 'dir');
   for (const file of ['generate-deployment-artifacts.mjs', 'deployment-schema.mjs'])
     cpSync(join(ROOT, 'scripts', file), join(root, 'scripts', file));
   if (options.withAbis) {
     for (const file of readdirSync(ABI_DIR))
       if (file.endsWith('.json') && file !== 'manifest.json')
-        cpSync(join(ABI_DIR, file), join(root, 'contracts', 'abi', 'v1-rc8', file));
+        cpSync(join(ABI_DIR, file), join(root, 'contracts', 'abi', 'v1-rc9', file));
   }
   const fullPath = join(root, 'deploy-full.json');
   const shaPath = join(root, 'abi-sha256.txt');
@@ -161,7 +161,7 @@ function sandbox(options: {
   const scriptPath = join(root, 'scripts', 'generate-deployment-artifacts.mjs');
   const tracked = [
     ...CHAINS.map((id) => join(root, 'deployments', 'testnet', `${id}.json`)),
-    join(root, 'contracts', 'abi', 'v1-rc8', 'manifest.json'),
+    join(root, 'contracts', 'abi', 'v1-rc9', 'manifest.json'),
   ];
   if (options.sentinel) for (const file of tracked) writeFileSync(file, SENTINEL);
   const run = spawnSync(process.execPath, [scriptPath], {
@@ -249,7 +249,7 @@ describe('b23-4: ABI sha parsing fails closed', () => {
     try {
       expect(run.status, run.stderr).toBe(0);
       const manifest = JSON.parse(
-        readFileSync(join(root, 'contracts', 'abi', 'v1-rc8', 'manifest.json'), 'utf8'),
+        readFileSync(join(root, 'contracts', 'abi', 'v1-rc9', 'manifest.json'), 'utf8'),
       ) as { abis: Record<string, string> };
       expect(Object.keys(manifest.abis)).toHaveLength(actualShaLines().length);
     } finally {
@@ -262,7 +262,7 @@ describe('b23-4: ABI sha parsing fails closed', () => {
     try {
       expect(run.status, run.stderr).not.toBe(0);
       expect(run.stderr).toMatch(/no sha256 entries/i);
-      expect(snapshot()['contracts/abi/v1-rc8/manifest.json']).toBe(SENTINEL);
+      expect(snapshot()['contracts/abi/v1-rc9/manifest.json']).toBe(SENTINEL);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
@@ -274,7 +274,7 @@ describe('b23-4: ABI sha parsing fails closed', () => {
     try {
       expect(run.status, run.stderr).not.toBe(0);
       expect(run.stderr).toContain('malformed ABI sha line');
-      expect(snapshot()['contracts/abi/v1-rc8/manifest.json']).toBe(SENTINEL);
+      expect(snapshot()['contracts/abi/v1-rc9/manifest.json']).toBe(SENTINEL);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
@@ -283,14 +283,14 @@ describe('b23-4: ABI sha parsing fails closed', () => {
   it('rejects two repo-subdirectory lines that share a basename instead of collapsing them', () => {
     const sha =
       [
-        'sha256 ' + 'a'.repeat(64) + '  contracts/abi/v1-rc8/memeverse/Shared.json',
-        'sha256 ' + 'b'.repeat(64) + '  contracts/abi/v1-rc8/outstake/Shared.json',
+        'sha256 ' + 'a'.repeat(64) + '  contracts/abi/v1-rc9/memeverse/Shared.json',
+        'sha256 ' + 'b'.repeat(64) + '  contracts/abi/v1-rc9/outstake/Shared.json',
       ].join('\n') + '\n';
     const { root, run, snapshot } = sandbox({ shaText: sha, withAbis: true, sentinel: true });
     try {
       expect(run.status, run.stderr).not.toBe(0);
       expect(run.stderr).toContain('duplicate ABI sha name');
-      expect(snapshot()['contracts/abi/v1-rc8/manifest.json']).toBe(SENTINEL);
+      expect(snapshot()['contracts/abi/v1-rc9/manifest.json']).toBe(SENTINEL);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
@@ -302,7 +302,7 @@ describe('b23-4: ABI sha parsing fails closed', () => {
     try {
       expect(run.status, run.stderr).not.toBe(0);
       expect(run.stderr).toContain('ABI sha set does not match');
-      expect(snapshot()['contracts/abi/v1-rc8/manifest.json']).toBe(SENTINEL);
+      expect(snapshot()['contracts/abi/v1-rc9/manifest.json']).toBe(SENTINEL);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

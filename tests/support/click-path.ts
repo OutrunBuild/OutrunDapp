@@ -53,6 +53,9 @@ export const CLICK = {
   LAUNCHER: address(0xbb),
   ROUTER: address(0xcc),
   SPLITTER: address(0xdd),
+  PT: address(0xe1),
+  YT: address(0xe2),
+  HELPER: address(0xee),
 };
 
 export function clickPathChain(chainId: number, routes: FakeRoute[]) {
@@ -383,4 +386,5 @@ export const VERSE_ADDRESSES = {
   MemeverseUniswapHook: CLICK.HOOK,
   MemeverseSwapRouter: CLICK.ROUTER,
   POLSplitter: CLICK.SPLITTER,
+  MemeverseExitHelper: CLICK.HELPER,
 } satisfies Record<string, `0x${string}`>;

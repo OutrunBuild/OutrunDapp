@@ -27,7 +27,7 @@
   - 读数分三级：
     - **可提前准备**——由使用触发，不在页面挂载时（只读页面的访客不付读数）：
       - 会话静态半（verse 元组、部署表、uAsset decimals）：写弹窗打开时预热（`useVerseSessionPrefetchOn`，已接 7 个 verse 弹窗与保护期 Exit）；按 tab 挂载的面板（领取中心、金库）在面板内首次指针 / 焦点交互时预热（`useVerseSessionPrefetchOnInteract`——`?tab=` 深链会在页面加载时挂载面板，挂载不是使用）；参与表单保留悬停 / 聚焦预热。预热失败按 2s 退避在下一次渲染重试。
-      - 部署期常量（LP 代币地址、PT/YT 地址、SP 的 SY）走 `readStaticCall`（`execution-reads.ts`，键 = 链 + 目标 + calldata；失败与零地址不缓存）。已接：赎回 LP、赎回 PT·YT、拆分合并、撤池、撤池报价、领取中心、参与领取（LP 手续费路径的 PT 地址）、CDP 赎回。
+      - 部署期常量（LP 代币地址、PT/YT 地址、SP 的 SY）走 `readStaticCall`（`execution-reads.ts`，键 = 链 + 目标 + calldata；失败与零地址不缓存）。已接：赎回 LP、赎回 PT·YT、拆分合并、撤池、撤池报价、领取中心、参与领取（LP 手续费路径的 PT 地址）、CDP 赎回、保护期 Exit（开窗预热 PT/YT 与三辅助池 LP 地址，点击链路只留 3 层动态读）。
       - token decimals 走 `getTokenDecimals`（链 + 代币缓存，`components/global/write-session.ts`；会话解析时顺带把 uAsset decimals 写进同一缓存）。已接：上述弹窗，以及保护期 Exit、金库、领取中心、创世参与（拉取腿的 decimals 与 allowance 同一轮读，`components/verse/participation-pull-plan.ts`；连接钱包后表单的余额读另把各支付腿代币的 decimals 播种进同一缓存，只在读成功后播种、点击链路不等待这条浏览器读，钱包点击时才被对齐的冷会话因此只多读元组一轮）。未接：铸造 / 赎回与水龙头兑换（`use-psm-swap` 自带 `pairCache`：pair 地址与精度经浏览器读通道预读、与钱包所在链无关，allowance 只走钱包 provider 且仅在钱包停在该链时预热，没有浏览器端点的链留给点击内联读）、退款结算。
     - **点击时现做**——与金额相关的报价、授权额度、组包：彼此不依赖就读在同一轮（例：CDP 赎回 = `positions` ‖ decimals ‖ `SY` ‖ allowance，再 `previewRedeem`——授权额度 = 报价 + 合约 duty 上限在该报价窗口内的利息裕量，批内 `approve→redeem→approve(0)` 清零，见 `cdpRedeemApprovalOf`；金库同链质押 = decimals ‖ allowance）。
     - **开窗后补**——网络费估算（见下条）。

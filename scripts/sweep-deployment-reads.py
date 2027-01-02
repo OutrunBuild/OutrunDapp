@@ -58,6 +58,7 @@ PIN_NAMES = {
     "OutrunRouter": "OUTRUN_ROUTER",
     "MemeverseSwapRouter": "MEMEVERSE_SWAP_ROUTER",
     "MemeverseYTFlashSwapRouter": "MEMEVERSE_YT_FLASH_SWAP_ROUTER",
+    "MemeverseExitHelper": "MEMEVERSE_EXIT_HELPER",
     "MemeverseUniswapHook": "MEMEVERSE_UNISWAP_HOOK",
     "MemeverseReferralRegistry": "MEMEVERSE_REFERRAL_REGISTRY",
     "Faucet": "FAUCET",

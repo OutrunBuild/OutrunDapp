@@ -13,10 +13,10 @@ import {
   txCenterMock,
   txConfirmMock,
   txSuccessGateMock,
-  verseRegistryRoute,
   type FakeRoute,
 } from '../support/click-path';
 import { sampleVerse } from '../support/verse';
+import { protectionExitRoutes } from '../support/protection-exit';
 import { createElement } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -53,6 +53,7 @@ vi.mock('@/lib/web3/chains', () =>
     MemeverseLauncher: CLICK.LAUNCHER,
     MemeverseSwapRouter: CLICK.ROUTER,
     POLSplitter: CLICK.SPLITTER,
+    MemeverseExitHelper: CLICK.HELPER,
     'UAsset.UUSD': CLICK.UASSET,
     // A second family on its own token: the CDP and USR cases must not warm each other's
     // decimals cache (it is keyed on chain + token).
@@ -228,13 +229,9 @@ describe('USR deposit: click → confirm.request', () => {
   });
 });
 
-describe('Protection-window Exit (LP mode): click → confirm.request', () => {
-  it('costs one probe and one read round: decimals ‖ allowance', async () => {
-    const chain = clickPathChain(CLICK.CHAIN, [
-      verseRegistryRoute(),
-      { abi: erc20ReadAbi, name: 'decimals', result: 18 },
-      { abi: erc20ReadAbi, name: 'allowance', result: 0n },
-    ]);
+describe('Protection-window Exit (one-call full exit): click → confirm.request', () => {
+  it('costs one probe and one read round per dependency layer', async () => {
+    const chain = clickPathChain(CLICK.CHAIN, protectionExitRoutes());
     setActiveEip1193Provider(chain.provider as never);
     const snap = snapshotAtRequest(chain);
     H.onRequest = snap.onRequest;
@@ -255,9 +252,6 @@ describe('Protection-window Exit (LP mode): click → confirm.request', () => {
       }),
     );
     fireEvent.click(screen.getByRole('button', { name: 'Open exit' }));
-    fireEvent.change(await screen.findByLabelText(`${action.exitTitle} POL-SMPL`), {
-      target: { value: '1' },
-    });
     await screen.findByRole('dialog');
     await chain.idle();
     chain.reset();
@@ -267,7 +261,8 @@ describe('Protection-window Exit (LP mode): click → confirm.request', () => {
     );
     await waitFor(() => expect(H.request).toHaveBeenCalledTimes(1));
 
-    // probe · decimals ‖ allowance: the only reads the LP exit needs before its spec.
-    expect(snap.seen[0]).toMatchObject({ probes: 1, rounds: 2 });
+    // probe · launcher/PT/YT state + fee + LP balances · LP quotes + PT-fee/YT previews ·
+    // PT preview ‖ main quote. PT/YT/LP addresses and decimals are prefetched on dialog open.
+    expect(snap.seen[0]).toMatchObject({ probes: 1, rounds: 4 });
   });
 });

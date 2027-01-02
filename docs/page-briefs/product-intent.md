@@ -60,7 +60,7 @@
 **POL+Yield Vault 标签（`?tab=pol|vault`，收益域）**
 - 目标用户：P4（杠杆/进阶）＋平衡档（playbooks.md:53）
 - 用户任务：杠杆创世（付息放大份额 source.outrunbook.memeverse-polend:7）；split/merge（锁定期内，source.outrunbook.memeverse-pol-splitter:9-16）；YT Flash Swap（买入=精确到量非花光预算 yt-flash-swap.md:66）；解锁期赎回系列；POL Mint（locked 起）/Redeem（unlocked 起）
-- 完成定义：**六步完整退出**（source.outrunbook.memeverse-genesis:60-67）——领到 LP/POL/PT/YT ≠ 完成 uAsset 本金退出；24 小时保护窗内完成
+- 完成定义：**一键完整退出**（Portfolio 保护期 Exit 弹窗，覆盖 source.outrunbook.memeverse-genesis:60-73 全部动作）——领到 LP/POL/PT/YT ≠ 完成 uAsset 本金退出；24 小时保护窗内完成
 - 最重要的一个决策：**付息资产选 uAsset 还是创世积分**（份额等价，利息去向不同：国库 vs 销毁，polend.md:11-16,42-44）
 - 风险边界必须呈现：损失上限=利息；无清算无预言机；创世失败利息全额退（playbooks.md:63）；利率=一次性比例非年化（polend.md:24-28）
 - POLend payer/user：前端 UI 不做代付入口（合约 `genesisUser` 能力保留，前端不提供入口）
@@ -74,7 +74,7 @@
 
 **Claim 标签（`?tab=claim`，领取域）**
 - 目标用户：持有可领权益的参与者——稳健档的标准创世参与者（领初始 YT 与辅助池分成，lifecycle.md:69）、平衡档的杠杆参与者（领杠杆 YT，:70）与预购参与者（线性解锁逐段领，:74）、LP（领累计 LP 费，:73）；执行者为专门角色（触发费分发，:75）
-- 用户任务：集中领取各类权益——YT、辅助池分成、LP 费、预购已解锁部分（lifecycle.md:15，均 From Locked）；触发费用结算（:75）；这是「六步完整退出」的第一步（genesis.md:66-71）
+- 用户任务：集中领取各类权益——YT、辅助池分成、LP 费、预购已解锁部分（lifecycle.md:15，均 From Locked）；触发费用结算（:75）；这些用户上下文领取腿是一键完整退出批次的前置步骤（genesis.md:66-71）
 - 完成定义：可领权益到账（领取交易确认）。已解锁的预购份额不会自动进钱包，须本人发起领取（preorder.md:45）；领到 LP/POL/PT/YT ≠ 完成本金退出（genesis.md:73）
 - 最重要的一个决策：**是否由自己触发费用结算**——非治理链触发需自付跨链费，换主池 uAsset 费 0.25% 的执行激励（现值，lifecycle.md:75）；契约把跨链费与执行激励做成结算池费卡上的两行供用户比较（components/design-system/contracts/global.md §38）
 - 机制依据：领取入口 external、按地址记已领（MemeverseLauncherUpgradeable.sol:421 claimNormalYT、:444 claimNormalFees；MemeverseUniswapHookUpgradeable.sol:648 claimFeesCore）；费用结算触发面 redeemAndDistributeFees(verseId, rewardReceiver)（MemeverseLauncherUpgradeable.sol:542，执行激励 :548，费率 :102）；行为契约=components/design-system/contracts/global.md §38
