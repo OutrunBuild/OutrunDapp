@@ -20,10 +20,13 @@ import { accumulateParticipation, chainId, chainIdInt, scopedId } from './utils'
 
 /** Mirror of verse-participation accumulateFunds. Besides the interest the user paid, it
  * refreshes the borrowed principal from POLend's own view: the genesis market cap is funded
- * from (normal funds + this debt), so it must track _totalLeveragedDebt exactly. */
+ * from (normal funds + this debt), so it must track _totalLeveragedDebt exactly. Direct
+ * leveraged genesis contributes only to totalLeveragedInterest; credit-funded genesis also
+ * contributes its creditAmount to the totalCreditInterest slice. */
 function accumulateLeveraged(
   verseId: BigInt,
   amount: BigInt,
+  creditAmount: BigInt,
   account: Bytes,
   activityAt: BigInt,
   polend: Address,
@@ -32,6 +35,7 @@ function accumulateLeveraged(
   if (verse === null) return;
   verse.lastActivityAt = activityAt;
   verse.totalLeveragedInterest = verse.totalLeveragedInterest.plus(amount);
+  verse.totalCreditInterest = verse.totalCreditInterest.plus(creditAmount);
   verse.totalLeveragedDebt = Polend.bind(polend).getLeveragedDebtInfo(verseId).totalLeveragedDebt;
   accumulateParticipation(verse, verseId, account, amount);
 }
@@ -72,6 +76,7 @@ export function handleLeveragedGenesis(event: LeveragedGenesis): void {
   accumulateLeveraged(
     event.params.verseId,
     event.params.interestAmount,
+    BigInt.fromI32(0),
     event.params.user,
     event.block.timestamp,
     event.address,
@@ -90,6 +95,7 @@ export function handleLeveragedGenesisWithCredit(event: LeveragedGenesisWithCred
   );
   accumulateLeveraged(
     event.params.verseId,
+    event.params.creditAmount,
     event.params.creditAmount,
     event.params.user,
     event.block.timestamp,

@@ -1,12 +1,13 @@
 #!/usr/bin/env node
 // generate-deployment-artifacts.mjs — assemble contracts/abi/<version>/manifest.json and
-// deployments/{421614,84532,11155111}.json from:
-//   /tmp/outrun-deploy-full.json      address-keyed chain reads (tx/block/codehash/impl)
-//   /tmp/outrun-abi-sha256.txt        per-ABI-file sha256 lines from export-abi.mjs
+// deployments/<env>/{chainId}.json from explicit inputs:
+//   OUTRUN_ENVIRONMENT=testnet|mainnet
+//   OUTRUN_DEPLOY_SWEEP         address-keyed chain reads (tx/block/codehash/impl)
+//   OUTRUN_ABI_SHA256_FILE      per-ABI-file sha256 lines from export-abi.mjs
+//   MEMEVERSE_COMMIT / OUTSTAKE_COMMIT / KERNEL_TAG_COMMIT
 // then validate both through scripts/deployment-schema.mjs (fail-closed, nothing is
-// written unless the schemas pass). Chain set: 11155111/84532/421614.
-// Regen procedure: rerun the frozen-worktree export, the chain sweeps, then this script —
-// do not hand-edit the artifacts.
+// written unless the schemas pass). Mainnet generation is refused until certified mainnet
+// topology/certification inputs exist (Phase 2); testnet chain set: 11155111/84532/421614.
 
 import { readFileSync, readdirSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -15,13 +16,32 @@ import { getAddress } from 'viem';
 import { CURRENT_ABI_VERSION, chainConfigSchema, manifestSchema } from './deployment-schema.mjs';
 
 const REPO = fileURLToPath(new URL('.', import.meta.url)) + '../';
-const full = JSON.parse(readFileSync('/tmp/outrun-deploy-full.json', 'utf8'));
+const ENVIRONMENT = process.env.OUTRUN_ENVIRONMENT?.trim();
+if (ENVIRONMENT !== 'testnet' && ENVIRONMENT !== 'mainnet') {
+  throw new Error('OUTRUN_ENVIRONMENT=mainnet|testnet is required');
+}
+if (ENVIRONMENT === 'mainnet') {
+  throw new Error(
+    'mainnet deployment generation requires certified mainnet topology + evidence inputs; not configured',
+  );
+}
+const SWEEP_FILE = process.env.OUTRUN_DEPLOY_SWEEP?.trim();
+const ABI_SHA_FILE = process.env.OUTRUN_ABI_SHA256_FILE?.trim();
+if (!SWEEP_FILE || !ABI_SHA_FILE) {
+  throw new Error('OUTRUN_DEPLOY_SWEEP and OUTRUN_ABI_SHA256_FILE are required explicit inputs');
+}
+const full = JSON.parse(readFileSync(SWEEP_FILE, 'utf8'));
 
 const COMMITS = {
-  memeverse: '054a4fadab868f9d2d251905656e854a965fee56',
-  outstake: '498b8878a863fe6693ed9d11015ef92995408694',
-  kernel: 'cd697c7e21715d015e0643af22310a99aa17433b',
+  memeverse: process.env.MEMEVERSE_COMMIT?.trim(),
+  outstake: process.env.OUTSTAKE_COMMIT?.trim(),
+  kernel: process.env.KERNEL_TAG_COMMIT?.trim(),
 };
+for (const [key, value] of Object.entries(COMMITS)) {
+  if (!value || !/^[0-9a-f]{40}$/.test(value)) {
+    throw new Error(`${key} commit is required (40-char sha)`);
+  }
+}
 const KERNEL = {
   implementation: getAddress('0xd6cedde84be40893d153be9d467cd6ad37875b28'),
   // Measured on the public RPC of each deployed chain.
@@ -98,6 +118,11 @@ const PERMIT2_CODEHASH = {
   84532: '0xdcde65555316946c298e4c60c6213eb5c3aeab4354d1f3fac5427236bcbb9ebe',
   421614: '0x055d90ff6146107f315c7c306b841138ec59c541a8e4e04df787c38ce400a1e4',
 };
+const BROWSER_RPC = {
+  11155111: ['https://ethereum-sepolia-rpc.publicnode.com', 'https://1rpc.io/sepolia'],
+  84532: ['https://base-sepolia-rpc.publicnode.com', 'https://sepolia.base.org'],
+  421614: ['https://arbitrum-sepolia-rpc.publicnode.com', 'https://sepolia-rollup.arbitrum.io/rpc'],
+};
 const POOL_MANAGER = {
   11155111: getAddress('0xe03a1074c86cfedd5c142c4f04f1a1536e203543'), // official
   84532: getAddress('0x05e73354cfdd6745c338b50bcfdfa3aa6fa03408'), // official
@@ -109,7 +134,7 @@ const POOL_MANAGER = {
 // disagrees with the release directory fails closed instead of silently shrinking `abis`.
 const abis = {};
 const abiPaths = new Map();
-for (const line of readFileSync('/tmp/outrun-abi-sha256.txt', 'utf8').split('\n')) {
+for (const line of readFileSync(ABI_SHA_FILE, 'utf8').split('\n')) {
   if (!line.trim()) continue;
   if (/^(?:shared name across repos|flat name collision fallback):/.test(line)) continue;
   const m = line.match(/^sha256 ([0-9a-f]{64})\s+(\S+)$/);
@@ -439,7 +464,7 @@ for (const { id, env, explorer, layerZeroEid, safeBlockLag, alchemyHost, infuraH
 
   const config = {
     chainId: id,
-    environment: 'testnet',
+    environment: ENVIRONMENT,
     rpc: {
       primary: `https://${alchemyHost}/v2/\${ALCHEMY_KEY_${env}}`,
       fallback: `https://${infuraHost}/v3/\${INFURA_KEY_${env}}`,
@@ -459,10 +484,11 @@ for (const { id, env, explorer, layerZeroEid, safeBlockLag, alchemyHost, infuraH
     subgraphEndpoint: `\${SUBGRAPH_ENDPOINT_${env}}`,
     ...(NATIVE_USD_FEED[id] ? { nativeUsdFeed: NATIVE_USD_FEED[id] } : {}),
     features: FEATURES,
+    browserRpc: BROWSER_RPC[id],
   };
   chainConfigSchema.parse(config);
   pendingWrites.push([
-    join(REPO, 'deployments', `${id}.json`),
+    join(REPO, 'deployments', ENVIRONMENT, `${id}.json`),
     JSON.stringify(config, null, 2) + '\n',
   ]);
 }
@@ -479,5 +505,5 @@ for (const [target, content] of pendingWrites) {
   renameSync(tmp, target);
 }
 console.log(
-  `wrote contracts/abi/${CURRENT_ABI_VERSION}/manifest.json + deployments/{11155111,84532,421614}.json (schema-validated)`,
+  `wrote contracts/abi/${CURRENT_ABI_VERSION}/manifest.json + deployments/${ENVIRONMENT}/{11155111,84532,421614}.json (schema-validated)`,
 );

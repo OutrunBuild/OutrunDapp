@@ -1,39 +1,32 @@
-// Browser read-channel: display-side public RPCs per deployed
-// testnet chain — first entry preferred, the rest are failover in strict order. The
-// MAINNET SWAP edits this table only: key-carrying endpoints must be referer-allowlisted and
-// rate-capped, bare public endpoints never reach mainnet. These URLs must never merge into
-// OutrunChainConfig.rpc (server path) or any server config. Every origin here must be
-// registered in docs/security/csp-origins.json connect-src.
+// Browser read-channel: display-side RPC endpoints come from the active public environment
+// manifest (`browserRpc`, build-time resolved). First entry preferred, the rest failover in
+// strict order. Server RPC templates never merge into this table, and every origin here is
+// emitted into the CSP connect-src by proxy.ts from the same manifest.
 import { createPublicClient, fallback, http, type PublicClient, type Transport } from 'viem';
 
 import { getClientChainConfig } from './chains';
+import {
+  activeChainIds,
+  browserRpcOrigins as manifestBrowserRpcOrigins,
+  browserRpcUrls as manifestBrowserRpcUrls,
+} from './environment';
 import { ENDPOINT_COOLDOWN_MS, healthGatedTransport, shouldThrow } from './rpc-health';
-
-const BROWSER_RPC_ENDPOINTS: Record<number, readonly string[]> = {
-  421614: ['https://arbitrum-sepolia-rpc.publicnode.com', 'https://sepolia-rollup.arbitrum.io/rpc'],
-  84532: ['https://base-sepolia-rpc.publicnode.com', 'https://sepolia.base.org'],
-  11155111: ['https://ethereum-sepolia-rpc.publicnode.com', 'https://1rpc.io/sepolia'],
-};
 
 const DEFAULT_BROWSER_RPC_TIMEOUT_MS = 8_000;
 
 export function browserReadChainIds(): number[] {
-  return Object.keys(BROWSER_RPC_ENDPOINTS).map(Number);
+  return activeChainIds().filter((chainId) => manifestBrowserRpcUrls(chainId).length > 0);
 }
 
-// Origins of every browser read endpoint, for the CSP registry lock in csp-registry.test.ts: the
-// registry carries each of them and no other RPC origin.
+// Origins of every browser read endpoint in the active environment, for CSP assembly/tests.
 export function browserRpcOrigins(): string[] {
-  return Object.values(BROWSER_RPC_ENDPOINTS)
-    .flat()
-    .map((url) => new URL(url).origin);
+  return manifestBrowserRpcOrigins();
 }
 
-// One chain's endpoints in failover order (empty outside the table), for a caller that must
-// address them itself: the wallet e2e serves the forked chain's reads from its fork, so the
-// page's wallet-independent reads see the chain its batches execute on.
+// One chain's endpoints in failover order (empty outside the active manifest), for a caller
+// that must address them itself: the wallet e2e serves the forked chain's reads from its fork.
 export function browserRpcUrls(chainId: number): readonly string[] {
-  return BROWSER_RPC_ENDPOINTS[chainId] ?? [];
+  return manifestBrowserRpcUrls(chainId);
 }
 
 export function buildBrowserRpcTransport(
@@ -57,8 +50,8 @@ export function buildBrowserRpcTransport(
 const clients = new Map<number, PublicClient>();
 
 export function getBrowserReadClient(chainId: number): PublicClient | null {
-  const urls = BROWSER_RPC_ENDPOINTS[chainId];
-  if (urls == null) return null;
+  const urls = manifestBrowserRpcUrls(chainId);
+  if (urls.length === 0) return null;
   const existing = clients.get(chainId);
   if (existing) return existing;
   const resolved = getClientChainConfig(chainId);

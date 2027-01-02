@@ -17,12 +17,12 @@
 | 证据 | 值/路径 | 校验 |
 |---|---|---|
 | ZeroDev Kernel V3.3 tag commit | `cd697c7e21715d015e0643af22310a99aa17433b`（`v3.3`） | `docs/architecture/kernel-v3.3-evidence.md`（sha256 `01e0ebc67c9e9662…`） |
-| CSP origin 注册表 | `docs/security/csp-origins.json` | sha256 `4b236352fe87ab4f…`（当前 version 7：`runtimeOrigins` 登记监控项目 ingest 槽与 `/csp-report` 中转；`directives` 只含 `proxy.ts` 实际消费的 connect/frame/child 三组，其余指令以 `proxy.ts` 为唯一所有者；重算） |
-| 唯一架构真相 | `docs/architecture.md` | sha256 `83720eaf40e1833d…`（现行架构正文；重算） |
-| Claim API 边界 | `docs/architecture.md` §9.3 | 浏览器只经 Dapp 服务端 `/api/airdrop/*` 访问 Claim API；`/airdrop` brief = `airdrop.md` |
+| CSP origin 注册表 | `docs/security/csp-origins.json` | sha256 `c59317d8099c096d…`（当前 version 8：`runtimeOrigins` 登记监控项目 ingest 槽与 `/csp-report` 中转；`directives` 只含共享静态 infra 的 connect/frame/child 三组，环境 RPC/公开 graph origin 由 `proxy.ts` 从活动 public manifest 追加，其余指令以 `proxy.ts` 为唯一所有者；重算） |
+| 唯一架构真相 | `docs/architecture.md` | sha256 `875d9e8cd1ecea6c…`（现行架构正文；重算） |
+| Airdrop API 边界 | `docs/architecture.md` §9.3 | 浏览器只经 Dapp 服务端 `/api/airdrop/*` 访问 Airdrop API；`/airdrop` brief = `airdrop.md` |
 | pnpm-lock | `pnpm-lock.yaml` | `docs/page-briefs/pnpm-lock.sha256`（重出=`scripts/write-file-hash.mjs`；CI=`check-lock-hash.mjs`） |
 | ABI 冻结 manifest | `contracts/abi/v1-rc9/manifest.json`（41 份 ABI + 三链合约/codehash/Kernel） | sha256 `a3ce0e9a0107c633…`（CI=check-abi-manifest.mjs；版本目录取 `scripts/deployment-schema.mjs` 的 `CURRENT_ABI_VERSION`；重算） |
-| deployments 链配置 | `deployments/{11155111,84532,421614}.json` | sha256 `49073bebc4d4bca1…`(11155111)/`fb666ee352b65dcd…`(84532)/`4f540d2efa11e88b…`(421614)（重算） |
+| deployments 链配置 | `deployments/testnet/{11155111,84532,421614}.json` | sha256 `38ed83492b1b1012…`(11155111)/`76d38a2fb92bc10f…`(84532)/`8292f5d4f7163edf…`(421614)（重算） |
 
 上表在仓文件（CSP 注册表、architecture、ABI manifest、deployments）改动后，在同一改动里把对应哈希重算为工作树文件 sha256 的前 16 位（`sha256sum <file> | cut -c1-16`）；登记值与文件不一致即登记过期。
 
@@ -58,9 +58,9 @@
 | source.memeverse.genesis | `docs/spec/polend/genesis.md` | 杠杆 Genesis/payer-user 分离（surface.verse Vault/参与面板） |
 | source.memeverse.credit-distributor | `src/credit/GenesisCreditDistributor.sol` @ `4da2f96f9162c50101825bec55f8283ee4590258` | Season 1 空投领取合约：`claimMerkle`/`claimVoucher`、`claimed`/`usedVoucher` 回读、`MerkleClaimed`/`VoucherClaimed` 事件（surface.airdrop） |
 | source.memeverse.exit-helper | `src/verse/MemeverseExitHelper.sol` @ `1748e9439f6d249ba34b9ff107c4942000ee1187` | 保护期一键退出外围：拉取三辅助池 LP/PT/POL、撤池、PT/POL 兑付与端到端最小输出；POL 先授权 Launcher proxy 烧销、零预览 PT dust 退回调用者（surface.portfolio 保护期 Exit） |
-| source.memeverse.hook | `src/swap/MemeverseUniswapHookUpgradeable.sol` | Hook 行为（surface.verse Liquidity）；基线 commit 的 referral 仍是旧机制（`claimRebate`/`pendingRebateOf`/`setReferrerRebateBps`）；删旧与按笔归因/Registry 记账在 Memeverse 工作区（未入 §1 基线；referral spec §13.2/§20；不登记行号） |
-| source.memeverse.glossary | `docs/GLOSSARY.md` @ `ff28c7d549ab803f8e48e0807a2c26575980e553` | Referral 词条（Referrer/Referee/Binding/firstTradeAt/Rebate/Discount，正文均指向 source.memeverse.referral 对应章节；Rebate in-kind 逐币累积不进国库=§8/§10、referrer=hookData 前 20 字节 packed=§3/§5；surface.referral）。词条与推荐返佣规格共用行内基线 |
-| source.memeverse.referral | `docs/spec/referral/README.md` @ `ff28c7d549ab803f8e48e0807a2c26575980e553` | 推荐返佣唯一真源（surface.referral、surface.verse Liquidity 分成说明）：绑定状态机 §4、按笔归因/首笔绑定/hookData §5、registrar §6、活跃/档位/epoch §7、分账/折扣/期限 §8、四路径资金流 §9、账本/领取 §10、按链独立（不含跨链同步）§11、Lens §12、接口/事件 §13/§14。该项使用行内独立规格基线，合约实现单独核验 |
+| source.memeverse.hook | `src/swap/MemeverseUniswapHookUpgradeable.sol` | Hook 行为（surface.verse Liquidity）；§1 基线 commit `6f026e15` 含旧 referral 机制，而 `v1-rc8` 已部署合约已删旧入口并按 `source.memeverse.referral` §13.2/§20 对接 Registry 记账与按笔归因（不登记行号） |
+| source.memeverse.glossary | `docs/GLOSSARY.md` @ `6a56824f31495c4ea9646be17953d389fb040046` | Referral 词条（Referrer/Referee/Binding/firstTradeAt/Rebate/Discount，正文均指向 source.memeverse.referral 对应章节；Rebate in-kind 逐币累积不进国库=§8/§10、v1 推荐信封 `abi.encodePacked(uint8(1), referrer)`=§3/§5.1；surface.referral）。词条与推荐返佣规格共用行内基线 |
+| source.memeverse.referral | `docs/spec/referral/README.md` @ `6a56824f31495c4ea9646be17953d389fb040046` | 推荐返佣唯一真源（surface.referral、surface.verse Liquidity 分成说明）：绑定状态机 §4、按笔归因/首笔绑定/v1 `hookData` 信封 §5、registrar §6、活跃/档位/epoch §7、分账/折扣/期限 §8、四路径资金流 §9、账本/领取 §10、按链独立（不含跨链同步）§11、Lens §12、接口/事件 §13/§14。该项使用行内独立规格基线，合约实现单独核验 |
 
 ### 5.2 OutStake
 

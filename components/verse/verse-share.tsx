@@ -4,8 +4,9 @@ import { useContext, useState } from 'react'
 import { Check, Gift, Link2 } from 'lucide-react'
 
 import type { Verse, Locale } from '@/lib/data/site-data'
-import { buildReferralUrl } from '@/lib/web3/referral-storage'
+import { buildVerseReferralUrl } from '@/lib/web3/referral-storage'
 
+import { useReferralCode } from '../referral/use-referral-code'
 import { XIcon } from '../global/brand-icons'
 import { BrandWordmark } from '../global/brand-wordmark'
 import { getCopy } from '../global/copy'
@@ -36,8 +37,11 @@ export function VerseShare({ locale, verse }: { locale: Locale; verse: Verse }) 
   const { copied, copy: copyToClipboard, reset: resetCopied } = useCopy()
 
   const baseUrl = typeof window === 'undefined' ? '' : window.location.href
-  const shareUrl =
-    center?.connected && center.address ? buildReferralUrl(baseUrl, center.address) : baseUrl
+  const referralCode = useReferralCode(center?.connected ? center.address : null)
+  const shareUrl = buildVerseReferralUrl(baseUrl, referralCode.code)
+  // A connected user whose short-code lookup is still in flight must not share a link without ref.
+  const codePending =
+    Boolean(center?.connected && center.address) && referralCode.state.status === 'loading'
   const tweet = copy.shareTweets[tweetIndex]?.replaceAll('{symbol}', verse.symbol) ?? ''
 
   return (
@@ -117,7 +121,10 @@ export function VerseShare({ locale, verse }: { locale: Locale; verse: Verse }) 
               <Button
                 className="verse-share-card__copy"
                 variant="outline"
-                onClick={() => copyToClipboard(shareUrl)}
+                aria-disabled={codePending || undefined}
+                onClick={() => {
+                  if (!codePending) copyToClipboard(shareUrl)
+                }}
               >
                 {copied ? <Check size={16} aria-hidden="true" /> : <Link2 size={16} aria-hidden="true" />}
                 {copied ? copy.shareCopied : copy.shareCopyLink}
@@ -131,6 +138,10 @@ export function VerseShare({ locale, verse }: { locale: Locale; verse: Verse }) 
                 className="verse-share-card__x ax-ghost-cta"
                 aria-label={copy.shareOnXLabel}
                 nativeButton={false}
+                aria-disabled={codePending || undefined}
+                onClick={(event) => {
+                  if (codePending) event.preventDefault()
+                }}
                 render={
                   <a
                     href={`https://twitter.com/intent/tweet?text=${encodeURIComponent(tweet)}&url=${encodeURIComponent(shareUrl)}`}

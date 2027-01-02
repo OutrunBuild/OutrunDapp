@@ -1,6 +1,6 @@
 // deployment-schema.mjs — Zod schemas for the current ABI release's manifest
 // (contracts/abi/<abiVersion>/manifest.json, abiVersion = CURRENT_ABI_VERSION below) and
-// deployments/{chainId}.json (deployment-artifact field lists, direct transcription),
+// deployments/<env>/{chainId}.json (deployment-artifact field lists, direct transcription),
 // plus the shared EIP-55 helpers backed by viem getAddress (generator emits, validators check).
 // Shared by the artifact generator (build-time) and scripts/check-abi-manifest.mjs (CI).
 
@@ -59,7 +59,7 @@ export const contractEntrySchema = z.object({
 
 // ABI release directory name. A release directory is immutable once written: a semantic ABI
 // change opens a NEW version directory instead of overwriting the old one, so one version never
-// holds two different byte sets. deployments/*.json name the version they use; a non-current RC
+// holds two different byte sets. deployments/<env>/*.json name the version they use; a non-current RC
 // directory may be pruned once deployments point at the new version (docs/architecture.md §8),
 // with rollback from git history. The enum lists every parseable version name; CURRENT_ABI_VERSION
 // names the deployed release used for validation and generator output.
@@ -96,14 +96,39 @@ export const manifestSchema = z.object({
   ),
 });
 
+// Closed capability vocabulary: every surface/chain capability the app can gate on.
+export const CAPABILITIES = [
+  'read',
+  'write',
+  'registration',
+  'faucet',
+  'airdrop',
+  'swap',
+  'genesis',
+  'preorder',
+  'pol',
+  'vault',
+  'dao',
+  'referral',
+  'psm',
+  'usr',
+  'cdp',
+  'bridge',
+  'crossChainStaking',
+];
+export const capabilitySchema = z.enum(CAPABILITIES);
+export const environmentSchema = z.enum(['mainnet', 'testnet']);
+
 export const chainConfigSchema = z.object({
   chainId: z.number().int().positive(),
-  environment: z.literal('testnet'),
-  rpc: z.object({ primary: z.string().url(), fallback: z.string().url() }),
+  environment: environmentSchema,
+  rpc: z.object({ primary: z.string().url().min(1), fallback: z.string().url().min(1) }),
   explorer: z.string().url(),
   layerZeroEid: z.number().int().nonnegative(),
   finalityPolicy: z.object({ safeBlockLag: z.number().int().nonnegative() }),
-  contracts: z.record(contractKey, checksummedAddress),
+  contracts: z
+    .record(contractKey, checksummedAddress)
+    .refine((value) => Object.keys(value).length > 0, { message: 'contracts must not be empty' }),
   deploymentBlock: z.number().int().nonnegative(),
   abiVersion: z.enum(ABI_VERSIONS),
   implementationCodehashes: z.record(z.string(), codehash),
@@ -112,7 +137,8 @@ export const chainConfigSchema = z.object({
   eip7702TxType: z.literal('0x04'),
   authorizationPolicy: z.literal('chain-specific'),
   gasPaymentPolicy: z.literal('user-pays-native'),
-  subgraphEndpoint: z.string(),
+  subgraphEndpoint: z.string().min(1),
   nativeUsdFeed: checksummedAddress.optional(),
   features: z.array(z.string()),
+  browserRpc: z.array(z.string().url().min(1)).min(1),
 });

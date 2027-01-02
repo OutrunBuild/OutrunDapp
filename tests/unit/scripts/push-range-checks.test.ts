@@ -38,7 +38,7 @@ const WEB3 = 'lib/web3/example.ts';
 const SURFACES = [
   ['lib/web3/', WEB3],
   ['contracts/abi/', 'contracts/abi/manifest.json'],
-  ['deployments/', 'deployments/11155111.json'],
+  ['deployments/', 'deployments/testnet/11155111.json'],
   ['subgraph/', 'subgraph/schema.graphql'],
   ['tests/integration/', 'tests/integration/batch-execution.test.ts'],
   // A dependency upgrade owes the transaction regression too (docs/architecture.md §3).

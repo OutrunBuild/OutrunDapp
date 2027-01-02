@@ -17,7 +17,7 @@ import {
   referralTierTerms,
   type ReferralTier,
 } from '@/lib/web3/referral-math'
-import { buildReferralUrl } from '@/lib/web3/referral-storage'
+import { buildReferralShortUrl } from '@/lib/web3/referral-storage'
 import {
   referralClaimRebateCall,
   referralSetDiscountBpsCall,
@@ -42,6 +42,7 @@ import { FriendsPanel, TransactionsPanel } from './referral-history-panels'
 import { ReferralHistory } from './referral-history-tabs'
 import { isLiveReferralAccount } from './referral-account-predicate'
 import { ReferralLinkPanel } from './referral-link-panel'
+import { useReferralCode } from './use-referral-code'
 
 type PendingCurrencyRow = {
   symbol: string
@@ -98,6 +99,9 @@ function ReferralAccountLive({ locale, address }: { locale: Locale; address: Hex
   const common = getCopy(locale).common
   const { pageChainId } = usePageChain()
   const ensureExecutionChain = useEnsureExecutionChain()
+  const referralCode = useReferralCode(address, {
+    ensureAllowedChain: ensureExecutionChain,
+  })
   const activeProvider = useActiveEip1193Provider()
   const tx = useTxCenter()
   const confirm = useTxConfirm(locale, tx)
@@ -508,8 +512,8 @@ function ReferralAccountLive({ locale, address }: { locale: Locale; address: Hex
     Math.max(0, ((sliderValue - terms.discountFloorBps) / sliderSpan) * 100),
   )
   const inviteUrl =
-    typeof window !== 'undefined' && window.location.origin
-      ? buildReferralUrl(`${window.location.origin}/`, address)
+    typeof window !== 'undefined' && window.location.origin && referralCode.code
+      ? buildReferralShortUrl(window.location.origin, referralCode.code)
       : ''
   const nowSec = Math.floor(live.fetchedAt / 1000)
   const refereeStatusText = live.referee
@@ -535,7 +539,14 @@ function ReferralAccountLive({ locale, address }: { locale: Locale; address: Hex
 
   return (
     <>
-      {inviteUrl ? <ReferralLinkPanel locale={locale} url={inviteUrl} /> : null}
+      <ReferralLinkPanel
+        locale={locale}
+        url={inviteUrl || undefined}
+        create={{
+          state: referralCode.state,
+          onCreate: () => void referralCode.createShortCode(),
+        }}
+      />
 
       <section className="pf-panel ref-stats" aria-labelledby="ref-account-title">
         <header className="pf-panel__bar">

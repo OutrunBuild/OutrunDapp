@@ -21,7 +21,8 @@ import {
   type Locale,
   type Verse,
 } from '@/lib/data/site-data'
-import { executionChainId, verseSwitchChainId, TESTNET_CHAIN_IDS } from '@/lib/web3/chains'
+import { executionChainId, verseSwitchChainId } from '@/lib/web3/chains'
+import { activeChainIds } from '@/lib/web3/environment'
 import { readRegistrationSpread } from '@/lib/data/registration-spread'
 import type { ChainRegistrationState } from '@/lib/data/types'
 
@@ -175,7 +176,7 @@ export async function VersePage({
   const requestedChain =
     chain != null &&
     /^\d+$/.test(chain) &&
-    (TESTNET_CHAIN_IDS as readonly number[]).includes(Number(chain))
+    activeChainIds().includes(Number(chain))
       ? Number(chain)
       : null
   // One cache key per render: every getter below receives this same chain (loadVerse falls
@@ -229,7 +230,7 @@ export async function VersePage({
   const chains = await getChains()
   const spokeChains =
     verse.omnichainIds == null
-      ? chains.filter((chain) => chain.env === 'mainnet' && chain.chainId !== verse.governanceChain)
+      ? chains.filter((chain) => chain.chainId !== verse.governanceChain)
       : verse.omnichainIds
           .filter((id) => id !== verse.governanceChain)
           .map((id) => ({

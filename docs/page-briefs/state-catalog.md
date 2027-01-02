@@ -22,7 +22,7 @@
 | state.wallet.wrong-network | `Wrong network`（与 state.protocol.undeployed 叠加时 **state.protocol.undeployed 优先**：先引导到已部署链，再对齐钱包链） | 当前钱包链不在部署链集或与目标操作链不一致；**禁写**（写操作禁用并说明原因）。Launch 的判定口径：钱包链只需带 venue（`MemeverseRegistrationCenter` 或 `MemeverseRegistrarOmnichain`），治理链不参与提交链判定 | 用户切换钱包链（surface.chain-selector 链选择器，仅切钱包链） | assertive | 全局（各页写操作处） |
 | state.account.connected-eoa | `Connected EOA` | 钱包已连接但本链未启用智能账户 | 发起 EIP-7702 启用（首次写操作前行内引导） | polite | 首次写操作（行内引导） |
 | state.account.enabling | `Smart account enabling` | 智能账户启用流程中（对应 §6.2 Authorization requested/signed、Delegation pending） | 完成签名→待上链确认；失败给出重试与原因 | assertive（进行中提示） | 交易中心 |
-| state.account.delegated | `Kernel delegated` | 本链已启用智能账户（Kernel V3.3）；写操作走 Type-4 | 无需恢复；可替换/撤销（账户面，待实装） | polite | 各写操作（行内状态） |
+| state.account.delegated | `Kernel delegated` | 本链已启用智能账户（Kernel V3.3）；写操作走 Type-4 | 无需恢复；启用与不兼容委托替换均由写操作行内承接，账户弹窗不展示委托状态或撤销入口 | polite | 各写操作（行内状态） |
 | state.transaction.authorizing | `Authorization` | EIP-7702 authorization 签名请求呈现（外部钱包弹窗或 Privy embedded signer） | 用户签署/拒绝；拒绝→`User rejected` | assertive | 交易中心（前置步骤） |
 | state.transaction.signing | `Signing` | 交易待签名（钱包内） | 用户签署/拒绝 | assertive | 交易中心 |
 | state.transaction.submitting | `Submitting` | 已签名、广播提交中 | 自动流转；长时间无回执→重试查询入口 | polite | 交易中心 |
@@ -68,7 +68,7 @@
 `Disconnected → Connected EOA → Authorization requested → Authorization signed → Delegation pending → Kernel delegated`；异常分支：`Unsupported delegation`、`Delegation replacement pending`、`Delegation revoked`。
 
 - `state.account.enabling Smart account enabling` 展开为 `Authorization requested/signed + Delegation pending` 三步；`state.transaction.authorizing Authorization` 对应签名请求呈现。账户九态语境用子机名，其他页用目录规范名。
-- 当前无独立账户页：state.account.connected-eoa/state.account.enabling/state.account.delegated 由首次写操作行内引导与交易中心承载；逐链 delegation 矩阵、实现地址、codehash、撤销/替换入口属账户面（待实装）。
+- 当前无独立账户页：state.account.connected-eoa/state.account.enabling/state.account.delegated 由首次写操作行内引导与交易流程弹窗承载；九态子机作为架构与执行层内部模型保留，账户弹窗保持轻量化，不展示逐链 delegation 矩阵、实现地址、codehash 或撤销入口。
 - UI 不得把「Swap 失败」解释为「智能账户未启用」（授权生效与执行失败独立，§6.3）。
 
 ## 组件细分状态
@@ -85,14 +85,14 @@
 | state.action.preparing | 用户操作至确认弹窗就绪 |
 | state.page.navigating | 站内导航进行中 |
 | state.page.result | 页面级结果与后续操作 |
-| state.network.testnet | 测试网环境 |
+| state.network.testnet | 部署环境身份=testnet 的持久标识（构建身份驱动、无切换控件） |
 | state.create.logo-uploading | token logo 上传中（裁剪确认后；预览已展示，Launch 仍禁用，显示「上传中」） |
 | state.create.logo-uploaded | token logo 已持久化到 R2，返回的 HTTPS URL 作为注册 uri（Launch 解锁、报价重算） |
 | state.create.logo-upload-failed | token logo 上传失败（R2 配置/上游/限流/超时 fail-closed）；保留裁剪 blob，Launch 仍禁用，失败态提供重试 |
 
 ## Airdrop 页面状态
 
-`/airdrop` 复用上面的全局状态名；页面特有失败通过 `data-error-code` 暴露 Claim API 稳定错误码（如 `CHAIN_LOCK_CONFLICT`、`TX_PENDING`、`VOUCHER_ALREADY_USED`），不扩展全局状态枚举。
+`/airdrop` 复用上面的全局状态名；页面特有失败通过 `data-error-code` 暴露 Airdrop API 稳定错误码（如 `CHAIN_LOCK_CONFLICT`、`TX_PENDING`、`VOUCHER_ALREADY_USED`），不扩展全局状态枚举。
 
 ## 与视觉/组件层的关系
 

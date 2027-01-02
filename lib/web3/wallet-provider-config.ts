@@ -3,10 +3,11 @@
 // request before first paint.
 import type { PrivyProvider } from '@privy-io/react-auth';
 import { createConfig } from '@privy-io/wagmi';
-import { custom, type Transport } from 'viem';
+import { custom, type Chain, type Transport } from 'viem';
 
 import { getActiveEip1193Provider } from './active-provider';
-import { ETH_SEPOLIA, WALLET_CHAINS } from './wallet-chains';
+import { defaultPageChainId } from './environment';
+import { WALLET_CHAINS, walletChainById } from './wallet-chains';
 
 async function registryRequest(args: { method: string; params?: unknown }): Promise<unknown> {
   const provider = getActiveEip1193Provider();
@@ -14,8 +15,8 @@ async function registryRequest(args: { method: string; params?: unknown }): Prom
   return provider.request(args);
 }
 
-/** One provider-backed transport per chain (own seam: unit tests pin this, not wagmi internals). */
-export function buildChainTransports(): Record<(typeof WALLET_CHAINS)[number]['id'], Transport> {
+/** One provider-backed transport per active-environment chain. */
+export function buildChainTransports(): Record<number, Transport> {
   const transport = () =>
     custom(
       {
@@ -24,17 +25,13 @@ export function buildChainTransports(): Record<(typeof WALLET_CHAINS)[number]['i
       // Fail-closed must be immediate: no silent retries when no wallet is connected.
       { retryCount: 0 },
     );
-  return {
-    [WALLET_CHAINS[0].id]: transport(),
-    [WALLET_CHAINS[1].id]: transport(),
-    [WALLET_CHAINS[2].id]: transport(),
-  };
+  return Object.fromEntries(WALLET_CHAINS.map((chain) => [chain.id, transport()]));
 }
 
 export function buildWagmiConfig(): ReturnType<typeof createConfig> {
   return createConfig({
-    chains: WALLET_CHAINS,
-    transports: buildChainTransports(),
+    chains: WALLET_CHAINS as readonly [Chain, ...Chain[]],
+    transports: buildChainTransports() as Record<number, Transport>,
   });
 }
 
@@ -49,18 +46,15 @@ type PrivyConfig = NonNullable<Parameters<typeof PrivyProvider>[0]['config']>;
  * `defaultChainId` is the chain the user picked last session (frozen once per page
  * load by the provider shell). Passing `defaultChain` also turns on Privy's
  * switch-on-connect enforcement; pointing it at the stored pick keeps that
- * enforcement from resetting a Base/Arbitrum choice back to the Sepolia default.
+ * enforcement from resetting the environment default.
  */
-export function buildPrivyConfig(defaultChainId?: number | null): PrivyConfig {
-  const preferred =
-    defaultChainId == null ? null : (WALLET_CHAINS.find((c) => c.id === defaultChainId) ?? null);
+export function buildPrivyConfig(defaultChainIdValue?: number | null): PrivyConfig {
+  const fallback = walletChainById(defaultPageChainId()) ?? WALLET_CHAINS[0]!;
+  const preferred = defaultChainIdValue == null ? null : walletChainById(defaultChainIdValue);
   return {
     loginMethods: ['google', 'twitter', 'wallet'],
-    // Testnets only: keeps the embedded wallet off mainnet (mainnet.rpc.privy.systems 400).
     supportedChains: [...WALLET_CHAINS],
-    // First session: Sepolia (the registration hub — launch reads and quotes live there).
-    // Later loads: the stored pick, so the wallet comes up where the user left it.
-    defaultChain: preferred ?? ETH_SEPOLIA,
+    defaultChain: preferred ?? fallback,
     // Our own Login dialog renders the wallet rows; keeping Privy's default modal list would
     // make its ConnectorManager eagerly load unused Coinbase/Base/WalletConnect SDKs.
     appearance: {

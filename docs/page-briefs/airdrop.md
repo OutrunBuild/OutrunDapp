@@ -10,7 +10,7 @@
   - 查询当前地址是否具备 Season 1 领取资格。
   - 选择并确认一条已启用的领取链，领取链上直接铸造的 crUUSD。
   - 将 Phantom 资格地址与 EVM 钱包绑定，并在 Ethereum Sepolia 领取凭证对应的 crUUSD。
-- 完成定义（什么信号代表任务完成）：链上回执、`MerkleClaimed`/`VoucherClaimed` 事件与 `claimed`/`usedVoucher` 回读通过，且 Claim API 返回 finalized 已领取状态。
+- 完成定义（什么信号代表任务完成）：链上回执、`MerkleClaimed`/`VoucherClaimed` 事件与 `claimed`/`usedVoucher` 回读通过，且 Airdrop API 返回 finalized 已领取状态。
 - 页面上最重要的一个用户决策：在已启用的领取链中选择一条，并确认该链的永久锁定。
 
 ## 2. 核心组件（页面由什么构成）
@@ -26,7 +26,7 @@
 
 | 数据 | 类型（RPC/Graph/交易/URL/本地） | 降级行为 | source map 引用 |
 |---|---|---|---|
-| Claim API config | Dapp 服务端 HTTP 代理 | 配置缺失或字段非法 → `state.data.error`（`CONFIG_MISMATCH`），禁用领取 | docs/architecture.md §9.3 |
+| Airdrop API config | Dapp 服务端 HTTP 代理 | 配置缺失或字段非法 → `state.data.error`（`CONFIG_MISMATCH`），禁用领取 | docs/architecture.md §9.3 |
 | EVM 资格与链锁状态 | Dapp 服务端 HTTP 代理 | 请求失败 → `state.data.error`，保留重试 | docs/architecture.md §9.3 |
 | Solana 资格与是否已绑定 | Dapp 服务端 HTTP 代理（公开只读） | 请求失败 → `state.data.error`，保留重试 | docs/architecture.md §9.3 |
 | 钱包私有绑定与 Voucher 明细 | Dapp 服务端 HTTP 代理（钱包签名后查询） | 签名失效或请求失败 → 只显示错误，不公开明细 | docs/architecture.md §9.3 |
@@ -34,7 +34,7 @@
 | Phantom 连接与签名 | Wallet Standard | 未安装或拒绝 → 页面提示，不产生绑定 | source.outrunbook.memeverse-genesis-credit |
 
 ### req.airdrop.config-validation
-顶层 Claim API schema 必须拒绝缺失字段、非 `crUUSD` 符号、非 18 位精度、非法状态枚举、非法 `capWei`，以及 `claimable=false` 但 `reasonCode` 为空的账号响应；`/airdrop` 仅渲染 `config.claimChains` 返回的链（`11155111` 与 `84532`）。
+顶层 Airdrop API schema 必须拒绝缺失字段、非 `crUUSD` 符号、非 18 位精度、非法状态枚举、非法 `capWei`，以及 `claimable=false` 但 `reasonCode` 为空的账号响应；`/airdrop` 仅渲染 `config.claimChains` 返回的链（`11155111` 与 `84532`）。
 
 ### req.airdrop.chain-scope
 `/airdrop` 不显示 Arbitrum Sepolia、BSC Sepolia 或主网文案；目标链选择器只列出 `config.claimChains`，已锁定后不可改选。
@@ -46,7 +46,7 @@ EVM 领取必须先切到目标链再签 EIP-712 `ClaimChainIntent`；后端返�
 Solana 绑定只支持 Phantom（Wallet Standard）；绑定消息使用固定 UTF-8 文本（`\n` 分隔、无尾换行），EVM 先 `personal_sign`、Phantom 再 `signMessage`，两枚签名与资格地址一致后才写入绑定；已绑定地址不可改绑或合并。
 
 ### req.airdrop.server-boundary
-浏览器只访问同仓 `/api/airdrop/*` 服务端路由；`CLAIM_API_URL`、`CLAIM_API_TOKEN`、`CLAIM_APP_DOMAIN` 仅存在于服务端环境变量，服务端错误透传稳定错误码与 `x-request-id`，不暴露上游 URL、token 或堆栈。公开账户与 Solana 查询不返回绑定地址或 Voucher；EVM 钱包签 `AirdropAccountLookup` 后调用 `POST /api/airdrop/accounts/vouchers`，Phantom 签固定文本后调用 `POST /api/airdrop/solana/lookup`，短时签名绑定查询身份且不落日志。
+浏览器只访问同仓 `/api/airdrop/*` 服务端路由；`AIRDROP_API_URL`、`AIRDROP_API_TOKEN`、`AIRDROP_APP_DOMAIN` 仅存在于服务端环境变量，服务端错误透传稳定错误码与 `x-request-id`，不暴露上游 URL、token 或堆栈。公开账户与 Solana 查询不返回绑定地址或 Voucher；EVM 钱包签 `AirdropAccountLookup` 后调用 `POST /api/airdrop/accounts/vouchers`，Phantom 签固定文本后调用 `POST /api/airdrop/solana/lookup`，短时签名绑定查询身份且不落日志。
 
 ### req.airdrop.rate-limit
 所有 `/api/airdrop/*` 路由按可信客户端地址共享 `airdrop:ip:<ip>` 桶，并叠加按读写分离的全局桶 `airdrop:global:read` 与 `airdrop:global:write`；默认 60 次/分钟/地址、1200 次/分钟/全局桶。公开读流量不能耗尽写请求的全局额度。配置 Upstash Redis 时跨实例共享桶，Redis 不可用时写路由与私有查询返回 503，公开只读路由降级为进程内限流。只有显式 `AIRDROP_TRUST_CLOUDFLARE=true` 才信任 `cf-connecting-ip`。
@@ -96,7 +96,7 @@ Solana 绑定只支持 Phantom（Wallet Standard）；绑定消息使用固定 U
 
 ## 7. 可点击主流程（怎么点通）
 
-1. 页面加载 `GET /api/airdrop/config`（服务端代理 Claim API `/v1/airdrop/config`）。
+1. 页面加载 `GET /api/airdrop/config`（服务端代理 Airdrop API `/v1/airdrop/config`）。
 2. 输入或连接 EVM 地址 → `GET /api/airdrop/accounts/:evmAddress` → 显示金额、档位、推荐链与已领取状态。
 3. 选择目标链 → 点击「确认领取链」→ 钱包切链 → 签 `ClaimChainIntent` → `POST /api/airdrop/merkle/authorizations` → 调用 `claimMerkle` → 回执/事件/`claimed` 回读 → `POST /api/airdrop/merkle/claims` → 刷新为已领取只读。
 4. 连接 Phantom（仅 Wallet Standard）→ 查询 Solana 公开资格（不返回任何绑定状态）→ 连接 EVM 钱包 → EVM `personal_sign` + Phantom `signMessage` → `POST /api/airdrop/solana/bindings`。验证绑定状态时 Phantom 签固定文本 → `POST /api/airdrop/solana/lookup` → 展示私有绑定与 Voucher 明细。

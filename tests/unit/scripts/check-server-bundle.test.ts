@@ -58,16 +58,16 @@ describe('check-server-bundle', () => {
     expect(result.stderr).toContain('SUBGRAPH_ENDPOINT_');
   });
 
-  it('fails on Claim API env names in client chunks', () => {
+  it('fails on Airdrop API env names in client chunks', () => {
     const root = fixture({
       'claim.js':
-        'process.env.CLAIM_API_URL; process.env.CLAIM_API_TOKEN; process.env.CLAIM_APP_DOMAIN;',
+        'process.env.AIRDROP_API_URL; process.env.AIRDROP_API_TOKEN; process.env.AIRDROP_APP_DOMAIN;',
     });
     const result = run(root);
     expect(result.status).toBe(1);
-    expect(result.stderr).toContain('CLAIM_API_URL');
-    expect(result.stderr).toContain('CLAIM_API_TOKEN');
-    expect(result.stderr).toContain('CLAIM_APP_DOMAIN');
+    expect(result.stderr).toContain('AIRDROP_API_URL');
+    expect(result.stderr).toContain('AIRDROP_API_TOKEN');
+    expect(result.stderr).toContain('AIRDROP_APP_DOMAIN');
   });
 
   it('fails on R2 credential env names in client chunks', () => {
@@ -96,12 +96,13 @@ describe('check-server-bundle', () => {
     expect(result.stdout).toContain('server bundle check OK');
   });
 
-  it('ignores an unresolved deployment template (no client-readable value)', () => {
+  it('fails on an unresolved deployment template (public manifests carry no server templates)', () => {
     const root = fixture({
       'app.js': 'const rpc = "https://host/v2/${ALCHEMY_KEY_ARB_SEPOLIA}";',
     });
     const result = run(root);
-    expect(result.status).toBe(0);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain('ALCHEMY_KEY_');
   });
 
   it('skips a missing build tree instead of failing an unbuilt checkout', () => {

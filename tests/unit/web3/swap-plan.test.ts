@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { decodeFunctionData, type Hex } from 'viem';
 
 import { swapRouterAbi } from '../../../lib/web3/abis';
-import sepoliaDeploy from '../../../deployments/11155111.json';
+import sepoliaDeploy from '../../../deployments/testnet/11155111.json';
 import { buildSwapPlan, swapApprovalLegs, swapFeeBps } from '../../../components/verse/swap-plan';
 import type { SwapQuoteContext, SwapQuoteValue } from '../../../components/verse/swap-live-quote';
 

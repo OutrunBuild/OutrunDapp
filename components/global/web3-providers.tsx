@@ -1,25 +1,59 @@
 'use client';
 
-import { usePathname, useSearchParams } from 'next/navigation';
+import { useSearchParams } from 'next/navigation';
 import { Suspense, useEffect, type ReactNode } from 'react';
 
 import type { Locale } from '@/lib/data/types';
 import { isWeb3Configured } from '@/lib/web3/active-provider';
-import { captureReferrerFromUrl } from '@/lib/web3/referral-storage';
+import {
+  extractReferralShortCodeFromLocation,
+  getStoredReferrer,
+  parseReferrerParam,
+  storeReferrer,
+} from '@/lib/web3/referral-storage';
 
 import { AccountCenterProvider } from './account-center-provider';
 import { PageChainProvider } from './page-chain-provider';
 import { WalletIslandBoundary } from './wallet-island-boundary';
 import { WalletRuntimeProvider } from './use-privy-wallet';
 
-/** Captures `?ref=0x...` or `/ref/0x...` on initial load and SPA navigations. */
+/**
+ * Captures `?ref=<CODE>` on initial load and SPA navigations. The short code resolves
+ * asynchronously through `/api/referral/resolve/<code>` and obeys first-touch persistence; links
+ * never carry a referrer address.
+ */
 function ReferralUrlCapture() {
-  const pathname = usePathname();
   const searchParams = useSearchParams();
   const search = searchParams ? searchParams.toString() : '';
+
   useEffect(() => {
-    captureReferrerFromUrl(search ? `?${search}` : undefined, pathname ?? undefined);
-  }, [pathname, search]);
+    if (getStoredReferrer() !== null) return;
+
+    const shortCode = extractReferralShortCodeFromLocation(search ? `?${search}` : '');
+    if (!shortCode) return;
+
+    const controller = new AbortController();
+    void fetch(`/api/referral/resolve/${encodeURIComponent(shortCode)}`, {
+      signal: controller.signal,
+    })
+      .then((res) => (res.ok ? (res.json() as Promise<{ address?: unknown }>) : null))
+      .then((payload) => {
+        if (controller.signal.aborted || !payload || typeof payload.address !== 'string') return;
+        const resolved = parseReferrerParam(payload.address);
+        if (!resolved) return;
+        if (getStoredReferrer() === null) {
+          storeReferrer(resolved);
+        }
+      })
+      .catch(() => {
+        // Invalid/unconfigured/offline short code degrades silently without blocking navigation.
+      });
+
+    return () => {
+      controller.abort();
+    };
+  }, [search]);
+
   return null;
 }
 

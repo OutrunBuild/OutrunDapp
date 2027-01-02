@@ -12,7 +12,7 @@ import { join } from 'node:path';
 import { buildGraphRepository } from '../../../lib/data/graph/graph-repository';
 import type { GraphPort, GraphResponse } from '../../../lib/data/graph/graph-port';
 import { readSeed, writeSeed } from '../../../lib/data/persisted-swr';
-import { resolveOutrunChain } from '../../../lib/web3/chains';
+import { resolveOutrunChain } from '../../../lib/web3/chains.server';
 
 const ENV = {
   ALCHEMY_KEY_ARB_SEPOLIA: 'k',

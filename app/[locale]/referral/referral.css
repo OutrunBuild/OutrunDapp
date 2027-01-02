@@ -283,8 +283,9 @@
    URL 16px mono */
 .ref-link {
   flex-direction: row;
+  flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-4);
+  gap: var(--space-3) var(--space-4);
   padding: var(--space-4);
 }
 
@@ -378,6 +379,28 @@
 
 .ref-link__copy[data-copied='true'] {
   color: var(--color-success);
+}
+
+.ref-link__short {
+  display: flex;
+  flex: 1 0 100%;
+  flex-wrap: wrap;
+  align-items: center;
+  min-inline-size: 0;
+  gap: var(--space-2) var(--space-3);
+}
+
+.ref-link__short-hint {
+  flex: 1 1 12rem;
+  min-inline-size: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+  color: var(--color-text-secondary);
+  font-size: var(--text-xs);
+}
+
+.ref-link__short-error {
+  flex: 1 0 100%;
 }
 
 /* Rebate data styled like the token Symbol: body font text-sm semibold,
@@ -770,6 +793,15 @@
 
   .ref-link__cta {
     display: inline-flex;
+    inline-size: 100%;
+  }
+
+  .ref-link__short {
+    flex: none;
+    inline-size: 100%;
+  }
+
+  .ref-link__create {
     inline-size: 100%;
   }
 

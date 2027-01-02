@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { HttpRequestError, type Transport } from 'viem';
 
 import { buildRpcRepository } from '../../../lib/data/repository';
-import { resolveOutrunChain } from '../../../lib/web3/chains';
+import { resolveOutrunChain } from '../../../lib/web3/chains.server';
 import { redactingTransport } from '../../../lib/web3/redact';
 import type { RpcPort } from '../../../lib/web3/rpc-port';
 

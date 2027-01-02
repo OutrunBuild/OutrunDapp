@@ -17,20 +17,20 @@ import {
 import { usePathname } from 'next/navigation';
 
 import { getActiveEip1193Provider } from '@/lib/web3/active-provider';
-import { REGISTRATION_HUB_CHAIN_ID, TESTNET_CHAIN_IDS } from '@/lib/web3/chain-ids';
+import { activeChainIds, defaultPageChainId } from '@/lib/web3/environment';
 
 import { stripZhPrefix } from './routes';
 import { useAccountCenter } from './use-account-center';
 
 const PAGE_CHAIN_KEY = 'outrun:page-chain';
 // Default = the registration hub: the chain every verse is guaranteed to carry.
-const DEFAULT_PAGE_CHAIN = REGISTRATION_HUB_CHAIN_ID;
+const DEFAULT_PAGE_CHAIN = defaultPageChainId();
 
 function isPageChain(chainId: number): boolean {
-  return (TESTNET_CHAIN_IDS as readonly number[]).includes(chainId);
+  return activeChainIds().includes(chainId);
 }
 
-/** /airdrop has no page-chain scope: its claim chain comes from the Claim API config and the lock. */
+/** /airdrop has no page-chain scope: its claim chain comes from the Airdrop API config and the lock. */
 function isNoPageChainPath(pathname: string | null): boolean {
   if (pathname === null) return false;
   const path = stripZhPrefix(pathname);

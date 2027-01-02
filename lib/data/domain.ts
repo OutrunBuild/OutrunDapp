@@ -257,6 +257,16 @@ export type FineCandles = {
   '15m': Candle[];
 };
 
+/** Pool opening-fee decay schedule read on-chain from the hook (`poolLaunchTimestamp` +
+ *  `defaultLaunchFeeConfig`). Null when unreadable or disabled (`launchTimestamp === 0` or
+ *  `decayDurationSeconds === 0`). */
+export type LaunchFeeWindow = {
+  launchTimestamp: number;
+  decayDurationSeconds: number;
+  startFeeBps: number;
+  minFeeBps: number;
+};
+
 export type VerseTrade = {
   /** Main-pool candles (1h raw granularity); empty=no sample (degradation notice) */
   candles: Candle[];
@@ -264,6 +274,8 @@ export type VerseTrade = {
   fineCandles: FineCandles | null;
   /** Optional server-backed candle pagination, protection window, and live-tick metadata. */
   candleContext?: CandleContext;
+  /** Main-pool opening fee decay schedule from the hook (all four pools launch in one tx). */
+  launchFeeWindow?: LaunchFeeWindow | null;
   tokenStats: {
     price: number | null;
     change24h: number | null;

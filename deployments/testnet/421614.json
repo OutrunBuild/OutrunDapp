@@ -99,5 +99,9 @@
     "cdp",
     "bridge",
     "crossChainStaking"
+  ],
+  "browserRpc": [
+    "https://arbitrum-sepolia-rpc.publicnode.com",
+    "https://sepolia-rollup.arbitrum.io/rpc"
   ]
 }

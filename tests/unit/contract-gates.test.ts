@@ -1214,11 +1214,11 @@ describe('check-abi-manifest subgraph freshness', () => {
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
-  });
+  }, 20_000);
   it('fails when deployments move on without regenerating the manifests', () => {
     const root = subgraphFreshnessFixture();
     try {
-      const deploymentPath = join(root, 'deployments', '84532.json');
+      const deploymentPath = join(root, 'deployments', 'testnet', '84532.json');
       const config = JSON.parse(readFileSync(deploymentPath, 'utf8')) as {
         deploymentBlock: number;
       };

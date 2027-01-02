@@ -1,0 +1,18 @@
+{
+  "environment": "testnet",
+  "chainIds": [421614, 84532, 11155111],
+  "hubChainId": 11155111,
+  "defaultPageChainId": 11155111,
+  "chainAliases": {
+    "1": 11155111,
+    "8453": 84532
+  },
+  "writableChainIds": [421614, 84532, 11155111],
+  "capabilities": ["faucet", "airdrop"],
+  "requiredBindings": ["rpc"],
+  "browserGraphOrigins": ["https://api.studio.thegraph.com"],
+  "registrationValueHeadroom": {
+    "num": "11",
+    "den": "10"
+  }
+}

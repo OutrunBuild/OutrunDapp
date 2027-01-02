@@ -17,7 +17,7 @@
 3. **产品事实唯一真相 = [`product-intent.md`](product-intent.md)**：产品性选择（排序键、指标集、信息优先级、动线挂载）以 `product-intent.md` 登记的现行口径为准；未定条目不得携带默认值进 brief。
 4. **术语唯一真相 = [`glossary.md`](glossary.md)**：zh/en 双列；brief 文案键一律引术语表。
 5. **链上事实唯一入口 = [`source-map.md`](source-map.md)**：brief 只引用表内登记的 commit+文件+章节；不写部署地址、ABI tuple、凭记忆的函数签名。
-6. **唯一数据源 = 链上**：指标与 verse 页面经 `lib/data/site-data.ts` 读取，禁止引入第二数据源或样本快照。`/airdrop` 是唯一例外，仅经同仓 `/api/airdrop/*` 服务端路由读取 Claim API（见 [airdrop.md](airdrop.md)）。
+6. **唯一数据源 = 链上**：指标与 verse 页面经 `lib/data/site-data.ts` 读取，禁止引入第二数据源或样本快照。`/airdrop` 是唯一例外，仅经同仓 `/api/airdrop/*` 服务端路由读取 Airdrop API（见 [airdrop.md](airdrop.md)）。
 7. **完整性**：外部锚点哈希见 [`pnpm-lock.sha256`](pnpm-lock.sha256)、[`outrunbook-hashes.txt`](outrunbook-hashes.txt)。书籍来源 ID 以 `source.outrunbook.vision` 为例，末段取相对路径（去掉 `.md`，目录分隔符换为连字符，转小写）。
 
 外部核对只读取同级仓库的 Git 对象，基线验证文件、子模块指针与书籍摘要。候选版本取各仓本地 HEAD，变化清单合并登记项与所属规格章节的直接引用，分别报告修改与缺失。未映射项需查阅规格正文。
@@ -28,7 +28,7 @@
 |---|---|
 | 页面路由 ×8 | `/`、`/memeverse/explore`、`/memeverse/launch`、`/memeverse/[verseId]`（单页五标签 liquidity/pol/vault/dao/claim）、`/portfolio`、`/referral`、`/faucet`、`/airdrop` |
 | 内部工具页 ×1 | `/design-system`（不进导航，e2e 基线承载页） |
-| 全局交互面 ×1 | 主网/测试网、链选择器（钱包链切换）、钱包选择器、交易中心、跨链消息详情、通知中心（当前不提供）、locale 切换 |
+| 全局交互面 ×1 | 部署环境身份（由部署 origin 决定，无站内切换）、链选择器（钱包链切换）、钱包选择器、交易中心、跨链消息详情、通知中心（当前不提供）、locale 切换 |
 | 嵌入型资产动线 ×4 | surface.genesis-stake 创世质押铸 uAsset · surface.psm PSM 面值兑换 · surface.usr USR 储蓄 · surface.cdp CDP 仓位管理与债务赎回 |
 
 ## 文档地图

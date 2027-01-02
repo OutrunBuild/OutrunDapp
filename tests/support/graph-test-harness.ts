@@ -4,7 +4,7 @@
 // repository before a suite's vi.mock factory can see the shared seed mock.
 import { vi } from 'vitest';
 import type { GraphPort } from '@/lib/data/graph/graph-port';
-import { resolveOutrunChain } from '@/lib/web3/chains';
+import { resolveOutrunChain } from '@/lib/web3/chains.server';
 
 export const GRAPH_TEST_ENV = {
   ALCHEMY_KEY_ARB_SEPOLIA: 'k',

@@ -7,6 +7,7 @@ import { z } from 'zod';
 import { serverDsn } from '../monitoring/csp-report';
 import { scrubText } from '../monitoring/sanitize-event';
 import { isEvmAddress } from '@/lib/web3/evm-address';
+import { activeEnvironment } from '@/lib/web3/environment';
 
 import {
   airdropAccountSchema,
@@ -101,28 +102,31 @@ function parseRequest<S extends z.ZodType>(
 }
 
 export function loadAirdropServerEnv(): ServerEnv {
-  const baseUrl = process.env.CLAIM_API_URL?.trim() ?? '';
-  const token = process.env.CLAIM_API_TOKEN?.trim() ?? '';
-  const appDomain = process.env.CLAIM_APP_DOMAIN?.trim() ?? '';
-  const environmentRaw = process.env.CLAIM_ENVIRONMENT?.trim() || 'testnet';
+  const baseUrl = process.env.AIRDROP_API_URL?.trim() ?? '';
+  const token = process.env.AIRDROP_API_TOKEN?.trim() ?? '';
+  const appDomain = process.env.AIRDROP_APP_DOMAIN?.trim() ?? '';
+  const environmentRaw = process.env.AIRDROP_ENVIRONMENT?.trim() ?? '';
   if (baseUrl.length === 0 || token.length === 0 || appDomain.length === 0) {
-    throw configMismatch('Claim service is not configured');
+    throw configMismatch('Airdrop service is not configured');
   }
-  if (environmentRaw !== 'testnet') {
-    throw configMismatch('Claim service environment is invalid');
+  if (environmentRaw.length === 0) {
+    throw configMismatch('Airdrop service environment is not configured');
+  }
+  if (environmentRaw !== 'testnet' || activeEnvironment !== 'testnet') {
+    throw configMismatch('Airdrop service environment is invalid');
   }
   let parsed: URL;
   try {
     parsed = new URL(baseUrl);
   } catch {
-    throw configMismatch('Claim service URL is invalid');
+    throw configMismatch('Airdrop service URL is invalid');
   }
   if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-    throw configMismatch('Claim service URL is invalid');
+    throw configMismatch('Airdrop service URL is invalid');
   }
   const loopback = ['localhost', '127.0.0.1', '[::1]'].includes(parsed.hostname.toLowerCase());
   if (process.env.NODE_ENV === 'production' && parsed.protocol !== 'https:' && !loopback) {
-    throw configMismatch('Claim service URL must use HTTPS in production');
+    throw configMismatch('Airdrop service URL must use HTTPS in production');
   }
   return {
     baseUrl: baseUrl.replace(/\/+$/, ''),
@@ -162,7 +166,7 @@ async function upstreamRequest<T>(
     });
     text = await response.text();
   } catch {
-    throw new AirdropServerError('RPC_UNAVAILABLE', 503, 'Claim service is unavailable', reqId);
+    throw new AirdropServerError('RPC_UNAVAILABLE', 503, 'Airdrop service is unavailable', reqId);
   }
   let parsedJson: unknown;
   try {
@@ -171,7 +175,7 @@ async function upstreamRequest<T>(
     throw new AirdropServerError(
       'RPC_UNAVAILABLE',
       503,
-      'Claim service returned an invalid response',
+      'Airdrop service returned an invalid response',
       reqId,
     );
   }
@@ -182,7 +186,7 @@ async function upstreamRequest<T>(
         throw new AirdropServerError(
           'RPC_UNAVAILABLE',
           503,
-          'Claim service returned an invalid pending response',
+          'Airdrop service returned an invalid pending response',
           reqId,
         );
       }
@@ -206,13 +210,13 @@ async function upstreamRequest<T>(
     throw new AirdropServerError(
       'RPC_UNAVAILABLE',
       response.status >= 500 ? 503 : response.status,
-      'Claim service request failed',
+      'Airdrop service request failed',
       reqId,
     );
   }
   const parsed = schema.safeParse(parsedJson);
   if (!parsed.success) {
-    throw configMismatch('Claim service response failed validation', reqId);
+    throw configMismatch('Airdrop service response failed validation', reqId);
   }
   return parsed.data;
 }
@@ -231,7 +235,7 @@ async function fetchAirdropConfigFromUpstream(
       environment: env.environment,
     });
   } catch {
-    throw configMismatch('Claim service config mismatch', ctx?.requestId);
+    throw configMismatch('Airdrop service config mismatch', ctx?.requestId);
   }
 }
 
@@ -322,13 +326,13 @@ export async function getAirdropAccount(
     { method: 'GET', ctx },
     (candidate) => {
       if (candidate.account.toLowerCase() !== rawAddress.toLowerCase()) {
-        throw configMismatch('Claim service account mismatch', ctx?.requestId);
+        throw configMismatch('Airdrop service account mismatch', ctx?.requestId);
       }
     },
   );
   const enabledChainIds = new Set(config.claimChains.map((chain) => chain.chainId));
   if (account.defaultTargetChainId !== null && !enabledChainIds.has(account.defaultTargetChainId)) {
-    throw configMismatch('Claim service target chain mismatch', ctx?.requestId);
+    throw configMismatch('Airdrop service target chain mismatch', ctx?.requestId);
   }
   return account;
 }
@@ -351,14 +355,14 @@ export async function getAirdropAccountVouchers(
     { method: 'POST', body: parsedRequest.data, ctx },
     (candidate) => {
       if (candidate.account.toLowerCase() !== parsedRequest.data.account.toLowerCase()) {
-        throw configMismatch('Claim service account voucher mismatch', ctx?.requestId);
+        throw configMismatch('Airdrop service account voucher mismatch', ctx?.requestId);
       }
     },
   );
   if (config.solana.enabled && config.solana.claimChainId !== null) {
     for (const voucher of response.solanaVouchers) {
       if (voucher.claimChainId !== config.solana.claimChainId) {
-        throw configMismatch('Claim service voucher chain mismatch', ctx?.requestId);
+        throw configMismatch('Airdrop service voucher chain mismatch', ctx?.requestId);
       }
     }
   }
@@ -380,7 +384,7 @@ export async function getAirdropSolanaAccount(
     { method: 'GET', ctx },
   );
   if (account.solanaAddress !== rawAddress) {
-    throw configMismatch('Claim service Solana account mismatch', ctx?.requestId);
+    throw configMismatch('Airdrop service Solana account mismatch', ctx?.requestId);
   }
   return account;
 }
@@ -403,7 +407,7 @@ export async function lookupAirdropSolanaBinding(
     { method: 'POST', body: parsedRequest.data, ctx },
     (candidate) => {
       if (candidate.solanaAddress !== parsedRequest.data.solanaAddress) {
-        throw configMismatch('Claim service Solana lookup mismatch', ctx?.requestId);
+        throw configMismatch('Airdrop service Solana lookup mismatch', ctx?.requestId);
       }
     },
   );
@@ -413,7 +417,7 @@ export async function lookupAirdropSolanaBinding(
     ((response.binding !== null && response.binding.claimChainId !== config.solana.claimChainId) ||
       (response.voucher !== null && response.voucher.claimChainId !== config.solana.claimChainId))
   ) {
-    throw configMismatch('Claim service Solana chain mismatch', ctx?.requestId);
+    throw configMismatch('Airdrop service Solana chain mismatch', ctx?.requestId);
   }
   return response;
 }
@@ -589,7 +593,7 @@ export async function reportVoucherClaim(
 function reportUnexpectedProxyError(error: unknown, requestId: string): void {
   const message = error instanceof Error ? error.message : String(error);
   console.error(
-    `[airdrop] requestId=${requestId} unexpected claim proxy error: ${scrubText(message)}`,
+    `[airdrop] requestId=${requestId} unexpected airdrop proxy error: ${scrubText(message)}`,
   );
   if (!serverDsn()) return;
   void import('@sentry/nextjs')
@@ -628,7 +632,7 @@ export function airdropErrorResponse(
     status: 500,
     requestId,
     body: {
-      error: { code: 'INTERNAL_ERROR', message: 'Unexpected claim proxy error', details: {} },
+      error: { code: 'INTERNAL_ERROR', message: 'Unexpected airdrop proxy error', details: {} },
       requestId,
     },
   };

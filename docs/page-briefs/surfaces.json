@@ -156,7 +156,7 @@
       "id": "surface.referral",
       "kind": "route",
       "path": "/referral",
-      "responsibility": "推荐返佣：邀请链接生成（/ref/<短码> 样式）、返佣 KPI（累计收益/待领/朋友数/档位）、逐币种待领与领取入口、运作方式说明（绑定与档位让利分账）、返佣流水与被推荐朋友表",
+      "responsibility": "推荐返佣：邀请链接生成（8 位 Crockford Base32 永久短码 /ref/<CODE>，未建码展示生成短链接主行动，不提供地址链接）、返佣 KPI（累计收益/待领/朋友数/档位）、逐币种待领与领取入口、运作方式说明（绑定与档位让利分账）、返佣流水与被推荐朋友表",
       "dynamicParams": [],
       "sources": [
         "source.memeverse.referral",
@@ -175,7 +175,7 @@
           "claimRebate(currency, recipient)（逐币 pull，无批量）与 setReferrerDiscountBps(discountBps)（0..1500 bps，直调 Registry）"
         ]
       },
-      "note": "机制细节台账与行为契约见 components/design-system/contracts/pages.md §32；推荐返佣规则以 Memeverse referral spec 为准（source-map source.memeverse.referral）；分享链接为 <origin>/?ref=<address>（buildReferralUrl），链上无独立短码注册表；/ref/<code> 落地路由（app/[locale]/ref/[code]/page.tsx 校验地址后重定向 ?ref=）、web3-providers 捕获 ?ref 与 /ref 入 localStorage、swap-live-quote 对未绑定推荐人经 quoteSwapWithReferrer 报价并降级 quoteSwap、swap-panel 经 encodeReferralHookData 透传 v1 hookData 均已接线",
+      "note": "机制细节台账与行为契约见 components/design-system/contracts/pages.md §32；推荐返佣规则以 Memeverse referral spec 为准（source-map source.memeverse.referral）；推荐短码经 /api/referral/code 与 /api/referral/resolve/[code] 代理 OutrunBackend（PostgreSQL + 每日 R2 灾备），由钱包零 Gas EIP-712 签名生成永久 8 位 Crockford Base32 短码（<origin>/ref/<CODE>），未建码时不提供链接（先签名建码）、未配置时不渲染；/ref/<code> 落地路由只支持短码校验重定向 ?ref=<CODE>，不接受地址，web3-providers 仅捕获 ?ref=<CODE> 并异步解析入 localStorage，swap-live-quote 经 quoteSwapWithReferrer 报价并降级 quoteSwap，swap-panel 经 encodeReferralHookData 透传 v1 hookData 均已接线",
       "spec": "components/design-system/contracts/pages.md#32"
     },
     {
@@ -207,7 +207,7 @@
       "id": "surface.airdrop",
       "kind": "route",
       "path": "/airdrop",
-      "responsibility": "Season 1 测试网空投领取：EVM 资格查询、领取链确认与链锁、claimMerkle、Solana Phantom 资格与双签绑定、Voucher 授权与 claimVoucher；Claim API 仅经本仓服务端访问",
+      "responsibility": "Season 1 测试网空投领取：EVM 资格查询、领取链确认与链锁、claimMerkle、Solana Phantom 资格与双签绑定、Voucher 授权与 claimVoucher；Airdrop API 仅经本仓服务端访问",
       "dynamicParams": [],
       "sources": [
         "docs/architecture.md#9",
@@ -223,7 +223,7 @@
           "claimVoucher"
         ]
       },
-      "note": "只开放 Claim API 返回的 enabled 链（11155111、84532）；不显示 421614、97 或主网领取链；不提供自定义收款地址、跨链桥、改绑或合并 Voucher",
+      "note": "只开放 Airdrop API 返回的 enabled 链（11155111、84532）；不显示 421614、97 或主网领取链；不提供自定义收款地址、跨链桥、改绑或合并 Voucher",
       "spec": "airdrop.md"
     },
     {
@@ -248,14 +248,14 @@
       "id": "surface.global",
       "kind": "global-surface",
       "path": null,
-      "responsibility": "全局交互面（非 URL 路由）：主网/测试网模式、链选择器（页面链切换，钱包静默跟随；信息页隐藏）、钱包选择器、交易中心、跨链消息详情、通知中心（当前不提供）、中英文切换",
+      "responsibility": "全局交互面（非 URL 路由）：部署环境身份（由 origin/构建身份决定，无站内切换）、链选择器（页面链切换，钱包静默跟随；信息页隐藏）、钱包选择器、交易中心、跨链消息详情、通知中心（当前不提供）、中英文切换",
       "dynamicParams": [],
       "sources": [
         "docs/architecture.md#2",
         "docs/architecture.md#5",
         "docs/architecture.md#7"
       ],
-      "note": "草稿清空、错误网络禁写、用户动作触发弹窗；不得伪装成额外路由；不得写死地址/ABI",
+      "note": "错误网络禁写、用户动作触发弹窗；环境切换不存在（独立 origin）；不得伪装成额外路由；不得写死地址/ABI",
       "spec": "global-interactions.md"
     },
     {

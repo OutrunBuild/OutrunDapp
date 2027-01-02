@@ -2,7 +2,13 @@ import { getAddress, isAddress, zeroAddress, type Hex } from 'viem';
 
 export const REFERRAL_STORAGE_KEY = 'outrun:referrer:v1';
 
-/** Parse and validate a candidate EVM referrer address. Rejects invalid syntax and zero address. */
+/** Strict 8-character Crockford Base32 short code (excludes I, L, O, U). */
+export const REFERRAL_SHORT_CODE_PATTERN = /^[0-9A-HJKMNP-TV-Z]{8}$/;
+
+/**
+ * Parse and validate an EVM referrer address (stored attribution and server payloads only —
+ * shared links never carry addresses). Rejects invalid syntax and the zero address.
+ */
 export function parseReferrerParam(raw: string | null | undefined): Hex | null {
   if (!raw) return null;
   const trimmed = raw.trim();
@@ -12,18 +18,21 @@ export function parseReferrerParam(raw: string | null | undefined): Hex | null {
   return normalized;
 }
 
-/** Extract a referrer address from `?ref=0x...` or `/ref/0x...` URL parts. */
-export function extractReferrerFromLocation(search: string, pathname = ''): Hex | null {
-  if (search) {
-    const params = new URLSearchParams(search);
-    const fromQuery = parseReferrerParam(params.get('ref'));
-    if (fromQuery) return fromQuery;
-  }
-  const match = pathname.match(/\/ref\/(0x[0-9a-fA-F]{40})(?:\/|$)/);
-  if (match?.[1]) {
-    return parseReferrerParam(match[1]);
-  }
-  return null;
+/**
+ * Parse and normalize an 8-character Crockford Base32 referral short code.
+ * Disjoint from 42-character `0x...` EVM addresses.
+ */
+export function parseReferralShortCode(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  const candidate = raw.trim().toUpperCase();
+  if (!REFERRAL_SHORT_CODE_PATTERN.test(candidate)) return null;
+  return candidate;
+}
+
+/** Extract an 8-character referral short code from the `?ref=<CODE>` query. */
+export function extractReferralShortCodeFromLocation(search: string): string | null {
+  if (!search) return null;
+  return parseReferralShortCode(new URLSearchParams(search).get('ref'));
 }
 
 /** Read the stored referrer address from browser localStorage, excluding self-referral. */
@@ -60,33 +69,38 @@ export function clearStoredReferrer(): void {
   }
 }
 
-/**
- * Capture `?ref=0x...` or `/ref/0x...` from the current browser URL into localStorage.
- * First-touch by default: an already-stored valid referrer is preserved unless `overwrite: true`
- * is passed, preventing drive-by referral links from hijacking attribution.
- */
-export function captureReferrerFromUrl(
-  search = typeof window !== 'undefined' ? window.location.search : '',
-  pathname = typeof window !== 'undefined' ? window.location.pathname : '',
-  options?: { overwrite?: boolean },
-): Hex | null {
-  const found = extractReferrerFromLocation(search, pathname);
-  if (!found) return null;
-  const existing = getStoredReferrer();
-  if (existing && !options?.overwrite) return existing;
-  storeReferrer(found);
-  return found;
+/** Build a canonical short referral entry URL (`<origin>/ref/<CODE>`). */
+export function buildReferralShortUrl(origin: string, code: string): string {
+  const normalized = parseReferralShortCode(code);
+  if (!normalized || !origin) return '';
+  return `${origin.replace(/\/+$/, '')}/ref/${normalized}`;
 }
 
-/** Build a shareable referral URL preserving existing query params if present. */
-export function buildReferralUrl(baseUrl: string, referrer: string): string {
-  const valid = parseReferrerParam(referrer);
-  if (!valid || !baseUrl) return baseUrl;
+/**
+ * Build a shareable page URL carrying `?ref=<CODE>`. Without a short code the URL carries no
+ * referral parameter (an inherited `ref` is dropped so a visitor's own share never re-shares
+ * someone else's code).
+ */
+export function buildVerseReferralUrl(
+  baseUrl: string,
+  shortCode: string | null | undefined,
+): string {
+  if (!baseUrl) return baseUrl;
   try {
     const url = new URL(baseUrl);
-    url.searchParams.set('ref', valid);
+    const normalizedCode = parseReferralShortCode(shortCode);
+    if (normalizedCode) url.searchParams.set('ref', normalizedCode);
+    else url.searchParams.delete('ref');
     return url.toString();
   } catch {
-    return baseUrl;
+    // Unparsable base: strip `ref` at string level so an inherited address can never leak.
+    let stripped = baseUrl;
+    while (/([?&])ref=[^&#]*/i.test(stripped)) {
+      stripped = stripped.replace(/([?&])ref=[^&#]*/i, '$1');
+    }
+    return stripped
+      .replace(/\?&/g, '?')
+      .replace(/&{2,}/g, '&')
+      .replace(/[?&](?=$|#)/, '');
   }
 }

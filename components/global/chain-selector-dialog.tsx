@@ -22,7 +22,7 @@ import { stripZhPrefix } from './routes'
 // Surfaces with no page-chain scope keep no selector: the marketing home, the discovery
 // list (its ?chain= dropdown is that page's own data filter), the referral page, the
 // design-system showcase, /portfolio (all-chain data; Bridge and Mint select their own
-// chains), and /airdrop (its claim chain comes from the Claim API config and the lock).
+// chains), and /airdrop (its claim chain comes from the Airdrop API config and the lock).
 // Client URLs carry the /zh locale prefix — strip it first.
 const NO_PAGE_CHAIN_PATHS = ['/portfolio', '/memeverse/explore', '/referral', '/design-system', '/airdrop'];
 

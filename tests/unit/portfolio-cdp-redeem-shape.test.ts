@@ -316,7 +316,7 @@ describe('duty-cap mirror', () => {
   // not ship against.
   it('is recorded at the revision the ABI release pins', () => {
     const deployment = JSON.parse(
-      readFileSync(new URL('../../deployments/421614.json', import.meta.url), 'utf8'),
+      readFileSync(new URL('../../deployments/testnet/421614.json', import.meta.url), 'utf8'),
     ) as { abiVersion: string };
     const manifest = JSON.parse(
       readFileSync(

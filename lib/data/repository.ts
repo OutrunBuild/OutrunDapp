@@ -4,21 +4,19 @@
 // data. Raw contract returns map to domain ViewModels before anything downstream sees them
 // (architecture.md §4).
 //
-// RPC facts come from the frozen ABI set (contracts/abi/<abiVersion>) + deployments/{chainId}.json
+// RPC facts come from the frozen ABI set (contracts/abi/<abiVersion>) + deployments/<env>/{chainId}.json
 // addresses via lib/web3; the RpcPort seam is the interface-level mock point for unit tests
 // (§11.1: mock the RPC edge, never the domain mapping rules).
 import 'server-only';
 
 import type { Abi } from 'viem';
-import {
-  getChainConfig,
-  REGISTRATION_HUB_CHAIN_ID,
-  type OutrunChainConfig,
-  type ResolvedChain,
-} from '../web3/chains';
+import { getChainConfig } from '../web3/chains.server';
+import { activeEnvironment, hubChainId as activeHubChainId } from '../web3/environment';
+import type { OutrunChainConfig, ResolvedChain } from '../web3/chains';
 import { getPublicClient } from '../web3/public-client';
 import { redactRpcSecrets } from '../web3/redact';
 import { createViemRpcPort } from '../web3/viem-rpc-port';
+import type { LaunchFeeWindow } from './domain';
 import { LruMap } from './lru-map';
 import type {
   ContractCallSpec,
@@ -335,6 +333,13 @@ export interface OnchainRepository {
   /** Hook LP-supply cache for one pool id — equals the full-range liquidity once any LP has
    *  been minted; 0 = the pool holds no LP (price/TVL slots degrade, never fabricated). */
   getPoolLpSupply(chainId: number, hook: string, poolId: string): Promise<DataResult<bigint>>;
+  /** Hook opening-fee decay schedule for one pool (`poolLaunchTimestamp` + `defaultLaunchFeeConfig`).
+   *  Null when the pool has no launch timestamp or decay duration is zero. */
+  getPoolLaunchFeeWindow?(
+    chainId: number,
+    hook: string,
+    poolId: string,
+  ): Promise<DataResult<LaunchFeeWindow | null>>;
   /** POLSplitter PT address for a verse (the PT pools' base token). */
   getVersePtAddress(
     chainId: number,
@@ -477,7 +482,7 @@ class RpcOnchainRepository implements OnchainRepository {
       ? ok(address)
       : unavailable(
           'undeployed',
-          `contract ${name} not present in deployments/${config.chainId}.json`,
+          `contract ${name} not present in deployments/${activeEnvironment}/${config.chainId}.json`,
         );
   }
 
@@ -737,9 +742,9 @@ class RpcOnchainRepository implements OnchainRepository {
   async getRegistrationPreview(symbol: string): Promise<DataResult<RegistrationPreviewView>> {
     // Symbol gate + duration bounds live at the single registration hub
     // (MemeverseRegistrationCenter); spokes only carry the omnichain registrar facade. The hub is
-    // a fixed deployment fact (REGISTRATION_HUB_CHAIN_ID), not a per-call search.
-    const hubChainId = REGISTRATION_HUB_CHAIN_ID;
-    const c = this.chain(hubChainId);
+    // a fixed deployment fact from the active environment manifest, not a per-call search.
+    const hub = activeHubChainId();
+    const c = this.chain(hub);
     if (c.status !== 'ok') return c;
     const center = this.requireContract(c.data.config, 'MemeverseRegistrationCenter');
     if (center.status !== 'ok') return center;
@@ -753,7 +758,7 @@ class RpcOnchainRepository implements OnchainRepository {
     if (raw.status !== 'ok') return raw;
     const [available, minDays, maxDays] = raw.data as [boolean, bigint, bigint];
     return ok({
-      hubChainId,
+      hubChainId: hub,
       symbolAvailable: available,
       minDurationDays: Number(minDays),
       maxDurationDays: Number(maxDays),
@@ -1133,6 +1138,57 @@ class RpcOnchainRepository implements OnchainRepository {
     );
     if (raw.status !== 'ok') return raw;
     return ok(BigInt(String(raw.data)));
+  }
+
+  async getPoolLaunchFeeWindow(
+    chainId: number,
+    hook: string,
+    poolId: string,
+  ): Promise<DataResult<LaunchFeeWindow | null>> {
+    const c = this.chain(chainId);
+    if (c.status !== 'ok') return c;
+    const raw = await this.guard(() =>
+      Promise.all([
+        c.data.port.call(spec(hook, hookAbi, 'poolLaunchTimestamp', [poolId])),
+        c.data.port.call(spec(hook, hookAbi, 'defaultLaunchFeeConfig')),
+      ]),
+    );
+    if (raw.status !== 'ok') return raw;
+    const [tsRaw, configRaw] = raw.data;
+    const config = asTupleArray(configRaw);
+    if (config.length < 3 || tsRaw == null) return ok(null);
+    let launchTimestamp: number;
+    let startFeeBps: number;
+    let minFeeBps: number;
+    let decayDurationSeconds: number;
+    try {
+      launchTimestamp = Number(BigInt(String(tsRaw)));
+      startFeeBps = Number(BigInt(String(config[0])));
+      minFeeBps = Number(BigInt(String(config[1])));
+      decayDurationSeconds = Number(BigInt(String(config[2])));
+    } catch {
+      return ok(null);
+    }
+    if (
+      !Number.isFinite(launchTimestamp) ||
+      launchTimestamp <= 0 ||
+      !Number.isFinite(decayDurationSeconds) ||
+      decayDurationSeconds <= 0 ||
+      !Number.isFinite(startFeeBps) ||
+      !Number.isFinite(minFeeBps) ||
+      startFeeBps < 0 ||
+      minFeeBps < 0 ||
+      startFeeBps > 10_000 ||
+      minFeeBps > 10_000
+    ) {
+      return ok(null);
+    }
+    return ok({
+      launchTimestamp,
+      decayDurationSeconds,
+      startFeeBps,
+      minFeeBps,
+    });
   }
 
   async getVersePtAddress(

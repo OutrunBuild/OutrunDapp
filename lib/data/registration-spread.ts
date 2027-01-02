@@ -11,7 +11,8 @@
 // completion).
 
 import { getPublicClient } from '@/lib/web3/public-client';
-import { CHAIN_IDS, getChainConfig, REGISTRATION_HUB_CHAIN_ID } from '@/lib/web3/chains';
+import { getChainConfig } from '@/lib/web3/chains.server';
+import { activeChainIds, hubChainId } from '@/lib/web3/environment';
 import { parseVerseIdParam } from '@/lib/web3/verse-id';
 import { launcherAbi, registrationCenterAbi } from '@/lib/web3/abis';
 import type { ChainRegistrationState, HubRegistrationRecord } from '@/lib/data/types';
@@ -19,7 +20,7 @@ import { cachedConfig } from './onchain-source';
 import type { Hex } from 'viem';
 
 /** Read fan-out bound derived from the supported chain registry (not the testnet list). */
-const MAX_SPREAD_READS = CHAIN_IDS.length;
+const MAX_SPREAD_READS = activeChainIds().length;
 
 /** Presence of `verseId` on each requested chain, read from that chain's launcher. */
 export async function readRegistrationSpread(
@@ -100,10 +101,10 @@ export async function readHubSymbolRegistration(
     new TextEncoder().encode(symbol).length > 31
   )
     return null;
-  const resolved = getChainConfig(REGISTRATION_HUB_CHAIN_ID);
+  const resolved = getChainConfig(hubChainId());
   if (resolved.status !== 'ok' || resolved.config.contracts.status !== 'deployed') return null;
   const center = resolved.config.contracts.addresses.MemeverseRegistrationCenter as Hex | undefined;
-  const client = getPublicClient(REGISTRATION_HUB_CHAIN_ID);
+  const client = getPublicClient(hubChainId());
   if (center == null || client == null) return null;
   try {
     const tuple = (await client.readContract({

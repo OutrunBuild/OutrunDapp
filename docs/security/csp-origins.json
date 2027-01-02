@@ -1,5 +1,5 @@
 {
-  "version": 7,
+  "version": 8,
   "directives": {
     "child-src": [
       "https://auth.privy.io",
@@ -20,14 +20,7 @@
       "wss://relay.walletconnect.org",
       "wss://www.walletlink.org",
       "https://*.rpc.privy.systems",
-      "https://explorer-api.walletconnect.com",
-      "https://arbitrum-sepolia-rpc.publicnode.com",
-      "https://ethereum-sepolia-rpc.publicnode.com",
-      "https://1rpc.io",
-      "https://sepolia-rollup.arbitrum.io",
-      "https://base-sepolia-rpc.publicnode.com",
-      "https://sepolia.base.org",
-      "https://api.studio.thegraph.com"
+      "https://explorer-api.walletconnect.com"
     ]
   },
   "noncePolicy": {
@@ -39,8 +32,8 @@
     "perRequest": true
   },
   "runtimeOrigins": {
-    "rpc": "server RPC from validated chain config; browser RPC limited to the public endpoint table",
-    "graph": "server-only except for public Studio query URLs on the registered browser origin",
+    "rpc": "browser RPC origins come from the active public manifest (browserRpc); server RPC templates stay server-only",
+    "graph": "browser-visible public graph origins are declared per environment in the active public manifest (browserGraphOrigins); server-only gateways never reach the browser",
     "monitoring": "project ingest origin parsed from the configured Sentry DSN at request time",
     "analytics": "disabled unless explicitly added and reviewed",
     "cspReports": "report-to / report-uri point at this origin /csp-report; URLs stripped to pathnames before the server forwards to the project security endpoint derived from the DSN"

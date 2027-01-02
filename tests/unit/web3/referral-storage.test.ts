@@ -6,11 +6,13 @@ import { swapRouterAbi } from '@/lib/web3/abis';
 import { encodeReferralHookData } from '@/lib/web3/referral-math';
 import {
   REFERRAL_STORAGE_KEY,
-  buildReferralUrl,
-  captureReferrerFromUrl,
+  buildReferralShortUrl,
+  buildVerseReferralUrl,
   clearStoredReferrer,
-  extractReferrerFromLocation,
+  storeReferrer,
+  extractReferralShortCodeFromLocation,
   getStoredReferrer,
+  parseReferralShortCode,
   parseReferrerParam,
 } from '@/lib/web3/referral-storage';
 import { buildSwapPlan } from '@/components/verse/swap-plan';
@@ -32,39 +34,70 @@ describe('referral-storage', () => {
     expect(parseReferrerParam('')).toBeNull();
   });
 
-  it('extracts referrer from ?ref= query or /ref/<address> path', () => {
-    expect(extractReferrerFromLocation(`?foo=1&ref=${REFERRER}`)).toBe(REFERRER);
-    expect(extractReferrerFromLocation('', `/ref/${REFERRER}`)).toBe(REFERRER);
-    expect(extractReferrerFromLocation(`?ref=${zeroAddress}`)).toBeNull();
-  });
-
-  it('persists captured referrer and excludes self-referral', () => {
-    expect(captureReferrerFromUrl(`?ref=${REFERRER}`)).toBe(REFERRER);
+  it('persists the resolved referrer and excludes self-referral', () => {
+    storeReferrer(REFERRER);
     expect(window.localStorage.getItem(REFERRAL_STORAGE_KEY)).toBe(REFERRER);
     expect(getStoredReferrer(TRADER)).toBe(REFERRER);
     expect(getStoredReferrer(REFERRER)).toBeNull();
     expect(getStoredReferrer(REFERRER.toLowerCase())).toBeNull();
-  });
-
-  it('uses first-touch capture by default and allows explicit overwrite or clear', () => {
-    expect(captureReferrerFromUrl(`?ref=${REFERRER}`)).toBe(REFERRER);
-    expect(captureReferrerFromUrl(`?ref=${OTHER_REFERRER}`)).toBe(REFERRER);
-    expect(getStoredReferrer(TRADER)).toBe(REFERRER);
-    expect(captureReferrerFromUrl(`?ref=${OTHER_REFERRER}`, '', { overwrite: true })).toBe(
-      OTHER_REFERRER,
-    );
-    expect(getStoredReferrer(TRADER)).toBe(OTHER_REFERRER);
     clearStoredReferrer();
     expect(getStoredReferrer(TRADER)).toBeNull();
   });
 
-  it('builds shareable referral URLs preserving existing params', () => {
-    expect(buildReferralUrl('https://outrun.network/', REFERRER)).toBe(
-      `https://outrun.network/?ref=${REFERRER}`,
+  it('never accepts a wallet address from the URL: only ?ref=<CODE> is extracted', () => {
+    expect(extractReferralShortCodeFromLocation(`?ref=${REFERRER}`)).toBeNull();
+    expect(extractReferralShortCodeFromLocation(`?ref=${OTHER_REFERRER}&x=1`)).toBeNull();
+    expect(extractReferralShortCodeFromLocation('')).toBeNull();
+  });
+
+  it('validates 8-char Crockford Base32 short codes and keeps them disjoint from 0x addresses', () => {
+    expect(parseReferralShortCode('k9x2m7p4')).toBe('K9X2M7P4');
+    expect(parseReferralShortCode('  01234567  ')).toBe('01234567');
+    // Ambiguous Crockford characters I, L, O, U are rejected
+    expect(parseReferralShortCode('K9X2I7P4')).toBeNull();
+    expect(parseReferralShortCode('K9X2L7P4')).toBeNull();
+    expect(parseReferralShortCode('K9X2O7P4')).toBeNull();
+    expect(parseReferralShortCode('K9X2U7P4')).toBeNull();
+    // EVM addresses never parse as short codes, and short codes never parse as EVM addresses
+    expect(parseReferralShortCode(REFERRER)).toBeNull();
+    expect(parseReferrerParam('K9X2M7P4')).toBeNull();
+
+    expect(extractReferralShortCodeFromLocation('?ref=k9x2m7p4')).toBe('K9X2M7P4');
+    expect(extractReferralShortCodeFromLocation(`?ref=${REFERRER}`)).toBeNull();
+
+    expect(buildReferralShortUrl('https://outrun.network/', 'k9x2m7p4')).toBe(
+      'https://outrun.network/ref/K9X2M7P4',
     );
-    expect(buildReferralUrl('https://outrun.network/memeverse/1?tab=swap', REFERRER)).toBe(
-      `https://outrun.network/memeverse/1?tab=swap&ref=${REFERRER}`,
+    expect(buildVerseReferralUrl('https://outrun.network/memeverse/1?tab=swap', 'k9x2m7p4')).toBe(
+      'https://outrun.network/memeverse/1?tab=swap&ref=K9X2M7P4',
     );
+    // No code: no referral parameter, and an inherited ?ref is dropped (never re-shared)
+    expect(buildVerseReferralUrl('https://outrun.network/memeverse/1?tab=swap', null)).toBe(
+      'https://outrun.network/memeverse/1?tab=swap',
+    );
+    expect(buildVerseReferralUrl('https://outrun.network/memeverse/1?ref=ABCDEFGH', null)).toBe(
+      'https://outrun.network/memeverse/1',
+    );
+    // Whatever goes in, a share URL never contains a wallet address
+    for (const input of [REFERRER, OTHER_REFERRER, 'k9x2m7p4', '', undefined]) {
+      expect(buildVerseReferralUrl('https://outrun.network/', input)).not.toContain('0x');
+    }
+    // Unparsable (relative) base: inherited ref is still stripped
+    expect(
+      buildVerseReferralUrl(
+        '/memeverse/1?ref=0x1111111111111111111111111111111111111111&tab=swap',
+        null,
+      ),
+    ).toBe('/memeverse/1?tab=swap');
+    expect(
+      buildVerseReferralUrl(
+        '/memeverse/1?tab=swap&ref=0x1111111111111111111111111111111111111111',
+        null,
+      ),
+    ).toBe('/memeverse/1?tab=swap');
+    expect(
+      buildVerseReferralUrl('/memeverse/1?ref=0x1111111111111111111111111111111111111111', null),
+    ).toBe('/memeverse/1');
   });
 
   it('forwards referral hookData through buildSwapPlan into router calldata', () => {

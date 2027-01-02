@@ -12,7 +12,9 @@ export const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..', '..'
 export function loadDeployment<T = { contracts: Record<string, `0x${string}`> }>(
   chainId: number,
 ): T {
-  return JSON.parse(readFileSync(join(repoRoot, `deployments/${chainId}.json`), 'utf8')) as T;
+  return JSON.parse(
+    readFileSync(join(repoRoot, `deployments/testnet/${chainId}.json`), 'utf8'),
+  ) as T;
 }
 
 export function provisionDataEnv(): void {

@@ -7,6 +7,12 @@
 # manual (pnpm test:e2e) until the full §12 compliance round.
 # Gate policy stays consistent with .githooks/pre-push.
 name: ci
+
+env:
+  # Testnet is the commissioned environment; mainnet builds require the certified mainnet
+  # manifest (Phase 2) and set OUTRUN_ENVIRONMENT=mainnet in their own deployment config.
+  OUTRUN_ENVIRONMENT: testnet
+
 on:
   push:
     branches: [main]
@@ -57,6 +63,7 @@ jobs:
       - run: pnpm test:subgraph
       # ABI/manifest integrity (schema/SHA256/EIP-55/cross-consistency/plaintext key scan, offline, no network;
       # on-chain live codehash verification = release certification, not in CI)
+      - run: pnpm node scripts/check-environment-manifests.mjs
       - run: pnpm node scripts/check-abi-manifest.mjs
 
   # §14 CSP nonce proof on the production build. The checker's three proofs are the contract itself (two
@@ -84,6 +91,7 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-pnpm-store-
       - run: pnpm install --frozen-lockfile
+      - run: node scripts/check-environment-manifests.mjs
       # proof 3 drives Chromium through @playwright/test; the runner image ships no browser
       - name: Cache Playwright browsers
         id: playwright-cache

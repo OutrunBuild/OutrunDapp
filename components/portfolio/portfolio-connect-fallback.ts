@@ -28,9 +28,7 @@ export async function loadPortfolioConnectedView(locale: Locale): Promise<ReactN
     ]).then(([UETH, UUSD, UBNB]) => ({ UETH, UUSD, UBNB })),
     getPortfolioVerseHeads(),
   ])
-  const chains = allChains
-    .filter((chain) => chain.env === 'testnet')
-    .map((chain) => ({ chainId: chain.chainId, name: chain.name }))
+  const chains = allChains.map((chain) => ({ chainId: chain.chainId, name: chain.name }))
   return portfolioConnectedView({
     locale,
     signals: { actionCount: 0, claimableVerses: 0 },

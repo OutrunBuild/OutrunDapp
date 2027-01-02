@@ -74,7 +74,9 @@ const CHAIN: Chain = WALLET_CHAINS.find((chain) => chain.id === TEST_CHAIN_ID) ?
 const repo = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 
 function deploymentOf(chainId: number): Record<string, Hex> {
-  const raw = JSON.parse(readFileSync(join(repo, 'deployments', `${chainId}.json`), 'utf8'));
+  const raw = JSON.parse(
+    readFileSync(join(repo, 'deployments', 'testnet', `${chainId}.json`), 'utf8'),
+  );
   return Object.fromEntries(
     Object.entries(raw.contracts as Record<string, string>).map(([k, v]) => [k, v as Hex]),
   );
@@ -283,7 +285,7 @@ describe.skipIf(!ANVIL_URL)('participation batch fork execution', () => {
   beforeAll(async () => {
     expect(
       contracts.OutrunRouter,
-      `deployments/${TEST_CHAIN_ID}.json must carry the wired contracts`,
+      `deployments/testnet/${TEST_CHAIN_ID}.json must carry the wired contracts`,
     ).toBeDefined();
     expect(VERSE_ID, 'VERSE_ID env required for verse flows (see file header)').not.toBe('');
     expect(ANVIL_URL, 'ANVIL_URL must be a fresh local fork').toMatch(
@@ -299,7 +301,10 @@ describe.skipIf(!ANVIL_URL)('participation batch fork execution', () => {
       usdc: C.usdc,
       credit: C.credit,
     })) {
-      expect(address, `${name} address must be in deployments/${TEST_CHAIN_ID}.json`).toBeDefined();
+      expect(
+        address,
+        `${name} address must be in deployments/testnet/${TEST_CHAIN_ID}.json`,
+      ).toBeDefined();
       expect(
         ((await publicClient.getCode({ address })) ?? '0x').length,
         `${name} must have code on the local fork`,

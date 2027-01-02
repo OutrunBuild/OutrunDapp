@@ -4,7 +4,7 @@
 //  (2) the async page-consumer pattern is sound (getters are awaited, never assumed sync)
 //  (3) shared constants come from the neutral type leaves, not from a data module
 import { describe, expect, it, vi, beforeEach } from 'vitest';
-import baseDeploy from '../../../deployments/84532.json';
+import baseDeploy from '../../../deployments/testnet/84532.json';
 import { graphVerseView, ok, unavailable } from '../../support/graph-verse';
 const graphMock = vi.hoisted(() => ({
   getVerseSummaries: vi.fn(),

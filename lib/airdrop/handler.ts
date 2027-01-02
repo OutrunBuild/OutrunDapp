@@ -1,5 +1,7 @@
 import 'server-only';
 
+import { hasEnvironmentCapability } from '@/lib/web3/environment';
+
 import {
   airdropErrorJson,
   airdropJsonResponse,
@@ -14,10 +16,15 @@ export interface AirdropRouteContext {
   clientIp: string;
 }
 
+function airdropUnavailable(): Response {
+  return Response.json({ error: 'NOT_FOUND' }, { status: 404 });
+}
+
 export async function handleAirdropGet(
   request: Request,
   handler: (ctx: AirdropRouteContext) => Promise<unknown>,
 ): Promise<Response> {
+  if (!hasEnvironmentCapability('airdrop')) return airdropUnavailable();
   const requestId = resolveAirdropRequestId(request);
   try {
     await enforceAirdropRateLimit(request, { isWrite: false, requestId });
@@ -34,6 +41,7 @@ export async function handleAirdropParamGet<P>(
   select: (params: P) => string,
   handler: (value: string, ctx: AirdropRouteContext) => Promise<unknown>,
 ): Promise<Response> {
+  if (!hasEnvironmentCapability('airdrop')) return airdropUnavailable();
   const requestId = resolveAirdropRequestId(request);
   try {
     const value = select(await params);
@@ -49,6 +57,7 @@ export async function handleAirdropPost(
   request: Request,
   handler: (body: unknown, ctx: AirdropRouteContext) => Promise<unknown>,
 ): Promise<Response> {
+  if (!hasEnvironmentCapability('airdrop')) return airdropUnavailable();
   const requestId = resolveAirdropRequestId(request);
   try {
     await enforceAirdropRateLimit(request, { isWrite: true, requestId });
