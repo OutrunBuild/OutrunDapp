@@ -154,14 +154,20 @@ describe('proxy CSP/nonce/cookie branches (per-request nonce security surface)',
 });
 
 describe('proxy matcher boundary', () => {
-  it('runs on page documents but skips JSON APIs, the CSP collector, and static image assets', () => {
-    for (const path of ['/', '/airdrop', '/zh/airdrop', '/apiary', '/csp-reporting']) {
-      expect(proxyMatcher.test(path), path).toBe(true);
-    }
+  it('runs on page documents and /api (pre-nonce geo fast-path) while skipping the CSP collector and static assets', () => {
     for (const path of [
+      '/',
+      '/airdrop',
+      '/zh/airdrop',
+      '/apiary',
+      '/csp-reporting',
       '/api',
       '/api/airdrop/config',
       '/api/verses/1/2/candles',
+    ]) {
+      expect(proxyMatcher.test(path), path).toBe(true);
+    }
+    for (const path of [
       '/csp-report',
       '/csp-report/',
       '/brand/BRAND-01-wordmark-transparent-160.webp',
@@ -171,5 +177,11 @@ describe('proxy matcher boundary', () => {
     ]) {
       expect(proxyMatcher.test(path), path).toBe(false);
     }
+
+    // Allowed API traffic short-circuits before nonce/CSP assembly.
+    const apiRes = proxy(requestFor('/api/airdrop/config'));
+    expect(apiRes.status).toBe(200);
+    expect(apiRes.headers.get('x-middleware-request-x-nonce')).toBeNull();
+    expect(apiRes.headers.get('content-security-policy')).toBeNull();
   });
 });

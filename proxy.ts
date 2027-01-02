@@ -5,6 +5,14 @@
 import { NextResponse, type NextRequest } from 'next/server';
 
 import cspOrigins from './docs/security/csp-origins.json';
+import {
+  API_GEO_FALLBACK_CSP,
+  COMPLIANCE_RESTRICTED_HEADER,
+  evaluateGeoAccess,
+  isRestrictedPagePath,
+  type GeoAccessResult,
+} from './lib/compliance/geo-policy';
+import { LEGAL_PATHS } from './lib/compliance/legal-config';
 import { browserGraphOrigins, browserRpcOrigins } from './lib/web3/environment';
 import {
   CSP_COLLECTOR_PATH,
@@ -88,18 +96,45 @@ function cspHeader(nonce: string, dev: boolean, origin: string): string {
 // (Googlebot has no cookie, so the canonical English content at '/' is unaffected).
 const LOCALE_COOKIE = 'OUTRUN_LOCALE';
 
+const GEO_CONFIG_ERROR_LOG =
+  '[compliance] COMPLIANCE_GEO_BLOCK_ENABLED=true requires COMPLIANCE_GEO_HEADER_SOURCE=cloudflare|vercel';
+
+function geoPageResponse(
+  request: NextRequest,
+  requestHeaders: Headers,
+  csp: string,
+  geo: Exclude<GeoAccessResult, { decision: 'allow' }>,
+): NextResponse {
+  if (geo.decision === 'misconfigured') {
+    console.error(GEO_CONFIG_ERROR_LOG);
+    const unavailable = new NextResponse('Service temporarily unavailable', {
+      status: 503,
+      headers: {
+        'Cache-Control': 'no-store',
+        'Content-Security-Policy': csp,
+      },
+    });
+    reportingHeaders(unavailable, request);
+    return unavailable;
+  }
+
+  requestHeaders.set(COMPLIANCE_RESTRICTED_HEADER, '1');
+  const blocked = NextResponse.rewrite(new URL(`/en${LEGAL_PATHS.restricted}`, request.url), {
+    status: 451,
+    request: { headers: requestHeaders },
+  });
+  blocked.headers.set('Cache-Control', 'no-store');
+  blocked.headers.set('Content-Security-Policy', csp);
+  reportingHeaders(blocked, request);
+  return blocked;
+}
+
 function localeRouting(request: NextRequest, requestHeaders: Headers, csp: string): NextResponse {
   const { pathname, search } = request.nextUrl;
 
-  // Route handlers are not pages: they must reach their routes untouched, never be
-  // rewritten into the locale tree. The collector has its own path; the data routes
-  // (verse-tab, verse-write-refresh) share the /api prefix pass-through.
-  if (
-    pathname === CSP_COLLECTOR_PATH ||
-    pathname === `${CSP_COLLECTOR_PATH}/` ||
-    pathname === '/api' ||
-    pathname.startsWith('/api/')
-  ) {
+  // The CSP collector is not a page: keep it untouched and never rewrite it into the locale tree.
+  // (/api and /api/* short-circuit at the top of proxy() before nonce/CSP assembly.)
+  if (pathname === CSP_COLLECTOR_PATH || pathname === `${CSP_COLLECTOR_PATH}/`) {
     const passed = NextResponse.next({ request: { headers: requestHeaders } });
     // Same rule as every other branch: no proxy-issued response ships without a policy, even
     // though this route answers with no document for a policy to constrain.
@@ -108,26 +143,8 @@ function localeRouting(request: NextRequest, requestHeaders: Headers, csp: strin
     return passed;
   }
 
-  // zh prefix: internally also rewritten to /en/**,
-  // sharing the same route tree as the prefix-less shape — cross-language soft navigation hits the same-key client
-  // cache and the page tree does not remount (form/chart/dialog component state is fully preserved). The display
-  // language does not use a route segment; it is passed down via the x-locale request header
-  // (the URL prefix remains the sole source of truth for language).
-  if (pathname === '/zh' || pathname.startsWith('/zh/')) {
-    requestHeaders.set('x-locale', 'zh');
-    const target = new URL(
-      `/en${pathname === '/zh' ? '' : pathname.slice(3)}${search}`,
-      request.url,
-    );
-    // Request headers are not forwarded as response headers, so every rewrite response must set
-    // the CSP explicitly — without this the rewritten page ships with no browser-facing CSP.
-    const rewritten = NextResponse.rewrite(target, { request: { headers: requestHeaders } });
-    rewritten.headers.set('Content-Security-Policy', csp);
-    reportingHeaders(rewritten, request);
-    return rewritten;
-  }
-
-  // /en/** addresses converge to the canonical prefix-less form.
+  // /en/** addresses converge to the canonical prefix-less form before geo-checks so canonical
+  // redirects stay clean (e.g. /en/terms -> /terms).
   // Internal rewrites never re-enter the proxy, so this branch only sees external direct requests.
   // 307 so browsers do not cache the redirect (flip to 301 once URLs freeze at launch);
   // redirecting /en/** away also removes the URL surface a client-forged x-locale could pair with.
@@ -142,17 +159,55 @@ function localeRouting(request: NextRequest, requestHeaders: Headers, csp: strin
     return redirected;
   }
 
-  if (pathname === '/' && request.cookies.get(LOCALE_COOKIE)?.value === 'zh') {
+  // zh prefix: internally also rewritten to /en/**,
+  // sharing the same route tree as the prefix-less shape — cross-language soft navigation hits the same-key client
+  // cache and the page tree does not remount (form/chart/dialog component state is fully preserved). The display
+  // language does not use a route segment; it is passed down via the x-locale request header
+  // (the URL prefix remains the sole source of truth for language).
+  if (pathname === '/zh' || pathname.startsWith('/zh/')) {
+    requestHeaders.set('x-locale', 'zh');
+    const geo = evaluateGeoAccess({ headers: request.headers, pathname, isApi: false });
+    if (geo.decision !== 'allow') {
+      return geoPageResponse(request, requestHeaders, csp, geo);
+    }
+    if (isRestrictedPagePath(pathname)) {
+      requestHeaders.set(COMPLIANCE_RESTRICTED_HEADER, '1');
+    }
+    const target = new URL(
+      `/en${pathname === '/zh' ? '' : pathname.slice(3)}${search}`,
+      request.url,
+    );
+    // Request headers are not forwarded as response headers, so every rewrite response must set
+    // the CSP explicitly — without this the rewritten page ships with no browser-facing CSP.
+    const rewritten = NextResponse.rewrite(target, { request: { headers: requestHeaders } });
+    rewritten.headers.set('Content-Security-Policy', csp);
+    reportingHeaders(rewritten, request);
+    return rewritten;
+  }
+
+  // Evaluate geo-blocking before the '/' zh-cookie redirect so blocked visitors receive HTTP 451
+  // directly (preserving zh x-locale when OUTRUN_LOCALE=zh) instead of a 307 redirect.
+  const isRootZhCookie = pathname === '/' && request.cookies.get(LOCALE_COOKIE)?.value === 'zh';
+  requestHeaders.set('x-locale', isRootZhCookie ? 'zh' : 'en');
+  const geo = evaluateGeoAccess({ headers: request.headers, pathname, isApi: false });
+  if (geo.decision !== 'allow') {
+    return geoPageResponse(request, requestHeaders, csp, geo);
+  }
+
+  if (isRootZhCookie) {
     const redirected = NextResponse.redirect(new URL(`/zh${search}`, request.url));
     redirected.headers.set('Content-Security-Policy', csp);
     reportingHeaders(redirected, request);
     return redirected;
   }
 
+  if (isRestrictedPagePath(pathname)) {
+    requestHeaders.set(COMPLIANCE_RESTRICTED_HEADER, '1');
+  }
+
   // All other page paths = English content: internally rewritten to /en/**, the URL bar stays prefix-less.
   // Unconditional overwrite: a client-preset x-locale must not impersonate the internal first-hop signal (internal
   // rewrite targets are always /en/** and never re-enter this branch; first-hop zh protection is the /en branch guard above).
-  requestHeaders.set('x-locale', 'en');
   const target = new URL(`/en${pathname === '/' ? '' : pathname}${search}`, request.url);
   // Same as the /zh branch: request headers are not forwarded as response headers, so the rewrite
   // response must set the CSP explicitly or the prefix-less pages (the canonical entry) ship with none.
@@ -179,11 +234,46 @@ function reportingHeaders(response: NextResponse, request: NextRequest): void {
 }
 
 export function proxy(request: NextRequest) {
+  const { pathname } = request.nextUrl;
+
+  // API pre-nonce fast-path: enforce geo-policy without paying page nonce/CSP assembly.
+  if (pathname === '/api' || pathname.startsWith('/api/')) {
+    const geo = evaluateGeoAccess({ headers: request.headers, pathname, isApi: true });
+    if (geo.decision === 'allow') {
+      return NextResponse.next();
+    }
+    if (geo.decision === 'block') {
+      return NextResponse.json(
+        { error: 'restricted_jurisdiction' },
+        {
+          status: 451,
+          headers: {
+            'Cache-Control': 'no-store',
+            'Content-Security-Policy': API_GEO_FALLBACK_CSP,
+          },
+        },
+      );
+    }
+    console.error(GEO_CONFIG_ERROR_LOG);
+    return NextResponse.json(
+      { error: 'compliance_config_error' },
+      {
+        status: 503,
+        headers: {
+          'Cache-Control': 'no-store',
+          'Content-Security-Policy': API_GEO_FALLBACK_CSP,
+        },
+      },
+    );
+  }
+
   const nonce = buildNonce();
   const dev = process.env.NODE_ENV === 'development';
   const csp = cspHeader(nonce, dev, collectorOrigin(request));
 
   const requestHeaders = new Headers(request.headers);
+  // Strip any client-supplied restricted marker before routing assigns it authoritatively.
+  requestHeaders.delete(COMPLIANCE_RESTRICTED_HEADER);
   requestHeaders.set('x-nonce', nonce);
   requestHeaders.set('Content-Security-Policy', csp);
 
@@ -192,11 +282,10 @@ export function proxy(request: NextRequest) {
 
 export const config = {
   // fonts/ = CJK font subset artifacts (public/**, must load via their exact URLs, no locale
-  // rewrite). API handlers return JSON or empty responses and never need a document nonce; the
-  // collector answers 204/405. They stay out of the proxy so page CSP/nonce assembly is not paid
-  // per API call. next.config.ts attaches a static fail-closed CSP to these paths, so a future
-  // HTML route cannot execute scripts without an explicit policy change.
+  // rewrite). /api and /api/* enter proxy() solely for the pre-nonce geo fast-path (allowed calls
+  // return NextResponse.next() before nonce/CSP assembly, preserving next.config.ts API_FALLBACK_CSP).
+  // The CSP collector (/csp-report) and static image assets stay outside the matcher.
   matcher: [
-    '/((?!_next/static|_next/image|favicon.ico|.*\\.png$|.*\\.webp$|.*\\.ico$|.*\\.svg$|fonts/|api/|api$|csp-report/|csp-report$).*)',
+    '/((?!_next/static|_next/image|favicon.ico|.*\\.png$|.*\\.webp$|.*\\.ico$|.*\\.svg$|fonts/|csp-report/|csp-report$).*)',
   ],
 };
