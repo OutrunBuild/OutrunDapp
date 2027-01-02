@@ -27,6 +27,7 @@ import { GasEditor, GasSummaryRow } from './gas-setting'
 import { useAccountCenter } from './use-account-center'
 import { useGasQuote, prewarmGasQuote, type GasOverride, type GasQuote } from './use-gas-quote'
 import type { WriteFlow, WriteOutcome, WriteSpec } from './use-tx-center'
+import { useComplianceGate } from '@/components/compliance/compliance-gate-provider'
 import { Button } from '@/components/ui/button'
 import { Dialog } from '@/components/ui/dialog'
 import { FieldError } from '@/components/ui/field'
@@ -137,6 +138,7 @@ export function confirmRoute(
 
 export function useTxConfirm(locale: Locale, tx: WriteFlow): TxConfirmFlow {
   const center = useAccountCenter()
+  const compliance = useComplianceGate()
   const [pendingSpec, setPendingSpec] = useState<WriteSpec | null>(null)
   const [opened, setOpened] = useState(false)
   const [gasOverride, setGasOverride] = useState<GasOverride | null>(null)
@@ -144,6 +146,23 @@ export function useTxConfirm(locale: Locale, tx: WriteFlow): TxConfirmFlow {
   const [checkingPrice, setCheckingPrice] = useState(false)
   const [priceNote, setPriceNote] = useState<'refreshed' | 'unavailable' | null>(null)
   const optionsRef = useRef<TxConfirmOptions | null>(null)
+  const liveConnectionRef = useRef({
+    connected: center.connected,
+    address: center.address,
+    walletKind: tx.walletKind,
+  })
+  liveConnectionRef.current = {
+    connected: center.connected,
+    address: center.address,
+    walletKind: tx.walletKind,
+  }
+  const unmountedRef = useRef(false)
+  useEffect(() => {
+    unmountedRef.current = false
+    return () => {
+      unmountedRef.current = true
+    }
+  }, [])
 
   const gasQuote = useGasQuote({
     locale,
@@ -258,6 +277,9 @@ export function useTxConfirm(locale: Locale, tx: WriteFlow): TxConfirmFlow {
     return () => clearTimeout(timer)
   }, [opened, pendingSpec, reset])
 
+  const runRef = useRef(run)
+  runRef.current = run
+
   const request = useCallback(
     async (
       spec: WriteSpec,
@@ -266,10 +288,23 @@ export function useTxConfirm(locale: Locale, tx: WriteFlow): TxConfirmFlow {
       // No connection / no Privy app id = no executable write: stop here instead of opening a
       // confirmation that cannot run.
       if (!center.connected || !isWeb3Configured() || center.address == null) return undefined
+      const accepted = await compliance.ensureAccepted()
+      if (!accepted) return 'cancelled'
+      const live = liveConnectionRef.current
+      if (
+        unmountedRef.current ||
+        !live.connected ||
+        !isWeb3Configured() ||
+        live.address == null ||
+        live.address.toLowerCase() !== center.address.toLowerCase() ||
+        expired(spec)
+      ) {
+        return undefined
+      }
       // Read per request: a later request after a wallet switch must not keep the previous kind.
       optionsRef.current = options ?? null
-      if (confirmRoute(tx.walletKind) === 'direct') {
-        return run(spec, options ?? null)
+      if (confirmRoute(live.walletKind) === 'direct') {
+        return runRef.current(spec, options ?? null)
       }
       setGasOverride(null)
       setGasEditing(false)
@@ -278,7 +313,7 @@ export function useTxConfirm(locale: Locale, tx: WriteFlow): TxConfirmFlow {
       setPendingSpec(spec)
       return undefined
     },
-    [center.address, center.connected, run, tx.walletKind],
+    [center.address, center.connected, compliance, expired],
   )
 
   const execute = useCallback(async (): Promise<WriteOutcome | undefined> => {
@@ -327,7 +362,9 @@ export function useTxConfirm(locale: Locale, tx: WriteFlow): TxConfirmFlow {
   const prewarm = useCallback(
     (spec: WriteSpec): void => {
       // External wallets confirm inside their own prompt: there is no window to prepare.
-      if (tx.walletKind === 'external') return
+      // Also skip prewarming before compliance acceptance so plain EOAs never silently
+      // trigger an EIP-7702 previewAuthorization signature prior to acknowledgement.
+      if (tx.walletKind === 'external' || compliance.status !== 'accepted') return
       const provider = getActiveEip1193Provider()
       const eoa = (spec.account ?? spec.review?.account ?? null) as Hex | null
       if (!provider || !eoa) return
@@ -341,7 +378,7 @@ export function useTxConfirm(locale: Locale, tx: WriteFlow): TxConfirmFlow {
         ...(spec.direct ? {} : { previewAuthorization: tx.previewAuthorization }),
       })
     },
-    [tx],
+    [compliance.status, tx],
   )
 
   return {

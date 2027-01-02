@@ -39,6 +39,7 @@ import {
 import { detectCodeCapability } from '@/lib/web3/account';
 import { classifyTxAction, isTxHash, sanitizeTxSummary } from '@/lib/web3/tx-activity-journal';
 
+import { useComplianceGate } from '@/components/compliance/compliance-gate-provider';
 import {
   attachTxActivityHash,
   discardTxActivity,
@@ -98,6 +99,7 @@ export type WriteFlow = {
  */
 export function useTxCenter(): WriteFlow {
   const center = useAccountCenter();
+  const compliance = useComplianceGate();
   const router = useRouter();
   const { signAuthorization } = useWalletAuthorization();
   const { wallets } = useWalletList();
@@ -108,6 +110,8 @@ export function useTxCenter(): WriteFlow {
     if (!wallet) return 'unknown';
     return wallet.walletClientType === 'privy' ? 'embedded' : 'external';
   }, [center.address, wallets]);
+  const walletKindRef = useRef<WalletKind>(walletKind);
+  walletKindRef.current = walletKind;
 
   // The 5792 capability probe is a full wallet round trip (seconds on some wallet builds)
   // whose answer does not change during a connection. Run it once the connection settles so
@@ -381,19 +385,33 @@ export function useTxCenter(): WriteFlow {
   const executeDirect = useCallback(
     async (spec: WriteSpec): Promise<WriteOutcome> => {
       if (!spec.direct || runningRef.current) return 'failed';
+      if (compliance.status !== 'accepted') {
+        const seqBeforeGate = runSeqRef.current;
+        const accepted = await compliance.ensureAccepted();
+        if (!accepted) return 'cancelled';
+        if (runningRef.current) return 'pending';
+        if (runSeqRef.current !== seqBeforeGate) return 'cancelled';
+      }
       begin(spec);
-      return run(spec, walletKind);
+      return run(spec, walletKindRef.current);
     },
-    [begin, run, walletKind],
+    [begin, compliance, run],
   );
 
   const executeSession = useCallback(
     async (spec: WriteSpec): Promise<WriteOutcome> => {
       if (runningRef.current) return 'pending';
+      if (compliance.status !== 'accepted') {
+        const seqBeforeGate = runSeqRef.current;
+        const accepted = await compliance.ensureAccepted();
+        if (!accepted) return 'cancelled';
+        if (runningRef.current) return 'pending';
+        if (runSeqRef.current !== seqBeforeGate) return 'cancelled';
+      }
       begin(spec);
-      return run(spec, walletKind);
+      return run(spec, walletKindRef.current);
     },
-    [begin, run, walletKind],
+    [begin, compliance, run],
   );
 
   const previewAuthorization = useCallback(
