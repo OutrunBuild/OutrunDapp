@@ -28,6 +28,9 @@ const FORBIDDEN_MARKERS = [
   'AIRDROP_API_URL',
   'AIRDROP_API_TOKEN',
   'AIRDROP_APP_DOMAIN',
+  'OUTRUN_METRICS_API_URL',
+  'OUTRUN_METRICS_API_TOKEN',
+  'CURSOR_SECRET',
   'BACKEND_CF_ACCESS_CLIENT_ID',
   'BACKEND_CF_ACCESS_CLIENT_SECRET',
   // R2 object-store credentials stay server-only (lib/storage/r2-logo-store.ts reads them).

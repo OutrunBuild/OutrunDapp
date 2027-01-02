@@ -9,15 +9,15 @@
 // A cursor whose fingerprint (chain/stage/mode/query/sort/order) does not match the request is
 // treated as the first page instead of being rejected.
 //
-// Degradation ladder (spec §10): db → graph (search) → live (paginated: keyset for subgraph
+// Degradation ladder (spec §10): api/db → graph (search) → live (paginated: keyset for subgraph
 // timestamp sorts; <1000 bounded derived sorts with fallback to createtime at the 1000-row cap)
-// → none. The
-// breaker opens on the first database failure that is neither bad input (SQLSTATE 22xxx) nor a
-// statement the server cancelled for its own cost (SQLSTATE 57014), waits 30 s, then lets
-// exactly one probe through. Such a timeout only degrades its own page; three in a row with no
-// statement completing between them are overload and open the breaker as well. The auto-mode
-// gate read (sync_state + heartbeat) is the exception: every page needs it before it can read
-// anything, so retrying it per request would only add another timeout to the user's wait.
+// → none. The API client sends validated cursor boundaries to OutrunBackend (which owns the
+// gate, SQL, probes and USD price conversion); Dapp owns cursor signing, cards and hydration.
+// The breaker opens on the first database/API failure that is neither bad input (SQLSTATE 22xxx /
+// INVALID_REQUEST) nor a statement timeout, waits 30 s, then lets exactly one probe through.
+// API NOT_READY/unpriced-asset count as answered; TIMEOUT/BUSY streak three in a row to open the
+// breaker. The direct-Postgres auto gate read (sync_state + heartbeat) is the exception: every
+// page needs it before it can read anything.
 // A cursor boundary carries this deployment's HMAC: a boundary nobody here issued is page one,
 // so a forged far boundary never becomes a scan start point. The key is CURSOR_SECRET when set,
 // else DATABASE_URL (see cursorSigningKey); every instance sharing the database shares the key.
@@ -29,6 +29,16 @@ import 'server-only';
 
 import type { Verse } from './domain';
 import type { VerseCardView } from './graph/graph-repository';
+import {
+  createMetricsApiClient,
+  hasMetricsApiIntent,
+  loadMetricsApiConfig,
+  MetricsApiClientError,
+  METRICS_API_PRICE_DECIMALS,
+  type MetricsApiClient,
+  type MetricsApiClientConfig,
+  type MetricsApiPriceTable,
+} from './metrics-api-client';
 import type { VerseStage } from './types';
 import { SUBGRAPH_NATIVE_SORTS } from './verse-sort';
 import {
@@ -74,7 +84,7 @@ export type NormalizedRankedParams = {
   limit: number;
 };
 
-export type RankedVerseSource = 'db' | 'graph' | 'live' | 'none';
+export type RankedVerseSource = 'api' | 'db' | 'graph' | 'live' | 'none';
 
 export type RankedVerseResult = {
   rows: Verse[];
@@ -110,7 +120,9 @@ export type MetricTotals = {
 
 export type MetricsRepositoryDeps = {
   pool?: MetricsPool | null;
-  sourceMode?: 'auto' | 'db' | 'live';
+  /** Resolved mode ('auto' inside only selects API when apiClient is supplied). */
+  sourceMode?: 'auto' | 'api' | 'db' | 'live';
+  apiClient?: MetricsApiClient | null;
   /** Chains whose backfill must be complete before auto mode reads the rank table */
   expectedChainIds?: readonly number[];
   priceOf?: (symbol: string) => Promise<number | null>;
@@ -159,19 +171,93 @@ type SortDefinition = {
   /** uAsset-denominated: needs the three-leg merge multiplied by the current asset USD price */
   crossAsset: boolean;
   table: SortTable;
+  /** Only progress_sort legally stores negative numerics. */
+  allowNegative: boolean;
+  /** Maximum fractional digits the column stores. */
+  maxScale: number;
 };
 
 const SORT_DEFINITIONS = {
-  createtime: { column: 'created_at', kind: 'timestamp', crossAsset: false, table: 'metrics' },
-  endtime: { column: 'ends_at', kind: 'timestamp', crossAsset: false, table: 'metrics' },
-  unlocktime: { column: 'unlocks_at', kind: 'timestamp', crossAsset: false, table: 'metrics' },
-  participants: { column: 'omni_holders', kind: 'numeric', crossAsset: false, table: 'totals' },
-  progress: { column: 'progress_sort', kind: 'numeric', crossAsset: false, table: 'metrics' },
-  stakingapr: { column: 'staking_apr', kind: 'numeric', crossAsset: false, table: 'totals' },
-  treasury: { column: 'treasury_usd', kind: 'numeric', crossAsset: false, table: 'totals' },
-  size: { column: 'size_uasset', kind: 'numeric', crossAsset: true, table: 'totals' },
-  marketcap: { column: 'market_cap_uasset', kind: 'numeric', crossAsset: true, table: 'totals' },
-  volume: { column: 'volume_uasset_24h', kind: 'numeric', crossAsset: true, table: 'totals' },
+  createtime: {
+    column: 'created_at',
+    kind: 'timestamp',
+    crossAsset: false,
+    table: 'metrics',
+    allowNegative: false,
+    maxScale: 0,
+  },
+  endtime: {
+    column: 'ends_at',
+    kind: 'timestamp',
+    crossAsset: false,
+    table: 'metrics',
+    allowNegative: false,
+    maxScale: 0,
+  },
+  unlocktime: {
+    column: 'unlocks_at',
+    kind: 'timestamp',
+    crossAsset: false,
+    table: 'metrics',
+    allowNegative: false,
+    maxScale: 0,
+  },
+  participants: {
+    column: 'omni_holders',
+    kind: 'numeric',
+    crossAsset: false,
+    table: 'totals',
+    allowNegative: false,
+    maxScale: 0,
+  },
+  progress: {
+    column: 'progress_sort',
+    kind: 'numeric',
+    crossAsset: false,
+    table: 'metrics',
+    allowNegative: true,
+    maxScale: 6,
+  },
+  stakingapr: {
+    column: 'staking_apr',
+    kind: 'numeric',
+    crossAsset: false,
+    table: 'totals',
+    allowNegative: false,
+    maxScale: 6,
+  },
+  treasury: {
+    column: 'treasury_usd',
+    kind: 'numeric',
+    crossAsset: false,
+    table: 'totals',
+    allowNegative: false,
+    maxScale: 6,
+  },
+  size: {
+    column: 'size_uasset',
+    kind: 'numeric',
+    crossAsset: true,
+    table: 'totals',
+    allowNegative: false,
+    maxScale: 0,
+  },
+  marketcap: {
+    column: 'market_cap_uasset',
+    kind: 'numeric',
+    crossAsset: true,
+    table: 'totals',
+    allowNegative: false,
+    maxScale: 0,
+  },
+  volume: {
+    column: 'volume_uasset_24h',
+    kind: 'numeric',
+    crossAsset: true,
+    table: 'totals',
+    allowNegative: false,
+    maxScale: 0,
+  },
 } satisfies Record<string, SortDefinition>;
 
 type SortKey = keyof typeof SORT_DEFINITIONS;
@@ -252,14 +338,47 @@ function expectedSegmentKeys(definition: SortDefinition): string[] {
   return definition.crossAsset ? [...CROSS_ASSETS] : [SINGLE_SEGMENT];
 }
 
-const NUMERIC_BOUNDARY = /^\d+(?:\.\d+)?$/;
-const TIMESTAMP_BOUNDARY = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?Z$/;
+const NUMERIC_BOUNDARY = /^(-?)(\d{1,78})(?:\.(\d{1,18}))?$/;
+const TIMESTAMP_BOUNDARY = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.(\d{1,6}))?Z$/;
+const UINT256_LIMIT = 1n << 256n;
+const MAX_NUMERIC_LENGTH = 80;
+
+function daysInMonthForBoundary(year: number, month: number): number {
+  if (month === 2) {
+    const leap = (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
+    return leap ? 29 : 28;
+  }
+  return [4, 6, 9, 11].includes(month) ? 30 : 31;
+}
+
+function validTimestampBoundary(value: string): boolean {
+  const match = TIMESTAMP_BOUNDARY.exec(value);
+  if (match === null) return false;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const hour = Number(match[4]);
+  const minute = Number(match[5]);
+  const second = Number(match[6]);
+  if (year < 1 || year > 9999) return false;
+  if (month < 1 || month > 12) return false;
+  if (day < 1 || day > daysInMonthForBoundary(year, month)) return false;
+  return hour <= 23 && minute <= 59 && second <= 59;
+}
+
+function isValidVerseIdBoundary(value: string): boolean {
+  return /^\d{1,78}$/.test(value) && BigInt(value) < UINT256_LIMIT;
+}
 
 /** A boundary value must be exactly the shape the column can store; a crafted cursor must not
  *  reach SQL and turn a data exception into a circuit-breaker trip. */
-function validBoundaryValue(value: string, kind: SortKind): boolean {
-  if (kind === 'numeric') return NUMERIC_BOUNDARY.test(value);
-  return TIMESTAMP_BOUNDARY.test(value) && Number.isFinite(Date.parse(value));
+function validBoundaryValue(value: string, definition: SortDefinition): boolean {
+  if (definition.kind === 'timestamp') return validTimestampBoundary(value);
+  if (value.length === 0 || value.length > MAX_NUMERIC_LENGTH) return false;
+  const match = NUMERIC_BOUNDARY.exec(value);
+  if (match === null) return false;
+  if (match[1] === '-' && !definition.allowNegative) return false;
+  return (match[3] ?? '').length <= definition.maxScale;
 }
 
 /** A cursor is usable only when its fingerprint, segment shape and boundary value shapes match
@@ -271,7 +390,10 @@ function isDbCursor(cursor: VerseCursor, definition: SortDefinition): boolean {
   if (
     !keys.every((key) => {
       const segment = cursor.seg[key];
-      return segment == null || validBoundaryValue(segment.v, definition.kind);
+      return (
+        segment == null ||
+        (validBoundaryValue(segment.v, definition) && isValidVerseIdBoundary(segment.id))
+      );
     })
   ) {
     return false;
@@ -798,10 +920,20 @@ function boundaryIdentity(value: string, kind: SortKind): string {
   if (kind === 'timestamp') {
     return value.replace(/\.0+Z$/, 'Z').replace(/(\.\d*?)0+Z$/, '$1Z');
   }
-  const [whole, fraction = ''] = value.split('.');
+  let sign = '';
+  let body = value;
+  if (body.startsWith('-')) {
+    sign = '-';
+    body = body.slice(1);
+  } else if (body.startsWith('+')) {
+    body = body.slice(1);
+  }
+  const [wholeRaw, fraction = ''] = body.split('.');
   const trimmedFraction = fraction.replace(/0+$/, '');
-  const trimmedWhole = whole.replace(/^0+(?=\d)/, '');
-  return trimmedFraction ? `${trimmedWhole}.${trimmedFraction}` : trimmedWhole;
+  const trimmedWhole = wholeRaw.replace(/^0+(?=\d)/, '');
+  const magnitude = trimmedFraction ? `${trimmedWhole}.${trimmedFraction}` : trimmedWhole;
+  if (magnitude === '0' || /^0(?:\.0*)?$/.test(magnitude)) return '0';
+  return `${sign}${magnitude}`;
 }
 
 /** Cache identity of a usable cursor: its decoded position in a fixed segment order. The raw
@@ -994,6 +1126,25 @@ export function createMetricsRepository(deps: MetricsRepositoryDeps): MetricsRep
     ) {
       noteDbSuccess(breaker, source, expectedVersion);
     }
+  }
+
+  /** Release a half-open probe without closing the breaker (e.g. BUSY responses). Reopens the
+   *  breaker so a later request after the cooldown can probe again. */
+  function releaseHalfOpenProbe(breaker: Breaker, source: string, expectedVersion?: number): void {
+    if (
+      breaker.state !== 'half-open' ||
+      !breaker.probing ||
+      (expectedVersion !== undefined && breaker.version !== expectedVersion)
+    ) {
+      return;
+    }
+    const ageMs = now() - breaker.changedAt;
+    breaker.state = 'open';
+    breaker.probing = false;
+    breaker.openedAt = now();
+    breaker.changedAt = now();
+    breaker.version += 1;
+    logBreakerTransition(source, 'half-open', 'open', 'probe-busy', ageMs);
   }
 
   /** Classify one ranked-page statement failure onto the ranked breaker (timeout / data
@@ -1579,6 +1730,165 @@ export function createMetricsRepository(deps: MetricsRepositoryDeps): MetricsRep
     return live(params, key, cursor, epoch);
   }
 
+  // --- Metrics API source --------------------------------------------------------------------
+
+  let apiGateNotReadyAt: number | null = null;
+
+  function apiGateBlocked(breaker: Breaker): boolean {
+    if (breaker.state === 'half-open') return false;
+    const at = apiGateNotReadyAt;
+    return at !== null && now() >= at && now() - at < gateTtlMs;
+  }
+
+  function noteApiAnswered(breaker: Breaker, source: string, expectedVersion: number): void {
+    timeoutStreak = 0;
+    apiGateNotReadyAt = null;
+    noteDbSuccess(breaker, source, expectedVersion);
+  }
+
+  function apiPriceMap(prices: MetricsApiPriceTable): Map<string, number | null> {
+    const out = new Map<string, number | null>();
+    for (const asset of CROSS_ASSETS) {
+      const raw = prices[asset];
+      out.set(asset, raw == null ? null : displayScaledDecimal(raw, METRICS_API_PRICE_DECIMALS));
+    }
+    return out;
+  }
+
+  function apiPosition(
+    cursor: VerseCursor,
+    definition: SortDefinition,
+  ): { seg: Record<string, VerseCursorSegment | null> } {
+    const seg: Record<string, VerseCursorSegment | null> = {};
+    for (const key of expectedSegmentKeys(definition)) {
+      const segment = cursor.seg[key];
+      seg[key] = segment == null ? null : { v: segment.v, id: segment.id };
+    }
+    return { seg };
+  }
+
+  async function loadApi(
+    params: NormalizedRankedParams,
+    key: string,
+    cursor: VerseCursor | null,
+    definition: SortDefinition,
+    dbCursor: VerseCursor | null,
+    epoch: number,
+  ): Promise<RankedVerseResult> {
+    const firstPageKey = pageKey(sourceMode, params, null);
+    const remember = (result: RankedVerseResult): void => {
+      if (epoch !== invalidations) return;
+      if (dbCursor == null) lastGood.set(firstPageKey, result, now());
+      else lastGoodCursor.set(key, result, now());
+    };
+    if (cursor != null && isLiveCursor(cursor)) return live(params, key, cursor, epoch);
+    const client = deps.apiClient;
+    if (client == null) return live(params, key, cursor, epoch);
+    if (!canAttemptDb(rankedBreaker, 'ranked-page')) return live(params, key, cursor, epoch);
+    if (apiGateBlocked(rankedBreaker)) return live(params, key, cursor, epoch);
+    let dbVersion = rankedBreaker.version;
+    let requestCursor = dbCursor;
+    try {
+      for (;;) {
+        try {
+          const response = await client.ranked({
+            chainId: params.chainId,
+            stage: params.stage,
+            mode: params.mode,
+            sort: params.sort,
+            order: params.order,
+            limit: params.limit,
+            overfetch: CARD_OVERFETCH,
+            position: requestCursor === null ? null : apiPosition(requestCursor, definition),
+          });
+          if (response.kind === 'fallback') {
+            noteApiAnswered(rankedBreaker, 'ranked-page', dbVersion);
+            dbVersion = rankedBreaker.version;
+            return live(params, key, cursor, epoch);
+          }
+          const rows = response.rows;
+          const windowRows = definition.crossAsset
+            ? rows.slice(0, params.limit + CARD_OVERFETCH)
+            : rows;
+          const cards = await loadCardsSafe(params.chainId, windowRows);
+          const selected = selectRows(windowRows, cards, params.limit);
+          const prices = apiPriceMap(response.prices);
+          const verses = selected.map((row) =>
+            hydrateRow(
+              row,
+              cards.get(rowId(row)),
+              prices.get(asText(row.raise_asset) ?? '') ?? null,
+            ),
+          );
+          const nextCursor = response.fallbackToDefault
+            ? null
+            : definition.crossAsset
+              ? crossAssetCursor(
+                  params,
+                  rows,
+                  selected,
+                  requestCursor,
+                  new Set(response.rankedAssets ?? []),
+                )
+              : singleKeyCursor(params, rows, selected, requestCursor);
+          const result: RankedVerseResult = { rows: verses, nextCursor, source: 'api' };
+          noteApiAnswered(rankedBreaker, 'ranked-page', dbVersion);
+          remember(result);
+          return result;
+        } catch (error) {
+          if (
+            error instanceof MetricsApiClientError &&
+            error.kind === 'invalid_request' &&
+            requestCursor !== null
+          ) {
+            // Bad cursor boundary: retry once from the first page (matching the 22xxx path).
+            requestCursor = null;
+            continue;
+          }
+          throw error;
+        }
+      }
+    } catch (error) {
+      if (error instanceof MetricsApiClientError) {
+        switch (error.kind) {
+          case 'not_ready':
+            timeoutStreak = 0;
+            noteDbSuccess(rankedBreaker, 'ranked-page', dbVersion);
+            apiGateNotReadyAt = now();
+            metricTotalsCache = null;
+            return live(params, key, cursor, epoch);
+          case 'invalid_request':
+            noteApiAnswered(rankedBreaker, 'ranked-page', dbVersion);
+            return live(params, key, cursor, epoch);
+          case 'timeout':
+            noteStatementTimeout(rankedBreaker, 'ranked-page', dbVersion);
+            console.warn('[metrics] api ranked statement timed out: degrading this page', {
+              chainId: params.chainId,
+              stage: params.stage,
+              sort: params.sort,
+              order: params.order,
+            });
+            return live(params, key, cursor, epoch);
+          case 'busy':
+            timeoutStreak += 1;
+            if (timeoutStreak >= TIMEOUT_STREAK_LIMIT) {
+              noteDbFailure(rankedBreaker, 'ranked-page', 'query-busy', dbVersion);
+            } else {
+              releaseHalfOpenProbe(rankedBreaker, 'ranked-page', dbVersion);
+            }
+            return live(params, key, cursor, epoch);
+          case 'unauthorized':
+          case 'unavailable':
+          case 'protocol':
+            noteDbFailure(rankedBreaker, 'ranked-page', `api-${error.kind}`, dbVersion);
+            return live(params, key, cursor, epoch);
+        }
+      }
+      noteDbFailure(rankedBreaker, 'ranked-page', 'query-failed', dbVersion);
+      return live(params, key, cursor, epoch);
+    }
+  }
+
   async function load(
     params: NormalizedRankedParams,
     key: string,
@@ -1603,6 +1913,7 @@ export function createMetricsRepository(deps: MetricsRepositoryDeps): MetricsRep
 
     if (sourceMode === 'live') return live(params, key, cursor, epoch);
     if (cursor != null && isLiveCursor(cursor)) return live(params, key, cursor, epoch);
+    if (sourceMode === 'api') return loadApi(params, key, cursor, definition, dbCursor, epoch);
     const pool = deps.pool;
     if (!pool) return live(params, key, cursor, epoch);
     if (!canAttemptDb(rankedBreaker, 'ranked-page')) return live(params, key, cursor, epoch);
@@ -1794,6 +2105,77 @@ export function createMetricsRepository(deps: MetricsRepositoryDeps): MetricsRep
     }
   }
 
+  async function getMetricTotalsApi(): Promise<MetricTotals | null> {
+    const client = deps.apiClient;
+    if (client == null) return null;
+    if (!canAttemptDb(totalsBreaker, 'home-totals')) return null;
+    if (apiGateBlocked(totalsBreaker)) {
+      metricTotalsCache = null;
+      return null;
+    }
+    const cached = metricTotalsCache;
+    if (cached && now() - cached.at < metricTotalsTtlMs) return cached.value;
+    if (totalsInflight) return totalsInflight;
+    const totalsVersion = totalsBreaker.version;
+    const epoch = invalidations;
+    const loading = (async (): Promise<MetricTotals | null> => {
+      try {
+        const result = await client.totals();
+        timeoutStreak = 0;
+        apiGateNotReadyAt = null;
+        noteDbSuccess(totalsBreaker, 'home-totals', totalsVersion);
+        if (epoch !== invalidations) return result;
+        const value: MetricTotals = { deployedVerseCount: result.deployedVerseCount };
+        if (epoch === invalidations) metricTotalsCache = { at: now(), value };
+        return value;
+      } catch (error) {
+        if (error instanceof MetricsApiClientError) {
+          switch (error.kind) {
+            case 'not_ready':
+              timeoutStreak = 0;
+              noteDbSuccess(totalsBreaker, 'home-totals', totalsVersion);
+              apiGateNotReadyAt = now();
+              metricTotalsCache = null;
+              return null;
+            case 'invalid_request':
+              noteApiAnswered(totalsBreaker, 'home-totals', totalsVersion);
+              return null;
+            case 'timeout':
+              noteStatementTimeout(totalsBreaker, 'home-totals', totalsVersion);
+              return null;
+            case 'busy':
+              timeoutStreak += 1;
+              if (timeoutStreak >= TIMEOUT_STREAK_LIMIT) {
+                noteDbFailure(totalsBreaker, 'home-totals', 'query-busy', totalsVersion);
+              } else {
+                releaseHalfOpenProbe(totalsBreaker, 'home-totals', totalsVersion);
+              }
+              return null;
+            case 'unauthorized':
+            case 'unavailable':
+            case 'protocol':
+              if (epoch === invalidations) {
+                noteDbFailure(totalsBreaker, 'home-totals', `api-${error.kind}`, totalsVersion);
+                metricTotalsCache = null;
+              }
+              return null;
+          }
+        }
+        if (epoch === invalidations) {
+          noteDbFailure(totalsBreaker, 'home-totals', 'aggregate-failed', totalsVersion);
+          metricTotalsCache = null;
+        }
+        return null;
+      }
+    })();
+    totalsInflight = loading;
+    try {
+      return await loading;
+    } finally {
+      if (totalsInflight === loading) totalsInflight = null;
+    }
+  }
+
   return {
     async getRankedVerseRows(input: RankedVerseParams): Promise<RankedVerseResult> {
       const params = normalizeParams(input);
@@ -1853,12 +2235,14 @@ export function createMetricsRepository(deps: MetricsRepositoryDeps): MetricsRep
       probeInflight.clear();
       metricTotalsCache = null;
       totalsInflight = null;
+      apiGateNotReadyAt = null;
       invalidations += 1;
       inflight.clear();
     },
 
     async getMetricTotals(): Promise<MetricTotals | null> {
       if (sourceMode === 'live') return null;
+      if (sourceMode === 'api') return getMetricTotalsApi();
       const pool = deps.pool;
       if (!pool) return null;
 
@@ -1920,9 +2304,54 @@ export function createMetricsRepository(deps: MetricsRepositoryDeps): MetricsRep
 
 let defaultRepository: Promise<MetricsRepository> | null = null;
 
-function readSourceMode(): 'auto' | 'db' | 'live' {
-  const value = process.env.OUTRUN_METRICS_MODE;
-  return value === 'db' || value === 'live' ? value : 'auto';
+export type MetricsSourceMode = 'auto' | 'api' | 'db' | 'live';
+
+export type MetricsSourceSelection = {
+  mode: MetricsSourceMode;
+  apiClient: MetricsApiClient | null;
+  configError?: string;
+};
+
+let loggedApiConfigError = false;
+let loggedCursorSecretError = false;
+
+/** Resolve OUTRUN_METRICS_MODE + env into the repository source. A non-empty
+ *  OUTRUN_METRICS_API_URL signals API intent; invalid API config degrades to live instead of
+ *  silently selecting the direct-Postgres adapter. */
+export function selectMetricsSource(
+  env: Record<string, string | undefined> = process.env,
+  options: {
+    production?: boolean;
+    createClient?: (config: MetricsApiClientConfig) => MetricsApiClient;
+  } = {},
+): MetricsSourceSelection {
+  const rawMode = env.OUTRUN_METRICS_MODE;
+  const mode: 'auto' | 'api' | 'db' | 'live' =
+    rawMode === 'api' || rawMode === 'db' || rawMode === 'live' ? rawMode : 'auto';
+  if (mode === 'live') return { mode: 'live', apiClient: null };
+  if (mode === 'db') return { mode: 'db', apiClient: null };
+  const apiIntent = hasMetricsApiIntent(env);
+  if (mode === 'api' || apiIntent) {
+    const parsed = loadMetricsApiConfig(env, { production: options.production });
+    if (!parsed.ok) {
+      if (!loggedApiConfigError) {
+        loggedApiConfigError = true;
+        console.error(`[metrics] API mode unavailable: ${parsed.reason}`);
+      }
+      return { mode: 'api', apiClient: null, configError: parsed.reason };
+    }
+    const production = options.production ?? env.NODE_ENV === 'production';
+    if (production && (env.CURSOR_SECRET ?? '').trim().length === 0 && !loggedCursorSecretError) {
+      loggedCursorSecretError = true;
+      console.error(
+        '[metrics] CURSOR_SECRET is required in production API mode; pagination cursors will not persist across instances',
+      );
+    }
+    const createClient = options.createClient ?? createMetricsApiClient;
+    return { mode: 'api', apiClient: createClient(parsed.config) };
+  }
+  if ((env.DATABASE_URL ?? '').trim().length > 0) return { mode: 'auto', apiClient: null };
+  return { mode: 'live', apiClient: null };
 }
 
 type MetricsGlobal = typeof globalThis & { __outrunMetricsPool?: import('pg').Pool };
@@ -2112,15 +2541,20 @@ async function defaultSearchPage(params: NormalizedRankedParams): Promise<Verse[
 }
 
 async function getDefaultRepository(): Promise<MetricsRepository> {
-  defaultRepository ??= (async () =>
-    createMetricsRepository({
-      pool: await getReadOnlyPool(),
-      sourceMode: readSourceMode(),
+  defaultRepository ??= (async () => {
+    const selection = selectMetricsSource(process.env);
+    const pool =
+      selection.mode === 'auto' || selection.mode === 'db' ? await getReadOnlyPool() : null;
+    return createMetricsRepository({
+      pool,
+      sourceMode: selection.mode,
+      apiClient: selection.apiClient,
       priceOf: defaultPriceOf,
       loadCards: defaultLoadCards,
       livePage: defaultLivePage,
       searchPage: defaultSearchPage,
-    }))();
+    });
+  })();
   return defaultRepository;
 }
 

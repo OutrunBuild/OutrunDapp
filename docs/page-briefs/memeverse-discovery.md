@@ -47,7 +47,7 @@ state.wallet.disconnected rendered-here（未连接完全可读）；state.walle
 
 ## 8. 错误恢复
 
-Metrics API 挂：熔断 30 s→live（子图原生时间戳键 keyset 全量分页；派生排序 <1000 行内可完整分页，≥1000 行自动退回 `createtime` keyset 且排序下拉框禁用派生项），前两跳静默降级无横幅；三跳全部失败时结果区渲染 error 态（danger 描边 + 原因 + Retry / 换链），不渲染「无匹配」；The Graph 挂：搜索空、列表数字仍在（Metrics API）、卡片字段空槽；worker 停：用库里最后一轮值，心跳停超 1 h→live；RSC 抛错→error 边界重试（不清空 URL 参数）；单行数据缺字段：该行降级显示，不阻塞列表。
+Metrics API 挂：`NOT_READY`/`unpriced-asset` 在 gate TTL 30 s 内静默降级，其他失败熔断 30 s→live（子图原生时间戳键 keyset 全量分页；派生排序 <1000 行内可完整分页，≥1000 行自动退回 `createtime` keyset 且排序下拉框禁用派生项），前两跳静默降级无横幅；三跳全部失败时结果区渲染 error 态（danger 描边 + 原因 + Retry / 换链），不渲染「无匹配」；The Graph 挂：搜索空、列表数字仍在（Metrics API）、卡片字段空槽；worker 停：用库里最后一轮值，心跳停超 1 h→live；RSC 抛错→error 边界重试（不清空 URL 参数）；单行数据缺字段：该行降级显示，不阻塞列表。
 
 ## 9. 视觉证据
 
