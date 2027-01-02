@@ -460,9 +460,12 @@ export function useTxCenter(): WriteFlow {
       kernel: Hex,
       requestedChainId: number,
     ): Promise<{ authorization: SignedAuthorization; nonce: number } | null> => {
-      const address = center.address as Hex | null;
+      if (unmountedRef.current) return null;
+      const accepted = await compliance.ensureAccepted();
+      if (!accepted || unmountedRef.current) return null;
+      const address = liveAddressRef.current as Hex | null;
       const provider = getActiveEip1193Provider();
-      if (!address || !provider) return null;
+      if (!liveConnectedRef.current || !isWeb3Configured() || !address || !provider) return null;
       const chainId = requestedChainId;
       const code = (await provider.request({
         method: 'eth_getCode',
@@ -480,7 +483,7 @@ export function useTxCenter(): WriteFlow {
         nonce: pending,
       };
     },
-    [center.address, signType4Authorization],
+    [compliance, signType4Authorization],
   );
 
   return {

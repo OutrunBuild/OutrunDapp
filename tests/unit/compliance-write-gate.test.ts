@@ -206,9 +206,44 @@ function makeAirdropSolanaAccount(): AirdropSolanaAccount {
 }
 
 function stripJsComments(source: string): string {
-  return source
-    .replace(/\/\*[\s\S]*?\*\//g, (match) => match.replace(/[^\n]/g, ' '))
-    .replace(/\/\/[^\n]*/g, '');
+  let out = '';
+  let index = 0;
+  let quote: string | null = null;
+  while (index < source.length) {
+    const ch = source[index]!;
+    const next = source[index + 1] ?? '';
+    if (quote !== null) {
+      out += ch;
+      if (ch === '\\' && index + 1 < source.length) {
+        out += next;
+        index += 2;
+        continue;
+      }
+      if (ch === quote) quote = null;
+      index += 1;
+      continue;
+    }
+    if (ch === "'" || ch === '"' || ch === '`') {
+      quote = ch;
+      out += ch;
+      index += 1;
+      continue;
+    }
+    if (ch === '/' && next === '/') {
+      while (index < source.length && source[index] !== '\n') index += 1;
+      continue;
+    }
+    if (ch === '/' && next === '*') {
+      const end = source.indexOf('*/', index + 2);
+      const stop = end === -1 ? source.length : end + 2;
+      out += source.slice(index, stop).replace(/[^\n]/g, ' ');
+      index = stop;
+      continue;
+    }
+    out += ch;
+    index += 1;
+  }
+  return out;
 }
 
 function listSourceFiles(rootDir: string): string[] {
@@ -367,7 +402,7 @@ describe('req.compliance.write-gate', () => {
         await embeddedReq;
       });
 
-      await expect(embeddedReq).resolves.toBeUndefined();
+      await expect(embeddedReq).resolves.toBe('cancelled');
       expect(embedded.api.flow!.pendingSpec).toBeNull();
       expect(embedded.api.flow!.open).toBe(false);
       expect(onBeforeEmbedded).not.toHaveBeenCalled();
@@ -398,7 +433,7 @@ describe('req.compliance.write-gate', () => {
         await externalReq;
       });
 
-      await expect(externalReq).resolves.toBeUndefined();
+      await expect(externalReq).resolves.toBe('cancelled');
       expect(onBeforeExternal).not.toHaveBeenCalled();
       expect(H.executeSession).not.toHaveBeenCalled();
       expect(H.executeDirect).not.toHaveBeenCalled();
@@ -424,7 +459,7 @@ describe('req.compliance.write-gate', () => {
         await reqPromise;
       });
 
-      await expect(reqPromise).resolves.toBeUndefined();
+      await expect(reqPromise).resolves.toBe('cancelled');
       expect(api.flow!.pendingSpec).toBeNull();
       expect(onBeforeExecute).not.toHaveBeenCalled();
       expect(H.executeSession).not.toHaveBeenCalled();
@@ -453,7 +488,7 @@ describe('req.compliance.write-gate', () => {
         await embeddedReq;
       });
 
-      await expect(embeddedReq).resolves.toBeUndefined();
+      await expect(embeddedReq).resolves.toBe('cancelled');
       expect(embedded.api.flow!.pendingSpec).toBeNull();
       expect(onBeforeEmbedded).not.toHaveBeenCalled();
       expect(H.executeSession).not.toHaveBeenCalled();
@@ -483,7 +518,7 @@ describe('req.compliance.write-gate', () => {
         await externalReq;
       });
 
-      await expect(externalReq).resolves.toBeUndefined();
+      await expect(externalReq).resolves.toBe('cancelled');
       expect(onBeforeExternal).not.toHaveBeenCalled();
       expect(H.executeSession).not.toHaveBeenCalled();
       expect(H.executeDirect).not.toHaveBeenCalled();
@@ -640,6 +675,20 @@ describe('req.compliance.write-gate', () => {
       expect(api.flow!.display).toBe('idle');
       expect(api.flow!.context).toEqual(INITIAL_TX_CONTEXT);
       expect(api.flow!.active).toBe(false);
+    });
+
+    it('gates previewAuthorization behind compliance acknowledgement', async () => {
+      const { api } = mountTxCenter();
+      let preview!: Promise<unknown>;
+      act(() => {
+        preview = api.flow!.previewAuthorization(H.KERNEL, 11155111);
+      });
+      expect(screen.getByRole('dialog')).toBeTruthy();
+      expect(H.providerRequest).not.toHaveBeenCalled();
+
+      dismissComplianceDialog();
+      await expect(preview).resolves.toBeNull();
+      expect(H.providerRequest).not.toHaveBeenCalled();
     });
 
     it('prevents concurrent executeSession and executeDirect calls from racing past compliance gate', async () => {
@@ -1236,14 +1285,18 @@ describe('req.compliance.write-gate', () => {
     const ROOT = process.cwd();
     const SIGNING_RPC_LITERALS = [
       'eth_sendTransaction',
+      'eth_sendRawTransaction',
       'wallet_sendCalls',
       'eth_signTypedData_v4',
       'personal_sign',
+      'secp256k1_sign',
       'solana:signMessage',
     ] as const;
 
     const ALLOWED_RPC_MODULES = new Set([
       'lib/web3/tx-executor.ts',
+      'lib/web3/type4-pipeline.ts',
+      'lib/web3/viem-type4-adapter.ts',
       'lib/web3/eip5792.ts',
       'lib/airdrop/evm.ts',
       'lib/airdrop/phantom.ts',
@@ -1259,10 +1312,12 @@ describe('req.compliance.write-gate', () => {
       'sendProviderTransaction',
       'signPhantomMessage',
       'signCreateReferralCode',
+      'signAuthorization',
     ] as const;
 
-    it('restricts literal signing/tx RPC methods in components/ and lib/ to the explicit allowlist', () => {
+    it('restricts literal signing/tx RPC methods in app/, components/, and lib/ to the explicit allowlist', () => {
       const files = [
+        ...listSourceFiles(join(ROOT, 'app')),
         ...listSourceFiles(join(ROOT, 'components')),
         ...listSourceFiles(join(ROOT, 'lib')),
       ];
@@ -1286,13 +1341,15 @@ describe('req.compliance.write-gate', () => {
       }
       // Sanity check that the scanner actually found the active RPC modules.
       expect(matchingFiles.has('lib/web3/tx-executor.ts')).toBe(true);
+      expect(matchingFiles.has('lib/web3/viem-type4-adapter.ts')).toBe(true);
       expect(matchingFiles.has('lib/airdrop/evm.ts')).toBe(true);
       expect(matchingFiles.has('lib/airdrop/phantom.ts')).toBe(true);
       expect(matchingFiles.has('lib/referral/typed-data.ts')).toBe(true);
     });
 
-    it('verifies every UI/hook caller of signing helpers imports useComplianceGate, and tx-confirm-dialog & web3-providers are wired', () => {
+    it('verifies every UI/hook caller of signing helpers imports useComplianceGate and awaits ensureAccepted, and tx-confirm-dialog & web3-providers are wired', () => {
       const files = [
+        ...listSourceFiles(join(ROOT, 'app')),
         ...listSourceFiles(join(ROOT, 'components')),
         ...listSourceFiles(join(ROOT, 'lib')),
       ];
@@ -1312,6 +1369,10 @@ describe('req.compliance.write-gate', () => {
           ).toMatch(
             /import\s+\{[^}]*\buseComplianceGate\b[^}]*\}\s+from\s+['"]@\/components\/compliance\/compliance-gate-provider['"]/,
           );
+          expect(
+            code,
+            `Caller ${rel} imports useComplianceGate but never awaits ensureAccepted()`,
+          ).toContain('ensureAccepted(');
         }
       }
 
@@ -1329,6 +1390,7 @@ describe('req.compliance.write-gate', () => {
       expect(confirmSource).toMatch(
         /import\s+\{[^}]*\buseComplianceGate\b[^}]*\}\s+from\s+['"]@\/components\/compliance\/compliance-gate-provider['"]/,
       );
+      expect(confirmSource).toContain('ensureAccepted(');
 
       const providersSource = stripJsComments(
         readFileSync(join(ROOT, 'components/global/web3-providers.tsx'), 'utf8'),

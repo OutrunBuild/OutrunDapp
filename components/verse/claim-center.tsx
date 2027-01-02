@@ -984,7 +984,7 @@ export function ClaimCenterPanel({
         if (legs.length === 1) {
           // Same §29 direct write as the other claim kinds (no session guards — the legs
           // are hook calls, not Router actions).
-          await confirm.request({
+          const outcome = await confirm.request({
             review,
             expectedChainId: chainId,
             batchCallData: legs[0].callData,
@@ -997,12 +997,13 @@ export function ClaimCenterPanel({
             crossChain: false,
             writeScope: { kind: 'verse', chainId, verseId: verseIdParam },
           })
+          if (outcome === 'cancelled') setPendingRow(null)
           return
         }
         // Multi-pool: route through the batch paths — external wallets run `calls` as one
         // wallet_sendCalls bundle, embedded wallets walk the type-4 session (kernel =
         // delegation target; no Router session guards around hook-only legs).
-        await confirm.request({
+        const outcome = await confirm.request({
           account: eoa,
           kernel: session.kernel,
           expectedChainId: chainId,
@@ -1016,6 +1017,7 @@ export function ClaimCenterPanel({
           crossChain: false,
           writeScope: { kind: 'verse', chainId, verseId: verseIdParam },
         })
+        if (outcome === 'cancelled') setPendingRow(null)
         return
       }
       // The review object is a state-machine anchor only (never rendered — §29).
@@ -1032,8 +1034,10 @@ export function ClaimCenterPanel({
         crossChain: false,
         writeScope: { kind: 'verse', chainId, verseId: verseIdParam },
       }
-      await confirm.request(spec)
+      const outcome = await confirm.request(spec)
+      if (outcome === 'cancelled') setPendingRow(null)
     } catch {
+      setPendingRow(null)
       setResolveFailed(true)
     } finally {
       setResolving(false)
@@ -1089,12 +1093,14 @@ export function ClaimCenterPanel({
   async function startSettle(): Promise<void> {
     if (harnessMode || !center.connected || resolving) {
       setResolveFailed(true)
+      setPendingSettle(false)
       return
     }
     const provider = activeProvider ?? getActiveEip1193Provider()
     const eoa = center.address as Hex | null
     if (!provider || eoa == null) {
       setResolveFailed(true)
+      setPendingSettle(false)
       return
     }
     setResolving(true)
@@ -1103,17 +1109,20 @@ export function ClaimCenterPanel({
       const chainId = executionChainId(viewChain)
       if (!(await ensureExecutionChain(chainId))) {
         setResolveFailed(true)
+        setPendingSettle(false)
         return
       }
       const resolved = getClientChainConfig(chainId)
       if (resolved.status !== 'ok' || resolved.config.contracts.status !== 'deployed') {
         setResolveFailed(true)
+        setPendingSettle(false)
         return
       }
       const launcher = resolved.config.contracts.addresses.MemeverseLauncher as Hex | undefined
       const reader = resolved.config.contracts.addresses.MemeverseFeePreviewReader as Hex | undefined
       if (!launcher || !reader) {
         setResolveFailed(true)
+        setPendingSettle(false)
         return
       }
       const vid = BigInt(verseIdParam)
@@ -1140,8 +1149,10 @@ export function ClaimCenterPanel({
         crossChain: false,
         writeScope: { kind: 'verse', chainId, verseId: verseIdParam },
       }
-      await confirm.request(spec)
+      const outcome = await confirm.request(spec)
+      if (outcome === 'cancelled') setPendingSettle(false)
     } catch {
+      setPendingSettle(false)
       setResolveFailed(true)
     } finally {
       setResolving(false)

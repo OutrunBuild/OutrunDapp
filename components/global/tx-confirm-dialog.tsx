@@ -308,7 +308,7 @@ export function useTxConfirm(locale: Locale, tx: WriteFlow): TxConfirmFlow {
         live.address.toLowerCase() !== initialAddress ||
         expired(spec)
       ) {
-        return undefined
+        return 'cancelled'
       }
       // Read per request: a later request after a wallet switch must not keep the previous kind.
       optionsRef.current = options ?? null

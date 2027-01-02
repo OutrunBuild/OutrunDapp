@@ -171,34 +171,37 @@ describe('proxy matcher boundary', () => {
     vi.unstubAllEnvs();
   });
 
-  it('runs on page documents and /api (pre-nonce geo fast-path) while skipping the CSP collector and static assets', () => {
+  it('runs on page documents and alias-prone paths while skipping exact static assets, the CSP collector, and API routes', () => {
     for (const path of [
       '/',
       '/airdrop',
       '/zh/airdrop',
       '/apiary',
       '/csp-reporting',
-      '/api',
-      '/api/airdrop/config',
-      '/api/verses/1/2/candles',
+      // Prefix/extension alias attempts must stay inside the proxy so geo-blocking, nonce CSP,
+      // and x-compliance-restricted sanitization always run.
+      '/fonts/portfolio',
+      '/csp-report/portfolio',
+      '/x.svg',
     ]) {
       expect(proxyMatcher.test(path), path).toBe(true);
     }
     for (const path of [
+      '/api',
+      '/api/airdrop/config',
+      '/api/verses/1/2/candles',
       '/csp-report',
       '/csp-report/',
+      '/fonts/noto-sc-subset.da7acb4d.woff2',
+      '/fonts/noto-sc-subset-chars.json',
       '/brand/BRAND-01-wordmark-transparent-160.webp',
       '/brand/favicon.svg',
       '/brand/favicon.ico',
       '/tokens/susds.png',
+      '/verses/verse-001.svg',
+      '/login/x.svg',
     ]) {
       expect(proxyMatcher.test(path), path).toBe(false);
     }
-
-    // Allowed API traffic short-circuits before nonce/CSP assembly.
-    const apiRes = proxy(requestFor('/api/airdrop/config'));
-    expect(apiRes.status).toBe(200);
-    expect(apiRes.headers.get('x-middleware-request-x-nonce')).toBeNull();
-    expect(apiRes.headers.get('content-security-policy')).toBeNull();
   });
 });

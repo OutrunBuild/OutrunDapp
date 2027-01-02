@@ -6,7 +6,6 @@ import { NextResponse, type NextRequest } from 'next/server';
 
 import cspOrigins from './docs/security/csp-origins.json';
 import {
-  API_GEO_FALLBACK_CSP,
   COMPLIANCE_RESTRICTED_HEADER,
   evaluateGeoAccess,
   isRestrictedPagePath,
@@ -234,39 +233,6 @@ function reportingHeaders(response: NextResponse, request: NextRequest): void {
 }
 
 export function proxy(request: NextRequest) {
-  const { pathname } = request.nextUrl;
-
-  // API pre-nonce fast-path: enforce geo-policy without paying page nonce/CSP assembly.
-  if (pathname === '/api' || pathname.startsWith('/api/')) {
-    const geo = evaluateGeoAccess({ headers: request.headers, pathname, isApi: true });
-    if (geo.decision === 'allow') {
-      return NextResponse.next();
-    }
-    if (geo.decision === 'block') {
-      return NextResponse.json(
-        { error: 'restricted_jurisdiction' },
-        {
-          status: 451,
-          headers: {
-            'Cache-Control': 'no-store',
-            'Content-Security-Policy': API_GEO_FALLBACK_CSP,
-          },
-        },
-      );
-    }
-    console.error(GEO_CONFIG_ERROR_LOG);
-    return NextResponse.json(
-      { error: 'compliance_config_error' },
-      {
-        status: 503,
-        headers: {
-          'Cache-Control': 'no-store',
-          'Content-Security-Policy': API_GEO_FALLBACK_CSP,
-        },
-      },
-    );
-  }
-
   const nonce = buildNonce();
   const dev = process.env.NODE_ENV === 'development';
   const csp = cspHeader(nonce, dev, collectorOrigin(request));
@@ -281,11 +247,12 @@ export function proxy(request: NextRequest) {
 }
 
 export const config = {
-  // fonts/ = CJK font subset artifacts (public/**, must load via their exact URLs, no locale
-  // rewrite). /api and /api/* enter proxy() solely for the pre-nonce geo fast-path (allowed calls
-  // return NextResponse.next() before nonce/CSP assembly, preserving next.config.ts API_FALLBACK_CSP).
-  // The CSP collector (/csp-report) and static image assets stay outside the matcher.
+  // Static public assets stay outside the proxy: only directory-qualified image paths, the exact
+  // font-subset artifacts, and the exact CSP collector are excluded (prefix exclusions such as
+  // `fonts/` or `.*\.svg$` would let paths like `/fonts/portfolio` or `/x.svg` bypass the proxy
+  // and resolve as the first segment of `app/[locale]`). API routes keep their own entry guard
+  // (`checkApiGeoBlock`) so Next.js does not clone/buffer non-GET API request bodies in the proxy.
   matcher: [
-    '/((?!_next/static|_next/image|favicon.ico|.*\\.png$|.*\\.webp$|.*\\.ico$|.*\\.svg$|fonts/|csp-report/|csp-report$).*)',
+    '/((?!_next/static|_next/image|favicon.ico|(?:[^/]+/)+.*\\.(?:png|webp|ico|svg)$|fonts/[^/]+\\.(?:woff2|ttf|otf|json)$|csp-report/?$|api/|api$).*)',
   ],
 };

@@ -32,6 +32,7 @@ import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
 import { sepolia } from 'viem/chains';
 
 import { browserRpcUrls } from '../lib/web3/browser-rpc';
+import { LEGAL_TERMS_VERSION } from '../lib/compliance/legal-config';
 import { getCopy } from '../components/global/copy';
 
 const ANVIL_URL = process.env.ANVIL_URL ?? '';
@@ -615,7 +616,13 @@ test.describe('wallet-boundary participation matrix (real page × fork)', () => 
       bridgeCall(payload as { method: string; params?: unknown }, log, batches, opts.failure),
     );
     await page.addInitScript(
-      ([initialChainHex, address]: string[]) => {
+      ([initialChainHex, address, legalVersion]: string[]) => {
+        // Wallet-boundary specs exercise transaction flows, not the first-write compliance gate:
+        // seed the current acknowledgement so wallet_sendCalls is reached immediately.
+        window.localStorage.setItem(
+          'outrun:legal-ack:v1',
+          JSON.stringify({ version: legalVersion, acceptedAt: '2026-01-01T00:00:00.000Z' }),
+        );
         const bridge = (window as unknown as { __outrunBridge: unknown })
           .__outrunBridge as (payload: { method: string; params?: unknown }) => Promise<unknown>;
         // Mutable active chain: wallet_switchEthereumChain flips it silently (a wallet
@@ -657,7 +664,7 @@ test.describe('wallet-boundary participation matrix (real page × fork)', () => 
         };
         window.dispatchEvent(new CustomEvent('ethereum#initialized'));
       },
-      [opts.chainIdHex ?? `0x${CHAIN_ID.toString(16)}`, burner],
+      [opts.chainIdHex ?? `0x${CHAIN_ID.toString(16)}`, burner, LEGAL_TERMS_VERSION],
     );
   }
 

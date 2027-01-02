@@ -26,7 +26,7 @@ export type GeoAccessResult =
   | { decision: 'allow' }
   | {
       decision: 'block';
-      reason: 'country' | 'ua-region' | 'unknown-fail-closed';
+      reason: 'country' | 'tor' | 'ua-region' | 'unknown-fail-closed';
       country: string | null;
       region: string | null;
     }
@@ -39,7 +39,10 @@ const LEGAL_WHITELIST_PATHS = new Set<string>([
   LEGAL_PATHS.restricted,
 ]);
 
-const HEADER_NAMES_BY_SOURCE: Record<GeoHeaderSource, { country: string; region: string }> = {
+const HEADER_NAMES_BY_SOURCE: Record<
+  GeoHeaderSource,
+  { country: string; region: string; tor?: string }
+> = {
   cloudflare: {
     country: 'cf-ipcountry',
     region: 'cf-region-code',
@@ -47,13 +50,25 @@ const HEADER_NAMES_BY_SOURCE: Record<GeoHeaderSource, { country: string; region:
   vercel: {
     country: 'x-vercel-ip-country',
     region: 'x-vercel-ip-country-region',
+    // Vercel reports Tor exits via the WAF source header rather than Cloudflare's T1 country code.
+    tor: 'x-vercel-waf-source',
   },
 };
 
 export function normalizeRegionCode(raw: string | null | undefined): string | null {
   const trimmed = raw?.trim().toUpperCase() ?? '';
   if (!trimmed) return null;
-  return trimmed.replace(/^0+(?=\S)/, '');
+  // Cloudflare emits full ISO 3166-2 subdivisions (UA-43), while Vercel emits bare region codes (43).
+  const withoutCountryPrefix = trimmed.replace(/^[A-Z]{2}-/, '');
+  return withoutCountryPrefix.replace(/^0+(?=\S)/, '');
+}
+
+function isTorWafSource(raw: string | null): boolean {
+  if (!raw) return false;
+  return raw
+    .toLowerCase()
+    .split(/[\s,]+/)
+    .some((token) => token === 'tor');
 }
 
 export function parseCodeSet(raw: string | undefined): Set<string> {
@@ -100,18 +115,27 @@ export function evaluateGeoAccess(input: {
     return { decision: 'allow' };
   }
 
+  if (!input.isApi && isLegalWhitelistPath(input.pathname)) {
+    return { decision: 'allow' };
+  }
+
   const source = resolveHeaderSource(env.COMPLIANCE_GEO_HEADER_SOURCE);
   if (!source) {
     return { decision: 'misconfigured', reason: 'missing-or-invalid-header-source' };
   }
 
-  if (!input.isApi && isLegalWhitelistPath(input.pathname)) {
-    return { decision: 'allow' };
-  }
-
   const headerNames = HEADER_NAMES_BY_SOURCE[source];
   const country = input.headers.get(headerNames.country)?.trim().toUpperCase() || null;
   const region = normalizeRegionCode(input.headers.get(headerNames.region));
+
+  if (headerNames.tor && isTorWafSource(input.headers.get(headerNames.tor))) {
+    return {
+      decision: 'block',
+      reason: 'tor',
+      country,
+      region,
+    };
+  }
 
   if (!country || country === 'XX') {
     if (env.COMPLIANCE_GEO_FAIL_CLOSED?.trim().toLowerCase() === 'true') {

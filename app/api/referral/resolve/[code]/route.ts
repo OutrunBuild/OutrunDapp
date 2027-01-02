@@ -4,6 +4,7 @@ import {
   positiveIntFromEnv,
 } from '@/lib/airdrop/rate-limit';
 import { resolveAirdropCallerKey, resolveAirdropRequestId } from '@/lib/airdrop/route';
+import { checkApiGeoBlock } from '@/lib/compliance/api-geo-guard';
 import { lookupReferralCode, ReferralServerError } from '@/lib/referral/server';
 import { parseReferralShortCode } from '@/lib/web3/referral-storage';
 
@@ -14,6 +15,8 @@ const DEFAULT_RESOLVE_GLOBAL_MAX = 2_400;
 const DEFAULT_WINDOW_MS = 60_000;
 
 export async function GET(request: Request, context: { params: Promise<{ code: string }> }) {
+  const geoBlocked = checkApiGeoBlock(request);
+  if (geoBlocked) return geoBlocked;
   const requestId = resolveAirdropRequestId(request);
   const clientIp = resolveAirdropCallerKey(request);
   const { code: rawCode } = await context.params;

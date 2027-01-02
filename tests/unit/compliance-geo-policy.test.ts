@@ -1,6 +1,10 @@
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
 
+import { checkApiGeoBlock } from '../../lib/compliance/api-geo-guard';
+import LocaleLayout from '../../app/[locale]/layout';
 import {
   API_GEO_FALLBACK_CSP,
   COMPLIANCE_RESTRICTED_HEADER,
@@ -10,6 +14,7 @@ import {
   GEO_HEADER_SOURCES,
   isLegalWhitelistPath,
   isRestrictedPagePath,
+  normalizeRegionCode,
 } from '../../lib/compliance/geo-policy';
 import { proxy } from '../../proxy';
 
@@ -115,11 +120,20 @@ describe('req.compliance.geo-block', () => {
     expect(pageRes.headers.get('content-security-policy')).toContain("'nonce-");
     expect(pageRes.headers.get('reporting-endpoints')).toContain('csp-endpoint=');
 
-    const apiRes = proxy(requestFor('/api/upload/logo', { 'cf-ipcountry': 'US' }));
-    expect(apiRes.status).toBe(503);
-    expect(apiRes.headers.get('cache-control')).toBe('no-store');
-    expect(apiRes.headers.get('content-security-policy')).toBe(API_GEO_FALLBACK_CSP);
-    expect(await apiRes.json()).toEqual({ error: 'compliance_config_error' });
+    // Legal whitelist stays readable even when geo header source is misconfigured.
+    for (const legalPath of ['/terms', '/privacy', '/risk', '/restricted', '/zh/restricted']) {
+      const legalRes = proxy(requestFor(legalPath, { 'cf-ipcountry': 'IR' }));
+      expect(legalRes.status, legalPath).toBe(200);
+      expect(legalRes.headers.get('x-middleware-rewrite'), legalPath).toContain('/en/');
+    }
+
+    const apiRes = checkApiGeoBlock(
+      new Request('http://localhost/api/upload/logo', { headers: { 'cf-ipcountry': 'US' } }),
+    );
+    expect(apiRes?.status).toBe(503);
+    expect(apiRes?.headers.get('cache-control')).toBe('no-store');
+    expect(apiRes?.headers.get('content-security-policy')).toBe(API_GEO_FALLBACK_CSP);
+    expect(await apiRes?.json()).toEqual({ error: 'compliance_config_error' });
 
     expect(errorSpy).toHaveBeenCalledTimes(2);
   });
@@ -436,34 +450,189 @@ describe('req.compliance.geo-block', () => {
     );
   });
 
-  it('fast-paths /api/* before nonce/CSP assembly for allow, block (451 JSON), and misconfigured (503 JSON)', async () => {
-    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+  it('normalizes ISO 3166-2 region codes and blocks Vercel Tor WAF sources', () => {
+    expect(normalizeRegionCode('UA-43')).toBe('43');
+    expect(normalizeRegionCode('ua-09')).toBe('9');
+    expect(normalizeRegionCode('43')).toBe('43');
+    expect(normalizeRegionCode('09')).toBe('9');
 
+    const cloudflareEnv = {
+      COMPLIANCE_GEO_BLOCK_ENABLED: 'true',
+      COMPLIANCE_GEO_HEADER_SOURCE: 'cloudflare',
+    };
+    for (const [regionCode, expectedRegion] of [
+      ['UA-43', '43'],
+      ['UA-09', '9'],
+      ['UA-14', '14'],
+      ['UA-23', '23'],
+      ['UA-40', '40'],
+      ['UA-65', '65'],
+    ] as const) {
+      expect(
+        evaluateGeoAccess({
+          headers: new Headers({ 'cf-ipcountry': 'UA', 'cf-region-code': regionCode }),
+          pathname: '/portfolio',
+          isApi: false,
+          env: cloudflareEnv,
+        }),
+        regionCode,
+      ).toEqual({
+        decision: 'block',
+        reason: 'ua-region',
+        country: 'UA',
+        region: expectedRegion,
+      });
+    }
+    expect(
+      evaluateGeoAccess({
+        headers: new Headers({ 'cf-ipcountry': 'UA', 'cf-region-code': 'UA-30' }),
+        pathname: '/portfolio',
+        isApi: false,
+        env: cloudflareEnv,
+      }),
+    ).toEqual({ decision: 'allow' });
+
+    // ISO-form override matches bare Vercel region headers too.
+    expect(
+      evaluateGeoAccess({
+        headers: new Headers({ 'x-vercel-ip-country': 'UA', 'x-vercel-ip-country-region': '43' }),
+        pathname: '/portfolio',
+        isApi: false,
+        env: {
+          COMPLIANCE_GEO_BLOCK_ENABLED: 'true',
+          COMPLIANCE_GEO_HEADER_SOURCE: 'vercel',
+          COMPLIANCE_BLOCKED_UA_REGIONS: 'UA-43',
+        },
+      }),
+    ).toEqual({
+      decision: 'block',
+      reason: 'ua-region',
+      country: 'UA',
+      region: '43',
+    });
+
+    // Vercel reports Tor exits via x-vercel-waf-source rather than Cloudflare's T1 country code.
+    const vercelEnv = {
+      COMPLIANCE_GEO_BLOCK_ENABLED: 'true',
+      COMPLIANCE_GEO_HEADER_SOURCE: 'vercel',
+    };
+    expect(
+      evaluateGeoAccess({
+        headers: new Headers({
+          'x-vercel-ip-country': 'NL',
+          'x-vercel-waf-source': 'tor',
+        }),
+        pathname: '/memeverse/explore',
+        isApi: false,
+        env: vercelEnv,
+      }),
+    ).toEqual({ decision: 'block', reason: 'tor', country: 'NL', region: null });
+    expect(
+      evaluateGeoAccess({
+        headers: new Headers({
+          'x-vercel-ip-country': 'NL',
+          'x-vercel-waf-source': 'bot, tor',
+        }),
+        pathname: '/memeverse/explore',
+        isApi: false,
+        env: vercelEnv,
+      }),
+    ).toMatchObject({ decision: 'block', reason: 'tor', country: 'NL' });
+    expect(
+      evaluateGeoAccess({
+        headers: new Headers({
+          'x-vercel-ip-country': 'NL',
+          'x-vercel-waf-source': 'bot',
+        }),
+        pathname: '/memeverse/explore',
+        isApi: false,
+        env: vercelEnv,
+      }),
+    ).toEqual({ decision: 'allow' });
+  });
+
+  it('guards API requests through checkApiGeoBlock with 451/503 JSON and fail-closed CSP headers', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     vi.stubEnv('COMPLIANCE_GEO_BLOCK_ENABLED', 'true');
     vi.stubEnv('COMPLIANCE_GEO_HEADER_SOURCE', 'cloudflare');
 
-    const allowedApi = proxy(requestFor('/api/airdrop/config', { 'cf-ipcountry': 'US' }));
-    expect(allowedApi.status).toBe(200);
-    expect(allowedApi.headers.get('x-middleware-request-x-nonce')).toBeNull();
-    expect(allowedApi.headers.get('content-security-policy')).toBeNull();
+    expect(
+      checkApiGeoBlock(
+        new Request('http://localhost/api/airdrop/config', {
+          headers: { 'cf-ipcountry': 'US' },
+        }),
+      ),
+    ).toBeNull();
 
-    const blockedApi = proxy(requestFor('/api/airdrop/config', { 'cf-ipcountry': 'IR' }));
-    expect(blockedApi.status).toBe(451);
-    expect(blockedApi.headers.get('cache-control')).toBe('no-store');
-    expect(blockedApi.headers.get('content-security-policy')).toBe(API_GEO_FALLBACK_CSP);
-    expect(blockedApi.headers.get('x-middleware-request-x-nonce')).toBeNull();
-    expect(await blockedApi.json()).toEqual({ error: 'restricted_jurisdiction' });
+    const blocked = checkApiGeoBlock(
+      new Request('http://localhost/api/airdrop/config', {
+        headers: { 'cf-ipcountry': 'IR' },
+      }),
+    );
+    expect(blocked?.status).toBe(451);
+    expect(blocked?.headers.get('cache-control')).toBe('no-store');
+    expect(blocked?.headers.get('content-security-policy')).toBe(API_GEO_FALLBACK_CSP);
+    expect(await blocked?.json()).toEqual({ error: 'restricted_jurisdiction' });
 
-    // API paths never bypass geo-blocking via the page legal whitelist
-    const blockedLegalNameApi = proxy(requestFor('/api/terms', { 'cf-ipcountry': 'IR' }));
-    expect(blockedLegalNameApi.status).toBe(451);
+    // API paths never bypass geo-blocking via the page legal whitelist.
+    const blockedLegalName = checkApiGeoBlock(
+      new Request('http://localhost/api/terms', { headers: { 'cf-ipcountry': 'IR' } }),
+    );
+    expect(blockedLegalName?.status).toBe(451);
 
     vi.stubEnv('COMPLIANCE_GEO_HEADER_SOURCE', '');
-    const misconfiguredApi = proxy(requestFor('/api/upload/logo', { 'cf-ipcountry': 'US' }));
-    expect(misconfiguredApi.status).toBe(503);
-    expect(misconfiguredApi.headers.get('cache-control')).toBe('no-store');
-    expect(misconfiguredApi.headers.get('content-security-policy')).toBe(API_GEO_FALLBACK_CSP);
-    expect(await misconfiguredApi.json()).toEqual({ error: 'compliance_config_error' });
+    const misconfigured = checkApiGeoBlock(
+      new Request('http://localhost/api/upload/logo', { headers: { 'cf-ipcountry': 'US' } }),
+    );
+    expect(misconfigured?.status).toBe(503);
+    expect(misconfigured?.headers.get('cache-control')).toBe('no-store');
+    expect(misconfigured?.headers.get('content-security-policy')).toBe(API_GEO_FALLBACK_CSP);
+    expect(await misconfigured?.json()).toEqual({ error: 'compliance_config_error' });
     expect(errorSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('requires every exported app/api route handler to call checkApiGeoBlock(request)', () => {
+    const apiDir = join(process.cwd(), 'app', 'api');
+    const routeFiles: string[] = [];
+    const stack = [apiDir];
+    while (stack.length > 0) {
+      const dir = stack.pop()!;
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        const fullPath = join(dir, entry.name);
+        if (entry.isDirectory()) stack.push(fullPath);
+        else if (entry.isFile() && entry.name === 'route.ts') routeFiles.push(fullPath);
+      }
+    }
+    expect(routeFiles.length).toBeGreaterThanOrEqual(17);
+    for (const file of routeFiles) {
+      const code = readFileSync(file, 'utf8');
+      const exportedHandlers = code.match(
+        /export\s+async\s+function\s+(?:GET|POST|PUT|PATCH|DELETE)\b/g,
+      );
+      const guards = code.match(/checkApiGeoBlock\(request\)/g);
+      expect(exportedHandlers, file).not.toBeNull();
+      expect(guards?.length ?? 0, file).toBe(exportedHandlers?.length ?? 0);
+    }
+  });
+
+  it('rejects non-locale first path segments in the shared LocaleLayout', async () => {
+    await expect(
+      LocaleLayout({
+        children: 'ok' as never,
+        params: Promise.resolve({ locale: 'en' }),
+      }),
+    ).resolves.toBe('ok');
+    await expect(
+      LocaleLayout({
+        children: 'ok' as never,
+        params: Promise.resolve({ locale: 'zh' }),
+      }),
+    ).resolves.toBe('ok');
+    await expect(
+      LocaleLayout({
+        children: 'ok' as never,
+        params: Promise.resolve({ locale: 'fonts' }),
+      }),
+    ).rejects.toThrow();
   });
 });

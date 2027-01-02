@@ -1,8 +1,11 @@
+import { checkApiGeoBlock } from '@/lib/compliance/api-geo-guard';
 import { loadReferralHistory } from '@/lib/data/graph/referral-history';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET(request: Request) {
+  const geoBlocked = checkApiGeoBlock(request);
+  if (geoBlocked) return geoBlocked;
   const params = new URL(request.url).searchParams;
   const address = params.get('address') ?? '';
   const chainRaw = params.get('chain')?.trim();

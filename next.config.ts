@@ -67,9 +67,9 @@ const nextConfig: NextConfig = {
     unoptimized: true,
   },
   async headers() {
-    // Page CSP is built per request in proxy.ts. /csp-report bypasses the proxy and /api enters
-    // proxy.ts only for the pre-nonce geo fast-path (allowed requests return NextResponse.next()
-    // without a page CSP), so both still rely on the static fail-closed API_FALLBACK_CSP attached
+    // Page CSP is built per request in proxy.ts. /csp-report and /api bypass the proxy matcher
+    // (API routes guard geo access in their own handlers so Next.js never buffers their request
+    // bodies in the proxy), so both rely on the static fail-closed API_FALLBACK_CSP attached
     // below: JSON responses ignore it, while an accidental HTML response cannot execute scripts
     // or load subresources.
     return [
