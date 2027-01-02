@@ -279,6 +279,7 @@ export function useTxConfirm(locale: Locale, tx: WriteFlow): TxConfirmFlow {
 
   const runRef = useRef(run)
   runRef.current = run
+  const gatingRef = useRef(false)
 
   const request = useCallback(
     async (
@@ -288,7 +289,15 @@ export function useTxConfirm(locale: Locale, tx: WriteFlow): TxConfirmFlow {
       // No connection / no Privy app id = no executable write: stop here instead of opening a
       // confirmation that cannot run.
       if (!center.connected || !isWeb3Configured() || center.address == null) return undefined
-      const accepted = await compliance.ensureAccepted()
+      if (gatingRef.current) return undefined
+      const initialAddress = center.address.toLowerCase()
+      gatingRef.current = true
+      let accepted: boolean
+      try {
+        accepted = await compliance.ensureAccepted()
+      } finally {
+        gatingRef.current = false
+      }
       if (!accepted) return 'cancelled'
       const live = liveConnectionRef.current
       if (
@@ -296,7 +305,7 @@ export function useTxConfirm(locale: Locale, tx: WriteFlow): TxConfirmFlow {
         !live.connected ||
         !isWeb3Configured() ||
         live.address == null ||
-        live.address.toLowerCase() !== center.address.toLowerCase() ||
+        live.address.toLowerCase() !== initialAddress ||
         expired(spec)
       ) {
         return undefined

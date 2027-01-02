@@ -112,6 +112,17 @@ export function useTxCenter(): WriteFlow {
   }, [center.address, wallets]);
   const walletKindRef = useRef<WalletKind>(walletKind);
   walletKindRef.current = walletKind;
+  const liveAddressRef = useRef<string | null>(center.address);
+  liveAddressRef.current = center.address;
+  const liveConnectedRef = useRef<boolean>(center.connected);
+  liveConnectedRef.current = center.connected;
+  const unmountedRef = useRef(false);
+  useEffect(() => {
+    unmountedRef.current = false;
+    return () => {
+      unmountedRef.current = true;
+    };
+  }, []);
 
   // The 5792 capability probe is a full wallet round trip (seconds on some wallet builds)
   // whose answer does not change during a connection. Run it once the connection settles so
@@ -369,6 +380,10 @@ export function useTxCenter(): WriteFlow {
     [center, dispatch, router, signType4Authorization],
   );
 
+  const runRef = useRef(run);
+  runRef.current = run;
+  const gatingRef = useRef(false);
+
   // The wallet's own confirm screen is the only review — executeSession/executeDirect go
   // straight to the wallet (no site-side confirm step).
 
@@ -382,36 +397,62 @@ export function useTxCenter(): WriteFlow {
     setContext(INITIAL_TX_CONTEXT);
   }, []);
 
+  const awaitComplianceGate = useCallback(
+    async (spec: WriteSpec): Promise<'proceed' | 'cancelled' | 'pending'> => {
+      const seqBeforeGate = runSeqRef.current;
+      const initialAddress = liveAddressRef.current?.toLowerCase() ?? null;
+      gatingRef.current = true;
+      let accepted: boolean;
+      try {
+        accepted = await compliance.ensureAccepted();
+      } finally {
+        gatingRef.current = false;
+      }
+      if (!accepted) return 'cancelled';
+      if (runningRef.current) return 'pending';
+      const liveAddress = liveAddressRef.current?.toLowerCase() ?? null;
+      if (
+        unmountedRef.current ||
+        runSeqRef.current !== seqBeforeGate ||
+        liveConnectedRef.current === false ||
+        !isWeb3Configured() ||
+        initialAddress == null ||
+        liveAddress == null ||
+        liveAddress !== initialAddress ||
+        (spec.deadline > 0 && Date.now() / 1000 > spec.deadline)
+      ) {
+        return 'cancelled';
+      }
+      return 'proceed';
+    },
+    [compliance],
+  );
+
   const executeDirect = useCallback(
     async (spec: WriteSpec): Promise<WriteOutcome> => {
       if (!spec.direct || runningRef.current) return 'failed';
+      if (gatingRef.current) return 'pending';
       if (compliance.status !== 'accepted') {
-        const seqBeforeGate = runSeqRef.current;
-        const accepted = await compliance.ensureAccepted();
-        if (!accepted) return 'cancelled';
-        if (runningRef.current) return 'pending';
-        if (runSeqRef.current !== seqBeforeGate) return 'cancelled';
+        const gate = await awaitComplianceGate(spec);
+        if (gate !== 'proceed') return gate;
       }
       begin(spec);
-      return run(spec, walletKindRef.current);
+      return runRef.current(spec, walletKindRef.current);
     },
-    [begin, compliance, run],
+    [awaitComplianceGate, begin, compliance.status],
   );
 
   const executeSession = useCallback(
     async (spec: WriteSpec): Promise<WriteOutcome> => {
-      if (runningRef.current) return 'pending';
+      if (runningRef.current || gatingRef.current) return 'pending';
       if (compliance.status !== 'accepted') {
-        const seqBeforeGate = runSeqRef.current;
-        const accepted = await compliance.ensureAccepted();
-        if (!accepted) return 'cancelled';
-        if (runningRef.current) return 'pending';
-        if (runSeqRef.current !== seqBeforeGate) return 'cancelled';
+        const gate = await awaitComplianceGate(spec);
+        if (gate !== 'proceed') return gate;
       }
       begin(spec);
-      return run(spec, walletKindRef.current);
+      return runRef.current(spec, walletKindRef.current);
     },
-    [begin, compliance, run],
+    [awaitComplianceGate, begin, compliance.status],
   );
 
   const previewAuthorization = useCallback(

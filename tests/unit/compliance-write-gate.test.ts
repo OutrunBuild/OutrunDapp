@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
-import { createElement } from 'react';
+import { createElement, useEffect } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { Hex } from 'viem';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -21,6 +21,7 @@ import {
 
 const H = vi.hoisted(() => ({
   EOA: '0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266' as Hex,
+  OTHER_EOA: '0x70997970C51812dc3A010C7d01b50e0d17dc79C8' as Hex,
   TARGET: '0x2222222222222222222222222222222222222222' as Hex,
   KERNEL: '0xd6CEDDe84be40893d153Be9d467CD6aD37875b28' as Hex,
   SOLANA_ADDRESS: 'FAe4sisG95oZ42w7buUn5qEE4TAnfTTFPiguZUHmhiF',
@@ -288,17 +289,32 @@ describe('req.compliance.write-gate', () => {
     function mountConfirm(walletKind: 'embedded' | 'external' = 'embedded') {
       const api: { flow: TxConfirmFlow | null } = { flow: null };
       const tx = makeFakeTxFlow(walletKind);
+      let mountCount = 0;
+      let unmountCount = 0;
       function Harness(): null {
+        useEffect(() => {
+          mountCount += 1;
+          return () => {
+            unmountCount += 1;
+          };
+        }, []);
         api.flow = useTxConfirm('en', tx);
         return null;
       }
-      const view = render(
+      const renderTree = () =>
         createElement(ComplianceGateProvider, {
           locale: 'en',
           children: createElement(Harness),
-        }),
-      );
-      return { api, tx, view };
+        });
+      const view = render(renderTree());
+      return {
+        api,
+        tx,
+        view,
+        Harness,
+        rerenderSame: () => view.rerender(renderTree()),
+        getMountCounts: () => ({ mountCount, unmountCount }),
+      };
     }
 
     it('opens ComplianceAckDialog before staging pendingSpec on embedded wallet and returns cancelled on dismiss', async () => {
@@ -388,8 +404,8 @@ describe('req.compliance.write-gate', () => {
       expect(H.executeDirect).not.toHaveBeenCalled();
     });
 
-    it('aborts cleanly if wallet disconnects while ComplianceAckDialog is open', async () => {
-      const { api, view } = mountConfirm('embedded');
+    it('aborts cleanly if wallet disconnects while ComplianceAckDialog is open (same mounted hook instance)', async () => {
+      const { api, rerenderSame, getMountCounts } = mountConfirm('embedded');
       const onBeforeExecute = vi.fn();
 
       let reqPromise!: Promise<WriteOutcome | undefined>;
@@ -400,15 +416,8 @@ describe('req.compliance.write-gate', () => {
 
       H.connected = false;
       H.address = null;
-      view.rerender(
-        createElement(ComplianceGateProvider, {
-          locale: 'en',
-          children: createElement(function Rerendered(): null {
-            api.flow = useTxConfirm('en', makeFakeTxFlow('embedded'));
-            return null;
-          }),
-        }),
-      );
+      rerenderSame();
+      expect(getMountCounts()).toEqual({ mountCount: 1, unmountCount: 0 });
 
       await act(async () => {
         acceptComplianceDialog();
@@ -418,6 +427,125 @@ describe('req.compliance.write-gate', () => {
       await expect(reqPromise).resolves.toBeUndefined();
       expect(api.flow!.pendingSpec).toBeNull();
       expect(onBeforeExecute).not.toHaveBeenCalled();
+      expect(H.executeSession).not.toHaveBeenCalled();
+      expect(H.executeDirect).not.toHaveBeenCalled();
+    });
+
+    it('aborts cleanly if wallet switches accounts while ComplianceAckDialog is open (embedded and direct)', async () => {
+      // 1. Embedded route
+      const embedded = mountConfirm('embedded');
+      const onBeforeEmbedded = vi.fn();
+
+      let embeddedReq!: Promise<WriteOutcome | undefined>;
+      act(() => {
+        embeddedReq = embedded.api.flow!.request(makeSpec(), {
+          onBeforeExecute: onBeforeEmbedded,
+        });
+      });
+      expect(screen.getByRole('dialog')).toBeTruthy();
+
+      H.address = H.OTHER_EOA;
+      embedded.rerenderSame();
+      expect(embedded.getMountCounts()).toEqual({ mountCount: 1, unmountCount: 0 });
+
+      await act(async () => {
+        acceptComplianceDialog();
+        await embeddedReq;
+      });
+
+      await expect(embeddedReq).resolves.toBeUndefined();
+      expect(embedded.api.flow!.pendingSpec).toBeNull();
+      expect(onBeforeEmbedded).not.toHaveBeenCalled();
+      expect(H.executeSession).not.toHaveBeenCalled();
+      expect(H.executeDirect).not.toHaveBeenCalled();
+
+      // 2. External ('direct') route
+      cleanup();
+      window.localStorage.clear();
+      H.address = H.EOA;
+      const external = mountConfirm('external');
+      const onBeforeExternal = vi.fn();
+
+      let externalReq!: Promise<WriteOutcome | undefined>;
+      act(() => {
+        externalReq = external.api.flow!.request(makeSpec({ direct: undefined }), {
+          onBeforeExecute: onBeforeExternal,
+        });
+      });
+      expect(screen.getByRole('dialog')).toBeTruthy();
+
+      H.address = H.OTHER_EOA;
+      external.rerenderSame();
+      expect(external.getMountCounts()).toEqual({ mountCount: 1, unmountCount: 0 });
+
+      await act(async () => {
+        acceptComplianceDialog();
+        await externalReq;
+      });
+
+      await expect(externalReq).resolves.toBeUndefined();
+      expect(onBeforeExternal).not.toHaveBeenCalled();
+      expect(H.executeSession).not.toHaveBeenCalled();
+      expect(H.executeDirect).not.toHaveBeenCalled();
+    });
+
+    it('ignores overlapping concurrent request() calls while ComplianceAckDialog is open', async () => {
+      // 1. External ('direct') route: only first call fires onBeforeExecute and executes
+      const external = mountConfirm('external');
+      const spec1 = makeSpec({ direct: undefined, quoteId: 'quote-1' });
+      const spec2 = makeSpec({ direct: undefined, quoteId: 'quote-2' });
+      const onBefore1 = vi.fn();
+      const onBefore2 = vi.fn();
+
+      let firstReq!: Promise<WriteOutcome | undefined>;
+      let secondReq!: Promise<WriteOutcome | undefined>;
+      act(() => {
+        firstReq = external.api.flow!.request(spec1, { onBeforeExecute: onBefore1 });
+        secondReq = external.api.flow!.request(spec2, { onBeforeExecute: onBefore2 });
+      });
+
+      expect(screen.getAllByRole('dialog')).toHaveLength(1);
+      await expect(secondReq).resolves.toBeUndefined();
+
+      await act(async () => {
+        acceptComplianceDialog();
+        await firstReq;
+      });
+
+      await expect(firstReq).resolves.toBe('confirmed');
+      expect(onBefore1).toHaveBeenCalledTimes(1);
+      expect(onBefore1).toHaveBeenCalledWith(spec1);
+      expect(onBefore2).not.toHaveBeenCalled();
+      expect(H.executeSession).toHaveBeenCalledTimes(1);
+      expect(H.executeSession).toHaveBeenCalledWith(spec1);
+
+      // 2. Dismiss cleanly releases gatingRef so a subsequent request can proceed
+      cleanup();
+      window.localStorage.clear();
+      H.executeSession.mockClear();
+      const embedded = mountConfirm('embedded');
+      const retrySpec = makeSpec({ quoteId: 'quote-retry' });
+
+      let dismissedReq!: Promise<WriteOutcome | undefined>;
+      let ignoredReq!: Promise<WriteOutcome | undefined>;
+      act(() => {
+        dismissedReq = embedded.api.flow!.request(makeSpec({ quoteId: 'quote-dismiss' }));
+        ignoredReq = embedded.api.flow!.request(makeSpec({ quoteId: 'quote-ignored' }));
+      });
+      await expect(ignoredReq).resolves.toBeUndefined();
+      dismissComplianceDialog();
+      await expect(dismissedReq).resolves.toBe('cancelled');
+
+      let retryReq!: Promise<WriteOutcome | undefined>;
+      act(() => {
+        retryReq = embedded.api.flow!.request(retrySpec);
+      });
+      expect(screen.getByRole('dialog')).toBeTruthy();
+      await act(async () => {
+        acceptComplianceDialog();
+        await retryReq;
+      });
+      expect(embedded.api.flow!.pendingSpec).toEqual(retrySpec);
     });
 
     it('gates external (direct) route before execution and proceeds when accepted while valid and connected', async () => {
@@ -449,21 +577,40 @@ describe('req.compliance.write-gate', () => {
   describe('useTxCenter defense-in-depth gating', () => {
     function mountTxCenter() {
       const api: { flow: WriteFlow | null } = { flow: null };
+      let mountCount = 0;
+      let unmountCount = 0;
+      let showHarness = true;
       function Harness(): null {
+        useEffect(() => {
+          mountCount += 1;
+          return () => {
+            unmountCount += 1;
+          };
+        }, []);
         api.flow = useTxCenter();
         return null;
       }
-      render(
+      const renderTree = () =>
         createElement(ComplianceGateProvider, {
           locale: 'en',
-          children: createElement(Harness),
-        }),
-      );
-      return api;
+          children: showHarness ? createElement(Harness) : null,
+        });
+      const view = render(renderTree());
+      return {
+        api,
+        view,
+        Harness,
+        rerenderSame: () => view.rerender(renderTree()),
+        unmountHarnessOnly: () => {
+          showHarness = false;
+          view.rerender(renderTree());
+        },
+        getMountCounts: () => ({ mountCount, unmountCount }),
+      };
     }
 
     it('blocks executeDirect and executeSession on dismiss without touching provider or tx state', async () => {
-      const api = mountTxCenter();
+      const { api } = mountTxCenter();
 
       // 1. executeDirect dismissed
       let directPromise!: Promise<WriteOutcome>;
@@ -495,37 +642,260 @@ describe('req.compliance.write-gate', () => {
       expect(api.flow!.active).toBe(false);
     });
 
-    it('prevents concurrent executeSession calls from racing past runningRef while waiting for compliance', async () => {
-      const api = mountTxCenter();
-      let resolveRun!: (outcome: WriteOutcome) => void;
+    it('prevents concurrent executeSession and executeDirect calls from racing past compliance gate', async () => {
+      // 1. Concurrent executeSession calls
+      const sessionHost = mountTxCenter();
+      let resolveSession!: (outcome: WriteOutcome) => void;
       H.runSession.mockImplementationOnce(
         () =>
           new Promise<WriteOutcome>((resolve) => {
-            resolveRun = resolve;
+            resolveSession = resolve;
           }),
       );
 
-      let first!: Promise<WriteOutcome>;
-      let second!: Promise<WriteOutcome>;
+      let firstSession!: Promise<WriteOutcome>;
+      let secondSession!: Promise<WriteOutcome>;
       act(() => {
-        first = api.flow!.executeSession(makeSpec({ direct: undefined }));
-        second = api.flow!.executeSession(makeSpec({ direct: undefined }));
+        firstSession = sessionHost.api.flow!.executeSession(makeSpec({ direct: undefined }));
+        secondSession = sessionHost.api.flow!.executeSession(makeSpec({ direct: undefined }));
       });
 
       expect(screen.getAllByRole('dialog')).toHaveLength(1);
+      await expect(secondSession).resolves.toBe('pending');
       await act(async () => {
         acceptComplianceDialog();
         await Promise.resolve();
       });
 
-      await expect(second).resolves.toBe('pending');
       expect(H.runSession).toHaveBeenCalledTimes(1);
 
       await act(async () => {
-        resolveRun('confirmed');
-        await first;
+        resolveSession('confirmed');
+        await firstSession;
       });
-      await expect(first).resolves.toBe('confirmed');
+      await expect(firstSession).resolves.toBe('confirmed');
+
+      // 2. Concurrent executeDirect calls
+      cleanup();
+      window.localStorage.clear();
+      const directHost = mountTxCenter();
+      let resolveDirect!: (outcome: WriteOutcome) => void;
+      H.runDirect.mockImplementationOnce(
+        () =>
+          new Promise<WriteOutcome>((resolve) => {
+            resolveDirect = resolve;
+          }),
+      );
+
+      let firstDirect!: Promise<WriteOutcome>;
+      let secondDirect!: Promise<WriteOutcome>;
+      act(() => {
+        firstDirect = directHost.api.flow!.executeDirect(makeSpec());
+        secondDirect = directHost.api.flow!.executeDirect(makeSpec());
+      });
+
+      expect(screen.getAllByRole('dialog')).toHaveLength(1);
+      await expect(secondDirect).resolves.toBe('pending');
+      await act(async () => {
+        acceptComplianceDialog();
+        await Promise.resolve();
+      });
+
+      expect(H.runDirect).toHaveBeenCalledTimes(1);
+
+      await act(async () => {
+        resolveDirect('confirmed');
+        await firstDirect;
+      });
+      await expect(firstDirect).resolves.toBe('confirmed');
+    });
+
+    it('aborts executeDirect and executeSession with cancelled if component unmounts while ComplianceAckDialog is open', async () => {
+      // 1. executeDirect
+      const directHost = mountTxCenter();
+      let directPromise!: Promise<WriteOutcome>;
+      act(() => {
+        directPromise = directHost.api.flow!.executeDirect(makeSpec());
+      });
+      expect(screen.getByRole('dialog')).toBeTruthy();
+
+      directHost.unmountHarnessOnly();
+      expect(directHost.getMountCounts()).toEqual({ mountCount: 1, unmountCount: 1 });
+
+      await act(async () => {
+        acceptComplianceDialog();
+        await directPromise;
+      });
+      await expect(directPromise).resolves.toBe('cancelled');
+      expect(H.runDirect).not.toHaveBeenCalled();
+      expect(H.providerRequest).not.toHaveBeenCalled();
+      expect(directHost.api.flow!.display).toBe('idle');
+      expect(directHost.api.flow!.active).toBe(false);
+      expect(directHost.api.flow!.context).toEqual(INITIAL_TX_CONTEXT);
+
+      // 2. executeSession
+      cleanup();
+      window.localStorage.clear();
+      const sessionHost = mountTxCenter();
+      let sessionPromise!: Promise<WriteOutcome>;
+      act(() => {
+        sessionPromise = sessionHost.api.flow!.executeSession(makeSpec({ direct: undefined }));
+      });
+      expect(screen.getByRole('dialog')).toBeTruthy();
+
+      sessionHost.unmountHarnessOnly();
+      expect(sessionHost.getMountCounts()).toEqual({ mountCount: 1, unmountCount: 1 });
+
+      await act(async () => {
+        acceptComplianceDialog();
+        await sessionPromise;
+      });
+      await expect(sessionPromise).resolves.toBe('cancelled');
+      expect(H.runSession).not.toHaveBeenCalled();
+      expect(H.runCalls).not.toHaveBeenCalled();
+      expect(H.providerRequest).not.toHaveBeenCalled();
+      expect(sessionHost.api.flow!.display).toBe('idle');
+      expect(sessionHost.api.flow!.active).toBe(false);
+      expect(sessionHost.api.flow!.context).toEqual(INITIAL_TX_CONTEXT);
+    });
+
+    it('aborts executeDirect and executeSession with cancelled if wallet disconnects or switches accounts while ComplianceAckDialog is open', async () => {
+      // 1. Disconnect during executeDirect
+      const disconnectHost = mountTxCenter();
+      let disconnectPromise!: Promise<WriteOutcome>;
+      act(() => {
+        disconnectPromise = disconnectHost.api.flow!.executeDirect(makeSpec());
+      });
+      expect(screen.getByRole('dialog')).toBeTruthy();
+
+      H.connected = false;
+      H.address = null;
+      disconnectHost.rerenderSame();
+      expect(disconnectHost.getMountCounts()).toEqual({ mountCount: 1, unmountCount: 0 });
+
+      await act(async () => {
+        acceptComplianceDialog();
+        await disconnectPromise;
+      });
+      await expect(disconnectPromise).resolves.toBe('cancelled');
+      expect(H.runDirect).not.toHaveBeenCalled();
+      expect(H.providerRequest).not.toHaveBeenCalled();
+      expect(disconnectHost.api.flow!.display).toBe('idle');
+      expect(disconnectHost.api.flow!.active).toBe(false);
+      expect(disconnectHost.api.flow!.context).toEqual(INITIAL_TX_CONTEXT);
+
+      // 2. Account switch during executeSession
+      cleanup();
+      window.localStorage.clear();
+      H.connected = true;
+      H.address = H.EOA;
+      const switchSessionHost = mountTxCenter();
+      let switchSessionPromise!: Promise<WriteOutcome>;
+      act(() => {
+        switchSessionPromise = switchSessionHost.api.flow!.executeSession(
+          makeSpec({ direct: undefined }),
+        );
+      });
+      expect(screen.getByRole('dialog')).toBeTruthy();
+
+      H.address = H.OTHER_EOA;
+      switchSessionHost.rerenderSame();
+      expect(switchSessionHost.getMountCounts()).toEqual({ mountCount: 1, unmountCount: 0 });
+
+      await act(async () => {
+        acceptComplianceDialog();
+        await switchSessionPromise;
+      });
+      await expect(switchSessionPromise).resolves.toBe('cancelled');
+      expect(H.runSession).not.toHaveBeenCalled();
+      expect(H.runCalls).not.toHaveBeenCalled();
+      expect(H.providerRequest).not.toHaveBeenCalled();
+      expect(switchSessionHost.api.flow!.display).toBe('idle');
+      expect(switchSessionHost.api.flow!.active).toBe(false);
+      expect(switchSessionHost.api.flow!.context).toEqual(INITIAL_TX_CONTEXT);
+
+      // 3. Account switch during executeDirect
+      cleanup();
+      window.localStorage.clear();
+      H.connected = true;
+      H.address = H.EOA;
+      const switchDirectHost = mountTxCenter();
+      let switchDirectPromise!: Promise<WriteOutcome>;
+      act(() => {
+        switchDirectPromise = switchDirectHost.api.flow!.executeDirect(makeSpec());
+      });
+      expect(screen.getByRole('dialog')).toBeTruthy();
+
+      H.address = H.OTHER_EOA;
+      switchDirectHost.rerenderSame();
+      expect(switchDirectHost.getMountCounts()).toEqual({ mountCount: 1, unmountCount: 0 });
+
+      await act(async () => {
+        acceptComplianceDialog();
+        await switchDirectPromise;
+      });
+      await expect(switchDirectPromise).resolves.toBe('cancelled');
+      expect(H.runDirect).not.toHaveBeenCalled();
+      expect(H.providerRequest).not.toHaveBeenCalled();
+      expect(switchDirectHost.api.flow!.display).toBe('idle');
+      expect(switchDirectHost.api.flow!.active).toBe(false);
+      expect(switchDirectHost.api.flow!.context).toEqual(INITIAL_TX_CONTEXT);
+    });
+
+    it('aborts executeDirect and executeSession with cancelled if spec.deadline expires while ComplianceAckDialog is open', async () => {
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date('2027-01-02T12:00:00.000Z'));
+
+      // 1. executeDirect deadline expired
+      const directHost = mountTxCenter();
+      const shortDeadline = Math.floor(Date.now() / 1000) + 5;
+      let directPromise!: Promise<WriteOutcome>;
+      act(() => {
+        directPromise = directHost.api.flow!.executeDirect(makeSpec({ deadline: shortDeadline }));
+      });
+      expect(screen.getByRole('dialog')).toBeTruthy();
+
+      await act(async () => {
+        vi.advanceTimersByTime(10_000);
+      });
+      await act(async () => {
+        acceptComplianceDialog();
+        await directPromise;
+      });
+      await expect(directPromise).resolves.toBe('cancelled');
+      expect(H.runDirect).not.toHaveBeenCalled();
+      expect(H.providerRequest).not.toHaveBeenCalled();
+      expect(directHost.api.flow!.display).toBe('idle');
+      expect(directHost.api.flow!.active).toBe(false);
+      expect(directHost.api.flow!.context).toEqual(INITIAL_TX_CONTEXT);
+
+      // 2. executeSession deadline expired
+      cleanup();
+      window.localStorage.clear();
+      const sessionHost = mountTxCenter();
+      const shortDeadline2 = Math.floor(Date.now() / 1000) + 5;
+      let sessionPromise!: Promise<WriteOutcome>;
+      act(() => {
+        sessionPromise = sessionHost.api.flow!.executeSession(
+          makeSpec({ direct: undefined, deadline: shortDeadline2 }),
+        );
+      });
+      expect(screen.getByRole('dialog')).toBeTruthy();
+
+      await act(async () => {
+        vi.advanceTimersByTime(10_000);
+      });
+      await act(async () => {
+        acceptComplianceDialog();
+        await sessionPromise;
+      });
+      await expect(sessionPromise).resolves.toBe('cancelled');
+      expect(H.runSession).not.toHaveBeenCalled();
+      expect(H.runCalls).not.toHaveBeenCalled();
+      expect(H.providerRequest).not.toHaveBeenCalled();
+      expect(sessionHost.api.flow!.display).toBe('idle');
+      expect(sessionHost.api.flow!.active).toBe(false);
+      expect(sessionHost.api.flow!.context).toEqual(INITIAL_TX_CONTEXT);
     });
   });
 
