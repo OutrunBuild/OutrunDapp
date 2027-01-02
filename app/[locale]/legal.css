@@ -317,7 +317,6 @@
   border-radius: 0;
   background: var(--color-surface-inset);
   color: var(--color-text);
-  font-family: var(--font-data);
   font-size: var(--text-sm);
   text-decoration: none;
   transition:
@@ -348,7 +347,6 @@
   border-radius: 0;
   clip-path: var(--clip-chamfer-panel);
   background: var(--color-surface);
-  box-shadow: var(--shadow-raised);
 }
 
 .restricted-card__title {

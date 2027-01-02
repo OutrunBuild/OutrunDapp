@@ -154,7 +154,7 @@
 | 方面 | 契约 |
 |---|---|
 | 用途 | 全站所有链上写操作与客户端钱包签名（`useTxConfirm` / `useTxCenter`、`components/airdrop/`、`components/referral/use-referral-code.ts`）的唯一前置合规门控弹窗；由 `Web3Providers` 公共壳内挂载的 `ComplianceGateProvider` 单例托管，零 Privy/wagmi 依赖以维持懒加载钱包岛边界 |
-| 结构 | 复用 shadcn `Dialog` 与 `--clip-chamfer-panel` 切角（`.compliance-dialog`，宽 `min(32rem, 94vw)`、`--shadow-dialog`）；包含眉标 `.compliance-dialog__eyebrow`、标题 `.compliance-dialog__title`、引语 `.compliance-dialog__lead`、版本升级提示条 `.compliance-dialog__updated`（仅旧版本失效重弹时展示）、3 条高信号风险与辖区要点 `.compliance-dialog__list`、两项必选复选框 `.compliance-dialog__checks`（含指向 `/terms`、`/privacy`、`/risk` 的新标签链接）以及底部动作行 `.compliance-dialog__actions`（`Cancel` 次按钮 + 唯一黄主确认钮 `--accent-primary`） |
+| 结构 | 复用 shadcn `Dialog` 与 `--clip-chamfer-panel` 切角（`.compliance-dialog`，宽 `min(32rem, 94vw)`、`overscroll-behavior: contain`）；包含眉标 `.compliance-dialog__eyebrow`、标题 `.compliance-dialog__title`、引语 `.compliance-dialog__lead`、版本升级提示条 `.compliance-dialog__updated`（仅旧版本失效重弹时展示）、3 条高信号风险与辖区要点 `.compliance-dialog__list`、两项必选复选框 `.compliance-dialog__checks`（含指向 `/terms`、`/privacy`、`/risk` 的新标签链接）以及底部动作行 `.compliance-dialog__actions`（`Cancel` 次按钮 + 唯一黄主确认钮 `--accent-primary`） |
 | 状态机 | 纯 reducer `lib/compliance/ack-machine.ts` 驱动 `state.compliance.unaccepted` → `state.compliance.prompting` → `state.compliance.accepted`；未同时勾选两项必选复选框时主按钮禁用且 reducer 拒绝转移；并发触发复用同一待决 Promise 不叠窗；条款版本号 `LEGAL_TERMS_VERSION` 升级后自动回落重弹；取消关闭回到 `state.compliance.unaccepted` 并保留调用方表单草稿 |
 | 持久化 | `lib/compliance/legal-ack.ts` 读写 `localStorage` 键 `outrun:legal-ack:v1`（仅存版本号与时间戳，不含钱包地址或 PII）；弹窗前重读一次以支持多标签同步；隐私模式或存储不可用时降级为当前页面会话内存保活 |
 | 校验 | `useTxConfirm().request()` 在确认放行后复检 spec 过期与实时钱包连接状态，避免确认期间报价失效或断连继续广播；覆盖测试见 `tests/unit/compliance-write-gate.test.ts`（`req.compliance.write-gate`） |

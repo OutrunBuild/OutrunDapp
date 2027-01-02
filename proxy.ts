@@ -187,6 +187,8 @@ function localeRouting(request: NextRequest, requestHeaders: Headers, csp: strin
 
   // Evaluate geo-blocking before the '/' zh-cookie redirect so blocked visitors receive HTTP 451
   // directly (preserving zh x-locale when OUTRUN_LOCALE=zh) instead of a 307 redirect.
+  // Unconditional overwrite: a client-preset x-locale must not impersonate the internal first-hop signal (internal
+  // rewrite targets are always /en/** and never re-enter this branch; first-hop zh protection is the /en branch guard above).
   const isRootZhCookie = pathname === '/' && request.cookies.get(LOCALE_COOKIE)?.value === 'zh';
   requestHeaders.set('x-locale', isRootZhCookie ? 'zh' : 'en');
   const geo = evaluateGeoAccess({ headers: request.headers, pathname, isApi: false });
@@ -206,8 +208,6 @@ function localeRouting(request: NextRequest, requestHeaders: Headers, csp: strin
   }
 
   // All other page paths = English content: internally rewritten to /en/**, the URL bar stays prefix-less.
-  // Unconditional overwrite: a client-preset x-locale must not impersonate the internal first-hop signal (internal
-  // rewrite targets are always /en/** and never re-enter this branch; first-hop zh protection is the /en branch guard above).
   const target = new URL(`/en${pathname === '/' ? '' : pathname}${search}`, request.url);
   // Same as the /zh branch: request headers are not forwarded as response headers, so the rewrite
   // response must set the CSP explicitly or the prefix-less pages (the canonical entry) ship with none.

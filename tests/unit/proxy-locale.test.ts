@@ -34,6 +34,14 @@ function forwardedLocale(res: Response): string | null {
 }
 
 describe('proxy x-locale (URL prefix is the single source of truth for locale)', () => {
+  beforeEach(() => {
+    vi.stubEnv('COMPLIANCE_GEO_BLOCK_ENABLED', '');
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
   it('no prefix: client-preset x-locale: zh is overwritten to en (forgery surface sealed)', () => {
     const res = proxy(requestFor('/', { 'x-locale': 'zh' }));
     expect(res.headers.get('x-middleware-rewrite')).toContain('/en');
@@ -87,6 +95,7 @@ describe('proxy x-locale (URL prefix is the single source of truth for locale)',
 describe('proxy CSP/nonce/cookie branches (per-request nonce security surface)', () => {
   beforeEach(() => {
     vi.stubEnv('NODE_ENV', 'test');
+    vi.stubEnv('COMPLIANCE_GEO_BLOCK_ENABLED', '');
   });
 
   afterEach(() => {
@@ -154,6 +163,14 @@ describe('proxy CSP/nonce/cookie branches (per-request nonce security surface)',
 });
 
 describe('proxy matcher boundary', () => {
+  beforeEach(() => {
+    vi.stubEnv('COMPLIANCE_GEO_BLOCK_ENABLED', '');
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
   it('runs on page documents and /api (pre-nonce geo fast-path) while skipping the CSP collector and static assets', () => {
     for (const path of [
       '/',

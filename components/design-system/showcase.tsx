@@ -8,6 +8,7 @@ import { OutrunShell } from '../global/app-shell'
 import { getCopy } from '../global/copy'
 import { localePath } from '../global/routes'
 import { ProgressMeter, SectionHeading, StageBadge } from '../global/signal-ui'
+import { ComplianceAckSpecimen } from './compliance-ack-specimen'
 import { TxActivitySpecimen } from './tx-activity-specimen'
 
 const STAGES: readonly VerseStage[] = ['genesis', 'locked', 'unlocked', 'refund']
@@ -52,6 +53,11 @@ const COPY = {
     emptyBody: '空态也要给出下一步。',
     activity: '账户与最近交易',
     activityDesc: '顶栏在途指示、菜单实时徽章与账户弹窗内嵌台账。',
+    compliance: '写前合规确认',
+    complianceDesc: '全局链上写操作与签名门控弹窗：未勾选禁用、双勾选启用与版本升级重弹态。',
+    complianceUnchecked: '打开（未勾选）',
+    complianceReady: '打开（已勾选）',
+    complianceUpdated: '打开（版本更新）',
     back: '回到 Explore',
     guide: '规范入口：docs/design-system/README.md',
     progress: '创世进度',
@@ -78,6 +84,11 @@ const COPY = {
     emptyBody: 'Even empty states offer a next step.',
     activity: 'Account and recent activity',
     activityDesc: 'Topbar pending indicator, menu live badge, and embedded account ledger.',
+    compliance: 'Pre-write compliance gate',
+    complianceDesc: 'Global acknowledgement dialog for writes and signatures: disabled, ready, and updated-version notice states.',
+    complianceUnchecked: 'Open (unchecked)',
+    complianceReady: 'Open (both checked)',
+    complianceUpdated: 'Open (updated notice)',
     back: 'Back to Explore',
     guide: 'Spec entry: docs/design-system/README.md',
     progress: 'Genesis progress',
@@ -224,6 +235,18 @@ export function DesignSystemShowcase({ locale }: { locale: Locale }) {
       <section className="ds-section" aria-labelledby="ds-activity">
         <SectionHeading id="ds-activity" title={t.activity} description={t.activityDesc} />
         <TxActivitySpecimen locale={locale} />
+      </section>
+
+      <section className="ds-section" aria-labelledby="ds-compliance">
+        <SectionHeading id="ds-compliance" title={t.compliance} description={t.complianceDesc} />
+        <ComplianceAckSpecimen
+          locale={locale}
+          labels={{
+            unchecked: t.complianceUnchecked,
+            ready: t.complianceReady,
+            updated: t.complianceUpdated,
+          }}
+        />
       </section>
 
       <p className="ds-guide">{t.guide}</p>

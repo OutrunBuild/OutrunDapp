@@ -193,14 +193,20 @@ export function useReferralCode(
         return;
       }
 
-      const provider = getActiveEip1193Provider();
-      if (!provider) {
+      if (!getActiveEip1193Provider()) {
         setState({ status: 'error', code: 'unavailable', retryable: true });
         return;
       }
 
       if (!(await compliance.ensureAccepted())) return;
       if (unmountedRef.current || activeKeyRef.current !== key) return;
+
+      // Re-read after the compliance modal settles so a provider swap or disconnect cannot leave a stale handle.
+      const provider = getActiveEip1193Provider();
+      if (!provider) {
+        setState({ status: 'error', code: 'unavailable', retryable: true });
+        return;
+      }
 
       setState({ status: 'signing' });
       let chainId: number;

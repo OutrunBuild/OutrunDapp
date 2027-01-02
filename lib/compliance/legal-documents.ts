@@ -166,7 +166,7 @@ const DOCUMENTS: Record<Locale, Record<LegalDocKind, LegalDocument>> = {
               '). When the terms version changes, the Interface will require you to review and confirm the updated Terms before executing new on-chain write or signature actions.',
             'Official project maintenance and compliance contact information is published at ' +
               LEGAL_CONTACT_URL +
-              ' and, when configured, through the legal contact email shown in the document header.',
+              ' and, when configured, through the legal contact email shown in the document footer.',
           ],
         },
       ],
@@ -196,14 +196,14 @@ const DOCUMENTS: Record<Locale, Record<LegalDocKind, LegalDocument>> = {
           id: 'data-and-processors',
           heading: '2. Categories of Data Processed & Third-Party Processors',
           paragraphs: [
-            'Operating a modern Web3 web interface involves specific infrastructure providers and strictly necessary browser or server storage. The table of active components below reflects our actual technical stack:',
+            'Operating a modern Web3 web interface involves specific infrastructure providers and strictly necessary browser or server storage. The list of active components below reflects our actual technical stack:',
           ],
           bullets: [
             'Privy (authentication and embedded wallet SDK) and Google / X OAuth: if you choose social login or an embedded wallet, Privy processes your authentication session, OAuth identity tokens, and embedded wallet lifecycle under Privy’s own privacy policy. Standard browser wallet connections do not invoke social OAuth.',
             'Cloudflare Turnstile & Edge Security: selected anti-abuse checks use Cloudflare Turnstile (challenges.cloudflare.com), and edge infrastructure evaluates request geography for sanctions and geo-compliance enforcement.',
             'Sentry & CSP Reporting (/csp-report): runtime error telemetry and Content Security Policy violation reports are sent to Sentry to diagnose defects and security anomalies. Our server-side /csp-report collector strips URL query parameters — such as OAuth codes or search terms — before forwarding reports.',
-            'Strictly Necessary Cookies: cookies are used solely for locale preference and session recovery hints. We do not set cross-site advertising or tracking cookies.',
-            'Browser localStorage (Functional Categories): local browser storage holds only functional state — wallet and session connection state, referral attribution records, omnichain transfer progress tracking, interface chain preferences, and your legal acknowledgment version and timestamp. It never stores private keys or real-name identity records.',
+            'Strictly Necessary Cookies: cookies are used solely for locale preference, session recovery hints, and the session-scoped connected public wallet address cookie (outrun_account) used for server-side account rendering. We do not set cross-site advertising or tracking cookies.',
+            'Browser localStorage (Functional Categories): local browser storage holds only functional state — wallet and session connection state, recent transaction activity history, referral attribution records, omnichain transfer progress tracking, interface chain preferences, and your legal acknowledgment version and timestamp. It never stores private keys or real-name identity records.',
             'App-Server IP Rate Limiting & Edge Logs: IP addresses and standard request headers are processed by edge/proxy infrastructure for network operations and geo-compliance, and by our application server on /api/airdrop/*, /api/upload/logo, and /api/referral/* for anti-abuse rate limiting with short rolling-window retention.',
             'Referral Short-Code Storage (Postgres): when you actively generate a referral short code via /api/referral/code, our server stores your public wallet address and assigned short code in Postgres so referral links can be resolved.',
             'Token Logo Public Storage (Cloudflare R2): images uploaded through /api/upload/logo are stored in Cloudflare R2 at a publicly accessible URL and written into on-chain registration metadata. Do not include any personal, private, or sensitive information in any Token Logo image.',
@@ -226,7 +226,7 @@ const DOCUMENTS: Record<Locale, Record<LegalDocKind, LegalDocument>> = {
             'Off-chain operational records are retained only as long as needed for their stated purpose: rate-limit counters expire automatically across short rolling windows, diagnostic logs follow provider retention limits, and Postgres referral mappings persist while referral routing remains active. Public R2 logos tied to on-chain metadata and on-chain records themselves cannot be erased from public blockchains.',
             'Depending on your jurisdiction (including under the GDPR or CCPA), you may have rights to request access to, correction of, or deletion of off-chain personal data under our direct control, subject to technical feasibility and immutable public-chain boundaries. To exercise these rights or ask privacy questions, reach us via ' +
               LEGAL_CONTACT_URL +
-              ' or the legal contact email listed in the document header when configured.',
+              ' or the legal contact email listed in the document footer when configured.',
           ],
         },
       ],
@@ -438,7 +438,7 @@ const DOCUMENTS: Record<Locale, Record<LegalDocKind, LegalDocument>> = {
               '）。当版本号变更时，本界面将在你发起新的链上写操作或签名操作前要求重新审阅并确认最新版本。',
             '官方维护与合规联系渠道发布于 ' +
               LEGAL_CONTACT_URL +
-              '，如页面页头已展示联系邮箱，亦可通过该邮箱与我们联系。',
+              '，如页面底部的联系区域已展示联系邮箱，亦可通过该邮箱与我们联系。',
           ],
         },
       ],
@@ -474,8 +474,8 @@ const DOCUMENTS: Record<Locale, Record<LegalDocKind, LegalDocument>> = {
             'Privy（身份认证与嵌入式钱包 SDK）及 Google / X OAuth：当你选择社交登录或嵌入式钱包时，由 Privy 负责认证会话、OAuth 身份令牌及嵌入式钱包生命周期管理，受 Privy 自身隐私政策管辖。使用普通浏览器钱包不会触发社交登录流程。',
             'Cloudflare Turnstile 与边缘安全防护：部分反滥用校验使用 Cloudflare Turnstile（challenges.cloudflare.com），边缘安全基础设施同时按地理合规策略评估请求来源地区。',
             'Sentry 与安全策略上报（/csp-report）：收集前端与服务端运行错误以及内容安全策略（CSP）违规报告，用于排查缺陷与安全异常。我们的 /csp-report 服务端收集器会在转发前强制剥离 URL Query 敏感参数（如 OAuth code 与搜索词）。',
-            '必需功能 Cookies：仅用于保存语言偏好与会话恢复提示，不设置任何跨站广告追踪 Cookie。',
-            '浏览器本地存储（localStorage，按功能类别列举）：仅保存前端运行所需的状态，包括会话与钱包连接状态、推荐归因记录、跨链转账进度跟踪、界面链偏好设置以及合规条款确认版本号与时间，不含私钥或实名身份信息。',
+            '必需功能 Cookies：仅用于保存语言偏好、会话恢复提示以及用于服务端账户视图渲染的会话级公开钱包地址 Cookie（outrun_account），不设置任何跨站广告追踪 Cookie。',
+            '浏览器本地存储（localStorage，按功能类别列举）：仅保存前端运行所需的状态，包括会话与钱包连接状态、近期交易活动记录、推荐归因记录、跨链转账进度跟踪、界面链偏好设置以及合规条款确认版本号与时间，不含私钥或实名身份信息。',
             '应用服务端 IP 限流与边缘日志：IP 地址与常规请求头既由边缘与反向代理基础设施按网络运维与地理合规策略处理，也会由本应用服务端在 /api/airdrop/*、/api/upload/logo、/api/referral/* 接口用于防滥用限流并作短期滑动窗口留存。',
             '推荐短码存储（Postgres）：当你主动通过 /api/referral/code 签发推荐短码时，服务端会将你的公开钱包地址与对应推荐短码持久化写入应用数据库（Postgres），用于解析推荐链接。',
             'Token Logo 公开存储（Cloudflare R2）：通过 /api/upload/logo 上传的图片将以公开可访问的 Cloudflare R2 URL 持久化保存，并写入链上注册元数据。请勿在 Logo 图片中包含任何个人身份或敏感信息。',
@@ -498,7 +498,7 @@ const DOCUMENTS: Record<Locale, Record<LegalDocKind, LegalDocument>> = {
             '链下运维数据仅在实现既定功能所需的期限内留存：限流计数在短期滑动窗口结束后自动过期，运行错误日志遵循第三方服务留存周期，Postgres 推荐短码映射在推荐解析服务存续期间保留。已关联链上元数据的公开 R2 图片以及区块链账本记录本身无法从公链中删除。',
             '根据你所在司法辖区的适用法律（包括 GDPR 或 CCPA），你可能有权就我们直接控制的链下个人数据申请访问、更正或删除，但须受技术可行性与不可变公链边界的限制。如需行使上述权利或咨询隐私事宜，请通过 ' +
               LEGAL_CONTACT_URL +
-              ' 或页头展示的合规联系邮箱（如已配置）与我们联系。',
+              ' 或页面底部的联系区域展示的合规联系邮箱（如已配置）与我们联系。',
           ],
         },
       ],

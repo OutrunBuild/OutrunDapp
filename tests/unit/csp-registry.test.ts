@@ -93,6 +93,7 @@ describe('CSP origin registry scope', () => {
   // script-src, and vitest only defaults NODE_ENV to 'test' when the shell has not exported it.
   beforeEach(() => {
     vi.stubEnv('NODE_ENV', 'test');
+    vi.stubEnv('COMPLIANCE_GEO_BLOCK_ENABLED', '');
   });
 
   afterEach(() => {

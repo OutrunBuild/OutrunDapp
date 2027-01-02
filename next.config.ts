@@ -67,9 +67,11 @@ const nextConfig: NextConfig = {
     unoptimized: true,
   },
   async headers() {
-    // Page CSP is built per request in proxy.ts. API and collector paths bypass the proxy, so a
-    // static fail-closed policy is attached below: JSON responses ignore it, while an accidental
-    // HTML response cannot execute scripts or load subresources.
+    // Page CSP is built per request in proxy.ts. /csp-report bypasses the proxy and /api enters
+    // proxy.ts only for the pre-nonce geo fast-path (allowed requests return NextResponse.next()
+    // without a page CSP), so both still rely on the static fail-closed API_FALLBACK_CSP attached
+    // below: JSON responses ignore it, while an accidental HTML response cannot execute scripts
+    // or load subresources.
     return [
       {
         source: '/(.*)',

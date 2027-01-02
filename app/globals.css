@@ -480,6 +480,7 @@ div > .wallet-select__note:last-child {
   color: var(--or-cyan);
   text-decoration: underline;
   text-underline-offset: var(--space-1);
+  white-space: nowrap;
   transition: color var(--motion-fast) var(--ease-out);
 }
 
@@ -495,12 +496,12 @@ div > .wallet-select__note:last-child {
   max-inline-size: 32rem;
   max-block-size: 90dvh;
   overflow-y: auto;
+  overscroll-behavior: contain;
   padding: var(--space-5);
   border: 1px solid var(--color-border-strong);
   clip-path: var(--clip-chamfer-panel);
   background: var(--color-surface);
   color: var(--color-text);
-  box-shadow: var(--shadow-dialog);
 }
 
 .compliance-dialog__eyebrow {
@@ -511,6 +512,10 @@ div > .wallet-select__note:last-child {
   letter-spacing: var(--label-tracking);
   text-transform: uppercase;
   color: var(--color-text-tertiary);
+}
+
+.compliance-dialog__eyebrow [data-numeric] {
+  text-transform: none;
 }
 
 .compliance-dialog__title {
@@ -584,6 +589,7 @@ div > .wallet-select__note:last-child {
   color: var(--or-cyan);
   text-decoration: underline;
   text-underline-offset: var(--space-1);
+  white-space: nowrap;
 }
 
 .compliance-dialog__link:hover {
