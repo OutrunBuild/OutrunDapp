@@ -5,6 +5,7 @@ import { Compass, Droplets, Gift, Home, PieChart, Users } from 'lucide-react'
 
 import { ChainSelectorDialog } from './chain-selector-dialog'
 
+import { LEGAL_PATHS } from '@/lib/compliance/legal-config'
 import { getChains, getConnectedAccount, type Locale, type ChainInfo } from '@/lib/data/site-data'
 import { hasEnvironmentCapability } from '@/lib/web3/environment'
 
@@ -162,6 +163,11 @@ function ProductSidebar({
           <PortfolioNavFallback locale={locale} current={current} />
         ) : null}
       </nav>
+      <nav className="product-sidebar__legal" aria-label={copy.common.legalNavLabel}>
+        <Link href={localePath(locale, LEGAL_PATHS.terms)}>{copy.common.termsShort}</Link>
+        <Link href={localePath(locale, LEGAL_PATHS.privacy)}>{copy.common.privacyShort}</Link>
+        <Link href={localePath(locale, LEGAL_PATHS.risk)}>{copy.common.riskShort}</Link>
+      </nav>
     </aside>
   )
 }
@@ -254,6 +260,11 @@ export async function OutrunShell({
           </div>
         </header>
         <main className="product-main" id="main-content">{children}</main>
+        <footer className="product-legal-bar" aria-label={copy.common.legalNavLabel}>
+          <Link href={localePath(locale, LEGAL_PATHS.terms)}>{copy.common.termsShort}</Link>
+          <Link href={localePath(locale, LEGAL_PATHS.privacy)}>{copy.common.privacyShort}</Link>
+          <Link href={localePath(locale, LEGAL_PATHS.risk)}>{copy.common.riskShort}</Link>
+        </footer>
       </div>
       <MobileNavigation locale={locale} current={current} portfolioReachable={portfolioReachable} />
     </div>

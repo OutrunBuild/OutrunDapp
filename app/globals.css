@@ -466,6 +466,27 @@ div > .wallet-select__note:last-child {
   outline-offset: 2px;
 }
 
+.login__legal {
+  margin: var(--space-3) 0 0;
+  padding-block-start: var(--space-3);
+  border-block-start: 1px solid var(--color-border);
+  color: var(--color-text-tertiary);
+  font-size: var(--text-xs);
+  line-height: 1.55;
+  text-align: center;
+}
+
+.login__legal a {
+  color: var(--or-cyan);
+  text-decoration: underline;
+  text-underline-offset: var(--space-1);
+  transition: color var(--motion-fast) var(--ease-out);
+}
+
+.login__legal a:hover {
+  color: var(--accent-primary);
+}
+
 /* Pre-write compliance acknowledgement dialog (shared global gate) */
 .compliance-dialog {
   display: grid;
@@ -1796,6 +1817,29 @@ div > .wallet-select__note:last-child {
   color: var(--color-text);
 }
 
+.product-sidebar__legal {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
+  margin-block-start: auto;
+  padding-block-start: var(--space-3);
+  padding-inline: var(--space-2);
+  border-block-start: 1px solid var(--color-border);
+  font-family: var(--font-data);
+  font-size: var(--text-xs);
+  color: var(--color-text-tertiary);
+}
+
+.product-sidebar__legal a {
+  color: inherit;
+  text-decoration: none;
+  transition: color var(--motion-fast) var(--ease-out);
+}
+
+.product-sidebar__legal a:hover {
+  color: var(--or-cyan);
+}
+
 .product-canvas {
   min-inline-size: 0;
   min-block-size: 100dvh;
@@ -1886,7 +1930,8 @@ div > .wallet-select__note:last-child {
 }
 
 .mobile-brand,
-.mobile-navigation {
+.mobile-navigation,
+.product-legal-bar {
   display: none;
 }
 
@@ -4840,8 +4885,39 @@ div > .wallet-select__note:last-child {
     inline-size: calc(var(--control-height) * 4 - var(--space-2));
   }
 
+  .product-canvas {
+    display: flex;
+    flex-direction: column;
+  }
+
   .product-main {
-    padding: var(--space-4) var(--space-3) calc(var(--space-8) + var(--space-5));
+    flex: 1 0 auto;
+    inline-size: 100%;
+    padding: var(--space-4) var(--space-3) var(--space-5);
+  }
+
+  .product-legal-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-2) var(--space-4);
+    padding: var(--space-4) var(--space-3)
+      calc(var(--space-8) + var(--space-5) + env(safe-area-inset-bottom));
+    border-block-start: 1px solid var(--color-border);
+    font-family: var(--font-data);
+    font-size: var(--text-xs);
+    color: var(--color-text-tertiary);
+  }
+
+  .product-legal-bar a {
+    color: inherit;
+    text-decoration: none;
+    transition: color var(--motion-fast) var(--ease-out);
+  }
+
+  .product-legal-bar a:hover {
+    color: var(--or-cyan);
   }
 
   .mobile-navigation {
