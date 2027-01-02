@@ -29,7 +29,12 @@ const isEmoji = (c) =>
   (c >= 0x1f000 && c <= 0x1faff) || (c >= 0x2600 && c <= 0x26ff) || c === 0xfe0f || c === 0x200d;
 
 function collectProjectText() {
-  const files = [path.join(ROOT, 'components/global/copy.ts')];
+  const files = [
+    path.join(ROOT, 'components/global/copy.ts'),
+    // Reason: long-form bilingual legal documents stay out of copy.ts to avoid bloating client JS
+    // bundles while still needing full CJK font subset coverage.
+    path.join(ROOT, 'lib/compliance/legal-documents.ts'),
+  ];
   return files.map((f) => readFileSync(f, 'utf8'));
 }
 

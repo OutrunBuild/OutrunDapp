@@ -524,14 +524,14 @@ describe('contract gates (design bare values / contrast / design docs / architec
   });
   it('check-copy-punctuation: no semicolons or straight apostrophes in user-visible copy', () => {
     // copy-and-i18n.md §2 bans semicolons in en and zh copy and the straight apostrophe in
-    // copy; the gate scans the dictionary and the showcase label table so neither rule can
-    // drift back through a new string. The scanned-count floor keeps a broken walk from
-    // passing vacuously.
+    // copy; the gate scans the dictionary, legal documents, and the showcase label table so
+    // neither rule can drift back through a new string. The scanned-count floor keeps a broken
+    // walk from passing vacuously.
     const output = run('check-copy-punctuation.mjs');
     expect(output).toContain('0 hits');
     const scanned = /scanned (\d+) files \/ (\d+) string literals/.exec(output);
     expect(scanned).not.toBeNull();
-    expect(Number(scanned?.[1])).toBe(2);
+    expect(Number(scanned?.[1])).toBe(3);
     expect(Number(scanned?.[2])).toBeGreaterThan(1000);
   });
   it('check-copy-punctuation: the self-test fails every smuggled form and passes the legitimate ones', () => {

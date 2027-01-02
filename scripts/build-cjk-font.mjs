@@ -33,6 +33,9 @@ import { pathToFileURL } from 'node:url';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const COPY_FILE = path.join(ROOT, 'components/global/copy.ts');
+// Reason: long-form bilingual legal documents stay out of copy.ts to avoid bloating client JS
+// bundles while still needing full CJK font subset coverage.
+const LEGAL_DOCS_FILE = path.join(ROOT, 'lib/compliance/legal-documents.ts');
 const OUT_DIR = path.join(ROOT, 'public/fonts');
 const CHARS_JSON = path.join(OUT_DIR, 'noto-sc-subset-chars.json');
 const TS_OUT = path.join(ROOT, 'components/design-system/cjk-subset.ts');
@@ -74,7 +77,9 @@ export function extractCharset(text) {
 
 function collectProjectCharset() {
   const chars = new Set();
-  for (const ch of extractCharset(readFileSync(COPY_FILE, 'utf8'))) chars.add(ch);
+  for (const file of [COPY_FILE, LEGAL_DOCS_FILE]) {
+    for (const ch of extractCharset(readFileSync(file, 'utf8'))) chars.add(ch);
+  }
   // ASCII fallback: for the rare mixed CJK/Latin cases that cannot reach Plex
   // (+~6KB, in exchange for zero risk from stack-order changes)
   for (let c = 0x20; c <= 0x7e; c += 1) chars.add(String.fromCodePoint(c));
