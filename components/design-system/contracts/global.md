@@ -149,7 +149,7 @@
 | 测试 | `tests/unit/web3/lz-arrival.test.ts`、`tests/unit/web3/cross-chain-transfer-journal.test.ts`、`tests/unit/cross-chain-transfers.test.ts`(+`-ssr`)、`tests/unit/transfer-status-dialog.test.ts`、`tests/unit/transfer-window-host.test.ts`、`tests/unit/cross-chain-status-button.test.ts`、`tests/unit/in-transit-total.test.ts` |
 | 注册 | `docs/design-system/components.md`（KPI 状态带、总资产 hero、新行）、`state-matrix.md` state.transaction.source-confirmed 与 `/portfolio`、`docs/page-briefs/portfolio.md` ②、`docs/page-briefs/global-interactions.md` surface.message-details |
 
-## 49. ComplianceAckDialog（合规确认弹窗 · 全局写前门控）
+## 50. ComplianceAckDialog（合规确认弹窗 · 全局写前门控）
 
 | 方面 | 契约 |
 |---|---|
