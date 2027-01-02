@@ -1,3 +1,4 @@
+import { checkApiGeoBlock } from '@/lib/compliance/api-geo-guard';
 import { refreshVerseAfterWrite } from '@/lib/data/write-refresh';
 import { activeChainIds } from '@/lib/web3/environment';
 import { parseVerseIdParam } from '@/lib/web3/verse-id';
@@ -63,6 +64,8 @@ function badRequest(message: string) {
 }
 
 export async function POST(request: Request) {
+  const geoBlocked = checkApiGeoBlock(request);
+  if (geoBlocked) return geoBlocked;
   let body: unknown;
   try {
     body = await request.json();

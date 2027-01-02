@@ -16,7 +16,7 @@
 
 | 组件 | 职责 | 实现锚点 |
 |---|---|---|
-| SiteFooter | 品牌字标+一句话陈述；Protocol 组（发现页链接、#engines、#lifecycle 锚点）；Resources 组（OutrunBook 文档、GitHub 外链）；社交位（仅 GitHub 真链；X/Discord/Telegram 官方账号未确定，未确定前不上线）；© 2026+tagline | `home-page.tsx` SiteFooter |
+| SiteFooter | 品牌字标+一句话陈述；Protocol 组（发现页链接、#engines、#lifecycle 锚点）；Resources 组（OutrunBook 文档、GitHub 外链）；Legal 组（`/terms`、`/privacy`、`/risk` 法律文档链接）；社交位（仅 GitHub 真链；X/Discord/Telegram 官方账号未确定，未确定前不上线）；© 2026+tagline | `home-page.tsx` SiteFooter |
 | Hero 定位区 | 标题（lead+accent 两段式，accent 多行折行渲染、句号单独着色）+副文案+主 CTA（→`/memeverse/explore`） | `.home-hero` |
 | 证据带（proof band） | 3 个数字：协议内 uAsset 供给（TVL=各链各 uAsset totalSupply×当前美元价求和，含钱包余额；当前缺两项：池内 memecoin/POL 库存、国库非 uAsset 白名单资产；$ 缩写格式）、已部署经济体数（派生索引 `COUNT(DISTINCT verse_id)`，Graph 回退）、累计参与地址数（各链 ProtocolStats distinct 计数相加）；`data-numeric` 数字语义 | `.home-proof-band`；实现锚点分槽：TVL=`formatMarketCap`、已部署经济体数=原值、参与人数=`formatCount` |
 | 引擎卡带（#engines） | 三引擎卡（title/description/note 三层：断言句+好处+机制注脚）；公平发射口径=供应全部在池内、无池外份额、三种参与同一套规则、未达标全额退款 | `.home-engine-strip`/`.home-engine` |

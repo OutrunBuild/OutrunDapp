@@ -34,6 +34,14 @@ function forwardedLocale(res: Response): string | null {
 }
 
 describe('proxy x-locale (URL prefix is the single source of truth for locale)', () => {
+  beforeEach(() => {
+    vi.stubEnv('COMPLIANCE_GEO_BLOCK_ENABLED', '');
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
   it('no prefix: client-preset x-locale: zh is overwritten to en (forgery surface sealed)', () => {
     const res = proxy(requestFor('/', { 'x-locale': 'zh' }));
     expect(res.headers.get('x-middleware-rewrite')).toContain('/en');
@@ -87,6 +95,7 @@ describe('proxy x-locale (URL prefix is the single source of truth for locale)',
 describe('proxy CSP/nonce/cookie branches (per-request nonce security surface)', () => {
   beforeEach(() => {
     vi.stubEnv('NODE_ENV', 'test');
+    vi.stubEnv('COMPLIANCE_GEO_BLOCK_ENABLED', '');
   });
 
   afterEach(() => {
@@ -154,8 +163,27 @@ describe('proxy CSP/nonce/cookie branches (per-request nonce security surface)',
 });
 
 describe('proxy matcher boundary', () => {
-  it('runs on page documents but skips JSON APIs, the CSP collector, and static image assets', () => {
-    for (const path of ['/', '/airdrop', '/zh/airdrop', '/apiary', '/csp-reporting']) {
+  beforeEach(() => {
+    vi.stubEnv('COMPLIANCE_GEO_BLOCK_ENABLED', '');
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it('runs on page documents and alias-prone paths while skipping exact static assets, the CSP collector, and API routes', () => {
+    for (const path of [
+      '/',
+      '/airdrop',
+      '/zh/airdrop',
+      '/apiary',
+      '/csp-reporting',
+      // Prefix/extension alias attempts must stay inside the proxy so geo-blocking, nonce CSP,
+      // and x-compliance-restricted sanitization always run.
+      '/fonts/portfolio',
+      '/csp-report/portfolio',
+      '/x.svg',
+    ]) {
       expect(proxyMatcher.test(path), path).toBe(true);
     }
     for (const path of [
@@ -164,10 +192,14 @@ describe('proxy matcher boundary', () => {
       '/api/verses/1/2/candles',
       '/csp-report',
       '/csp-report/',
+      '/fonts/noto-sc-subset.da7acb4d.woff2',
+      '/fonts/noto-sc-subset-chars.json',
       '/brand/BRAND-01-wordmark-transparent-160.webp',
       '/brand/favicon.svg',
       '/brand/favicon.ico',
       '/tokens/susds.png',
+      '/verses/verse-001.svg',
+      '/login/x.svg',
     ]) {
       expect(proxyMatcher.test(path), path).toBe(false);
     }

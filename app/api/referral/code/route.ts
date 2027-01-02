@@ -5,6 +5,7 @@ import {
   checkAirdropRateLimitPairAsync,
   positiveIntFromEnv,
 } from '@/lib/airdrop/rate-limit';
+import { checkApiGeoBlock } from '@/lib/compliance/api-geo-guard';
 import { resolveAirdropCallerKey, resolveAirdropRequestId } from '@/lib/airdrop/route';
 import {
   createAccountReferralCode,
@@ -106,6 +107,8 @@ async function enforceReferralRateLimit(
 }
 
 export async function GET(request: Request) {
+  const geoBlocked = checkApiGeoBlock(request);
+  if (geoBlocked) return geoBlocked;
   const requestId = resolveAirdropRequestId(request);
   const clientIp = resolveAirdropCallerKey(request);
   try {
@@ -134,6 +137,8 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
+  const geoBlocked = checkApiGeoBlock(request);
+  if (geoBlocked) return geoBlocked;
   const requestId = resolveAirdropRequestId(request);
   const clientIp = resolveAirdropCallerKey(request);
   try {

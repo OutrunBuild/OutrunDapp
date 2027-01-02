@@ -25,6 +25,9 @@ const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 // the rest of the file is blanked before the scan and never reaches the template check.
 const COPY_FILES = [
   { path: 'components/global/copy.ts', copyTable: false },
+  // Reason: long-form bilingual legal documents stay out of copy.ts to avoid bloating client JS
+  // bundles while still obeying the same semicolon and typographic-apostrophe copy rules.
+  { path: 'lib/compliance/legal-documents.ts', copyTable: false },
   { path: 'components/design-system/showcase.tsx', copyTable: true },
 ];
 const STRING_RE = /'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"/g;

@@ -233,30 +233,30 @@ export function ParticipationClaimDialog({
             if (!cancelled && outcome === 'confirmed') onSuccess()
           },
         }
-        if (legs.length === 1) {
-          await confirm.request(
-            {
-              expectedChainId: session.chainId,
-              batchCallData: legs[0].callData,
-              direct: { to: legs[0].target, data: legs[0].callData },
-              ...base,
-            },
-            options,
-          )
-        } else {
-          // Multi-lane LP-fee claims ride the kernel batch (hook-only legs, no Router
-          // session guards — claim-center 同机制)
-          await confirm.request(
-            {
-              kernel: session.kernel,
-              expectedChainId: session.chainId,
-              batchCallData: encodeKernelExecute(legs),
-              calls: legs,
-              ...base,
-            },
-            options,
-          )
-        }
+        const outcome =
+          legs.length === 1
+            ? await confirm.request(
+                {
+                  expectedChainId: session.chainId,
+                  batchCallData: legs[0].callData,
+                  direct: { to: legs[0].target, data: legs[0].callData },
+                  ...base,
+                },
+                options,
+              )
+            : // Multi-lane LP-fee claims ride the kernel batch (hook-only legs, no Router
+              // session guards — claim-center 同机制)
+              await confirm.request(
+                {
+                  kernel: session.kernel,
+                  expectedChainId: session.chainId,
+                  batchCallData: encodeKernelExecute(legs),
+                  calls: legs,
+                  ...base,
+                },
+                options,
+              )
+        if (outcome === 'cancelled' && !cancelled) onDismiss()
       } catch {
         if (!cancelled) setResolveFailed(true)
       } finally {

@@ -1,7 +1,9 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { getAddress, type Hex } from 'viem';
+
+import { useComplianceGate } from '@/components/compliance/compliance-gate-provider';
 
 import {
   REFERRAL_CREATE_ACTION,
@@ -117,8 +119,19 @@ export function useReferralCode(
   address: string | null | undefined,
   options?: { ensureAllowedChain?: (chainId: number) => Promise<boolean> },
 ): UseReferralCodeResult {
+  const compliance = useComplianceGate();
   const normalized = parseReferrerParam(address);
   const cacheKey = normalized ? normalized.toLowerCase() : null;
+  const activeKeyRef = useRef(cacheKey);
+  activeKeyRef.current = cacheKey;
+  const unmountedRef = useRef(false);
+
+  useEffect(() => {
+    unmountedRef.current = false;
+    return () => {
+      unmountedRef.current = true;
+    };
+  }, []);
 
   const [state, setState] = useState<ReferralCodeState>(() =>
     cacheKey ? stateFromCache(accountCodeCache.get(cacheKey)) : { status: 'unavailable' },
@@ -180,6 +193,15 @@ export function useReferralCode(
         return;
       }
 
+      if (!getActiveEip1193Provider()) {
+        setState({ status: 'error', code: 'unavailable', retryable: true });
+        return;
+      }
+
+      if (!(await compliance.ensureAccepted())) return;
+      if (unmountedRef.current || activeKeyRef.current !== key) return;
+
+      // Re-read after the compliance modal settles so a provider swap or disconnect cannot leave a stale handle.
       const provider = getActiveEip1193Provider();
       if (!provider) {
         setState({ status: 'error', code: 'unavailable', retryable: true });
@@ -271,7 +293,7 @@ export function useReferralCode(
     } finally {
       creatingKeys.delete(key)
     }
-  }, [normalized, cacheKey, options]);
+  }, [normalized, cacheKey, compliance, options]);
 
   return {
     state,

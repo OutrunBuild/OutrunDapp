@@ -22,7 +22,12 @@ const args = new Set(argv.slice(2));
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 
 const SCAN_DIRS = ['components', 'app', 'lib'];
-const EXCLUDED_FILES = new Set(['components/global/copy.ts']);
+const EXCLUDED_FILES = new Set([
+  'components/global/copy.ts',
+  // Reason: long-form bilingual legal documents stay out of copy.ts to avoid bloating client JS
+  // bundles while still being covered by the CJK font-subset corpus.
+  'lib/compliance/legal-documents.ts',
+]);
 const EXCLUDED_NAME_PARTS = ['.test.', '.stories.', '.d.ts'];
 // design-system/ is the universal layer: the showcase page's zh/en label tables are its own
 // display data, not product copy (same carve-out class as the generic ui/ layer exemption)

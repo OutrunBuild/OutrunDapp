@@ -1,3 +1,4 @@
+import { checkApiGeoBlock } from '@/lib/compliance/api-geo-guard';
 import { loadVerseTabData } from '@/lib/data/verse-tab-load';
 
 // Hidden trading-desk panels load through this JSON route instead of a bound Server Action:
@@ -9,6 +10,8 @@ import { loadVerseTabData } from '@/lib/data/verse-tab-load';
 export const dynamic = 'force-dynamic';
 
 export async function GET(request: Request) {
+  const geoBlocked = checkApiGeoBlock(request);
+  if (geoBlocked) return geoBlocked;
   const params = new URL(request.url).searchParams;
   const chain = params.get('chain');
   const data = await loadVerseTabData(

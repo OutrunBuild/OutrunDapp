@@ -3,6 +3,7 @@ import { Fragment } from 'react'
 import { ArrowRight, ExternalLink } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
+import { LEGAL_PATHS } from '@/lib/compliance/legal-config'
 import { GitHubIcon } from '../global/brand-icons'
 import { getDisplayAccount, getHomeMetrics, type Locale } from '@/lib/data/site-data'
 
@@ -53,6 +54,13 @@ function SiteFooter({ locale }: { locale: Locale }) {
             {copy.home.linkGithub}
             <ExternalLink aria-hidden="true" />
           </a>
+        </nav>
+
+        <nav className="site-footer__group" aria-labelledby="footer-legal-title">
+          <h2 id="footer-legal-title">{copy.home.footerLegalLabel}</h2>
+          <Link href={localePath(locale, LEGAL_PATHS.terms)}>{copy.common.terms}</Link>
+          <Link href={localePath(locale, LEGAL_PATHS.privacy)}>{copy.common.privacy}</Link>
+          <Link href={localePath(locale, LEGAL_PATHS.risk)}>{copy.common.risk}</Link>
         </nav>
       </div>
 

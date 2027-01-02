@@ -13,6 +13,7 @@ import {
 } from '@privy-io/react-auth';
 import { useSetActiveWallet } from '@privy-io/wagmi';
 
+import { LEGAL_PATHS } from '@/lib/compliance/legal-config';
 import type { Locale } from '@/lib/data/site-data';
 import { isWeb3Configured } from '@/lib/web3/active-provider';
 import {
@@ -31,6 +32,7 @@ import { isDisconnecting, releaseDisconnectStorage } from '@/lib/web3/disconnect
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import { BrandWordmark } from './brand-wordmark';
 import { getCopy } from './copy';
+import { localePath } from './routes';
 import type { PrivyAvailability } from '@/lib/web3/privy-availability';
 import { usePrivyAvailability } from './use-privy-availability';
 import { useWalletSelectorOpen } from './wallet-selector-state';
@@ -107,7 +109,8 @@ function ConfiguredSelectorDialog({
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
-  const copy = getCopy(locale).wallet;
+  const allCopy = getCopy(locale);
+  const copy = allCopy.wallet;
   const availability = usePrivyAvailability();
   // A click before the SDK settles keeps the header's loading silhouette until
   // the dialog can open with real rows instead of an empty shell.
@@ -119,13 +122,40 @@ function ConfiguredSelectorDialog({
           <BrandWordmark
             className="login__wordmark"
             sizes="160px"
-            alt={getCopy(locale).common.brandOutrun}
+            alt={allCopy.common.brandOutrun}
           />
           <DialogTitle className="login__tagline">{copy.select.tagline}</DialogTitle>
         </div>
         {/* Connected state lives in the AccountMenu dropdown now; the dialog
             only serves the Login flow. */}
         <LoginView locale={locale} availability={availability} onDone={() => onOpenChange(false)} />
+        <p className="login__legal">
+          {copy.select.legalLead}
+          <a
+            href={localePath(locale, LEGAL_PATHS.terms)}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            {allCopy.common.terms}
+          </a>
+          {copy.select.legalComma}
+          <a
+            href={localePath(locale, LEGAL_PATHS.privacy)}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            {allCopy.common.privacy}
+          </a>
+          {copy.select.legalAnd}
+          <a
+            href={localePath(locale, LEGAL_PATHS.risk)}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            {allCopy.common.risk}
+          </a>
+          {copy.select.legalTrail}
+        </p>
       </DialogContent>
     </Dialog>
   );

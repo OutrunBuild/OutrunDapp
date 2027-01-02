@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react'
 
+import { useComplianceGate } from '@/components/compliance/compliance-gate-provider'
 import { TxHashLink } from '@/components/global/tx-hash-link'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -54,11 +55,13 @@ export function EvmClaimCard({
   walletConnected, onConnectWallet, onSwitchChain, queryAddress, onQueryAddressChange,
   onQuery, loadAccount, onAccountLockUpdated, resetKey, provider, rootState, onMerkleStateChange,
 }: EvmClaimCardProps) {
+  const compliance = useComplianceGate()
   const [selectedChainId, setSelectedChainId] = useState<number | null>(null)
   const [confirmedChainId, setConfirmedChainId] = useState<number | null>(null)
   const [merkleState, merkleDispatch] = useReducer(merkleFlowReducer, IDLE_MERKLE_STATE)
   const accountIdentityRef = useRef<string | null>(null)
   const merkleEpochRef = useRef(0)
+  const merkleGatingRef = useRef(false)
 
   const resetMerkleFlow = useCallback(() => {
     merkleEpochRef.current += 1
@@ -219,6 +222,15 @@ export function EvmClaimCard({
       })
       return
     }
+    if (merkleGatingRef.current) return
+    merkleGatingRef.current = true
+    let accepted = false
+    try {
+      accepted = await compliance.ensureAccepted()
+    } finally {
+      merkleGatingRef.current = false
+    }
+    if (!accepted || stale()) return
     merkleDispatch({ type: 'START_SIGNING', claim: baseClaim })
     let claim: MerkleClaimRecord = baseClaim
     let authorizationFailed = false
@@ -300,7 +312,7 @@ export function EvmClaimCard({
       merkleDispatch({ type: 'FAILED', claim, error: normalized })
     }
   }, [
-    account, config, connectedAddress, connectedMatchesAccount, copy.readOnlyMismatch,
+    account, compliance, config, connectedAddress, connectedMatchesAccount, copy.readOnlyMismatch,
     copy.serviceError, enabledChains, loadAccount, onAccountLockUpdated, onSwitchChain,
     provider, selectedChain, verifyAndReportMerkle,
   ])

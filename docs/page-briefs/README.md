@@ -12,7 +12,7 @@
 
 ## 登记规则
 
-1. **承载面清单唯一真相 = [`surfaces.json`](surfaces.json)**：8 条产品路由（`kind: route`）+ 1 条内部工具页（`kind: internal`，/design-system）+ 1 条全局交互面（`kind: global-surface`）+ 4 条嵌入型资产动线（`kind: embedded-flow`）。URL 方案：en 无前缀（proxy.ts 内部 rewrite 到 /en/**），zh 带 /zh 前缀；外部直连 /en/** 由 proxy.ts 307 收敛（防伪造守卫）；语言切换走 `components/global/routes.ts` 的 `localePath`。
+1. **承载面清单唯一真相 = [`surfaces.json`](surfaces.json)**：12 条页面路由（`kind: route`，8 条产品路由 + 4 条法律/受限路由）+ 1 条内部工具页（`kind: internal`，/design-system）+ 1 条全局交互面（`kind: global-surface`）+ 4 条嵌入型资产动线（`kind: embedded-flow`）。URL 方案：en 无前缀（proxy.ts 内部 rewrite 到 /en/**），zh 带 /zh 前缀；外部直连 /en/** 由 proxy.ts 307 收敛（防伪造守卫）；语言切换走 `components/global/routes.ts` 的 `localePath`。
 2. **状态词汇唯一真相 = [`state-catalog.md`](state-catalog.md)**：brief 不得发明状态同义词；矩阵维护全量适用性，页面特有状态标 `rendered-here` / `delegated` / `N/A(原因)`。
 3. **产品事实唯一真相 = [`product-intent.md`](product-intent.md)**：产品性选择（排序键、指标集、信息优先级、动线挂载）以 `product-intent.md` 登记的现行口径为准；未定条目不得携带默认值进 brief。
 4. **术语唯一真相 = [`glossary.md`](glossary.md)**：zh/en 双列；brief 文案键一律引术语表。
@@ -26,9 +26,9 @@
 
 | 类别 | 条目 |
 |---|---|
-| 页面路由 ×8 | `/`、`/memeverse/explore`、`/memeverse/launch`、`/memeverse/[verseId]`（单页五标签 liquidity/pol/vault/dao/claim）、`/portfolio`、`/referral`、`/faucet`、`/airdrop` |
+| 页面路由 ×12 | `/`、`/memeverse/explore`、`/memeverse/launch`、`/memeverse/[verseId]`（单页五标签 liquidity/pol/vault/dao/claim）、`/portfolio`、`/referral`、`/faucet`、`/airdrop`、`/terms`、`/privacy`、`/risk`、`/restricted` |
 | 内部工具页 ×1 | `/design-system`（不进导航，e2e 基线承载页） |
-| 全局交互面 ×1 | 部署环境身份（由部署 origin 决定，无站内切换）、链选择器（钱包链切换）、钱包选择器、交易中心、跨链消息详情、通知中心（当前不提供）、locale 切换 |
+| 全局交互面 ×1 | 部署环境身份（由部署 origin 决定，无站内切换）、链选择器（钱包链切换）、钱包选择器、交易中心、跨链消息详情、全局写前合规确认门控、通知中心（当前不提供）、locale 切换 |
 | 嵌入型资产动线 ×4 | surface.genesis-stake 创世质押铸 uAsset · surface.psm PSM 面值兑换 · surface.usr USR 储蓄 · surface.cdp CDP 仓位管理与债务赎回 |
 
 ## 文档地图
@@ -52,6 +52,7 @@
 | surface.referral `/referral` | （无独立 brief；契约=components/design-system/contracts/pages.md §32） | 推荐返佣 |
 | surface.faucet `/faucet` | （无独立 brief；契约=components/design-system/contracts/pages.md §34） | 测试网水龙头 |
 | surface.airdrop `/airdrop` | [airdrop.md](airdrop.md) | Season 1 测试网空投领取（EVM + Phantom Voucher） |
+| surface.terms、surface.privacy、surface.risk、surface.restricted | [legal.md](legal.md) | 服务条款、隐私政策、风险披露与访问受限页 |
 | surface.global | [global-interactions.md](global-interactions.md) | 全局交互面 |
 | surface.genesis-stake、surface.psm、surface.usr、surface.cdp | [asset-flows.md](asset-flows.md) | 嵌入型资产动线 |
 

@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react'
 
+import { useComplianceGate } from '@/components/compliance/compliance-gate-provider'
 import { TxHashLink } from '@/components/global/tx-hash-link'
 import { Button } from '@/components/ui/button'
 import {
@@ -65,6 +66,7 @@ export function VoucherListCard(props: VoucherListCardProps) {
     onSwitchChain,
     resetKey,
   } = props
+  const compliance = useComplianceGate()
   const [voucherFlows, voucherDispatch] = useReducer(
     voucherFlowsReducer,
     {} as VoucherFlowsState,
@@ -75,6 +77,7 @@ export function VoucherListCard(props: VoucherListCardProps) {
   const [lookupError, setLookupError] = useState<AirdropUiError | null>(null)
   const voucherEpochRef = useRef(0)
   const voucherLookupSequenceRef = useRef(0)
+  const voucherGatingRef = useRef<Set<string>>(new Set())
 
   const dispatchVoucherEvent = useCallback((voucherId: string, event: VoucherFlowEvent) => {
     voucherDispatch({ type: 'DISPATCH', voucherId, event })
@@ -122,6 +125,8 @@ export function VoucherListCard(props: VoucherListCardProps) {
       setLookupError(createUiError('CHAIN_NOT_SUPPORTED', copy.serviceError))
       return
     }
+    const accepted = await compliance.ensureAccepted()
+    if (!accepted || stale()) return
     setLookupLoading(true)
     setLookupError(null)
     try {
@@ -156,6 +161,7 @@ export function VoucherListCard(props: VoucherListCardProps) {
     }
   }, [
     account,
+    compliance,
     config.appDomain,
     config.claimChains,
     config.environment,
@@ -275,6 +281,15 @@ export function VoucherListCard(props: VoucherListCardProps) {
         })
         return
       }
+      if (voucherGatingRef.current.has(voucher.voucherId)) return
+      voucherGatingRef.current.add(voucher.voucherId)
+      let accepted = false
+      try {
+        accepted = await compliance.ensureAccepted()
+      } finally {
+        voucherGatingRef.current.delete(voucher.voucherId)
+      }
+      if (!accepted || stale()) return
       dispatchVoucher({ type: 'START_SIGNING', claim: baseClaim })
       let claim: VoucherClaimRecord = baseClaim
       let authorizationFailed = false
@@ -391,6 +406,7 @@ export function VoucherListCard(props: VoucherListCardProps) {
     },
     [
       account,
+      compliance,
       config,
       connectedAddress,
       copy.readOnlyMismatch,

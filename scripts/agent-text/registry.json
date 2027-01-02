@@ -156,6 +156,10 @@
       "role": "brief",
       "readBy": "on-demand"
     },
+    "docs/page-briefs/legal.md": {
+      "role": "brief",
+      "readBy": "on-demand"
+    },
     "docs/page-briefs/memeverse-create.md": {
       "role": "brief",
       "readBy": "on-demand"

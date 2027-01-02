@@ -66,6 +66,7 @@
 | 断开 | 显式断开=断全部 live 连接（wagmi 无参 disconnect 只断当前连接，多连接残留即假连接），best-effort 断全后必 logout（失败不断成半登出，`catch` 吸收 + `finally` 清旗标）；真正退出社交路径的是断全（地址清空）+ 两弹窗/恢复的自动回链门，清徽章（`forgetLastLogin`）只是显示卫生。`disconnect-guard`（`lib/web3/disconnect-guard.ts`：内存+storage 双层 `outrun:disconnecting` 旗标，隐私模式退化到内存）覆盖整个 leave 窗口，弹窗两 effect（OAuth-link + returning）与会话恢复共三处消费。登出中均不自动回链（`authenticated` 门 + 同旗标门），登出后重开弹窗只见三行、不闪关。单测 `disconnect-guard.test.ts` + `wallet-selector-dialog.test.ts` + `account-dropdown.test.ts` + `login-session-restore.test.ts` 锁定 |
 | 会话持久 | 链接恢复持久信号 `outrun:wallet-link`（`lib/web3/session-hint.ts`）+ last-used 徽章的唯一生产写入点 = 岛内 `account-center-runtime.tsx` 的 connected effect（`connector.id === 'io.metamask'` 门），覆盖全部 connected 路径——弹窗连接、-32002 连接器缓存（onSuccess 不触发）、加载期恢复重连（`WalletControl` 常挂 `useAccountCenter`，三分支同树）；弹窗 `connectMetamask` 的 onSuccess 只关窗不写（双写幂等但职责重复）；清理仍归显式断开调用点（见上行「断开」行），非自愿断开不清。会话恢复骨架提示另写非敏感标记 `outrun_session` cookie + `outrun:session` localStorage（连接/认证即写，显式断开先清除且断开守卫阻止重写，OAuth 发起时写入以撑过跳转、initOAuth 失败即清除；服务端 layout 与客户端岛加载器用它决定恢复占位/首屏后立即加载；确认无会话、无回跳和注入链接时清理陈旧提示，恢复占位最多 7s。匿名预热不占位；显式点击后独立等待 chunk 最多 7s，失败可关闭或重新加载，迟到不自动开窗，Privy 启动另计 15s）。写入侧单测 `use-account-center.test.ts` 锁定（metamask 连接=写／非 io.metamask=不写／断开=不清）＋`wallet-selector-dialog.test.ts` 锁定弹窗 onSuccess 只关窗不写（防双写复活的绊线）＋`session-hint.test.ts`/`account-dropdown.test.ts` 锁定标记生命周期 |
 | 顶栏显示 | Google 名（无名取邮箱）、X @username（无取 name）、MetaMask 取地址截断；身份标签只在当前构建挂载 |
+| Clickwrap | 选项列表下方固定渲染 `.login__legal`（`var(--text-sm)` 14px 正文下限、居中、`--color-text-tertiary`），内含 `/terms`、`/privacy`、`/risk` 链接（`--or-cyan` 下划线、新标签打开，不中断登录流程） |
 | aria | 行钮可达名=行文案；错误行 role=alert；图标装饰 aria-hidden |
 
 ## 37. 写链路基建（components/global/ · lib/web3/）
@@ -147,3 +148,14 @@
 | 状态 | `transit` / `delayed` / `stuck` / `arrived` / `untracked`；`delayed` + `stuck` 为警示态，只由资产卡头状态按钮的 `attention` 态与弹窗说明文字表达，页面级不出警示芯片与页签角标。 |
 | 测试 | `tests/unit/web3/lz-arrival.test.ts`、`tests/unit/web3/cross-chain-transfer-journal.test.ts`、`tests/unit/cross-chain-transfers.test.ts`(+`-ssr`)、`tests/unit/transfer-status-dialog.test.ts`、`tests/unit/transfer-window-host.test.ts`、`tests/unit/cross-chain-status-button.test.ts`、`tests/unit/in-transit-total.test.ts` |
 | 注册 | `docs/design-system/components.md`（KPI 状态带、总资产 hero、新行）、`state-matrix.md` state.transaction.source-confirmed 与 `/portfolio`、`docs/page-briefs/portfolio.md` ②、`docs/page-briefs/global-interactions.md` surface.message-details |
+
+## 50. ComplianceAckDialog（合规确认弹窗 · 全局写前门控）
+
+| 方面 | 契约 |
+|---|---|
+| 用途 | 全站所有链上写操作与客户端钱包签名（`useTxConfirm` / `useTxCenter`、`components/airdrop/`、`components/referral/use-referral-code.ts`）的唯一前置合规门控弹窗；由 `Web3Providers` 公共壳内挂载的 `ComplianceGateProvider` 单例托管，零 Privy/wagmi 依赖以维持懒加载钱包岛边界 |
+| 结构 | 复用 shadcn `Dialog` 与 `--clip-chamfer-panel` 切角（`.compliance-dialog`，宽 `min(32rem, 94vw)`、`overscroll-behavior: contain`）；包含眉标 `.compliance-dialog__eyebrow`、标题 `.compliance-dialog__title`、引语 `.compliance-dialog__lead`、版本升级提示条 `.compliance-dialog__updated`（仅旧版本失效重弹时展示）、3 条高信号风险与辖区要点 `.compliance-dialog__list`、两项必选复选框 `.compliance-dialog__checks`（含指向 `/terms`、`/privacy`、`/risk` 的新标签链接）以及底部动作行 `.compliance-dialog__actions`（`Cancel` 次按钮 + 唯一黄主确认钮 `--accent-primary`） |
+| 状态机 | 纯 reducer `lib/compliance/ack-machine.ts` 驱动 `state.compliance.unaccepted` → `state.compliance.prompting` → `state.compliance.accepted`；未同时勾选两项必选复选框时主按钮禁用且 reducer 拒绝转移；并发触发复用同一待决 Promise 不叠窗；条款版本号 `LEGAL_TERMS_VERSION` 升级后自动回落重弹；取消关闭回到 `state.compliance.unaccepted` 并保留调用方表单草稿 |
+| 持久化 | `lib/compliance/legal-ack.ts` 读写 `localStorage` 键 `outrun:legal-ack:v1`（仅存版本号与时间戳，不含钱包地址或 PII）；弹窗前重读一次以支持多标签同步；隐私模式或存储不可用时降级为当前页面会话内存保活 |
+| 校验 | `useTxConfirm().request()` 在确认放行后复检 spec 过期与实时钱包连接状态，避免确认期间报价失效或断连继续广播；取消或放行后中止均返回 `'cancelled'`（仅内嵌钱包成功 staging 返回 `undefined`）供调用方清理待决态；`useTxCenter.previewAuthorization` 亦在签名前调用 `ensureAccepted()`；覆盖测试见 `tests/unit/compliance-write-gate.test.ts`（`req.compliance.write-gate`） |
+| aria | 复用 Dialog 焦点圈闭与 Esc 关闭；复选框配显式 `<label>` 关联与键盘可达性；条款链接带 `rel="noopener noreferrer"` |

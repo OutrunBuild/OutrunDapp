@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 
+import { checkApiGeoBlock } from '@/lib/compliance/api-geo-guard';
 import {
   alignBeforeToStep,
   getVerseCandles,
@@ -25,6 +26,8 @@ export async function GET(
   request: Request,
   context: { params: Promise<{ chainId: string; verseId: string }> },
 ) {
+  const geoBlocked = checkApiGeoBlock(request);
+  if (geoBlocked) return geoBlocked;
   const { chainId: rawChainId, verseId } = await context.params;
   const chainId = Number(rawChainId);
   if (!Number.isInteger(chainId) || !ALLOWED_CHAINS.has(chainId)) {

@@ -4,6 +4,7 @@ import {
   checkAirdropRateLimitPairAsync,
   positiveIntFromEnv,
 } from '@/lib/airdrop/rate-limit';
+import { checkApiGeoBlock } from '@/lib/compliance/api-geo-guard';
 import { detectLogoImageFormat, LOGO_UPLOAD_MAX_BYTES } from '@/lib/storage/logo';
 import { storeLogoObject } from '@/lib/storage/r2-logo-store';
 
@@ -79,6 +80,8 @@ async function readBoundedBody(request: Request, maxBytes: number): Promise<Uint
  * under a content hash, and returns the HTTPS URL that rides the registration `uri`.
  */
 export async function POST(request: Request) {
+  const geoBlocked = checkApiGeoBlock(request);
+  if (geoBlocked) return geoBlocked;
   const rateLimit = await enforceLogoUploadRateLimit(request);
   if (!rateLimit.ok) return rateLimit.response;
   const declared = Number(request.headers.get('content-length') ?? '');

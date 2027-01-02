@@ -14,7 +14,9 @@ for (const { name, path } of [...PAGES, ...ZH_PAGES]) {
     page.on('pageerror', (error) => errors.push(error.message));
     const response = await page.goto(path, { waitUntil: 'domcontentloaded' });
     expect(response?.status(), `${name} HTTP status`).toBeLessThan(400);
-    await expect(page.locator('.product-topbar, .marketing-header').first()).toBeVisible();
+    await expect(
+      page.locator('.product-topbar, .marketing-header, .restricted-header').first(),
+    ).toBeVisible();
     await expect(page.locator('body')).not.toHaveText(/^\s*$/);
     expect(errors, `${name} uncaught client errors`).toEqual([]);
   });

@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 
+import { useComplianceGate } from '@/components/compliance/compliance-gate-provider'
 import { TxHashLink } from '@/components/global/tx-hash-link'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -49,9 +50,11 @@ export function SolanaBindCard({
   locale, copy, config, connectedAddress, loadAccount, onRegisterPhantomRefresh,
   provider, resetKey,
 }: SolanaBindCardProps) {
+  const compliance = useComplianceGate()
   const [phantomState, setPhantomState] = useState<PhantomState>({ status: 'idle' })
   const phantomWalletRef = useRef<PhantomWallet | null>(null)
   const phantomAccountRef = useRef<PhantomAccount | null>(null)
+  const bindGatingRef = useRef(false)
 
   const [solanaQuery, setSolanaQuery] = useState('')
   const [solanaAccount, setSolanaAccount] = useState<AirdropSolanaAccount | null>(null)
@@ -145,6 +148,8 @@ export function SolanaBindCard({
       setLookupError(createUiError('ACCOUNT_MISMATCH', copy.phantomMismatch))
       return
     }
+    const accepted = await compliance.ensureAccepted()
+    if (!accepted || stale()) return
     setLookupLoading(true)
     setLookupError(null)
     try {
@@ -176,7 +181,7 @@ export function SolanaBindCard({
     } finally {
       if (!stale()) setLookupLoading(false)
     }
-  }, [config, copy.connectPhantomFirst, copy.phantomMismatch, solanaAccount, phantomState])
+  }, [compliance, config, copy.connectPhantomFirst, copy.phantomMismatch, solanaAccount, phantomState])
 
   const handlePhantomConnect = useCallback(async () => {
     setPhantomState({ status: 'connecting' })
@@ -238,7 +243,15 @@ export function SolanaBindCard({
       }
       return
     }
-    if (stale()) return
+    if (stale() || bindGatingRef.current) return
+    bindGatingRef.current = true
+    let accepted = false
+    try {
+      accepted = await compliance.ensureAccepted()
+    } finally {
+      bindGatingRef.current = false
+    }
+    if (!accepted || stale()) return
     setBindError(null)
     setBindPhase('signing')
     try {
@@ -297,6 +310,7 @@ export function SolanaBindCard({
     }
   }, [
     bindablePhantom,
+    compliance,
     config,
     connectedAddress,
     copy.connectEvmFirst,

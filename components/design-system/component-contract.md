@@ -61,3 +61,4 @@
 | §47 | PoolPositionProvider 三件套（池卡 池/我的 双面切换） | [`verse.md`](contracts/verse.md) |
 | §48 | CrossChainTransfers（跨链转账状态） | [`global.md`](contracts/global.md) |
 | §49 | Verse 详情页数据源不可读态（未命中分流） | [`verse.md`](contracts/verse.md) |
+| §50 | ComplianceAckDialog（合规确认弹窗 · 全局写前门控） | [`global.md`](contracts/global.md) |
