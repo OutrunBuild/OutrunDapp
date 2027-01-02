@@ -1,0 +1,196 @@
+{
+  "note": "Cross-repo wire contract for OutrunBackend Metrics API (/v1/metrics/*). Pinned by OutrunBackend and mirrored under OutrunDapp/contracts/outrun-backend/.",
+  "service": "metrics-api",
+  "port": 4181,
+  "basePath": "/v1/metrics",
+  "schemaVersion": 1,
+  "auth": {
+    "header": "authorization",
+    "scheme": "Bearer",
+    "tokenEnv": "METRICS_API_TOKEN"
+  },
+  "priceDecimals": 8,
+  "limits": {
+    "defaultLimit": 24,
+    "maxLimit": 100,
+    "defaultOverfetch": 8,
+    "maxOverfetch": 16,
+    "maxBodyBytes": 16384,
+    "requestTimeoutMs": 8000,
+    "clientTimeoutMs": 10000
+  },
+  "assets": ["UUSD", "UETH", "UBNB"],
+  "stages": ["genesis", "locked", "unlocked", "refund"],
+  "modes": ["all", "fast", "normal"],
+  "orders": ["asc", "desc"],
+  "sorts": {
+    "createtime": {
+      "column": "created_at",
+      "kind": "timestamp",
+      "crossAsset": false,
+      "table": "metrics",
+      "allowNegative": false,
+      "maxScale": 0
+    },
+    "endtime": {
+      "column": "ends_at",
+      "kind": "timestamp",
+      "crossAsset": false,
+      "table": "metrics",
+      "allowNegative": false,
+      "maxScale": 0
+    },
+    "unlocktime": {
+      "column": "unlocks_at",
+      "kind": "timestamp",
+      "crossAsset": false,
+      "table": "metrics",
+      "allowNegative": false,
+      "maxScale": 0
+    },
+    "participants": {
+      "column": "omni_holders",
+      "kind": "numeric",
+      "crossAsset": false,
+      "table": "totals",
+      "allowNegative": false,
+      "maxScale": 0
+    },
+    "progress": {
+      "column": "progress_sort",
+      "kind": "numeric",
+      "crossAsset": false,
+      "table": "metrics",
+      "allowNegative": true,
+      "maxScale": 6
+    },
+    "stakingapr": {
+      "column": "staking_apr",
+      "kind": "numeric",
+      "crossAsset": false,
+      "table": "totals",
+      "allowNegative": false,
+      "maxScale": 6
+    },
+    "treasury": {
+      "column": "treasury_usd",
+      "kind": "numeric",
+      "crossAsset": false,
+      "table": "totals",
+      "allowNegative": false,
+      "maxScale": 6
+    },
+    "size": {
+      "column": "size_uasset",
+      "kind": "numeric",
+      "crossAsset": true,
+      "table": "totals",
+      "allowNegative": false,
+      "maxScale": 0
+    },
+    "marketcap": {
+      "column": "market_cap_uasset",
+      "kind": "numeric",
+      "crossAsset": true,
+      "table": "totals",
+      "allowNegative": false,
+      "maxScale": 0
+    },
+    "volume": {
+      "column": "volume_uasset_24h",
+      "kind": "numeric",
+      "crossAsset": true,
+      "table": "totals",
+      "allowNegative": false,
+      "maxScale": 0
+    }
+  },
+  "routes": {
+    "health": { "method": "GET", "path": "/v1/metrics/health" },
+    "ranked": { "method": "POST", "path": "/v1/metrics/ranked" },
+    "totals": { "method": "GET", "path": "/v1/metrics/totals" }
+  },
+  "request": {
+    "example": {
+      "schemaVersion": 1,
+      "chainId": 421614,
+      "stage": "genesis",
+      "mode": "all",
+      "sort": "marketcap",
+      "order": "desc",
+      "limit": 24,
+      "overfetch": 8
+    },
+    "positionExample": {
+      "schemaVersion": 1,
+      "chainId": 421614,
+      "stage": "genesis",
+      "mode": "all",
+      "sort": "marketcap",
+      "order": "desc",
+      "limit": 24,
+      "overfetch": 8,
+      "position": {
+        "seg": {
+          "UUSD": { "v": "1000000000000000000", "id": "42" },
+          "UETH": null,
+          "UBNB": null
+        }
+      }
+    }
+  },
+  "responses": {
+    "rowsExample": {
+      "schemaVersion": 1,
+      "requestId": "req-1",
+      "outcome": "rows",
+      "sortApplied": "marketcap",
+      "fallbackToDefault": false,
+      "rankedAssets": ["UUSD", "UETH"],
+      "rows": [
+        {
+          "verse_id": "42",
+          "chain_id": 421614,
+          "stage": "genesis",
+          "raise_asset": "UUSD",
+          "sort_text": "1000000000000000000",
+          "created_at": "2026-01-01T00:00:00.000000Z",
+          "partial_holders": "7"
+        }
+      ],
+      "prices": { "UUSD": "1.00000000", "UETH": "3140.25000000", "UBNB": null }
+    },
+    "fallbackExample": {
+      "schemaVersion": 1,
+      "requestId": "req-2",
+      "outcome": "fallback",
+      "reason": "unpriced-asset"
+    },
+    "totalsExample": {
+      "schemaVersion": 1,
+      "requestId": "req-3",
+      "deployedVerseCount": 1200
+    },
+    "healthExample": {
+      "schemaVersion": 1,
+      "ok": true
+    },
+    "errorExample": {
+      "error": { "code": "NOT_READY", "message": "derived metrics data is not ready" },
+      "requestId": "req-4"
+    }
+  },
+  "errorCodes": {
+    "UNAUTHORIZED": 401,
+    "INVALID_REQUEST": 400,
+    "NOT_FOUND": 404,
+    "METHOD_NOT_ALLOWED": 405,
+    "PAYLOAD_TOO_LARGE": 413,
+    "UNSUPPORTED_MEDIA_TYPE": 415,
+    "NOT_READY": 503,
+    "UNAVAILABLE": 503,
+    "TIMEOUT": 504,
+    "BUSY": 503,
+    "INTERNAL_ERROR": 500
+  }
+}

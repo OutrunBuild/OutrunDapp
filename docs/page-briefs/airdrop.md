@@ -46,7 +46,7 @@ EVM 领取必须先切到目标链再签 EIP-712 `ClaimChainIntent`；后端返�
 Solana 绑定只支持 Phantom（Wallet Standard）；绑定消息使用固定 UTF-8 文本（`\n` 分隔、无尾换行），EVM 先 `personal_sign`、Phantom 再 `signMessage`，两枚签名与资格地址一致后才写入绑定；已绑定地址不可改绑或合并。
 
 ### req.airdrop.server-boundary
-浏览器只访问同仓 `/api/airdrop/*` 服务端路由；`AIRDROP_API_URL`、`AIRDROP_API_TOKEN`、`AIRDROP_APP_DOMAIN` 仅存在于服务端环境变量，服务端错误透传稳定错误码与 `x-request-id`，不暴露上游 URL、token 或堆栈。公开账户与 Solana 查询不返回绑定地址或 Voucher；EVM 钱包签 `AirdropAccountLookup` 后调用 `POST /api/airdrop/accounts/vouchers`，Phantom 签固定文本后调用 `POST /api/airdrop/solana/lookup`，短时签名绑定查询身份且不落日志。
+浏览器只访问同仓 `/api/airdrop/*` 服务端路由；`AIRDROP_API_URL`、`AIRDROP_API_TOKEN`、`AIRDROP_APP_DOMAIN`、`BACKEND_CF_ACCESS_CLIENT_ID`、`BACKEND_CF_ACCESS_CLIENT_SECRET` 仅存在于服务端环境变量，上游请求同时携带 `CF-Access-Client-Id`/`CF-Access-Client-Secret` 与 `Authorization: Bearer`；服务端错误透传稳定错误码与 `x-request-id`，不暴露上游 URL、token 或堆栈。公开账户与 Solana 查询不返回绑定地址或 Voucher；EVM 钱包签 `AirdropAccountLookup` 后调用 `POST /api/airdrop/accounts/vouchers`，Phantom 签固定文本后调用 `POST /api/airdrop/solana/lookup`，短时签名绑定查询身份且不落日志。
 
 ### req.airdrop.rate-limit
 所有 `/api/airdrop/*` 路由按可信客户端地址共享 `airdrop:ip:<ip>` 桶，并叠加按读写分离的全局桶 `airdrop:global:read` 与 `airdrop:global:write`；默认 60 次/分钟/地址、1200 次/分钟/全局桶。公开读流量不能耗尽写请求的全局额度。配置 Upstash Redis 时跨实例共享桶，Redis 不可用时写路由与私有查询返回 503，公开只读路由降级为进程内限流。只有显式 `AIRDROP_TRUST_CLOUDFLARE=true` 才信任 `cf-connecting-ip`。

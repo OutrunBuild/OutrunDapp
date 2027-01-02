@@ -77,6 +77,8 @@ interface ServerEnv {
   token: string;
   appDomain: string;
   environment: 'testnet';
+  cfAccessClientId?: string;
+  cfAccessClientSecret?: string;
 }
 
 interface AirdropProxyContext {
@@ -106,6 +108,11 @@ export function loadAirdropServerEnv(): ServerEnv {
   const token = process.env.AIRDROP_API_TOKEN?.trim() ?? '';
   const appDomain = process.env.AIRDROP_APP_DOMAIN?.trim() ?? '';
   const environmentRaw = process.env.AIRDROP_ENVIRONMENT?.trim() ?? '';
+  const cfAccessClientId = process.env.BACKEND_CF_ACCESS_CLIENT_ID?.trim() || undefined;
+  const cfAccessClientSecret = process.env.BACKEND_CF_ACCESS_CLIENT_SECRET?.trim() || undefined;
+  if ((cfAccessClientId === undefined) !== (cfAccessClientSecret === undefined)) {
+    throw configMismatch('Airdrop service Cloudflare Access credentials are incomplete');
+  }
   if (baseUrl.length === 0 || token.length === 0 || appDomain.length === 0) {
     throw configMismatch('Airdrop service is not configured');
   }
@@ -133,6 +140,8 @@ export function loadAirdropServerEnv(): ServerEnv {
     token,
     appDomain,
     environment: 'testnet',
+    ...(cfAccessClientId === undefined ? {} : { cfAccessClientId }),
+    ...(cfAccessClientSecret === undefined ? {} : { cfAccessClientSecret }),
   };
 }
 
@@ -156,6 +165,12 @@ async function upstreamRequest<T>(
       method: init.method,
       headers: {
         authorization: `Bearer ${env.token}`,
+        ...(env.cfAccessClientId === undefined || env.cfAccessClientSecret === undefined
+          ? {}
+          : {
+              'CF-Access-Client-Id': env.cfAccessClientId,
+              'CF-Access-Client-Secret': env.cfAccessClientSecret,
+            }),
         ...(reqId === undefined ? {} : { 'x-request-id': reqId }),
         ...(init.ctx?.clientIp === undefined ? {} : { 'x-forwarded-for': init.ctx.clientIp }),
         ...(init.body === undefined ? {} : { 'content-type': 'application/json' }),
